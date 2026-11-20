@@ -1,21 +1,12 @@
-"""The review page: the user changes a rendered video by its words and settings, vidx renders it again,
-logs what changed and offers what to remember. A small web server on 127.0.0.1, reachable only with the
-random key in its address."""
-import hashlib
+"""Review: the user changes a rendered video by its words and settings in the app, vidx renders it again,
+logs what changed and offers what to remember."""
 import json
-import os
-import re
-import secrets
-import subprocess
 import threading
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import edit, feedback
 from .render import record_path, render
 
-PAGE = Path(__file__).with_name("review.html")
 CONTEXT = 12  # words shown around each cut, so its edges can move out by a few words
 
 
@@ -91,121 +82,3 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
     problems = [p for p in edit.check(idx, r["cuts"]) if "overlaps" in p or "cuts into" in p]
     return {"state": state(out), "edit": entry["id"], "changes": [feedback.say(o) for o in ch["ops"]],
             "cost": ch["cost"], "proposals": props, "problems": problems}
-
-
-class Review:
-    """One server per process. Each rendered video gets its own page address."""
-
-    def __init__(self):
-        self.server, self.key, self.outputs, self.lock = None, secrets.token_urlsafe(16), {}, threading.Lock()
-
-    def url(self, output, port=0) -> str:
-        out = str(Path(output).expanduser().resolve())
-        record(out)
-        rid = hashlib.sha1(out.encode()).hexdigest()[:10]
-        self.outputs[rid] = out
-        if not self.server:
-            self.server = ThreadingHTTPServer(("127.0.0.1", port), handler(self))
-            threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        return f"http://127.0.0.1:{self.server.server_address[1]}/r/{rid}?k={self.key}"
-
-
-def open_page(url: str) -> bool:
-    """Open the page in the default browser, unless VIDX_NO_BROWSER is set."""
-    if os.environ.get("VIDX_NO_BROWSER"):
-        return False
-    subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return True
-
-
-def handler(review: Review):
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):  # stdout belongs to the MCP connection
-            pass
-
-        def allowed(self, query: dict) -> bool:
-            port = review.server.server_address[1]
-            host_ok = self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
-            key = self.headers.get("X-Vidx-Key") or query.get("k", [""])[0]
-            return host_ok and secrets.compare_digest(key, review.key)
-
-        def reply(self, code: int, body: bytes, ctype="application/json"):
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def send_json(self, obj, code=200):
-            self.reply(code, json.dumps(obj).encode())
-
-        def route(self):
-            url = urllib.parse.urlparse(self.path)
-            query = urllib.parse.parse_qs(url.query)
-            if not self.allowed(query):
-                return self.reply(403, b"forbidden", "text/plain")
-            m = re.fullmatch(r"/(r|api)/([0-9a-f]{10})(?:/(\w+))?", url.path)
-            out = review.outputs.get(m[2]) if m else None
-            if url.path == "/api/keep":
-                return self.send_json({"kept": feedback.keep(self.body()["items"]), "profile": feedback.profile()})
-            if url.path == "/api/forget":
-                return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
-            if not out:
-                return self.reply(404, b"no such page", "text/plain")
-            what = m[3] if m[1] == "api" else "page"
-            if what == "page":
-                return self.reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-            if what == "state":
-                return self.send_json(state(out))
-            if what == "video":
-                return self.file(out, "video/mp4")
-            if what == "frame":
-                from .media import frames
-                jpeg = frames(record(out)["source"], [float(query["t"][0])], 640)[0][1]
-                return self.reply(200, jpeg, "image/jpeg")
-            if what == "search":
-                idx = edit.Index(record(out)["source"])
-                return self.send_json([{k: s[k] for k in ("s", "e", "w0", "w1", "text")}
-                                  for s in edit.rank(idx, query.get("q", [""])[0], 8)])
-            if what == "save" and self.command == "POST":
-                return self.send_json(save(out, self.body(), review.lock))
-            return self.reply(404, b"not found", "text/plain")
-
-        def body(self) -> dict:
-            return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-
-        def file(self, path: str, ctype: str):
-            size = os.path.getsize(path)
-            start, end = 0, size - 1
-            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
-            if m and (m[1] or m[2]):
-                start, end = (int(m[1]), int(m[2]) if m[2] else size - 1) if m[1] else (size - int(m[2]), size - 1)
-                end = min(end, size - 1)
-                self.send_response(206)
-                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-            else:
-                self.send_response(200)
-            self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(end - start + 1))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            with open(path, "rb") as f:
-                f.seek(start)
-                left = end - start + 1
-                while left > 0 and (chunk := f.read(min(1 << 16, left))):
-                    self.wfile.write(chunk)
-                    left -= len(chunk)
-
-        def handle_one(self):
-            try:
-                self.route()
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # the browser dropped a video range it no longer needs
-            except (OSError, LookupError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as e:
-                self.send_json({"error": str(e)}, 400)
-
-        do_GET = do_POST = handle_one
-
-    return Handler

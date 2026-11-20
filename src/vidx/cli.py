@@ -66,7 +66,9 @@ def main():
     c.add_argument("video")
     c.add_argument("--source", help="the source video, if vidx did not render this one")
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
-    v = sub.add_parser("review", help="open the review page of a rendered video (serves until Ctrl-C)")
+    ap = sub.add_parser("app", help="open the vidx app in your browser (serves until Ctrl-C)")
+    ap.add_argument("--port", type=int, default=0)
+    v = sub.add_parser("review", help="open a rendered video in the vidx app (serves until Ctrl-C)")
     v.add_argument("video")
     v.add_argument("--port", type=int, default=0)
     fb = sub.add_parser("feedback", help="what changed in reviews of a rendered video since last asked")
@@ -105,12 +107,12 @@ def main():
         elif a.cmd == "check":
             from .capcheck import report_text, run
             print(report_text(run(a.video, a.source, a.cloud, progress)))
-        elif a.cmd == "review":
-            from .review import Review, open_page
-            url = Review().url(a.video, a.port)
+        elif a.cmd in ("app", "review"):
+            from .app import App, open_page
+            url = App().url(port=a.port) if a.cmd == "app" else App().clip_url(a.video, a.port)
             print(url, flush=True)
             open_page(url)
-            print("serving the review page; Ctrl-C stops it", file=sys.stderr)
+            print("serving the vidx app; Ctrl-C stops it", file=sys.stderr)
             try:
                 threading.Event().wait()
             except KeyboardInterrupt:

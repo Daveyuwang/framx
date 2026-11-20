@@ -1,0 +1,486 @@
+"""Agent runs for the app: vidx drives the user's own Claude Code or Codex command line tool, headless and
+limited to vidx's tools, and turns its event stream into the steps the page shows."""
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import edit, feedback
+
+RUNS = feedback.DATA / "runs"
+NAMES = {"claude": "Claude Code", "codex": "Codex"}
+PLACES = {"claude": ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude",
+                     "/usr/local/bin/claude"],
+          "codex": ["/opt/homebrew/bin/codex", "/usr/local/bin/codex",
+                    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"]}
+LIVE: dict[str, "Run"] = {}
+INDEXING = threading.Lock()  # one index build at a time: Whisper takes the whole GPU
+_status: dict[str, tuple[float, dict]] = {}
+_checking: set[str] = set()
+
+
+def uid(path) -> str:
+    """A short id for a file, from its full path."""
+    return hashlib.sha1(str(Path(path).expanduser().resolve()).encode()).hexdigest()[:10]
+
+
+def find(agent: str) -> str | None:
+    found = shutil.which(agent)
+    if found:
+        return found
+    return next((str(Path(p).expanduser()) for p in PLACES[agent] if Path(p).expanduser().is_file()), None)
+
+
+def status(agent: str, fresh=False) -> dict:
+    """Whether the agent's command line tool is installed and signed in. A known answer comes back at once
+    and is checked again in the background when it is over a minute old."""
+    cached = _status.get(agent)
+    if cached and not fresh:
+        if time.time() - cached[0] > 60 and agent not in _checking:
+            _checking.add(agent)
+            threading.Thread(target=lambda: (status(agent, fresh=True), _checking.discard(agent)), daemon=True).start()
+        return cached[1]
+    path, out = find(agent), {"id": agent, "name": NAMES[agent], "path": None, "version": None, "ready": False}
+    if not path:
+        out["detail"] = f"{NAMES[agent]} is not installed on this Mac"
+    else:
+        out["path"] = path
+        try:
+            v = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20,
+                               stdin=subprocess.DEVNULL)
+            out["version"] = (v.stdout.strip().splitlines() or [""])[0][:60] or None
+            if agent == "claude":
+                r = subprocess.run([path, "auth", "status", "--json"], capture_output=True, text=True, timeout=30,
+                                   stdin=subprocess.DEVNULL)
+                info = json.loads(r.stdout or "{}")
+                out["ready"] = bool(info.get("loggedIn"))
+                method = info.get("authMethod") or ""
+                how = "a Claude subscription" if method == "claude.ai" else method
+                plan = f" ({info['subscriptionType'].capitalize()})" if info.get("subscriptionType") else ""
+                out["detail"] = (f"signed in with {how}{plan}" if out["ready"]
+                                 else "not signed in: run claude in Terminal and log in")
+            else:
+                r = subprocess.run([path, "login", "status"], capture_output=True, text=True, timeout=30,
+                                   stdin=subprocess.DEVNULL)
+                text = " ".join((r.stdout + r.stderr).split())
+                out["ready"] = r.returncode == 0 and text.lower().startswith("logged in")
+                out["detail"] = ("signed in " + text[len("logged in "):]) if out["ready"] else \
+                    "not signed in: run codex login in Terminal"
+        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            out["detail"] = f"could not ask {NAMES[agent]}: {e}"
+    _status[agent] = (time.time(), out)
+    return out
+
+
+def statuses(fresh=False) -> list[dict]:
+    """Both agents' status, asked at the same time."""
+    out = {}
+    threads = [threading.Thread(target=lambda a=a: out.__setitem__(a, status(a, fresh))) for a in NAMES]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return [out[a] for a in NAMES]
+
+
+def label(tool: str, a: dict) -> tuple[str, str]:
+    """The step as the page names it while the tool runs, and once it is done."""
+    n = len(a.get("times") or a.get("cuts") or [])
+    if tool == "profile":
+        return "Reading your preferences", "Read your preferences"
+    if tool == "index_video":
+        names = f" with names: {', '.join(a['names'])}" if a.get("names") else ""
+        return f"Indexing the video{names}", f"Indexed the video{names}"
+    if tool == "transcript":
+        span = f" {edit.fmt(a['start'])} to {edit.fmt(a['end'])}" if a.get("start") is not None and a.get("end") else ""
+        return f"Reading the transcript{span}", f"Read the transcript{span}"
+    if tool == "search":
+        return f"Searching “{a.get('query', '')}”", f"Searched “{a.get('query', '')}”"
+    if tool == "frames":
+        return f"Looking at {n} frame{'' if n == 1 else 's'}", f"Looked at {n} frame{'' if n == 1 else 's'}"
+    if tool == "plan_cuts":
+        what = f"{n} passage{'' if n == 1 else 's'}" + (f" for {a['target']:g} s" if a.get("target") else "")
+        return f"Planning {what}", f"Planned {what}"
+    if tool == "render":
+        return "Rendering the clip", "Rendered the clip"
+    if tool == "check_video":
+        return "Checking the captions", "Checked the captions"
+    if tool == "feedback":
+        return "Reading your review", "Read your review"
+    if tool == "remember":
+        return f"Remembering: {a.get('rule', '')}", f"Remembered: {a.get('rule', '')}"
+    if tool == "forget":
+        return f"Forgetting {a.get('item', 'a preference')}", f"Forgot {a.get('item', 'a preference')}"
+    return tool, tool
+
+
+def outcome(tool: str, text: str) -> tuple[str, list]:
+    """A one-line result for a finished step, and events it implies for the page."""
+    first = (text.strip().splitlines() or [""])[0]
+    if tool == "plan_cuts":
+        m, n = re.search(r"^cuts: (\[.*\])$", text, re.M), re.search(r"^length: ([\d.]+) s", text, re.M)
+        if m:
+            cuts = json.loads(m[1])
+            problems = "problems: none" not in text
+            line = f"{len(cuts)} passage{'' if len(cuts) == 1 else 's'}, {float(n[1]):.1f} s"
+            line += ", with problems" if problems else ""
+            return line, [("cuts", {"cuts": cuts, "length": float(n[1]) if n else None, "stage": "planned"})]
+    if tool == "render":
+        m = re.match(r"wrote (.+?): ([\d.]+) s, (\d+x\d+)", first)
+        c = re.search(r"^cuts as rendered \(whole frames\): (\[.*\])$", text, re.M)
+        if m:
+            return f"{float(m[2]):.1f} s, {m[3]}", [("clip", {"output": m[1], "id": uid(m[1]),
+                                                               "cuts": json.loads(c[1]) if c else None})]
+    if tool == "profile":
+        n = len(re.findall(r"^- \[", text, re.M)) + len(re.findall(r"\[g\d+\]", text))
+        return (f"{n} preference{'' if n == 1 else 's'}" if n else "nothing kept yet"), []
+    if tool == "transcript":
+        n = len(re.findall(r"^\[", text, re.M))
+        return f"{n} sentences", []
+    if tool == "search":
+        n = len(re.findall(r"^\[", text, re.M))
+        return f"{n} match{'' if n == 1 else 'es'}", []
+    if tool == "frames":
+        return "", []
+    if tool in ("remember", "forget"):
+        return "", []
+    if tool == "feedback":
+        n = len(re.findall(r"^review e\d+", text, re.M))
+        return (f"{n} review{'' if n == 1 else 's'} since last time" if n else "no new reviews"), []
+    return first[:160], []
+
+
+class Run:
+    """One agent session: the brief, its turns and every event, kept in the vidx data folder."""
+
+    def __init__(self, meta: dict, events: list | None = None):
+        self.meta, self.events, self.cond, self.proc = meta, events or [], threading.Condition(), None
+
+    @property
+    def id(self) -> str:
+        return self.meta["id"]
+
+    @property
+    def folder(self) -> Path:
+        return RUNS / self.id
+
+    def save(self):
+        RUNS.mkdir(parents=True, exist_ok=True)
+        tmp = RUNS / f"{self.id}.json.tmp"
+        tmp.write_text(json.dumps(self.meta, indent=1))
+        tmp.replace(RUNS / f"{self.id}.json")
+
+    def emit(self, kind: str, **kw):
+        with self.cond:
+            ev = {"n": len(self.events), "kind": kind, "t": round(time.time() - self.meta["created"], 1), **kw}
+            self.events.append(ev)
+            with (RUNS / f"{self.id}.jsonl").open("a") as f:
+                f.write(json.dumps(ev) + "\n")
+            self.cond.notify_all()
+
+    def set(self, **kw):
+        self.meta.update(kw)
+        self.save()
+        if "status" in kw:
+            self.emit("status", status=kw["status"])
+
+    def view(self) -> dict:
+        return {**self.meta, "video_id": uid(self.meta["video"]), "events": list(self.events)}
+
+
+def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str,
+            base: dict | None = None) -> Run:
+    if agent not in NAMES:
+        raise ValueError(f"unknown agent {agent}")
+    rid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+    run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
+               "size": size, "output": output, "status": "starting", "session": None, "created": time.time(),
+               "turns": 0, "base": base})
+    run.folder.mkdir(parents=True, exist_ok=True)
+    run.save()
+    LIVE[rid] = run
+    return run
+
+
+def get(rid: str) -> Run:
+    if rid in LIVE:
+        return LIVE[rid]
+    if not re.fullmatch(r"[\w-]+", rid) or not (RUNS / f"{rid}.json").exists():
+        raise LookupError(f"no run {rid}")
+    meta = json.loads((RUNS / f"{rid}.json").read_text())
+    path = RUNS / f"{rid}.jsonl"
+    events = [json.loads(line) for line in path.open() if line.strip()] if path.exists() else []
+    if meta["status"] in ("starting", "indexing", "working"):  # the app stopped while it ran
+        meta["status"] = "stopped"
+    LIVE[rid] = Run(meta, events)
+    return LIVE[rid]
+
+
+def recent(n=12) -> list[dict]:
+    if not RUNS.exists():
+        return []
+    metas = []
+    for p in sorted(RUNS.glob("*.json"), reverse=True)[:n]:
+        try:
+            m = LIVE[p.stem].meta if p.stem in LIVE else json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        metas.append({k: m.get(k) for k in ("id", "agent", "video", "purpose", "output", "status", "created")})
+    return metas
+
+
+def for_output(output: str) -> list[dict]:
+    return [m for m in recent(200) if m.get("output") == output]
+
+
+def first_prompt(m: dict) -> str:
+    shape = {None: "leave size out, so render uses the user's profile, else the source size",
+             "source": 'the source size (size "source")'}.get(m["size"], f'size "{m["size"]}"')
+    lines = [f"Make a short clip from the video {m['video']}.",
+             f"What the user wants: {m['want']}" if m["want"] else None,
+             f"Who it is for and where it goes: {m['purpose']}" if m["purpose"] else None,
+             f"Length: {m['length']:g} seconds in total, end card included if you add one." if m["length"]
+             else "Length: your choice; keep it short.",
+             f"Shape: {shape}.",
+             f"Save it as {m['output']}.",
+             "The video is already indexed. Use only the vidx tools: read the profile first, then the transcript and "
+             "search, plan_cuts, render with the purpose, and check_video once render has returned.",
+             "The user watches your steps in the vidx app and reviews the clip there, so do not call review.",
+             "End with two or three sentences on what you chose and why."]
+    return "\n".join(x for x in lines if x)
+
+
+def change_prompt(m: dict, text: str) -> str:
+    return (f"The user says, about the clip {m['output']} (made from {m['video']}"
+            + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
+            "Call feedback first to see what they changed by hand since. If they want the clip changed, render to "
+            "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
+            "two what you changed. If they only answer you or ask you to remember something, do just that, without "
+            "rendering. Do not call review.")
+
+
+def command(agent: str, path: str, prompt: str, session: str | None, folder: Path) -> list[str]:
+    server = [sys.executable, "-m", "vidx", "mcp"]
+    if agent == "claude":
+        cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
+        return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
+                "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__vidx",
+                "--disallowedTools", "mcp__vidx__review", "--permission-mode", "dontAsk",
+                "--setting-sources", "project", "--disable-slash-commands"] + (["--resume", session] if session else [])
+    # Codex starts MCP servers with a short list of environment variables: pass vidx's settings on, and its
+    # key by name only, so it never shows in the process list
+    ours = sorted(k for k in os.environ if k.startswith("VIDX_"))
+    plain = ", ".join(f"{k} = {json.dumps(os.environ[k])}" for k in ours if not k.endswith("_KEY"))
+    conf = [f"mcp_servers.vidx.command={json.dumps(server[0])}", f"mcp_servers.vidx.args={json.dumps(server[1:])}",
+            "mcp_servers.vidx.startup_timeout_sec=60", "mcp_servers.vidx.tool_timeout_sec=1800",
+            'mcp_servers.vidx.default_tools_approval_mode="approve"', 'mcp_servers.vidx.disabled_tools=["review"]',
+            f"mcp_servers.vidx.env={{{plain}}}",
+            f"mcp_servers.vidx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}"]
+    opts = ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", str(folder)]
+    flags = [x for c in conf for x in ("-c", c)]
+    return [path, "exec", *opts, *flags, *(["resume", session] if session else []), prompt]
+
+
+class Claude:
+    """Claude Code's stream-json events, read into the page's steps."""
+
+    def __init__(self):
+        self.calls, self.session, self.final, self.error = {}, None, "", None
+
+    def feed(self, ev: dict):
+        t = ev.get("type")
+        if t == "system" and ev.get("subtype") == "init":
+            self.session = ev.get("session_id")
+            state = {s["name"]: s["status"] for s in ev.get("mcp_servers") or []}.get("vidx")
+            if state and state != "connected":
+                yield "say", {"text": f"vidx's tools did not start ({state}).", "error": True}
+        elif t == "assistant":
+            for b in ev.get("message", {}).get("content") or []:
+                if b.get("type") == "text" and b["text"].strip():
+                    yield "say", {"text": b["text"].strip()}
+                elif b.get("type") == "tool_use":
+                    tool = b["name"].removeprefix("mcp__vidx__")
+                    self.calls[b["id"]] = (tool, b.get("input") or {})
+                    yield from started(b["id"], tool, b.get("input") or {})
+        elif t == "user":
+            for b in ev.get("message", {}).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_result":
+                    tool, args = self.calls.get(b["tool_use_id"], ("tool", {}))
+                    c = b.get("content")
+                    text = ("".join(x.get("text", "") for x in c if isinstance(x, dict)) if isinstance(c, list)
+                            else str(c or ""))
+                    yield from finished(b["tool_use_id"], tool, args, text, bool(b.get("is_error")))
+        elif t == "result":
+            self.final = ev.get("result") or ""
+            if ev.get("is_error") or ev.get("subtype") != "success":
+                self.error = ev.get("result") or ev.get("subtype") or "the agent stopped with an error"
+
+
+class Codex:
+    """Codex exec --json events, read into the page's steps."""
+
+    def __init__(self):
+        self.seen, self.session, self.final, self.error = set(), None, "", None
+
+    def feed(self, ev: dict):
+        t, it = ev.get("type"), ev.get("item") or {}
+        kind = it.get("type")
+        if t == "thread.started":
+            self.session = ev.get("thread_id")
+        elif kind == "mcp_tool_call" and t in ("item.started", "item.completed"):
+            tool, args = it.get("tool") or "tool", it.get("arguments") or {}
+            if it["id"] not in self.seen:
+                self.seen.add(it["id"])
+                yield from started(it["id"], tool, args)
+            if t == "item.completed":
+                res, err = it.get("result") or {}, it.get("error") or {}
+                text = "".join(x.get("text", "") for x in res.get("content") or [] if isinstance(x, dict))
+                failed = it.get("status") == "failed" or bool(err)
+                yield from finished(it["id"], tool, args, text or err.get("message", ""), failed)
+        elif kind == "command_execution" and t in ("item.started", "item.completed"):
+            cmd = it.get("command") or ""
+            state = "running" if t == "item.started" else ("done" if it.get("exit_code") in (0, None) else "failed")
+            yield "step", {"id": it["id"], "tool": "command", "label": f"Ran a command: {cmd[:80]}",
+                           "doing": f"Running a command: {cmd[:80]}", "state": state}
+        elif kind == "agent_message" and t == "item.completed" and (it.get("text") or "").strip():
+            self.final = it["text"].strip()
+            yield "say", {"text": self.final}
+        elif t == "turn.failed":
+            self.error = (ev.get("error") or {}).get("message") or "the turn failed"
+        elif t == "error":
+            self.error = ev.get("message") or "Codex reported an error"
+
+
+def started(sid: str, tool: str, args: dict):
+    doing, done = label(tool, args)
+    yield "step", {"id": sid, "tool": tool, "label": done, "doing": doing, "state": "running"}
+    if tool == "plan_cuts" and args.get("cuts"):
+        yield "cuts", {"cuts": args["cuts"], "target": args.get("target"), "stage": "rough"}
+
+
+def finished(sid: str, tool: str, args: dict, text: str, failed: bool):
+    if failed:
+        first = (text.strip().splitlines() or [""])[0][:200]
+        yield "step", {"id": sid, "tool": tool, "state": "failed", "detail": first}
+        return
+    line, more = outcome(tool, text)
+    yield "step", {"id": sid, "tool": tool, "state": "done", "detail": line,
+                   **({"text": text.strip()} if tool == "check_video" else {})}
+    for kind, kw in more:
+        yield kind, kw
+
+
+def turn(run: Run, prompt: str, shown: str | None):
+    """One agent turn: start the command line tool, read its events until it exits."""
+    agent = run.meta["agent"]
+    path = find(agent)
+    if not path:
+        raise RuntimeError(f"{NAMES[agent]} is not installed on this Mac")
+    if run.meta["status"] == "cancelled":
+        return
+    if shown:
+        run.emit("user", text=shown)
+    run.set(status="working", turns=run.meta["turns"] + 1)
+    parser = Claude() if agent == "claude" else Codex()
+    started_at = time.time()
+    with (run.folder / "agent.err").open("a") as err:
+        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder), cwd=run.folder,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
+                                    start_new_session=True)
+        for line in run.proc.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            for kind, kw in parser.feed(ev):
+                if kind == "clip":
+                    run.meta["output"] = kw["output"]
+                run.emit(kind, **kw)
+            if parser.session and parser.session != run.meta["session"]:
+                run.set(session=parser.session)
+        code = run.proc.wait()
+    secs = round(time.time() - started_at, 1)
+    if run.meta["status"] == "cancelled":
+        run.emit("done", ok=False, secs=secs, text="Cancelled.")
+    elif code or parser.error:
+        tail = (run.folder / "agent.err").read_text(errors="replace").strip().splitlines()[-3:]
+        reason = parser.error or " ".join(tail) or f"{NAMES[agent]} exited with code {code}"
+        run.set(status="failed")
+        run.emit("done", ok=False, secs=secs, text=reason[:600])
+    else:
+        run.set(status="done")
+        run.emit("done", ok=True, secs=secs, text=parser.final)
+
+
+def _guard(run: Run, fn):
+    try:
+        fn()
+    except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+        if run.meta["status"] != "cancelled":
+            run.set(status="failed")
+            run.emit("done", ok=False, text=str(e)[:600])
+
+
+def start(run: Run):
+    """Index the video here, with progress the page can show, then hand it to the agent."""
+    def go():
+        run.emit("user", text=run.meta["want"] if run.meta.get("base") else brief(run.meta))
+        run.set(status="indexing")
+        from .index import build
+        last = [-1.0]
+
+        def report(frac, msg):
+            if frac - last[0] >= 0.01 or frac >= 1:
+                last[0] = frac
+                run.emit("progress", frac=round(frac, 3), msg=msg)
+        with INDEXING:
+            meta = build(run.meta["video"], report=report)
+        run.emit("indexed", sentences=meta["n_sentences"], duration=meta["duration"])
+        if run.meta["status"] == "cancelled":
+            return
+        turn(run, change_prompt(run.meta, run.meta["want"]) if run.meta.get("base") else first_prompt(run.meta), None)
+    threading.Thread(target=_guard, args=(run, go), daemon=True).start()
+
+
+def brief(m: dict) -> str:
+    """The brief as the user would say it, for the conversation."""
+    head = f"Make a {m['length']:g} second clip" if m["length"] else "Make a short clip"
+    head += f" for {m['purpose']}" if m["purpose"] else ""
+    return f"{head}. {m['want']}" if m["want"] else f"{head}."
+
+
+def ask(run: Run, text: str):
+    text = " ".join(text.split())
+    if not text:
+        raise ValueError("say what to change")
+    if run.meta["status"] in ("starting", "indexing", "working"):
+        raise ValueError("the agent is still working; wait for it or cancel it")
+    if not run.meta["session"]:
+        raise ValueError("this run has no agent session to continue")
+    threading.Thread(target=_guard, args=(run, lambda: turn(run, change_prompt(run.meta, text), text)),
+                     daemon=True).start()
+
+
+def cancel(run: Run):
+    if run.meta["status"] not in ("starting", "indexing", "working"):
+        return
+    run.set(status="cancelled")
+    proc = run.proc
+    if proc and proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if not proc:
+        run.emit("done", ok=False, text="Cancelled.")

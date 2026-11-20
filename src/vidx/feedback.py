@@ -310,7 +310,7 @@ def feedback_text(output) -> str:
     if not new:
         n = len(edits(out))
         return (f"no new review of {Path(out).name}" + (f" ({n} seen before)" if n else "")
-                + ": the user saves changes on the review page, which review opens")
+                + ": the user saves changes in the vidx app, which review opens")
     kept = {}
     for kind in ("defaults", "rules", "glossary"):
         for item in profile()[kind]:

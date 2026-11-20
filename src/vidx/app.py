@@ -1,0 +1,443 @@
+"""The vidx app: brief an agent, watch it cut, change the clip by its words and see what vidx remembers.
+A small web server on 127.0.0.1 that answers only requests carrying its random key: in the first address,
+then in a cookie the first page load sets."""
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import __version__, cloud, edit, feedback, review, runs
+from .runs import uid
+
+UI = Path(__file__).with_name("ui")
+ASSETS = {"/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+          "/inter.woff2": "font/woff2"}
+VIDEOS = feedback.DATA / "videos.json"
+SETTINGS = feedback.DATA / "app.json"
+SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
+
+
+def settings() -> dict:
+    s = {"clips": str(Path.home() / "Movies" / "vidx"), "agent": "claude"}
+    if SETTINGS.exists():
+        s.update(json.loads(SETTINGS.read_text()))
+    return s
+
+
+def update_settings(body: dict) -> dict:
+    s = settings()
+    if body.get("agent") in runs.NAMES:
+        s["agent"] = body["agent"]
+    if body.get("clips"):
+        s["clips"] = str(Path(body["clips"]).expanduser())
+    with feedback.locked():
+        feedback._write(SETTINGS, s)
+    return s
+
+
+def indexed(path) -> dict | None:
+    try:
+        m = edit.index_dir(path) / "meta.json"
+        meta = json.loads(m.read_text()) if m.exists() else None
+    except (OSError, ValueError):
+        return None
+    return meta if meta and meta.get("version") == edit.VERSION else None
+
+
+def videos() -> list[dict]:
+    rows = json.loads(VIDEOS.read_text()) if VIDEOS.exists() else []
+    out = []
+    for v in rows:
+        p = Path(v["path"])
+        if p.is_file():
+            meta = indexed(p)
+            out.append({**v, "id": uid(p), "name": p.name, "indexed": bool(meta),
+                        "sentences": meta["n_sentences"] if meta else None})
+    return sorted(out, key=lambda v: -v["added"])
+
+
+def add_video(path: str) -> dict:
+    from .media import probe
+    p = Path(path).expanduser().resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"{path}: no such file")
+    info = probe(p)
+    if not info["width"]:
+        raise ValueError(f"{p.name} has no picture")
+    if not info["audio"]:
+        raise ValueError(f"{p.name} has no sound, so there is no speech to edit by")
+    with feedback.locked():
+        rows = json.loads(VIDEOS.read_text()) if VIDEOS.exists() else []
+        rows = [r for r in rows if r["path"] != str(p)]
+        rows.append({"path": str(p), "added": time.time(), "duration": info["duration"],
+                     "size": f"{info['width']}x{info['height']}"})
+        feedback._write(VIDEOS, rows)
+    return next(v for v in videos() if v["path"] == str(p))
+
+
+def clips() -> list[dict]:
+    """Every video vidx rendered that still exists, newest first."""
+    out = []
+    for path in (edit.CACHE / "renders").glob("*.json"):
+        try:
+            rec = json.loads(path.read_text())
+            o = Path(rec["output"])
+            mtime = o.stat().st_mtime
+        except (OSError, ValueError, KeyError):
+            continue
+        if "settings" not in rec:
+            continue
+        st = rec["settings"]
+        out.append({"id": uid(o), "output": str(o), "name": o.name, "source": rec["source"],
+                    "source_name": Path(rec["source"]).name, "size": st.get("size"), "purpose": st.get("purpose"),
+                    "duration": round(rec["card"][1] if rec.get("card") else sum(e - s for s, e in rec["cuts"]), 2),
+                    "captions": st.get("captions"), "time": mtime})
+    return sorted(out, key=lambda c: -c["time"])
+
+
+def clip(cid: str) -> dict:
+    found = next((c for c in clips() if c["id"] == cid), None)
+    if not found:
+        raise LookupError("no such clip: it may have been moved or deleted")
+    return found
+
+
+def clip_state(cid: str) -> dict:
+    c = clip(cid)
+    st = review.state(c["output"])
+    rec = review.record(c["output"])
+    st.update(id=cid, cues=rec.get("cues") or [], card=rec.get("card"), source=rec["source"],
+              source_id=uid(rec["source"]), runs=runs.for_output(c["output"]))
+    return st
+
+
+def output_for(video: str, purpose: str | None) -> str:
+    folder = Path(settings()["clips"]).expanduser()
+    stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80]
+    path = folder / f"{stem}.mp4"
+    n = 2
+    while path.exists():
+        path, n = folder / f"{stem}-{n}.mp4", n + 1
+    return str(path)
+
+
+def find_video(vid: str) -> dict:
+    """A recording in the library, or the source of a clip vidx rendered."""
+    v = next((v for v in videos() if v["id"] == vid), None)
+    if v:
+        return v
+    src = next((c["source"] for c in clips() if uid(c["source"]) == vid), None)
+    if not src or not Path(src).is_file():
+        raise LookupError("no such recording")
+    return {"id": vid, "path": src, "name": Path(src).name, "indexed": bool(indexed(src))}
+
+
+def transcript(vid: str) -> dict:
+    v = find_video(vid)
+    if not v["indexed"]:
+        return {**v, "sentences": None}
+    idx = edit.Index(v["path"])
+    return {**v, "sentences": [{k: s[k] for k in ("i", "s", "e", "w0", "w1", "text")} for s in idx.sentences]}
+
+
+def thumb(path: str, t: float) -> bytes:
+    """A small picture of a video, cached by the file's path, size and time."""
+    from .media import frames
+    p = Path(path)
+    st = p.stat()
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.1f}".encode()).hexdigest()[:16]
+    cached = edit.CACHE / "thumbs" / f"{key}.jpg"
+    if not cached.exists():
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_bytes(frames(p, [t], 480)[0][1])
+    return cached.read_bytes()
+
+
+def remembers() -> dict:
+    rows = [{"id": e["id"], "time": e["time"], "name": Path(e["output"]).name, "purpose": e.get("purpose"),
+             "cost": e["cost"]} for e in feedback.edits()]
+    return {"profile": feedback.profile(), "edits": rows}
+
+
+def about() -> dict:
+    try:
+        cfg = cloud.config()
+        listener = {"configured": bool(cfg), "host": cfg and cfg["host"], "model": cfg and cfg["model"]}
+    except ValueError as e:
+        listener = {"configured": False, "error": str(e)}
+    return {"version": __version__, "data": str(feedback.DATA), "cache": str(edit.CACHE), "cloud": listener,
+            "settings": settings(), "agents": runs.statuses()}
+
+
+def pick() -> str | None:
+    """The Mac's own file picker; None when the user cancels."""
+    script = 'POSIX path of (choose file with prompt "Choose a recording to make a clip from" of type {"public.movie"})'
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    if r.returncode:
+        if "-128" in r.stderr:
+            return None
+        raise RuntimeError(f"the file picker failed: {r.stderr.strip()[:200]}")
+    return r.stdout.strip()
+
+
+def known_path(path: str) -> bool:
+    p = str(Path(path).expanduser().resolve())
+    return any(p == v["path"] for v in videos()) or any(p == c["output"] for c in clips()) \
+        or p.startswith(str(feedback.DATA)) or p == str(Path(settings()["clips"]).expanduser())
+
+
+class App:
+    """One server per process; the MCP server starts it on the first review call."""
+
+    def __init__(self):
+        self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
+
+    def start(self, port=0) -> int:
+        if not self.server:
+            self.server = ThreadingHTTPServer(("127.0.0.1", port), handler(self))
+            self.server.daemon_threads = True
+            threading.Thread(target=self.server.serve_forever, daemon=True).start()
+            threading.Thread(target=runs.statuses, daemon=True).start()  # so the first page has them ready
+        return self.server.server_address[1]
+
+    def url(self, route="", port=0) -> str:
+        return f"http://127.0.0.1:{self.start(port)}/?k={self.key}" + (f"#{route}" if route else "")
+
+    def clip_url(self, output, port=0) -> str:
+        out = str(Path(output).expanduser().resolve())
+        review.record(out)
+        return self.url(f"/clip/{uid(out)}", port)
+
+
+def open_page(url: str) -> bool:
+    """Open the page in the default browser, unless VIDX_NO_BROWSER is set."""
+    if os.environ.get("VIDX_NO_BROWSER"):
+        return False
+    subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
+def handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):  # stdout belongs to the MCP connection
+            pass
+
+        @property
+        def port(self) -> int:
+            return app.server.server_address[1]
+
+        def host_ok(self) -> bool:
+            return self.headers.get("Host") in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+
+        def key_ok(self, query: dict) -> bool:
+            jar = dict(c.strip().split("=", 1) for c in (self.headers.get("Cookie") or "").split(";") if "=" in c)
+            key = query.get("k", [""])[0] or self.headers.get("X-Vidx-Key") or jar.get(f"vidx{self.port}", "")
+            return secrets.compare_digest(key, app.key)
+
+        def reply(self, code: int, body: bytes, ctype="application/json", headers=()):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in headers:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_json(self, obj, code=200):
+            self.reply(code, json.dumps(obj).encode())
+
+        def body(self) -> dict:
+            return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+
+        def route(self):
+            url = urllib.parse.urlparse(self.path)
+            query, path = urllib.parse.parse_qs(url.query), url.path
+            if not self.host_ok():
+                return self.reply(403, b"forbidden", "text/plain")
+            if path in ASSETS:
+                return self.reply(200, (UI / path[1:]).read_bytes(), ASSETS[path])
+            if not self.key_ok(query):
+                return self.reply(403, b"Open vidx with the address `vidx app` printed.", "text/plain; charset=utf-8")
+            if path == "/":
+                cookie = f"vidx{self.port}={app.key}; Path=/; HttpOnly; SameSite=Strict"
+                return self.reply(200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8",
+                                  [("Set-Cookie", cookie)])
+            parts = path.strip("/").split("/")
+            if parts[0] != "api" or len(parts) < 2:
+                return self.reply(404, b"not found", "text/plain")
+            post = self.command == "POST"
+            what, rid, sub = parts[1], parts[2] if len(parts) > 2 else None, parts[3] if len(parts) > 3 else None
+            if what == "home":
+                return self.send_json({"videos": videos(), "clips": clips()[:30], "runs": runs.recent(12),
+                                       "agents": runs.statuses(), "settings": settings()})
+            if what == "about":
+                if query.get("fresh"):
+                    runs.statuses(fresh=True)
+                return self.send_json(about())
+            if what == "settings" and post:
+                return self.send_json(update_settings(self.body()))
+            if what == "pick" and post:
+                chosen = pick()
+                return self.send_json({"video": add_video(chosen) if chosen else None})
+            if what == "videos" and post and not rid:
+                return self.send_json({"video": add_video(self.body()["path"])})
+            if what == "videos" and rid:
+                v = find_video(rid)
+                if sub == "file":
+                    return self.file(v["path"])
+                if sub == "thumb":
+                    return self.reply(200, thumb(v["path"], min(30.0, v.get("duration", 10.0) * 0.1)), "image/jpeg")
+                return self.send_json(transcript(rid))
+            if what == "runs" and post and not rid:
+                return self.send_json(self.new_run(self.body()))
+            if what == "runs" and rid:
+                run = runs.get(rid)
+                if sub == "events":
+                    return self.events(run, int(self.headers.get("Last-Event-ID") or query.get("from", ["-1"])[0]) + 1)
+                if sub == "ask" and post:
+                    runs.ask(run, self.body().get("text", ""))
+                    return self.send_json({"ok": True})
+                if sub == "cancel" and post:
+                    runs.cancel(run)
+                    return self.send_json({"ok": True})
+                return self.send_json(run.view())
+            if what == "clips" and rid:
+                c = clip(rid)
+                if sub is None:
+                    return self.send_json(clip_state(rid))
+                if sub == "video":
+                    return self.file(c["output"])
+                if sub == "thumb":
+                    return self.reply(200, thumb(c["output"], min(1.5, c["duration"] / 2)), "image/jpeg")
+                if sub == "frame":
+                    from .media import frames
+                    return self.reply(200, frames(c["source"], [float(query["t"][0])], 640)[0][1], "image/jpeg")
+                if sub == "search":
+                    idx = edit.Index(c["source"])
+                    return self.send_json([{k: s[k] for k in ("s", "e", "w0", "w1", "text")}
+                                           for s in edit.rank(idx, query.get("q", [""])[0], 8)])
+                if sub == "save" and post:
+                    r = review.save(c["output"], self.body(), app.lock)
+                    r["state"] = clip_state(rid)
+                    return self.send_json(r)
+                if sub == "check" and post:
+                    from .capcheck import report_text, run as check
+                    return self.send_json({"report": report_text(check(c["output"]))})
+                if sub == "ask" and post:
+                    return self.send_json(self.change(c, self.body()))
+            if what == "defaults":
+                return self.send_json(feedback.defaults(query.get("purpose", [None])[0]))
+            if what == "remembers":
+                return self.send_json(remembers())
+            if what == "keep" and post:
+                return self.send_json({"kept": feedback.keep(self.body()["items"]), "profile": feedback.profile()})
+            if what == "forget" and post:
+                return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
+            if what == "reveal" and post:
+                target = self.body()["path"]
+                if not known_path(target):
+                    raise ValueError("vidx shows only its own videos and folders in Finder")
+                if target == settings()["clips"]:
+                    Path(target).expanduser().mkdir(parents=True, exist_ok=True)
+                subprocess.run(["open", "-R", target] if Path(target).is_file() else ["open", target], check=False)
+                return self.send_json({"ok": True})
+            return self.reply(404, b"not found", "text/plain")
+
+        def new_run(self, b: dict) -> dict:
+            v = next((v for v in videos() if v["id"] == b.get("video")), None)
+            if not v:
+                raise LookupError("choose a video first")
+            agent = b.get("agent") or settings()["agent"]
+            size = b.get("size") or None
+            if size not in (None, *SHAPES):
+                raise ValueError(f"unknown shape {size}")
+            length = float(b["length"]) if b.get("length") not in (None, "") else None
+            if length is not None and not 5 <= length <= 600:
+                raise ValueError("give a length between 5 and 600 seconds")
+            purpose = " ".join(str(b.get("purpose") or "").split()) or None
+            want = " ".join(str(b.get("want") or "").split())
+            run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose))
+            runs.start(run)
+            return {"id": run.id}
+
+        def change(self, c: dict, b: dict) -> dict:
+            """Ask for a change to a clip: continue its last run's session, or start a new one from the clip."""
+            text = " ".join(str(b.get("text") or "").split())
+            last = next((m for m in runs.for_output(c["output"]) if m.get("agent")), None)
+            same_agent = not b.get("agent") or b["agent"] == (last or {}).get("agent")
+            if last and runs.get(last["id"]).meta.get("session") and same_agent:
+                run = runs.get(last["id"])
+                runs.ask(run, text)
+                return {"id": run.id}
+            if not text:
+                raise ValueError("say what to change")
+            st = review.record(c["output"])["settings"]
+            run = runs.new_run(b.get("agent") or settings()["agent"], c["source"], text, st.get("purpose"),
+                               st.get("length"), st.get("size"), c["output"], base={"clip": c["id"]})
+            runs.start(run)
+            return {"id": run.id}
+
+        def events(self, run: runs.Run, n: int):
+            """Server-sent events: every event of the run from n on, then new ones as they happen."""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while True:
+                with run.cond:
+                    if n >= len(run.events):
+                        run.cond.wait(15)
+                    batch = run.events[n:]
+                if not batch:
+                    self.wfile.write(b": still here\n\n")
+                for ev in batch:
+                    self.wfile.write(f"id: {ev['n']}\ndata: {json.dumps(ev)}\n\n".encode())
+                n += len(batch)
+                self.wfile.flush()
+
+        def file(self, path: str):
+            ctype = "video/webm" if path.lower().endswith(".webm") else "video/mp4"  # Chrome plays H.264 .mov as mp4
+            size = os.path.getsize(path)
+            start, end = 0, size - 1
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+            if m and (m[1] or m[2]):
+                start, end = (int(m[1]), int(m[2]) if m[2] else size - 1) if m[1] else (size - int(m[2]), size - 1)
+                end = min(end, size - 1)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0 and (chunk := f.read(min(1 << 16, left))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+
+        def handle_one(self):
+            try:
+                self.route()
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the browser closed a video range or an event stream it no longer needs
+            except (OSError, LookupError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as e:
+                try:
+                    self.send_json({"error": str(e)}, 400)
+                except OSError:
+                    pass
+
+        do_GET = do_POST = handle_one
+
+    return Handler

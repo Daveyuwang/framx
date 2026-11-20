@@ -1,6 +1,6 @@
 # vidx
 
-vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, looks at frames, plans cuts that never land inside a word, renders them with captions and an optional end card, and checks the captions in the result against its sound. You review the result on a local page, change it word by word, and vidx keeps what you choose to remember for the next edit. vidx runs as an MCP server for Claude Code, Codex and other MCP clients, and as a command line tool.
+vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, looks at frames, plans cuts that never land inside a word, renders them with captions and an optional end card, and checks the captions in the result against its sound. You review the result in the vidx app, change it word by word, and vidx keeps what you choose to remember for the next edit. vidx runs as a local app that drives Claude Code or Codex for you, as an MCP server for those and other MCP clients, and as a command line tool.
 
 ## Requirements
 
@@ -17,6 +17,16 @@ From a clone of this repository:
 ```bash
 uv tool install .
 ```
+
+## The vidx app
+
+```bash
+vidx app
+```
+
+This opens vidx in your browser. Choose a recording, say what the clip is for and how long it should be, and pick Claude Code or Codex. vidx indexes the recording on your Mac, then runs the agent's own command line tool on your subscription, headless, with only vidx's tools allowed: it cannot run shell commands or touch other files. You watch the passages it picks light up in the transcript and land on the timeline. When the clip is rendered you can play it, change it word by word, ask the agent for more changes in the same conversation, check its captions, and see and forget what vidx remembers.
+
+The app needs Claude Code or Codex installed and signed in (`claude`, or `codex login`); Settings shows what vidx found. It serves pages on 127.0.0.1 only, and only to the browser that opened the address `vidx app` printed. New clips go to `~/Movies/vidx`.
 
 ## Use with Claude Code
 
@@ -35,8 +45,8 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge into the pause next to it, clear of the words' sound, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong. |
 | `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, cropped around a focus point or padded, with captions burned in from the transcript. A caption never runs past its cut. It can close on a title card over the blurred last picture, and with `length` the card takes whatever the cuts leave of an exact total. An `.srt` copy is written next to the video. Warns about edges that clip a word. Size, fit and captions left out come from your preferences for the video's `purpose`. It replaces an existing file only if vidx rendered it. |
 | `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words, captions that stay on screen past a cut, and, for videos vidx rendered, edges that clip a word. |
-| `review` | Opens the review page of a rendered video in your browser. |
-| `feedback` | Tells the agent what you changed on the review page: passages dropped, added or trimmed, caption words corrected, settings, your note, and the edit cost. |
+| `review` | Opens a rendered video in the vidx app in your browser. |
+| `feedback` | Tells the agent what you changed in the app: passages dropped, added or trimmed, caption words corrected, settings, your note, and the edit cost. |
 | `profile` | Your preferences: setting defaults, rules and spellings, the ones related to the video's purpose first. |
 | `remember`, `forget` | Add a rule you confirmed, or remove a preference by its id. |
 
@@ -64,9 +74,9 @@ opencode 2 reads `~/.config/opencode/opencode.json`:
 
 ## Review and preferences
 
-After a render, the agent can call `review`, or you run `vidx review clip.mp4`. The page plays the video and lists its cuts as text. Click a word to start or end a cut there, or to correct its spelling; drop, reorder or add passages by searching what is said; change the shape, crop focus (drawn on a frame of the source), captions, end card and length; leave a note. Save renders the new version to the same file.
+Open a clip in the app, or after a render let the agent call `review`, or run `vidx review clip.mp4`. The editor plays the video and lists its passages as text. Click a word to start or end a passage there, leave it out, or correct its spelling; drop or reorder passages, or add sentences from the source transcript; change the shape, crop focus (drawn on a frame of the source), captions, end card and length; leave a note. Save and render writes the new version to the same file.
 
-Each save is logged with what changed and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting and one per corrected caption word, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The page then offers what to remember: a changed size, fit or captions setting as a default for that kind of video, a corrected name as a spelling for every video, and your note as a rule. Nothing is kept without your tick.
+Each save is logged with what changed and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting and one per corrected caption word, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The app then offers what to remember: a changed size, fit or captions setting as a default for that kind of video, a corrected name as a spelling for every video, and your note as a rule. Nothing is kept without your tick.
 
 The agent reads your changes with `feedback`, words the lasting preferences it sees (what to keep or cut, pacing, tone) as short rules, and stores the ones you confirm with `remember`. Before the next edit it calls `profile` with the video's purpose and gets the related rules first; `render` applies the setting defaults, and `index_video` applies the spellings, also to videos indexed before.
 
@@ -77,6 +87,7 @@ Preferences and the review log stay on your Mac in `~/Library/Application Suppor
 The same tools as commands:
 
 ```bash
+vidx app
 vidx index talk.mp4 --names "Ada Lovelace" "Analytical Engine"
 vidx search talk.mp4 "the engine could compose music"
 vidx frames talk.mp4 62.5 140.2 --out stills

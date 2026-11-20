@@ -28,7 +28,7 @@ INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Ti
    on a title card; with length, the card fills the cuts up to an exact total. Captions, size and fit you leave
    out come from the user's profile. It warns about edges that clip a word.
 5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
-6. review opens the result on a page where the user changes it word by word and renders it again. When they
+6. review opens the result in the vidx app, where the user changes it word by word and renders it again. When they
    are done, feedback says what they changed: word the lasting preferences it shows as short rules, confirm
    them with the user, and store those with remember.
 Always pass absolute paths."""
@@ -177,27 +177,27 @@ def check_video(
     return report_text(run(video, source, None, progress(ctx)))
 
 
-PAGES = None  # the review page server, started on first use
+APP = None  # the vidx app's server, started on first use
 
 
 @tool()
 def review(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
-    """Open the review page of a rendered video in the user's browser. There the user moves cut edges word by
+    """Open a rendered video in the vidx app in the user's browser. There the user moves cut edges word by
     word, drops, reorders or adds passages, fixes caption words, changes the shape, crop, captions, end card
-    and length, leaves a note, and renders again to the same file. Call feedback when they are done."""
-    global PAGES
-    from .review import Review, open_page
-    PAGES = PAGES or Review()
-    url = PAGES.url(video)
+    and length, and renders again to the same file. Call feedback when they are done."""
+    global APP
+    from .app import App, open_page
+    APP = APP or App()
+    url = APP.clip_url(video)
     opened = open_page(url)
-    return (f"{'opened' if opened else 'open'} the review page of {Path(video).name}: {url}\n"
+    return (f"{'opened' if opened else 'open'} {Path(video).name} in the vidx app: {url}\n"
             "It works while this session runs. Ask the user to save their changes there and to tell you when "
             "they are done; then call feedback.")
 
 
 @tool()
 def feedback(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
-    """What the user changed on the review page since you last asked: passages dropped, added or trimmed,
+    """What the user changed in the vidx app since you last asked: passages dropped, added or trimmed,
     caption words corrected, settings changed, their note, the edit cost, and what they kept as preferences."""
     return fb.feedback_text(video)
 
