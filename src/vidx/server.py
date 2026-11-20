@@ -18,12 +18,15 @@ INSTRUCTIONS = """vidx is an editing bench on this Mac. You are the editor: you 
 shows you the material, renders exactly what you ask and measures the result. Times are seconds.
 See and hear the material:
 - media: what a file or folder holds. index_video, once per video: the transcript with word timing and the
-  shots (speech=false for footage without talk). transcript and search: what is said and when.
+  shots (speech=false for footage without talk). transcript and search: what is said and when. fix_words
+  corrects words the transcript got wrong, so captions show them right.
 - shots: contact sheets of a video's shots, or of a frame every few seconds. frames: full pictures at given times.
 - music: a track's tempo, beats, bars, sections by energy and how it ends. You cannot hear it; cut to these.
 Plan exactly:
 - plan_cuts: for speech, moves cut edges into the pauses, clear of the words' sound, and fits a length.
 - snap: moves times to the nearest beat, bar, shot change or pause.
+- narrate: speaks a script you write with a voice on this Mac, for a cut that needs a narrator, and says when
+  each sentence falls, so pictures can follow the lines.
 Render:
 - render: parts of one video back to back (video and cuts), or any edit as a timeline: clips from several
   files, stills, title cards, speed, transitions, overlays, text, music and other sound with ducking under
