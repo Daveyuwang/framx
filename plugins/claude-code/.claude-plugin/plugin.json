@@ -1,0 +1,8 @@
+{
+  "name": "vidx",
+  "version": "0.1.0",
+  "description": "Cut clips from long recordings by what is said in them, on this Mac: the vidx tools, and /vidx to open the vidx app or make a clip.",
+  "author": {"name": "vidx"},
+  "license": "Apache-2.0",
+  "keywords": ["video", "clips", "captions", "transcript", "editing"]
+}

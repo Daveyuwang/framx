@@ -18,6 +18,42 @@ From a clone of this repository:
 uv tool install .
 ```
 
+Or without a clone:
+
+```bash
+uv tool install git+https://github.com/Daveyuwang/vidx
+```
+
+## Use it as a plugin
+
+This repository is a plugin marketplace for Claude Code and for Codex. The plugin starts vidx's MCP server and adds a `vidx` skill. It runs the `vidx` command, so install vidx first.
+
+In Claude Code:
+
+```bash
+claude plugin marketplace add Daveyuwang/vidx
+```
+
+```bash
+claude plugin install vidx@vidx
+```
+
+Then type `/vidx` to open the vidx app, or `/vidx a 45-second LinkedIn reel from ~/Movies/talk.mp4` to have the session make the clip with the vidx tools and open it for review. Clips you start in an app opened this way run on the session's model; an app started with `vidx app` uses your Claude Code or Codex model setting.
+
+In Codex:
+
+```bash
+codex plugin marketplace add Daveyuwang/vidx
+```
+
+```bash
+codex plugin add vidx@vidx
+```
+
+Then ask Codex for a clip or for the vidx app; it loads the vidx skill when the request fits.
+
+To run your own build of vidx, or to give it environment variables such as the cloud listener's settings, make an executable `~/.config/vidx/launch` that runs vidx with the arguments it gets. The plugin runs it in place of the `vidx` command.
+
 ## The vidx app
 
 ```bash
@@ -45,6 +81,7 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge into the pause next to it, clear of the words' sound, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong, including cuts that run over twice the length you keep for the video's `purpose`. |
 | `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, cropped around a focus point or padded, with captions burned in from the transcript. A caption never runs past its cut. It can close on a title card over the blurred last picture, and with `length` the card takes whatever the cuts leave of an exact total. An `.srt` copy is written next to the video. Warns about edges that clip a word. Size, fit and captions left out come from your preferences for the video's `purpose`, and it refuses cuts over twice the length you keep for that purpose unless `length` is given. It replaces an existing file only if vidx rendered it. |
 | `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words, captions that stay on screen past a cut, and, for videos vidx rendered, edges that clip a word. |
+| `app` | Opens the vidx app in your browser. With `model`, clips started there run on that model. |
 | `review` | Opens a rendered video in the vidx app in your browser. |
 | `feedback` | Tells the agent what you changed in the app: passages dropped, added or trimmed, caption words corrected, settings, your note, and the edit cost. |
 | `profile` | Your preferences: setting defaults, rules and spellings, the ones related to the video's purpose first. |

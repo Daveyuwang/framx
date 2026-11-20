@@ -356,6 +356,9 @@ async function editor(kind, id) {
       case "user":
         E.convo.push({ type: "user", text: ev.text });
         break;
+      case "agent":
+        E.model = ev.model;
+        break;
       case "say":
         E.convo.push({ type: "say", text: ev.text, error: ev.error });
         break;
@@ -721,7 +724,8 @@ async function editor(kind, id) {
         }))));
       } else if (item.type === "done") {
         box.append(h("div", { class: `status-line${item.ok ? "" : ""}` }, item.ok ? h("span", { class: "dot ok" }) : h("span", { class: "dot bad" }),
-          item.ok ? `Finished in ${mins(item.secs || 0)}` : (item.text === "Cancelled." ? "Cancelled" : `Stopped: ${item.text}`)));
+          item.ok ? `Finished in ${mins(item.secs || 0)}${E.model || E.run?.model ? ` on ${E.model || E.run.model}` : ""}`
+            : (item.text === "Cancelled." ? "Cancelled" : `Stopped: ${item.text}`)));
       }
     }
     pane.append(box);
@@ -1069,6 +1073,7 @@ async function settings(fresh) {
   h("div", { class: "panel card-pad" }, h("div", { class: "items" }, d.agents.map((a) => h("div", { class: "status-row" },
     h("span", { class: `dot ${a.ready ? "ok" : a.path ? "warn" : "bad"}` }),
     h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.detail),
+      d.models?.[a.id] ? h("span", { class: "meta block" }, `Runs on ${d.models[a.id].model || "its default model"} (${d.models[a.id].from})`) : null,
       a.path ? h("span", { class: "meta block" }, `${a.version || ""} at ${a.path}`) : null)))),
   h("div", { class: "setrow" }, h("span", { class: "field-label" }, "Start new clips with"),
     h("div", { class: "seg", role: "group", "aria-label": "Default agent" }, d.agents.map((a) => h("button", { type: "button",

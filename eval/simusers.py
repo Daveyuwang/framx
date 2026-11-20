@@ -42,7 +42,7 @@ HERE = Path(__file__).resolve().parent
 SPEC = json.loads((HERE / "preferences.json").read_text())
 METHODS = ("none", "cipher", "vidx", "vidx-len", "oracle")
 PLANNER = "claude-sonnet-5-5"
-USER = "gpt-6.1-sol"
+USER = "gpt-6.2-sol"
 CODEX = os.environ.get("VIDX_EVAL_CODEX") or shutil.which("codex") or \
     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
 # Subscription logins only: no API keys and none of the caller's session variables reach the CLIs.

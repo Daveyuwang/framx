@@ -69,6 +69,8 @@ def main():
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
     ap = sub.add_parser("app", help="open the vidx app in your browser (serves until Ctrl-C)")
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--model", help="the model clips started in the app run on, such as claude-opus-5-5 "
+                                    "(default: your Claude Code or Codex setting)")
     v = sub.add_parser("review", help="open a rendered video in the vidx app (serves until Ctrl-C)")
     v.add_argument("video")
     v.add_argument("--port", type=int, default=0)
@@ -115,7 +117,10 @@ def main():
             print(report_text(run(a.video, a.source, a.cloud, progress)))
         elif a.cmd in ("app", "review"):
             from .app import App, open_page
-            url = App().url(port=a.port) if a.cmd == "app" else App().clip_url(a.video, a.port)
+            page = App()
+            if a.cmd == "app" and a.model:
+                page.use_model(a.model)
+            url = page.url(port=a.port) if a.cmd == "app" else page.clip_url(a.video, a.port)
             print(url, flush=True)
             open_page(url)
             print("serving the vidx app; Ctrl-C stops it", file=sys.stderr)

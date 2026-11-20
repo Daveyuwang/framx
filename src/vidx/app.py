@@ -175,6 +175,18 @@ def remembers() -> dict:
     return {"profile": prof, "edits": rows}
 
 
+def models(app: "App") -> dict:
+    """The model each agent's runs use, and where that comes from."""
+    out = {}
+    for agent in runs.NAMES:
+        if app.models.get(agent):
+            out[agent] = {"model": app.models[agent], "from": "the session that opened vidx"}
+        else:
+            got, where = runs.default_model(agent)
+            out[agent] = {"model": got, "from": where}
+    return out
+
+
 def about() -> dict:
     try:
         cfg = cloud.config()
@@ -207,6 +219,11 @@ class App:
 
     def __init__(self):
         self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
+        self.models = {}  # the model of the harness session that opened the app, per agent
+
+    def use_model(self, model: str):
+        """Runs this app starts with that agent use the model of the session that opened it."""
+        self.models["claude" if model.startswith("claude") else "codex"] = model
 
     def start(self, port=0) -> int:
         if not self.server:
@@ -290,7 +307,7 @@ def handler(app: App):
             if what == "about":
                 if query.get("fresh"):
                     runs.statuses(fresh=True)
-                return self.send_json(about())
+                return self.send_json({**about(), "models": models(app)})
             if what == "settings" and post:
                 return self.send_json(update_settings(self.body()))
             if what == "pick" and post:
@@ -376,7 +393,8 @@ def handler(app: App):
                 raise ValueError("give a length between 5 and 600 seconds")
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
             want = " ".join(str(b.get("want") or "").split())
-            run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose))
+            run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose),
+                               model=app.models.get(agent))
             runs.start(run)
             return {"id": run.id}
 
@@ -392,8 +410,9 @@ def handler(app: App):
             if not text:
                 raise ValueError("say what to change")
             st = review.record(c["output"])["settings"]
-            run = runs.new_run(b.get("agent") or settings()["agent"], c["source"], text, st.get("purpose"),
-                               st.get("length"), st.get("size"), c["output"], base={"clip": c["id"]})
+            agent = b.get("agent") or settings()["agent"]
+            run = runs.new_run(agent, c["source"], text, st.get("purpose"), st.get("length"), st.get("size"),
+                               c["output"], base={"clip": c["id"]}, model=app.models.get(agent))
             runs.start(run)
             return {"id": run.id}
 

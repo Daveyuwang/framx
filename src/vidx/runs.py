@@ -80,6 +80,20 @@ def status(agent: str, fresh=False) -> dict:
     return out
 
 
+def default_model(agent: str) -> tuple[str | None, str]:
+    """The model a run uses when nobody named one, and where that comes from: the user's own setting for
+    the agent's command line tool, else the tool's default."""
+    try:
+        if agent == "claude":
+            got = json.loads((Path.home() / ".claude" / "settings.json").read_text()).get("model")
+        else:
+            import tomllib
+            got = tomllib.loads((Path.home() / ".codex" / "config.toml").read_text()).get("model")
+    except (OSError, ValueError):
+        got = None
+    return (got, f"your {NAMES[agent]} setting") if got else (None, f"{NAMES[agent]}'s default")
+
+
 def statuses(fresh=False) -> list[dict]:
     """Both agents' status, asked at the same time."""
     out = {}
@@ -197,13 +211,13 @@ class Run:
 
 
 def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str,
-            base: dict | None = None) -> Run:
+            base: dict | None = None, model: str | None = None) -> Run:
     if agent not in NAMES:
         raise ValueError(f"unknown agent {agent}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
     run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
                "size": size, "output": output, "status": "starting", "session": None, "created": time.time(),
-               "turns": 0, "base": base})
+               "turns": 0, "base": base, "model": model or default_model(agent)[0]})
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
     LIVE[rid] = run
@@ -267,24 +281,25 @@ def change_prompt(m: dict, text: str) -> str:
             "rendering. Do not call review.")
 
 
-def command(agent: str, path: str, prompt: str, session: str | None, folder: Path) -> list[str]:
+def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None) -> list[str]:
     server = [sys.executable, "-m", "vidx", "mcp"]
     if agent == "claude":
         cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
                 "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__vidx",
-                "--disallowedTools", "mcp__vidx__review", "--permission-mode", "dontAsk",
-                "--setting-sources", "project", "--disable-slash-commands"] + (["--resume", session] if session else [])
+                "--disallowedTools", "mcp__vidx__review", "mcp__vidx__app", "--permission-mode", "dontAsk",
+                "--setting-sources", "project", "--disable-slash-commands"] + (["--model", model] if model else []) \
+            + (["--resume", session] if session else [])
     # Codex starts MCP servers with a short list of environment variables: pass vidx's settings on, and its
     # key by name only, so it never shows in the process list
     ours = sorted(k for k in os.environ if k.startswith("VIDX_"))
     plain = ", ".join(f"{k} = {json.dumps(os.environ[k])}" for k in ours if not k.endswith("_KEY"))
     conf = [f"mcp_servers.vidx.command={json.dumps(server[0])}", f"mcp_servers.vidx.args={json.dumps(server[1:])}",
             "mcp_servers.vidx.startup_timeout_sec=60", "mcp_servers.vidx.tool_timeout_sec=1800",
-            'mcp_servers.vidx.default_tools_approval_mode="approve"', 'mcp_servers.vidx.disabled_tools=["review"]',
+            'mcp_servers.vidx.default_tools_approval_mode="approve"', 'mcp_servers.vidx.disabled_tools=["review", "app"]',
             f"mcp_servers.vidx.env={{{plain}}}",
             f"mcp_servers.vidx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}"]
-    opts = ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", str(folder)]
+    opts = ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", str(folder)] + (["-m", model] if model else [])
     flags = [x for c in conf for x in ("-c", c)]
     return [path, "exec", *opts, *flags, *(["resume", session] if session else []), prompt]
 
@@ -299,6 +314,8 @@ class Claude:
         t = ev.get("type")
         if t == "system" and ev.get("subtype") == "init":
             self.session = ev.get("session_id")
+            if ev.get("model"):
+                yield "agent", {"model": ev["model"]}
             state = {s["name"]: s["status"] for s in ev.get("mcp_servers") or []}.get("vidx")
             if state and state != "connected":
                 yield "say", {"text": f"vidx's tools did not start ({state}).", "error": True}
@@ -392,7 +409,8 @@ def turn(run: Run, prompt: str, shown: str | None):
     parser = Claude() if agent == "claude" else Codex()
     started_at = time.time()
     with (run.folder / "agent.err").open("a") as err:
-        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder), cwd=run.folder,
+        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model")),
+                                    cwd=run.folder,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
                                     start_new_session=True)
         for line in run.proc.stdout:

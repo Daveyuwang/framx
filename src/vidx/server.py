@@ -185,15 +185,36 @@ def check_video(
 APP = None  # the vidx app's server, started on first use
 
 
+def the_app():
+    global APP
+    from .app import App
+    APP = APP or App()
+    return APP
+
+
+@tool()
+def app(
+    model: Annotated[str | None, Field(description="your own model id, such as claude-opus-5-5 or gpt-6.2-sol: clips "
+                                                   "the user starts in the app then run on it")] = None,
+) -> str:
+    """Open the vidx app in the user's browser: their clips and recordings, a form for a new clip that Claude
+    Code or Codex then cuts while the user watches, the word-level editor and what vidx remembers. It works
+    while this session runs."""
+    from .app import open_page
+    page = the_app()
+    if model:
+        page.use_model(model)
+    url = page.url()
+    return f"{'opened' if open_page(url) else 'open'} the vidx app: {url}\nIt works while this session runs."
+
+
 @tool()
 def review(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
     """Open a rendered video in the vidx app in the user's browser. There the user moves cut edges word by
     word, drops, reorders or adds passages, fixes caption words, changes the shape, crop, captions, end card
     and length, and renders again to the same file. Call feedback when they are done."""
-    global APP
-    from .app import App, open_page
-    APP = APP or App()
-    url = APP.clip_url(video)
+    from .app import open_page
+    url = the_app().clip_url(video)
     opened = open_page(url)
     return (f"{'opened' if opened else 'open'} {Path(video).name} in the vidx app: {url}\n"
             "It works while this session runs. Ask the user to save their changes there and to tell you when "
