@@ -352,7 +352,9 @@ def render(
     levels), with a limiter on the loudest peaks. Captions come from the transcripts of indexed clips and voice
     tracks; "caption_style" changes their height ("size", a fraction of the frame height), where their bottom
     edge sits ("position", 0 at the top to 1 at the bottom) and puts a box behind them. To change a caption's
-    words, correct the transcript with fix_words and render again. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
+    words, correct the transcript with fix_words and render again. For speech vidx does not transcribe (another
+    language, a song), write the lines yourself: "subtitles": [{"start": s, "end": s, "text": "..."}], in output
+    seconds, drawn like captions. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
     file only if vidx rendered it."""
     from .render import render as simple, render_timeline, report
     if timeline:
@@ -366,7 +368,7 @@ def render(
         idx = edit.Index(video)
         tl = tls.from_cuts(idx.source, [[edit.secs(s), edit.secs(e)] for s, e in cuts], idx.meta.get("fps") or 30.0, captions,
                            size, fit, focus, end_card, card_seconds, length, purpose)
-        tl.update(audio=audio or [], loudness=tls.LOUDNESS if audio else None)
+        tl.update(audio=audio or [])
         return report(render_timeline(tl, output, draft, dry_run))
     return report(simple(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
                          purpose, audio=audio))

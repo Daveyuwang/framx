@@ -73,7 +73,7 @@ def script(n: dict, cues: list) -> str | None:
                     ass_colour(boxed) if boxed else "&H00000000", 3 if boxed else 1, 2, cap_margin),
               style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
               style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
-    events = [f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{ass_text(t)}" for s, e, t in cues]
+    events = [f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{ass_text(t)}" for s, e, t in [*cues, *n["subtitles"]]]
     for c, (s, e) in zip(n["video"], timeline.times(n)):
         if c["kind"] == "title":
             text = "{\\fad(250,0)}" + ass_text(c["title"][0]) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, c["title"][1:])) if c["title"][1:] else "")
@@ -318,7 +318,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
         "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
         "clipped": clipped, "card": cards[-1] if card else None,
-        "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if o["kind"] == "text"],
+        "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if o["kind"] == "text"] + [x[:2] for x in n["subtitles"]],
         "sound": stats, "settings": settings}))
     result.update(duration=info["duration"], sound=stats)
     return result
@@ -340,7 +340,7 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
     if limit and length is None and (why := feedback.too_long(purpose, content)):
         raise ValueError(why)
     tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
-    tl.update(length=length, audio=audio or [], loudness=timeline.LOUDNESS if audio else None)
+    tl.update(length=length, audio=audio or [])
     return render_timeline(tl, output)
 
 

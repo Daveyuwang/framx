@@ -63,6 +63,21 @@ def caption_style(v) -> dict | None:
             "background": colour(v["background"], "caption_style background") if v.get("background") else None}
 
 
+def subtitles(v, duration: float) -> list:
+    """Subtitle lines the timeline writes itself, for speech vidx does not transcribe (another language, a song)."""
+    out = []
+    for k, x in enumerate(v or [], 1):
+        what = f"subtitle {k}"
+        if not isinstance(x, dict) or not str(x.get("text", "")).strip():
+            raise ValueError(f'{what}: give {{"start": s, "end": s, "text": "..."}}')
+        a, b = num(x.get("start"), f"{what} start", 0), num(x.get("end"), f"{what} end", 0)
+        if not a < b:
+            raise ValueError(f"{what}: end {b:g} must come after start {a:g}")
+        if a < duration:
+            out.append([round(a, 3), round(min(b, duration), 3), " ".join(str(x["text"]).split())])
+    return sorted(out)
+
+
 def card_room(cuts: list, fps: float, length: float, card: bool) -> float:
     """What a total `length` leaves for the end card after these cuts, or ValueError when it does not fit."""
     content = sum(e - s for s, e in cuts)
@@ -88,7 +103,7 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
         card_seconds = card_room(cuts, fps, length, bool(card))
     if card:
         video.append({"title": card, "duration": card_seconds, "background": "blur"})
-    tl = {"video": video, "captions": captions, "size": size, "purpose": purpose, "loudness": None}
+    tl = {"video": video, "captions": captions, "size": size, "purpose": purpose}
     if fit:
         tl["fit"] = fit
     if focus:
@@ -336,7 +351,8 @@ def normalize(tl: dict) -> dict:
     loud = tl.get("loudness", LOUDNESS)
     return {"size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
-            "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style")), "purpose": tl.get("purpose"),
+            "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style")),
+            "subtitles": subtitles(tl.get("subtitles"), duration), "purpose": tl.get("purpose"),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}

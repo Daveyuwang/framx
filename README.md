@@ -135,6 +135,7 @@ A timeline is the whole edit as JSON. The agent writes it and `render` follows i
 - `overlays` are text or pictures and videos in a box, drawn over the video between two output times, with a fade and an opacity.
 - `audio` tracks are music, voice-over or effects. `under` sets a track that many decibels under the voices, measured as loudness, so the agent does not guess a gain for a file it cannot hear. With `duck` the track rises by that depth where no voice plays. A music track that gives neither `under` nor `gain` sits 18 dB under the voices, or the level you kept in a review. `gain` sets a level by hand. For sound that leads or trails its picture, mute the clip and add the same file under `audio`.
 - The whole mix is brought to `loudness` (default -14 LUFS, what YouTube, TikTok and Spotify play back at) with peaks held at -1 dBFS; AAC encoding adds about half a decibel to the peaks of the delivered file, as the platforms' -1 dB guidance expects.
+- `subtitles` are lines the agent writes itself, with output times, for speech vidx does not transcribe, such as dialogue in another language. They are drawn like captions.
 - `"snap": "beats"` (or `"bars"`) moves every cut onto the nearest beat of the first music track by ending the clip before it there, by at most half a beat. The agent gives clip lengths roughly; vidx places the cuts.
 
 ## Use with Codex and opencode
