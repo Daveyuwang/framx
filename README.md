@@ -8,6 +8,8 @@ vidx is an editing bench for AI agents on a Mac. The agent is the editor: it dec
 
 You review the result in the vidx app, change words, clips, music and text, and vidx keeps what you choose to remember for the next edit. vidx runs as a local app that drives Claude Code or Codex for you, as an MCP server for those and other MCP clients, and as a command line tool.
 
+![The vidx editor with a talk clip that Claude Code made: the script with the kept words lit, a cutaway to other footage with text over it, and tracks for the video, the text, the captions, the talk's sound, the voice carried under the cutaway and the music under it all](docs/editor.png)
+
 ## Requirements
 
 - A Mac with Apple silicon. Speech recognition runs on the GPU through MLX.
@@ -68,7 +70,11 @@ vidx app
 
 This opens vidx in your browser. Choose a video, say what the clip is for and how long it should be, and pick Claude Code or Codex. You can add music and more footage, and say whether the edit goes by what is said or by the pictures. vidx indexes the video on your Mac, then runs the agent's own command line tool on your subscription, headless, with only vidx's tools allowed: it cannot run shell commands or touch other files. You watch its steps, the passages it picks light up in the transcript, and its clips land on the timeline.
 
-The editor shows the rendered clip on a timeline with a track for the video, text, captions, the clips' own sound and each music track, with waveforms as mixed and a line on every bar of the music. You can play it, change it, ask the agent for more changes in the same conversation, run the checks, and see and forget what vidx remembers.
+The editor shows the rendered clip on a timeline with a track for the video, text, captions, the clips' own sound, added voices and each music track, with waveforms as mixed, a line on every beat or bar of the music, and a letter for each part of the song. You can play it, change it, ask the agent for more changes in the same conversation, run the checks, and see and forget what vidx remembers.
+
+![A montage that Codex cut from three files to a song: every cut sits on a bar, and the pace quickens where the song moves from part A to part B](docs/montage.png)
+
+Both screenshots use material made for them: a synthetic talk, generated footage and a generated song.
 
 The app needs Claude Code or Codex installed and signed in (`claude`, or `codex login`); Settings shows what vidx found. It serves pages on 127.0.0.1 only, and only to the browser that opened the address `vidx app` printed. New clips go to `~/Movies/vidx`.
 

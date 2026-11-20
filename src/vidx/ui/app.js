@@ -1051,7 +1051,7 @@ async function editor(kind, id) {
         A.append(h("span", { class: "clip a", style: box(0, st.duration) }, wave(st.wave, 0, st.duration)));
       }
       let musics = 0, others = 1;
-      st.audio.forEach((a) => {
+      [...st.audio].sort((a, b) => (a.role === "music") - (b.role === "music")).forEach((a) => {  // voices and effects above the music
         const M = lane(a.role === "music" ? `M${++musics}` : `A${++others}`, `${a.name}${a.under !== null ? `, ${a.under} dB under the voices` : ""}`);
         const at = (t) => `${(100 * (t - a.start)) / (a.end - a.start)}%`;  // the music's parts, lettered: a letter that comes back is the same music
         M.append(h("span", { class: `clip a${a.role === "music" ? " m" : ""}`, style: box(a.start, a.end - a.start) },
