@@ -305,8 +305,9 @@ def render(
     fit: Annotated[Literal["crop", "pad", "blur"] | None, Field(description="fill a new shape by cropping, adding bars, "
                                                                             "or a blurred copy behind; default: the "
                                                                             "user's profile, else crop")] = None,
-    focus: Annotated[list[float] | None, Field(description="with fit crop: the point to keep in frame, as [x, y] "
-                                                           "fractions of the picture, [0, 0] top left")] = None,
+    focus: Annotated[list[float] | Literal["follow"] | None, Field(description=
+        'with fit crop: the point to keep in frame, as [x, y] fractions of the picture, [0, 0] top left; or "follow", '
+        "and the crop follows the people or whatever draws the eye, shot by shot")] = None,
     end_card: Annotated[list[str] | None, Field(description="simple case: lines of a closing title card over the "
                                                             "blurred last picture")] = None,
     card_seconds: Annotated[float, Field(description="how long the end card stays; set by length when given")] = 2.0,
@@ -333,7 +334,9 @@ def render(
       {"title": [lines], "duration": s}         a title card; "background": "blur" (the frame before) or a colour
     and may add "transition": {"type": "fade", "duration": 0.5} from the clip before (fade, fadeblack, fadewhite,
     dissolve (the same cross-fade), wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen, circleclose, radial, grain,
-    zoomin, pixelize), "fit", "focus", "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
+    zoomin, pixelize), "fit", "focus" ([x, y], or "follow": the crop window then tracks the subject through
+    the clip, which is how to fill a tall frame from wide footage of people moving, in place of bars or a blurred
+    fill), "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
     "contrast": 1, "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip).
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
       "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,

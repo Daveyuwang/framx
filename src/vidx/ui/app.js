@@ -948,7 +948,7 @@ async function editor(kind, id) {
     const set = E.edit.set, st = E.clip, win = frame.querySelector(".window");
     if (!win || set.size === "source" || !st.source_size) return;
     const [sw, sh] = st.source_size.split("x").map(Number), [tw, th] = set.size.split("x").map(Number);
-    const [fx, fy] = set.focus || [0.5, 0.5], a = sw / sh, b = tw / th;
+    const [fx, fy] = Array.isArray(set.focus) ? set.focus : [0.5, 0.5], a = sw / sh, b = tw / th;  // "follow" has no one window
     let w = 1, hh = 1;
     if (b < a) w = b / a; else hh = a / b;
     const left = Math.min(Math.max(fx - w / 2, 0), 1 - w), top = Math.min(Math.max(fy - hh / 2, 0), 1 - hh);

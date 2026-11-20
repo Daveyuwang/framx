@@ -109,6 +109,20 @@ def last_frame(c: dict, fps: Fraction) -> dict:
     return {**c, "zoom": None}
 
 
+def follow_expr(c: dict, fps: float) -> str:
+    """Where the crop window's centre is over a clip that follows its subject, as an expression of the clip's
+    own time: the path found in the source, at the clip's speed and direction."""
+    from . import follow
+    idx = index_of(c["source"])
+    cuts = [s["s"] for s in idx.shots] if idx else []
+    keys = follow.path(c["source"], c["in"], c["out"], cuts)
+    span = (c["out"] - c["in"]) / c["speed"]
+    keys = [(t / c["speed"], x) for t, x in keys]
+    if c["reverse"]:
+        keys = [(max(0.0, span - t), x) for t, x in reversed(keys)]
+    return follow.expr(keys)
+
+
 def graph(n: dict) -> tuple[list[str], str]:
     """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text."""
     w, h = n["size"]
@@ -131,7 +145,9 @@ def graph(n: dict) -> tuple[list[str], str]:
 
     def fitted(label: str, c: dict, tag: str) -> str:
         """Filters that bring a picture to the output size the way the clip asks, from `label` to a new label."""
-        fx, fy = c["focus"]
+        fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
+        if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
+            fx = "(" + follow_expr(c, float(fps)) + ")"
         if c["fit"] == "blur":
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
                          f"boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];"

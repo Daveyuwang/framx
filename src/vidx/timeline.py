@@ -156,8 +156,9 @@ def normalize(tl: dict) -> dict:
                "zoom": c.get("zoom"), "look": c.get("look"), "filters": c.get("filters"), "gain": 0.0, "mute": True}
         if out["fit"] not in FITS:
             raise ValueError(f"{what}: fit {out['fit']!r}: give one of {', '.join(FITS)}")
-        if len(out["focus"]) != 2 or not all(0 <= num(f, f"{what} focus") <= 1 for f in out["focus"]):
-            raise ValueError(f"{what}: focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the picture")
+        if out["focus"] != "follow" and (len(out["focus"]) != 2 or not all(0 <= num(f, f"{what} focus") <= 1 for f in out["focus"])):
+            raise ValueError(f"{what}: focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the picture, "
+                             'or "follow" to keep the subject in the crop')
         if out["zoom"] is not None:
             if len(out["zoom"]) != 2 or not all(1 <= num(z, f"{what} zoom") <= 4 for z in out["zoom"]):
                 raise ValueError(f"{what}: zoom: give [from, to], each from 1 to 4, such as [1, 1.15] for a slow push in")

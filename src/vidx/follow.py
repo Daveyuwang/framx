@@ -1,0 +1,128 @@
+"""Keeping the subject in frame when a wide picture is cropped to a tall one.
+
+Apple Vision finds people, faces and what draws the eye in a few frames a second of the clip, on this Mac.
+The crop window then follows like a camera operator would: it holds still while the subject stays inside
+its middle, moves at a limited speed when the subject leaves it, and never jumps inside a shot."""
+import hashlib
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+from .edit import CACHE
+from .media import ffmpeg
+
+FPS = 4          # frames looked at per second
+HOLD = 0.12      # the subject may drift this far from the window's centre (of the picture's width) before it moves
+SPEED = 0.35     # the window crosses at most this share of the picture's width per second
+
+
+def tool() -> str:
+    """The Apple Vision helper, compiled from look.swift on first use."""
+    src, exe = Path(__file__).with_name("look.swift"), CACHE / "bin" / "look"
+    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            r = subprocess.run(["swiftc", "-O", str(src), "-o", str(exe)], capture_output=True, text=True)
+        except FileNotFoundError:
+            raise RuntimeError('focus "follow" needs Apple\'s Swift compiler: run xcode-select --install') from None
+        if r.returncode:
+            raise RuntimeError(f"building the subject finder failed: {r.stderr[-500:]}")
+    return str(exe)
+
+
+def subjects(video, start: float, end: float) -> list[dict]:
+    """What Vision sees in FPS frames a second of video[start:end], cached per file and span."""
+    p = Path(video).resolve()
+    st = p.stat()
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{FPS}|1".encode()).hexdigest()[:16]
+    cache = CACHE / "follow" / f"{key}.json"
+    if cache.exists():
+        return json.loads(cache.read_text())
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
+                        "-vf", f"fps={FPS},scale=480:-2", "-q:v", "4", f"{tmp}/f%05d.jpg"], check=True)
+        paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))
+        out = subprocess.run([tool()], input="\n".join(paths), capture_output=True, text=True, check=True).stdout.splitlines()
+    rows = [json.loads(line) for line in out]
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(rows))
+    return rows
+
+
+def target(row: dict, last: float | None) -> tuple[float, float] | None:
+    """Where the eye should be in one frame, as (x, weight): the people when there are any (one near the last
+    position rather than a new one across the frame), else faces, else what draws attention."""
+    boxes = [b for b in row.get("people", []) if b[4] >= 0.5] or [b + [0.6] for b in row.get("faces", [])]
+    if boxes:
+        if last is not None and len(boxes) > 1:  # stay with the people already in the window
+            near = [b for b in boxes if abs(b[0] + b[2] / 2 - last) < 0.25]
+            boxes = near or boxes
+        w = np.array([b[2] * b[3] * b[4] for b in boxes])
+        return float((np.array([b[0] + b[2] / 2 for b in boxes]) * w).sum() / w.sum()), 1.0
+    sal = row.get("salient", [])
+    if sal:
+        b = max(sal, key=lambda b: b[2] * b[3])
+        if b[2] < 0.9:  # a box over the whole picture says nothing
+            return b[0] + b[2] / 2, 0.5
+    return None
+
+
+def path(video, start: float, end: float, cuts: list[float] = ()) -> list[tuple[float, float]]:
+    """(seconds from `start`, x from 0 to 1) keyframes for the centre of the crop window over video[start:end].
+    `cuts` are shot changes inside the span (seconds of the video): the window may jump there."""
+    rows = subjects(video, start, end)
+    n = len(rows)
+    if not n:
+        return [(0.0, 0.5)]
+    edges = sorted({0, n} | {min(n, max(0, round((c - start) * FPS))) for c in cuts if start < c < end})
+    keys = []
+    for a, b in zip(edges[:-1], edges[1:]):  # one shot at a time
+        if b <= a:
+            continue
+        seen, last = [], None
+        for row in rows[a:b]:
+            t = target(row, last)
+            last = t[0] if t else last
+            seen.append(t[0] if t else np.nan)
+        xs = np.array(seen)
+        if np.isnan(xs).all():
+            xs[:] = 0.5
+        idx = np.arange(len(xs))
+        xs = np.interp(idx, idx[~np.isnan(xs)], xs[~np.isnan(xs)])
+        if len(xs) >= 5:  # a median over 1.25 s drops single wrong detections
+            pad = np.pad(xs, 2, mode="edge")
+            xs = np.median(np.lib.stride_tricks.sliding_window_view(pad, 5), axis=1)
+        cam, out = float(np.median(xs[:max(1, FPS)])), []  # start on the subject, not on the first frame's guess
+        for x in xs:
+            if abs(x - cam) > HOLD:
+                goal = x - np.sign(x - cam) * HOLD * 0.5
+                cam += float(np.clip(goal - cam, -SPEED / FPS, SPEED / FPS))
+            out.append(cam)
+        out = np.convolve(np.pad(out, 2, mode="edge"), np.ones(5) / 5, "valid") if len(out) >= 5 else np.array(out)
+        keys += [((a + k) / FPS, float(v)) for k, v in enumerate(out)]
+        keys.append(((b - 0.001 * FPS) / FPS, float(out[-1])))  # hold to the shot's last frame, then jump
+    return simplify(keys)
+
+
+def simplify(keys: list[tuple[float, float]], tol=0.004) -> list[tuple[float, float]]:
+    """Fewer keyframes that draw the same line, so the crop's expression stays short."""
+    out = [keys[0]]
+    for k in range(1, len(keys) - 1):
+        (t0, x0), (t1, x1), (t2, x2) = out[-1], keys[k], keys[k + 1]
+        on_line = x0 + (x2 - x0) * (t1 - t0) / (t2 - t0) if t2 > t0 else x0
+        if abs(x1 - on_line) > tol or t1 - t0 > 4:
+            out.append(keys[k])
+    out.append(keys[-1])
+    return out
+
+
+def expr(keys: list[tuple[float, float]]) -> str:
+    """The keyframes as an ffmpeg expression of t: straight lines between them."""
+    terms = [f"{keys[0][1]:.4f}"]
+    for (t0, x0), (t1, x1) in zip(keys[:-1], keys[1:]):
+        if t1 > t0 and abs(x1 - x0) > 1e-5:
+            terms.append(f"{(x1 - x0):.4f}*clip((t-{t0:.3f})/{(t1 - t0):.3f},0,1)")
+    return "+".join(terms).replace("+-", "-")

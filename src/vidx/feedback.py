@@ -67,7 +67,7 @@ def show(field: str, v) -> str:
     if field == "fit":
         return "bars" if v == "pad" else "crop"
     if field == "focus":
-        return f"x {v[0]:.2f}, y {v[1]:.2f}"
+        return "follows the subject" if v == "follow" else f"x {v[0]:.2f}, y {v[1]:.2f}"
     if field == "end_card":
         return " / ".join(v)
     if field == "length":
