@@ -57,13 +57,14 @@ def card_ass(lines: list[str], w: int, h: int, t0: float, t1: float) -> str:
 
 def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, size: str | None = None,
            fit: str | None = None, focus: list[float] | None = None, end_card: list[str] | None = None,
-           card_seconds=2.0, length: float | None = None, purpose: str | None = None) -> dict:
+           card_seconds=2.0, length: float | None = None, purpose: str | None = None, limit: bool = True) -> dict:
     """With `length`, the video comes out that long: the end card lasts whatever the cuts leave, 1 to 3 s, and
     without a card the cuts must already add up to it. Captions, size and fit left as None come from the
     user's profile for this purpose, else captions on, the source size and crop; size "source" keeps the
-    source size."""
+    source size. Unless limit is False (the user's own edit), cuts over twice the length the user keeps for
+    this purpose are refused when length is not given."""
     given = {"captions": captions, "size": size, "fit": fit}
-    applied = {f: v for f, v in feedback.defaults(purpose).items() if given[f] is None}
+    applied = {f: v for f, v in feedback.defaults(purpose).items() if f in given and given[f] is None}
     use = {**given, **applied}
     captions, fit = use["captions"] is not False, use["fit"] or "crop"
     size = None if use["size"] and use["size"].strip().lower() == "source" else use["size"]
@@ -96,6 +97,8 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
     frames = [max(1, round((edit.secs(e) - edit.secs(s)) * fps)) for s, e in cuts]
     cuts = [[round(edit.secs(s), 3), round(edit.secs(s) + n / fps, 3)] for (s, _), n in zip(cuts, frames)]
     content = sum(frames) / fps  # length before the end card
+    if limit and length is None and (why := feedback.too_long(purpose, content)):
+        raise ValueError(why)
     if length is not None:
         left = length - content
         if card and not 1.0 <= left <= 3.0:

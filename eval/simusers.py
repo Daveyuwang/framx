@@ -6,9 +6,11 @@ methods differ only in what the planner is told about the user:
 
   none    nothing
   cipher  CIPHER-1: a preference inferred from each edit, the one stored for the nearest past purpose
-  vidx    the vidx profile: review proposals kept as setting defaults and rules, rules an agent writes
-          from the feedback text, retrieved by purpose; settings the planner leaves out take the defaults
-  vidx-len  vidx plus a typed length default per purpose, the user's kept length (a product change under test)
+  vidx    the vidx profile: review proposals kept as typed defaults (size, fit, captions, end card, length),
+          rules an agent writes from the feedback text, which apply once reviews of two different videos
+          support them, retrieved by platform; settings the planner leaves out take the defaults, and a plan
+          over twice the learned length is sent back once, as plan_cuts and render would
+  vidx-len  milestone 2's simulated typed length, before vidx learned the length itself (kept for old runs)
   oracle  the hidden preferences themselves
 
 The planner runs through `claude -p` on a Claude subscription and the simulated user through `codex exec`
@@ -195,7 +197,8 @@ size is the output picture size; fit says how to fill a new shape, by cropping t
 INFER_SYSTEM = 'You infer a user\'s lasting editing preferences from the changes they made to a clip. Reply with one JSON object only: {"preference": "..."}'
 
 RULES_SYSTEM = ('You are the editing assistant in vidx. After the user reviews a clip, you turn what their changes '
-                'show into short lasting rules for future clips. Reply with one JSON object only: {"rules": ["..."]}')
+                'show into short lasting rules for future clips, following the feedback text. Reply with one JSON object '
+                'only: {"rules": [{"text": "...", "replaces": ["rule ids it merges or restates", ...]}]}')
 
 USER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["satisfied", "sentences"],
                "properties": {"satisfied": {"type": "boolean"}, "sentences": {"type": "array", "items": {"type": "integer"}}}}
@@ -291,6 +294,10 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
     plan, u_plan = plan_clip(idx, task, memory, cwd)
     ids = clean(plan.get("sentences"), len(idx.sentences))
     vidx_like = method.startswith("vidx")
+    usage = [u_plan]
+    if method == "vidx" and (why := feedback.too_long(task["purpose"], seconds(idx, ids))):
+        plan, u_again = plan_clip(idx, task, memory + f"\nplan_cuts reported on your first plan: {why}", cwd)
+        ids, usage = clean(plan.get("sentences"), len(idx.sentences)), [u_plan, u_again]
     before = {"cuts": cuts_of(idx, ids), **settings(plan, idx, feedback.defaults(task["purpose"]) if vidx_like else {})}
     user_ids, satisfied, u_user = user_edit(idx, task, ctx, ids, cwd)
     after = {**user_settings(before, ctx, talk, source_size(idx)), "cuts": cuts_of(idx, user_ids)}
@@ -298,7 +305,7 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
     rec = {"round": n, "method": method, **task, "memory": memory, "plan": plan, "ids": ids, "before": before,
            "seconds": round(seconds(idx, ids), 1), "user_ids": user_ids, "satisfied": satisfied, "after": after,
            "user_seconds": round(seconds(idx, user_ids), 1), "changes": [feedback.say(o) for o in ch["ops"]],
-           "cost": ch["cost"], "usage": [u_plan, u_user]}
+           "cost": ch["cost"], "usage": [*usage, u_user]}
     if method == "cipher":  # CIPHER keeps an inferred preference per context; an accepted clip keeps what it used
         pref = memory or None
         if ch["ops"]:
@@ -317,25 +324,29 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
         rec["learned"] = pref
     elif vidx_like:  # the product's loop: review log, proposals the user ticks, rules the agent writes
         key = str((out / f"clip-{n:02d}.mp4").resolve())
-        props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "")
+        new = method == "vidx"  # the product as it is now; vidx-len replays milestone 2's loop
+        props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None)
         entry = feedback.log({"output": key, "source": idx.source, "purpose": task["purpose"], "before": before,
-                              "after": after, "ops": ch["ops"], "cost": ch["cost"], "note": "", "proposals": props})
+                              "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": "",
+                              "proposals": props})
         kept = feedback.keep([{**p, "edit": entry["id"]} for p in props])
         rules = []
         if ch["ops"]:
-            # the same facts CIPHER's inference sees: vidx's feedback text does not give the lengths
-            prompt = (f"{feedback.feedback_text(key)}\nThe clip ran {rec['seconds']:.0f} s; the user's version runs "
-                      f"{rec['user_seconds']:.0f} s.\n\nThe user's profile now:\n{feedback.profile_text(task['purpose'])}"
-                      f"\n\nWrite the lasting preferences these changes show for {task['purpose']} clips as at most three "
-                      "short rules, one sentence each, about what to keep or cut, pacing, tone or length. Leave out what "
-                      "the profile already says and anything specific to this talk. Return an empty list if the changes "
-                      "show nothing lasting.")
+            # the simulated user cannot be asked, so every rule goes in unconfirmed, as the feedback text says
+            prompt = (f"{feedback.feedback_text(key)}\n\nThe user's profile now:\n{feedback.profile_text(task['purpose'])}"
+                      f"\n\nWrite what these changes show for {task['purpose']} clips as at most three short rules, one "
+                      "sentence each, about what to keep or cut, tone or pacing. Leave out anything specific to this "
+                      "talk. List in replaces the ids of rules a new rule restates or merges. Return an empty list if the "
+                      "changes show nothing lasting.")
             answer, usage = claude(RULES_SYSTEM, prompt, cwd)
             rec["usage"].append(usage)
             for rule in answer.get("rules") or []:
+                text = rule.get("text") if isinstance(rule, dict) else rule
+                replaces = [str(x) for x in (rule.get("replaces") or [])] if isinstance(rule, dict) else []
                 try:
-                    rules.append(feedback.remember(str(rule), task["purpose"])["text"])
-                except ValueError:
+                    item = feedback.remember(str(text), task["purpose"], entry["id"], replaces)
+                    rules.append({"id": item["id"], "text": item["text"], "replaces": replaces})
+                except (ValueError, LookupError):
                     pass
         rec["learned"] = {"kept": [feedback.describe(k) for k in kept], "rules": rules}
         if method == "vidx-len":
@@ -531,8 +542,11 @@ def report(run: Path, judge: bool):
     for m in (m for m in ("vidx", "vidx-len") if m in data):
         feedback.DATA = run / m / "data"
         prof = feedback.profile()
-        lines.append(f"{m} profile at the end: {len(prof['defaults'])} setting defaults, {len(prof['rules'])} rules; defaults: "
-                     + "; ".join(feedback.describe(d) for d in prof["defaults"]))
+        sources = {e["id"]: e["source"] for e in feedback.edits()}
+        on = [r for r in prof["rules"] if feedback.active(r, sources)]
+        lines.append(f"{m} profile at the end: {len(prof['defaults'])} typed defaults, {len(prof['rules'])} rules "
+                     f"({len(on)} applying); defaults: " + "; ".join(feedback.describe(d) for d in prof["defaults"]))
+        lines += [f"- [{r['id']}] ({feedback.videos_behind(r, sources)} videos) {r['text']}" for r in on]
     if judge:
         for m in (m for m in ("cipher", "vidx") if m in data):
             path = run / f"recovery-{m}.json"

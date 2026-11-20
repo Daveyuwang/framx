@@ -161,9 +161,18 @@ def thumb(path: str, t: float) -> bytes:
 
 
 def remembers() -> dict:
+    """The profile as the page shows it: typed defaults, rules that apply and tentative ones, by purpose group."""
     rows = [{"id": e["id"], "time": e["time"], "name": Path(e["output"]).name, "purpose": e.get("purpose"),
              "cost": e["cost"]} for e in feedback.edits()]
-    return {"profile": feedback.profile(), "edits": rows}
+    sources = {e["id"]: e["source"] for e in feedback.edits()}
+    prof = feedback.profile()
+    for r in prof["rules"]:
+        r.update(active=feedback.active(r, sources), videos=feedback.videos_behind(r, sources))
+    for d in prof["defaults"]:
+        d["group"] = feedback.where(d.get("purpose"))
+    for r in prof["rules"]:
+        r["group"] = feedback.where(r.get("purpose"))
+    return {"profile": prof, "edits": rows}
 
 
 def about() -> dict:
@@ -334,11 +343,14 @@ def handler(app: App):
                 if sub == "ask" and post:
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
-                return self.send_json(feedback.defaults(query.get("purpose", [None])[0]))
+                purpose = query.get("purpose", [None])[0]
+                return self.send_json({**feedback.defaults(purpose), "group": feedback.where(purpose)})
             if what == "remembers":
                 return self.send_json(remembers())
             if what == "keep" and post:
                 return self.send_json({"kept": feedback.keep(self.body()["items"]), "profile": feedback.profile()})
+            if what == "confirm" and post:
+                return self.send_json({"rule": feedback.confirm(self.body()["id"]), "profile": feedback.profile()})
             if what == "forget" and post:
                 return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
             if what == "reveal" and post:

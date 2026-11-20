@@ -70,13 +70,14 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
     with lock:
         r = render(idx, cuts, out, captions=bool(st.get("captions")), size=st.get("size") or "source",
                    fit=st.get("fit") or "crop", focus=st.get("focus"), end_card=card, length=length,
-                   purpose=before.get("purpose"))
+                   purpose=before.get("purpose"), limit=False)
     after = record(out)["settings"]
     ch = feedback.changes(idx, before, after, fixes)
     note = " ".join(str(body.get("note") or "").split())
-    props = feedback.proposals(idx, ch["ops"], before.get("purpose"), fixes, note)
+    props = feedback.proposals(idx, ch["ops"], before.get("purpose"), fixes, note, kept=r["duration"])
     entry = feedback.log({"output": out, "source": rec["source"], "purpose": before.get("purpose"), "before": before,
-                          "after": after, "ops": ch["ops"], "cost": ch["cost"], "note": note, "proposals": props})
+                          "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
+                          "proposals": props})
     for p in props:
         p["edit"] = entry["id"]
     problems = [p for p in edit.check(idx, r["cuts"]) if "overlaps" in p or "cuts into" in p]

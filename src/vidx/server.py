@@ -14,8 +14,8 @@ from . import __version__, edit
 from . import feedback as fb
 
 INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Times are seconds in the source video.
-0. profile: the user's preferences from earlier reviews (setting defaults, rules, spellings), the ones related to
-   this video's purpose first. Follow them unless the user asks otherwise now.
+0. profile: the user's preferences from earlier reviews, for this video's purpose: setting defaults, the end card
+   and the length they keep for that platform, rules and spellings. Follow them unless the user asks otherwise now.
 1. index_video, once per file: Whisper transcribes it with word timing on this Mac (about a minute per 8 to 10
    minutes of video the first time; cached after). Pass names (people, products) to get their spelling right.
 2. transcript and search: read what is said and when. frames: look at the picture at given times, to see who
@@ -29,8 +29,8 @@ INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Ti
    out come from the user's profile. It warns about edges that clip a word.
 5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
 6. review opens the result in the vidx app, where the user changes it word by word and renders it again. When they
-   are done, feedback says what they changed: word the lasting preferences it shows as short rules, confirm
-   them with the user, and store those with remember.
+   are done, feedback says what they changed and how to turn it into rules with remember: a rule from one review
+   stays tentative until a review of another video supports it, or the user asks outright to remember it.
 Always pass absolute paths."""
 
 mcp = MCPServer("vidx", instructions=INSTRUCTIONS, version=__version__)
@@ -122,12 +122,17 @@ def plan_cuts(
     target: Annotated[float | None, Field(description="wanted total length of the cuts in seconds; an end card "
                                                        "adds its own seconds on top")] = None,
     whole_sentences: Annotated[bool, Field(description="widen every cut to whole sentences")] = True,
+    purpose: Annotated[str | None, Field(description="who the video is for and where it goes; warns when the cuts "
+                                                     "run over twice the length the user keeps for it")] = None,
 ) -> str:
     """Make a rough cut list safe to render: every edge moves into a pause, clear of the words' sound, cuts
     widen to whole sentences, and the total fits the target inside the pauses. Returns the cuts to render,
     what each one says, and the problems left (edges that clip a word, cuts inside sentences, overlaps,
-    unsure words, wrong length)."""
-    return edit.plan_report(edit.plan(edit.Index(video), cuts, target, whole_sentences))
+    unsure words, wrong length, far longer than the user keeps for this purpose)."""
+    p = edit.plan(edit.Index(video), cuts, target, whole_sentences)
+    if not target and (why := fb.too_long(purpose, p["length"])):
+        p["problems"].append(why)
+    return edit.plan_report(p)
 
 
 @tool()
@@ -215,10 +220,18 @@ def profile(
 def remember(
     rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline'")],
     purpose: Annotated[str | None, Field(description="the kind of video it applies to; leave out for all videos")] = None,
+    review: Annotated[str | None, Field(description="the review it comes from, such as e3, as feedback names it")] = None,
+    replaces: Annotated[list[str] | None, Field(description="ids of rules this one merges or, in a conflict the user "
+                                                            "settled, replaces; their support carries over")] = None,
+    confirmed: Annotated[bool, Field(description="true only when the user asked you outright to remember it")] = False,
 ) -> str:
-    """Store a preference the user confirmed, so later edits follow it. Only rules the user agreed to."""
-    item = fb.remember(rule, purpose)
-    return f"remembered [{item['id']}] {fb.describe(item)}"
+    """Store a rule about what to keep or cut, tone or pacing. One review's rule stays tentative until a review
+    of another video supports it (pass that review and replaces=[the tentative rule's id]), or the user asks
+    outright to remember it (confirmed). Picture settings, the end card and the length are learned without rules."""
+    item = fb.remember(rule, purpose, review, replaces or (), confirmed)
+    state = "applies now" if fb.active(item, {e["id"]: e["source"] for e in fb.edits()}) else \
+        "tentative until a review of another video supports it"
+    return f"remembered [{item['id']}] {fb.describe(item)}; {state}"
 
 
 @tool()

@@ -214,10 +214,11 @@ async function brief(vid) {
     choose.disabled = false;
   } }, icon("file"), "Choose a file…");
 
-  const lengthInput = h("input", { type: "number", min: 5, max: 600, step: 1, value: f.length, id: "len", oninput: (e) => { f.length = e.target.value; drawChips(); } });
+  const lengthInput = h("input", { type: "number", min: 5, max: 600, step: 1, value: f.length, id: "len", oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); } });
+  const lengthHint = h("span", { class: "hint" });
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Common lengths" });
   const drawChips = () => chips.replaceChildren(...[30, 45, 60, 90].map((n) => h("button", { type: "button", "aria-pressed": String(+f.length === n),
-    onclick: () => { f.length = n; lengthInput.value = n; drawChips(); } }, `${n} s`)));
+    onclick: () => { f.length = n; f.lengthTouched = true; lengthInput.value = n; drawChips(); } }, `${n} s`)));
   drawChips();
   const shapeHint = h("span", { class: "hint" });
   const seg = h("div", { class: "seg", role: "group", "aria-label": "Shape" });
@@ -229,8 +230,11 @@ async function brief(vid) {
     clearTimeout(hintTimer);
     hintTimer = setTimeout(async () => {
       const def = await api(`defaults?purpose=${encodeURIComponent(f.purpose)}`).catch(() => ({}));
-      shapeHint.textContent = def.size ? `Your default for this purpose: ${shape(def.size)}, kept from a review.`
-        : "No shape kept for this purpose yet, so your default is the source's shape.";
+      const at = def.group && def.group !== "every clip" ? `for ${def.group}` : "for this purpose";
+      shapeHint.textContent = def.size ? `Your default ${at}: ${shape(def.size)}, kept from a review.`
+        : `No shape kept ${at} yet, so your default is the source's shape.`;
+      lengthHint.textContent = def.length ? `You usually keep about ${Math.round(def.length)} s ${at}.` : "";
+      if (def.length && !f.lengthTouched) { f.length = Math.round(def.length); lengthInput.value = f.length; drawChips(); }
     }, 250);
   };
   loadHint();
@@ -262,7 +266,7 @@ async function brief(vid) {
       oninput: (e) => { f.purpose = e.target.value; loadHint(); } }),
     h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
     h("span", { class: "hint" }, "vidx keeps your preferences by purpose, so similar clips start from what you chose before.")),
-  h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Length in seconds"), h("div", { class: "inline" }, lengthInput, chips)),
+  h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Length in seconds"), h("div", { class: "inline" }, lengthInput, chips), lengthHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Agent"), agents,
     h("span", { class: "hint" }, "It runs on your own subscription and can use only vidx's tools.")),
@@ -990,21 +994,43 @@ async function remembers() {
   const d = await api("remembers");
   const p = d.profile;
   const page = h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "What vidx remembers"),
-    h("p", {}, "Only what you chose to keep after a review, and rules you confirmed with the agent. It stays on this Mac. Forget anything, and later edits stop using it."))));
+    h("p", {}, "What you kept after reviews and the rules you and the agent agreed on, by platform. It stays on this Mac. Forget anything, and later edits stop using it."))));
   page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Edit cost per review"),
     h("span", { class: "muted" }, "how much you changed by hand; it should fall as vidx learns")), costChart(d.edits)));
-  const describe = (x) => x.field === "captions" ? `Captions ${x.value ? "on" : "off"}` : x.field === "fit" ? `Fill the shape by ${x.value === "pad" ? "adding bars" : "cropping"}`
-    : x.field === "size" ? `Shape ${shape(x.value)}${RATIO[x.value] ? `, ${x.value}` : ""}` : `${x.field} ${x.value}`;
-  const list = (title, items, text, empty) => h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, title),
-    h("span", { class: "muted" }, String(items.length))),
-    items.length ? h("div", { class: "items panel", style: { padding: "0 16px" } }, items.map((x) => h("div", { class: "item" },
-      h("span", { class: "k" }, x.id), h("span", {}, text(x), x.purpose ? h("span", { class: "for" }, `for ${x.purpose}`) : h("span", { class: "for" }, "for every clip")),
-      h("button", { class: "quiet small", onclick: async () => {
-        try { await api("forget", { id: x.id }); toast(`Forgot ${x.id}.`); route(); } catch (err) { toast(err.message, true); }
-      } }, "Forget")))) : h("p", { class: "muted small" }, empty));
-  page.append(list("Setting defaults", p.defaults, describe, "None yet. When you change a clip's shape, fill or captions in a review, vidx offers to keep it for that purpose."),
-    list("Rules", p.rules, (x) => x.text, "None yet. Rules come from your notes and from preferences you confirm with the agent."),
-    list("Spellings", p.glossary, (x) => `Spell “${x.term}”`, "None yet. Fix a caption word in a review and vidx offers to keep the spelling."));
+  const act = (label, path, ids, done) => h("button", { class: "quiet small", onclick: async () => {
+    try { for (const id of ids) await api(path, { id }); toast(done); route(); } catch (err) { toast(err.message, true); }
+  } }, label);
+  const row = (k, text, sub, ...buttons) => h("div", { class: "item" }, h("span", { class: "k" }, k), h("span", {}, text, sub ? h("span", { class: "for" }, sub) : null),
+    h("span", { class: "row-actions" }, buttons));
+  const section = (title, count, rows, empty) => h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, title),
+    h("span", { class: "muted" }, String(count))), rows.length ? h("div", { class: "items panel", style: { padding: "0 16px" } }, rows) : h("p", { class: "muted small" }, empty));
+  // typed defaults: one line per setting and platform; the length is the median of the clips kept
+  const groups = new Map();
+  for (const x of p.defaults) groups.set(`${x.group}|${x.field}`, [...(groups.get(`${x.group}|${x.field}`) || []), x]);
+  const defaults = [...groups.values()].map((xs) => {
+    const x = xs[xs.length - 1], at = x.group === "every clip" ? "for every clip" : `for ${x.group}`;
+    if (x.field === "length") {
+      const v = xs.map((y) => y.value).sort((a, b) => a - b), mid = v[Math.floor(v.length / 2)];
+      return row(x.id, `Length about ${Math.round(mid)} s`, xs.length === 1 ? `${at}, from the one clip you kept` : `${at}, the middle of the ${xs.length} clips you kept`,
+        act("Forget", "forget", xs.map((y) => y.id), `Forgot the length ${at}.`));
+    }
+    const text = x.field === "captions" ? `Captions ${x.value ? "on" : "off"}` : x.field === "fit" ? `Fill the shape by ${x.value === "pad" ? "adding bars" : "cropping"}`
+      : x.field === "size" ? `Shape ${shape(x.value)}${RATIO[x.value] ? `, ${x.value}` : ""}` : x.field === "card" ? (x.value ? "Close on an end card" : "No end card") : `${x.field} ${x.value}`;
+    return row(x.id, text, at, act("Forget", "forget", [x.id], `Forgot ${x.id}.`));
+  });
+  const at = (r) => (r.group === "every clip" ? "for every clip" : `for ${r.group}`);
+  const rules = p.rules.filter((r) => r.active), tentative = p.rules.filter((r) => !r.active);
+  page.append(section("Settings by platform", defaults.length, defaults,
+    "None yet. When you change a clip's shape, fill, captions, end card or length in a review, vidx offers to keep it for that platform."));
+  page.append(section("Rules", rules.length, rules.map((r) => row(r.id, r.text,
+    `${at(r)}, ${r.confirmed || !r.support ? "you confirmed it" : `seen in ${plural(r.videos, "video")}`}`, act("Forget", "forget", [r.id], `Forgot ${r.id}.`))),
+    "None yet. Rules come from your notes, from what you confirm with the agent, and from changes you make in two different videos."));
+  if (tentative.length) {
+    page.append(section("Tentative", tentative.length, tentative.map((r) => row(r.id, r.text, `${at(r)}, seen in one video so far: not used until another review shows it, or you keep it`,
+      act("Keep", "confirm", [r.id], `Kept ${r.id}: it applies from now on.`), act("Forget", "forget", [r.id], `Forgot ${r.id}.`))), ""));
+  }
+  page.append(section("Spellings", p.glossary.length, p.glossary.map((g) => row(g.id, `Spell “${g.term}”`, "in every video", act("Forget", "forget", [g.id], `Forgot ${g.id}.`))),
+    "None yet. Fix a caption word in a review and vidx offers to keep the spelling."));
   $("view").replaceChildren(page);
 }
 function costChart(rows) {

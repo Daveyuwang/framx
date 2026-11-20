@@ -49,6 +49,7 @@ def main():
     pl.add_argument("cuts", help="JSON list of [start, end] pairs in output order, or a file holding one")
     pl.add_argument("--target", type=float)
     pl.add_argument("--word", action="store_true", help="snap to word gaps only, not whole sentences")
+    pl.add_argument("--purpose", help="warn when the cuts run over twice the length you keep for this purpose")
     r = sub.add_parser("render", help="render a cut list with captions")
     r.add_argument("video")
     r.add_argument("cuts")
@@ -75,9 +76,10 @@ def main():
     fb.add_argument("video")
     pr = sub.add_parser("profile", help="your preferences: setting defaults, rules and spellings")
     pr.add_argument("--purpose")
-    rm = sub.add_parser("remember", help="add a rule to your preferences")
+    rm = sub.add_parser("remember", help="add a rule to your preferences (it applies at once)")
     rm.add_argument("rule")
     rm.add_argument("--purpose")
+    rm.add_argument("--replaces", nargs="+", default=(), metavar="ID", help="rules it merges or replaces")
     fo = sub.add_parser("forget", help="remove a preference by the id profile shows")
     fo.add_argument("item")
     sub.add_parser("mcp", help="serve the tools over MCP on stdio")
@@ -99,7 +101,11 @@ def main():
                 path.write_bytes(jpeg)
                 print(path)
         elif a.cmd == "plan":
-            print(edit.plan_report(edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)))
+            from . import feedback
+            p = edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)
+            if not a.target and (why := feedback.too_long(a.purpose, p["length"])):
+                p["problems"].append(why)
+            print(edit.plan_report(p))
         elif a.cmd == "render":
             from .render import render, report
             print(report(render(edit.Index(a.video), cut_list(a.cuts), a.output, False if a.no_captions else None,
@@ -124,7 +130,7 @@ def main():
             elif a.cmd == "profile":
                 print(feedback.profile_text(a.purpose))
             elif a.cmd == "remember":
-                item = feedback.remember(a.rule, a.purpose)
+                item = feedback.remember(a.rule, a.purpose, None, a.replaces, confirmed=True)
                 print(f"remembered [{item['id']}] {feedback.describe(item)}")
             else:
                 print(feedback.forget(a.item))

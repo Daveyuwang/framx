@@ -303,6 +303,7 @@ label.field { display: grid; gap: 6px; }
 .item:first-child { border-top: 0; }
 .item .k { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .item .for { display: block; font-size: 12px; color: var(--muted); }
+.row-actions { display: flex; gap: 2px; }
 .status-row { display: grid; grid-template-columns: 12px 1fr; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .status-row:first-child { border-top: 0; padding-top: 0; }
 .status-row .dot { margin-top: 6px; }
