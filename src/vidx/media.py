@@ -15,8 +15,8 @@ def ffmpeg() -> str:
 
 
 def probe(path) -> dict:
-    """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, and whether
-    there is sound."""
+    """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, whether
+    there is sound, and the codecs in words ("h264, aac stereo 48 kHz")."""
     err = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(path)], capture_output=True, text=True).stderr
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     if not m and "Duration: N/A" not in err:
@@ -29,6 +29,9 @@ def probe(path) -> dict:
         if re.search(r"rotation of -?(90|270)\.00 degrees|rotate\s*:\s*(90|270)", err):
             w, h = h, w
         info.update(width=w, height=h, fps=float(v[3]) if v[3] else None)
+    codec = re.search(r" Video: (?!.*attached pic)(\w+)", err)
+    sound = re.search(r" Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err)
+    info["format"] = ", ".join(([codec[1]] if codec and v else []) + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
     return info
 
 

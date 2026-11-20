@@ -1,4 +1,5 @@
 """vidx as an MCP server over stdio."""
+import re
 import functools
 import subprocess
 from pathlib import Path
@@ -92,6 +93,38 @@ def transcript(
     return edit.transcript(edit.Index(video), start, end, words)
 
 
+@tool(annotations=ToolAnnotations(idempotentHint=True))
+def fix_words(
+    video: Video,
+    fixes: Annotated[list[dict], Field(description='each {"wrong": the word as the transcript has it, "right": what was '
+                                                   'said, "at": about when in seconds (optional: without it, every '
+                                                   'occurrence changes)}')],
+) -> str:
+    """Correct words the transcript got wrong (a name, a term, "Sabre" for "stable"): captions, search and the
+    transcript use the corrected words from then on, also after the video is indexed again. One word at a
+    time: to join two words into one, give the first the whole text and the second "right": ""."""
+    idx = edit.Index(video)
+    plain = lambda t: re.sub(r"[^\w%$']+", "", t).lower()
+    done = []
+    for f in fixes:
+        wrong, right = plain(str(f.get("wrong", ""))), " ".join(str(f.get("right", "")).split())
+        if not wrong:
+            raise ValueError('each fix needs "wrong": the word as the transcript has it')
+        hits = [k for k, w in enumerate(idx.words) if plain(w["w"]) == wrong]
+        if f.get("at") is not None and hits:
+            k = min(hits, key=lambda k: abs(idx.words[k]["s"] - float(f["at"])))
+            hits = [k] if abs(idx.words[k]["s"] - float(f["at"])) <= 5 else []
+        if not hits:
+            done.append(f'"{f.get("wrong")}": not in the transcript' + (f' near {float(f["at"]):g} s' if f.get("at") is not None else ""))
+            continue
+        for k in hits:
+            tail = re.search(r"[.,!?;:\"')\]]*$", idx.words[k]["w"])[0] if right and not re.search(r"[.,!?;:]$", right) else ""
+            idx.fix(k, right + tail)
+        done.append(f'"{f.get("wrong")}" -> "{right}" at ' + ", ".join(edit.fmt(idx.words[k]["s"]) for k in hits[:8])
+                    + (f" and {len(hits) - 8} more" if len(hits) > 8 else ""))
+    return "\n".join(done)
+
+
 @tool(annotations=READ)
 def search(
     video: Video,
@@ -126,8 +159,8 @@ MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".w
 
 @tool(annotations=READ)
 def media(path: Annotated[str, Field(description="absolute path of a file, or of a folder to list")]) -> str:
-    """What a file is (video, sound or picture: length, size, frame rate, whether it has sound, whether it is
-    indexed), or the media files in a folder, so you know what there is to edit with."""
+    """What a file is (video, sound or picture: length, size, frame rate, whether it has sound, its codecs,
+    whether it is indexed), or the media files in a folder, so you know what there is to edit with."""
     from .media import probe
     p = Path(path).expanduser()
     if not p.exists():
@@ -146,7 +179,7 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
         bits = [kind] + ([f"{i['duration']:.2f} s"] if i["duration"] and kind != "picture" else []) \
             + ([f"{i['width']}x{i['height']}"] if i["width"] else []) \
             + ([f"{i['fps']:g} fps"] if i["fps"] and kind == "video" else []) \
-            + (["with sound" if i["audio"] else "no sound"] if kind == "video" else [])
+            + (["with sound" if i["audio"] else "no sound"] if kind == "video" else []) + ([i["format"]] if i["format"] else [])
         if kind == "video":
             try:
                 m = edit.Index(f).meta
@@ -197,6 +230,20 @@ def music(file: Annotated[str, Field(description="absolute path of a music file,
     choose where it starts under the video, where cuts fall, and where it should end."""
     from . import sound
     return sound.music_text(sound.music(file))
+
+
+@tool(annotations=ToolAnnotations(idempotentHint=True))
+def narrate(
+    text: Annotated[str, Field(description="the narration script, in sentences; a blank line starts a new paragraph, with a longer breath")],
+    output: Annotated[str, Field(description="absolute path of the .wav file to write, next to the video you are making")],
+    voice: Annotated[str | None, Field(description="a voice installed on this Mac, such as Samantha or Daniel; leave out for the default")] = None,
+    speed: Annotated[float, Field(description="1 is the voice's normal pace; 0.6 to 1.6")] = 1.0,
+) -> str:
+    """Speak a script you wrote with a voice on this Mac, for a narrated cut: writes one sound file and says
+    when each sentence starts and ends in it, so you can lay pictures under the lines. Use the same voice for
+    every part of one video. Then place the file in a timeline's audio with "role": "voice"."""
+    from . import voice as v
+    return v.report(v.narrate(text, output, voice, speed))
 
 
 @tool(annotations=READ)
@@ -274,7 +321,7 @@ def render(
 
     {"video": [clip, ...], "overlays": [...], "audio": [...], "size": "1080x1920", "fps": 30, "captions": true,
      "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
-     "snap": "beats"|"bars"}
+     "snap": "beats"|"bars", "caption_style": {"size": 0.05, "position": 0.9, "background": "#000000AA"}}
 
     video plays in order; each clip is one of
       {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
@@ -300,7 +347,9 @@ def render(
     there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
     ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to "loudness" LUFS (null keeps
     levels), with a limiter on the loudest peaks. Captions come from the transcripts of indexed clips and voice
-    tracks. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
+    tracks; "caption_style" changes their height ("size", a fraction of the frame height), where their bottom
+    edge sits ("position", 0 at the top to 1 at the bottom) and puts a box behind them. To change a caption's
+    words, correct the transcript with fix_words and render again. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
     file only if vidx rendered it."""
     from .render import render as simple, render_timeline, report
     if timeline:

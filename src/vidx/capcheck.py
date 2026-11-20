@@ -129,7 +129,9 @@ def scene_cuts(video: Path) -> list[float]:
     return [float(x) for x in re.findall(r"pts_time:([0-9.]+)", log)]
 
 
-def find(events: list[dict], words: list[dict], cut_times: list[float], names: set[str]) -> dict:
+def find(events: list[dict], words: list[dict], cut_times: list[float], names: set[str], joins: list[float] | None = None) -> dict:
+    """`joins` are the edit's own cuts, when vidx rendered the video: a caption held through a pause may stay
+    over a camera change inside one clip, but not past a join, where the picture moves to other speech."""
     text_issues, carry, n_captions = [], [], 0
     for ev in events:
         near = [w for w in words if w["e"] > ev["t0"] - WINDOW and w["s"] < ev["t1"] + WINDOW]
@@ -145,7 +147,7 @@ def find(events: list[dict], words: list[dict], cut_times: list[float], names: s
                 p = [round(near[k]["p"], 2) for k in sorted({owner[j] for j in range(j1, j2)})]
                 text_issues.append({**ev, "shown": " ".join(cap[i1:i2]), "said": " ".join(flat[j1:j2]), "p": p})
         heard = [near[owner[j]] for b in sm.get_matching_blocks() for j in range(b.b, b.b + b.size)]
-        for c in cut_times:
+        for c in cut_times if joins is None else joins:
             if ev["t0"] < c - 0.05 and ev["t1"] - c >= 0.1 and heard and max(w["e"] for w in heard) < c:
                 carry.append({**ev, "cut": c, "overhang": round(ev["t1"] - c, 2)})
     return {"captions": n_captions, "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry}
@@ -229,7 +231,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     seen = [c for c in scene_cuts(v) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late
     cut_times = sorted({round(c, 2) for c in seen} | set(joins))
     names = {"".join(tokens(n)) for n in idx.meta["names"]} if idx else set()
-    r = find(ocr_events(frames), words, cut_times, names)
+    r = find(ocr_events(frames), words, cut_times, names, joins if rec else None)
     sent = 0.0
     for n, x in enumerate(r["text"]):
         x["verdict"] = "not checked"

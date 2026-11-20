@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 CACHE = Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
-VERSION = 2  # of the index format; an index made by another version is built again
+VERSION = 3  # of the index format; an index made by another version is built again
 STOP =set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
            "were what when with you your".split())
 
@@ -47,7 +47,7 @@ class Index:
                 if t in at:
                     self.words[at[t]] = dict(self.words[at[t]], w=fix["w"], src="user")
             for s in self.sentences:
-                s["text"] = " ".join(w["w"] for w in self.words[s["w0"]:s["w1"] + 1])
+                s["text"] = " ".join(w["w"] for w in self.words[s["w0"]:s["w1"] + 1] if w["w"])
 
     def fixes(self) -> dict:
         """Caption words the user corrected in review, keyed by the word's start time; they apply on top of
@@ -105,7 +105,7 @@ def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> st
             while k < len(shots) and shots[k]["s"] <= s["s"]:
                 items.append((shots[k]["s"], f"  -- shot {shots[k]['i']} starts at {fmt(shots[k]['s'])} --"))
                 k += 1
-            text = " ".join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1])
+            text = " ".join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1] if w["w"])
             items.append((s["s"], f"[{fmt(s['s'])}-{fmt(s['e'])}] {text}"))
             if s["gap_after"] >= 1.5:
                 items.append((s["e"], f"  (pause {s['gap_after']:.1f} s)"))
@@ -264,30 +264,51 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
     return problems
 
 
+HOLD = 1.5  # a caption stays up through a pause this short, until the next one replaces it
+
+
+def lines_of(phrase: list, max_chars: int) -> list[list]:
+    """A phrase (words spoken without a real pause) as caption lines of even length: one that is too long
+    for a line or runs over 4 s is halved where the halves are most even, preferring a comma or a breath."""
+    text = " ".join(w[2] for w in phrase)
+    if len(phrase) < 2 or (len(text) <= max_chars and phrase[-1][1] - phrase[0][0] <= 4.0):
+        return [phrase]
+
+    def cost(j):
+        left, right = len(" ".join(w[2] for w in phrase[:j])), len(" ".join(w[2] for w in phrase[j:]))
+        return abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1]) - (8 if phrase[j - 1][2][-1:] in ",;:" else 0)
+    j = min(range(1, len(phrase)), key=cost)
+    return lines_of(phrase[:j], max_chars) + lines_of(phrase[j:], max_chars)
+
+
 def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
     """Caption cues in output time. A segment is (words, start, end, at, speed): a source's words between
-    start and end, playing from `at` in the output at that speed. A cue never runs past its segment, and
-    breaks at sentence ends, pauses over 0.6 s, 3 s of speech or max_chars."""
-    cues = []  # (words, end of their segment in output time)
-    for words, s, e, at, speed in segments:
+    start and end, playing from `at` in the output at that speed. Cues break at sentence ends and pauses over
+    0.6 s; what lies between is split into even lines of at most max_chars and 4 s. A cue stays up through a
+    short pause until the next cue of its segment, so a slow speaker's lines do not blink off between
+    phrases, and it never runs past its segment."""
+    cues = []  # (words, end of their segment in output time, segment number)
+    for k, (words, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
-        for w in (w for w in words if w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
+        close = lambda: cues.extend((line, stop, k) for line in lines_of(cur, max_chars))
+        for w in (w for w in words if w["w"] and w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
             ws, we = at + max(0.0, w["s"] - s) / speed, at + (min(w["e"], e) - s) / speed
-            text = " ".join(x[2] for x in cur + [(ws, we, w["w"])])
-            if cur and (len(text) > max_chars or we - cur[0][0] > 3.0 or ws - cur[-1][1] > 0.6):
-                cues.append((cur, stop))
+            if cur and ws - cur[-1][1] > 0.6:
+                close()
                 cur = []
             cur.append((ws, we, w["w"]))
             if re.search(r"[.?!][\"')\]]*$", w["w"]):
-                cues.append((cur, stop))
+                close()
                 cur = []
         if cur:
-            cues.append((cur, stop))
+            close()
     lines = []
-    for n, (cue, stop) in enumerate(cues):
-        start, end = cue[0][0], cue[-1][1] + 0.15
+    for n, (cue, stop, k) in enumerate(cues):
+        start, said = cue[0][0], cue[-1][1]
+        end = said + 0.15
         if n + 1 < len(cues):
-            end = min(end, cues[n + 1][0][0][0] - 0.01)
+            nxt = cues[n + 1][0][0][0]
+            end = nxt - 0.01 if cues[n + 1][2] == k and nxt - said <= HOLD else min(end, nxt - 0.01)
         lines.append((round(start, 3), round(min(max(end, start + 0.3), stop), 3), " ".join(c[2] for c in cue)))
     return lines
 
@@ -316,7 +337,7 @@ def plan(idx: Index, cuts: list, target=None, sentences=True) -> dict:
     texts = []
     for s, e in out:
         k = edges(idx.words, s, e)
-        texts.append(" ".join(shown(w) for w in idx.words[k[0]:k[1] + 1]) if k else "(no speech)")
+        texts.append(" ".join(shown(w) for w in idx.words[k[0]:k[1] + 1] if w["w"]) if k else "(no speech)")
     return {"cuts": out, "length": round(sum(e - s for s, e in out), 3), "texts": texts, "notes": notes,
             "problems": check(idx, out, target)}
 

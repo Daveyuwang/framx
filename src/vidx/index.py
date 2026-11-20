@@ -112,8 +112,18 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
         words = []
         for seg in r["segments"]:
             if timed:
-                words += [{"w": w["word"].strip(), "s": round(w["start"] + a, 3), "e": round(w["end"] + a, 3),
-                           "p": round(w["probability"], 3)} for w in seg.get("words", []) if w["word"].strip()]
+                first = True
+                for w in seg.get("words", []):
+                    text = w["word"].strip()
+                    if not text:
+                        continue
+                    if not first and not w["word"][:1].isspace():  # Whisper splits "50%", "1.5" and "90-page" in two
+                        words[-1].update(w=words[-1]["w"] + text, e=round(w["end"] + a, 3),
+                                         p=min(words[-1]["p"], round(w["probability"], 3)))
+                        continue
+                    words.append({"w": text, "s": round(w["start"] + a, 3), "e": round(w["end"] + a, 3),
+                                  "p": round(w["probability"], 3)})
+                    first = False
                 continue
             ws = seg["text"].split()
             for k, w in enumerate(ws):

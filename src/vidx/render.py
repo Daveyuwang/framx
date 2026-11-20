@@ -60,7 +60,14 @@ def script(n: dict, cues: list) -> str | None:
     style = lambda name, size, colour, bold, outline, back, border, align, mv: (
         f"Style: {name},Arial,{round(size)},{colour},&H00FFFFFF,{back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,{border},"
         f"{outline:.1f},0,{align},{margin},{margin},{round(mv)},1")
-    styles = [style("Caption", cap_size, "&H00FFFFFF", True, h * 1.5 / 288, "&H00000000", 1, 2, cap_margin),
+    look = n.get("caption_style") or {}
+    if look.get("size"):
+        cap_size = h * look["size"]
+    if look.get("position"):
+        cap_margin = h * (1 - look["position"])
+    boxed = look.get("background")
+    styles = [style("Caption", cap_size, "&H00FFFFFF", True, cap_size * 0.3 if boxed else h * 1.5 / 288,
+                    ass_colour(boxed) if boxed else "&H00000000", 3 if boxed else 1, 2, cap_margin),
               style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
               style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
     events = [f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{ass_text(t)}" for s, e, t in cues]

@@ -51,6 +51,18 @@ def colour(v, what: str) -> str:
     return v
 
 
+def caption_style(v) -> dict | None:
+    """How captions look, where the timeline says: their height, where their bottom edge sits, a box behind."""
+    if not v:
+        return None
+    bad = set(v) - {"size", "position", "background"}
+    if bad:
+        raise ValueError(f"caption_style takes size, position and background, not {', '.join(sorted(bad))}")
+    return {"size": num(v["size"], "caption_style size", 0.02, 0.15) if v.get("size") is not None else None,
+            "position": num(v["position"], "caption_style position", 0.1, 0.98) if v.get("position") is not None else None,
+            "background": colour(v["background"], "caption_style background") if v.get("background") else None}
+
+
 def card_room(cuts: list, fps: float, length: float, card: bool) -> float:
     """What a total `length` leaves for the end card after these cuts, or ValueError when it does not fit."""
     content = sum(e - s for s, e in cuts)
@@ -324,7 +336,7 @@ def normalize(tl: dict) -> dict:
     loud = tl.get("loudness", LOUDNESS)
     return {"size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
-            "captions": tl.get("captions"), "purpose": tl.get("purpose"),
+            "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style")), "purpose": tl.get("purpose"),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}
