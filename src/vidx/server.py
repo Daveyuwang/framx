@@ -21,7 +21,8 @@ INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Ti
    the words' sound (Whisper's word times often end 0.1 to 0.3 s before the sound does), widens cuts to whole
    sentences, fits an optional target length inside the pauses, and lists problems.
 4. render the cuts plan_cuts returned. Captions come from the transcript and never run past their cut. It can
-   crop to a new size around a focus point and close on a title card, and warns about edges that clip a word.
+   crop to a new size around a focus point and close on a title card; with length, the card fills the cuts up to
+   an exact total. It warns about edges that clip a word.
 5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
 Always pass absolute paths."""
 
@@ -136,13 +137,17 @@ def render(
                                                            "default the centre")] = None,
     end_card: Annotated[list[str] | None, Field(description="lines of a closing title card, such as a name and a "
                                                             "title; shown over the blurred last picture")] = None,
-    card_seconds: Annotated[float, Field(description="how long the end card stays, 0.5 to 10 s")] = 2.0,
+    card_seconds: Annotated[float, Field(description="how long the end card stays, 0.5 to 10 s; set by length "
+                                                     "when that is given")] = 2.0,
+    length: Annotated[float | None, Field(description="wanted total length in seconds, end card included: the card "
+                                                       "lasts whatever the cuts leave, 1 to 3 s, and without a card "
+                                                       "the cuts must already add up to it")] = None,
 ) -> str:
     """Render the cuts back to back into a new video with ffmpeg. Use the cuts plan_cuts returned. Captions
     come from the transcript and never run past their cut; an .srt copy is written next to the video.
-    Warns about cut edges that clip a word."""
+    For a video of an exact length with an end card, pass length. Warns about cut edges that clip a word."""
     from .render import render as run, report
-    return report(run(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds))
+    return report(run(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length))
 
 
 @tool(annotations=READ)

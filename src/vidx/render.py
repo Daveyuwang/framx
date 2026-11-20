@@ -50,7 +50,10 @@ def card_ass(lines: list[str], w: int, h: int, t0: float, t1: float) -> str:
 
 
 def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None = None, fit="crop",
-           focus: list[float] | None = None, end_card: list[str] | None = None, card_seconds=2.0) -> dict:
+           focus: list[float] | None = None, end_card: list[str] | None = None, card_seconds=2.0,
+           length: float | None = None) -> dict:
+    """With `length`, the video comes out that long: the end card lasts whatever the cuts leave, 1 to 3 s, and
+    without a card the cuts must already add up to it."""
     out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
@@ -63,8 +66,6 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
     card = [line.strip() for line in end_card or [] if line.strip()]
     if len(card) > 4:
         raise ValueError("end_card: give at most 4 lines")
-    if card and not 0.5 <= card_seconds <= 10:
-        raise ValueError("card_seconds: give 0.5 to 10 seconds")
     meta = idx.meta
     if not meta.get("width"):
         raise ValueError(f"{idx.source} has no picture to render")
@@ -78,6 +79,20 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
     # Every cut a whole number of frames long, so sound and picture stay together across the joins.
     frames = [max(1, round((edit.secs(e) - edit.secs(s)) * fps)) for s, e in cuts]
     cuts = [[round(edit.secs(s), 3), round(edit.secs(s) + n / fps, 3)] for (s, _), n in zip(cuts, frames)]
+    content = sum(frames) / fps  # length before the end card
+    if length is not None:
+        left = length - content
+        if card and not 1.0 <= left <= 3.0:
+            raise ValueError(f"the cuts run {content:.2f} s, which leaves {left:.2f} s of the {length:g} s for the end card, "
+                             f"and a card needs 1 to 3 s: {'drop' if left < 1 else 'add'} about {abs(left - 2):.1f} s of "
+                             f"speech (plan_cuts with target {length - 2:g}), or leave out length")
+        if not card and abs(left) > 0.1:
+            raise ValueError(f"the cuts run {content:.2f} s, not {length:g} s: fit them with plan_cuts (target {length:g}), "
+                             "or add an end card to take up 1 to 3 s")
+        card_seconds = left
+    if card and not 0.5 <= card_seconds <= 10:
+        raise ValueError("card_seconds: give 0.5 to 10 seconds")
+    card_frames = round(card_seconds * fps) if card else 0  # whole frames, so the total comes out exact
     cues = edit.captions(idx, cuts, max_chars=26 if h > w else 42) if captions else []
 
     args, chains = [ffmpeg(), "-v", "error", "-y"], []
@@ -99,15 +114,15 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
         else:
             post += [f"scale={w}:{h}:force_original_aspect_ratio=decrease", f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"]
         post.append("setsar=1")
-    content = sum(frames) / fps  # length before the end card
+    card_end = content + card_frames / fps
     with tempfile.TemporaryDirectory() as tmp:
         if card:  # hold the last picture, captions not yet drawn on it
-            post.append(f"tpad=stop_mode=clone:stop_duration={card_seconds:.3f}")
+            post.append(f"tpad=stop_mode=clone:stop={card_frames}")
         if cues:
             (Path(tmp) / "cues.srt").write_text(edit.srt(cues))
             post.append(f"subtitles=filename={tmp}/cues.srt:fontsdir={FONTS}:force_style='{style(w, h)}'")
         if card:  # blurred and darkened under the card's text
-            (Path(tmp) / "card.ass").write_text(card_ass(card, w, h, content, content + card_seconds))
+            (Path(tmp) / "card.ass").write_text(card_ass(card, w, h, content, card_end))
             on = f"enable='gte(t,{content:.3f})'"
             post += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2:{on}",
                      f"drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:{on}",
@@ -115,7 +130,7 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
         chains.append(f"[cv]{','.join(post) or 'null'}[outv]")
         sound = "[ca]"
         if card and meta["audio"]:
-            chains.append(f"[ca]apad=pad_dur={card_seconds:.3f}[cpa]")
+            chains.append(f"[ca]apad=pad_dur={card_frames / fps:.6f}[cpa]")
             sound = "[cpa]"
         args += ["-filter_complex", ";".join(chains), "-map", "[outv]"] + (["-map", sound] if meta["audio"] else [])
         args += ["-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
@@ -131,7 +146,7 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
     info = probe(out)
     rec = record_path(out)
     rec.parent.mkdir(parents=True, exist_ok=True)
-    span = [round(content, 3), round(content + card_seconds, 3)] if card else None
+    span = [round(content, 3), round(card_end, 3)] if card else None
     rec.write_text(json.dumps({"output": str(out), "mtime": out.stat().st_mtime_ns, "source": idx.source,
                                "cuts": cuts, "cues": cues, "card": span}))
     return {"output": str(out), "duration": info["duration"], "width": info["width"], "height": info["height"],

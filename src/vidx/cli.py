@@ -59,6 +59,7 @@ def main():
                    help="with --fit crop, the point to keep in frame as fractions of the picture (default 0.5 0.5)")
     r.add_argument("--end-card", nargs="+", metavar="LINE", help="lines of a closing title card")
     r.add_argument("--card-seconds", type=float, default=2.0)
+    r.add_argument("--length", type=float, help="total length with the end card; the card takes what the cuts leave")
     c = sub.add_parser("check", help="compare a video's burned-in captions with its sound")
     c.add_argument("video")
     c.add_argument("--source", help="the source video, if vidx did not render this one")
@@ -86,7 +87,7 @@ def main():
         elif a.cmd == "render":
             from .render import render, report
             print(report(render(edit.Index(a.video), cut_list(a.cuts), a.output, not a.no_captions, a.size, a.fit,
-                                a.focus, a.end_card, a.card_seconds)))
+                                a.focus, a.end_card, a.card_seconds, a.length)))
         elif a.cmd == "check":
             from .capcheck import report_text, run
             print(report_text(run(a.video, a.source, a.cloud, progress)))

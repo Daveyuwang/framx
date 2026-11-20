@@ -180,7 +180,10 @@ def misread(t: str, heard: list[list[str]]) -> bool:
 def verdict(issue: dict, heard: str, drawn: set[str] | None) -> str:
     """Two of three: a flag means Whisper disagrees with the caption. If the second listen hears the
     caption's words, the caption is fine; if neither listener heard them, the caption is wrong, unless
-    OCR misread it. For a video vidx rendered, `drawn` holds the words actually drawn at that time."""
+    OCR misread it. For a video vidx rendered, `drawn` holds the words actually drawn at that time.
+    One small word heard as another ("are" as "of", "this" as "it") is reported apart: speech models often
+    mishear unstressed small words, and both listeners heard "the bottom of the arts" for TED's "the
+    bottom are the arts". On the pilot reels this set apart 3 of 43 flags, all small-word swaps."""
     got = tokens(heard)
     missing = [t for t in tokens(issue["shown"]) if t not in got]
     if not missing:
@@ -188,7 +191,10 @@ def verdict(issue: dict, heard: str, drawn: set[str] | None) -> str:
     if not got:
         return "unclear"
     is_misread = (lambda t: t not in drawn) if drawn is not None else (lambda t: misread(t, [got, tokens(issue["said"])]))
-    return "ocr misread" if all(is_misread(t) for t in missing) else "caption wrong"
+    if all(is_misread(t) for t in missing):
+        return "ocr misread"
+    small = lambda ts: bool(ts) and all(t in edit.STOP for t in ts)
+    return "small words" if small(missing) and small(tokens(issue["said"])) else "caption wrong"
 
 
 def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> dict:
@@ -264,6 +270,9 @@ def report_text(r: dict) -> str:
                   for x in r["carryover"]]
     if not r["carryover"] and not any(by(v) for v in ("caption wrong", "not checked", "unclear")):
         lines.append("no caption problems found")
+    if by("small words"):
+        lines.append("one small word heard as another, which speech models often mishear (listen before changing it):")
+        lines += [line(x) for x in by("small words")]
     if r["clipped"]:
         lines.append("cut edges that clip a word's sound (in source time; plan_cuts moves them clear of it):")
         lines += [f"- {m}" for m in r["clipped"]]
