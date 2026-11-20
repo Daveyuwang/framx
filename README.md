@@ -1,6 +1,12 @@
 # vidx
 
-vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, looks at frames, plans cuts that never land inside a word, renders them with captions and an optional end card, and checks the captions in the result against its sound. You review the result in the vidx app, change it word by word, and vidx keeps what you choose to remember for the next edit. vidx runs as a local app that drives Claude Code or Codex for you, as an MCP server for those and other MCP clients, and as a command line tool.
+vidx is an editing bench for AI agents on a Mac. The agent is the editor: it decides what plays and why. vidx does the three things an agent cannot do alone:
+
+- **It shows the material.** A transcript with word timing, the shots, contact sheets and frames, and for music the tempo, every beat and bar, the sections and the ending. An agent cannot watch or listen, so it reads these.
+- **It renders exactly what the agent writes.** One timeline holds the edit: clips from several files, stills, title cards, speed changes, transitions, text, overlays, music and other sound. Every clip is a whole number of frames, sound is placed to the sample, and music sits a stated number of decibels under the voices.
+- **It measures the result.** Captions against the speech, loudness and peaks, silences, and cuts against the beat.
+
+You review the result in the vidx app, change words, clips, music and text, and vidx keeps what you choose to remember for the next edit. vidx runs as a local app that drives Claude Code or Codex for you, as an MCP server for those and other MCP clients, and as a command line tool.
 
 ## Requirements
 
@@ -38,7 +44,7 @@ claude plugin marketplace add Daveyuwang/vidx
 claude plugin install vidx@vidx
 ```
 
-Then type `/vidx` to open the vidx app, or `/vidx a 45-second LinkedIn reel from ~/Movies/talk.mp4` to have the session make the clip with the vidx tools and open it for review. Clips you start in an app opened this way run on the session's model; an app started with `vidx app` uses your Claude Code or Codex model setting.
+Then type `/vidx` to open the vidx app, or `/vidx a 45-second LinkedIn reel from ~/Movies/talk.mp4 with ~/Music/bed.mp3 under it` to have the session make the clip with the vidx tools and open it for review. Clips you start in an app opened this way run on the session's model; an app started with `vidx app` uses your Claude Code or Codex model setting.
 
 In Codex:
 
@@ -60,7 +66,9 @@ To run your own build of vidx, or to give it environment variables such as the c
 vidx app
 ```
 
-This opens vidx in your browser. Choose a recording, say what the clip is for and how long it should be, and pick Claude Code or Codex. vidx indexes the recording on your Mac, then runs the agent's own command line tool on your subscription, headless, with only vidx's tools allowed: it cannot run shell commands or touch other files. You watch the passages it picks light up in the transcript and land on the timeline. When the clip is rendered you can play it, change it word by word, ask the agent for more changes in the same conversation, check its captions, and see and forget what vidx remembers.
+This opens vidx in your browser. Choose a video, say what the clip is for and how long it should be, and pick Claude Code or Codex. You can add music and more footage, and say whether the edit goes by what is said or by the pictures. vidx indexes the video on your Mac, then runs the agent's own command line tool on your subscription, headless, with only vidx's tools allowed: it cannot run shell commands or touch other files. You watch its steps, the passages it picks light up in the transcript, and its clips land on the timeline.
+
+The editor shows the rendered clip on a timeline with a track for the video, text, captions, the clips' own sound and each music track, with waveforms as mixed and a line on every bar of the music. You can play it, change it, ask the agent for more changes in the same conversation, run the checks, and see and forget what vidx remembers.
 
 The app needs Claude Code or Codex installed and signed in (`claude`, or `codex login`); Settings shows what vidx found. It serves pages on 127.0.0.1 only, and only to the browser that opened the address `vidx app` printed. New clips go to `~/Movies/vidx`.
 
@@ -74,18 +82,51 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 
 | Tool | What it does |
 |---|---|
-| `index_video` | Transcribes the video with word timing, finds shots and the quiet points between words. Once per file; later calls return the cached index. Pass `names` to fix the spelling of people and products. |
+| `media` | What a file is (video, sound or picture: length, size, frame rate, sound, whether it is indexed), or the media files in a folder. |
+| `index_video` | Transcribes the video with word timing, finds shots and the quiet points between words. Once per file; later calls return the cached index. Pass `names` to fix the spelling of people and products, and `speech=false` for footage without talk, which then takes seconds. |
 | `transcript` | What is said, sentence by sentence or word by word, with times, shot changes and long pauses. Words Whisper was unsure of are marked `(?)`. |
 | `search` | Sentences that match keywords or a phrase. |
-| `frames` | Pictures of a video at given times, so the agent can see who is on screen in a shot, where to keep the focus of a crop, and how a rendered video looks. |
-| `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge into the pause next to it, clear of the words' sound, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong, including cuts that run over twice the length you keep for the video's `purpose`. |
-| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, cropped around a focus point or padded, with captions burned in from the transcript. A caption never runs past its cut. It can close on a title card over the blurred last picture, and with `length` the card takes whatever the cuts leave of an exact total. An `.srt` copy is written next to the video. Warns about edges that clip a word. Size, fit and captions left out come from your preferences for the video's `purpose`, and it refuses cuts over twice the length you keep for that purpose unless `length` is given. It replaces an existing file only if vidx rendered it. |
-| `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words, captions that stay on screen past a cut, and, for videos vidx rendered, edges that clip a word. |
+| `shots` | Contact sheets: one small labelled picture per shot, or one every few seconds, to look over a video and pick shots without speech. |
+| `frames` | Full pictures of a video at given times, so the agent can see who is on screen, where to keep the focus of a crop, and how a rendered video looks. |
+| `music` | A track's tempo, every beat, the bars, sections by energy, loudness and how it ends. |
+| `snap` | Moves times to the nearest beat, bar, shot change or pause, and says how far each moved. |
+| `plan_cuts` | Takes rough `[start, end]` pairs of speech. Moves every edge into the pause next to it, clear of the words' sound, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong, including cuts that run over twice the length you keep for the video's `purpose`. |
+| `render` | Renders parts of one video back to back (`video` and `cuts`), or any edit as a `timeline`. Captions come from the transcript and never run past their clip; an `.srt` copy is written next to the video. `dry_run` checks the edit and says what would play; `draft` renders fast for a look. Size, fit, captions and the music level left out come from your preferences for the video's `purpose`. It warns about edges that clip a word, and replaces an existing file only if vidx rendered it. |
+| `check_video` | Reads the burned-in captions with OCR and compares them with the speech: wrong words, captions that stay past a cut, edges that clip a word. Then measures the sound: loudness, peaks, silent stretches, and how many cuts land on a beat of the music. |
 | `app` | Opens the vidx app in your browser. With `model`, clips started there run on that model. |
 | `review` | Opens a rendered video in the vidx app in your browser. |
-| `feedback` | Tells the agent what you changed in the app: passages dropped, added or trimmed, caption words corrected, settings, your note, and the edit cost. |
+| `feedback` | Tells the agent what you changed in the app: passages and clips dropped, added or trimmed, caption words corrected, settings, the music level, your note, and the edit cost. |
 | `profile` | Your preferences: setting defaults, rules and spellings, the ones related to the video's purpose first. |
 | `remember`, `forget` | Add a rule, merge rules or replace one, or remove a preference by its id. A rule the agent infers from one review stays tentative until a review of another video supports it, or you ask outright to remember it. |
+
+## Timelines
+
+A timeline is the whole edit as JSON. The agent writes it and `render` follows it; `vidx timeline` renders one from the command line.
+
+```json
+{
+  "size": "1080x1920", "fps": 30, "captions": true, "loudness": -14, "fade_out": 0.5,
+  "video": [
+    {"source": "/videos/talk.mp4", "in": 62.31, "out": 80.12},
+    {"source": "/videos/broll.mp4", "in": 4.0, "out": 6.5, "mute": true, "zoom": [1, 1.15],
+     "transition": {"type": "fade", "duration": 0.5}},
+    {"image": "/pictures/chart.png", "duration": 3, "fit": "pad"},
+    {"title": ["Ada Lovelace", "Notes on the Analytical Engine"], "duration": 2.5}
+  ],
+  "overlays": [
+    {"text": "London, 1843", "start": 0.5, "end": 3, "position": "top", "background": "#000000AA"},
+    {"image": "/pictures/logo.png", "start": 0, "end": 20, "box": [0.74, 0.04, 0.22, 0.12]}
+  ],
+  "audio": [
+    {"source": "/music/bed.mp3", "in": 12.4, "under": 18, "duck": true, "fade_out": 2}
+  ]
+}
+```
+
+- `video` plays in order. A clip is part of a video (`in`, `out`, and optionally `speed` from 0.1 to 10, `reverse`, `gain`, `mute`), one held frame (`at`, `duration`), a still (`image`), a plain colour, or a title card over the blurred frame before it or a colour. Any clip can take a `transition` from the clip before it, a `fit` (crop, pad or blur), a `focus` point, a `zoom` from one scale to another, a `look` (brightness, contrast, saturation, gamma) and its own ffmpeg `filters`.
+- `overlays` are text or pictures and videos in a box, drawn over the video between two output times, with a fade and an opacity.
+- `audio` tracks are music, voice-over or effects. `under` sets a track that many decibels under the voices, measured as loudness, so the agent does not guess a gain for a file it cannot hear. With `duck` the track rises by that depth where no voice plays. A music track that gives neither `under` nor `gain` sits 18 dB under the voices, or the level you kept in a review. `gain` sets a level by hand. For sound that leads or trails its picture, mute the clip and add the same file under `audio`.
+- The whole mix is brought to `loudness` (default -14 LUFS, what YouTube, TikTok and Spotify play back at) and never past -1 dBFS.
 
 ## Use with Codex and opencode
 
@@ -111,13 +152,13 @@ opencode 2 reads `~/.config/opencode/opencode.json`:
 
 ## Review and preferences
 
-Open a clip in the app, or after a render let the agent call `review`, or run `vidx review clip.mp4`. The editor plays the video and lists its passages as text. Click a word to start or end a passage there, leave it out, or correct its spelling; drop or reorder passages, or add sentences from the source transcript; change the shape, crop focus (drawn on a frame of the source), captions, end card and length; leave a note. Save and render writes the new version to the same file.
+Open a clip in the app, or after a render let the agent call `review`, or run `vidx review clip.mp4`. The editor plays the video and lists its clips. Spoken clips show as text: click a word to start or end the clip there, leave it out, or correct its spelling, and add sentences from the source transcript. Other clips show a picture and their times, which you can change. Drop or reorder clips; change the shape, fill, crop focus (drawn on a frame of the source), captions, end card and length; set how far the music sits under the voices, whether it comes up between them, and its fade; change or remove text on screen; add a music file; leave a note. Save and render writes the new version to the same file.
 
-Each save is logged with what changed, the length before and after, and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting and one per corrected caption word, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The app then offers what to remember: a changed size, fit, captions or end card as a default, the length of your version, a corrected name as a spelling for every video, and your note as a rule. Nothing is kept without your tick.
+Each save is logged with what changed, the length before and after, and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The app then offers what to remember: a changed size, fit, captions, end card or music level as a default, the length of your version, a corrected name as a spelling for every video, and your note as a rule. Nothing is kept without your tick.
 
 Preferences are kept by platform. "LinkedIn reel for managers" and "LinkedIn post for team leads" share what was learned for LinkedIn clips, while "TikTok post" never borrows from "LinkedIn post"; a purpose without a platform matches by its words. The length you keep is the middle of the lengths of your reviewed clips for that platform.
 
-The agent reads your changes with `feedback` and turns what they show about content, tone and pacing into rules with `remember`. A rule from one review stays tentative: it is used once a review of another video shows the same, when the agent restates it with `replaces`, or when you ask outright to remember it or keep it in the app. Before the next edit the agent calls `profile` with the video's purpose and gets the typed defaults, the length, and at most five rules for that platform; it merges rules when there are more. `render` applies the setting defaults, and `index_video` applies the spellings, also to videos indexed before.
+The agent reads your changes with `feedback` and turns what they show about content, tone and pacing into rules with `remember`. A rule from one review stays tentative: it is used once a review of another video shows the same, when the agent restates it with `replaces`, or when you ask outright to remember it or keep it in the app. Before the next edit the agent calls `profile` with the video's purpose and gets the typed defaults, the length, and at most five rules for that platform; it merges rules when there are more. `render` applies the setting defaults and the music level, and `index_video` applies the spellings, also to videos indexed before.
 
 These rules come from a simulated-user evaluation in [`eval/`](eval/): typed defaults stopped repeated settings edits after one review, while rules inferred from single edits piled up, often specific to one talk.
 
@@ -129,12 +170,19 @@ The same tools as commands:
 
 ```bash
 vidx app
+vidx media ~/Movies/trip
 vidx index talk.mp4 --names "Ada Lovelace" "Analytical Engine"
+vidx index broll.mp4 --no-speech
+vidx shots broll.mp4 --out sheets
+vidx music bed.mp3
+vidx snap bed.mp3 beats 4.1 7.9 12.3 --offset -12.4
 vidx search talk.mp4 "the engine could compose music"
 vidx frames talk.mp4 62.5 140.2 --out stills
 vidx plan talk.mp4 '[[62.5, 80], [140.2, 151]]' --target 30
 vidx render talk.mp4 '[[62.31, 80.12], [140.05, 151.4]]' clip.mp4 --size 1080x1920 --focus 0.4 0.5 \
   --end-card "Ada Lovelace" "Notes on the Analytical Engine" --length 31 --purpose "LinkedIn reel"
+vidx timeline edit.json clip.mp4 --dry-run
+vidx timeline edit.json clip.mp4
 vidx check clip.mp4
 vidx review clip.mp4
 vidx feedback clip.mp4
@@ -161,14 +209,19 @@ With these set, `index_video` runs a second local transcription with shifted chu
 
 - **Transcription.** Whisper large-v3-turbo on MLX, in 60-second chunks that end at the quietest point nearby, with greedy decoding that does not condition on the previous text. Against the human transcripts of two TED talks (14 and 20 minutes), word error rate was 3.4% and 5.3%. Whisper's default decoding, which conditions on earlier text and retries at higher temperature, gave 4.9% and 13.9% because of repeated-phrase loops, and took about three times as long. On an M5 Mac, a 5-minute talk indexes in 30 seconds and a 14-minute talk in 72 seconds with the second transcription. Shot detection runs on the CPU at the same time.
 - **Cut points.** Whisper's word times often end before the sound does. On three talks a word's sound ran on past Whisper's end by a median of 0.09 to 0.17 s, and by 0.22 to 0.30 s for one word in ten, so a cut placed at Whisper's word end clips the word ("capacities" plays as "capacity"). vidx reads from the sound level where each word's sound starts and ends, and stores the quietest 10 ms point of every gap between words. `plan_cuts` keeps edges outside the words' sound and never past those quiet points, also when it trims pauses to fit a target length, and `render` and `check_video` report any edge that still clips a word.
-- **Captions.** Cues come from the word timings of each cut and break at sentence ends, pauses and 3 seconds of speech. Each cut is rendered as a whole number of frames, so sound and picture stay together across the joins.
+- **Captions.** Cues come from the word timings of each clip and break at sentence ends, pauses and 3 seconds of speech.
+- **Rendering.** vidx turns the timeline into one ffmpeg filter graph for the picture and mixes all sound itself at 48 kHz, so both follow the same arithmetic: every clip is a whole number of frames at the output rate, and its sound starts on the matching sample. A test timeline of seven clips with a cut, a fade, a 2x clip, a held frame, a still, a title card, two overlays and ducked music came out with every frame from the intended source frame and the exact sample count.
+- **Sound.** Loudness is measured with EBU R 128. A track given `under` is measured on its own and against the voices, then set that far below them; a ducked track follows the voices' level with an attack that finishes as a voice starts. The mix is then moved to the target loudness with a plain gain, held back where the peaks would pass -1 dBFS.
+- **Music.** Beats come from the spectral flux of the track, with the low band weighted so a kick outweighs an off-beat hat, tracked by dynamic programming at the tempo the autocorrelation finds. On three synthetic tracks at 97, 120 and 142 BPM with known beats, every beat was found within 14 ms and every bar started on a true downbeat. Bars assume 4/4, and the first beat of the bar is a guess from the bass.
 - **Caption check.** Apple Vision reads the lower part of the picture ten times a second, and Whisper transcribes the rendered file's own sound. A line is flagged when its words differ from the speech while it is on screen, or when it stays past a visual cut after its words have ended. With the cloud check on, each flagged line gets a second listen, and a vote among OCR, Whisper and the cloud model separates caption errors from OCR misreads.
 
 ## Limitations
 
 - English speech only.
 - Apple silicon only.
-- Straight cuts only: no transitions, music or speaker labels yet, and titles only as an end card.
+- Beat tracking is tested on synthetic tracks with a steady tempo. It assumes 4/4, and on music that changes tempo the bars can drift.
+- The app changes clips, levels and text that are in the timeline; new overlays, transitions and speed changes go through the agent.
+- No speaker labels and no motion beyond a push in or out.
 
 ## License
 

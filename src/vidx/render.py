@@ -1,20 +1,22 @@
-"""Render a cut list from the source video into a new file, with captions from the index burned in."""
+"""Render a timeline into a video file: every clip a whole number of frames, the sound mixed to the sample,
+text drawn from one subtitle script. The simple case, parts of one video with captions, goes through the
+same path."""
 import hashlib
 import json
-import re
 import subprocess
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
-from . import edit, feedback
+from . import edit, feedback, sound, timeline
 from .edit import CACHE
-from .media import ffmpeg, probe, rate
+from .media import ffmpeg, probe
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 
 
 def record_path(output) -> Path:
-    """Where render notes what it made, so check_video knows the source and the joins."""
+    """Where render notes what it made, so the app and check_video know the timeline behind a file."""
     return CACHE / "renders" / (hashlib.sha1(str(Path(output).expanduser().resolve()).encode()).hexdigest()[:12] + ".json")
 
 
@@ -24,166 +26,340 @@ def rendered_here(out: Path) -> bool:
     return rec.exists() and json.loads(rec.read_text()).get("mtime") == out.stat().st_mtime_ns
 
 
-def style(w: int, h: int) -> str:
-    """Caption style in ASS units of a 288-line frame: bottom centre, white with a black outline;
-    on vertical video smaller and higher, clear of the controls phone apps draw at the bottom."""
-    size, margin = (12, 52) if h > w else (16, 18)
-    return (f"FontName=Arial,Bold=1,FontSize={size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-            f"BorderStyle=1,Outline=1.5,Shadow=0,Alignment=2,MarginL=16,MarginR=16,MarginV={margin}")
+def index_of(path: str):
+    """The index of a source, or None when it has none: captions and word checks then skip it."""
+    try:
+        return edit.Index(path)
+    except (OSError, LookupError):
+        return None
 
 
-def card_ass(lines: list[str], w: int, h: int, t0: float, t1: float) -> str:
-    """An ASS script for the end card: the first line large and bold, the rest smaller, centred, fading in."""
-    clean = lambda s: " ".join(s.replace("\\", "/").replace("{", "(").replace("}", ")").split())
+# --- text: captions, title cards and text overlays, as one ASS script ---
 
-    def ts(t):
-        cs = round(t * 100)
-        return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+def ass_time(t: float) -> str:
+    cs = max(0, round(t * 100))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def ass_colour(hex_: str) -> str:
+    """#RRGGBB or #RRGGBBAA as ASS writes it: &HAABBGGRR, where AA 00 is opaque."""
+    h = hex_.lstrip("#")
+    alpha = 255 - int(h[6:8], 16) if len(h) == 8 else 0
+    return f"&H{alpha:02X}{h[4:6]}{h[2:4]}{h[0:2]}".upper()
+
+
+def ass_text(s: str) -> str:
+    return "\\N".join(" ".join(line.replace("\\", "/").replace("{", "(").replace("}", ")").split()) for line in str(s).splitlines())
+
+
+def script(n: dict, cues: list) -> str | None:
+    """The subtitle script of a timeline, or None when it draws no text."""
+    w, h = n["size"]
     unit, margin = min(w, h), round(w * 0.08)
-    style = lambda name, size, colour, bold: (f"Style: {name},Arial,{size},{colour},&H00FFFFFF,&H00000000,&H00000000,"
-                                              f"{bold},0,0,0,100,100,0,0,1,0,0,5,{margin},{margin},0,1")
-    text = "{\\fad(250,0)}" + clean(lines[0]) + ("\\N{\\rLine}" + "\\N".join(map(clean, lines[1:])) if lines[1:] else "")
-    return "\n".join([
-        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0", "",
-        "[V4+ Styles]",
-        ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
-         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
-         "MarginV, Encoding"),
-        style("Title", round(unit * 0.09), "&H00FFFFFF", -1),
-        style("Line", round(unit * 0.055), "&H00E6E6E6", 0), "",
-        "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-        f"Dialogue: 0,{ts(t0)},{ts(t1)},Title,,0,0,0,,{text}", ""])
+    cap_size, cap_margin = (h * 12 / 288, h * 52 / 288) if h > w else (h * 16 / 288, h * 18 / 288)
+    style = lambda name, size, colour, bold, outline, back, border, align, mv: (
+        f"Style: {name},Arial,{round(size)},{colour},&H00FFFFFF,{back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,{border},"
+        f"{outline:.1f},0,{align},{margin},{margin},{round(mv)},1")
+    styles = [style("Caption", cap_size, "&H00FFFFFF", True, h * 1.5 / 288, "&H00000000", 1, 2, cap_margin),
+              style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
+              style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
+    events = [f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{ass_text(t)}" for s, e, t in cues]
+    for c, (s, e) in zip(n["video"], timeline.times(n)):
+        if c["kind"] == "title":
+            text = "{\\fad(250,0)}" + ass_text(c["title"][0]) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, c["title"][1:])) if c["title"][1:] else "")
+            events.append(f"Dialogue: 1,{ass_time(s)},{ass_time(e)},Title,,0,0,0,,{text}")
+    for k, o in enumerate(n["overlays"]):
+        if o["kind"] != "text":
+            continue
+        size, boxed = unit * o["size"], bool(o["background"])
+        styles.append(style(f"T{k}", size, ass_colour(o["color"]), o["bold"], size * 0.35 if boxed else size * 0.06,
+                            ass_colour(o["background"]) if boxed else "&H00000000", 3 if boxed else 1, 5, 0))
+        pos = o["position"]
+        x, y = (0.5, {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]) if isinstance(pos, str) else pos
+        fade = round(o["fade"] * 1000)
+        tags = f"\\an5\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({fade},{fade})" if fade else "") \
+            + (f"\\alpha&H{round(255 * (1 - o['opacity'])):02X}&" if o["opacity"] < 1 else "")
+        events.append(f"Dialogue: 2,{ass_time(o['start'])},{ass_time(o['end'])},T{k},,0,0,0,,{{{tags}}}{ass_text(o['text'])}")
+    if not events:
+        return None
+    return "\n".join(["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",
+                      "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
+                      ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+                       "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+                       "MarginL, MarginR, MarginV, Encoding"), *styles, "",
+                      "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", *events, ""])
 
 
-def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, size: str | None = None,
-           fit: str | None = None, focus: list[float] | None = None, end_card: list[str] | None = None,
-           card_seconds=2.0, length: float | None = None, purpose: str | None = None, limit: bool = True) -> dict:
-    """With `length`, the video comes out that long: the end card lasts whatever the cuts leave, 1 to 3 s, and
-    without a card the cuts must already add up to it. Captions, size and fit left as None come from the
-    user's profile for this purpose, else captions on, the source size and crop; size "source" keeps the
-    source size. Unless limit is False (the user's own edit), cuts over twice the length the user keeps for
-    this purpose are refused when length is not given."""
-    given = {"captions": captions, "size": size, "fit": fit}
-    applied = {f: v for f, v in feedback.defaults(purpose).items() if f in given and given[f] is None}
-    use = {**given, **applied}
-    captions, fit = use["captions"] is not False, use["fit"] or "crop"
-    size = None if use["size"] and use["size"].strip().lower() == "source" else use["size"]
+# --- the picture ---
+
+def last_frame(c: dict, fps: Fraction) -> dict:
+    """A clip that holds the last frame another clip shows: what a blurred title background starts from."""
+    if c["kind"] == "clip":
+        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(1 / fps)), "zoom": None}
+    return {**c, "zoom": None}
+
+
+def graph(n: dict) -> tuple[list[str], str]:
+    """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text."""
+    w, h = n["size"]
+    fps = timeline.rate(n)
+    rate, sec = n["fps"], lambda f: f"{float(f / fps):.6f}"
+    ins, parts, count = [], [], [0]
+
+    def source(c: dict) -> str:
+        k = count[0]
+        count[0] += 1
+        if c["kind"] == "clip":
+            ins.extend(["-ss", f"{c['in']:.3f}", "-t", f"{c['out'] - c['in'] + 0.5:.3f}", "-i", c["source"]])
+        elif c["kind"] == "freeze":
+            ins.extend(["-ss", f"{c['at']:.3f}", "-t", "1", "-i", c["source"]])
+        elif c["kind"] == "image":
+            ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", c["image"]])
+        else:
+            ins.extend(["-f", "lavfi", "-t", sec(c["frames"] + 2), "-i", f"color=c=0x{c['color'].lstrip('#')[:6]}:s={w}x{h}:r={rate}"])
+        return f"[{k}:v:0]"
+
+    def fitted(label: str, c: dict, tag: str) -> str:
+        """Filters that bring a picture to the output size the way the clip asks, from `label` to a new label."""
+        fx, fy = c["focus"]
+        if c["fit"] == "blur":
+            parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+                         f"boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];"
+                         f"[{tag}b]scale={w}:{h}:force_original_aspect_ratio=decrease[{tag}fg];"
+                         f"[{tag}bg][{tag}fg]overlay=(W-w)/2:(H-h)/2[{tag}f]")
+            return f"[{tag}f]"
+        if c["fit"] == "pad":
+            f = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+        else:  # the crop window centred on the focus point, kept inside the picture
+            f = (f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+                 f"crop={w}:{h}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'")
+        parts.append(f"{label}{f}[{tag}f]")
+        return f"[{tag}f]"
+
+    labels = []
+    for k, c in enumerate(n["video"]):
+        tag, frames = f"c{k}", c["frames"]
+        base = {**last_frame(n["video"][k - 1], fps), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
+            else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
+        label = source(base)
+        if base["kind"] == "clip":
+            head = f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}" \
+                + (",reverse" if base["reverse"] else "")
+        elif base["kind"] == "freeze":
+            head = f"fps={rate},trim=end_frame=1,tpad=stop_mode=clone:stop={frames - 1}"
+        else:
+            head = f"fps={rate},trim=end_frame={frames}"
+        parts.append(f"{label}{head},setpts=PTS-STARTPTS[{tag}h]")
+        label = fitted(f"[{tag}h]", base, tag) if base["kind"] != "color" else f"[{tag}h]"
+        tail = []
+        if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
+            tail += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
+        if c["zoom"]:
+            z0, z1 = c["zoom"]
+            fx, fy = c["focus"]
+            tail += [f"scale={2 * w}:{2 * h}", f"zoompan=z='{z0}+({z1}-{z0})*on/{max(1, frames - 1)}':x='(iw-iw/zoom)*{fx}'"
+                                                f":y='(ih-ih/zoom)*{fy}':d=1:s={w}x{h}:fps={rate}"]
+        if c["look"]:
+            tail.append("eq=" + ":".join(f"{key}={float(v):g}" for key, v in c["look"].items()))
+        if c["filters"]:
+            tail.append(str(c["filters"]))
+        parts.append(f"{label}{','.join(tail + ['setsar=1', 'format=yuv420p', 'settb=AVTB'])}[{tag}]")
+        labels.append(tag)
+
+    groups = []  # runs of clips joined by straight cuts; a transition starts a new run
+    for k, c in enumerate(n["video"]):
+        if c["transition"] or not groups:
+            groups.append([k])
+        else:
+            groups[-1].append(k)
+    names = []
+    for j, g in enumerate(groups):
+        if len(g) == 1:
+            names.append(labels[g[0]])
+        else:
+            parts.append("".join(f"[{labels[k]}]" for k in g) + f"concat=n={len(g)}:v=1:a=0,settb=AVTB[g{j}]")
+            names.append(f"g{j}")
+    cur, have = names[0], sum(n["video"][k]["frames"] for k in groups[0])
+    for j, g in enumerate(groups[1:], 1):
+        t = n["video"][g[0]]["transition"]
+        parts.append(f"[{cur}][{names[j]}]xfade=transition={t['type']}:duration={sec(t['frames'])}:offset={sec(have - t['frames'])},"
+                     f"settb=AVTB[x{j}]")
+        cur, have = f"x{j}", have - t["frames"] + sum(n["video"][k]["frames"] for k in g)
+    parts.append(f"[{cur}]fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS[base]")
+    cur = "base"
+    for k, o in enumerate(n["overlays"]):
+        if o["kind"] != "media":
+            continue
+        i, dur = count[0], o["end"] - o["start"]
+        count[0] += 1
+        ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]] if o["still"] else
+                   ["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
+        bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
+        f = [f"fps={rate}", f"scale={bw}:{bh}:force_original_aspect_ratio=decrease", "format=rgba"]
+        if o["opacity"] < 1:
+            f.append(f"colorchannelmixer=aa={o['opacity']:g}")
+        if o["fade"]:
+            f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
+        parts.append(f"[{i}:v:0]{','.join(f)},setpts=PTS-STARTPTS+{o['start']:.3f}/TB[o{k}]")
+        parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
+                     f":eof_action=pass[b{k}]")
+        cur = f"b{k}"
+    parts.append(f"[{cur}]null[vout]")
+    return ins, ";".join(parts)
+
+
+# --- rendering ---
+
+def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
+    """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
+    purpose. With dry_run, nothing is rendered: the result says what would play."""
+    tl = dict(tl)
+    applied = {}
+    kept = feedback.defaults(tl.get("purpose"))
+    for field in feedback.DEFAULTABLE:
+        if field in kept and tl.get(field) is None:
+            tl[field] = applied[field] = kept[field]
+    if "music" in kept and any(a.get("role", "music") == "music" and "gain" not in a and a.get("under") is None
+                               for a in tl.get("audio") or [] if isinstance(a, dict)):
+        tl["audio"] = [{**a, "under": kept["music"]} if a.get("role", "music") == "music" and "gain" not in a
+                       and a.get("under") is None else a for a in tl["audio"]]
+        applied["music"] = kept["music"]
+    n = timeline.normalize(tl)
     out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
-    if out == Path(idx.source):
-        raise ValueError("the output would overwrite the source video")
+    sources = {c.get("source") or c.get("image") for c in n["video"]} | {a["source"] for a in n["audio"]} \
+        | {o.get("path") for o in n["overlays"]}
+    if str(out) in sources:
+        raise ValueError("the output would overwrite one of the timeline's own files")
     if out.exists() and not rendered_here(out):
-        raise ValueError(f"{out} already exists and vidx did not render it: give another output path, "
-                         "or remove the file first")
-    if not cuts:
-        raise ValueError("the cut list is empty")
-    if focus is not None and (len(focus) != 2 or not all(0 <= f <= 1 for f in focus)):
-        raise ValueError("focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the source picture")
-    card = [line.strip() for line in end_card or [] if line.strip()]
-    if len(card) > 4:
-        raise ValueError("end_card: give at most 4 lines")
-    meta = idx.meta
-    if not meta.get("width"):
-        raise ValueError(f"{idx.source} has no picture to render")
-    w, h = meta["width"], meta["height"]
-    if size:
-        m = re.fullmatch(r"\s*(\d{2,5})\s*[xX]\s*(\d{2,5})\s*", size)
-        if not m:
-            raise ValueError(f'size {size!r}: give width x height, such as "1080x1920"')
-        w, h = int(m[1]) // 2 * 2, int(m[2]) // 2 * 2  # the encoder needs even sizes
-    fps = meta.get("fps") or 30.0
-    # Every cut a whole number of frames long, so sound and picture stay together across the joins.
-    frames = [max(1, round((edit.secs(e) - edit.secs(s)) * fps)) for s, e in cuts]
-    cuts = [[round(edit.secs(s), 3), round(edit.secs(s) + n / fps, 3)] for (s, _), n in zip(cuts, frames)]
-    content = sum(frames) / fps  # length before the end card
-    if limit and length is None and (why := feedback.too_long(purpose, content)):
-        raise ValueError(why)
-    if length is not None:
-        left = length - content
-        if card and not 1.0 <= left <= 3.0:
-            raise ValueError(f"the cuts run {content:.2f} s, which leaves {left:.2f} s of the {length:g} s for the end card, "
-                             f"and a card needs 1 to 3 s: {'drop' if left < 1 else 'add'} about {abs(left - 2):.1f} s of "
-                             f"speech (plan_cuts with target {length - 2:g}), or leave out length")
-        if not card and abs(left) > 0.1:
-            raise ValueError(f"the cuts run {content:.2f} s, not {length:g} s: fit them with plan_cuts (target {length:g}), "
-                             "or add an end card to take up 1 to 3 s")
-        card_seconds = left
-    if card and not 0.5 <= card_seconds <= 10:
-        raise ValueError("card_seconds: give 0.5 to 10 seconds")
-    card_frames = round(card_seconds * fps) if card else 0  # whole frames, so the total comes out exact
-    cues = edit.captions(idx, cuts, max_chars=26 if h > w else 42) if captions else []
+        raise ValueError(f"{out} already exists and vidx did not render it: give another output path, or remove the file first")
+    w, h = n["size"]
+    fps = timeline.rate(n)
+    spans = timeline.times(n)
+    indexes = {}
 
-    args, chains = [ffmpeg(), "-v", "error", "-y"], []
-    for i, ((s, e), n) in enumerate(zip(cuts, frames)):
-        args += ["-ss", f"{s:.3f}", "-t", f"{e - s + 0.5:.3f}", "-i", idx.source]
-        chains.append(f"[{i}:v:0]fps={rate(fps)},trim=end_frame={n},setpts=PTS-STARTPTS[v{i}]")
-        if meta["audio"]:
-            d = n / fps
-            chains.append(f"[{i}:a:0]atrim=duration={d:.6f},asetpts=PTS-STARTPTS,"
-                          f"afade=t=in:d=0.01,afade=t=out:st={max(0.0, d - 0.01):.6f}:d=0.01[a{i}]")
-    pairs = "".join(f"[v{i}]" + (f"[a{i}]" if meta["audio"] else "") for i in range(len(cuts)))
-    chains.append(f"{pairs}concat=n={len(cuts)}:v=1:a={int(meta['audio'])}[cv]" + ("[ca]" if meta["audio"] else ""))
-    post = []
-    if (w, h) != (meta["width"], meta["height"]):
-        if fit == "crop":  # the crop window centred on the focus point, kept inside the picture
-            fx, fy = focus or (0.5, 0.5)
-            post += [f"scale={w}:{h}:force_original_aspect_ratio=increase",
-                     f"crop={w}:{h}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'"]
-        else:
-            post += [f"scale={w}:{h}:force_original_aspect_ratio=decrease", f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"]
-        post.append("setsar=1")
-    card_end = content + card_frames / fps
+    def index(src):
+        if src not in indexes:
+            indexes[src] = index_of(src)
+        return indexes[src]
+    # speech plays from clips with their sound on, and from voice tracks: both are captioned and checked
+    speech = [(f"video clip {k}", index(c["source"]), c["in"], c["out"], s, c["speed"])
+              for k, (c, (s, _)) in enumerate(zip(n["video"], spans), 1)
+              if c["kind"] == "clip" and not c["mute"] and not c["reverse"] and index(c["source"])]
+    speech += [(f"audio {k}", index(a["source"]), a["in"], round(a["in"] + (a["end"] - a["start"]) * a["speed"], 3), a["start"], a["speed"])
+               for k, a in enumerate(n["audio"], 1) if a["role"] == "voice" and not a["loop"] and index(a["source"])]
+    speech.sort(key=lambda x: x[4])
+    cues = []
+    if n["captions"] is not False:
+        cues = edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
+    clipped = [f"{what}: {m}" for what, i, a, b, _, _ in speech for m in edit.cuts_into(i, a, b)]
+    result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(cues),
+              "clipped": clipped, "applied": applied, "described": timeline.describe(n), "srt": None, "sound": None,
+              "draft": draft, "dry_run": dry_run}
+    if dry_run:
+        return result
+    ins, filters = graph(n)
+    text = script(n, cues)
     with tempfile.TemporaryDirectory() as tmp:
-        if card:  # hold the last picture, captions not yet drawn on it
-            post.append(f"tpad=stop_mode=clone:stop={card_frames}")
-        if cues:
-            (Path(tmp) / "cues.srt").write_text(edit.srt(cues))
-            post.append(f"subtitles=filename={tmp}/cues.srt:fontsdir={FONTS}:force_style='{style(w, h)}'")
-        if card:  # blurred and darkened under the card's text
-            (Path(tmp) / "card.ass").write_text(card_ass(card, w, h, content, card_end))
-            on = f"enable='gte(t,{content:.3f})'"
-            post += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2:{on}",
-                     f"drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:{on}",
-                     f"subtitles=filename={tmp}/card.ass:fontsdir={FONTS}"]
-        chains.append(f"[cv]{','.join(post) or 'null'}[outv]")
-        sound = "[ca]"
-        if card and meta["audio"]:
-            chains.append(f"[ca]apad=pad_dur={card_frames / fps:.6f}[cpa]")
-            sound = "[cpa]"
-        args += ["-filter_complex", ";".join(chains), "-map", "[outv]"] + (["-map", sound] if meta["audio"] else [])
-        args += ["-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-                 "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(out)]
+        post = []
+        if text:
+            (Path(tmp) / "text.ass").write_text(text)
+            post.append(f"subtitles=filename={tmp}/text.ass:fontsdir={FONTS}")
+        if n["fade_in"]:
+            post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
+        if n["fade_out"]:
+            post.append(f"fade=t=out:st={max(0.0, n['duration'] - n['fade_out']):.3f}:d={n['fade_out']:g}")
+        if n["filters"]:
+            post.append(str(n["filters"]))
+        filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
+        mixed, stats = sound.mix(n)
+        (Path(tmp) / "mix.f32").write_bytes(mixed.tobytes())
+        k = sum(1 for a in ins if a == "-i")
+        args = [ffmpeg(), "-v", "error", "-y", *ins, "-f", "f32le", "-ar", str(sound.RATE), "-ac", "2", "-i", f"{tmp}/mix.f32",
+                "-filter_complex", filters, "-map", "[outv]", "-map", f"{k}:a:0",
+                "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", "-crf", "28" if draft else "20",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart",
+                "-frames:v", str(n["frames"]), str(out)]
         out.parent.mkdir(parents=True, exist_ok=True)
         r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"ffmpeg failed: {r.stderr[-800:]}")
-    srt = None
     if cues:
-        srt = out.with_suffix(".srt")
-        srt.write_text(edit.srt(cues))
+        result["srt"] = str(out.with_suffix(".srt"))
+        out.with_suffix(".srt").write_text(edit.srt(cues))
     info = probe(out)
+    cards = [[round(s, 3), round(e, 3)] for c, (s, e) in zip(n["video"], spans) if c["kind"] == "title"]
+    simple = timeline.cuts_of(n)
+    card = n["video"][-1] if n["video"][-1]["kind"] == "title" else None  # an end card is a title that closes the video
+    first = next((c["source"] for c in n["video"] if c["kind"] == "clip"), None)
+    under = [a["under"] for a, t in zip(n["audio"], stats["tracks"]) if a["role"] == "music" and t["under"] is not None]
+    settings = {"cuts": simple[1] if simple else None, "captions": bool(cues) or n["captions"] is True, "size": f"{w}x{h}",
+                "fit": n["video"][0]["fit"], "focus": tl.get("focus"), "end_card": card["title"] if card else [],
+                "length": tl.get("length"), "purpose": n["purpose"], "music": under[0] if under else None,
+                "clips": [timeline.name_of(c) for c in n["video"]],
+                "sound": [Path(a["source"]).name for a in n["audio"]],
+                "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"]}  # what review compares against
     rec = record_path(out)
     rec.parent.mkdir(parents=True, exist_ok=True)
-    span = [round(content, 3), round(card_end, 3)] if card else None
-    settings = {"cuts": cuts, "captions": captions, "size": f"{w}x{h}", "fit": fit, "focus": focus, "end_card": card,
-                "length": length, "purpose": purpose}  # what review starts from and compares against
-    rec.write_text(json.dumps({"output": str(out), "mtime": out.stat().st_mtime_ns, "source": idx.source,
-                               "cuts": cuts, "cues": cues, "card": span, "settings": settings}))
-    return {"output": str(out), "duration": info["duration"], "width": info["width"], "height": info["height"],
-            "cuts": cuts, "captions": len(cues), "srt": str(srt) if srt else None, "clipped": edit.clipped(idx, cuts),
-            "card": card, "card_span": span, "applied": applied}
+    rec.write_text(json.dumps({
+        "output": str(out), "mtime": out.stat().st_mtime_ns, "source": first, "timeline": n, "request": tl, "cues": cues,
+        "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
+        "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
+                  for c, (s, _) in list(zip(n["video"], spans))[1:]],
+        "clipped": clipped, "card": cards[-1] if card else None,
+        "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if o["kind"] == "text"],
+        "sound": stats, "settings": settings}))
+    result.update(duration=info["duration"], sound=stats)
+    return result
+
+
+def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, size: str | None = None,
+           fit: str | None = None, focus: list[float] | None = None, end_card: list[str] | None = None,
+           card_seconds=2.0, length: float | None = None, purpose: str | None = None, limit: bool = True,
+           audio: list | None = None) -> dict:
+    """The simple case: parts of one video back to back. With `length`, the video comes out that long: the end
+    card lasts whatever the cuts leave, 1 to 3 s, and without a card the cuts must already add up to it.
+    Unless limit is False (the user's own edit), cuts over twice the length the user keeps for this purpose
+    are refused when length is not given. `audio` adds music or other sound, as in a timeline."""
+    if not cuts:
+        raise ValueError("the cut list is empty")
+    fps = idx.meta.get("fps") or 30.0
+    cuts = [[round(edit.secs(s), 3), round(edit.secs(e), 3)] for s, e in cuts]
+    content = sum(max(1, round((e - s) * fps)) for s, e in cuts) / fps
+    if limit and length is None and (why := feedback.too_long(purpose, content)):
+        raise ValueError(why)
+    tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
+    tl.update(length=length, audio=audio or [], loudness=timeline.LOUDNESS if audio else None)
+    return render_timeline(tl, output)
 
 
 def report(r: dict) -> str:
-    caps = f"{r['captions']} caption lines burned in (also in {r['srt']})" if r["captions"] else "no captions"
-    lines = [f"wrote {r['output']}: {r['duration']:.2f} s, {r['width']}x{r['height']}, {len(r['cuts'])} cuts, {caps}",
-             f"cuts as rendered (whole frames): {json.dumps(r['cuts'])}"]
+    n = r["timeline"]
+    if r["dry_run"]:
+        lines = ["not rendered (dry run). It would play:", r["described"]]
+    else:
+        caps = f"{r['captions']} caption lines burned in (also in {r['srt']})" if r["captions"] else "no captions"
+        lines = [f"wrote {r['output']}: {r['duration']:.2f} s, {r['width']}x{r['height']}, {len(n['video'])} clips, {caps}"
+                 + (" (draft quality)" if r["draft"] else ""), r["described"]]
+        simple = timeline.cuts_of(n)
+        if simple:
+            f = timeline.rate(n)
+            exact = [[c["in"], round(c["in"] + float(c["frames"] / f), 3)] for c in n["video"] if c["kind"] == "clip"]
+            lines.append(f"cuts as rendered (whole frames): {json.dumps(exact)}")
+        s = r["sound"]
+        if s and s["loudness"] is not None:
+            lines.append(f"sound: {s['loudness']:.1f} LUFS, peak {s['peak']:.1f} dBFS"
+                         + (f", moved {s['change']:+.1f} dB toward {s['target']:g} LUFS" if s["target"] is not None and s["change"] else "")
+                         + (f", the loudest peaks limited by up to {s['limited']:g} dB" if s.get("limited") else "")
+                         + (f", {s['held_back']:.1f} dB short of the target so the peaks do not distort" if s["held_back"] > 0.5 else "")
+                         + (f", music ducked for {s['ducked']:.1f} s" if s["ducked"] else ""))
+            for a, t in zip(n["audio"], s["tracks"]):
+                if a["under"] is not None and t["under"] is None and a["role"] != "voice":
+                    lines.append(f"{Path(a['source']).name}: the clips are silent, so there are no voices to sit under "
+                                 "and it keeps its own level")
     if r["applied"]:
-        lines.append("from the user's profile: " + ", ".join(f"{feedback.LABEL[f]} {feedback.show(f, v)}"
-                                                              for f, v in r["applied"].items()))
-    if r["card"]:
-        lines.append(f"end card from {r['card_span'][0]:.2f} to {r['card_span'][1]:.2f} s: " + " / ".join(r["card"]))
+        lines.append("from the user's profile: " + ", ".join(f"{feedback.LABEL[f]} {feedback.show(f, v)}" for f, v in r["applied"].items()))
     if r["clipped"]:
         lines.append("warning, edges that clip a word (plan_cuts moves them clear of the sound):")
         lines += [f"- {m}" for m in r["clipped"]]

@@ -20,7 +20,8 @@ def cut_list(arg: str) -> list:
 
 
 def main():
-    p = argparse.ArgumentParser(prog="vidx", description="Edit video by what is said in it, on a Mac.")
+    p = argparse.ArgumentParser(prog="vidx", description="An editing bench for agents on a Mac: by what is said, to music, "
+                                                         "from one file or several.")
     p.add_argument("--version", action="version", version=f"vidx {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("index", help="transcribe a video with word timing and find its shots (cached)")
@@ -29,6 +30,22 @@ def main():
                                                "(replaces the earlier list; give none to clear it)")
     i.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None,
                    help="check disagreements with the configured cloud listener (default: on when configured)")
+    i.add_argument("--no-speech", action="store_true", help="footage without talk: find the shots only, in seconds")
+    md = sub.add_parser("media", help="what a file is, or the video, sound and picture files in a folder")
+    md.add_argument("path")
+    sh = sub.add_parser("shots", help="contact sheets of a video's shots, saved as JPEG files")
+    sh.add_argument("video")
+    sh.add_argument("--start", type=edit.secs)
+    sh.add_argument("--end", type=edit.secs)
+    sh.add_argument("--every", type=float, help="one picture every this many seconds instead of one per shot")
+    sh.add_argument("--out", default=".", help="folder for the sheets (default: here)")
+    mu = sub.add_parser("music", help="a track's tempo, beats, bars, sections and how it ends")
+    mu.add_argument("file")
+    sn = sub.add_parser("snap", help="move times to the nearest beat, bar, shot change or pause")
+    sn.add_argument("file", help="the music file (beats, bars) or the indexed video (shots, pauses)")
+    sn.add_argument("to", choices=["beats", "bars", "shots", "pauses"])
+    sn.add_argument("times", nargs="+", type=edit.secs)
+    sn.add_argument("--offset", type=float, default=0.0, help="where the music's 0 s falls in the output")
     t = sub.add_parser("transcript", help="what is said, by sentence or by word")
     t.add_argument("video")
     t.add_argument("--start", type=edit.secs)
@@ -63,7 +80,12 @@ def main():
     r.add_argument("--card-seconds", type=float, default=2.0)
     r.add_argument("--length", type=float, help="total length with the end card; the card takes what the cuts leave")
     r.add_argument("--purpose", help="who the video is for and where it goes, such as 'LinkedIn reel for managers'")
-    c = sub.add_parser("check", help="compare a video's burned-in captions with its sound")
+    tl = sub.add_parser("timeline", help="render any edit from a timeline: several files, music, text, transitions")
+    tl.add_argument("timeline", help="the timeline as JSON text or the path of a JSON file (see the README)")
+    tl.add_argument("output")
+    tl.add_argument("--draft", action="store_true", help="fast, low quality, for a look")
+    tl.add_argument("--dry-run", action="store_true", help="render nothing: check it and say what would play")
+    c = sub.add_parser("check", help="a video's burned-in captions against its speech, and its sound")
     c.add_argument("video")
     c.add_argument("--source", help="the source video, if vidx did not render this one")
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
@@ -90,7 +112,23 @@ def main():
     try:
         if a.cmd == "index":
             from .index import build, summary
-            print(summary(build(a.video, a.names, a.cloud, progress)))
+            print(summary(build(a.video, a.names, a.cloud, progress, False if a.no_speech else None)))
+        elif a.cmd in ("media", "shots", "music", "snap"):
+            from . import server  # the same code the agent's tools run
+            if a.cmd == "media":
+                print(server.media(a.path))
+            elif a.cmd == "music":
+                print(server.music(a.file))
+            elif a.cmd == "snap":
+                print(server.snap(a.times, a.to, a.file, a.offset))
+            else:
+                text, *sheets = server.shots(a.video, a.start, a.end, a.every)
+                print(text)
+                Path(a.out).mkdir(parents=True, exist_ok=True)
+                for k, sheet in enumerate(sheets, 1):
+                    path = Path(a.out) / f"{Path(a.video).stem}-shots-{k}.jpg"
+                    path.write_bytes(sheet.data)
+                    print(path)
         elif a.cmd == "transcript":
             print(edit.transcript(edit.Index(a.video), a.start, a.end, a.words, limit=10 ** 9))
         elif a.cmd == "search":
@@ -112,9 +150,12 @@ def main():
             from .render import render, report
             print(report(render(edit.Index(a.video), cut_list(a.cuts), a.output, False if a.no_captions else None,
                                 a.size, a.fit, a.focus, a.end_card, a.card_seconds, a.length, a.purpose)))
+        elif a.cmd == "timeline":
+            from .render import render_timeline, report
+            print(report(render_timeline(cut_list(a.timeline), a.output, a.draft, a.dry_run)))
         elif a.cmd == "check":
-            from .capcheck import report_text, run
-            print(report_text(run(a.video, a.source, a.cloud, progress)))
+            from .capcheck import check_text
+            print(check_text(a.video, a.source, progress, a.cloud))
         elif a.cmd in ("app", "review"):
             from .app import App, open_page
             page = App()
@@ -143,4 +184,8 @@ def main():
             from .server import serve
             serve()
     except (FileNotFoundError, LookupError, ValueError, RuntimeError) as e:
+        sys.exit(f"vidx: {e}")
+    except Exception as e:  # a tool's own error, raised for the agent: its message is the whole story
+        if type(e).__name__ != "ToolError":
+            raise
         sys.exit(f"vidx: {e}")

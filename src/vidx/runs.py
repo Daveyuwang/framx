@@ -21,6 +21,7 @@ PLACES = {"claude": ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/home
                      "/usr/local/bin/claude"],
           "codex": ["/opt/homebrew/bin/codex", "/usr/local/bin/codex",
                     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"]}
+VIDEO = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
 LIVE: dict[str, "Run"] = {}
 INDEXING = threading.Lock()  # one index build at a time: Whisper takes the whole GPU
 _status: dict[str, tuple[float, dict]] = {}
@@ -120,13 +121,24 @@ def label(tool: str, a: dict) -> tuple[str, str]:
         return f"Searching “{a.get('query', '')}”", f"Searched “{a.get('query', '')}”"
     if tool == "frames":
         return f"Looking at {n} frame{'' if n == 1 else 's'}", f"Looked at {n} frame{'' if n == 1 else 's'}"
+    name = Path(str(a.get("video") or a.get("file") or a.get("path") or "")).name
+    if tool == "media":
+        return f"Looking at what is in {name}", f"Looked at what is in {name}"
+    if tool == "shots":
+        return f"Looking over the shots of {name}", f"Looked over the shots of {name}"
+    if tool == "music":
+        return f"Measuring the beat of {name}", f"Measured the beat of {name}"
+    if tool == "snap":
+        return f"Moving {n} time{'' if n == 1 else 's'} onto the {a.get('to', 'beats')}", f"Moved {n} time{'' if n == 1 else 's'} onto the {a.get('to', 'beats')}"
     if tool == "plan_cuts":
         what = f"{n} passage{'' if n == 1 else 's'}" + (f" for {a['target']:g} s" if a.get("target") else "")
         return f"Planning {what}", f"Planned {what}"
     if tool == "render":
-        return "Rendering the clip", "Rendered the clip"
+        if a.get("dry_run"):
+            return "Checking the edit before rendering", "Checked the edit"
+        return ("Rendering a draft", "Rendered a draft") if a.get("draft") else ("Rendering the clip", "Rendered the clip")
     if tool == "check_video":
-        return "Checking the captions", "Checked the captions"
+        return "Checking the captions and the sound", "Checked the captions and the sound"
     if tool == "feedback":
         return "Reading your review", "Read your review"
     if tool == "remember":
@@ -147,6 +159,15 @@ def outcome(tool: str, text: str) -> tuple[str, list]:
             line = f"{len(cuts)} passage{'' if len(cuts) == 1 else 's'}, {float(n[1]):.1f} s"
             line += ", with problems" if problems else ""
             return line, [("cuts", {"cuts": cuts, "length": float(n[1]) if n else None, "stage": "planned"})]
+    if tool == "music":
+        m = re.search(r"([\d.]+) BPM", first)
+        return (f"{float(m[1]):g} BPM" if m else "no steady beat"), []
+    if tool == "shots":
+        m = re.search(r": (\d+) shots?", first)
+        return (f"{m[1]} shot{'' if m[1] == '1' else 's'}" if m else ""), []
+    if tool == "render" and first.startswith("not rendered"):
+        m = re.search(r"^([\d.]+) s, (\d+x\d+)", text, re.M)
+        return (f"{float(m[1]):.1f} s, {m[2]}" if m else ""), []
     if tool == "render":
         m = re.match(r"wrote (.+?): ([\d.]+) s, (\d+x\d+)", first)
         c = re.search(r"^cuts as rendered \(whole frames\): (\[.*\])$", text, re.M)
@@ -211,13 +232,17 @@ class Run:
 
 
 def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str,
-            base: dict | None = None, model: str | None = None) -> Run:
+            base: dict | None = None, model: str | None = None, more: list | None = None, music: str | None = None,
+            talk: bool = True) -> Run:
+    """A run on one video, with optional more footage and music. talk False: the video is edited by its
+    pictures, so it is not transcribed."""
     if agent not in NAMES:
         raise ValueError(f"unknown agent {agent}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
     run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
                "size": size, "output": output, "status": "starting", "session": None, "created": time.time(),
-               "turns": 0, "base": base, "model": model or default_model(agent)[0]})
+               "turns": 0, "base": base, "model": model or default_model(agent)[0], "more": more or [],
+               "music": music, "talk": talk})
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
     LIVE[rid] = run
@@ -258,24 +283,35 @@ def for_output(output: str) -> list[dict]:
 def first_prompt(m: dict) -> str:
     shape = {None: "leave size out, so render uses the user's profile, else the source size",
              "source": 'the source size (size "source")'}.get(m["size"], f'size "{m["size"]}"')
-    lines = [f"Make a short clip from the video {m['video']}.",
+    talk, more, music = m.get("talk", True), m.get("more") or [], m.get("music")
+    lines = [f"Edit a short video from {m['video']}." if more or music or not talk else f"Make a short clip from the video {m['video']}.",
+             "More material to use: " + ", ".join(more) if more else None,
+             f"Music to put under it: {music}" if music else None,
              f"What the user wants: {m['want']}" if m["want"] else None,
-             f"Who it is for and where it goes: {m['purpose']}" if m["purpose"] else None,
+             f"Who it is for and where it goes: {m['purpose']} (pass these words as the purpose, unchanged)" if m["purpose"] else None,
              f"Length: {m['length']:g} seconds in total, end card included if you add one." if m["length"]
              else "Length: your choice; keep it short.",
              f"Shape: {shape}.",
              f"Save it as {m['output']}.",
              "The video is already indexed. Use only the vidx tools: read the profile first, then the transcript and "
-             "search, plan_cuts, render with the purpose, and check_video once render has returned.",
-             "The user watches your steps in the vidx app and reviews the clip there, so do not call review.",
+             "search, plan_cuts, render with the purpose, and check_video once render has returned." if talk else
+             "The video is indexed by its shots, not transcribed: it is edited by its pictures. Use only the vidx tools: "
+             "read the profile first, look at the material with shots and frames, then render a timeline with the "
+             "purpose, and check_video once render has returned.",
+             "Index the other videos with index_video before you read or cut them (speech=false for footage without talk)."
+             if any(Path(f).suffix.lower() in VIDEO for f in more) else None,
+             "Read the music with the music tool before you place it; where cuts should follow it, put them on its "
+             "beats or bars with snap. Say where the music starts, how it ends, and how it sits against the voices."
+             if music else None,
+             "The user watches your steps in the vidx app and reviews the video there, so do not call review.",
              "End with two or three sentences on what you chose and why."]
     return "\n".join(x for x in lines if x)
 
 
 def change_prompt(m: dict, text: str) -> str:
-    return (f"The user says, about the clip {m['output']} (made from {m['video']}"
+    return (f"The user says, about the video {m['output']} (made from {m['video']}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
-            "Call feedback first to see what they changed by hand since. If they want the clip changed, render to "
+            "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
             "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
             "two what you changed. If they only answer you or ask you to remember something, do just that, without "
             "rendering. Do not call review.")
@@ -381,6 +417,24 @@ def started(sid: str, tool: str, args: dict):
     yield "step", {"id": sid, "tool": tool, "label": done, "doing": doing, "state": "running"}
     if tool == "plan_cuts" and args.get("cuts"):
         yield "cuts", {"cuts": args["cuts"], "target": args.get("target"), "stage": "rough"}
+    tl = args.get("timeline") if tool == "render" else None
+    if isinstance(tl, dict) and isinstance(tl.get("video"), list):  # the edit as asked, for the page's timeline
+        yield "plan", {"clips": [sketch(c) for c in tl["video"] if isinstance(c, dict)],
+                       "audio": [{"name": Path(str(x.get("source", ""))).name, "start": x.get("start") or 0, "end": x.get("end")}
+                                 for x in tl.get("audio") or [] if isinstance(x, dict)],
+                       "stage": "rough" if args.get("dry_run") else "planned"}
+
+
+def sketch(c: dict) -> dict:
+    """A timeline clip as the agent wrote it, as a name and a length for the page; vidx works out the exact one."""
+    num = lambda v, d=0.0: float(v) if isinstance(v, (int, float)) else d
+    if c.get("source") and "at" not in c:
+        return {"name": Path(str(c["source"])).name, "source": str(c["source"]), "in": round(num(c.get("in")), 3), "out": round(num(c.get("out")), 3),
+                "d": round(max(0.0, num(c.get("out")) - num(c.get("in"))) / (num(c.get("speed"), 1.0) or 1.0), 3)}
+    title = c.get("title")
+    name = " / ".join(title) if isinstance(title, list) else str(title) if title else \
+        Path(str(c.get("source") or c.get("image") or "")).name or "colour"
+    return {"name": name, "d": num(c.get("duration"), 2.0), "card": bool(title)}
 
 
 def finished(sid: str, tool: str, args: dict, text: str, failed: bool):
@@ -460,8 +514,9 @@ def start(run: Run):
                 last[0] = frac
                 run.emit("progress", frac=round(frac, 3), msg=msg)
         with INDEXING:
-            meta = build(run.meta["video"], report=report)
-        run.emit("indexed", sentences=meta["n_sentences"], duration=meta["duration"])
+            meta = build(run.meta["video"], report=report, speech=None if run.meta.get("talk", True) else False)
+        run.emit("indexed", sentences=meta["n_sentences"], shots=meta["n_shots"], duration=meta["duration"],
+                 speech=meta.get("speech", True))
         if run.meta["status"] == "cancelled":
             return
         turn(run, change_prompt(run.meta, run.meta["want"]) if run.meta.get("base") else first_prompt(run.meta), None)
@@ -472,6 +527,9 @@ def brief(m: dict) -> str:
     """The brief as the user would say it, for the conversation."""
     head = f"Make a {m['length']:g} second clip" if m["length"] else "Make a short clip"
     head += f" for {m['purpose']}" if m["purpose"] else ""
+    with_ = [f"{len(m['more'])} more file{'' if len(m['more']) == 1 else 's'}"] if m.get("more") else []
+    with_ += [f"the music {Path(m['music']).name}"] if m.get("music") else []
+    head += f", with {' and '.join(with_)}" if with_ else ""
     return f"{head}. {m['want']}" if m["want"] else f"{head}."
 
 

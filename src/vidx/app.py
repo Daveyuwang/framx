@@ -1,4 +1,4 @@
-"""The vidx app: brief an agent, watch it cut, change the clip by its words and see what vidx remembers.
+"""The vidx app: brief an agent, watch it cut, change the edit on its timeline and see what vidx remembers.
 A small web server on 127.0.0.1 that answers only requests carrying its random key: in the first address,
 then in a cookie the first page load sets."""
 import hashlib
@@ -69,10 +69,8 @@ def add_video(path: str) -> dict:
     if not p.is_file():
         raise FileNotFoundError(f"{path}: no such file")
     info = probe(p)
-    if not info["width"]:
-        raise ValueError(f"{p.name} has no picture")
-    if not info["audio"]:
-        raise ValueError(f"{p.name} has no sound, so there is no speech to edit by")
+    if not info["width"] or not info["duration"]:
+        raise ValueError(f"{p.name} is not a video")
     with feedback.locked():
         rows = json.loads(VIDEOS.read_text()) if VIDEOS.exists() else []
         rows = [r for r in rows if r["path"] != str(p)]
@@ -92,12 +90,13 @@ def clips() -> list[dict]:
             mtime = o.stat().st_mtime
         except (OSError, ValueError, KeyError):
             continue
-        if "settings" not in rec:
+        if "timeline" not in rec:
             continue
         st = rec["settings"]
-        out.append({"id": uid(o), "output": str(o), "name": o.name, "source": rec["source"],
-                    "source_name": Path(rec["source"]).name, "size": st.get("size"), "purpose": st.get("purpose"),
-                    "duration": round(rec["card"][1] if rec.get("card") else sum(e - s for s, e in rec["cuts"]), 2),
+        files = list(dict.fromkeys(c.get("source") or c.get("image") for c in rec["timeline"]["video"] if c.get("source") or c.get("image")))
+        out.append({"id": uid(o), "output": str(o), "name": o.name, "source": rec.get("source"),
+                    "source_name": Path(files[0]).name if len(files) == 1 else f"{len(files)} files" if files else "titles",
+                    "size": st.get("size"), "purpose": st.get("purpose"), "duration": round(rec["timeline"]["duration"], 2),
                     "captions": st.get("captions"), "time": mtime})
     return sorted(out, key=lambda c: -c["time"])
 
@@ -112,9 +111,11 @@ def clip(cid: str) -> dict:
 def clip_state(cid: str) -> dict:
     c = clip(cid)
     st = review.state(c["output"])
-    rec = review.record(c["output"])
-    st.update(id=cid, cues=rec.get("cues") or [], card=rec.get("card"), source=rec["source"],
-              source_id=uid(rec["source"]), runs=runs.for_output(c["output"]))
+    for x in st["clips"]:
+        x["source_id"] = uid(x["source"]) if x["source"] else None
+    spoken = next((x for x in st["clips"] if x["words"]), None)  # the transcript shown beside the clip
+    first = spoken or next((x for x in st["clips"] if x["kind"] == "clip"), None)
+    st.update(id=cid, source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
     return st
 
 
@@ -197,15 +198,24 @@ def about() -> dict:
             "settings": settings(), "agents": runs.statuses()}
 
 
-def pick() -> str | None:
-    """The Mac's own file picker; None when the user cancels."""
-    script = 'POSIX path of (choose file with prompt "Choose a recording to make a clip from" of type {"public.movie"})'
+PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
+        "music": ("Choose music or other sound", '{"public.audio"}'),
+        "more": ("Choose more videos and pictures to use", '{"public.movie", "public.image"}')}
+
+
+def pick(kind="video") -> list[str]:
+    """The Mac's own file picker; empty when the user cancels. "more" takes several files."""
+    prompt, types = PICK[kind]
+    many = " with multiple selections allowed" if kind == "more" else ""
+    script = (f'set chosen to (choose file with prompt "{prompt}" of type {types}{many})\n'
+              'if class of chosen is not list then set chosen to {chosen}\nset out to ""\n'
+              'repeat with f in chosen\nset out to out & POSIX path of f & linefeed\nend repeat\nout')
     r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
     if r.returncode:
         if "-128" in r.stderr:
-            return None
+            return []
         raise RuntimeError(f"the file picker failed: {r.stderr.strip()[:200]}")
-    return r.stdout.strip()
+    return [line for line in r.stdout.splitlines() if line.strip()]
 
 
 def known_path(path: str) -> bool:
@@ -311,8 +321,11 @@ def handler(app: App):
             if what == "settings" and post:
                 return self.send_json(update_settings(self.body()))
             if what == "pick" and post:
-                chosen = pick()
-                return self.send_json({"video": add_video(chosen) if chosen else None})
+                kind = self.body().get("kind", "video")
+                chosen = pick(kind if kind in PICK else "video")
+                if kind == "video":
+                    return self.send_json({"video": add_video(chosen[0]) if chosen else None})
+                return self.send_json({"files": [{"path": f, "name": Path(f).name} for f in chosen]})
             if what == "videos" and post and not rid:
                 return self.send_json({"video": add_video(self.body()["path"])})
             if what == "videos" and rid:
@@ -341,11 +354,13 @@ def handler(app: App):
                     return self.send_json(clip_state(rid))
                 if sub == "video":
                     return self.file(c["output"])
-                if sub == "thumb":
-                    return self.reply(200, thumb(c["output"], min(1.5, c["duration"] / 2)), "image/jpeg")
-                if sub == "frame":
+                if sub == "thumb":  # the rendered video at a time, by default near its start
+                    t = float(query["t"][0]) if query.get("t") else min(1.5, c["duration"] / 2)
+                    return self.reply(200, thumb(c["output"], min(t, max(0.0, c["duration"] - 0.05))), "image/jpeg")
+                if sub == "frame":  # a clip's source at a time, before any crop
                     from .media import frames
-                    return self.reply(200, frames(c["source"], [float(query["t"][0])], 640)[0][1], "image/jpeg")
+                    video = review.record(c["output"])["timeline"]["video"][int(query.get("i", ["0"])[0])]
+                    return self.reply(200, frames(video.get("source") or video["image"], [float(query["t"][0])], 640)[0][1], "image/jpeg")
                 if sub == "search":
                     idx = edit.Index(c["source"])
                     return self.send_json([{k: s[k] for k in ("s", "e", "w0", "w1", "text")}
@@ -355,8 +370,8 @@ def handler(app: App):
                     r["state"] = clip_state(rid)
                     return self.send_json(r)
                 if sub == "check" and post:
-                    from .capcheck import report_text, run as check
-                    return self.send_json({"report": report_text(check(c["output"]))})
+                    from .capcheck import check_text
+                    return self.send_json({"report": check_text(c["output"])})
                 if sub == "ask" and post:
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
@@ -384,6 +399,11 @@ def handler(app: App):
             v = next((v for v in videos() if v["id"] == b.get("video")), None)
             if not v:
                 raise LookupError("choose a video first")
+            more = [str(Path(f).expanduser()) for f in b.get("more") or []]
+            music = str(Path(b["music"]).expanduser()) if b.get("music") else None
+            for f in [*more, *([music] if music else [])]:
+                if not Path(f).is_file():
+                    raise FileNotFoundError(f"{f}: no such file")
             agent = b.get("agent") or settings()["agent"]
             size = b.get("size") or None
             if size not in (None, *SHAPES):
@@ -394,7 +414,7 @@ def handler(app: App):
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
             want = " ".join(str(b.get("want") or "").split())
             run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose),
-                               model=app.models.get(agent))
+                               model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False)
             runs.start(run)
             return {"id": run.id}
 
@@ -411,7 +431,7 @@ def handler(app: App):
                 raise ValueError("say what to change")
             st = review.record(c["output"])["settings"]
             agent = b.get("agent") or settings()["agent"]
-            run = runs.new_run(agent, c["source"], text, st.get("purpose"), st.get("length"), st.get("size"),
+            run = runs.new_run(agent, c["source"] or c["output"], text, st.get("purpose"), st.get("length"), st.get("size"),
                                c["output"], base={"clip": c["id"]}, model=app.models.get(agent))
             runs.start(run)
             return {"id": run.id}

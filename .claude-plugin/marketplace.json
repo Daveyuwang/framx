@@ -5,7 +5,7 @@
     {
       "name": "vidx",
       "source": "./plugins/claude-code",
-      "description": "Cut clips from long recordings by what is said in them. /vidx opens the vidx app; /vidx with a request makes the clip in this session."
+      "description": "An editing bench for agents: cut clips by what is said, lay music under them, cut footage to the beat. /vidx opens the vidx app; /vidx with a request makes the clip in this session."
     }
   ]
 }

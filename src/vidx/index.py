@@ -432,10 +432,11 @@ def lock(path: Path, on_wait=lambda: None):
         yield
 
 
-def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> dict:
-    """Index a video and return the index's meta. With names and use_cloud both None, an existing index
-    is returned as it is. Otherwise stages done before (transcripts, shots, cloud replies) are reused,
-    and names=None keeps the earlier names. report(fraction, message) receives progress."""
+def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, speech=None) -> dict:
+    """Index a video and return the index's meta. With names, use_cloud and speech all None, an existing
+    index is returned as it is. Otherwise stages done before (transcripts, shots, cloud replies) are reused,
+    and names=None keeps the earlier names. speech=False skips transcription, for footage without talk:
+    the index then holds the shots only. report(fraction, message) receives progress."""
     src = Path(video).expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"{video}: no such file")
@@ -443,7 +444,9 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
     old = _read(out / "meta.json")
     glossary = feedback.glossary()  # spellings the user kept in review; used here only, never sent as hints
     current = old and old["version"] == VERSION
-    if current and names is None and use_cloud is None:
+    if speech is None:
+        speech = old.get("speech", True) if old else True
+    if current and names is None and use_cloud is None and old.get("speech", True) == speech:
         if old.get("glossary", []) == glossary:
             return {**old, "reused": True}
         with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video")):
@@ -470,7 +473,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
         a_end = 0.6 if use_cloud else 0.95
         stage = lambda lo, hi, what: (lambda f, msg: report(lo + (hi - lo) * f, f"{what}: {msg}"))
         words, stats, vocab = [], {}, dictionary()
-        if info["audio"]:
+        if info["audio"] and speech:
             report(0.0, "reading the sound")
             audio = load_audio(src)
             db = energy_db(audio)
@@ -505,7 +508,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
         pool.shutdown()
         sentences = build_sentences(words)
         meta = {**info, "source": str(src), "version": VERSION, "vidx": __version__,
-                "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": "en",
+                "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": "en", "speech": bool(speech),
                 "n_words": len(words), "n_sentences": len(sentences), "n_shots": len(shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),
                 "unsure_words": sum(w.get("p", 1.0) < 0.3 and not w.get("src") for w in words),
@@ -565,8 +568,8 @@ def summary(meta: dict) -> str:
     size = f", {meta['width']}x{meta['height']}" if meta.get("width") else ""
     size += f" at {meta['fps']:g} fps" if meta.get("fps") else ""
     lines = [f"{Path(meta['source']).name}: {meta['duration']:.1f} s{size}",
-             f"speech: {meta['speech_seconds']:.0f} s in {meta['n_sentences']} sentences, {meta['n_words']} words; "
-             f"{meta['n_shots']} shots"]
+             (f"speech: {meta['speech_seconds']:.0f} s in {meta['n_sentences']} sentences, {meta['n_words']} words; "
+              if meta.get("speech", True) else "not transcribed (speech off); ") + f"{meta['n_shots']} shots"]
     if meta["unsure_words"]:
         lines.append(f"{meta['unsure_words']} words Whisper was unsure of are marked (?) in the transcript")
     c = meta["cloud"]

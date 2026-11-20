@@ -14,7 +14,10 @@ import re
 import subprocess
 import tempfile
 import unicodedata
+from fractions import Fraction
 from pathlib import Path
+
+import numpy as np
 
 from . import cloud, edit
 from .edit import CACHE
@@ -216,16 +219,13 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
         raise ValueError("a second listen needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
     report(0.0, "reading the captions")
     frames = ocr_lines(v)
-    if rec and rec.get("card"):  # the end card's text is not a caption
-        frames = [[] if rec["card"][0] - 0.1 <= i / FPS else f for i, f in enumerate(frames)]
+    for s, e in (rec.get("text_spans") or [] if rec else []):  # title cards and text overlays are not captions
+        frames = [[] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
     report(0.5, "transcribing the sound")
     audio = load_audio(v)
     words = asr_words(audio, report) if len(audio) else []
     report(0.85, "finding cuts")
-    joins, t = [], 0.0
-    for s, e in (rec["cuts"][:-1] if rec else []):
-        t += e - s
-        joins.append(round(t, 2))
+    joins = [round(t, 2) for t in rec.get("joins") or []] if rec else []
     cut_times = sorted({round(c, 2) for c in scene_cuts(v)} | set(joins))
     names = {"".join(tokens(n)) for n in idx.meta["names"]} if idx else set()
     r = find(ocr_events(frames), words, cut_times, names)
@@ -246,8 +246,63 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
             except cloud.CloudError as e:
                 x["error"] = str(e)
     r.update(video=str(v), source=source, cloud_seconds=round(sent, 1),
-             clipped=edit.clipped(idx, rec["cuts"]) if rec and idx else [])
+             clipped=rec.get("clipped") or [] if rec else [])
     return r
+
+
+def sound_report(video, rec: dict | None) -> list[str]:
+    """What the sound of a rendered video measures: loudness, peaks, silent stretches, and how its cuts sit on
+    the beats of its music."""
+    from . import sound
+    x = sound.decode(video)
+    if not len(x):
+        return ["sound: the video has no sound"]
+    loud, peak = sound.measure(x)
+    if loud is None:
+        return ["sound: silent throughout"]
+    lines = [f"sound: {loud:.1f} LUFS, peak {peak:.1f} dBFS" + (" (peaks this high can distort on phones)" if peak > -0.5 else "")
+             + ("; platforms play back near -14 LUFS, so this will sound quiet" if loud < -20 else "")]
+    hop = sound.RATE // 10
+    env = 20 * np.log10(np.sqrt((x[:len(x) // hop * hop].mean(axis=1).reshape(-1, hop) ** 2).mean(axis=1)) + 1e-9)
+    quiet, gaps, start = env < -55, [], None
+    for i, q in enumerate([*quiet, False]):
+        if q and start is None:
+            start = i
+        elif not q and start is not None:
+            if i - start >= 10:
+                gaps.append(f"{start / 10:.1f}-{i / 10:.1f}")
+            start = None
+    if gaps:
+        lines.append("silent for a second or more at " + ", ".join(gaps[:8]) + " s")
+    n = rec and rec.get("timeline")
+    for a in (n["audio"] if n else []):
+        if a["role"] != "music" or not rec.get("joins"):
+            continue
+        m = sound.music(a["source"])
+        beats = [a["start"] + (b - a["in"]) / a["speed"] for b in m["beats"]]
+        beats = [b for b in beats if a["start"] <= b <= a["end"]]
+        if len(beats) < 4:
+            continue
+        frame = 1 / float(Fraction(n["fps"]))
+        off = [(j, j - min(beats, key=lambda b: abs(b - j))) for j in rec["joins"] if a["start"] <= j <= a["end"]]
+        on = [j for j, d in off if abs(d) <= frame + 1e-3]
+        lines.append(f"{len(on)} of {len(off)} cuts land on a beat of {Path(a['source']).name} (within one frame)"
+                     + ("; off the beat: " + ", ".join(f"{j:.2f} s by {d:+.2f} s" for j, d in off if abs(d) > frame + 1e-3)[:400]
+                        if len(on) < len(off) else "")
+                     + ("; cuts in speech follow the pauses, so this matters only where a cut should follow the music"
+                        if rec.get("cues") and len(on) < len(off) else ""))
+    return lines
+
+
+def check_text(video, source=None, report=None, use_cloud=None) -> str:
+    """The whole check of a video as text: its captions against its speech, where it has captions, and its sound."""
+    v = Path(video).expanduser().resolve()
+    rec = json.loads(record_path(v).read_text()) if v.is_file() and record_path(v).exists() else None
+    if rec and rec.get("mtime") != v.stat().st_mtime_ns:
+        rec = None
+    lines = [report_text(run(video, source, use_cloud, report or (lambda frac, msg: None)))] if not rec or rec.get("cues") or source else \
+        ["no captions were burned in, so there is nothing to compare with the speech"]
+    return "\n".join(lines + sound_report(str(v), rec))
 
 
 def report_text(r: dict) -> str:

@@ -264,14 +264,15 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
     return problems
 
 
-def captions(idx: Index, cuts: list, max_chars=42) -> list[tuple[float, float, str]]:
-    """Caption cues in output time for cuts played back to back: a cue never runs past its cut, and
+def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
+    """Caption cues in output time. A segment is (words, start, end, at, speed): a source's words between
+    start and end, playing from `at` in the output at that speed. A cue never runs past its segment, and
     breaks at sentence ends, pauses over 0.6 s, 3 s of speech or max_chars."""
-    cues, t_out = [], 0.0  # (words, end of their cut in output time)
-    for s, e in cuts:
-        stop, cur = t_out + e - s, []
-        for w in (w for w in idx.words if w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
-            ws, we = t_out + max(0.0, w["s"] - s), t_out + min(w["e"], e) - s
+    cues = []  # (words, end of their segment in output time)
+    for words, s, e, at, speed in segments:
+        stop, cur = at + (e - s) / speed, []
+        for w in (w for w in words if w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
+            ws, we = at + max(0.0, w["s"] - s) / speed, at + (min(w["e"], e) - s) / speed
             text = " ".join(x[2] for x in cur + [(ws, we, w["w"])])
             if cur and (len(text) > max_chars or we - cur[0][0] > 3.0 or ws - cur[-1][1] > 0.6):
                 cues.append((cur, stop))
@@ -282,7 +283,6 @@ def captions(idx: Index, cuts: list, max_chars=42) -> list[tuple[float, float, s
                 cur = []
         if cur:
             cues.append((cur, stop))
-        t_out = stop
     lines = []
     for n, (cue, stop) in enumerate(cues):
         start, end = cue[0][0], cue[-1][1] + 0.15

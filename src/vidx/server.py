@@ -13,24 +13,26 @@ from pydantic import Field
 from . import __version__, edit
 from . import feedback as fb
 
-INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Times are seconds in the source video.
-0. profile: the user's preferences from earlier reviews, for this video's purpose: setting defaults, the end card
-   and the length they keep for that platform, rules and spellings. Follow them unless the user asks otherwise now.
-1. index_video, once per file: Whisper transcribes it with word timing on this Mac (about a minute per 8 to 10
-   minutes of video the first time; cached after). Pass names (people, products) to get their spelling right.
-2. transcript and search: read what is said and when. frames: look at the picture at given times, to see who
-   is on screen in a shot, where to keep the focus of a crop, and how a rendered video looks.
-3. plan_cuts: give [start, end] pairs in output order. It moves every edge into the pause next to it, clear of
-   the words' sound (Whisper's word times often end 0.1 to 0.3 s before the sound does), widens cuts to whole
-   sentences, fits an optional target length inside the pauses, and lists problems.
-4. render the cuts plan_cuts returned, with a purpose (who the video is for and where it goes). Captions come
-   from the transcript and never run past their cut. It can crop to a new size around a focus point and close
-   on a title card; with length, the card fills the cuts up to an exact total. Captions, size and fit you leave
-   out come from the user's profile. It warns about edges that clip a word.
-5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
-6. review opens the result in the vidx app, where the user changes it word by word and renders it again. When they
-   are done, feedback says what they changed and how to turn it into rules with remember: a rule from one review
-   stays tentative until a review of another video supports it, or the user asks outright to remember it.
+INSTRUCTIONS = """vidx is an editing bench on this Mac. You are the editor: you choose what plays and why; vidx
+shows you the material, renders exactly what you ask and measures the result. Times are seconds.
+See and hear the material:
+- media: what a file or folder holds. index_video, once per video: the transcript with word timing and the
+  shots (speech=false for footage without talk). transcript and search: what is said and when.
+- shots: contact sheets of a video's shots, or of a frame every few seconds. frames: full pictures at given times.
+- music: a track's tempo, beats, bars, sections by energy and how it ends. You cannot hear it; cut to these.
+Plan exactly:
+- plan_cuts: for speech, moves cut edges into the pauses, clear of the words' sound, and fits a length.
+- snap: moves times to the nearest beat, bar, shot change or pause.
+Render:
+- render: parts of one video back to back (video and cuts), or any edit as a timeline: clips from several
+  files, stills, title cards, speed, transitions, overlays, text, music and other sound with ducking under
+  voices, captions, loudness. dry_run says what would play; draft renders fast for a look.
+- profile first: the user's preferences for this purpose (size, fit, captions, end card, length, rules). Follow them.
+Check and hand over:
+- check_video: captions against the speech, loudness, peaks, silences, cuts against the beats. frames and shots
+  also work on the result.
+- review opens the result in the vidx app for the user. After they are done, feedback says what they changed and
+  how to remember it. app opens the app itself.
 Always pass absolute paths."""
 
 mcp = MCPServer("vidx", instructions=INSTRUCTIONS, version=__version__)
@@ -67,12 +69,14 @@ def index_video(
     cloud: Annotated[bool | None, Field(description="send the short stretches the two local transcriptions disagree "
                                                     "on to the cloud listener the user set up (VIDX_CLOUD_* settings); "
                                                     "default: on when set up; false keeps everything on this Mac")] = None,
+    speech: Annotated[bool | None, Field(description="false skips transcription, for footage without talk (b-roll, "
+                                                     "music videos): only the shots are found, in seconds")] = None,
 ) -> str:
     """Transcribe a video on this Mac with word timing, find its shots and the quiet points between words.
-    Required once per file before the other tools. Called again without names or cloud, it returns the
-    existing index; with them, it redoes only the stages they change."""
+    Required once per file before transcript, search and plan_cuts. Called again without names, cloud or
+    speech, it returns the existing index; with them, it redoes only the stages they change."""
     from .index import build, summary
-    return summary(build(video, names, cloud, progress(ctx)))
+    return summary(build(video, names, cloud, progress(ctx), speech))
 
 
 @tool(annotations=READ)
@@ -115,6 +119,107 @@ def frames(
     return out
 
 
+MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".webm": "video", ".avi": "video",
+         ".mp3": "sound", ".wav": "sound", ".m4a": "sound", ".aac": "sound", ".flac": "sound", ".ogg": "sound", ".aiff": "sound",
+         ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".gif": "picture", ".heic": "picture"}
+
+
+@tool(annotations=READ)
+def media(path: Annotated[str, Field(description="absolute path of a file, or of a folder to list")]) -> str:
+    """What a file is (video, sound or picture: length, size, frame rate, whether it has sound, whether it is
+    indexed), or the media files in a folder, so you know what there is to edit with."""
+    from .media import probe
+    p = Path(path).expanduser()
+    if not p.exists():
+        raise FileNotFoundError(f"{path}: no such file or folder")
+    files = sorted(f for f in p.iterdir() if f.suffix.lower() in MEDIA and not f.name.startswith(".")) if p.is_dir() else [p]
+    if not files:
+        return f"{p}: no video, sound or picture files"
+    lines = []
+    for f in files[:200]:
+        try:
+            i = probe(f)
+        except ValueError as e:
+            lines.append(f"{f}: {e}")
+            continue
+        kind = MEDIA.get(f.suffix.lower()) or ("video" if i["width"] and i["duration"] else "picture" if i["width"] else "sound")
+        bits = [kind] + ([f"{i['duration']:.2f} s"] if i["duration"] and kind != "picture" else []) \
+            + ([f"{i['width']}x{i['height']}"] if i["width"] else []) \
+            + ([f"{i['fps']:g} fps"] if i["fps"] and kind == "video" else []) \
+            + (["with sound" if i["audio"] else "no sound"] if kind == "video" else [])
+        if kind == "video":
+            try:
+                m = edit.Index(f).meta
+                bits.append(f"indexed: {m['n_shots']} shots" + (f", {m['n_sentences']} sentences" if m.get("speech", True) else ", not transcribed"))
+            except (OSError, LookupError):
+                bits.append("not indexed")
+        lines.append(f"{f}: " + ", ".join(bits))
+    return "\n".join(lines) + (f"\n({len(files) - 200} more files not shown)" if len(files) > 200 else "")
+
+
+@tool(annotations=READ)
+def shots(
+    video: Annotated[str, Field(description="absolute path of a video, a source or a rendered one")],
+    start: Annotated[float | None, Field(description="from this time in seconds")] = None,
+    end: Annotated[float | None, Field(description="to this time in seconds")] = None,
+    every: Annotated[float | None, Field(description="instead of one picture per shot, one every this many seconds: "
+                                                     "for long takes, or to see how a shot moves")] = None,
+) -> list[str | Image]:
+    """Look over a video quickly: contact sheets with one small labelled picture per shot (its number, start
+    and length), up to 60 per call, with the list of shots. Use it to pick shots for an edit without speech,
+    then frames for a closer look. Shots come from the index; an unindexed video is sampled every few seconds."""
+    from .media import probe, sheet
+    info = probe(video)
+    a, b = max(0.0, start or 0.0), min(info["duration"], end if end is not None else info["duration"])
+    try:
+        found = [] if every else edit.Index(video).shots
+    except LookupError:
+        found, every = [], every or max(2.0, round((b - a) / 40, 1))
+    if every:
+        marks = [(a + k * every, f"{edit.fmt(a + k * every)}") for k in range(int((b - a) / every) + 1)]
+        listing = f"{Path(video).name}: a picture every {every:g} s from {edit.fmt(a)} to {edit.fmt(b)}"
+    else:
+        inside = [s for s in found if s["e"] > a and s["s"] < b]
+        marks = [((s["s"] + s["e"]) / 2, f"{s['i'] + 1}  {edit.fmt(s['s'])}  {s['e'] - s['s']:.1f}s") for s in inside]
+        listing = f"{Path(video).name}: {len(inside)} shots (number, start-end, length):\n" + "\n".join(
+            f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s" for s in inside)
+    out = [listing + (f"\nshowing the first 60 of {len(marks)}: call again with start for the rest" if len(marks) > 60 else "")]
+    for k in range(0, min(len(marks), 60), 20):
+        out.append(Image(data=sheet(video, marks[k:k + 20]), format="jpeg"))
+    return out
+
+
+@tool(annotations=READ)
+def music(file: Annotated[str, Field(description="absolute path of a music file, or of a video whose sound is music")]) -> str:
+    """What a piece of music is made of, measured on this Mac: tempo, every beat, the bars, sections by energy
+    (where it builds and drops), loudness, and how it ends. You cannot hear the track; use these times to
+    choose where it starts under the video, where cuts fall, and where it should end."""
+    from . import sound
+    return sound.music_text(sound.music(file))
+
+
+@tool(annotations=READ)
+def snap(
+    times: Annotated[list[float], Field(description="times in seconds to move")],
+    to: Annotated[Literal["beats", "bars", "shots", "pauses"], Field(description="beats or bars of a music file; shot "
+                                                                                 "changes or pauses between words of an indexed video")],
+    file: Annotated[str, Field(description="absolute path of the music file or the video")],
+    offset: Annotated[float, Field(description="for music: where the track's 0 s falls in the output, that is its "
+                                               "start minus its in; the times are then output times")] = 0.0,
+) -> str:
+    """Move each time to the nearest beat, bar, shot change or pause, and say how far it moved, so cuts land
+    exactly without arithmetic by hand."""
+    from . import sound
+    if to in ("beats", "bars"):
+        marks = [m + offset for m in sound.music(file)[to]]
+    else:
+        idx = edit.Index(file)
+        marks = [s["s"] for s in idx.shots] + [idx.meta["duration"]] if to == "shots" else [w["cut_after"] for w in idx.words]
+    moved = sound.nearest(times, marks)
+    return "\n".join(f"{t:g} -> {m:g} ({d:+.3f} s)" for t, (m, d) in zip(times, moved)) + \
+        f"\nsnapped: {[m for m, _ in moved]}"
+
+
 @tool(annotations=READ)
 def plan_cuts(
     video: Video,
@@ -137,36 +242,78 @@ def plan_cuts(
 
 @tool()
 def render(
-    video: Video,
-    cuts: Cuts,
     output: Annotated[str, Field(description="absolute path of the new .mp4 file")],
+    video: Annotated[str | None, Field(description="the simple case: absolute path of the one source video")] = None,
+    cuts: Annotated[list[list[float]] | None, Field(description="the simple case: [start, end] pairs in seconds of that "
+                                                                "video, in output order; use the cuts plan_cuts returned")] = None,
+    timeline: Annotated[dict | None, Field(description="any other edit, as described below")] = None,
     captions: Annotated[bool | None, Field(description="burn in captions from the transcript; default: the user's "
-                                                       "profile, else on")] = None,
-    size: Annotated[str | None, Field(description='output size such as "1080x1920" for vertical video, or "source"; '
-                                                  "default: the user's profile, else the source size")] = None,
-    fit: Annotated[Literal["crop", "pad"] | None, Field(description="fill a new aspect ratio by cropping or by adding "
-                                                                    "bars; default: the user's profile, else crop")] = None,
+                                                       "profile, else on where there is speech")] = None,
+    size: Annotated[str | None, Field(description='output size such as "1080x1920", or "source"; default: the user\'s '
+                                                  "profile, else the first video's size")] = None,
+    fit: Annotated[Literal["crop", "pad", "blur"] | None, Field(description="fill a new shape by cropping, adding bars, "
+                                                                            "or a blurred copy behind; default: the "
+                                                                            "user's profile, else crop")] = None,
     focus: Annotated[list[float] | None, Field(description="with fit crop: the point to keep in frame, as [x, y] "
-                                                           "fractions of the source picture, [0, 0] top left; "
-                                                           "default the centre")] = None,
-    end_card: Annotated[list[str] | None, Field(description="lines of a closing title card, such as a name and a "
-                                                            "title; shown over the blurred last picture")] = None,
-    card_seconds: Annotated[float, Field(description="how long the end card stays, 0.5 to 10 s; set by length "
-                                                     "when that is given")] = 2.0,
-    length: Annotated[float | None, Field(description="wanted total length in seconds, end card included: the card "
-                                                       "lasts whatever the cuts leave, 1 to 3 s, and without a card "
-                                                       "the cuts must already add up to it")] = None,
-    purpose: Annotated[str | None, Field(description="who the video is for and where it goes, in a few words, such "
-                                                     "as 'LinkedIn reel for managers'; picks the user's matching "
-                                                     "preferences and is kept for review")] = None,
+                                                           "fractions of the picture, [0, 0] top left")] = None,
+    end_card: Annotated[list[str] | None, Field(description="simple case: lines of a closing title card over the "
+                                                            "blurred last picture")] = None,
+    card_seconds: Annotated[float, Field(description="how long the end card stays; set by length when given")] = 2.0,
+    length: Annotated[float | None, Field(description="simple case: wanted total length in seconds, end card included: "
+                                                       "the card lasts whatever the cuts leave, 1 to 3 s")] = None,
+    audio: Annotated[list[dict] | None, Field(description="simple case: music or other sound to add, as in a "
+                                                          "timeline's audio list")] = None,
+    purpose: Annotated[str | None, Field(description="who the video is for and where it goes, such as 'LinkedIn reel "
+                                                     "for managers'; picks the user's preferences and is kept for review")] = None,
+    draft: Annotated[bool, Field(description="render fast at low quality, to look at with frames or shots")] = False,
+    dry_run: Annotated[bool, Field(description="render nothing: check the edit and say what would play, to the frame")] = False,
 ) -> str:
-    """Render the cuts back to back into a new video with ffmpeg. Use the cuts plan_cuts returned. Captions
-    come from the transcript and never run past their cut; an .srt copy is written next to the video.
-    For a video of an exact length with an end card, pass length. Warns about cut edges that clip a word.
-    It replaces an existing file only if vidx rendered it."""
-    from .render import render as run, report
-    return report(run(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
-                      purpose))
+    """Render a video with ffmpeg, exactly as asked. Give video and cuts for parts of one video back to back,
+    or a timeline for anything else:
+
+    {"video": [clip, ...], "overlays": [...], "audio": [...], "size": "1080x1920", "fps": 30, "captions": true,
+     "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture"}
+
+    video plays in order; each clip is one of
+      {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
+      {"source": file, "at": s, "duration": s}  one frame, held
+      {"image": file, "duration": s}  {"color": "#101014", "duration": s}
+      {"title": [lines], "duration": s}         a title card; "background": "blur" (the frame before) or a colour
+    and may add "transition": {"type": "fade", "duration": 0.5} from the clip before (fade, fadeblack, fadewhite,
+    dissolve, wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen, circleclose, radial,
+    zoomin, pixelize), "fit", "focus", "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
+    "contrast": 1, "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip).
+    overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
+      "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
+      "end": s, "box": [x, y, width, height], "opacity": 1, "fade": 0.2, "mute": true}.
+    audio, in output seconds: {"source": file, "start": s, "in": s (where in the file), "end": s, "under": dB,
+      "duck": true or {"by": 12, "attack": 0.15, "release": 0.6}, "fade_in": s, "fade_out": s, "loop": false,
+      "role": "music"|"voice"|"effect"}. You cannot hear a file, so set music by "under": it then sits that many dB
+      under the voices (clip sound and voice tracks), measured as loudness; 18 is a quiet bed, 10 is present. With
+      "duck" it rises by that depth where no voice plays. Music that gives no level sits 18 under, or what the
+      user's profile keeps. "gain": dB sets a level by hand instead, and is what applies when no voice plays at all.
+      To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
+      file under audio with "role": "voice": it is captioned like a clip.
+    Every clip is a whole number of frames; sound is placed to the sample and brought to "loudness" LUFS (null keeps
+    levels), with a limiter on the loudest peaks. Captions come from the transcripts of indexed clips and voice
+    tracks. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
+    file only if vidx rendered it."""
+    from .render import render as simple, render_timeline, report
+    if timeline:
+        tl = {**timeline, **{k: v for k, v in (("captions", captions), ("size", size), ("fit", fit), ("focus", focus),
+                                                ("purpose", purpose)) if v is not None}}
+        return report(render_timeline(tl, output, draft, dry_run))
+    if not video or not cuts:
+        raise ValueError("give video and cuts, or a timeline")
+    if draft or dry_run:
+        from . import timeline as tls
+        idx = edit.Index(video)
+        tl = tls.from_cuts(idx.source, [[edit.secs(s), edit.secs(e)] for s, e in cuts], idx.meta.get("fps") or 30.0, captions,
+                           size, fit, focus, end_card, card_seconds, length, purpose)
+        tl.update(audio=audio or [], loudness=tls.LOUDNESS if audio else None)
+        return report(render_timeline(tl, output, draft, dry_run))
+    return report(simple(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
+                         purpose, audio=audio))
 
 
 @tool(annotations=READ)
@@ -175,11 +322,12 @@ def check_video(
     ctx: Context,
     source: Annotated[str | None, Field(description="the source video; known already for videos vidx rendered")] = None,
 ) -> str:
-    """Compare the captions burned into a video with its sound: OCR reads the captions, Whisper hears the
-    words. Reports caption words that differ from the speech, captions that stay on screen past a cut, and,
-    for videos vidx rendered, cut edges that clip a word. Takes about a minute per minute of video."""
-    from .capcheck import report_text, run
-    return report_text(run(video, source, None, progress(ctx)))
+    """Measure a video. Captions: OCR reads the burned-in captions and Whisper hears the words; reports caption
+    words that differ from the speech, captions that stay past a cut, and cut edges that clip a word (about a
+    minute per minute of video; skipped when vidx rendered it without captions). Sound: loudness, peaks,
+    silent stretches, and how many cuts land on the beats of the edit's music."""
+    from .capcheck import check_text
+    return check_text(video, source, progress(ctx))
 
 
 APP = None  # the vidx app's server, started on first use

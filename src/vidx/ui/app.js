@@ -11,7 +11,8 @@ const ICONS = {
   folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>', stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1"/>',
   up: '<path d="M8 12V4M4.5 7.5 8 4l3.5 3.5"/>', down: '<path d="M8 4v8M4.5 8.5 8 12l3.5-3.5"/>', x: '<path d="M4 4l8 8M12 4l-8 8"/>',
   play: '<path d="M5 3.2v9.6l7.6-4.8z"/>', pause: '<path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z"/>', file: '<path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/>',
-  add: '<path d="M8 4v8M4 8h8"/>', redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
+  add: '<path d="M8 4v8M4 8h8"/>', music: '<path d="M6 12V4l6-1.5V10"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="10.5" cy="10" r="1.5"/>',
+  film: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M5.5 3v10M10.5 3v10M2.5 8h11"/>', redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +67,24 @@ const mins = (t) => (t >= 3600 ? `${Math.floor(t / 3600)}:${String(Math.floor(t 
 const secs = (t) => `${(+t).toFixed(1)} s`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const shape = (size) => RATIO[size] || size || "source";
+const KIND = { clip: "Video", freeze: "Held frame", image: "Picture", title: "Title card", color: "Colour" };
+// a sound's level over time as a mirrored shape; env holds 20 peaks a second, 0 to 255
+function wave(env, from, to) {
+  const a = Math.max(0, Math.floor(from * 20)), b = Math.min(env.length, Math.ceil(to * 20)), n = Math.max(2, b - a);
+  let top = "", bottom = "";
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(1, Math.pow((env[a + i] || 0) / 255, 0.6) * 46);
+    top += `${i ? "L" : "M"}${i} ${(50 - v).toFixed(1)}`;
+    bottom = `L${i} ${(50 + v).toFixed(1)}` + bottom;
+  }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${n - 1} 100`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("class", "wave");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = `<path d="${top}${bottom}Z"/>`;
+  return svg;
+}
 function when(ts) {
   const d = new Date(ts * 1000), now = new Date();
   const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -93,11 +112,12 @@ function md(text) {
   return out;
 }
 function inline(t) {
-  const out = [], re = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+  const out = [], re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
   let last = 0, m;
   while ((m = re.exec(t))) {
     if (m.index > last) out.push(t.slice(last, m.index));
-    out.push(m[1] ? h("strong", {}, m[1]) : h("code", {}, m[2]));
+    out.push(m[1] ? h("strong", {}, m[1]) : m[2] ? h("code", {}, m[2])
+      : /^https?:\/\//.test(m[4]) ? h("a", { href: m[4], target: "_blank", rel: "noopener noreferrer" }, m[3]) : m[3]);
     last = m.index + m[0].length;
   }
   if (last < t.length) out.push(t.slice(last));
@@ -149,7 +169,7 @@ async function home() {
   const working = d.runs.filter((r) => ACTIVE.includes(r.status));
   const page = h("div", { class: "page" });
   page.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Clips"),
-    h("p", {}, "Turn a long recording into a short clip: say what it is for, and Claude Code or Codex cuts it by what is said."))));
+    h("p", {}, "Say what the video is for, and Claude Code or Codex edits it: by what is said, to music, from one file or several."))));
   if (!ready.length) {
     page.append(h("div", { class: "notice warn" }, h("span", {},
       "No agent is ready. vidx drives Claude Code or Codex on your own subscription: install one and sign in, then check again in ",
@@ -163,9 +183,9 @@ async function home() {
   }
   if (!d.clips.length && !d.videos.length) {
     page.append(h("section", { class: "panel empty" }, h("h2", {}, "Make your first clip"),
-      h("ol", {}, h("li", {}, "Choose a talk, podcast or webinar recording on this Mac."),
-        h("li", {}, "Say what the clip is for and how long it should be."),
-        h("li", {}, "Watch the agent pick passages, then change any word before you render again.")),
+      h("ol", {}, h("li", {}, "Choose a video on this Mac: a talk, a podcast, or footage without a word in it."),
+        h("li", {}, "Say what the clip is for and how long it should be. Add music or more footage if you like."),
+        h("li", {}, "Watch the agent build the edit, then change any word, clip or level before you render again.")),
       h("button", { class: "primary", onclick: () => go("#/new") }, icon("plus"), "New clip")));
     $("view").replaceChildren(page);
     return;
@@ -179,14 +199,14 @@ async function home() {
         h("span", { class: "meta num" }, `${secs(c.duration)}, ${shape(c.size)}, ${when(c.time)}`),
         h("span", { class: "meta" }, `from ${c.source_name}`))))));
   }
-  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Recordings"),
-    h("span", { class: "muted" }, "the long videos clips are cut from")),
+  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Videos"),
+    h("span", { class: "muted" }, "what your clips are cut from")),
     d.videos.length ? h("div", { class: "rows" }, d.videos.map((v) => h("div", { class: "row" },
       h("img", { class: "thumb", src: `/api/videos/${v.id}/thumb`, alt: "", loading: "lazy" }),
       h("div", {}, h("b", {}, v.name), h("span", { class: "meta num" },
-        `${mins(v.duration)}, ${v.size}, ${v.indexed ? `indexed, ${plural(v.sentences, "sentence")}` : "not indexed yet"}`)),
+        `${mins(v.duration)}, ${v.size}, ${v.indexed ? (v.sentences ? `indexed, ${plural(v.sentences, "sentence")}` : "indexed by its shots") : "not indexed yet"}`)),
       h("button", { onclick: () => go(`#/new/${v.id}`) }, "Make a clip"))))
-      : h("p", { class: "muted" }, "Recordings you make clips from appear here.")));
+      : h("p", { class: "muted" }, "Videos you make clips from appear here.")));
   $("view").replaceChildren(page);
 }
 
@@ -195,15 +215,15 @@ async function brief(vid) {
   topbar({ crumb: [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, "New clip")] });
   loading("New clip", true);
   const d = await api("home");
-  const f = { video: vid || d.videos[0]?.id || null, want: "", purpose: "", length: 45, size: null,
+  const f = { video: vid || d.videos[0]?.id || null, want: "", purpose: "", length: 45, size: null, talk: true, music: null, more: [],
               agent: (d.agents.find((a) => a.id === d.settings.agent && a.ready) || d.agents.find((a) => a.ready) || {}).id || null };
   const purposes = [...new Set(d.clips.map((c) => c.purpose).filter(Boolean))];
-  const videos = h("div", { class: "picker", role: "radiogroup", "aria-label": "Recording" });
+  const videos = h("div", { class: "picker", role: "radiogroup", "aria-label": "Video" });
   const drawVideos = (list) => videos.replaceChildren(...list.map((v) => h("label", { class: "choice" },
     h("input", { type: "radio", name: "video", value: v.id, checked: v.id === f.video, onchange: () => { f.video = v.id; check(); } }),
     h("img", { src: `/api/videos/${v.id}/thumb`, alt: "" }),
     h("span", {}, h("b", {}, v.name), h("span", { class: "meta num" }, `${mins(v.duration)}, ${v.size}${v.indexed ? "" : ", indexes first (about a minute per 8 to 10 minutes)"}`)))),
-    ...(list.length ? [] : [h("p", { class: "muted small" }, "No recordings yet. Choose a file to start.")]));
+    ...(list.length ? [] : [h("p", { class: "muted small" }, "No videos yet. Choose a file to start.")]));
   drawVideos(d.videos);
   const choose = h("button", { type: "button", onclick: async () => {
     choose.disabled = true;
@@ -213,6 +233,38 @@ async function brief(vid) {
     } catch (err) { toast(err.message, true); }
     choose.disabled = false;
   } }, icon("file"), "Choose a file…");
+
+  // what the edit goes by, and optional music and more footage
+  const wantLabel = h("span", { class: "field-label" }), wantBox = h("textarea", { oninput: (e) => { f.want = e.target.value; } });
+  const kind = h("div", { class: "seg", role: "group", "aria-label": "Edit by" });
+  const kindHint = h("span", { class: "hint" });
+  const drawKind = () => {
+    kind.replaceChildren(...[[true, "What is said"], [false, "The pictures"]].map(([v, t]) =>
+      h("button", { type: "button", "aria-pressed": String(f.talk === v), onclick: () => { f.talk = v; drawKind(); } }, t)));
+    kindHint.textContent = f.talk ? "The agent reads the transcript and cuts between the words."
+      : "For footage without talk: the agent looks at the shots, and the video is not transcribed.";
+    wantLabel.textContent = f.talk ? "What should the clip say?" : "What should the clip show?";
+    wantBox.placeholder = f.talk ? "For example: the strongest case for fewer meetings, and the line about the slowest yes."
+      : "For example: the best moments of the trip, cut on the beat, ending on the sunset.";
+  };
+  drawKind();
+  const extras = h("div", { class: "filelist" });
+  const fileRow = (file, what, drop) => h("div", { class: "filerow" }, icon(what === "Music" ? "music" : "film"),
+    h("span", {}, h("b", {}, file.name), h("span", { class: "meta" }, what)),
+    h("button", { type: "button", class: "quiet icon", "aria-label": `Remove ${file.name}`, onclick: drop }, icon("x")));
+  const drawExtras = () => extras.replaceChildren(
+    ...(f.music ? [fileRow(f.music, "Music", () => { f.music = null; drawExtras(); })] : []),
+    ...f.more.map((m, i) => fileRow(m, "Footage", () => { f.more.splice(i, 1); drawExtras(); })));
+  const picker = (what, label, take) => {
+    const b = h("button", { type: "button", onclick: async () => {
+      b.disabled = true;
+      try { const r = await api("pick", { kind: what }); if (r.files.length) { take(r.files); drawExtras(); } } catch (err) { toast(err.message, true); }
+      b.disabled = false;
+    } }, icon(what === "music" ? "music" : "film"), label);
+    return b;
+  };
+  const addMusic = picker("music", "Add music…", (files) => { f.music = files[0]; });
+  const addMore = picker("more", "Add footage…", (files) => { f.more.push(...files.filter((x) => !f.more.some((m) => m.path === x.path))); });
 
   const lengthInput = h("input", { type: "number", min: 5, max: 600, step: 1, value: f.length, id: "len", oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); } });
   const lengthHint = h("span", { class: "hint" });
@@ -244,7 +296,7 @@ async function brief(vid) {
   const start = h("button", { class: "primary", type: "submit" }, "Make the clip");
   const why = h("span", { class: "hint" });
   function check() {
-    const missing = !f.video ? "Choose a recording." : !f.agent ? "No agent is ready: see Settings." : "";
+    const missing = !f.video ? "Choose a video." : !f.agent ? "No agent is ready: see Settings." : "";
     start.disabled = !!missing;
     why.textContent = missing;
   }
@@ -253,14 +305,17 @@ async function brief(vid) {
     e.preventDefault();
     start.disabled = true;
     try {
-      const r = await api("runs", { video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent });
+      const r = await api("runs", { video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
+        talk: f.talk, music: f.music?.path || null, more: f.more.map((m) => m.path) });
       go(`#/run/${r.id}`);
     } catch (err) { toast(err.message, true); start.disabled = false; }
   } },
-  h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Recording"), choose), videos),
-  h("label", { class: "field" }, h("span", { class: "field-label" }, "What should the clip say?"),
-    h("textarea", { placeholder: "For example: the strongest case for fewer meetings, and the line about the slowest yes.",
-      oninput: (e) => { f.want = e.target.value; } })),
+  h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Video"), choose), videos),
+  h("div", { class: "field" }, h("span", { class: "field-label" }, "Edit by"), kind, kindHint),
+  h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Music and more footage"),
+    h("span", { class: "inline" }, addMusic, addMore)), extras,
+    h("span", { class: "hint" }, "Optional. The agent measures the music's beat and level, and can cut to it or lay it under the voices.")),
+  h("label", { class: "field" }, wantLabel, wantBox),
   h("label", { class: "field" }, h("span", { class: "field-label" }, "Who is it for, and where will it go?"),
     h("input", { type: "text", list: "purposes", placeholder: "LinkedIn reel for managers", autocomplete: "off",
       oninput: (e) => { f.purpose = e.target.value; loadHint(); } }),
@@ -272,7 +327,7 @@ async function brief(vid) {
     h("span", { class: "hint" }, "It runs on your own subscription and can use only vidx's tools.")),
   h("div", { class: "go" }, start, why));
   $("view").replaceChildren(h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "New clip"),
-    h("p", {}, "The agent reads the transcript, picks passages, cuts them in the pauses and renders the clip."))), form));
+    h("p", {}, "The agent looks at the material, builds the edit and renders it. You change anything after."))), form));
 }
 
 // ---------- editor ----------
@@ -280,9 +335,9 @@ async function editor(kind, id) {
   const E = { kind, run: null, convo: [], steps: {}, status: null, progress: null, picks: null, stage: null, target: null,
               clip: null, clipId: kind === "clip" ? id : null, sentences: null, videoId: null, edit: null, dirty: false,
               busy: false, scriptTab: null, sideTab: "assistant", selected: null, check: null, changes: null, es: null,
-              query: "", agent: null };
+              query: "", agent: null, plan: null, live: null };
   const el = {
-    script: h("section", { class: "script", "aria-label": "Script" }), stage: h("section", { class: "stage", "aria-label": "Preview" }),
+    script: h("section", { class: "script", "aria-label": "Clips" }), stage: h("section", { class: "stage", "aria-label": "Preview" }),
     side: h("section", { class: "side", "aria-label": "Assistant and settings" }), timeline: h("section", { class: "timeline", "aria-label": "Timeline" }),
   };
   const mtabs = h("div", { class: "mtabs" });
@@ -350,7 +405,7 @@ async function editor(kind, id) {
         break;
       case "indexed":
         if (!E.progress) E.convo.push({ type: "index" });
-        E.progress = { frac: 1, msg: `${plural(ev.sentences, "sentence")}` };
+        E.progress = { frac: 1, msg: ev.speech === false ? `${plural(ev.shots, "shot")}, not transcribed` : plural(ev.sentences, "sentence") };
         if (live) loadTranscript();
         break;
       case "user":
@@ -374,7 +429,7 @@ async function editor(kind, id) {
       }
       case "cuts": {
         const before = E.picks || [];
-        E.picks = ev.cuts; E.stage = ev.stage; if (ev.target) E.target = ev.target;
+        E.picks = ev.cuts; E.stage = ev.stage; E.live = "picks"; if (ev.target) E.target = ev.target;
         if (!live || E.clip || calm.matches) { E.shown = ev.cuts.length; break; }
         let same = 0;  // passages the new plan keeps stay lit; the rest light up one by one
         while (same < before.length && same < ev.cuts.length && Math.abs(before[same][0] - ev.cuts[same][0]) < 0.05
@@ -384,6 +439,9 @@ async function editor(kind, id) {
         E.revealTimer = setTimeout(reveal, 60);
         break;
       }
+      case "plan":  // a timeline the agent asked render for: its clips grow on the timeline
+        E.plan = ev; E.live = "plan";
+        break;
       case "clip":
         E.clipId = ev.id;
         if (live) loadClip(ev.id, true);
@@ -430,14 +488,16 @@ async function editor(kind, id) {
     try {
       const v = await api(`videos/${E.videoId}`);
       if (v.sentences) { E.sentences = v.sentences; E.source = v; drawScript(); drawTimeline(); }
+      else if (v.indexed) { E.sentences = []; E.source = v; drawScript(); }
     } catch (err) { /* not in the library: the script tab still works */ }
   }
 
   function resetEdit() {
-    const st = E.clip;
-    E.edit = { cuts: st.cuts.map((c) => ({ ...c, removed: false })), fixes: {},
-               set: { ...st.settings, end_card: [...(st.settings.end_card || [])] }, note: "" };
-    if (!E.edit.set.size || E.edit.set.size === st.source_size) E.edit.set.size = "source";
+    const st = E.clip, last = st.clips[st.clips.length - 1], card = last && last.kind === "title" ? last : null;
+    E.edit = { clips: st.clips.filter((c) => c !== card).map((c) => ({ ...c, removed: false })),
+               audio: st.audio.map((a) => ({ ...a, removed: false })), overlays: st.overlays.map((o) => ({ ...o, removed: false })),
+               card: card ? [...card.title] : [], cardI: card ? card.i : null, fixes: {}, set: { ...st.settings }, note: "" };
+    if (st.source_size && (!E.edit.set.size || E.edit.set.size === st.source_size)) E.edit.set.size = "source";
     E.dirty = false;
   }
   function touch() { E.dirty = true; drawTop(); drawTimelineHead(); }
@@ -454,7 +514,11 @@ async function editor(kind, id) {
     });
     return out;
   }
-  function clipCuts() { return E.clip ? E.clip.cuts.map((c) => [c.s, c.e]) : null; }
+  // the parts of the transcript's video that the clip plays
+  function clipCuts() {
+    return E.clip ? E.clip.clips.filter((c) => c.kind === "clip" && c.source_id === E.videoId && c.speed === 1).map((c) => [c.in, c.out]) : null;
+  }
+  function said(c) { return c.first !== null && c.first !== undefined; }
 
   // ----- drawing -----
   function drawAll() { drawTop(); drawScript(); drawStage(); drawSide(); drawTimeline(); drawTabs(); follow(); }
@@ -462,7 +526,7 @@ async function editor(kind, id) {
     const pane = E.pane || (E.clip ? "script" : "side");
     shell.dataset.pane = pane;
     const current = pane === "script" ? "script" : E.sideTab;
-    mtabs.replaceChildren(tabs([["script", "Script"], ["assistant", "Assistant"], ["clip", "Clip"], ["checks", "Checks"]], current, (v) => {
+    mtabs.replaceChildren(tabs([["script", "Clips"], ["assistant", "Assistant"], ["clip", "Settings"], ["checks", "Checks"]], current, (v) => {
       if (v === "script") E.pane = "script"; else { E.pane = "side"; E.sideTab = v; drawSide(); }
       drawTabs();
     }, "Panels"));
@@ -502,9 +566,11 @@ async function editor(kind, id) {
     E.nowWord = E.nowRow = null;
     keepScroll("script", () => {
       const pane = h("div", { class: "pane" });
-      el.script.replaceChildren(tabs([["clip", "Clip script"], ["source", "Source transcript"]], tab,
-        (v) => { E.scriptTab = v; drawScript(); }, "Script view"), pane);
-      if (tab === "source") drawSource(pane); else drawClipScript(pane);
+      // a video edited by its pictures has no transcript to show
+      const spoken = E.sentences ? E.sentences.length > 0 : E.run ? E.run.talk !== false : !!E.videoId;
+      const list = [["clip", !E.clip || E.clip.clips.some((c) => c.words.length) ? "Clip script" : "Clips"], ...(spoken ? [["source", "Source transcript"]] : [])];
+      el.script.replaceChildren(tabs(list, spoken ? tab : "clip", (v) => { E.scriptTab = v; drawScript(); }, "Clips view"), pane);
+      if (tab === "source" && spoken) drawSource(pane); else drawClipScript(pane);
     });
     follow();
   }
@@ -538,16 +604,23 @@ async function editor(kind, id) {
   }
 
   function addSentence(x) {
-    E.edit.cuts.push({ s: x.s, e: x.e, first: x.w0, last: x.w1, words: [], text: x.text, removed: false });
+    E.edit.clips.push({ i: null, kind: "clip", source: E.source.path, first: x.w0, last: x.w1, words: [], text: x.text, in: x.s, out: x.e,
+                        d: x.e - x.s, speed: 1, removed: false });
     touch(); E.scriptTab = "clip"; drawScript(); toast("Added to the end of the clip. Save and render to hear it.");
   }
 
   function drawClipScript(pane) {
     if (!E.clip) {
+      if (E.live === "plan" && E.plan) {  // a timeline in the making
+        E.plan.clips.forEach((c, k) => pane.append(h("div", { class: `passage${E.plan.stage === "rough" ? " rough" : ""}` },
+          h("span", { class: "k" }, String(k + 1)), h("div", {}, h("div", { class: "passage-head num" }, secs(c.d)),
+            h("p", { class: "words" }, c.card ? `Title card: ${c.name}` : c.out ? `${c.name}, ${c.in.toFixed(2)} to ${c.out.toFixed(2)} s` : c.name)))));
+        return;
+      }
       const marks = shownPicks() || [];
       if (!marks.length) {
         pane.append(h("p", { class: "muted small" }, E.run && ACTIVE.includes(E.run.status)
-          ? "Passages appear here as the agent picks them." : "No passages yet."));
+          ? "Clips appear here as the agent picks them." : "No clips yet."));
         return;
       }
       marks.forEach(([s, e], k) => {
@@ -557,39 +630,59 @@ async function editor(kind, id) {
       });
       return;
     }
-    E.edit.cuts.forEach((c, i) => {
-      const len = cutLength(c);
+    const list = E.edit.clips;
+    list.forEach((c, i) => {
       const tools = h("span", { class: "tools" },
         h("button", { class: "quiet", disabled: c.t === undefined, title: "Play from here", onclick: () => { video.currentTime = c.t; video.play(); } }, icon("play"), "Play"),
         h("button", { class: "quiet icon", disabled: i === 0, "aria-label": "Move up", onclick: () => { swap(i, i - 1); } }, icon("up")),
-        h("button", { class: "quiet icon", disabled: i === E.edit.cuts.length - 1, "aria-label": "Move down", onclick: () => { swap(i, i + 1); } }, icon("down")),
+        h("button", { class: "quiet icon", disabled: i === list.length - 1, "aria-label": "Move down", onclick: () => { swap(i, i + 1); } }, icon("down")),
         h("button", { class: "quiet", onclick: () => { c.removed = !c.removed; touch(); drawScript(); } }, c.removed ? "Restore" : "Remove"));
-      const words = h("p", { class: "words" });
-      if (c.first === null || !c.words.length) words.textContent = c.text || `No speech, ${c.s.toFixed(2)} to ${c.e.toFixed(2)} s in the source`;
+      let body;
+      if (!said(c)) body = mediaBody(c);
       else {
+        body = h("p", { class: "words" });
+        if (!c.words.length) body.textContent = c.text;
         for (const w of c.words) {
           const inside = w.k >= c.first && w.k <= c.last;
-          const fixed = E.edit.fixes[w.k];
+          const fixed = E.edit.fixes[`${c.source}|${w.k}`]?.text;
           const b = h("button", { class: `w${inside ? " in" : ""}${fixed !== undefined || w.fixed ? " fixed" : ""}${w.unsure ? " unsure" : ""}`,
             type: "button", disabled: c.removed, title: w.unsure ? "The transcript was unsure of this word: listen to it" : null,
             "data-s": w.s, "data-e": w.e }, fixed ?? w.w);
           b.onclick = (e) => openPop(e.currentTarget, c, w);
-          words.append(b, " ");
+          body.append(b, " ");
         }
       }
-      const when = c.t === undefined ? "new" : clock(c.t);
-      pane.append(h("div", { class: `passage${c.removed ? " removed" : ""}${E.selected === i ? " selected" : ""}`, "data-k": i },
+      const at = c.t === undefined ? "new" : clock(c.t);
+      pane.append(h("div", { class: `passage${c.removed ? " removed" : ""}${E.selected === i ? " selected" : ""}`, "data-k": i, "data-i": c.i ?? "" },
         h("span", { class: "k" }, String(i + 1)),
-        h("div", {}, h("div", { class: "passage-head num" }, `${when}, ${secs(len)}`, tools), words)));
+        h("div", {}, h("div", { class: "passage-head num" }, `${at}, ${secs(cutLength(c))}`, tools), body)));
     });
-    pane.append(h("p", { class: "hint", style: { marginTop: "12px" } },
-      "Click a word to start or end its passage there, leave it out, or fix its spelling. Grey words sit just outside the cut."));
+    if (E.edit.card.some((x) => x.trim())) {
+      pane.append(h("div", { class: "passage" }, h("span", { class: "k card" }, icon("film")),
+        h("div", {}, h("div", { class: "passage-head num" }, "End card"), h("p", { class: "words" }, E.edit.card.filter((x) => x.trim()).join(" / ")))));
+    }
+    pane.append(h("p", { class: "hint", style: { marginTop: "12px" } }, list.some(said)
+      ? "Click a word to start or end its clip there, leave it out, or fix its spelling. Grey words sit just outside the cut."
+      : "Change a clip's times or order, or take it out. For anything bigger, ask the agent."));
   }
-  function swap(i, j) { const c = E.edit.cuts; [c[i], c[j]] = [c[j], c[i]]; touch(); drawScript(); }
+  // a clip that is not speech: what it shows, and the times it plays
+  function mediaBody(c) {
+    const num = (value, label, set) => h("input", { type: "number", step: 0.1, min: 0, value: +(+value).toFixed(2), "aria-label": label, disabled: c.removed,
+      oninput: (e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { set(v); touch(); } } });
+    const name = c.kind === "title" ? c.title.join(" / ") : c.label.split(" [")[0];
+    const times = c.kind === "clip"
+      ? h("div", { class: "times" }, "From", num(c.in, `Start of ${name} in its file, seconds`, (v) => { c.in = v; }),
+        "to", num(c.out, `End of ${name} in its file, seconds`, (v) => { c.out = v; }), "s", c.speed !== 1 ? `at ${c.speed}x` : "")
+      : h("div", { class: "times" }, "Lasts", num(c.d, `Length of ${name}, seconds`, (v) => { c.d = c.newD = v; }), "s");
+    return h("div", { class: "media-row" },
+      c.t !== undefined ? h("img", { class: "shot", alt: "", loading: "lazy", src: `/api/clips/${E.clipId}/thumb?t=${(c.t + c.d / 2).toFixed(2)}&v=${E.clip.version}` }) : null,
+      h("div", {}, h("b", {}, name), h("span", { class: "kind" }, `${KIND[c.kind]}${c.mute === false ? ", with its sound" : ""}`), times));
+  }
+  function swap(i, j) { const c = E.edit.clips; [c[i], c[j]] = [c[j], c[i]]; touch(); drawScript(); }
   function cutLength(c) {
-    if (c.first === null || !c.words.length) return c.e - c.s;
     const w = (k) => c.words.find((x) => x.k === k);
-    return w(c.first) && w(c.last) ? w(c.last).e - w(c.first).s + 0.3 : c.e - c.s;
+    if (said(c) && w(c.first) && w(c.last)) return w(c.last).e - w(c.first).s + 0.3;
+    return c.kind === "clip" ? (c.out - c.in) / (c.speed || 1) : c.d;
   }
 
   function openPop(anchor, c, w) {
@@ -606,14 +699,15 @@ async function editor(kind, id) {
       items.push(act("Leave this word out", () => {
         if (w.k === c.first) c.first += 1;
         else if (w.k === c.last) c.last -= 1;
-        else { E.edit.cuts.splice(E.edit.cuts.indexOf(c) + 1, 0, { ...c, first: w.k + 1, t: undefined }); c.last = w.k - 1; }
+        else { E.edit.clips.splice(E.edit.clips.indexOf(c) + 1, 0, { ...c, first: w.k + 1, t: undefined }); c.last = w.k - 1; }
       }));
     }
-    const input = h("input", { type: "text", value: E.edit.fixes[w.k] ?? w.w, "aria-label": `Correct the spelling of ${w.w}` });
+    const key = `${c.source}|${w.k}`;
+    const input = h("input", { type: "text", value: E.edit.fixes[key]?.text ?? w.w, "aria-label": `Correct the spelling of ${w.w}` });
     const form = h("form", { onsubmit: (e) => {
       e.preventDefault();
       const v = input.value.trim();
-      if (v && v !== w.w) E.edit.fixes[w.k] = v; else delete E.edit.fixes[w.k];
+      if (v && v !== w.w) E.edit.fixes[key] = { source: c.source, k: w.k, text: v }; else delete E.edit.fixes[key];
       done();
     } }, input, h("button", { type: "submit" }, "Fix"));
     pop.replaceChildren(...items, form);
@@ -641,15 +735,17 @@ async function editor(kind, id) {
     const box = h("div", { class: "working" });
     if (E.run?.status === "indexing" || (working && E.progress && E.progress.frac < 1)) {
       const p = E.progress || { frac: 0, msg: "starting" };
-      box.append(h("h2", {}, "Indexing the recording"), h("div", { class: "meter", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100,
+      box.append(h("h2", {}, "Indexing the video"), h("div", { class: "meter", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100,
         "aria-valuenow": Math.round(p.frac * 100) }, h("i", { style: { width: `${Math.round(p.frac * 100)}%` } })),
       h("p", { class: "num" }, `${Math.round(p.frac * 100)}%, ${p.msg}`),
-      h("p", { class: "small" }, "Transcription runs on this Mac, about a minute per 8 to 10 minutes of video. It happens once per recording."));
+      h("p", { class: "small" }, E.run?.talk === false ? "Finding the shots takes a few seconds per minute of video."
+        : "Transcription runs on this Mac, about a minute per 8 to 10 minutes of video. It happens once per video."));
     } else if (working) {
       const running = Object.values(E.steps).filter((s) => s.state === "running").pop();
-      const doing = running ? running.doing || running.label : `${name} is ${E.picks ? "choosing passages" : "reading the transcript"}`;
+      const doing = running ? running.doing || running.label
+        : `${name} is ${E.picks || E.plan ? "building the edit" : E.run?.talk === false ? "looking over the footage" : "reading the transcript"}`;
       const lit = shownPicks();
-      if (lit?.length && E.videoId) {  // show the recording where the newest lit passage starts
+      if (lit?.length && E.videoId && E.live === "picks") {  // show the video where the newest lit passage starts
         const [s] = lit[lit.length - 1];
         if (!source.src) source.src = `/api/videos/${E.videoId}/file`;
         const seek = () => { source.currentTime = s + 0.05; };
@@ -660,7 +756,8 @@ async function editor(kind, id) {
         return;
       }
       box.append(h("span", { class: "spin" }), h("h2", {}, doing),
-        h("p", { class: "small" }, "Picked passages light up in the source transcript as it goes."));
+        h("p", { class: "small" }, E.run?.talk === false || E.live === "plan" ? "Clips appear on the timeline as it builds the edit."
+          : "Picked passages light up in the source transcript as it goes."));
     } else if (E.run?.status === "failed" || E.run?.status === "stopped") {
       const last = [...E.convo].reverse().find((x) => x.type === "done");
       box.append(h("h2", {}, E.run.status === "stopped" ? "This run stopped when vidx closed" : "The agent stopped"),
@@ -682,8 +779,8 @@ async function editor(kind, id) {
     btn.setAttribute("aria-label", video.paused ? "Play" : "Pause");
     if (E.clip) {
       const t = video.currentTime;
-      const k = E.clip.cuts.findIndex((c, i) => t >= c.t && (i === E.clip.cuts.length - 1 || t < E.clip.cuts[i + 1].t));
-      el.timeline.querySelectorAll(".clip.v").forEach((b) => b.classList.toggle("selected", +b.dataset.k === k && !video.paused));
+      const now = [...E.clip.clips].reverse().find((c) => t >= c.t && t < c.t + c.d);
+      el.timeline.querySelectorAll(".clip.v").forEach((b) => b.classList.toggle("selected", !!now && +b.dataset.k === now.i && !video.paused));
     }
   }
 
@@ -691,7 +788,7 @@ async function editor(kind, id) {
     const tab = E.sideTab;
     keepScroll("side", () => {
       const pane = h("div", { class: "pane" });
-      el.side.replaceChildren(tabs([["assistant", "Assistant"], ["clip", "Clip"], ["checks", "Checks"]], tab, (v) => { E.sideTab = v; drawSide(); drawTabs(); }, "Panels"), pane);
+      el.side.replaceChildren(tabs([["assistant", "Assistant"], ["clip", "Settings"], ["checks", "Checks"]], tab, (v) => { E.sideTab = v; drawSide(); drawTabs(); }, "Panels"), pane);
       if (tab === "assistant") { drawConvo(pane); el.side.append(askBox()); pane.scrollTop = pane.scrollHeight; }
       else if (tab === "clip") drawSettings(pane);
       else drawChecks(pane);
@@ -703,14 +800,14 @@ async function editor(kind, id) {
     const name = AGENTS[E.agent] || "Agent";
     const box = h("div", { class: "convo" });
     if (!E.run) {
-      box.append(h("p", { class: "muted small" }, "Ask Claude Code or Codex to change this clip, for example “end on the applause” or “make it 30 seconds”."));
+      box.append(h("p", { class: "muted small" }, "Ask Claude Code or Codex to change this clip, for example “end on the applause”, “cut it to the beat” or “make it 30 seconds”."));
     }
     for (const item of E.convo) {
       if (item.type === "index") {
         const p = E.progress;
         box.append(h("div", { class: "msg" }, h("div", { class: "who" }, "vidx"), h("div", { class: "steps" },
           h("div", { class: "step" }, p.frac < 1 ? h("span", { class: "spin" }) : h("span", { class: "mark done" }, icon("check")),
-            h("span", {}, h("span", { class: "what" }, p.frac < 1 ? "Indexing the recording" : "Indexed the recording"),
+            h("span", {}, h("span", { class: "what" }, p.frac < 1 ? "Indexing the video" : "Indexed the video"),
               h("span", { class: "detail num" }, p.frac < 1 ? `${Math.round(p.frac * 100)}%, ${p.msg}` : p.msg)), h("span")))));
       } else if (item.type === "user") box.append(h("div", { class: "msg me" }, h("div", { class: "who" }, "You"), h("p", {}, item.text)));
       else if (item.type === "say") box.append(h("div", { class: `msg${item.error ? " err" : ""}` }, h("div", { class: "who" }, name), md(item.text)));
@@ -734,7 +831,7 @@ async function editor(kind, id) {
   function askBox() {
     const working = E.run && ACTIVE.includes(E.run.status);
     if (working) {
-      const what = E.run.status === "indexing" || E.run.status === "starting" ? "vidx is indexing the recording" : `${AGENTS[E.agent]} is working`;
+      const what = E.run.status === "indexing" || E.run.status === "starting" ? "vidx is indexing the video" : `${AGENTS[E.agent]} is working`;
       return h("div", { class: "pane-foot" }, h("div", { class: "ask-row" }, h("span", { class: "status-line" }, h("span", { class: "spin" }),
         what), h("button", { class: "quiet", onclick: cancel }, icon("stop"), "Cancel")));
     }
@@ -759,48 +856,97 @@ async function editor(kind, id) {
       } catch (err) { toast(err.message, true); btn.disabled = false; }
     }
     const st = E.clip.settings, open = () => { E.sideTab = "clip"; E.pane = "side"; drawSide(); drawTabs(); };
-    const prop = (label, value) => h("button", { class: "prop", type: "button", onclick: open, title: "Change it in the Clip tab" }, h("span", {}, label), h("b", { class: "num" }, value));
+    const prop = (label, value) => h("button", { class: "prop", type: "button", onclick: open, title: "Change it in Settings" }, h("span", {}, label), h("b", { class: "num" }, value));
+    const music = E.clip.audio.find((a) => a.role === "music");
     return h("div", { class: "pane-foot ask" }, text, h("div", { class: "ask-row" }, agentSel || h("span", { class: "hint" }, `${AGENTS[E.agent]} renders to the same file.`), btn),
       h("div", { class: "grid2" }, prop("Shape", shape(st.size)), prop("Captions", st.captions ? "On" : "Off"),
-        prop("Length", secs(E.clip.duration)), prop("End card", st.end_card?.length ? st.end_card[0] : "None")));
+        prop("Length", secs(E.clip.duration)), music ? prop("Music", music.under !== null ? `${music.under} dB under` : music.name)
+          : prop("End card", E.edit.card[0] || "None")));
   }
 
   function drawSettings(pane) {
     if (!E.clip) { pane.append(h("p", { class: "muted small" }, "Settings appear when the clip is rendered.")); return; }
     const set = E.edit.set, st = E.clip;
+    const speech = st.clips.some((c) => c.words.length);
+    const pictured = st.clips.find((c) => ["clip", "freeze", "image"].includes(c.kind));
     const shapeSel = h("select", { "aria-label": "Shape", onchange: (e) => { set.size = e.target.value; touch(); drawSide(); } },
-      SHAPES.filter(([v]) => v === "source" || v !== st.source_size).map(([v, t]) =>
+      SHAPES.filter(([v]) => (v === "source" ? st.source_size : v !== st.source_size)).map(([v, t]) =>
         h("option", { value: v, selected: v === set.size }, v === "source" ? `${t}, ${st.source_size}` : `${t}, ${v}`)));
-    const reshaped = set.size !== "source";
-    const fit = h("div", { class: "seg", role: "group", "aria-label": "Fill" }, [["crop", "Crop"], ["pad", "Bars"]].map(([v, t]) =>
+    const reshaped = set.size !== "source" && set.size !== st.source_size;
+    const fit = h("div", { class: "seg", role: "group", "aria-label": "Fill" }, [["crop", "Crop"], ["pad", "Bars"], ["blur", "Blur"]].map(([v, t]) =>
       h("button", { type: "button", "aria-pressed": String(set.fit === v), onclick: () => { set.fit = v; touch(); drawSide(); } }, t)));
-    const frame = h("div", { class: "focus-frame", title: "Click what the crop should keep", onclick: (e) => {
+    const at = pictured ? (pictured.kind === "clip" ? (pictured.in + pictured.out) / 2 : pictured.at || 0) : 0;
+    const frame = pictured && h("div", { class: "focus-frame", title: "Click what the crop should keep", onclick: (e) => {
       const r = e.currentTarget.getBoundingClientRect();
       set.focus = [+((e.clientX - r.left) / r.width).toFixed(3), +((e.clientY - r.top) / r.height).toFixed(3)];
       touch(); drawWindow(frame);
     } }, h("img", { alt: "A picture from the source; the outlined part stays in the crop", onload: () => drawWindow(frame),
-      src: `/api/clips/${E.clipId}/frame?t=${((st.cuts[0].s + st.cuts[0].e) / 2).toFixed(2)}` }), h("div", { class: "window" }));
-    while (set.end_card.length < 3) set.end_card.push("");
+      src: `/api/clips/${E.clipId}/frame?i=${pictured.i}&t=${at.toFixed(2)}` }), h("div", { class: "window" }));
+    while (E.edit.card.length < 3) E.edit.card.push("");
     pane.append(h("div", { class: "form" },
       h("p", { class: "hint" }, st.reviews ? `${plural(st.reviews, "saved review")} so far.` : "Not reviewed yet. Changes here render to the same file."),
+      h("h3", {}, "Picture"),
       h("label", { class: "row2" }, h("span", {}, "Shape"), shapeSel),
       reshaped ? h("div", { class: "row2" }, h("span", {}, "Fill"), fit) : null,
-      reshaped && set.fit === "crop" ? h("div", { class: "row2" }, h("span", {}, "Keep in frame"), frame) : null,
-      h("label", { class: "row2" }, h("span", {}, "Captions"), h("span", {}, h("input", { type: "checkbox", checked: !!set.captions,
-        onchange: (e) => { set.captions = e.target.checked; touch(); } }), " Burn in captions")),
-      h("div", { class: "row2" }, h("span", {}, "End card"), h("div", { class: "form", style: { gap: "6px" } }, set.end_card.map((v, i) =>
+      reshaped && set.fit === "crop" && frame ? h("div", { class: "row2" }, h("span", {}, "Keep in frame"), frame) : null,
+      speech ? h("label", { class: "row2" }, h("span", {}, "Captions"), h("span", {}, h("input", { type: "checkbox", checked: !!set.captions,
+        onchange: (e) => { set.captions = e.target.checked; touch(); } }), " Burn in captions")) : null,
+      h("div", { class: "row2" }, h("span", {}, "End card"), h("div", { class: "form", style: { gap: "6px" } }, E.edit.card.map((v, i) =>
         h("input", { type: "text", value: v, "aria-label": `End card line ${i + 1}`, placeholder: i === 0 ? "Title, such as the speaker's name" : "Another line (optional)",
-          oninput: (e) => { set.end_card[i] = e.target.value; touch(); } })))),
-      h("label", { class: "row2" }, h("span", {}, "Length"), h("input", { type: "number", min: 1, step: 0.5, value: set.length ?? "",
-        placeholder: "Keep the cuts as they are", oninput: (e) => { set.length = e.target.value === "" ? null : Number(e.target.value); touch(); } })),
+          oninput: (e) => { E.edit.card[i] = e.target.value; touch(); } })))),
+      st.simple ? h("label", { class: "row2" }, h("span", {}, "Length"), h("input", { type: "number", min: 1, step: 0.5, value: set.length ?? "",
+        placeholder: "Keep the cuts as they are", oninput: (e) => { set.length = e.target.value === "" ? null : Number(e.target.value); touch(); } })) : null,
+      soundForm(speech), textForm(),
       h("label", { class: "field" }, h("span", { class: "field-label" }, "Note for next time"),
         h("textarea", { placeholder: "What should later edits do differently? For example: keep the laughs.", value: E.edit.note,
           oninput: (e) => { E.edit.note = e.target.value; touch(); } }))));
     if (E.changes) pane.append(drawChanges(E.changes));
   }
+  function slider(value, min, max, set, say, label) {
+    const out = h("output", { class: "num" }, say(value));
+    return h("div", { class: "range" }, h("input", { type: "range", min, max, step: 1, value, "aria-label": label,
+      oninput: (e) => { const v = +e.target.value; set(v); out.textContent = say(v); touch(); } }), out);
+  }
+  // music and other sound: how loud each track is, and how it ends
+  function soundForm(speech) {
+    const st = E.clip;
+    const rows = E.edit.audio.map((a) => {
+      const under = a.under !== null && a.under !== undefined;
+      return h("div", { class: `sound${a.removed ? " removed" : ""}` },
+        h("div", { class: "sound-head" }, icon("music"), h("b", { title: a.name }, a.name),
+          h("span", { class: "meta num" }, a.tempo ? `${Math.round(a.tempo)} BPM` : a.role === "music" ? "" : a.role),
+          h("button", { class: "quiet small", type: "button", onclick: () => { a.removed = !a.removed; touch(); drawSide(); } }, a.removed ? "Restore" : "Remove")),
+        a.removed ? null : [
+          under ? slider(a.under, 0, 40, (v) => { a.under = v; }, (v) => `${v} dB under the voices`, `How far ${a.name} sits under the voices`)
+            : slider(a.gain, -30, 12, (v) => { a.gain = v; }, (v) => `${v > 0 ? "+" : ""}${v} dB`, `Level of ${a.name}`),
+          under ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!a.duck,
+            onchange: (e) => { a.duck = e.target.checked ? 12 : 0; touch(); } }), " Come up between the voices") : null,
+          h("label", { class: "check num" }, "Fade out over", h("input", { type: "number", min: 0, max: 30, step: 0.5, value: a.fade_out, "aria-label": `Fade out of ${a.name}, seconds`,
+            oninput: (e) => { a.fade_out = +e.target.value || 0; touch(); } }), "s")]);
+    });
+    const add = h("button", { type: "button", onclick: async () => {
+      add.disabled = true;
+      try {
+        const r = await api("pick", { kind: "music" });
+        for (const f of r.files) E.edit.audio.push({ i: null, name: f.name, source: f.path, role: "music", under: speech ? 18 : null, gain: 0, duck: 0, fade_out: 1.5, removed: false });
+        if (r.files.length) touch();
+      } catch (err) { toast(err.message, true); }
+      drawSide();
+    } }, icon("music"), "Add music…");
+    const level = st.sound.loudness !== null && st.sound.loudness !== undefined
+      ? h("p", { class: "hint num" }, `The whole clip plays at ${st.sound.loudness.toFixed(1)} LUFS, peaks ${st.sound.peak.toFixed(1)} dBFS.`) : null;
+    return [h("h3", {}, "Sound"), ...rows, h("div", {}, add), level];
+  }
+  function textForm() {
+    const rows = E.edit.overlays.filter((o) => o.kind === "text").map((o) => h("div", { class: `sound${o.removed ? " removed" : ""}` },
+      h("div", { class: "sound-head" }, h("span", { class: "meta num" }, `${clock(o.start)} to ${clock(o.end)}`),
+        h("button", { class: "quiet small", type: "button", onclick: () => { o.removed = !o.removed; touch(); drawSide(); } }, o.removed ? "Restore" : "Remove")),
+      o.removed ? null : h("input", { type: "text", value: o.text, "aria-label": "Text on screen", oninput: (e) => { o.text = e.target.value; touch(); } })));
+    return rows.length ? [h("h3", {}, "Text on screen"), ...rows] : null;
+  }
   function drawWindow(frame) {
     const set = E.edit.set, st = E.clip, win = frame.querySelector(".window");
-    if (!win || set.size === "source") return;
+    if (!win || set.size === "source" || !st.source_size) return;
     const [sw, sh] = st.source_size.split("x").map(Number), [tw, th] = set.size.split("x").map(Number);
     const [fx, fy] = set.focus || [0.5, 0.5], a = sw / sh, b = tw / th;
     let w = 1, hh = 1;
@@ -822,21 +968,22 @@ async function editor(kind, id) {
     } }, "Keep selected");
     return h("div", { class: "changes panel card-pad", style: { marginTop: "16px" } }, h("h3", {}, "What changed"),
       r.changes.length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Nothing changed."),
-      h("p", { class: "muted small num" }, `Edit cost ${c.total}: ${plural(c.words, "word")} of speech, ${plural(c.settings, "setting")}, ${plural(c.spellings, "caption word")}.`),
+      h("p", { class: "muted small num" }, `Edit cost ${c.total}: ${plural(c.words, "word")} of speech, ${plural(c.settings, "setting")}, ${plural(c.spellings, "caption word")}${c.clips ? `, ${plural(c.clips, "clip or text change")}` : ""}.`),
       r.problems.length ? h("ul", { class: "report" }, r.problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
       r.proposals.length ? [h("h3", {}, "Remember for next time?"), keepList, keepBtn] : null,
       r.kept !== undefined ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, "See what vidx remembers")) : null);
   }
 
   function drawChecks(pane) {
-    if (!E.clip) { pane.append(h("p", { class: "muted small" }, "The caption check runs on the rendered clip.")); return; }
+    if (!E.clip) { pane.append(h("p", { class: "muted small" }, "The checks run on the rendered clip.")); return; }
     const btn = h("button", { onclick: async () => {
       btn.disabled = true; btn.replaceChildren(h("span", { class: "spin" }), "Checking…");
       try { E.check = { text: (await api(`clips/${E.clipId}/check`, {})).report, by: "vidx" }; } catch (err) { toast(err.message, true); }
       drawSide();
-    } }, E.check ? "Check again" : "Check captions");
-    pane.append(h("div", { class: "form" }, h("p", { class: "muted small" },
-      "Reads the burned-in captions with OCR and compares them with what is said. Takes about a minute per minute of video."), btn));
+    } }, E.check ? "Check again" : "Check the clip");
+    pane.append(h("div", { class: "form" }, h("p", { class: "muted small" }, E.clip.cues.length
+      ? "Reads the burned-in captions and compares them with what is said, then measures the sound: loudness, peaks, silences and cuts against the beat. About a minute per minute of video."
+      : "Measures the sound: loudness, peaks, silences and how the cuts sit on the beat of the music."), btn));
     if (E.check) {
       const lines = E.check.text.split("\n");
       pane.append(h("div", { class: "form", style: { marginTop: "14px" } }, h("h3", {}, E.check.by === "vidx" ? "Latest check" : `Checked by ${AGENTS[E.check.by] || "the agent"}`),
@@ -846,14 +993,22 @@ async function editor(kind, id) {
 
   // ----- timeline -----
   function drawTimeline() {
-    const lanes = { v: h("div", { class: "lane" }), a: h("div", { class: "lane" }), c: h("div", { class: "lane" }) };
-    const tracks = h("div", { class: "tracks" }, [["V1", "v"], ["A1", "a"], ["CC", "c"]].map(([n, k]) => h("div", { class: "track" }, h("b", {}, n), lanes[k])));
+    const st = E.clip;
+    const rows = [], lane = (name, title, slim) => { const l = h("div", { class: "lane" }); rows.push(h("div", { class: `track${slim ? " slim" : ""}`, title }, h("b", {}, name), l)); return l; };
+    const V = lane("V1", "Video");
     const segs = [];
     let total = 0, rough = false;
-    if (E.clip) {
-      E.clip.cuts.forEach((c, i) => segs.push({ k: i, t: c.t, d: c.e - c.s, label: `${i + 1} ${(c.words.filter((w) => w.k >= c.first && w.k <= c.last).slice(0, 6).map((w) => w.w).join(" ")) || ""}` }));
-      if (E.clip.card) segs.push({ card: true, t: E.clip.card[0], d: E.clip.card[1] - E.clip.card[0], label: "End card" });
-      total = E.clip.duration;
+    if (st) {
+      for (const c of st.clips) {
+        const words = c.words.filter((w) => w.k >= c.first && w.k <= c.last).slice(0, 6).map((w) => w.w).join(" ");
+        segs.push({ k: c.i, t: c.t, d: c.d, card: c.kind === "title", fade: c.transition ? c.transition.d : 0,
+                    label: c.kind === "title" ? c.title.join(" / ") : `${c.i + 1} ${words || c.label}` });
+      }
+      total = st.duration;
+    } else if (E.live === "plan" && E.plan) {
+      let t = 0;
+      E.plan.clips.forEach((c, i) => { segs.push({ k: i, t, d: c.d, card: c.card, label: c.card ? c.name : `${i + 1} ${c.name}` }); t += c.d; });
+      total = t; rough = E.plan.stage === "rough";
     } else if (E.picks) {
       let t = 0;
       shownPicks().forEach(([s, e], i) => {
@@ -863,44 +1018,74 @@ async function editor(kind, id) {
       });
       total = t; rough = E.stage === "rough";
     }
-    const span = Math.max(total, (E.clip ? E.clip.settings.length : E.run?.length || E.target) || 0, 10) * 1.04;
+    const span = Math.max(total, (st ? st.settings.length : E.run?.length || E.target) || 0, 10) * 1.04;
     E.span = span;
-    const pct = (t) => `${(100 * t) / span}%`;
-    const grown = E.clip ? Infinity : E.tlDrawn ?? 0;  // clips drawn before keep their size; a new one grows in
+    const pct = (t) => `${(100 * t) / span}%`, box = (t, d) => ({ left: pct(t), width: `calc(${pct(d)} - 2px)` });
+    const width = Math.max(el.timeline.clientWidth - 68, innerWidth < 900 ? Math.round(span * 24) : 0);  // phones: 24 px a second
+    const pxPerSec = width / span;
+    const grown = st ? Infinity : E.tlDrawn ?? 0;  // clips drawn before keep their size; a new one grows in
     const growing = [];
     for (const s of segs) {
-      const style = { left: pct(s.t), width: `calc(${pct(s.d)} - 2px)` };
+      const style = box(s.t, s.d);
       const start = !s.card && s.k >= grown && !calm.matches ? { left: pct(s.t), width: "0px" } : style;
       const v = h("button", { class: `clip v${s.card ? " card" : ""}${rough ? " rough" : ""}`, style: start, "data-k": s.k ?? -1, title: s.label,
         onclick: (e) => { e.stopPropagation(); selectPassage(s); } }, s.label);
-      lanes.v.append(v);
-      const a = s.card ? null : h("span", { class: `clip a${rough ? " rough" : ""}`, style: start });
-      if (a) lanes.a.append(a);
-      if (start !== style) growing.push([v, a, style]);
+      V.append(v);
+      if (s.fade) V.append(h("span", { class: "xfade", title: `Fades in over ${secs(s.fade)}`, style: { left: pct(s.t), width: pct(s.fade) } }));
+      if (start !== style) growing.push([v, style]);
     }
-    E.tlDrawn = E.clip ? 0 : segs.length;
-    const width = Math.max(el.timeline.clientWidth - 68, innerWidth < 900 ? Math.round(span * 24) : 0);  // phones: 24 px a second
-    const pxPerSec = width / span;
-    for (const [s, e, text] of E.clip?.cues || []) {
-      lanes.c.append(h("span", { class: "clip c", title: text, style: { left: pct(s), width: `calc(${pct(e - s)} - 2px)` } },
-        caption(text, (e - s) * pxPerSec - 12)));
+    E.tlDrawn = st ? 0 : segs.length;
+    const over = h("div", { class: "tl-over" });  // beat lines and the playhead, over every track
+    if (st) {
+      const texts = st.overlays;
+      if (texts.length) {
+        const T = lane("T1", "Text and pictures over the video", true);
+        for (const o of texts) T.append(h("span", { class: "clip t", title: o.text || o.name, style: box(o.start, o.end - o.start) }, o.text || o.name));
+      }
+      if (st.cues.length) {
+        const C = lane("CC", "Captions", true);
+        for (const [s, e, text] of st.cues) C.append(h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12)));
+      }
+      if (st.wave.some((v) => v > 2)) {
+        const A = lane("A1", "The clips' own sound");
+        A.append(h("span", { class: "clip a", style: box(0, st.duration) }, wave(st.wave, 0, st.duration)));
+      }
+      let musics = 0, others = 1;
+      st.audio.forEach((a) => {
+        const M = lane(a.role === "music" ? `M${++musics}` : `A${++others}`, `${a.name}${a.under !== null ? `, ${a.under} dB under the voices` : ""}`);
+        M.append(h("span", { class: `clip a${a.role === "music" ? " m" : ""}`, style: box(a.start, a.end - a.start) },
+          wave(a.wave, a.start, a.end), h("span", { class: "name" }, a.name)));
+      });
+      const music = st.audio.find((a) => a.bars.length);
+      if (music) {  // every bar, and every beat when there is room for them
+        const gap = music.beats.length > 1 ? music.beats[1] - music.beats[0] : 1, bars = new Set(music.bars);
+        for (const b of gap * pxPerSec >= 9 ? music.beats : music.bars) over.append(h("i", { class: `beat${bars.has(b) ? " bar" : ""}`, style: { left: pct(b) } }));
+      }
+    } else if (E.live === "plan" && E.plan?.audio.length) {
+      E.plan.audio.forEach((a, k) => {
+        lane(`M${k + 1}`, a.name).append(h("span", { class: `clip a m${rough ? " rough" : ""}`, style: box(a.start, (a.end ?? total) - a.start) }, h("span", { class: "name" }, a.name)));
+      });
+    } else if (!st && segs.length) {
+      const A = lane("A1", "Sound");
+      for (const s of segs) A.append(h("span", { class: `clip a${rough ? " rough" : ""}`, style: box(s.t, s.d) }));
     }
+    over.append(h("span", { class: "playhead", id: "playhead", hidden: !st }));
+    const tracks = h("div", { class: "tracks" }, rows, over);
     const step = span > 120 ? 20 : span > 60 ? 10 : span > 20 ? 5 : 2;
     const ruler = h("div", { class: "ruler" });
     for (let t = 0; t < span; t += step) ruler.append(h("span", { style: { left: pct(t) } }, `${t}s`));
     tracks.onclick = (e) => {
       if (!E.clip) return;
-      const r = lanes.v.getBoundingClientRect();
+      const r = V.getBoundingClientRect();
       video.currentTime = Math.max(0, Math.min(video.duration || total, ((e.clientX - r.left) / r.width) * span));
     };
-    lanes.v.append(h("span", { class: "playhead", id: "playhead", hidden: !E.clip }));
     const scroller = h("div", { class: "tl-scroll" }, h("div", { class: "tl-inner", style: { minWidth: `${width + 68}px` } }, ruler, tracks));
     const left = el.timeline.querySelector(".tl-scroll")?.scrollLeft || 0;
     el.timeline.replaceChildren(h("div", { class: "tl-head" }), scroller);
     scroller.scrollLeft = left;
     if (growing.length) {
       void scroller.offsetWidth;  // lay out the zero width first, so the change to full width transitions
-      for (const [v, a, style] of growing) { Object.assign(v.style, style); if (a) Object.assign(a.style, style); }
+      for (const [v, style] of growing) Object.assign(v.style, style);
     }
     drawTimelineHead();
     drawPlayhead();
@@ -909,12 +1094,15 @@ async function editor(kind, id) {
     const head = el.timeline.querySelector(".tl-head");
     if (!head) return;
     const target = E.clip ? E.clip.settings.length : E.run?.length || E.target;
-    const total = E.clip ? E.clip.duration : (shownPicks() || []).reduce((t, [s, e]) => t + e - s, 0);
+    const planned = E.live === "plan" && E.plan ? E.plan.clips.reduce((t, c) => t + c.d, 0) : (shownPicks() || []).reduce((t, [s, e]) => t + e - s, 0);
+    const total = E.clip ? E.clip.duration : planned;
     const parts = [h("b", { class: "num" }, secs(total)), target ? h("span", { class: "num" }, `of ${secs(target)}`) : null];
-    if (!E.clip && E.picks) parts.push(h("span", {}, E.stage === "rough" ? "rough picks" : "planned, not rendered yet"));
+    if (!E.clip && (E.picks || E.plan)) parts.push(h("span", {}, (E.live === "plan" ? E.plan.stage : E.stage) === "rough" ? "rough, not rendered yet" : "planned, not rendered yet"));
+    const music = E.clip?.audio.find((a) => a.tempo);
+    if (music) parts.push(h("span", { class: "num" }, `${Math.round(music.tempo)} BPM, lines mark the ${E.clip.audio.length && el.timeline.querySelector(".beat:not(.bar)") ? "beats" : "bars"}`));
     if (E.clip && E.dirty) {
-      const speech = E.edit.cuts.filter((c) => !c.removed).reduce((t, c) => t + cutLength(c), 0);
-      parts.push(h("span", { class: "over num" }, `unsaved changes, about ${secs(speech)} of speech`));
+      const length = E.edit.clips.filter((c) => !c.removed).reduce((t, c) => t + cutLength(c), 0);
+      parts.push(h("span", { class: "over num" }, `unsaved changes, about ${secs(length)} before the end card`));
     }
     head.replaceChildren(...parts.filter(Boolean));
   }
@@ -927,12 +1115,11 @@ async function editor(kind, id) {
     const tab = E.scriptTab || (E.clip ? "clip" : "source");
     let word = null, row = null;
     if (E.clip && !E.dirty && tab === "clip") {
-      const t = video.currentTime, cuts = E.clip.cuts;
-      const i = cuts.findIndex((c, j) => t >= c.t && (j === cuts.length - 1 || t < cuts[j + 1].t));
-      if (i >= 0 && t < cuts[i].t + (cuts[i].e - cuts[i].s)) {
-        const src = cuts[i].s + (t - cuts[i].t);
-        row = el.script.querySelector(`.passage[data-k="${i}"]`);
-        for (const b of row ? row.querySelectorAll(".w.in") : []) { if (+b.dataset.s <= src + 0.04) word = b; else break; }
+      const t = video.currentTime, c = [...E.clip.clips].reverse().find((x) => t >= x.t && t < x.t + x.d);
+      if (c) {
+        row = el.script.querySelector(`.passage[data-i="${c.i}"]`);
+        const src = c.in + (t - c.t);
+        for (const b of row && c.words.length ? row.querySelectorAll(".w.in") : []) { if (+b.dataset.s <= src + 0.04) word = b; else break; }
       }
     }
     if (word !== E.nowWord) { E.nowWord?.classList.remove("now"); word?.classList.add("now"); E.nowWord = word; }
@@ -942,22 +1129,32 @@ async function editor(kind, id) {
     }
   }
   function selectPassage(s) {
-    if (s.card) { if (E.clip) video.currentTime = s.t; return; }
-    E.selected = s.k;
-    if (E.clip) { video.currentTime = s.t; E.scriptTab = "clip"; }
+    if (E.clip) video.currentTime = s.t;
+    if (s.card) return;
+    E.selected = E.clip ? E.edit.clips.findIndex((c) => c.i === s.k) : s.k;
+    if (E.clip) E.scriptTab = "clip";
     drawScript();
-    el.script.querySelector(`[data-k="${s.k}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    el.script.querySelector(`[data-k="${E.selected}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   // ----- actions -----
   async function saveEdit() {
     E.busy = true; drawTop();
-    const set = E.edit.set;
+    const set = E.edit.set, was = (i) => E.clip.clips[i];
+    const clips = E.edit.clips.filter((c) => !c.removed).map((c) => {
+      const o = c.i === null ? { source: c.source } : { i: c.i };
+      if (said(c)) return { ...o, first: c.first, last: c.last };
+      if (c.kind === "clip") return was(c.i).in === c.in && was(c.i).out === c.out ? o : { ...o, in: c.in, out: c.out };
+      return c.newD === undefined ? o : { ...o, duration: c.newD };
+    });
+    const card = E.edit.card.map((x) => x.trim()).filter(Boolean);
+    if (card.length) clips.push(E.edit.cardI === null ? { title: card } : { i: E.edit.cardI, title: card });
     const body = {
-      cuts: E.edit.cuts.filter((c) => !c.removed).map((c) => (c.first === null ? { s: c.s, e: c.e } : { first: c.first, last: c.last })),
-      fixes: E.edit.fixes, note: E.edit.note,
-      settings: { size: set.size, fit: set.fit, focus: set.focus, captions: set.captions,
-                  end_card: set.end_card.map((x) => x.trim()).filter(Boolean), length: set.length ?? null },
+      clips, fixes: Object.values(E.edit.fixes), note: E.edit.note,
+      audio: E.edit.audio.filter((a) => !a.removed).map((a) => ({ ...(a.i === null ? { source: a.source } : { i: a.i }), fade_out: a.fade_out,
+        ...(a.under !== null && a.under !== undefined ? { under: a.under, duck: a.duck } : { gain: a.gain }) })),
+      overlays: E.edit.overlays.filter((o) => !o.removed).map((o) => ({ i: o.i, ...(o.kind === "text" ? { text: o.text } : {}) })),
+      settings: { size: set.size, fit: set.fit, focus: set.focus, captions: set.captions, length: set.length ?? null },
     };
     try {
       const r = await api(`clips/${E.clipId}/save`, body);
@@ -973,7 +1170,8 @@ async function editor(kind, id) {
   async function retry() {
     const m = E.run;
     try {
-      const r = await api("runs", { video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size, agent: m.agent });
+      const r = await api("runs", { video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size, agent: m.agent,
+        talk: m.talk, music: m.music, more: m.more });
       go(`#/run/${r.id}`);
     } catch (err) { toast(err.message, true); }
   }

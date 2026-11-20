@@ -6,6 +6,7 @@ import subprocess
 import numpy as np
 
 SR = 16000  # sample rate the speech models take
+FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
 
 
 def ffmpeg() -> str:
@@ -14,13 +15,14 @@ def ffmpeg() -> str:
 
 
 def probe(path) -> dict:
-    """Duration, picture size as displayed (after rotation), frame rate, and whether there is sound."""
+    """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, and whether
+    there is sound."""
     err = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(path)], capture_output=True, text=True).stderr
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
-    if not m:
-        raise ValueError(f"{path}: ffmpeg cannot read it as audio or video")
-    info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3), "audio": " Audio: " in err,
-            "width": None, "height": None, "fps": None}
+    if not m and "Duration: N/A" not in err:
+        raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
+    info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m else 0.0,  # a still has none
+            "audio": " Audio: " in err, "width": None, "height": None, "fps": None}
     v = re.search(r" Video: (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err)
     if v:
         w, h = int(v[1]), int(v[2])
@@ -62,6 +64,32 @@ def frames(path, times: list[float], width: int = 640) -> list[tuple[float, byte
         else:
             raise RuntimeError(f"ffmpeg could not read the picture at {t:.2f} s: {r.stderr.decode(errors='replace')[-300:]}")
     return out
+
+
+def sheet(path, marks: list[tuple[float, str]], cols=5) -> bytes:
+    """One JPEG of several moments of a video in reading order, each with its label: how an agent looks over
+    many shots at once. At most 20 marks."""
+    info = probe(path)
+    if not info["width"]:
+        raise ValueError(f"{path} has no picture")
+    if not 1 <= len(marks) <= 20:
+        raise ValueError("give 1 to 20 marks")
+    w = 320 if info["width"] >= info["height"] else 180
+    h = round(w * info["height"] / info["width"] / 2) * 2
+    args, parts = [ffmpeg(), "-v", "error"], []
+    for i, (t, label) in enumerate(marks):
+        args += ["-ss", f"{max(0.0, min(t, info['duration'] - 0.05)):.3f}", "-i", str(path)]
+        text = label.replace("\\", "").replace("'", "").replace(":", "\\:").replace("%", "")
+        parts.append(f"[{i}:v:0]scale={w}:{h},drawtext=fontfile={FONT}:text='{text}':fontsize=16:fontcolor=white:box=1:"
+                     f"boxcolor=black@0.7:boxborderw=4:x=5:y=5[t{i}]")
+    if len(marks) > 1:
+        layout = "|".join(f"{(i % cols) * w}_{(i // cols) * h}" for i in range(len(marks)))
+        parts.append("".join(f"[t{i}]" for i in range(len(marks))) + f"xstack=inputs={len(marks)}:layout={layout}:fill=black[o]")
+    r = subprocess.run(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(marks) > 1 else "[t0]", "-frames:v", "1",
+                               "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], capture_output=True)
+    if r.returncode or not r.stdout:
+        raise RuntimeError(f"ffmpeg could not draw the sheet: {r.stderr.decode(errors='replace')[-300:]}")
+    return r.stdout
 
 
 def load_audio(path) -> np.ndarray:

@@ -11,7 +11,7 @@ user asks outright to remember it; a planner sees at most five rules per platfor
 
 The cost follows PRELUDE (Gao et al., NeurIPS 2024), which measures how much a user has to edit an
 agent's output: here the word-level edit distance between the speech the two versions play, plus one
-per changed setting and one per corrected caption word.
+per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed.
 """
 import fcntl
 import json
@@ -19,6 +19,7 @@ import os
 import re
 import statistics
 import time
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -27,9 +28,10 @@ from . import edit
 DATA = Path(os.environ.get("VIDX_DATA") or Path.home() / "Library" / "Application Support" / "vidx")
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
 DEFAULTABLE = ("size", "fit", "captions")  # render takes these from the profile when the agent leaves them out
-TYPED = (*DEFAULTABLE, "card", "length")  # card and length guide the agent; render caps the length
+TYPED = (*DEFAULTABLE, "card", "music", "length")  # card and length guide the agent; render caps the length and
+#                                                     sets music that gives no level this far under the voices
 LABEL = {"size": "size", "fit": "fit", "focus": "crop focus", "captions": "captions", "end_card": "end card",
-         "length": "length", "card": "end card"}
+         "length": "length", "card": "end card", "music": "music"}
 PLATFORMS = (("YouTube Shorts", r"\byoutube shorts?\b"), ("YouTube", r"\byoutube\b"), ("TikTok", r"\btik ?tok\b"),
              ("LinkedIn", r"\blinked ?in\b"), ("Instagram", r"\binstagram\b|\binsta\b"),
              ("X", r"\btwitter\b|\bx (?:post|thread|video)\b"), ("Facebook", r"\bfacebook\b"))
@@ -72,6 +74,8 @@ def show(field: str, v) -> str:
         return f"about {v:g} s"
     if field == "card":
         return "on" if v else "off"
+    if field == "music":
+        return f"{v:g} dB under the voices"
     return str(v)
 
 
@@ -116,7 +120,7 @@ def defaults(purpose: str | None = None) -> dict:
     the most related first, then the newest. The length is the median the user kept for the closest group."""
     out, prof = {}, profile()["defaults"]
     fits = lambda d: not purpose or not d.get("purpose") or related(purpose, d["purpose"]) > 0
-    for field in TYPED[:-1]:
+    for field in TYPED[:-1]:  # all but the length
         cands = [d for d in prof if d["field"] == field and fits(d)]
         if cands:
             out[field] = max(cands, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
@@ -283,6 +287,9 @@ def profile_text(purpose: str | None = None) -> str:
             lines.append(f"- [{d['id']}] {describe(d)}" + ("" if on or not purpose else "  (not for this purpose)"))
     if "card" in active_now:
         lines.append(f"end card: {'close on a title card' if active_now['card'] else 'no end card'} for {where(purpose)}")
+    if "music" in active_now:
+        lines.append(f"music: {active_now['music']:g} dB under the voices for {where(purpose)}; render sets a music "
+                     "track that gives no level there")
     note = length_note(purpose)
     if note:
         lines.append(f"length: about {note[0]:g} s for {where(purpose)}, the median of {note[1]} reviewed "
@@ -329,30 +336,51 @@ def distance(a: list, b: list) -> int:
     return prev[-1]
 
 
-def changes(idx: edit.Index, before: dict, after: dict, fixes: list[dict]) -> dict:
-    """What one review changed, as typed operations, and its cost."""
-    a, b = spoken(idx, before["cuts"]), spoken(idx, after["cuts"])
-    sent = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
-    sa, sb = list(dict.fromkeys(sent[k]["i"] for k in a)), list(dict.fromkeys(sent[k]["i"] for k in b))
-    S, ops = idx.sentences, []
-    ops += [{"op": "drop", "s": S[i]["s"], "text": S[i]["text"]} for i in sa if i not in sb]
-    ops += [{"op": "add", "s": S[i]["s"], "text": S[i]["text"]} for i in sb if i not in sa]
-    if [i for i in sa if i in sb] != [i for i in sb if i in sa]:
-        ops.append({"op": "reorder"})
-    wa, wb = set(a), set(b)
-    for i in (i for i in sb if i in sa):
-        rng = range(S[i]["w0"], S[i]["w1"] + 1)
-        for op, words in (("trim", [k for k in rng if k in wa and k not in wb]),
-                          ("extend", [k for k in rng if k in wb and k not in wa])):
-            if words:
-                ops.append({"op": op, "s": S[i]["s"], "words": " ".join(idx.words[k]["w"] for k in words),
-                            "sentence": S[i]["text"]})
+def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]) -> dict:
+    """What one review changed, as typed operations, and its cost. Parts of one transcribed video are compared
+    by their words; any other edit by its clips."""
+    ops, words = [], 0
+    if idx and before.get("cuts") and after.get("cuts"):
+        a, b = spoken(idx, before["cuts"]), spoken(idx, after["cuts"])
+        sent = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
+        sa, sb = list(dict.fromkeys(sent[k]["i"] for k in a)), list(dict.fromkeys(sent[k]["i"] for k in b))
+        S = idx.sentences
+        ops += [{"op": "drop", "s": S[i]["s"], "text": S[i]["text"]} for i in sa if i not in sb]
+        ops += [{"op": "add", "s": S[i]["s"], "text": S[i]["text"]} for i in sb if i not in sa]
+        if [i for i in sa if i in sb] != [i for i in sb if i in sa]:
+            ops.append({"op": "reorder"})
+        wa, wb = set(a), set(b)
+        for i in (i for i in sb if i in sa):
+            rng = range(S[i]["w0"], S[i]["w1"] + 1)
+            for op, ws in (("trim", [k for k in rng if k in wa and k not in wb]),
+                           ("extend", [k for k in rng if k in wb and k not in wa])):
+                if ws:
+                    ops.append({"op": op, "s": S[i]["s"], "words": " ".join(idx.words[k]["w"] for k in ws),
+                                "sentence": S[i]["text"]})
+        words = distance(a, b)
+        listed = ("sound", "text")
+    else:
+        listed = ("clips", "sound", "text")
+    stem = lambda v: v.split(" [")[0]
+    for kind in listed:  # what the timeline plays besides speech: taken out, put in, trimmed or moved
+        x, y = list(before.get(kind) or []), list(after.get(kind) or [])
+        outs, ins = list((Counter(x) - Counter(y)).elements()), list((Counter(y) - Counter(x)).elements())
+        for v in [v for v in outs if " [" in v]:  # the same file with other times is a trim
+            to = next((w for w in ins if stem(w) == stem(v)), None)
+            if to:
+                ops.append({"op": "retime", "from": v, "to": to})
+                outs.remove(v)
+                ins.remove(to)
+        ops += [{"op": "out", "kind": kind, "what": v} for v in outs] + [{"op": "in", "kind": kind, "what": v} for v in ins]
+        if kind == "clips" and [v for v in x if v in y] != [v for v in y if v in x]:
+            ops.append({"op": "move"})
     ops += [{"op": "set", "field": f, "from": before.get(f), "to": after.get(f)}
-            for f in FIELDS if before.get(f) != after.get(f)]
+            for f in (*FIELDS, "music") if before.get(f) != after.get(f)]
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]
-    cost = {"words": distance(a, b), "settings": sum(o["op"] == "set" for o in ops), "spellings": len(fixes)}
-    cost["total"] = cost["words"] + cost["settings"] + cost["spellings"]
-    secs = lambda st: round(sum(e - s for s, e in st["cuts"]), 1)
+    cost = {"words": words, "settings": sum(o["op"] == "set" for o in ops), "spellings": len(fixes),
+            "clips": sum(o["op"] in ("in", "out", "retime", "move") for o in ops)}
+    cost["total"] = sum(cost.values())
+    secs = lambda st: round(sum(e - s for s, e in st["cuts"]), 1) if st.get("cuts") else None
     return {"ops": ops, "cost": cost, "seconds": {"before": secs(before), "after": secs(after)}}
 
 
@@ -369,6 +397,13 @@ def say(op: dict) -> str:
             return f'brought back "{op["words"]}" in "{op["sentence"]}"{at}'
         case "reorder":
             return "changed the order of the passages"
+        case "out" | "in":
+            kind = {"clips": "the clip", "sound": "the sound", "text": "the text"}[op["kind"]]
+            return f'{"took out" if op["op"] == "out" else "put in"} {kind} "{op["what"]}"'
+        case "retime":
+            return f'changed the clip "{op["from"]}" to "{op["to"]}"'
+        case "move":
+            return "changed the order of the clips"
         case "spell":
             return f'corrected the caption word "{op["from"]}" to "{op["to"]}"{at}'
         case _:
@@ -403,6 +438,9 @@ def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list
         if f in DEFAULTABLE:
             out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
                         "label": f"Use {LABEL[f]} {show(f, v)} by default for {at}"})
+        elif f == "music" and v is not None:
+            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
+                        "label": f"Keep music {v:g} dB under the voices by default for {at}"})
         elif f == "end_card" and bool(v) != bool(op["from"]):
             out.append({"kind": "defaults", "field": "card", "value": bool(v), "purpose": purpose,
                         "label": f"{'Close on an end card' if v else 'Leave out the end card'} by default for {at}"})
@@ -410,7 +448,7 @@ def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list
         out.append({"kind": "defaults", "field": "length", "value": round(kept, 1), "purpose": purpose,
                     "label": f"Aim for about {kept:.0f} s for {at}"})
     for x in fixes:
-        term = spelling(idx, x["k"], x["w"])
+        term = x["term"] if "term" in x else spelling(idx, x["k"], x["w"])
         if term:
             out.append({"kind": "glossary", "term": term, "was": x["was"], "label": f'Spell "{term}" this way in every video'})
     if note:
@@ -455,13 +493,14 @@ def feedback_text(output) -> str:
     for e in new:
         lines.append(f"review {e['id']} of {Path(out).name}, saved {e['time']}"
                      + (f" (purpose: {e['purpose']})" if e.get("purpose") else "") + ":")
-        if e.get("seconds"):
+        if e.get("seconds") and e["seconds"].get("before") is not None and e["seconds"].get("after") is not None:
             lines.append(f"- the clip played {e['seconds']['before']:g} s of speech; the user's version plays "
                          f"{e['seconds']['after']:g} s")
         lines += [f"- {say(op)}" for op in e["ops"]] or ["- no changes"]
         c = e["cost"]
         lines.append(f"edit cost {c['total']}: {count(c['words'], 'word')} of speech, "
-                     f"{count(c['settings'], 'setting')}, {count(c['spellings'], 'caption word')}")
+                     f"{count(c['settings'], 'setting')}, {count(c['spellings'], 'caption word')}"
+                     + (f", {count(c['clips'], 'clip, sound or text change')}" if c.get("clips") else ""))
         if e.get("note"):
             lines.append(f'the user\'s note: "{e["note"]}"')
         if kept.get(e["id"]):
@@ -469,8 +508,8 @@ def feedback_text(output) -> str:
     last, purpose = new[-1]["id"], new[-1].get("purpose")
     sources = {e["id"]: e["source"] for e in edits()}
     rules, tentative = rules_for(purpose, sources)
-    lines.append(f"{Path(out).name} is now the user's version. vidx learns picture settings, the end card and the length "
-                 "itself. For what these changes show about content, tone or pacing that would hold for other "
+    lines.append(f"{Path(out).name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
+                 "length itself. For what these changes show about content, tone or pacing that would hold for other "
                  f"{where(purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "
                  f"review={last} and replaces=[its id]; otherwise remember it with review={last} as a new tentative rule. "
                  "A rule applies once reviews of two different videos support it. If it contradicts a rule, ask the user "
