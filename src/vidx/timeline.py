@@ -152,11 +152,11 @@ def normalize(tl: dict) -> dict:
         what = f"video clip {n}"
         if not isinstance(c, dict):
             raise ValueError(f"{what}: give an object, such as {{\"source\": ..., \"in\": 3, \"out\": 8}}")
-        out = {"fit": c.get("fit") or tl.get("fit") or "crop", "focus": c.get("focus") or tl.get("focus") or [0.5, 0.5],
+        out = {"fit": c.get("fit") or tl.get("fit") or "crop", "focus": c.get("focus") or tl.get("focus") or "auto",
                "zoom": c.get("zoom"), "look": c.get("look"), "filters": c.get("filters"), "gain": 0.0, "mute": True}
         if out["fit"] not in FITS:
             raise ValueError(f"{what}: fit {out['fit']!r}: give one of {', '.join(FITS)}")
-        if out["focus"] != "follow" and (len(out["focus"]) != 2 or not all(0 <= num(f, f"{what} focus") <= 1 for f in out["focus"])):
+        if out["focus"] not in ("follow", "auto") and (len(out["focus"]) != 2 or not all(0 <= num(f, f"{what} focus") <= 1 for f in out["focus"])):
             raise ValueError(f"{what}: focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the picture, "
                              'or "follow" to keep the subject in the crop')
         if out["zoom"] is not None:
@@ -247,6 +247,11 @@ def normalize(tl: dict) -> dict:
         c["exact"] += d if end else -d
         return True
 
+    for c in video:  # with no focus given, a video cropped to a much narrower frame follows its subject
+        if c["focus"] == "auto":
+            src = seen.get(c.get("source")) if c.get("source") else None
+            narrow = bool(src and src["width"]) and (w / h) < 0.8 * (src["width"] / src["height"])
+            c["focus"] = "follow" if narrow and c["kind"] == "clip" and c["fit"] == "crop" else [0.5, 0.5]
     (marks, reach), moved, far = beat_marks(), [], 0
     at = Fraction(0)  # where the clip before ends, exactly: each clip ends on the frame nearest its running time, so
     for n, c in enumerate(video):  # cuts placed on a beat grid stay on it however many clips there are

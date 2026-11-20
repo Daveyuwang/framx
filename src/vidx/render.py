@@ -8,6 +8,8 @@ import tempfile
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
+
 from . import edit, feedback, sound, timeline
 from .edit import CACHE
 from .media import ffmpeg, probe
@@ -238,6 +240,48 @@ def graph(n: dict) -> tuple[list[str], str]:
 
 # --- rendering ---
 
+def unsubtitled(speech: list, subtitles: list) -> list[str]:
+    """Lines in another language that play with no subtitle over them: captions leave them out."""
+    out = []
+    for what, i, a, b, at, speed in speech:
+        for s in i.sentences:
+            if s.get("lang") and s["s"] < b and s["e"] > a:
+                t0, t1 = at + (max(s["s"], a) - a) / speed, at + (min(s["e"], b) - a) / speed
+                if t1 - t0 >= 0.5 and not any(x[0] < t1 and x[1] > t0 for x in subtitles):
+                    out.append(f"{what}: {edit.language(s['lang'])} speech at {t0:.2f}-{t1:.2f} s has no subtitle "
+                               f"(\"{s['text'][:60]}\"): add one to the timeline's subtitles, in English")
+    return out
+
+
+def off_the_bar(n: dict) -> list[str]:
+    """Music that starts or stops between bar lines without a fade: a join in the middle of a bar is heard."""
+    from . import sound
+    out = []
+    for k, a in enumerate(n["audio"], 1):
+        if a["role"] != "music":
+            continue
+        try:
+            m = sound.music(a["source"])
+        except (OSError, RuntimeError):
+            continue
+        bars = np.array(m["bars"])
+        if len(bars) < 2:
+            continue
+        gap = float(np.median(np.diff(bars))) / (m["meter"] or 4)
+        off = lambda t: float(np.min(np.abs(bars - t)))
+        stop = a["in"] + (a["end"] - a["start"]) * a["speed"]
+        if a["in"] > 0.5 and a["fade_in"] < 0.3 and off(a["in"]) > max(0.06, 0.15 * gap):
+            near = float(bars[np.argmin(np.abs(bars - a["in"]))])
+            out.append(f"audio {k}: enters the song at {a['in']:.2f} s, between bar lines (nearest bar {near:.2f} s): "
+                       "start on a bar, or fade in")
+        natural = (m["last_sound"] or m["duration"]) - stop < 0.5
+        if not natural and a["fade_out"] < 0.3 and off(stop) > max(0.06, 0.15 * gap):
+            near = float(bars[np.argmin(np.abs(bars - stop))])
+            out.append(f"audio {k}: leaves the song at {stop:.2f} s, between bar lines (nearest bar {near:.2f} s): "
+                       "end on a bar, or fade out")
+    return out
+
+
 def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose. With dry_run, nothing is rendered: the result says what would play."""
@@ -282,6 +326,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
     if n["captions"] is not False:
         cues = edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
     clipped = [f"{what}: {m}" for what, i, a, b, _, _ in speech for m in edit.cuts_into(i, a, b)]
+    clipped += unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(cues),
               "clipped": clipped, "applied": applied, "described": timeline.describe(n), "srt": None, "sound": None,
               "draft": draft, "dry_run": dry_run}
@@ -389,6 +434,7 @@ def report(r: dict) -> str:
     if r["applied"]:
         lines.append("from the user's profile: " + ", ".join(f"{feedback.LABEL[f]} {feedback.show(f, v)}" for f, v in r["applied"].items()))
     if r["clipped"]:
-        lines.append("warning, edges that clip a word (plan_cuts moves them clear of the sound):")
+        lines.append("warnings: edges that clip a word (plan_cuts moves them clear of the sound), lines without subtitles, "
+                     "music joined off the bar:")
         lines += [f"- {m}" for m in r["clipped"]]
     return "\n".join(lines)
