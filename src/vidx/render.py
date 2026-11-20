@@ -34,6 +34,9 @@ def index_of(path: str):
         return None
 
 
+# An editor's dissolve is a cross-fade; ffmpeg's "dissolve" swaps random pixels, which reads as noise.
+XFADE = {"dissolve": "fade", "grain": "dissolve"}
+
 # --- text: captions, title cards and text overlays, as one ASS script ---
 
 def ass_time(t: float) -> str:
@@ -189,7 +192,7 @@ def graph(n: dict) -> tuple[list[str], str]:
     cur, have = names[0], sum(n["video"][k]["frames"] for k in groups[0])
     for j, g in enumerate(groups[1:], 1):
         t = n["video"][g[0]]["transition"]
-        parts.append(f"[{cur}][{names[j]}]xfade=transition={t['type']}:duration={sec(t['frames'])}:offset={sec(have - t['frames'])},"
+        parts.append(f"[{cur}][{names[j]}]xfade=transition={XFADE.get(t['type'], t['type'])}:duration={sec(t['frames'])}:offset={sec(have - t['frames'])},"
                      f"settb=AVTB[x{j}]")
         cur, have = f"x{j}", have - t["frames"] + sum(n["video"][k]["frames"] for k in g)
     parts.append(f"[{cur}]fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS[base]")

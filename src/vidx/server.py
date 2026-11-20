@@ -329,7 +329,7 @@ def render(
       {"image": file, "duration": s}  {"color": "#101014", "duration": s}
       {"title": [lines], "duration": s}         a title card; "background": "blur" (the frame before) or a colour
     and may add "transition": {"type": "fade", "duration": 0.5} from the clip before (fade, fadeblack, fadewhite,
-    dissolve, wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen, circleclose, radial,
+    dissolve (the same cross-fade), wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen, circleclose, radial, grain,
     zoomin, pixelize), "fit", "focus", "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
     "contrast": 1, "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip).
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],

@@ -25,7 +25,7 @@ from .media import probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
-               "circleclose", "radial", "zoomin", "pixelize")
+               "circleclose", "radial", "zoomin", "pixelize", "grain")
 FITS = ("crop", "pad", "blur")
 IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif")
 DUCK = {"by": 12.0, "attack": 0.15, "release": 0.6}
