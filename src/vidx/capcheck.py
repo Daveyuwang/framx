@@ -210,6 +210,8 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
         raise ValueError("a second listen needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
     report(0.0, "reading the captions")
     frames = ocr_lines(v)
+    if rec and rec.get("card"):  # the end card's text is not a caption
+        frames = [[] if rec["card"][0] - 0.1 <= i / FPS else f for i, f in enumerate(frames)]
     report(0.5, "transcribing the sound")
     audio = load_audio(v)
     words = asr_words(audio, report) if len(audio) else []

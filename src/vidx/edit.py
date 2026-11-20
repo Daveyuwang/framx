@@ -166,16 +166,19 @@ def fit(idx: Index, cuts: list, target: float) -> list:
     words = idx.words
     delta = target - sum(e - s for s, e in cuts)
     room = []  # how far each edge may move: ((start toward longer, toward shorter), (end ...))
-    for s, e in cuts:
+    for i, (s, e) in enumerate(cuts):
         k = edges(words, s, e)
         if not k:
             room.append(((0.0, 0.0), (0.0, 0.0)))
             continue
         f, l = k
-        lo_s = max(words[f - 1]["off"] + 0.05 if f > 0 else 0.0, s - 1.0)
+        # Two cuts that meet in one pause share it: each edge grows at most to the middle.
+        before = max((e2 for j, (_, e2) in enumerate(cuts) if j != i and e2 <= s), default=-math.inf)
+        after = min((s2 for j, (s2, _) in enumerate(cuts) if j != i and s2 >= e), default=math.inf)
+        lo_s = max(words[f - 1]["off"] + 0.05 if f > 0 else 0.0, s - 1.0, (before + s) / 2)
         hi_s = words[f]["on"] - 0.03
         lo_e = words[l]["off"] + 0.03
-        hi_e = min(words[l + 1]["on"] - 0.05 if l + 1 < len(words) else e + 1.0, e + 1.0)
+        hi_e = min(words[l + 1]["on"] - 0.05 if l + 1 < len(words) else e + 1.0, e + 1.0, (e + after) / 2)
         room.append(((max(0.0, s - lo_s), max(0.0, hi_s - s)), (max(0.0, hi_e - e), max(0.0, e - lo_e))))
     side = 0 if delta > 0 else 1
     capacity = sum(r[0][side] + r[1][side] for r in room)
@@ -232,28 +235,28 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
 def captions(idx: Index, cuts: list, max_chars=42) -> list[tuple[float, float, str]]:
     """Caption cues in output time for cuts played back to back: a cue never runs past its cut, and
     breaks at sentence ends, pauses over 0.6 s, 3 s of speech or max_chars."""
-    cues, t_out = [], 0.0
+    cues, t_out = [], 0.0  # (words, end of their cut in output time)
     for s, e in cuts:
-        cur = []
+        stop, cur = t_out + e - s, []
         for w in (w for w in idx.words if w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
             ws, we = t_out + max(0.0, w["s"] - s), t_out + min(w["e"], e) - s
             text = " ".join(x[2] for x in cur + [(ws, we, w["w"])])
             if cur and (len(text) > max_chars or we - cur[0][0] > 3.0 or ws - cur[-1][1] > 0.6):
-                cues.append(cur)
+                cues.append((cur, stop))
                 cur = []
             cur.append((ws, we, w["w"]))
             if re.search(r"[.?!][\"')\]]*$", w["w"]):
-                cues.append(cur)
+                cues.append((cur, stop))
                 cur = []
         if cur:
-            cues.append(cur)
-        t_out += e - s
+            cues.append((cur, stop))
+        t_out = stop
     lines = []
-    for n, cue in enumerate(cues):
+    for n, (cue, stop) in enumerate(cues):
         start, end = cue[0][0], cue[-1][1] + 0.15
         if n + 1 < len(cues):
-            end = min(end, cues[n + 1][0][0] - 0.01)
-        lines.append((round(start, 3), round(max(end, start + 0.3), 3), " ".join(c[2] for c in cue)))
+            end = min(end, cues[n + 1][0][0][0] - 0.01)
+        lines.append((round(start, 3), round(min(max(end, start + 0.3), stop), 3), " ".join(c[2] for c in cue)))
     return lines
 
 

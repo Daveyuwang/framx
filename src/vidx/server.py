@@ -1,10 +1,11 @@
 """vidx as an MCP server over stdio."""
 import functools
 import subprocess
+from pathlib import Path
 from typing import Annotated, Literal
 
 import anyio
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
@@ -14,12 +15,13 @@ from . import __version__, edit
 INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Times are seconds in the source video.
 1. index_video, once per file: Whisper transcribes it with word timing on this Mac (about a minute per 8 to 10
    minutes of video the first time; cached after). Pass names (people, products) to get their spelling right.
-2. transcript and search: read what is said and when.
+2. transcript and search: read what is said and when. frames: look at the picture at given times, to see who
+   is on screen in a shot, where to keep the focus of a crop, and how a rendered video looks.
 3. plan_cuts: give [start, end] pairs in output order. It moves every edge into the pause next to it, clear of
    the words' sound (Whisper's word times often end 0.1 to 0.3 s before the sound does), widens cuts to whole
    sentences, fits an optional target length inside the pauses, and lists problems.
-4. render the cuts plan_cuts returned. Captions come from the transcript and never run past their cut. It warns
-   about edges that clip a word.
+4. render the cuts plan_cuts returned. Captions come from the transcript and never run past their cut. It can
+   crop to a new size around a focus point and close on a title card, and warns about edges that clip a word.
 5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
 Always pass absolute paths."""
 
@@ -35,7 +37,8 @@ def progress(ctx: Context):
 
 def tool(**kw):
     """mcp.tool, with expected failures (a missing file, a video not indexed yet, bad input, ffmpeg
-    errors) passed to the model as messages; the SDK shows other exceptions only as a bare error."""
+    errors) passed to the model as messages; the SDK shows other exceptions only as a bare error.
+    Results go out as plain text: as structured output, a str came to the model JSON-escaped."""
     def deco(fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
@@ -43,7 +46,7 @@ def tool(**kw):
                 return fn(*args, **kwargs)
             except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
                 raise ToolError(str(e)) from None
-        return mcp.tool(**kw)(wrapper)
+        return mcp.tool(structured_output=False, **kw)(wrapper)
     return deco
 
 
@@ -89,10 +92,27 @@ def search(
 
 
 @tool(annotations=READ)
+def frames(
+    video: Annotated[str, Field(description="absolute path of a video, a source or a rendered one")],
+    times: Annotated[list[float], Field(description="1 to 12 times in seconds of that video")],
+    width: Annotated[int, Field(description="width of each picture in pixels, 160 to 1280")] = 640,
+) -> list[str | Image]:
+    """Look at a video: one picture per time. Use it to see who is on screen in a shot (shot starts are in the
+    transcript), where the speaker sits before cropping to a new size, and whether a rendered video's framing
+    and captions look right."""
+    from .media import frames as grab
+    out = []
+    for t, jpeg in grab(video, times, width):
+        out += [f"{Path(video).name} at {t:.2f} s", Image(data=jpeg, format="jpeg")]
+    return out
+
+
+@tool(annotations=READ)
 def plan_cuts(
     video: Video,
     cuts: Cuts,
-    target: Annotated[float | None, Field(description="wanted total length in seconds")] = None,
+    target: Annotated[float | None, Field(description="wanted total length of the cuts in seconds; an end card "
+                                                       "adds its own seconds on top")] = None,
     whole_sentences: Annotated[bool, Field(description="widen every cut to whole sentences")] = True,
 ) -> str:
     """Make a rough cut list safe to render: every edge moves into a pause, clear of the words' sound, cuts
@@ -111,12 +131,18 @@ def render(
     size: Annotated[str | None, Field(description='output size such as "1080x1920" for vertical video; default: '
                                                   "the source size")] = None,
     fit: Annotated[Literal["crop", "pad"], Field(description="fill a new aspect ratio by cropping or by adding bars")] = "crop",
+    focus: Annotated[list[float] | None, Field(description="with fit crop: the point to keep in frame, as [x, y] "
+                                                           "fractions of the source picture, [0, 0] top left; "
+                                                           "default the centre")] = None,
+    end_card: Annotated[list[str] | None, Field(description="lines of a closing title card, such as a name and a "
+                                                            "title; shown over the blurred last picture")] = None,
+    card_seconds: Annotated[float, Field(description="how long the end card stays, 0.5 to 10 s")] = 2.0,
 ) -> str:
     """Render the cuts back to back into a new video with ffmpeg. Use the cuts plan_cuts returned. Captions
     come from the transcript and never run past their cut; an .srt copy is written next to the video.
     Warns about cut edges that clip a word."""
     from .render import render as run, report
-    return report(run(edit.Index(video), cuts, output, captions, size, fit))
+    return report(run(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds))
 
 
 @tool(annotations=READ)

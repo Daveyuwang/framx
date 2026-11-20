@@ -1,6 +1,6 @@
 # vidx
 
-vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, plans cuts that never land inside a word, renders them with captions, and checks the captions in the result against its sound. vidx runs as an MCP server for Claude Code and other MCP clients, and as a command line tool.
+vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, looks at frames, plans cuts that never land inside a word, renders them with captions and an optional end card, and checks the captions in the result against its sound. vidx runs as an MCP server for Claude Code and other MCP clients, and as a command line tool.
 
 ## Requirements
 
@@ -31,8 +31,9 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `index_video` | Transcribes the video with word timing, finds shots and the quiet points between words. Once per file; later calls return the cached index. Pass `names` to fix the spelling of people and products. |
 | `transcript` | What is said, sentence by sentence or word by word, with times, shot changes and long pauses. Words Whisper was unsure of are marked `(?)`. |
 | `search` | Sentences that match keywords or a phrase. |
+| `frames` | Pictures of a video at given times, so the agent can see who is on screen in a shot, where to keep the focus of a crop, and how a rendered video looks. |
 | `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge into the pause next to it, clear of the words' sound, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong. |
-| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, with captions burned in from the transcript. A caption never runs past its cut. An `.srt` copy is written next to the video. Warns about edges that clip a word. |
+| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, cropped around a focus point or padded, with captions burned in from the transcript. A caption never runs past its cut. It can close on a title card over the blurred last picture. An `.srt` copy is written next to the video. Warns about edges that clip a word. |
 | `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words, captions that stay on screen past a cut, and, for videos vidx rendered, edges that clip a word. |
 
 ## Command line
@@ -42,8 +43,10 @@ The same tools as commands:
 ```bash
 vidx index talk.mp4 --names "Ada Lovelace" "Analytical Engine"
 vidx search talk.mp4 "the engine could compose music"
+vidx frames talk.mp4 62.5 140.2 --out stills
 vidx plan talk.mp4 '[[62.5, 80], [140.2, 151]]' --target 30
-vidx render talk.mp4 '[[62.31, 80.12], [140.05, 151.4]]' clip.mp4 --size 1080x1920
+vidx render talk.mp4 '[[62.31, 80.12], [140.05, 151.4]]' clip.mp4 --size 1080x1920 --focus 0.4 0.5 \
+  --end-card "Ada Lovelace" "Notes on the Analytical Engine"
 vidx check clip.mp4
 ```
 
@@ -72,7 +75,7 @@ With these set, `index_video` runs a second local transcription with shifted chu
 
 - English speech only.
 - Apple silicon only.
-- Straight cuts only: no transitions, titles, music or speaker labels yet.
+- Straight cuts only: no transitions, music or speaker labels yet, and titles only as an end card.
 
 ## License
 

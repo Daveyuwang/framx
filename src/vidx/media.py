@@ -38,6 +38,32 @@ def rate(fps: float) -> str:
     return f"{fps:g}"
 
 
+def frames(path, times: list[float], width: int = 640) -> list[tuple[float, bytes]]:
+    """(time, JPEG) pictures of a video at the given times (at most 12), `width` pixels wide. Near the end,
+    where the picture can stop before the sound does, the last picture before the time."""
+    info = probe(path)
+    if not info["width"]:
+        raise ValueError(f"{path} has no picture")
+    if not 1 <= len(times) <= 12:
+        raise ValueError("give 1 to 12 times")
+    outside = [t for t in times if not 0 <= t <= info["duration"]]
+    if outside:
+        raise ValueError(f"times outside the video, which runs 0 to {info['duration']:.2f} s: {outside}")
+    width = max(160, min(1280, int(width))) // 2 * 2
+    out = []
+    for t in times:
+        for seek in (t, t - 0.5, t - 2.0):
+            r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", str(path), "-frames:v", "1",
+                                "-vf", f"scale={width}:-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
+                               capture_output=True)
+            if not r.returncode and r.stdout:
+                out.append((round(max(0.0, seek), 2), r.stdout))
+                break
+        else:
+            raise RuntimeError(f"ffmpeg could not read the picture at {t:.2f} s: {r.stderr.decode(errors='replace')[-300:]}")
+    return out
+
+
 def load_audio(path) -> np.ndarray:
     """Mono 16 kHz float32 samples of the whole file."""
     r = subprocess.run([ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],

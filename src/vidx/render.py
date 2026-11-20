@@ -26,7 +26,31 @@ def style(w: int, h: int) -> str:
             f"BorderStyle=1,Outline=1.5,Shadow=0,Alignment=2,MarginL=16,MarginR=16,MarginV={margin}")
 
 
-def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None = None, fit="crop") -> dict:
+def card_ass(lines: list[str], w: int, h: int, t0: float, t1: float) -> str:
+    """An ASS script for the end card: the first line large and bold, the rest smaller, centred, fading in."""
+    clean = lambda s: " ".join(s.replace("\\", "/").replace("{", "(").replace("}", ")").split())
+
+    def ts(t):
+        cs = round(t * 100)
+        return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+    unit, margin = min(w, h), round(w * 0.08)
+    style = lambda name, size, colour, bold: (f"Style: {name},Arial,{size},{colour},&H00FFFFFF,&H00000000,&H00000000,"
+                                              f"{bold},0,0,0,100,100,0,0,1,0,0,5,{margin},{margin},0,1")
+    text = "{\\fad(250,0)}" + clean(lines[0]) + ("\\N{\\rLine}" + "\\N".join(map(clean, lines[1:])) if lines[1:] else "")
+    return "\n".join([
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0", "",
+        "[V4+ Styles]",
+        ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+         "MarginV, Encoding"),
+        style("Title", round(unit * 0.09), "&H00FFFFFF", -1),
+        style("Line", round(unit * 0.055), "&H00E6E6E6", 0), "",
+        "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        f"Dialogue: 0,{ts(t0)},{ts(t1)},Title,,0,0,0,,{text}", ""])
+
+
+def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None = None, fit="crop",
+           focus: list[float] | None = None, end_card: list[str] | None = None, card_seconds=2.0) -> dict:
     out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
@@ -34,6 +58,13 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
         raise ValueError("the output would overwrite the source video")
     if not cuts:
         raise ValueError("the cut list is empty")
+    if focus is not None and (len(focus) != 2 or not all(0 <= f <= 1 for f in focus)):
+        raise ValueError("focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the source picture")
+    card = [line.strip() for line in end_card or [] if line.strip()]
+    if len(card) > 4:
+        raise ValueError("end_card: give at most 4 lines")
+    if card and not 0.5 <= card_seconds <= 10:
+        raise ValueError("card_seconds: give 0.5 to 10 seconds")
     meta = idx.meta
     if not meta.get("width"):
         raise ValueError(f"{idx.source} has no picture to render")
@@ -61,17 +92,32 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
     chains.append(f"{pairs}concat=n={len(cuts)}:v=1:a={int(meta['audio'])}[cv]" + ("[ca]" if meta["audio"] else ""))
     post = []
     if (w, h) != (meta["width"], meta["height"]):
-        if fit == "crop":
-            post += [f"scale={w}:{h}:force_original_aspect_ratio=increase", f"crop={w}:{h}"]
+        if fit == "crop":  # the crop window centred on the focus point, kept inside the picture
+            fx, fy = focus or (0.5, 0.5)
+            post += [f"scale={w}:{h}:force_original_aspect_ratio=increase",
+                     f"crop={w}:{h}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'"]
         else:
             post += [f"scale={w}:{h}:force_original_aspect_ratio=decrease", f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"]
         post.append("setsar=1")
+    content = sum(frames) / fps  # length before the end card
     with tempfile.TemporaryDirectory() as tmp:
+        if card:  # hold the last picture, captions not yet drawn on it
+            post.append(f"tpad=stop_mode=clone:stop_duration={card_seconds:.3f}")
         if cues:
             (Path(tmp) / "cues.srt").write_text(edit.srt(cues))
             post.append(f"subtitles=filename={tmp}/cues.srt:fontsdir={FONTS}:force_style='{style(w, h)}'")
+        if card:  # blurred and darkened under the card's text
+            (Path(tmp) / "card.ass").write_text(card_ass(card, w, h, content, content + card_seconds))
+            on = f"enable='gte(t,{content:.3f})'"
+            post += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2:{on}",
+                     f"drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:{on}",
+                     f"subtitles=filename={tmp}/card.ass:fontsdir={FONTS}"]
         chains.append(f"[cv]{','.join(post) or 'null'}[outv]")
-        args += ["-filter_complex", ";".join(chains), "-map", "[outv]"] + (["-map", "[ca]"] if meta["audio"] else [])
+        sound = "[ca]"
+        if card and meta["audio"]:
+            chains.append(f"[ca]apad=pad_dur={card_seconds:.3f}[cpa]")
+            sound = "[cpa]"
+        args += ["-filter_complex", ";".join(chains), "-map", "[outv]"] + (["-map", sound] if meta["audio"] else [])
         args += ["-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
                  "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(out)]
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -85,16 +131,20 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
     info = probe(out)
     rec = record_path(out)
     rec.parent.mkdir(parents=True, exist_ok=True)
+    span = [round(content, 3), round(content + card_seconds, 3)] if card else None
     rec.write_text(json.dumps({"output": str(out), "mtime": out.stat().st_mtime_ns, "source": idx.source,
-                               "cuts": cuts, "cues": cues}))
+                               "cuts": cuts, "cues": cues, "card": span}))
     return {"output": str(out), "duration": info["duration"], "width": info["width"], "height": info["height"],
-            "cuts": cuts, "captions": len(cues), "srt": str(srt) if srt else None, "clipped": edit.clipped(idx, cuts)}
+            "cuts": cuts, "captions": len(cues), "srt": str(srt) if srt else None, "clipped": edit.clipped(idx, cuts),
+            "card": card, "card_span": span}
 
 
 def report(r: dict) -> str:
     caps = f"{r['captions']} caption lines burned in (also in {r['srt']})" if r["captions"] else "no captions"
     lines = [f"wrote {r['output']}: {r['duration']:.2f} s, {r['width']}x{r['height']}, {len(r['cuts'])} cuts, {caps}",
              f"cuts as rendered (whole frames): {json.dumps(r['cuts'])}"]
+    if r["card"]:
+        lines.append(f"end card from {r['card_span'][0]:.2f} to {r['card_span'][1]:.2f} s: " + " / ".join(r["card"]))
     if r["clipped"]:
         lines.append("warning, edges that clip a word (plan_cuts moves them clear of the sound):")
         lines += [f"- {m}" for m in r["clipped"]]
