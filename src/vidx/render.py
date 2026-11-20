@@ -88,10 +88,14 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
     rec.write_text(json.dumps({"output": str(out), "mtime": out.stat().st_mtime_ns, "source": idx.source,
                                "cuts": cuts, "cues": cues}))
     return {"output": str(out), "duration": info["duration"], "width": info["width"], "height": info["height"],
-            "cuts": cuts, "captions": len(cues), "srt": str(srt) if srt else None}
+            "cuts": cuts, "captions": len(cues), "srt": str(srt) if srt else None, "clipped": edit.clipped(idx, cuts)}
 
 
 def report(r: dict) -> str:
     caps = f"{r['captions']} caption lines burned in (also in {r['srt']})" if r["captions"] else "no captions"
-    return (f"wrote {r['output']}: {r['duration']:.2f} s, {r['width']}x{r['height']}, {len(r['cuts'])} cuts, {caps}\n"
-            f"cuts as rendered (whole frames): {json.dumps(r['cuts'])}")
+    lines = [f"wrote {r['output']}: {r['duration']:.2f} s, {r['width']}x{r['height']}, {len(r['cuts'])} cuts, {caps}",
+             f"cuts as rendered (whole frames): {json.dumps(r['cuts'])}"]
+    if r["clipped"]:
+        lines.append("warning, edges that clip a word (plan_cuts moves them clear of the sound):")
+        lines += [f"- {m}" for m in r["clipped"]]
+    return "\n".join(lines)

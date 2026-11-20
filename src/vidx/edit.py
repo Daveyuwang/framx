@@ -11,7 +11,8 @@ import re
 from pathlib import Path
 
 CACHE = Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
-STOP = set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
+VERSION = 2  # of the index format; an index made by another version is built again
+STOP =set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
            "were what when with you your".split())
 
 
@@ -34,7 +35,10 @@ class Index:
         if not (self.dir / "meta.json").exists():
             raise LookupError(f"{video} is not indexed yet: index it first (index_video, or vidx index)")
         load = lambda name: json.loads((self.dir / f"{name}.json").read_text())
-        self.meta, self.words, self.sentences, self.shots = load("meta"), load("words"), load("sentences"), load("shots")
+        self.meta = load("meta")
+        if self.meta.get("version") != VERSION:
+            raise LookupError(f"{video} was indexed by another version of vidx: index it again (index_video, or vidx index)")
+        self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
         self.source = self.meta["source"]
 
 
@@ -57,12 +61,20 @@ def shown(w: dict) -> str:
     return w["w"] + ("(?)" if unsure(w) else "")
 
 
+def word_line(w: dict) -> str:
+    """A word with Whisper's times, and its sound's own span where that runs 0.1 s or more past them."""
+    line = f"{fmt(w['s'])}-{fmt(w['e'])} {shown(w)}"
+    if w["s"] - w["on"] >= 0.1 or w["off"] - w["e"] >= 0.1:
+        line += f"  (sound {fmt(w['on'])}-{fmt(w['off'])})"
+    return line
+
+
 def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> str:
     """Sentences with their times, shot changes and long pauses (or one word per line) from start to
     end, up to about `limit` characters; the last line then says where to continue."""
     lo, hi = secs(start) if start is not None else 0.0, secs(end) if end is not None else math.inf
     if words:
-        items = [(w["s"], f"{fmt(w['s'])}-{fmt(w['e'])} {shown(w)}") for w in idx.words if w["e"] >= lo and w["s"] <= hi]
+        items = [(w["s"], word_line(w)) for w in idx.words if w["e"] >= lo and w["s"] <= hi]
     else:
         items, shots = [], [sh for sh in idx.shots if sh["i"] > 0 and lo <= sh["s"] <= hi]
         k = 0
@@ -115,8 +127,9 @@ def search(idx: Index, query: str, top=8, context=0) -> str:
 
 
 def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
-    """Move a cut's edges to the quiet points between words, never inside a word; with `sentences`,
-    widen it to whole sentences first. None when the cut holds no words."""
+    """Move a cut's edges into the pauses around its words: 0.15 s outside the words' sound, never past the
+    quiet point between two words. With `sentences`, widen it to whole sentences first. None when the cut
+    holds no words."""
     words, sents = idx.words, idx.sentences
     first = next((k for k, w in enumerate(words) if w["e"] > start), None)
     if first is None:
@@ -135,8 +148,8 @@ def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
     if sentences:
         first = next(s["w0"] for s in sents if s["w0"] <= first <= s["w1"])
         last = next(s["w1"] for s in sents if s["w0"] <= last <= s["w1"])
-    before = words[first - 1]["cut_after"] if first > 0 else max(0.0, words[0]["s"] - 0.15)
-    return {"s": round(max(before, words[first]["s"] - 0.2), 2), "e": round(min(words[last]["cut_after"], words[last]["e"] + 0.25), 2)}
+    before = words[first - 1]["cut_after"] if first > 0 else 0.0
+    return {"s": round(max(before, words[first]["on"] - 0.15), 2), "e": round(min(words[last]["cut_after"], words[last]["off"] + 0.15), 2)}
 
 
 def edges(words: list[dict], s: float, e: float) -> tuple[int, int] | None:
@@ -148,7 +161,8 @@ def edges(words: list[dict], s: float, e: float) -> tuple[int, int] | None:
 
 def fit(idx: Index, cuts: list, target: float) -> list:
     """Move cut edges inside the pauses around them so the cuts add up to `target` seconds, as far as
-    the pauses allow."""
+    the pauses allow. Edges stay clear of the words' sound, which often runs 0.1 to 0.3 s past
+    Whisper's word end."""
     words = idx.words
     delta = target - sum(e - s for s, e in cuts)
     room = []  # how far each edge may move: ((start toward longer, toward shorter), (end ...))
@@ -158,10 +172,10 @@ def fit(idx: Index, cuts: list, target: float) -> list:
             room.append(((0.0, 0.0), (0.0, 0.0)))
             continue
         f, l = k
-        lo_s = max(words[f - 1]["e"] + 0.05 if f > 0 else 0.0, s - 1.0)
-        hi_s = words[f]["s"] - 0.03
-        lo_e = words[l]["e"] + 0.03
-        hi_e = min(words[l + 1]["s"] - 0.05 if l + 1 < len(words) else e + 1.0, e + 1.0)
+        lo_s = max(words[f - 1]["off"] + 0.05 if f > 0 else 0.0, s - 1.0)
+        hi_s = words[f]["on"] - 0.03
+        lo_e = words[l]["off"] + 0.03
+        hi_e = min(words[l + 1]["on"] - 0.05 if l + 1 < len(words) else e + 1.0, e + 1.0)
         room.append(((max(0.0, s - lo_s), max(0.0, hi_s - s)), (max(0.0, hi_e - e), max(0.0, e - lo_e))))
     side = 0 if delta > 0 else 1
     capacity = sum(r[0][side] + r[1][side] for r in room)
@@ -170,8 +184,26 @@ def fit(idx: Index, cuts: list, target: float) -> list:
     return [[round(s - sign * use * r[0][side], 3), round(e + sign * use * r[1][side], 3)] for (s, e), r in zip(cuts, room)]
 
 
+def cuts_into(idx: Index, s: float, e: float) -> list[str]:
+    """The edges of one cut that fall inside a word's sound, which would clip the word."""
+    k = edges(idx.words, s, e)
+    if not k:
+        return []
+    near = idx.words[max(0, k[0] - 2):k[1] + 3]
+    out = []
+    for t in (s, e):
+        w = next((w for w in near if w["on"] + 0.02 < t < w["off"] - 0.02), None)
+        if w:
+            out.append(f"the edge at {fmt(t)} cuts into {w['w']!r}, which sounds from {fmt(w['on'])} to {fmt(w['off'])}")
+    return out
+
+
+def clipped(idx: Index, cuts: list) -> list[str]:
+    return [f"cut {n}: {m}" for n, (s, e) in enumerate(cuts, 1) for m in cuts_into(idx, s, e)]
+
+
 def check(idx: Index, cuts: list, target=None) -> list[str]:
-    """Problems to fix before rendering: an edge inside a word, a cut that starts or ends
+    """Problems to fix before rendering: an edge inside a word's sound, a cut that starts or ends
     mid-sentence, overlapping cuts, words Whisper was unsure of, and the wrong length."""
     words, problems = idx.words, []
     sent_of = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
@@ -183,11 +215,7 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
         if not k:
             continue
         f, l = k
-        for t in (s, e):
-            w = next((w for w in words[max(0, f - 2):l + 3] if w["s"] + 0.03 < t < w["e"] - 0.03), None)
-            at_quiet_point = any(abs(t - x["cut_after"]) <= 0.02 for x in words[max(0, f - 2):l + 2])
-            if w and not at_quiet_point:
-                problems.append(f"cut {n}: edge {fmt(t)} is inside the word {w['w']!r} ({fmt(w['s'])}-{fmt(w['e'])})")
+        problems += [f"cut {n}: {m}" for m in cuts_into(idx, s, e)]
         if sent_of[f]["w0"] != f:
             problems.append(f"cut {n}: starts mid-sentence at {words[f]['w']!r}; the sentence begins at {fmt(sent_of[f]['s'])}")
         if sent_of[l]["w1"] != l:

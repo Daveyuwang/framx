@@ -31,9 +31,9 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `index_video` | Transcribes the video with word timing, finds shots and the quiet points between words. Once per file; later calls return the cached index. Pass `names` to fix the spelling of people and products. |
 | `transcript` | What is said, sentence by sentence or word by word, with times, shot changes and long pauses. Words Whisper was unsure of are marked `(?)`. |
 | `search` | Sentences that match keywords or a phrase. |
-| `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge to the quiet point between words, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong. |
-| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, with captions burned in from the transcript. A caption never runs past its cut. An `.srt` copy is written next to the video. |
-| `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words and captions that stay on screen past a cut. |
+| `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge into the pause next to it, clear of the words' sound, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong. |
+| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, with captions burned in from the transcript. A caption never runs past its cut. An `.srt` copy is written next to the video. Warns about edges that clip a word. |
+| `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words, captions that stay on screen past a cut, and, for videos vidx rendered, edges that clip a word. |
 
 ## Command line
 
@@ -64,7 +64,7 @@ With these set, `index_video` runs a second local transcription with shifted chu
 ## How it works
 
 - **Transcription.** Whisper large-v3-turbo on MLX, in 60-second chunks that end at the quietest point nearby, with greedy decoding that does not condition on the previous text. Against the human transcripts of two TED talks (14 and 20 minutes), word error rate was 3.4% and 5.3%. Whisper's default decoding, which conditions on earlier text and retries at higher temperature, gave 4.9% and 13.9% because of repeated-phrase loops, and took about three times as long. On an M5 Mac, a 5-minute talk indexes in 30 seconds and a 14-minute talk in 72 seconds with the second transcription. Shot detection runs on the CPU at the same time.
-- **Cut points.** For every gap between words, vidx stores the quietest 10 ms point. `plan_cuts` moves cut edges there, so a cut never clips the start or end of a word.
+- **Cut points.** Whisper's word times often end before the sound does. On three talks a word's sound ran on past Whisper's end by a median of 0.09 to 0.17 s, and by 0.22 to 0.30 s for one word in ten, so a cut placed at Whisper's word end clips the word ("capacities" plays as "capacity"). vidx reads from the sound level where each word's sound starts and ends, and stores the quietest 10 ms point of every gap between words. `plan_cuts` keeps edges outside the words' sound and never past those quiet points, also when it trims pauses to fit a target length, and `render` and `check_video` report any edge that still clips a word.
 - **Captions.** Cues come from the word timings of each cut and break at sentence ends, pauses and 3 seconds of speech. Each cut is rendered as a whole number of frames, so sound and picture stay together across the joins.
 - **Caption check.** Apple Vision reads the lower part of the picture ten times a second, and Whisper transcribes the rendered file's own sound. A line is flagged when its words differ from the speech while it is on screen, or when it stays past a visual cut after its words have ended. With the cloud check on, each flagged line gets a second listen, and a vote among OCR, Whisper and the cloud model separates caption errors from OCR misreads.
 

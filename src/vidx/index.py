@@ -19,18 +19,23 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__, cloud
-from .edit import CACHE, index_dir
+from .edit import CACHE, VERSION, index_dir
 from .media import SR, load_audio, probe
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
 CHUNK = 60.0  # seconds per Whisper call; each chunk ends at the quietest point near this length
+# Where a word's sound starts and ends, read from the level: within RISE dB of the neighbouring pause's
+# quietest point counts as quiet. On three talks the sound ran past Whisper's word end by a median of
+# 0.09 to 0.17 s (90th percentile 0.22 to 0.30 s); sound further out is laughter, applause or breath.
+RISE = 10.0
+TAIL = 0.4    # the most a word's sound may run past Whisper's end, seconds
+LEAD = 0.15   # the most it may start before Whisper's start
 # Greedy decoding without conditioning on the previous text. Whisper's default (condition on the
 # previous text, decode again at a higher temperature when a chunk looks bad) produced long
 # repetition loops on a 20-minute talk: 13.85% word error rate against its human transcript,
 # against 5.25% with these settings, which also decode about 3x faster.
 DECODE = {"condition_on_previous_text": False, "temperature": 0.0}
-VERSION = 1      # of the index format and pipeline; a build skips nothing made by another version
 CONTEXT = 1.0    # seconds of audio sent on each side of a disagreement
 MAX_CLIP = 10.0  # longest clip sent; a longer disagreement is a hallucination in one decode
 NON_SPEECH = re.compile(r"^[\[(]?(laughter|applause|music|cheering)[\])]?[.,!]?$", re.I)
@@ -92,7 +97,7 @@ def chunk_bounds(db: np.ndarray, total: float, offset: float = 0.0) -> list[floa
 
 def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, report) -> list[dict]:
     """Whisper on each chunk. Saved after every chunk, so an interrupted build resumes where it stopped.
-    Untimed words get times spread evenly over their segment ("approx")."""
+    Untimed words get times spread evenly over their segment."""
     import mlx_whisper
     state = _read(path)
     if not state or state["bounds"] != bounds:
@@ -114,7 +119,7 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
             for k, w in enumerate(ws):
                 s = a + seg["start"] + (seg["end"] - seg["start"]) * k / len(ws)
                 e = a + seg["start"] + (seg["end"] - seg["start"]) * (k + 1) / len(ws)
-                words.append({"w": w, "s": round(s, 3), "e": round(e, 3), "cut_after": round(e, 3), "cut_db": 0.0, "approx": True})
+                words.append({"w": w, "s": round(s, 3), "e": round(e, 3)})
         state["chunks"].append(words)
         _write(path, state)
     return [w for c in state["chunks"] for w in c]
@@ -122,14 +127,33 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
 
 def add_cut_points(words: list[dict], db: np.ndarray, duration: float) -> list[dict]:
     """For every gap between words, the quietest 10 ms point (searched slightly into the neighbouring
-    words, since Whisper's word edges are only accurate to about 0.1 s)."""
+    words, since Whisper's word edges are only accurate to about 0.1 s). Then where each word's sound
+    starts and ends ("on", "off"), never past the quiet points on either side."""
     for k, w in enumerate(words):
         nxt = words[k + 1]["s"] if k + 1 < len(words) else min(duration, w["e"] + 0.5)
         lo, hi = w["e"] - 0.06, max(w["e"] - 0.06, nxt + 0.06)
         if k + 1 < len(words):
             hi = min(hi, words[k + 1]["e"] - 0.02)
         w["cut_after"], w["cut_db"] = quietest(db, max(w["s"] + 0.02, lo), hi)
+    for k, w in enumerate(words):
+        before, level = ((words[k - 1]["cut_after"], words[k - 1]["cut_db"]) if k
+                         else quietest(db, max(0.0, w["s"] - 0.5), w["s"]))
+        w["on"] = round(max(before, sound_edge(db, w["s"], w["s"] - LEAD, level + RISE)), 3)
+        w["off"] = round(min(w["cut_after"], sound_edge(db, w["e"], w["e"] + TAIL, w["cut_db"] + RISE)), 3)
     return words
+
+
+def sound_edge(db: np.ndarray, t: float, limit: float, quiet: float) -> float:
+    """Walking from t toward limit, the first point where the level stays at or below `quiet` for 30 ms:
+    where a word's sound ends (walking on from Whisper's end) or starts (walking back from its start);
+    limit when it never does. Level block i covers i * HOP to i * HOP + 0.02 s."""
+    step = 1 if limit > t else -1
+    i, stop = int(t / HOP), int(limit / HOP)
+    while i != stop and 0 < i < len(db) - 1:
+        if db[i] <= quiet and db[i + step] <= quiet:
+            return max(t, i * HOP) if step > 0 else min(t, i * HOP + 0.02)
+        i += step
+    return limit
 
 
 def build_sentences(words: list[dict]) -> list[dict]:
@@ -267,9 +291,7 @@ def vote(A: list[dict], B: list[dict], listen) -> tuple[list[dict], dict]:
             t0 = out[-1]["e"] if out else max(0.0, new[0]["s"])
             t1 = A[ao[i2]]["s"] if i2 < len(ao) else t0 + 0.3 * len(new)
             step = max(0.0, t1 - t0) / len(new)
-            new = [{k: v for k, v in dict(w, s=round(t0 + step * n, 3), e=round(t0 + step * (n + 1), 3),
-                                          cut_after=round(t0 + step * (n + 1), 3)).items() if k != "approx"}
-                   for n, w in enumerate(new)]
+            new = [dict(w, s=round(t0 + step * n, 3), e=round(t0 + step * (n + 1), 3)) for n, w in enumerate(new)]
         out += new
     for w in out:  # words from B have no probability; the vote stands in for it
         w.setdefault("p", 1.0)
@@ -352,8 +374,7 @@ def correct(words: list[dict], targets: dict[str, str], vocab: set[str]) -> tupl
                     break
             if hit:
                 tail = re.search(r"[.,!?;:]*$", span[-1]["w"]).group()
-                out.append(dict(span[0], w=hit + tail, e=span[-1]["e"], cut_after=span[-1]["cut_after"],
-                                cut_db=span[-1]["cut_db"], src="name"))
+                out.append(dict(span[0], w=hit + tail, e=span[-1]["e"], src="name"))
                 changes.append(f"{' '.join(w['w'] for w in span)} -> {hit + tail}")
                 k += n
                 break
@@ -428,7 +449,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
             # One Whisper at a time on this machine.
             with lock(CACHE / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
                 a = decode(audio, chunk_bounds(db, duration), out / "pass_a.json", True, stage(0.02, a_end, "transcribing"))
-                words = [w for w in add_cut_points(a, db, info["duration"]) if not NON_SPEECH.match(w["w"])]
+                words = [w for w in a if not NON_SPEECH.match(w["w"])]
                 if use_cloud:
                     b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,
                                stage(a_end, 0.9, "second transcription"))
@@ -446,6 +467,8 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
         name_fixes = []
         if names:
             words, name_fixes = correct(words, name_targets(names, vocab), vocab)
+        if words:
+            words = add_cut_points(words, db, info["duration"])
         report(0.97, "detecting shots")
         shots = shots_job.result()
         pool.shutdown()

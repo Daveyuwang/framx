@@ -237,7 +237,8 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
                 sent += t1 - t0
             except cloud.CloudError as e:
                 x["error"] = str(e)
-    r.update(video=str(v), source=source, cloud_seconds=round(sent, 1))
+    r.update(video=str(v), source=source, cloud_seconds=round(sent, 1),
+             clipped=edit.clipped(idx, rec["cuts"]) if rec and idx else [])
     return r
 
 
@@ -261,6 +262,9 @@ def report_text(r: dict) -> str:
                   for x in r["carryover"]]
     if not r["carryover"] and not any(by(v) for v in ("caption wrong", "not checked", "unclear")):
         lines.append("no caption problems found")
+    if r["clipped"]:
+        lines.append("cut edges that clip a word's sound (in source time; plan_cuts moves them clear of it):")
+        lines += [f"- {m}" for m in r["clipped"]]
     if by("caption ok") or by("ocr misread"):
         lines.append(f"dismissed: {len(by('caption ok'))} flags where the second listen heard the caption's words, "
                      f"{len(by('ocr misread'))} OCR misreads")

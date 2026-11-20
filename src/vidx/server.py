@@ -15,9 +15,11 @@ INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Ti
 1. index_video, once per file: Whisper transcribes it with word timing on this Mac (about a minute per 8 to 10
    minutes of video the first time; cached after). Pass names (people, products) to get their spelling right.
 2. transcript and search: read what is said and when.
-3. plan_cuts: give [start, end] pairs in output order. It moves every edge to the quiet point between words,
-   widens cuts to whole sentences, fits an optional target length inside the pauses, and lists problems.
-4. render the cuts plan_cuts returned. Captions come from the transcript and never run past their cut.
+3. plan_cuts: give [start, end] pairs in output order. It moves every edge into the pause next to it, clear of
+   the words' sound (Whisper's word times often end 0.1 to 0.3 s before the sound does), widens cuts to whole
+   sentences, fits an optional target length inside the pauses, and lists problems.
+4. render the cuts plan_cuts returned. Captions come from the transcript and never run past their cut. It warns
+   about edges that clip a word.
 5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
 Always pass absolute paths."""
 
@@ -52,7 +54,8 @@ def index_video(
     names: Annotated[list[str] | None, Field(description="names and terms that may be spoken, spelled as they "
                                                           "should appear in captions; replaces the earlier list")] = None,
     cloud: Annotated[bool | None, Field(description="send the short stretches the two local transcriptions disagree "
-                                                    "on to the configured cloud listener; default: on when configured")] = None,
+                                                    "on to the cloud listener the user set up (VIDX_CLOUD_* settings); "
+                                                    "default: on when set up; false keeps everything on this Mac")] = None,
 ) -> str:
     """Transcribe a video on this Mac with word timing, find its shots and the quiet points between words.
     Required once per file before the other tools. Called again without names or cloud, it returns the
@@ -66,7 +69,8 @@ def transcript(
     video: Video,
     start: Annotated[float | None, Field(description="from this time in seconds")] = None,
     end: Annotated[float | None, Field(description="to this time in seconds")] = None,
-    words: Annotated[bool, Field(description="one word per line with its exact timing")] = False,
+    words: Annotated[bool, Field(description="one word per line with Whisper's timing, and the span of its sound "
+                                             "where that runs past Whisper's times")] = False,
 ) -> str:
     """What is said, as "[start-end] sentence" lines, with shot changes and pauses over 1.5 s. Words Whisper
     was unsure of are marked (?). A long transcript stops with the start time to continue from."""
@@ -91,9 +95,10 @@ def plan_cuts(
     target: Annotated[float | None, Field(description="wanted total length in seconds")] = None,
     whole_sentences: Annotated[bool, Field(description="widen every cut to whole sentences")] = True,
 ) -> str:
-    """Make a rough cut list safe to render: every edge moves to the quiet point between words, cuts widen to
-    whole sentences, and the total fits the target inside the pauses. Returns the cuts to render, what each
-    one says, and the problems left (cuts inside words or sentences, overlaps, unsure words, wrong length)."""
+    """Make a rough cut list safe to render: every edge moves into a pause, clear of the words' sound, cuts
+    widen to whole sentences, and the total fits the target inside the pauses. Returns the cuts to render,
+    what each one says, and the problems left (edges that clip a word, cuts inside sentences, overlaps,
+    unsure words, wrong length)."""
     return edit.plan_report(edit.plan(edit.Index(video), cuts, target, whole_sentences))
 
 
@@ -108,7 +113,8 @@ def render(
     fit: Annotated[Literal["crop", "pad"], Field(description="fill a new aspect ratio by cropping or by adding bars")] = "crop",
 ) -> str:
     """Render the cuts back to back into a new video with ffmpeg. Use the cuts plan_cuts returned. Captions
-    come from the transcript and never run past their cut; an .srt copy is written next to the video."""
+    come from the transcript and never run past their cut; an .srt copy is written next to the video.
+    Warns about cut edges that clip a word."""
     from .render import render as run, report
     return report(run(edit.Index(video), cuts, output, captions, size, fit))
 
@@ -120,8 +126,8 @@ def check_video(
     source: Annotated[str | None, Field(description="the source video; known already for videos vidx rendered")] = None,
 ) -> str:
     """Compare the captions burned into a video with its sound: OCR reads the captions, Whisper hears the
-    words. Reports caption words that differ from the speech and captions that stay on screen past a cut.
-    Takes about a minute per minute of video."""
+    words. Reports caption words that differ from the speech, captions that stay on screen past a cut, and,
+    for videos vidx rendered, cut edges that clip a word. Takes about a minute per minute of video."""
     from .capcheck import report_text, run
     return report_text(run(video, source, None, progress(ctx)))
 
