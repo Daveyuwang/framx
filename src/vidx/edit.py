@@ -106,7 +106,8 @@ def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> st
                 items.append((shots[k]["s"], f"  -- shot {shots[k]['i']} starts at {fmt(shots[k]['s'])} --"))
                 k += 1
             text = " ".join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1] if w["w"])
-            items.append((s["s"], f"[{fmt(s['s'])}-{fmt(s['e'])}] {text}"))
+            lang = f"({language(s['lang'])}) " if s.get("lang") else ""
+            items.append((s["s"], f"[{fmt(s['s'])}-{fmt(s['e'])}] {lang}{text}"))
             if s["gap_after"] >= 1.5:
                 items.append((s["e"], f"  (pause {s['gap_after']:.1f} s)"))
     lines, size = [], 0
@@ -117,6 +118,11 @@ def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> st
         lines.append(line)
         size += len(line) + 1
     return "\n".join(lines) or "no speech in this range"
+
+
+def language(code: str) -> str:
+    from mlx_whisper.tokenizer import LANGUAGES
+    return LANGUAGES.get(code, code).title()
 
 
 def tokens(text: str) -> list[str]:
@@ -291,7 +297,7 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
     for k, (words, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
         close = lambda: cues.extend((line, stop, k) for line in lines_of(cur, max_chars))
-        for w in (w for w in words if w["w"] and w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
+        for w in (w for w in words if w["w"] and not w.get("lang") and w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
             ws, we = at + max(0.0, w["s"] - s) / speed, at + (min(w["e"], e) - s) / speed
             if cur and ws - cur[-1][1] > 0.6:
                 close()
