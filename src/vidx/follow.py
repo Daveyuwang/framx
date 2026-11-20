@@ -52,22 +52,37 @@ def subjects(video, start: float, end: float) -> list[dict]:
     return rows
 
 
+def subject(row: dict) -> tuple[float, float] | None:
+    """The span (left, right) the eye needs in one frame: the two largest people (two fighters, two
+    speakers), else the faces, else what draws attention. Small figures at the edges (a crowd) are left out."""
+    boxes = sorted((b for b in row.get("people", []) if b[4] >= 0.5), key=lambda b: -b[2] * b[3])
+    boxes = [b for b in boxes[:2] if b[2] * b[3] >= 0.25 * boxes[0][2] * boxes[0][3]] if boxes else []
+    boxes = boxes or [b + [0.6] for b in row.get("faces", [])]
+    if not boxes:
+        sal = [b for b in row.get("salient", []) if b[2] < 0.9]  # a box over the whole picture says nothing
+        boxes = [max(sal, key=lambda b: b[2] * b[3])] if sal else []
+    if not boxes:
+        return None
+    return min(b[0] for b in boxes), max(b[0] + b[2] for b in boxes)
+
+
 def target(row: dict, last: float | None) -> tuple[float, float] | None:
-    """Where the eye should be in one frame, as (x, weight): the people when there are any (one near the last
-    position rather than a new one across the frame), else faces, else what draws attention."""
-    boxes = [b for b in row.get("people", []) if b[4] >= 0.5] or [b + [0.6] for b in row.get("faces", [])]
-    if boxes:
-        if last is not None and len(boxes) > 1:  # stay with the people already in the window
-            near = [b for b in boxes if abs(b[0] + b[2] / 2 - last) < 0.25]
-            boxes = near or boxes
-        w = np.array([b[2] * b[3] * b[4] for b in boxes])
-        return float((np.array([b[0] + b[2] / 2 for b in boxes]) * w).sum() / w.sum()), 1.0
-    sal = row.get("salient", [])
-    if sal:
-        b = max(sal, key=lambda b: b[2] * b[3])
-        if b[2] < 0.9:  # a box over the whole picture says nothing
-            return b[0] + b[2] / 2, 0.5
+    """Where the eye should be in one frame, as (x, weight): the middle of the subject's span."""
+    span = subject(row)
+    if span:
+        return (span[0] + span[1]) / 2, 1.0
     return None
+
+
+def width(video, start: float, end: float, window: float, most: float) -> float:
+    """How wide the crop window should be over video[start:end], as a share of the picture's width: the
+    native window, widened (up to `most`) when the subject's span, with a margin, is wider most of the time,
+    so two fighters or a skater with his board stay whole. A wider window shows the picture smaller."""
+    spans = [sp[1] - sp[0] for sp in (subject(r) for r in subjects(video, start, end)) if sp]
+    if not spans:
+        return window
+    need = float(np.percentile(spans, 80)) * 1.15 + 0.04
+    return round(min(most, max(window, need)), 3)
 
 
 def path(video, start: float, end: float, cuts: list[float] = (), window: float = 0.5) -> list[tuple[float, float]]:

@@ -111,20 +111,25 @@ def last_frame(c: dict, fps: Fraction) -> dict:
     return {**c, "zoom": None}
 
 
-def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> str:
+BARS = 0.22  # at most this share of a tall frame's height goes to the blurred fill when following needs a wider view
+
+
+def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> tuple[str, float, float]:
     """Where the crop window's centre is over a clip that follows its subject, as an expression of the clip's
-    own time: the path found in the source, at the clip's speed and direction."""
+    own time (the path found in the source, at the clip's speed and direction), with the window's width as a
+    share of the picture: the native one, and the one the subject needs (wider shows the picture smaller)."""
     from . import follow
     idx = index_of(c["source"])
     cuts = [s["s"] for s in idx.shots] if idx else []
     src = probe(c["source"])
-    window = min(1.0, (size[0] / size[1]) / (src["width"] / src["height"])) if src["width"] else 0.5
+    native = min(1.0, (size[0] / size[1]) / (src["width"] / src["height"])) if src["width"] else 0.5
+    window = follow.width(c["source"], c["in"], c["out"], native, min(1.0, native / (1 - BARS)))
     keys = follow.path(c["source"], c["in"], c["out"], cuts, window)
     span = (c["out"] - c["in"]) / c["speed"]
     keys = [(t / c["speed"], x) for t, x in keys]
     if c["reverse"]:
         keys = [(max(0.0, span - t), x) for t, x in reversed(keys)]
-    return follow.expr(keys)
+    return follow.expr(keys), native, window
 
 
 def graph(n: dict) -> tuple[list[str], str]:
@@ -151,7 +156,15 @@ def graph(n: dict) -> tuple[list[str], str]:
         """Filters that bring a picture to the output size the way the clip asks, from `label` to a new label."""
         fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
         if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
-            fx = "(" + follow_expr(c, float(fps), (w, h)) + ")"
+            path, native, window = follow_expr(c, float(fps), (w, h))
+            fx = "(" + path + ")"
+            if window > native + 0.01:  # the subject needs more than the frame holds: show the picture a little
+                fw = round(w * 1 / window / 2) * 2  # smaller, over a blurred fill, and follow inside it
+                parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale={w}:{h}:force_original_aspect_ratio=increase,"
+                             f"crop={w}:{h},boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];"
+                             f"[{tag}b]scale={fw}:-2,crop={w}:ih:'max(0,min(iw-ow,{fx}*iw-ow/2))':0[{tag}fg];"
+                             f"[{tag}bg][{tag}fg]overlay=0:(H-h)/2[{tag}f]")
+                return f"[{tag}f]"
         if c["fit"] == "blur":
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
                          f"boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];"
