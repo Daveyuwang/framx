@@ -259,7 +259,7 @@ def tempo_period(onset: np.ndarray) -> float:
     if len(lags) < 3:
         return fr * 0.5
     bpm = 60 * fr / lags
-    score = ac[lags] * np.exp(-0.5 * (np.log2(bpm / 120) / 1.0) ** 2)
+    score = ac[lags] * np.exp(-0.5 * (np.log2(bpm / 120) / 0.7) ** 2)
     k = int(np.argmax(score))
     if 0 < k < len(lags) - 1:  # between-frame precision from a parabola through the peak
         a, b, c = score[k - 1], score[k], score[k + 1]
@@ -302,14 +302,110 @@ def track(onset: np.ndarray, period: float) -> np.ndarray:
     return beats[keep[0]:keep[-1] + 1] if len(keep) else beats
 
 
+def grid(beats: np.ndarray) -> np.ndarray | None:
+    """One fixed grid through the beats when nearly all of them sit on it, else None. Produced music keeps one
+    tempo, so the few beats off the grid are the tracker following off-beat accents for a while."""
+    gaps = np.diff(beats)
+    p0 = float(gaps[np.abs(gaps / np.median(gaps) - 1) < 0.15].mean())  # a mean, finer than the frames' 11.6 ms steps
+    best = (0.0, p0, 0.0)
+    for p in p0 * (1 + np.linspace(-0.006, 0.006, 241)):  # the period to 0.005 %, so the grid holds over minutes
+        phase = np.angle(np.exp(2j * np.pi * beats / p).mean()) * p / (2 * np.pi)
+        off = (beats - phase + p / 2) % p - p / 2
+        best = max(best, (float((np.abs(off) < 0.08 * p).mean()), p, phase))
+    share, p, phase = best
+    if share < 0.6:
+        return None
+    k = np.round((beats - phase) / p)
+    on = np.abs(beats - phase - k * p) < 0.08 * p
+    slope, t0 = np.polyfit(k[on], beats[on], 1)
+    return t0 + slope * np.arange(k[0], k[-1] + 1)
+
+
+def beat_features(x: np.ndarray, beats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per beat: the harmony (energy per pitch class, 30 Hz to 4 kHz, bass notes included) and the timbre (the
+    shape of the spectrum over 16 bands, 60 Hz to 10 kHz, without its overall level)."""
+    n, hop = 4096, 2048
+    f = np.fft.rfftfreq(n, 1 / ARATE)
+    band = (f > 30) & (f < 4000)
+    pc = np.round(12 * np.log2(f[band] / 440)).astype(int) % 12
+    edges = np.geomspace(60, 10000, 17)
+    which = np.digitize(f, edges) - 1
+    win = np.hanning(n).astype(np.float32)
+    frames = np.lib.stride_tricks.sliding_window_view(x, n)[::hop] if len(x) >= n else np.zeros((0, n), np.float32)
+    chroma, timbre = np.zeros((len(frames), 12)), np.zeros((len(frames), 16))
+    for a in range(0, len(frames), 256):  # in blocks, to keep memory small on long tracks
+        mag = np.abs(np.fft.rfft(frames[a:a + 256] * win, axis=1))
+        for c in range(12):
+            chroma[a:a + 256, c] = mag[:, band][:, pc == c].sum(axis=1)
+        for k in range(16):
+            timbre[a:a + 256, k] = np.log10((mag[:, which == k] ** 2).sum(axis=1) + 1e-6)
+    chroma /= chroma.sum(axis=1, keepdims=True) + 1e-9
+    timbre -= timbre.mean(axis=1, keepdims=True)
+    centre = (np.arange(len(frames)) * hop + n / 2) / ARATE
+    cut = np.searchsorted(centre, np.append(beats, beats[-1] + np.median(np.diff(beats))))
+    per = lambda v: np.array([v[a:max(a + 1, b)].mean(axis=0) if a < len(v) else np.zeros(v.shape[1]) for a, b in zip(cut[:-1], cut[1:])])
+    return per(chroma), per(timbre)
+
+
+def parts(chroma: np.ndarray, timbre: np.ndarray, level: np.ndarray, starts: list[int]) -> list[tuple[int, str]]:
+    """Where the music changes, at bar starts, and which parts are the same music again: bars are compared by
+    harmony, timbre and level, a change is where the four bars before differ from the four after (Foote's
+    novelty), and a part gets an earlier part's letter when its bars resemble that part's bars as much as
+    each part's bars resemble each other."""
+    bars = [(a, b) for a, b in zip(starts, starts[1:] + [len(level)]) if b > a]
+    if len(bars) < 8:
+        return [(starts[0] if starts else 0, "A")]
+    z = lambda v: (v - v.mean(axis=0)) / (v.std(axis=0) + 1e-9)
+    feat = np.hstack([z(np.array([chroma[a:b].mean(axis=0) for a, b in bars])),
+                      z(np.array([timbre[a:b].mean(axis=0) for a, b in bars])),
+                      3 * z(np.array([[level[a:b].mean()] for a, b in bars]))])
+    unit = feat / (np.linalg.norm(feat, axis=1, keepdims=True) + 1e-9)
+    sim = unit @ unit.T
+    n, w = len(bars), 4
+    g = np.exp(-0.5 * (np.arange(-w + 0.5, w) / (w / 2)) ** 2)
+    kernel = np.outer(g, g) * np.where((np.arange(2 * w)[:, None] < w) == (np.arange(2 * w)[None, :] < w), 1, -1)
+    pad = np.pad(sim, w, mode="edge")
+    nov = np.array([(pad[i:i + 2 * w, i:i + 2 * w] * kernel).sum() for i in range(n)])
+    peaks = [i for i in range(2, n - 1) if nov[i] >= nov[i - 1] and nov[i] > nov[i + 1] and nov[i] > nov.mean() + nov.std()]
+    cuts = []
+    for i in sorted(peaks, key=lambda i: -nov[i]):  # the clearest changes first, parts at least four bars long
+        if all(abs(i - j) >= 4 for j in cuts + [0, n]):
+            cuts.append(i)
+    edges = [0] + sorted(cuts) + [n]
+    blocks = [(a, b) for a, b in zip(edges[:-1], edges[1:])]
+    inner = [sim[a:b, a:b].mean() for a, b in blocks]
+    letters = []
+    for k, (a, b) in enumerate(blocks):
+        same = [j for j in range(k) if sim[a:b, blocks[j][0]:blocks[j][1]].mean() > 0.8 * min(inner[k], inner[j])]
+        letters.append(letters[max(same, key=lambda j: sim[a:b, blocks[j][0]:blocks[j][1]].mean())] if same
+                       else chr(ord("A") + len(set(letters))))
+    out = []
+    for (a, _), letter in zip(blocks, letters):
+        if out and out[-1][1] == letter:
+            continue  # the same music going on is one part
+        out.append((bars[a][0], letter))
+    return out
+
+
+def meter(low: np.ndarray, change: np.ndarray) -> tuple[int, int]:
+    """Beats to the bar (3 or 4) and which beat starts the first bar, from where the bass hits hardest and the
+    harmony changes most."""
+    z = lambda v: (v - v.mean()) / v.std() if v.std() else v * 0
+    d = z(low) + z(change)
+    lift = {m: [d[k::m].mean() for k in range(m)] for m in (3, 4)}
+    contrast = {m: max(v) - np.mean(v) for m, v in lift.items()}
+    m = 3 if contrast[3] > 1.5 * contrast[4] else 4  # 4/4 unless three clearly fits better
+    return m, int(np.argmax(lift[m]))
+
+
 def music(path) -> dict:
-    """What a piece of music is made of, cached per file: tempo, beats, bars (4/4 assumed), sections by
-    energy, loudness and how it ends."""
+    """What a piece of music is made of, cached per file: tempo, beats, bars (3/4 or 4/4), its parts and which
+    of them come back, loudness and how it ends."""
     p = Path(path).expanduser().resolve()
     if not p.is_file():
         raise FileNotFoundError(f"{path}: no such file")
     st = p.stat()
-    cache = CACHE / "music" / (hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|6".encode()).hexdigest()[:16] + ".json")
+    cache = CACHE / "music" / (hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|8".encode()).hexdigest()[:16] + ".json")
     if cache.exists():
         return json.loads(cache.read_text())
     x = decode(p, rate=ARATE, channels=1)[:, 0]
@@ -318,9 +414,14 @@ def music(path) -> dict:
     period = tempo_period(onset)
     z = lambda v: v / v.std() if v.std() else v
     frames = track(z(onset) + 2 * z(bass), period)  # the bass carries the pulse: a kick outweighs an off-beat hat
-    beats = [round(float((f * HOP + 512) / ARATE), 3) for f in frames]  # a frame is centred 512 samples in
-    out = {"source": str(p), "duration": round(duration, 2), "tempo": None, "steady": None, "beats": beats, "bars": [],
-           "sections": [], "loudness": None, "peak": None, "last_sound": None, "fade_out": 0.0}
+    times = (frames * HOP + 512) / ARATE  # a frame is centred 512 samples in
+    fixed = grid(times) if len(times) >= 8 else None
+    if fixed is not None:
+        times = fixed[(fixed >= 0) & (fixed < duration)]
+        frames = np.clip(np.round((times * ARATE - 512) / HOP).astype(int), 0, len(bass) - 1)
+    beats = [round(float(t), 3) for t in times]
+    out = {"source": str(p), "duration": round(duration, 2), "tempo": None, "steady": fixed is not None, "beats": beats,
+           "meter": None, "bars": [], "sections": [], "loudness": None, "peak": None, "last_sound": None, "fade_out": 0.0}
     full = decode(p)
     out["loudness"], out["peak"] = measure(full)
     hop = RATE // 10
@@ -336,26 +437,19 @@ def music(path) -> dict:
     if len(beats) >= 8:
         gaps = np.diff(beats)
         out["tempo"] = round(float(60 * (len(beats) - 1) / (beats[-1] - beats[0])), 1)  # the average over the whole track
-        out["steady"] = bool(np.std(gaps) / np.median(gaps) < 0.04)
-        low = np.array([bass[max(0, f - 2):f + 3].max() for f in frames])  # the bar starts where the bass hits hardest
-        phase = int(np.argmax([low[k::4].sum() for k in range(4)]))
-        out["bars"] = beats[phase::4]
-        # energy per beat, in dB under the loudest stretch; sections change where eight beats differ from the eight before
+        low = np.array([bass[max(0, f - 2):f + 3].max() for f in frames])
+        chroma, timbre = beat_features(x, np.array(beats))
+        m, phase = meter(low, np.concatenate([[0.0], np.abs(np.diff(chroma, axis=0)).sum(axis=1)]))
+        out["meter"], out["bars"] = m, beats[phase::m]
+        # level per beat, in dB under the loudest stretch, and the parts: where the music changes, and which return
         edges = (np.array(beats + [min(duration, beats[-1] + float(np.median(gaps)))]) * ARATE).astype(int)
         level = np.array([10 * np.log10((x[a:b] ** 2).mean() + 1e-10) for a, b in zip(edges[:-1], edges[1:])])
-        smooth = np.convolve(level, np.ones(4) / 4, "same")
-        top = np.percentile(smooth, 95)
-        starts = list(range(phase if phase else 4, len(level) - 4, 4))  # bar starts, as beat numbers
-        jump = {k: abs(level[k:k + 8].mean() - level[max(0, k - 8):k].mean()) for k in starts}
-        bounds = [0]
-        for k in sorted(starts, key=lambda k: -jump[k]):  # the biggest changes first, none within two bars of another
-            if jump[k] > 3.0 and all(abs(k - b) >= 8 for b in bounds):
-                bounds.append(k)
-        bounds = sorted(bounds) + [len(level)]
-        for a, b in zip(bounds[:-1], bounds[1:]):
+        top = np.percentile(np.convolve(level, np.ones(4) / 4, "same"), 95)
+        found = parts(chroma, timbre, level, ([0] if phase else []) + list(range(phase, len(level), m)))
+        for (a, letter), (b, _) in zip(found, found[1:] + [(len(level), "")]):
             rel = float(level[a:b].mean() - top)
             out["sections"].append({"s": beats[a], "e": round(float(edges[b] / ARATE), 2), "level": round(rel, 1),
-                                    "energy": "loud" if rel > -3 else "medium" if rel > -9 else "quiet"})
+                                    "energy": "loud" if rel > -3 else "medium" if rel > -9 else "quiet", "part": letter})
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
     return out
@@ -367,19 +461,25 @@ def music_text(m: dict) -> str:
     if not m["tempo"]:
         return f"{name}: {m['duration']:.2f} s{loud}\nno steady beat found: place cuts by ear or by the sections of your own choosing"
     beats, gap = m["beats"], 60 / m["tempo"]
-    lines = [f"{name}: {m['duration']:.2f} s, {m['tempo']:g} BPM ({'steady' if m['steady'] else 'the tempo drifts'}), "
-             f"a beat every {gap:.3f} s{loud}",
+    steady = "steady: the beats are one fixed grid" if m["steady"] else "the tempo moves: the beats follow the playing"
+    lines = [f"{name}: {m['duration']:.2f} s, {m['tempo']:g} BPM ({steady}), a beat every {gap:.3f} s{loud}",
              f"{len(beats)} beats from {beats[0]:.2f} to {beats[-1]:.2f} s. If cuts on every beat feel rushed, use the bars; "
              "if the tempo reads double or half of what the music feels like, use every second beat or the midpoints.",
-             f"bars (every fourth beat; 4/4 assumed, the first beat of the bar is a guess), {len(m['bars'])}: "
-             + " ".join(f"{b:.2f}" for b in m["bars"]),
+             f"bars ({m['meter']}/4 by where the bass hits and the chords change; the first beat of the bar is a best guess), "
+             f"{len(m['bars'])}: " + " ".join(f"{b:.2f}" for b in m["bars"]),
              "all beats: " + " ".join(f"{b:.2f}" for b in beats),
-             "sections by energy (dB under the loudest stretch):"]
+             "parts, where the harmony, sound or level changes; a letter that comes back is the same music again "
+             "(level in dB under the loudest stretch):"]
     prev = None
     for s in m["sections"]:
         step = "" if prev is None else f", {'rises' if s['level'] > prev else 'drops'} {abs(s['level'] - prev):.0f} dB here"
-        lines.append(f"  {s['s']:.2f}-{s['e']:.2f} {s['energy']} ({s['level']:+.0f} dB){step}")
+        lines.append(f"  {s['s']:.2f}-{s['e']:.2f} {s.get('part', '')} {s['energy']} ({s['level']:+.0f} dB){step}")
         prev = s["level"]
+    back = [s for s in m["sections"] if sum(x.get("part") == s.get("part") for x in m["sections"]) > 1]
+    if back:
+        top = max(back, key=lambda s: s["level"])
+        lines.append(f"the loudest part that comes back is {top['part']}, first at {top['s']:.2f} s: in a song that is "
+                     "usually the chorus or the drop")
     if m["last_sound"] is not None:
         lines.append(f"the sound ends at {m['last_sound']:.1f} s" + (f", fading over its last {m['fade_out']:.0f} s" if m["fade_out"] >= 2
                                                                     else ", on a hard stop"))

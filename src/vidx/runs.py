@@ -160,8 +160,8 @@ def outcome(tool: str, text: str) -> tuple[str, list]:
             line += ", with problems" if problems else ""
             return line, [("cuts", {"cuts": cuts, "length": float(n[1]) if n else None, "stage": "planned"})]
     if tool == "music":
-        m = re.search(r"([\d.]+) BPM", first)
-        return (f"{float(m[1]):g} BPM" if m else "no steady beat"), []
+        m, bar = re.search(r"([\d.]+) BPM", first), re.search(r"bars \((\d)/4", text)
+        return (f"{float(m[1]):g} BPM" + (f", {bar[1]} beats to the bar" if bar and bar[1] != "4" else "") if m else "no steady beat"), []
     if tool == "shots":
         m = re.search(r": (\d+) shots?", first)
         return (f"{m[1]} shot{'' if m[1] == '1' else 's'}" if m else ""), []
@@ -300,8 +300,8 @@ def first_prompt(m: dict) -> str:
              "purpose, and check_video once render has returned.",
              "Index the other videos with index_video before you read or cut them (speech=false for footage without talk)."
              if any(Path(f).suffix.lower() in VIDEO for f in more) else None,
-             "Read the music with the music tool before you place it; where cuts should follow it, put them on its "
-             "beats or bars with snap. Say where the music starts, how it ends, and how it sits against the voices."
+             "Read the music with the music tool before you place it; where cuts should follow it, give the timeline "
+             "\"snap\": \"beats\" or \"bars\" and vidx puts them exactly on the beat. Say where the music starts, how it ends, and how it sits against the voices."
              if music else None,
              "The user watches your steps in the vidx app and reviews the video there, so do not call review.",
              "End with two or three sentences on what you chose and why."]
@@ -317,6 +317,9 @@ def change_prompt(m: dict, text: str) -> str:
             "rendering. Do not call review.")
 
 
+EFFORT = "xhigh"  # how hard the agent thinks: editing choices are worth it, and runs stay a few minutes
+
+
 def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None) -> list[str]:
     server = [sys.executable, "-m", "vidx", "mcp"]
     if agent == "claude":
@@ -324,7 +327,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
                 "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__vidx",
                 "--disallowedTools", "mcp__vidx__review", "mcp__vidx__app", "--permission-mode", "dontAsk",
-                "--setting-sources", "project", "--disable-slash-commands"] + (["--model", model] if model else []) \
+                "--setting-sources", "project", "--disable-slash-commands", "--effort", EFFORT] + (["--model", model] if model else []) \
             + (["--resume", session] if session else [])
     # Codex starts MCP servers with a short list of environment variables: pass vidx's settings on, and its
     # key by name only, so it never shows in the process list
@@ -334,7 +337,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
             "mcp_servers.vidx.startup_timeout_sec=60", "mcp_servers.vidx.tool_timeout_sec=1800",
             'mcp_servers.vidx.default_tools_approval_mode="approve"', 'mcp_servers.vidx.disabled_tools=["review", "app"]',
             f"mcp_servers.vidx.env={{{plain}}}",
-            f"mcp_servers.vidx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}"]
+            f"mcp_servers.vidx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}", f'model_reasoning_effort="{EFFORT}"']
     opts = ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", str(folder)] + (["-m", model] if model else [])
     flags = [x for c in conf for x in ("-c", c)]
     return [path, "exec", *opts, *flags, *(["resume", session] if session else []), prompt]

@@ -21,6 +21,16 @@ def record(output) -> dict:
     return rec
 
 
+def parts_in(m: dict, a: dict) -> list:
+    """The music's parts where the track plays, in output seconds, with their letters."""
+    out = []
+    for s in m["sections"]:
+        t0, t1 = (a["start"] + (t - a["in"]) / a["speed"] for t in (s["s"], s["e"]))
+        if t1 > a["start"] and t0 < a["end"]:
+            out.append([round(max(t0, a["start"]), 3), s.get("part", "")])
+    return out
+
+
 def state(out: str) -> dict:
     """Everything the page shows: the timeline's clips (with their words where they are speech), its text,
     its sound with waveforms and beats, the settings, the profile."""
@@ -61,7 +71,7 @@ def state(out: str) -> dict:
             "source", "start", "end", "in", "gain", "role", "loop", "fade_in", "fade_out")},
             "under": note["under"], "duck": a["duck"]["by"] if a["duck"] else 0, "ducks": note["ducks"],
             "wave": waves["audio"][k], "beats": place(m["beats"]) if m else [], "bars": place(m["bars"]) if m else [],
-            "tempo": m["tempo"] if m else None})
+            "tempo": m["tempo"] if m else None, "parts": parts_in(m, a) if m else []})
     first = next((c for c in n["video"] if c.get("source")), None)
     info = index(first["source"]) if first else None
     names = list(dict.fromkeys(Path(c["source"]).name for c in clips if c["source"]))

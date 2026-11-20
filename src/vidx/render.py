@@ -306,7 +306,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
         "output": str(out), "mtime": out.stat().st_mtime_ns, "source": first, "timeline": n, "request": tl, "cues": cues,
         "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
         "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
-                  for c, (s, _) in list(zip(n["video"], spans))[1:]],
+                  for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
         "clipped": clipped, "card": cards[-1] if card else None,
         "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if o["kind"] == "text"],
         "sound": stats, "settings": settings}))

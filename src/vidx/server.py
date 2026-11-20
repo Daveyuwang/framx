@@ -150,7 +150,7 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
         if kind == "video":
             try:
                 m = edit.Index(f).meta
-                bits.append(f"indexed: {m['n_shots']} shots" + (f", {m['n_sentences']} sentences" if m.get("speech", True) else ", not transcribed"))
+                bits.append(f"indexed: {m['n_shots']} shot{'' if m['n_shots'] == 1 else 's'}" + (f", {m['n_sentences']} sentences" if m.get("speech", True) else ", not transcribed"))
             except (OSError, LookupError):
                 bits.append("not indexed")
         lines.append(f"{f}: " + ", ".join(bits))
@@ -191,8 +191,9 @@ def shots(
 
 @tool(annotations=READ)
 def music(file: Annotated[str, Field(description="absolute path of a music file, or of a video whose sound is music")]) -> str:
-    """What a piece of music is made of, measured on this Mac: tempo, every beat, the bars, sections by energy
-    (where it builds and drops), loudness, and how it ends. You cannot hear the track; use these times to
+    """What a piece of music is made of, measured on this Mac: tempo, every beat, the bars (3/4 or 4/4), its
+    parts (where the harmony, sound or level changes, and which parts come back, such as a chorus), loudness,
+    and how it ends. You cannot hear the track; use these times to
     choose where it starts under the video, where cuts fall, and where it should end."""
     from . import sound
     return sound.music_text(sound.music(file))
@@ -272,7 +273,8 @@ def render(
     or a timeline for anything else:
 
     {"video": [clip, ...], "overlays": [...], "audio": [...], "size": "1080x1920", "fps": 30, "captions": true,
-     "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture"}
+     "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
+     "snap": "beats"|"bars"}
 
     video plays in order; each clip is one of
       {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
@@ -294,7 +296,9 @@ def render(
       user's profile keeps. "gain": dB sets a level by hand instead, and is what applies when no voice plays at all.
       To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
       file under audio with "role": "voice": it is captioned like a clip.
-    Every clip is a whole number of frames; sound is placed to the sample and brought to "loudness" LUFS (null keeps
+    "snap" moves every cut onto the nearest beat (or bar) of the first music track by ending the clip before it
+    there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
+    ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to "loudness" LUFS (null keeps
     levels), with a limiter on the loudest peaks. Captions come from the transcripts of indexed clips and voice
     tracks. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
     file only if vidx rendered it."""

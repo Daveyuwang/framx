@@ -1053,8 +1053,10 @@ async function editor(kind, id) {
       let musics = 0, others = 1;
       st.audio.forEach((a) => {
         const M = lane(a.role === "music" ? `M${++musics}` : `A${++others}`, `${a.name}${a.under !== null ? `, ${a.under} dB under the voices` : ""}`);
+        const at = (t) => `${(100 * (t - a.start)) / (a.end - a.start)}%`;  // the music's parts, lettered: a letter that comes back is the same music
         M.append(h("span", { class: `clip a${a.role === "music" ? " m" : ""}`, style: box(a.start, a.end - a.start) },
-          wave(a.wave, a.start, a.end), h("span", { class: "name" }, a.name)));
+          wave(a.wave, a.start, a.end), ...(a.parts.length > 1 ? a.parts.map(([t, p]) => h("span", { class: "part", style: { left: at(t) } }, p)) : []),
+          h("span", { class: "name" }, a.name)));
       });
       const music = st.audio.find((a) => a.bars.length);
       if (music) {  // every bar, and every beat when there is room for them
@@ -1099,7 +1101,7 @@ async function editor(kind, id) {
     const parts = [h("b", { class: "num" }, secs(total)), target ? h("span", { class: "num" }, `of ${secs(target)}`) : null];
     if (!E.clip && (E.picks || E.plan)) parts.push(h("span", {}, (E.live === "plan" ? E.plan.stage : E.stage) === "rough" ? "rough, not rendered yet" : "planned, not rendered yet"));
     const music = E.clip?.audio.find((a) => a.tempo);
-    if (music) parts.push(h("span", { class: "num" }, `${Math.round(music.tempo)} BPM, lines mark the ${E.clip.audio.length && el.timeline.querySelector(".beat:not(.bar)") ? "beats" : "bars"}`));
+    if (music) parts.push(h("span", { class: "num" }, `${Math.round(music.tempo)} BPM, lines mark the ${E.clip.audio.length && el.timeline.querySelector(".beat:not(.bar)") ? "beats" : "bars"}${music.parts.length > 1 ? ", letters its parts" : ""}`));
     if (E.clip && E.dirty) {
       const length = E.edit.clips.filter((c) => !c.removed).reduce((t, c) => t + cutLength(c), 0);
       parts.push(h("span", { class: "over num" }, `unsaved changes, about ${secs(length)} before the end card`));

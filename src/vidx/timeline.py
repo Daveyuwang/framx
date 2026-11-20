@@ -53,7 +53,8 @@ def colour(v, what: str) -> str:
 
 def card_room(cuts: list, fps: float, length: float, card: bool) -> float:
     """What a total `length` leaves for the end card after these cuts, or ValueError when it does not fit."""
-    content = sum(max(1, round((e - s) * fps)) for s, e in cuts) / fps
+    content = sum(e - s for s, e in cuts)
+    content = max(len(cuts), round(content * fps)) / fps  # clips end on the frame nearest their exact running time
     left = length - content
     if card and not 1.0 <= left <= 3.0:
         raise ValueError(f"the cuts run {content:.2f} s, which leaves {left:.2f} s of the {length:g} s for the end card, "
@@ -117,6 +118,7 @@ def normalize(tl: dict) -> dict:
     if not 1 <= fps <= 120:
         raise ValueError(f"fps {float(fps):g}: give 1 to 120")
     frames = lambda seconds: max(1, round(Fraction(str(seconds)) * fps))
+    exact = lambda seconds: Fraction(str(seconds))
 
     video = []
     for n, c in enumerate(tl["video"], 1):
@@ -143,7 +145,7 @@ def normalize(tl: dict) -> dict:
             out["source"] = src["path"]
             if "at" in c:
                 out.update(kind="freeze", at=num(c["at"], f"{what} at", 0, src["duration"]),
-                           frames=frames(num(c.get("duration", 2), f"{what} duration", 0.04, 600)))
+                           exact=exact(num(c.get("duration", 2), f"{what} duration", 0.04, 600)))
             else:
                 a, b = num(c.get("in", 0), f"{what} in", 0), num(c.get("out", src["duration"]), f"{what} out", 0)
                 if b > src["duration"] + 0.25:
@@ -151,12 +153,13 @@ def normalize(tl: dict) -> dict:
                 if b - a < 0.02:
                     raise ValueError(f"{what}: out {b:g} must come after in {a:g}")
                 speed = num(c.get("speed", 1), f"{what} speed", 0.1, 10)
-                out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), frames=frames((b - a) / speed),
-                           gain=num(c.get("gain", 0), f"{what} gain", -60, 24), mute=bool(c.get("mute")) or not src["audio"])
+                out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), exact=exact((b - a) / speed),
+                           gain=num(c.get("gain", 0), f"{what} gain", -60, 24), mute=bool(c.get("mute")) or not src["audio"],
+                           have=src["duration"])
                 out["in"], out["out"] = round(a, 3), round(b, 3)
         elif c.get("image"):
             src = info(c["image"], what)
-            out.update(kind="image", image=src["path"], frames=frames(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
+            out.update(kind="image", image=src["path"], exact=exact(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
         elif c.get("title"):
             lines = [" ".join(str(x).split()) for x in ([c["title"]] if isinstance(c["title"], str) else c["title"])]
             lines = [x for x in lines if x]
@@ -166,10 +169,10 @@ def normalize(tl: dict) -> dict:
             if bg == "blur" and not video:
                 raise ValueError(f"{what}: background \"blur\" holds the frame before the card, and this is the first clip")
             out.update(kind="title", title=lines, background=bg if bg == "blur" else colour(bg, f"{what} background"),
-                       frames=frames(num(c.get("duration", 2.5), f"{what} duration", 0.5, 60)))
+                       exact=exact(num(c.get("duration", 2.5), f"{what} duration", 0.5, 60)))
         elif "color" in c or "colour" in c:
             out.update(kind="color", color=colour(c.get("color") or c.get("colour"), f"{what} color"),
-                       frames=frames(num(c.get("duration", 1), f"{what} duration", 0.04, 600)))
+                       exact=exact(num(c.get("duration", 1), f"{what} duration", 0.04, 600)))
         else:
             raise ValueError(f"{what}: give \"source\" with \"in\" and \"out\", or \"image\", \"title\" or \"color\" with \"duration\"")
         tr = c.get("transition")
@@ -183,15 +186,67 @@ def normalize(tl: dict) -> dict:
             out["transition"] = {"type": tr.get("type", "fade"),
                                  "frames": frames(num(tr.get("duration", 0.5), f"{what} transition duration", 0.04, 5))}
         video.append(out)
-    at = 0
-    for n, c in enumerate(video):
+    def beat_marks() -> tuple[list[Fraction], Fraction]:
+        """With "snap", where the music track's beats or bars fall in the output, and half a beat: the most a
+        cut moves, so snapping fixes where a cut lands without re-cutting the edit."""
+        to = tl.get("snap")
+        if not to:
+            return [], Fraction(0)
+        if to not in ("beats", "bars"):
+            raise ValueError(f'snap {to!r}: give "beats" or "bars"')
+        a = next((a for a in tl.get("audio") or [] if isinstance(a, dict) and a.get("source") and a.get("role", "music") == "music"), None)
+        if not a:
+            raise ValueError('snap: it moves the cuts onto the beats of a music track, and "audio" has none')
+        from .sound import music
+        f = lambda v: Fraction(str(v))
+        start, cut, speed = f(a.get("start", 0)), f(a.get("in", 0)), f(a.get("speed", 1))
+        m = music(info(a["source"], "the music")["path"])
+        got = [start + (f(b) - cut) / speed for b in m[to] if b >= cut]
+        if len(got) < 2:
+            raise ValueError(f"snap: the music has no {to} to snap to after its {float(cut):g} s")
+        return got, f(round(60 / m["tempo"], 4)) / speed / 2
+
+    def roll(c, d, end) -> bool:
+        """Move the end (or the start) of a clip d seconds later in the output, if its source has the frames."""
+        if c["kind"] == "clip":
+            key, sign = {(True, False): ("out", 1), (False, False): ("in", 1),
+                         (True, True): ("in", -1), (False, True): ("out", -1)}[(end, c["reverse"])]
+            v = c[key] + sign * float(d * Fraction(str(c["speed"])))
+            a, b = (v, c["out"]) if key == "in" else (c["in"], v)
+            if not (0 <= v <= c["have"] + 0.02 and b - a >= 0.02):
+                return False
+            c[key] = round(v, 3)
+        c["exact"] += d if end else -d
+        return True
+
+    (marks, reach), moved, far = beat_marks(), [], 0
+    at = Fraction(0)  # where the clip before ends, exactly: each clip ends on the frame nearest its running time, so
+    for n, c in enumerate(video):  # cuts placed on a beat grid stay on it however many clips there are
         t = c["transition"]["frames"] if c["transition"] else 0
+        s = at - Fraction(t) / fps
+        if marks and n + 1 < len(video):  # a roll edit: the cut moves to the nearest mark, the total stays
+            nxt = video[n + 1]
+            half = Fraction(nxt["transition"]["frames"], 2) / fps if nxt["transition"] else 0
+            cut = s + c["exact"] - half  # a transition's middle is where the cut is seen
+            m = min(marks, key=lambda x: abs(x - cut))
+            d, gap = m - cut, Fraction(1) / fps
+            ok = abs(d) <= reach and c["exact"] + d >= Fraction(t + 1) / fps and nxt["exact"] - d >= 2 * half + gap
+            if ok and roll(c, d, True):
+                if roll(nxt, d, False):
+                    moved.append(d)
+                else:
+                    roll(c, -d, True)
+                    far += 1
+            else:
+                far += 1
+        c.pop("have", None)
+        c["start"] = round(s * fps)
+        c["frames"] = max(1, round((s + c["exact"]) * fps) - c["start"])
+        at = s + c.pop("exact")
         room = min(video[n - 1]["frames"] - (video[n - 1]["transition"]["frames"] if video[n - 1]["transition"] else 0), c["frames"]) if n else 0
         if t and t >= room:
             raise ValueError(f"video clip {n + 1}: its {t / fps:.2f} s transition needs both clips to be longer than that")
-        c["start"] = at - t
-        at = c["start"] + c["frames"]
-    total, secs = at, lambda f: float(f / fps)
+    total, secs = video[-1]["start"] + video[-1]["frames"], lambda f: float(f / fps)
     duration = secs(total)
 
     def span(o, what) -> tuple[float, float]:
@@ -272,7 +327,7 @@ def normalize(tl: dict) -> dict:
             "captions": tl.get("captions"), "purpose": tl.get("purpose"),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
-            "filters": tl.get("filters")}
+            "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}
 
 
 def rate(n: dict) -> Fraction:
@@ -283,6 +338,19 @@ def times(n: dict) -> list[tuple[float, float]]:
     """Where each video clip plays in the output, in seconds."""
     f = rate(n)
     return [(float(c["start"] / f), float((c["start"] + c["frames"]) / f)) for c in n["video"]]
+
+
+def seamless(n: dict) -> set[int]:
+    """The clips that play on from the clip before without a visible change: the same file, picked up where
+    it stopped, at the same speed and framing, with no transition. The cut before such a clip is not seen."""
+    f, out = float(rate(n)), set()
+    same = ("source", "speed", "reverse", "fit", "focus", "zoom", "look", "filters")
+    for k in range(1, len(n["video"])):
+        a, b = n["video"][k - 1], n["video"][k]
+        if a["kind"] == b["kind"] == "clip" and not b["transition"] and all(a.get(x) == b.get(x) for x in same) \
+                and abs((a["in"] - b["out"]) if a["reverse"] else (b["in"] - a["out"])) <= 1.5 * a["speed"] / f:
+            out.add(k)
+    return out
 
 
 def cuts_of(n: dict) -> tuple[str, list] | None:
@@ -329,4 +397,24 @@ def describe(n: dict) -> str:
                if a["duck"] else [])
         lines.append(f"  audio {k}. {a['start']:.2f}-{a['end']:.2f} {name(a['source'])} from its {a['in']:g} s ({a['role']}), "
                      + ", ".join(extra))
+    runs, k = [], 1
+    hidden = seamless(n)
+    while k < len(n["video"]):
+        if k in hidden:
+            j = k
+            while j + 1 in hidden:
+                j += 1
+            runs.append((k, j))
+            k = j + 1
+        else:
+            k += 1
+    for a, b in runs:
+        lines.append(f"  clips {a}-{b + 1} play on in {name(n['video'][a]['source'])} without a break, so the "
+                     f"{'cut' if a == b else f'{b - a + 1} cuts'} between them {'is' if a == b else 'are'} not seen")
+    if n.get("snap"):
+        moved = n["snap"]["moved"]
+        lines.append(f"  {len(moved)} cuts snapped to the {n['snap']['to']} of the music"
+                     + (f", moved {min(moved):+.3f} to {max(moved):+.3f} s" if moved else "")
+                     + (f"; {n['snap']['far']} stayed where they were (more than half a beat from one, or no frames to spare)"
+                        if n["snap"]["far"] else ""))
     return "\n".join(lines)

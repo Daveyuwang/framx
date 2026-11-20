@@ -119,12 +119,16 @@ def clip_state(cid: str) -> dict:
     return st
 
 
+NAMING = threading.Lock()
+
+
 def output_for(video: str, purpose: str | None) -> str:
     folder = Path(settings()["clips"]).expanduser()
     stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80]
     path = folder / f"{stem}.mp4"
+    taken = {m.get("output") for m in runs.recent(200)}  # a run started a moment ago has not written its file yet
     n = 2
-    while path.exists():
+    while path.exists() or str(path) in taken:
         path, n = folder / f"{stem}-{n}.mp4", n + 1
     return str(path)
 
@@ -413,8 +417,9 @@ def handler(app: App):
                 raise ValueError("give a length between 5 and 600 seconds")
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
             want = " ".join(str(b.get("want") or "").split())
-            run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose),
-                               model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False)
+            with NAMING:  # two runs started together get two files
+                run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose),
+                                   model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False)
             runs.start(run)
             return {"id": run.id}
 

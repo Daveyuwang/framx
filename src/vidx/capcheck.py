@@ -226,7 +226,8 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     words = asr_words(audio, report) if len(audio) else []
     report(0.85, "finding cuts")
     joins = [round(t, 2) for t in rec.get("joins") or []] if rec else []
-    cut_times = sorted({round(c, 2) for c in scene_cuts(v)} | set(joins))
+    seen = [c for c in scene_cuts(v) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late
+    cut_times = sorted({round(c, 2) for c in seen} | set(joins))
     names = {"".join(tokens(n)) for n in idx.meta["names"]} if idx else set()
     r = find(ocr_events(frames), words, cut_times, names)
     sent = 0.0
