@@ -455,6 +455,54 @@ def music(path) -> dict:
     return out
 
 
+def shorten(m: dict, length: float, start: float | None = None) -> list[dict]:
+    """Ways to play a track in `length` seconds that keep its phrases whole: from `start` (or the first bar),
+    either straight through to a phrase end, or with one jump from the end of a phrase to the start of a later
+    one, so the song loses whole phrases from its middle and keeps its ending. Best first: closest to the
+    length, then jumps that land where a part begins and keep the level."""
+    bars, parts = m["bars"], m["sections"]
+    if len(bars) < 4 or not m["meter"]:
+        return []
+    bar_len = float(np.median(np.diff(bars)))
+    first = min(bars, key=lambda b: abs(b - start)) if start is not None else bars[0]
+    end = m["last_sound"] or m["duration"]
+    part_starts = [p["s"] for p in parts]
+    # phrase boundaries: every fourth bar from the first, and every part start
+    marks = sorted({round(b, 3) for k, b in enumerate(bars) if k % 4 == bars.index(min(bars, key=lambda b: abs(b - first))) % 4}
+                   | {round(p, 3) for p in part_starts} | {round(end, 3)})
+    level = lambda t: next((p["level"] for p in reversed(parts) if p["s"] <= t + 0.05), parts[0]["level"] if parts else 0.0)
+    letter = lambda t: next((p.get("part", "") for p in reversed(parts) if p["s"] <= t + 0.05), "")
+    near_part = lambda t: min((abs(t - p) for p in part_starts), default=99) < 0.1
+    plans = []
+    for x in marks:
+        if x <= first + 2 * bar_len:
+            continue
+        straight = x - first
+        if abs(straight - length) <= 2 * bar_len:
+            plans.append({"ranges": [[first, x]], "length": round(straight, 2), "joins": [],
+                          "score": abs(straight - length) + (0 if near_part(x) or x == end else 0.5 * bar_len)})
+        for y in marks:
+            if y <= x + 2 * bar_len:
+                continue
+            total = (x - first) + (end - y)
+            if abs(total - length) > 2 * bar_len or end - y < 2 * bar_len:
+                continue
+            jump = f"{x:.2f} (end of a phrase in part {letter(x - 0.05)}) to {y:.2f} (start of {'part ' + letter(y) if near_part(y) else 'a phrase in part ' + letter(y)})"
+            score = abs(total - length) + (0 if near_part(y) else 0.5 * bar_len) + 0.15 * abs(level(x - 0.05) - level(y)) \
+                + (0 if letter(y) == letter(x) or near_part(y) else 0.25 * bar_len)
+            plans.append({"ranges": [[first, x], [y, end]], "length": round(total, 2), "joins": [jump], "score": score})
+    plans.sort(key=lambda p: p["score"])
+    out, seen = [], set()
+    for p in plans:
+        key = tuple(round(v) for r in p["ranges"] for v in r)
+        if key not in seen:
+            seen.add(key)
+            out.append({k: v for k, v in p.items() if k != "score"})
+        if len(out) == 3:
+            break
+    return out
+
+
 def music_text(m: dict) -> str:
     name = Path(m["source"]).name
     loud = f", {m['loudness']:.1f} LUFS, peak {m['peak']:.1f} dBFS" if m["loudness"] is not None else ", silent"

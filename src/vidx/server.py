@@ -229,13 +229,29 @@ def shots(
 
 
 @tool(annotations=READ)
-def music(file: Annotated[str, Field(description="absolute path of a music file, or of a video whose sound is music")]) -> str:
+def music(
+    file: Annotated[str, Field(description="absolute path of a music file, or of a video whose sound is music")],
+    length: Annotated[float | None, Field(description="also say how to play it in this many seconds with its phrases "
+                                                      "whole: where to jump over whole phrases, keeping its ending")] = None,
+    start: Annotated[float | None, Field(description="with length: where in the track to begin, such as a part's start")] = None,
+) -> str:
     """What a piece of music is made of, measured on this Mac: tempo, every beat, the bars (3/4 or 4/4), its
     parts (where the harmony, sound or level changes, and which parts come back, such as a chorus), loudness,
     and how it ends. You cannot hear the track; use these times to
     choose where it starts under the video, where cuts fall, and where it should end."""
     from . import sound
-    return sound.music_text(sound.music(file))
+    m = sound.music(file)
+    text = sound.music_text(m)
+    if length:
+        plans = sound.shorten(m, float(length), start)
+        text += f"\n\nto play it in {float(length):g} s with whole phrases (in-out ranges of the file, joined back to back):"
+        for k, p in enumerate(plans, 1):
+            text += f"\n  {k}. " + " + ".join(f"{a:.2f}-{b:.2f}" for a, b in p["ranges"]) + f" = {p['length']:.2f} s" \
+                + (f"; jumps from {p['joins'][0]}" if p["joins"] else "; straight through")
+        text += ("\n  Put each range on its own audio track (start, in, end) with a short fade at the join, or cut the "
+                 "picture at the same points when the music is the video's own sound. Trim or fade the last range for "
+                 "an exact length." if plans else "\n  no way found within two bars of that length: try another start")
+    return text
 
 
 @tool(annotations=ToolAnnotations(idempotentHint=True))
