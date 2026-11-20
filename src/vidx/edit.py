@@ -1,0 +1,266 @@
+"""Read a video's index and plan cuts on it. Standard library only.
+
+Times are seconds in the source video. A cut list is a list of [start, end] pairs in output order;
+the rendered video plays them back to back.
+"""
+import hashlib
+import json
+import math
+import os
+import re
+from pathlib import Path
+
+CACHE = Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
+STOP = set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
+           "were what when with you your".split())
+
+
+def index_dir(video) -> Path:
+    """Where the index of a file lives, keyed by its path, size and modification time."""
+    p = Path(video).expanduser().resolve()
+    st = p.stat()
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:10]
+    return CACHE / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
+
+
+class Index:
+    """The built index of one video: meta, words, sentences and shots."""
+
+    def __init__(self, video):
+        p = Path(video).expanduser()
+        if not p.is_file():
+            raise FileNotFoundError(f"{video}: no such file")
+        self.dir = index_dir(p)
+        if not (self.dir / "meta.json").exists():
+            raise LookupError(f"{video} is not indexed yet: index it first (index_video, or vidx index)")
+        load = lambda name: json.loads((self.dir / f"{name}.json").read_text())
+        self.meta, self.words, self.sentences, self.shots = load("meta"), load("words"), load("sentences"), load("shots")
+        self.source = self.meta["source"]
+
+
+def secs(t) -> float:
+    """Seconds from 83.2, '83.2', '1:23.2' or '0:01:23.2'."""
+    return sum(float(p) * 60 ** i for i, p in enumerate(reversed(str(t).split(":"))))
+
+
+def fmt(t: float) -> str:
+    return f"{t:.2f}"
+
+
+def unsure(w: dict) -> bool:
+    """A word Whisper was unsure of that no cloud check or name fix settled. On two TED talks, words
+    below p 0.5 were still right about 80% of the time, so only p < 0.3 is flagged."""
+    return w.get("p", 1.0) < 0.3 and not w.get("src")
+
+
+def shown(w: dict) -> str:
+    return w["w"] + ("(?)" if unsure(w) else "")
+
+
+def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> str:
+    """Sentences with their times, shot changes and long pauses (or one word per line) from start to
+    end, up to about `limit` characters; the last line then says where to continue."""
+    lo, hi = secs(start) if start is not None else 0.0, secs(end) if end is not None else math.inf
+    if words:
+        items = [(w["s"], f"{fmt(w['s'])}-{fmt(w['e'])} {shown(w)}") for w in idx.words if w["e"] >= lo and w["s"] <= hi]
+    else:
+        items, shots = [], [sh for sh in idx.shots if sh["i"] > 0 and lo <= sh["s"] <= hi]
+        k = 0
+        for s in idx.sentences:
+            if s["e"] < lo or s["s"] > hi:
+                continue
+            while k < len(shots) and shots[k]["s"] <= s["s"]:
+                items.append((shots[k]["s"], f"  -- shot {shots[k]['i']} starts at {fmt(shots[k]['s'])} --"))
+                k += 1
+            text = " ".join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1])
+            items.append((s["s"], f"[{fmt(s['s'])}-{fmt(s['e'])}] {text}"))
+            if s["gap_after"] >= 1.5:
+                items.append((s["e"], f"  (pause {s['gap_after']:.1f} s)"))
+    lines, size = [], 0
+    for t, line in items:
+        if size + len(line) > limit:
+            lines.append(f"... more: call again with start={t:.2f}")
+            break
+        lines.append(line)
+        size += len(line) + 1
+    return "\n".join(lines) or "no speech in this range"
+
+
+def tokens(text: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z0-9']+", text.lower()) if t not in STOP]
+
+
+def search(idx: Index, query: str, top=8, context=0) -> str:
+    """Sentences ranked by the query's keywords (rarer words weigh more); an exact phrase ranks first."""
+    sents = idx.sentences
+    docs = [set(tokens(s["text"])) for s in sents]
+    q = set(tokens(query))
+    df = {t: sum(t in d for d in docs) for t in q}
+    phrase = " ".join(re.findall(r"[a-z0-9']+", query.lower()))
+    scored = []
+    for s, d in zip(sents, docs):
+        score = sum(math.log(1 + len(docs) / (1 + df[t])) for t in q if t in d)
+        if phrase and phrase in " ".join(re.findall(r"[a-z0-9']+", s["text"].lower())):
+            score += 10
+        if score > 0:
+            scored.append((score, s))
+    out = []
+    for _, s in sorted(scored, key=lambda x: -x[0])[:top]:
+        out.append(f"[{fmt(s['s'])}-{fmt(s['e'])}] {s['text']}")
+        for j in range(1, context + 1):
+            if s["i"] + j < len(sents):
+                c = sents[s["i"] + j]
+                out.append(f"    +{j} [{fmt(c['s'])}-{fmt(c['e'])}] {c['text']}")
+    return "\n".join(out) or "no matching sentence"
+
+
+def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
+    """Move a cut's edges to the quiet points between words, never inside a word; with `sentences`,
+    widen it to whole sentences first. None when the cut holds no words."""
+    words, sents = idx.words, idx.sentences
+    first = next((k for k, w in enumerate(words) if w["e"] > start), None)
+    if first is None:
+        return None
+    w = words[first]
+    if w["s"] < start and start > (w["s"] + w["e"]) / 2:
+        first += 1
+    last = max((k for k, w in enumerate(words) if w["s"] < end), default=None)
+    if last is None:
+        return None
+    w = words[last]
+    if w["e"] > end and end < (w["s"] + w["e"]) / 2:
+        last -= 1
+    if first >= len(words) or last < first:
+        return None
+    if sentences:
+        first = next(s["w0"] for s in sents if s["w0"] <= first <= s["w1"])
+        last = next(s["w1"] for s in sents if s["w0"] <= last <= s["w1"])
+    before = words[first - 1]["cut_after"] if first > 0 else max(0.0, words[0]["s"] - 0.15)
+    return {"s": round(max(before, words[first]["s"] - 0.2), 2), "e": round(min(words[last]["cut_after"], words[last]["e"] + 0.25), 2)}
+
+
+def edges(words: list[dict], s: float, e: float) -> tuple[int, int] | None:
+    """Indices of the first and last word inside a cut, by word midpoint (Whisper's word edges are
+    only good to about 0.1 s), or None."""
+    inside = [k for k, w in enumerate(words) if s <= (w["s"] + w["e"]) / 2 <= e]
+    return (inside[0], inside[-1]) if inside else None
+
+
+def fit(idx: Index, cuts: list, target: float) -> list:
+    """Move cut edges inside the pauses around them so the cuts add up to `target` seconds, as far as
+    the pauses allow."""
+    words = idx.words
+    delta = target - sum(e - s for s, e in cuts)
+    room = []  # how far each edge may move: ((start toward longer, toward shorter), (end ...))
+    for s, e in cuts:
+        k = edges(words, s, e)
+        if not k:
+            room.append(((0.0, 0.0), (0.0, 0.0)))
+            continue
+        f, l = k
+        lo_s = max(words[f - 1]["e"] + 0.05 if f > 0 else 0.0, s - 1.0)
+        hi_s = words[f]["s"] - 0.03
+        lo_e = words[l]["e"] + 0.03
+        hi_e = min(words[l + 1]["s"] - 0.05 if l + 1 < len(words) else e + 1.0, e + 1.0)
+        room.append(((max(0.0, s - lo_s), max(0.0, hi_s - s)), (max(0.0, hi_e - e), max(0.0, e - lo_e))))
+    side = 0 if delta > 0 else 1
+    capacity = sum(r[0][side] + r[1][side] for r in room)
+    use = min(1.0, abs(delta) / capacity) if capacity else 0.0
+    sign = 1 if delta > 0 else -1
+    return [[round(s - sign * use * r[0][side], 3), round(e + sign * use * r[1][side], 3)] for (s, e), r in zip(cuts, room)]
+
+
+def check(idx: Index, cuts: list, target=None) -> list[str]:
+    """Problems to fix before rendering: an edge inside a word, a cut that starts or ends
+    mid-sentence, overlapping cuts, words Whisper was unsure of, and the wrong length."""
+    words, problems = idx.words, []
+    sent_of = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
+    for n, (s, e) in enumerate(cuts, 1):
+        for m, (s2, e2) in enumerate(cuts[:n - 1], 1):
+            if s < e2 and s2 < e:
+                problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}) overlaps cut {m} ({fmt(s2)}-{fmt(e2)}): the same speech would play twice")
+        k = edges(words, s, e)
+        if not k:
+            continue
+        f, l = k
+        for t in (s, e):
+            w = next((w for w in words[max(0, f - 2):l + 3] if w["s"] + 0.03 < t < w["e"] - 0.03), None)
+            at_quiet_point = any(abs(t - x["cut_after"]) <= 0.02 for x in words[max(0, f - 2):l + 2])
+            if w and not at_quiet_point:
+                problems.append(f"cut {n}: edge {fmt(t)} is inside the word {w['w']!r} ({fmt(w['s'])}-{fmt(w['e'])})")
+        if sent_of[f]["w0"] != f:
+            problems.append(f"cut {n}: starts mid-sentence at {words[f]['w']!r}; the sentence begins at {fmt(sent_of[f]['s'])}")
+        if sent_of[l]["w1"] != l:
+            problems.append(f"cut {n}: ends mid-sentence after {words[l]['w']!r}; the sentence ends at {fmt(sent_of[l]['e'])}")
+        problems += [f"cut {n}: Whisper was unsure of {w['w']!r} at {fmt(w['s'])} (p {w['p']:.2f}); listen to it or leave it out"
+                     for w in words[f:l + 1] if unsure(w)]
+    length = sum(e - s for s, e in cuts)
+    if target and abs(length - target) > 0.05:
+        problems.append(f"length {length:.2f} s, target {target:g} s: add or drop a sentence; the pauses around the cuts "
+                        "cannot absorb the difference")
+    return problems
+
+
+def captions(idx: Index, cuts: list, max_chars=42) -> list[tuple[float, float, str]]:
+    """Caption cues in output time for cuts played back to back: a cue never runs past its cut, and
+    breaks at sentence ends, pauses over 0.6 s, 3 s of speech or max_chars."""
+    cues, t_out = [], 0.0
+    for s, e in cuts:
+        cur = []
+        for w in (w for w in idx.words if w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
+            ws, we = t_out + max(0.0, w["s"] - s), t_out + min(w["e"], e) - s
+            text = " ".join(x[2] for x in cur + [(ws, we, w["w"])])
+            if cur and (len(text) > max_chars or we - cur[0][0] > 3.0 or ws - cur[-1][1] > 0.6):
+                cues.append(cur)
+                cur = []
+            cur.append((ws, we, w["w"]))
+            if re.search(r"[.?!][\"')\]]*$", w["w"]):
+                cues.append(cur)
+                cur = []
+        if cur:
+            cues.append(cur)
+        t_out += e - s
+    lines = []
+    for n, cue in enumerate(cues):
+        start, end = cue[0][0], cue[-1][1] + 0.15
+        if n + 1 < len(cues):
+            end = min(end, cues[n + 1][0][0] - 0.01)
+        lines.append((round(start, 3), round(max(end, start + 0.3), 3), " ".join(c[2] for c in cue)))
+    return lines
+
+
+def srt(cues: list) -> str:
+    def ts(t):
+        ms = int(round(t * 1000))
+        return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+    return "".join(f"{i + 1}\n{ts(s)} --> {ts(e)}\n{t}\n\n" for i, (s, e, t) in enumerate(cues))
+
+
+def plan(idx: Index, cuts: list, target=None, sentences=True) -> dict:
+    """Snap every cut to the quiet points between words (widened to whole sentences unless
+    sentences=False), fit the total to `target` seconds inside the pauses, then check the result."""
+    out, notes = [], []
+    for n, (s, e) in enumerate(cuts, 1):
+        s, e = secs(s), secs(e)
+        r = snap(idx, s, e, sentences)
+        if r:
+            out.append([r["s"], r["e"]])
+        else:
+            out.append([round(s, 2), round(e, 2)])
+            notes.append(f"cut {n} ({fmt(s)}-{fmt(e)}) has no speech; kept as given")
+    if target:
+        out = fit(idx, out, target)
+    texts = []
+    for s, e in out:
+        k = edges(idx.words, s, e)
+        texts.append(" ".join(shown(w) for w in idx.words[k[0]:k[1] + 1]) if k else "(no speech)")
+    return {"cuts": out, "length": round(sum(e - s for s, e in out), 3), "texts": texts, "notes": notes,
+            "problems": check(idx, out, target)}
+
+
+def plan_report(p: dict) -> str:
+    lines = [f"cuts: {json.dumps(p['cuts'])}", f"length: {p['length']:.2f} s"]
+    lines += [f"{n}. [{fmt(s)}-{fmt(e)}] {t}" for n, ((s, e), t) in enumerate(zip(p["cuts"], p["texts"]), 1)]
+    lines += p["notes"]
+    lines.append("problems:\n" + "\n".join(f"- {x}" for x in p["problems"]) if p["problems"] else "problems: none")
+    return "\n".join(lines)

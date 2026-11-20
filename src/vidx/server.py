@@ -1,0 +1,130 @@
+"""vidx as an MCP server over stdio."""
+import functools
+import subprocess
+from typing import Annotated, Literal
+
+import anyio
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp_types import ToolAnnotations
+from pydantic import Field
+
+from . import __version__, edit
+
+INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Times are seconds in the source video.
+1. index_video, once per file: Whisper transcribes it with word timing on this Mac (about a minute per 8 to 10
+   minutes of video the first time; cached after). Pass names (people, products) to get their spelling right.
+2. transcript and search: read what is said and when.
+3. plan_cuts: give [start, end] pairs in output order. It moves every edge to the quiet point between words,
+   widens cuts to whole sentences, fits an optional target length inside the pauses, and lists problems.
+4. render the cuts plan_cuts returned. Captions come from the transcript and never run past their cut.
+5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
+Always pass absolute paths."""
+
+mcp = MCPServer("vidx", instructions=INSTRUCTIONS, version=__version__)
+READ = ToolAnnotations(readOnlyHint=True)
+Video = Annotated[str, Field(description="absolute path of the source video")]
+Cuts = Annotated[list[list[float]], Field(description="[start, end] pairs in seconds of the source video, in output order")]
+
+
+def progress(ctx: Context):
+    return lambda frac, msg: anyio.from_thread.run(ctx.report_progress, round(100 * frac, 1), 100.0, msg)
+
+
+def tool(**kw):
+    """mcp.tool, with expected failures (a missing file, a video not indexed yet, bad input, ffmpeg
+    errors) passed to the model as messages; the SDK shows other exceptions only as a bare error."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+                raise ToolError(str(e)) from None
+        return mcp.tool(**kw)(wrapper)
+    return deco
+
+
+@tool(annotations=ToolAnnotations(idempotentHint=True))
+def index_video(
+    video: Video,
+    ctx: Context,
+    names: Annotated[list[str] | None, Field(description="names and terms that may be spoken, spelled as they "
+                                                          "should appear in captions; replaces the earlier list")] = None,
+    cloud: Annotated[bool | None, Field(description="send the short stretches the two local transcriptions disagree "
+                                                    "on to the configured cloud listener; default: on when configured")] = None,
+) -> str:
+    """Transcribe a video on this Mac with word timing, find its shots and the quiet points between words.
+    Required once per file before the other tools. Called again without names or cloud, it returns the
+    existing index; with them, it redoes only the stages they change."""
+    from .index import build, summary
+    return summary(build(video, names, cloud, progress(ctx)))
+
+
+@tool(annotations=READ)
+def transcript(
+    video: Video,
+    start: Annotated[float | None, Field(description="from this time in seconds")] = None,
+    end: Annotated[float | None, Field(description="to this time in seconds")] = None,
+    words: Annotated[bool, Field(description="one word per line with its exact timing")] = False,
+) -> str:
+    """What is said, as "[start-end] sentence" lines, with shot changes and pauses over 1.5 s. Words Whisper
+    was unsure of are marked (?). A long transcript stops with the start time to continue from."""
+    return edit.transcript(edit.Index(video), start, end, words)
+
+
+@tool(annotations=READ)
+def search(
+    video: Video,
+    query: Annotated[str, Field(description="keywords or an exact phrase")],
+    top: int = 8,
+    context: Annotated[int, Field(description="also show this many following sentences")] = 0,
+) -> str:
+    """Find the sentences that best match keywords or a phrase, with their times."""
+    return edit.search(edit.Index(video), query, top, context)
+
+
+@tool(annotations=READ)
+def plan_cuts(
+    video: Video,
+    cuts: Cuts,
+    target: Annotated[float | None, Field(description="wanted total length in seconds")] = None,
+    whole_sentences: Annotated[bool, Field(description="widen every cut to whole sentences")] = True,
+) -> str:
+    """Make a rough cut list safe to render: every edge moves to the quiet point between words, cuts widen to
+    whole sentences, and the total fits the target inside the pauses. Returns the cuts to render, what each
+    one says, and the problems left (cuts inside words or sentences, overlaps, unsure words, wrong length)."""
+    return edit.plan_report(edit.plan(edit.Index(video), cuts, target, whole_sentences))
+
+
+@tool()
+def render(
+    video: Video,
+    cuts: Cuts,
+    output: Annotated[str, Field(description="absolute path of the new .mp4 file")],
+    captions: Annotated[bool, Field(description="burn in captions from the transcript")] = True,
+    size: Annotated[str | None, Field(description='output size such as "1080x1920" for vertical video; default: '
+                                                  "the source size")] = None,
+    fit: Annotated[Literal["crop", "pad"], Field(description="fill a new aspect ratio by cropping or by adding bars")] = "crop",
+) -> str:
+    """Render the cuts back to back into a new video with ffmpeg. Use the cuts plan_cuts returned. Captions
+    come from the transcript and never run past their cut; an .srt copy is written next to the video."""
+    from .render import render as run, report
+    return report(run(edit.Index(video), cuts, output, captions, size, fit))
+
+
+@tool(annotations=READ)
+def check_video(
+    video: Annotated[str, Field(description="absolute path of a rendered video")],
+    ctx: Context,
+    source: Annotated[str | None, Field(description="the source video; known already for videos vidx rendered")] = None,
+) -> str:
+    """Compare the captions burned into a video with its sound: OCR reads the captions, Whisper hears the
+    words. Reports caption words that differ from the speech and captions that stay on screen past a cut.
+    Takes about a minute per minute of video."""
+    from .capcheck import report_text, run
+    return report_text(run(video, source, None, progress(ctx)))
+
+
+def serve():
+    mcp.run("stdio")

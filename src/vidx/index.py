@@ -1,0 +1,517 @@
+"""Build the index of a video on this Mac: a word-timed transcript with quiet cut points between
+words, sentences and shots.
+
+With a cloud listener configured (see cloud.py), a second local decode runs with shifted chunks and
+no word timing. The two decodes disagree mostly where one of them misheard or hallucinated; only
+those stretches, with a second of context, are sent to the cloud model, and the version it agrees
+with is kept. Words both decodes got wrong leave no disagreement, so unsure non-dictionary words get
+a cloud listen too. Last, near misses of the names given are corrected.
+"""
+import difflib
+import fcntl
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__, cloud
+from .edit import CACHE, index_dir
+from .media import SR, load_audio, probe
+
+ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
+HOP = 0.01    # energy envelope hop, seconds
+CHUNK = 60.0  # seconds per Whisper call; each chunk ends at the quietest point near this length
+# Greedy decoding without conditioning on the previous text. Whisper's default (condition on the
+# previous text, decode again at a higher temperature when a chunk looks bad) produced long
+# repetition loops on a 20-minute talk: 13.85% word error rate against its human transcript,
+# against 5.25% with these settings, which also decode about 3x faster.
+DECODE = {"condition_on_previous_text": False, "temperature": 0.0}
+VERSION = 1      # of the index format and pipeline; a build skips nothing made by another version
+CONTEXT = 1.0    # seconds of audio sent on each side of a disagreement
+MAX_CLIP = 10.0  # longest clip sent; a longer disagreement is a hallucination in one decode
+NON_SPEECH = re.compile(r"^[\[(]?(laughter|applause|music|cheering)[\])]?[.,!]?$", re.I)
+DISCOURSE = {"uh", "um", "ah", "er", "mm", "hmm", "you", "know", "like", "i", "mean", "so", "and", "yeah", "right",
+             "kind", "of", "sort", "well", "just", "really", "actually", "basically", "oh", "okay"}
+# Spellings of the same words, for comparing transcripts.
+SAME = {"im": "i am", "youre": "you are", "theyre": "they are", "gonna": "going to", "wanna": "want to",
+        "gotta": "got to", "cannot": "can not", "cant": "can not", "ok": "okay"}
+SAME.update({w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve "
+                                             "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())})
+SMALL = set("a an and as at but for i in is it of on or so the to with".split())
+
+
+def asr_model(report=lambda frac, msg: None) -> str:
+    """The Whisper model's folder: downloaded on first use (about 1.6 GB), then loaded without any
+    network access."""
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import LocalEntryNotFoundError
+    try:
+        return snapshot_download(ASR_MODEL, local_files_only=True)
+    except LocalEntryNotFoundError:
+        report(0.0, f"downloading the speech model {ASR_MODEL} (first use only, about 1.6 GB)")
+        return snapshot_download(ASR_MODEL)
+
+
+def dictionary() -> set[str]:
+    path = Path("/usr/share/dict/words")
+    return {w.lower() for w in path.read_text().split()} if path.exists() else set()
+
+
+# --- audio and transcription ---
+
+def energy_db(audio: np.ndarray) -> np.ndarray:
+    """RMS level in dB over 20 ms every 10 ms."""
+    hop, win = int(SR * HOP), int(SR * 0.02)
+    if len(audio) < win:
+        audio = np.pad(audio, (0, win - len(audio)))
+    frames = np.lib.stride_tricks.sliding_window_view(audio, win)[::hop]
+    ms = np.concatenate([(frames[i:i + 65536] ** 2).mean(axis=1) for i in range(0, len(frames), 65536)])
+    return 20 * np.log10(np.sqrt(ms) + 1e-6)
+
+
+def quietest(db: np.ndarray, a: float, b: float) -> tuple[float, float]:
+    i, j = max(0, int(a / HOP)), min(len(db), int(b / HOP) + 1)
+    if j <= i:
+        return round(a, 3), float(db[min(i, len(db) - 1)])
+    k = i + int(np.argmin(db[i:j]))
+    return round(k * HOP + 0.01, 3), round(float(db[k]), 1)
+
+
+def chunk_bounds(db: np.ndarray, total: float, offset: float = 0.0) -> list[float]:
+    bounds = [0.0]
+    if offset and total > CHUNK:
+        bounds.append(quietest(db, offset - 8, offset + 8)[0])
+    while total - bounds[-1] > CHUNK * 1.5:
+        bounds.append(quietest(db, bounds[-1] + CHUNK - 8, bounds[-1] + CHUNK + 8)[0])
+    return bounds + [total]
+
+
+def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, report) -> list[dict]:
+    """Whisper on each chunk. Saved after every chunk, so an interrupted build resumes where it stopped.
+    Untimed words get times spread evenly over their segment ("approx")."""
+    import mlx_whisper
+    state = _read(path)
+    if not state or state["bounds"] != bounds:
+        state = {"bounds": bounds, "chunks": []}
+    n = len(bounds) - 1
+    model = asr_model(report) if len(state["chunks"]) < n else None
+    for i in range(len(state["chunks"]), n):
+        report(i / n, f"chunk {i + 1} of {n}")
+        a, b = bounds[i], bounds[i + 1]
+        r = mlx_whisper.transcribe(audio[int(a * SR):int(b * SR)], path_or_hf_repo=model, language="en",
+                                   word_timestamps=timed, **DECODE)
+        words = []
+        for seg in r["segments"]:
+            if timed:
+                words += [{"w": w["word"].strip(), "s": round(w["start"] + a, 3), "e": round(w["end"] + a, 3),
+                           "p": round(w["probability"], 3)} for w in seg.get("words", []) if w["word"].strip()]
+                continue
+            ws = seg["text"].split()
+            for k, w in enumerate(ws):
+                s = a + seg["start"] + (seg["end"] - seg["start"]) * k / len(ws)
+                e = a + seg["start"] + (seg["end"] - seg["start"]) * (k + 1) / len(ws)
+                words.append({"w": w, "s": round(s, 3), "e": round(e, 3), "cut_after": round(e, 3), "cut_db": 0.0, "approx": True})
+        state["chunks"].append(words)
+        _write(path, state)
+    return [w for c in state["chunks"] for w in c]
+
+
+def add_cut_points(words: list[dict], db: np.ndarray, duration: float) -> list[dict]:
+    """For every gap between words, the quietest 10 ms point (searched slightly into the neighbouring
+    words, since Whisper's word edges are only accurate to about 0.1 s)."""
+    for k, w in enumerate(words):
+        nxt = words[k + 1]["s"] if k + 1 < len(words) else min(duration, w["e"] + 0.5)
+        lo, hi = w["e"] - 0.06, max(w["e"] - 0.06, nxt + 0.06)
+        if k + 1 < len(words):
+            hi = min(hi, words[k + 1]["e"] - 0.02)
+        w["cut_after"], w["cut_db"] = quietest(db, max(w["s"] + 0.02, lo), hi)
+    return words
+
+
+def build_sentences(words: list[dict]) -> list[dict]:
+    sentences, cur = [], []
+    for k, w in enumerate(words):
+        cur.append(k)
+        gap = words[k + 1]["s"] - w["e"] if k + 1 < len(words) else 0.0
+        if re.search(r"[.?!][\"')\]]*$", w["w"]) or gap > 1.2 or k + 1 == len(words):
+            first, last = words[cur[0]], words[cur[-1]]
+            sentences.append({"i": len(sentences), "s": first["s"], "e": last["e"], "w0": cur[0], "w1": cur[-1],
+                              "text": " ".join(words[j]["w"] for j in cur), "gap_after": round(gap, 2)})
+            cur = []
+    return sentences
+
+
+def detect_shots(path: Path, duration: float) -> list[dict]:
+    from scenedetect import ContentDetector, detect
+    scenes = detect(str(path), ContentDetector(threshold=27))
+    if not scenes:
+        return [{"i": 0, "s": 0.0, "e": round(duration, 3)}]
+    return [{"i": i, "s": round(a.get_seconds(), 3), "e": round(b.get_seconds(), 3)} for i, (a, b) in enumerate(scenes)]
+
+
+# --- the cloud vote ---
+
+def norm(w: str) -> list[str]:
+    return [t for t in re.split(r"[^a-z0-9]+", w.lower().replace("'", "")) if t]
+
+
+def flat(words: list[dict]) -> tuple[list[str], list[int]]:
+    toks, owner = [], []
+    for k, w in enumerate(words):
+        for t in norm(w["w"]):
+            toks.append(t)
+            owner.append(k)
+    return toks, owner
+
+
+def best(cand: list[str], got: list[str]) -> float:
+    n = len(cand)
+    return max((difflib.SequenceMatcher(None, cand, got[k:k + n + 1], autojunk=False).ratio()
+                for k in range(max(1, len(got) - n + 1))), default=0.0)
+
+
+def plausible(new: str, old: str, nxt: str) -> bool:
+    """A replacement that keeps the old word's first letter (a mishearing keeps the onset, while a
+    cloud model asked about a short clip may hear a different word altogether), of about its length,
+    and not the old word merged with the next one."""
+    return (new[:1] == old[:1] and 0.6 <= len(new) / max(1, len(old)) <= 1.7
+            and not (nxt and new.endswith(nxt) and len(new) > len(nxt)))
+
+
+def third_word(left: str | None, right: str | None, got: list[str]) -> str | None:
+    """The cloud's word after the same left neighbour or before the same right neighbour, if that gives
+    exactly one word. One side is enough, since a short clip often changes the words at its edges."""
+    cands = {got[k] for k in range(len(got))
+             if (left and k > 0 and got[k - 1] == left) or (right and k + 1 < len(got) and got[k + 1] == right)}
+    return cands.pop() if len(cands) == 1 else None
+
+
+def clips_for(spans: list[tuple[float, float]]) -> list[dict]:
+    """Group spans (with CONTEXT seconds on each side) into clips of at most MAX_CLIP seconds."""
+    clips = []
+    for n, (a, b) in enumerate(spans):
+        t0, t1 = max(0.0, a - CONTEXT), b + CONTEXT
+        if clips and t0 <= clips[-1]["t1"] and t1 - clips[-1]["t0"] <= MAX_CLIP:
+            clips[-1]["t1"] = max(clips[-1]["t1"], t1)
+            clips[-1]["items"].append(n)
+        else:
+            clips.append({"t0": t0, "t1": t1, "items": [n]})
+    return clips
+
+
+def vote(A: list[dict], B: list[dict], listen) -> tuple[list[dict], dict]:
+    """Merge decode A (timed) and decode B where they disagree, by the cloud's transcript of each stretch."""
+    at, ao = flat(A)
+    bt, bo = flat(B)
+    ops = difflib.SequenceMatcher(None, at, bt, autojunk=False).get_opcodes()
+    canon = lambda ts: "".join(SAME.get(t, t).replace(" ", "") for t in ts if t not in DISCOURSE)
+    regions, pick = [], {}
+    for op, i1, i2, j1, j2 in ops:
+        if op == "equal":
+            continue
+        # Spelling ("pre rendering" / "prerendering", "8" / "eight"), fillers and discourse words
+        # ("um", "you know"): many disagreements, none of which changes a caption.
+        if canon(at[i1:i2]) == canon(bt[j1:j2]):
+            pick[(i1, i2, j1, j2)] = "A"
+            continue
+        wa, wb = sorted({ao[i] for i in range(i1, i2)}), sorted({bo[j] for j in range(j1, j2)})
+        times = [A[k][x] for k in wa for x in "se"] + [B[k][x] for k in wb for x in "se"]
+        if max(times) - min(times) > MAX_CLIP:  # a long stretch only one decode filled: a hallucination
+            pick[(i1, i2, j1, j2)] = "A" if i2 - i1 <= j2 - j1 else "B"
+            continue
+        regions.append({"ops": (i1, i2, j1, j2), "t0": min(times), "t1": max(times)})
+    clips = clips_for([(r["t0"], r["t1"]) for r in regions])
+    heard = listen([(c["t0"], c["t1"]) for c in clips])
+
+    third = {}
+    for c, text in zip(clips, heard):
+        got = [] if isinstance(text, Exception) else [t for w in text.split() for t in norm(w)]
+        raw = {} if isinstance(text, Exception) else {"".join(norm(w)): w.strip(".,!?;:\"'") for w in text.split()}
+        for r in (regions[n] for n in c["items"]):
+            i1, i2, j1, j2 = r["ops"]
+            sa = best(at[max(0, i1 - 2):i2 + 2], got) if got else 0.0
+            sb = best(bt[max(0, j1 - 2):j2 + 2], got) if got else 0.0
+            side = "A" if sa > sb + 0.02 else "B" if sb > sa + 0.02 else ("A" if i2 - i1 <= j2 - j1 else "B")
+            # Both decodes heard a different single word, Whisper was unsure (p < 0.7), and the cloud
+            # hears a third word: take it. Without the p condition it replaced sure words too, and on
+            # longer stretches the cloud's own words did worse than the vote.
+            if i2 - i1 == 1 and j2 - j1 == 1 and A[ao[i1]]["p"] < 0.7:
+                nxt = at[i2] if i2 < len(at) else ""
+                w = third_word(at[i1 - 1] if i1 else None, nxt or None, got)
+                if w and w not in (at[i1], bt[j1]) and plausible(w, at[i1], nxt):
+                    side, third[r["ops"]] = "cloud", raw.get(w, w)
+            pick[r["ops"]] = side
+
+    out, taken_a, taken_b = [], set(), set()
+    for op, i1, i2, j1, j2 in ops:
+        side = "A" if op == "equal" else pick[(i1, i2, j1, j2)]
+        if side == "cloud":  # one word: A's timing, the cloud's spelling
+            k = ao[i1]
+            if k not in taken_a:
+                taken_a.add(k)
+                out.append(dict(A[k], w=third[(i1, i2, j1, j2)] + re.search(r"[.,!?;:]*$", A[k]["w"]).group(), src="cloud"))
+            continue
+        if side == "A":
+            idx = sorted({ao[i] for i in range(i1, i2)} - taken_a)
+            taken_a.update(idx)
+            out += [A[k] for k in idx]
+            continue
+        idx = sorted({bo[j] for j in range(j1, j2)} - taken_b)
+        taken_b.update(idx)
+        new = [dict(B[k], src="vote") for k in idx]
+        if new:  # B's times are approximate: spread its words over A's gap
+            t0 = out[-1]["e"] if out else max(0.0, new[0]["s"])
+            t1 = A[ao[i2]]["s"] if i2 < len(ao) else t0 + 0.3 * len(new)
+            step = max(0.0, t1 - t0) / len(new)
+            new = [{k: v for k, v in dict(w, s=round(t0 + step * n, 3), e=round(t0 + step * (n + 1), 3),
+                                          cut_after=round(t0 + step * (n + 1), 3)).items() if k != "approx"}
+                   for n, w in enumerate(new)]
+        out += new
+    for w in out:  # words from B have no probability; the vote stands in for it
+        w.setdefault("p", 1.0)
+    return out, {"disagreements": len(regions), "clips": len(clips), "cloud_words": len(third),
+                 "seconds": sum(c["t1"] - c["t0"] for c in clips),
+                 "failed": [str(t) for t in heard if isinstance(t, Exception)]}
+
+
+def check_rare(words: list[dict], listen, targets: dict, vocab: set[str]) -> dict:
+    """Errors both decodes share leave no disagreement. Words Whisper was unsure of (p < 0.6) that are
+    neither dictionary words nor names get a cloud listen, and are replaced where the cloud hears
+    another word of similar length between the same neighbours."""
+    common = lambda k: k in vocab or (k.endswith("s") and k[:-1] in vocab)
+    ks = ["".join(norm(w["w"])) for w in words]
+    idx = [k for k, w in enumerate(words) if w.get("p", 1.0) < 0.6 and not w.get("src") and len(ks[k]) >= 4
+           and not common(ks[k]) and ks[k] not in targets]
+    clips = clips_for([(words[k]["s"], words[k]["e"]) for k in idx])
+    heard = listen([(c["t0"], c["t1"]) for c in clips])
+    changed = 0
+    for c, text in zip(clips, heard):
+        if isinstance(text, Exception):
+            continue
+        got = [t for w in text.split() for t in norm(w)]
+        raw = {"".join(norm(w)): w.strip(".,!?;:\"'") for w in text.split()}
+        for k in (idx[n] for n in c["items"]):
+            left = ks[k - 1] if k and ks[k - 1] else None
+            right = ks[k + 1] if k + 1 < len(ks) and ks[k + 1] else None
+            w = third_word(left, right, got)
+            if w and w != ks[k] and plausible(w, ks[k], right or ""):
+                words[k] = dict(words[k], w=raw.get(w, w) + re.search(r"[.,!?;:]*$", words[k]["w"]).group(), src="cloud")
+                changed += 1
+    return {"clips": len(clips), "seconds": sum(c["t1"] - c["t0"] for c in clips), "checked": len(idx),
+            "changed": changed, "failed": [str(t) for t in heard if isinstance(t, Exception)]}
+
+
+# --- names ---
+
+def key(w: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", w.lower())
+
+
+def name_targets(names: list[str], vocab: set[str]) -> dict[str, str]:
+    """Spellings worth enforcing: CamelCase words, and capitalized words of 4+ letters that are not
+    dictionary words."""
+    out = {}
+    for t in (t.strip(".,;:!?'\"") for name in names for t in name.split()):
+        if "-" in t or not t[:1].isalpha() or any(c.isdigit() for c in t):
+            continue
+        k = key(t)
+        plural_of_word = k.endswith("s") and k[:-1] in vocab
+        if len(k) >= 4 and (re.search(r"[a-z][A-Z]", t) or (k not in vocab and not plural_of_word)):
+            out[k] = t
+    return out
+
+
+def correct(words: list[dict], targets: dict[str, str], vocab: set[str]) -> tuple[list[dict], list[str]]:
+    """Replace one or two transcript words whose letters nearly match a name ("Lama Index" -> LlamaIndex).
+    Two words only when the first is capitalized and the second is not a small word, so "like in" never
+    becomes LinkedIn; plurals and possessives of a name stay as they are."""
+    out, changes, k = [], [], 0
+    while k < len(words):
+        for n in (2, 1):
+            span = words[k:k + n]
+            s = "".join(key(w["w"]) for w in span)
+            if len(span) < n or not s:
+                continue
+            if n == 2 and (not span[0]["w"][:1].isupper() or key(span[1]["w"]) in SMALL
+                           or any(key(w["w"]) in targets for w in span)):
+                continue
+            hit = None
+            for t, spelling in targets.items():
+                if n == 1 and s == t:
+                    hit = spelling if span[0]["w"].strip(".,!?;:") != spelling else None
+                    break
+                if s in (t + "s", t + "es") or (n == 1 and s in vocab):
+                    continue
+                one_letter = len(s) == len(t) >= 5 and sum(a != b for a, b in zip(s, t)) == 1
+                if one_letter or difflib.SequenceMatcher(None, s, t).ratio() >= 0.85:
+                    hit = spelling
+                    break
+            if hit:
+                tail = re.search(r"[.,!?;:]*$", span[-1]["w"]).group()
+                out.append(dict(span[0], w=hit + tail, e=span[-1]["e"], cut_after=span[-1]["cut_after"],
+                                cut_db=span[-1]["cut_db"], src="name"))
+                changes.append(f"{' '.join(w['w'] for w in span)} -> {hit + tail}")
+                k += n
+                break
+        else:
+            out.append(words[k])
+            k += 1
+    return out, changes
+
+
+# --- the build ---
+
+def _read(path: Path):
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def _write(path: Path, obj):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+    tmp.replace(path)
+
+
+@contextmanager
+def lock(path: Path, on_wait=lambda: None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            on_wait()
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> dict:
+    """Index a video and return the index's meta. With names and use_cloud both None, an existing index
+    is returned as it is. Otherwise stages done before (transcripts, shots, cloud replies) are reused,
+    and names=None keeps the earlier names. report(fraction, message) receives progress."""
+    src = Path(video).expanduser().resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"{video}: no such file")
+    out = index_dir(src)
+    old = _read(out / "meta.json")
+    if old and old["version"] == VERSION and names is None and use_cloud is None:
+        return {**old, "reused": True}
+    cfg = cloud.config()
+    if use_cloud is None:
+        use_cloud = cfg is not None
+    if use_cloud and cfg is None:
+        raise ValueError("a cloud check needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
+    if names is None:
+        names = old["names"] if old else []
+    names = list(dict.fromkeys(n.strip() for n in names if n.strip()))
+    started = time.time()
+    with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video")):
+        info = probe(src)
+        version_file = out / "version"
+        if (version_file.read_text() if version_file.exists() else "") != str(VERSION):
+            for f in out.glob("*.json"):
+                f.unlink()
+            version_file.write_text(str(VERSION))
+        pool = ThreadPoolExecutor(1)  # shot detection decodes video on the CPU while Whisper runs on the GPU
+        shots_job = pool.submit(_cached, out / "shots.json",
+                                lambda: detect_shots(src, info["duration"]) if info["width"] else [])
+        a_end = 0.6 if use_cloud else 0.95
+        stage = lambda lo, hi, what: (lambda f, msg: report(lo + (hi - lo) * f, f"{what}: {msg}"))
+        words, stats, vocab = [], {}, dictionary()
+        if info["audio"]:
+            report(0.0, "reading the sound")
+            audio = load_audio(src)
+            db = energy_db(audio)
+            duration = len(audio) / SR
+            # One Whisper at a time on this machine.
+            with lock(CACHE / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
+                a = decode(audio, chunk_bounds(db, duration), out / "pass_a.json", True, stage(0.02, a_end, "transcribing"))
+                words = [w for w in add_cut_points(a, db, info["duration"]) if not NON_SPEECH.match(w["w"])]
+                if use_cloud:
+                    b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,
+                               stage(a_end, 0.9, "second transcription"))
+                    b = [w for w in b if not NON_SPEECH.match(w["w"])]
+            if use_cloud:
+                report(0.9, f"checking disagreements with {cfg['model']}")
+                listen = _listener(cfg, audio, ", ".join(names), out / "listens.json")
+                words, stats = vote(words, b, listen)
+                rare = check_rare(words, listen, name_targets(names, vocab), vocab)
+                failed = stats["failed"] + rare["failed"]
+                stats = {"model": cfg["model"], "host": cfg["host"], "disagreements": stats["disagreements"],
+                         "clips": stats["clips"] + rare["clips"], "seconds_sent": round(stats["seconds"] + rare["seconds"], 1),
+                         "cloud_words": stats["cloud_words"] + rare["changed"], "failed": len(failed),
+                         "error": failed[0] if failed else None}
+        name_fixes = []
+        if names:
+            words, name_fixes = correct(words, name_targets(names, vocab), vocab)
+        report(0.97, "detecting shots")
+        shots = shots_job.result()
+        pool.shutdown()
+        sentences = build_sentences(words)
+        meta = {**info, "source": str(src), "version": VERSION, "vidx": __version__,
+                "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": "en",
+                "n_words": len(words), "n_sentences": len(sentences), "n_shots": len(shots),
+                "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),
+                "unsure_words": sum(w.get("p", 1.0) < 0.3 and not w.get("src") for w in words),
+                "names": names, "name_fixes": name_fixes,
+                "cloud": {"used": True, **stats, "share_of_source": round(stats["seconds_sent"] / info["duration"], 4)}
+                if stats else {"used": False},
+                "build_seconds": round(time.time() - started, 1)}
+        for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
+            _write(out / f"{name}.json", obj)
+        report(1.0, "done")
+        return meta
+
+
+def _cached(path: Path, fn):
+    if not path.exists():
+        _write(path, fn())
+    return _read(path)
+
+
+def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path):
+    """listen(clips) -> the cloud's transcript of each (t0, t1) clip, or the error; replies are kept on
+    disk, so a rebuild sends nothing twice."""
+    cache = _read(path) or {}
+
+    def listen(clips):
+        keys = [f"{cfg['model']}|{t0:.2f}-{t1:.2f}|{names}" for t0, t1 in clips]
+        todo = [(k, c) for k, c in zip(keys, clips) if k not in cache]
+
+        def one(c):
+            try:
+                return cloud.listen(cfg, audio[int(c[0] * SR):int(c[1] * SR)], names)
+            except cloud.CloudError as e:
+                return e
+        with ThreadPoolExecutor(4) as ex:
+            got = dict(zip((k for k, _ in todo), ex.map(one, (c for _, c in todo))))
+        cache.update({k: v for k, v in got.items() if isinstance(v, str)})
+        _write(path, cache)
+        return [cache.get(k, got.get(k)) for k in keys]
+    return listen
+
+
+def summary(meta: dict) -> str:
+    size = f", {meta['width']}x{meta['height']}" if meta.get("width") else ""
+    size += f" at {meta['fps']:g} fps" if meta.get("fps") else ""
+    lines = [f"{Path(meta['source']).name}: {meta['duration']:.1f} s{size}",
+             f"speech: {meta['speech_seconds']:.0f} s in {meta['n_sentences']} sentences, {meta['n_words']} words; "
+             f"{meta['n_shots']} shots"]
+    if meta["unsure_words"]:
+        lines.append(f"{meta['unsure_words']} words Whisper was unsure of are marked (?) in the transcript")
+    c = meta["cloud"]
+    if c["used"]:
+        lines.append(f"cloud check with {c['model']} at {c['host']}: {c['disagreements']} disagreements between the two "
+                     f"local transcriptions; {c['clips']} clips, {c['seconds_sent']:.0f} s of audio "
+                     f"({c['share_of_source']:.1%} of the video) sent; {c['cloud_words']} words taken from the cloud")
+        if c["failed"]:
+            lines.append(f"cloud check failed on {c['failed']} clips, which kept the local transcript: {c['error']}")
+    else:
+        lines.append("cloud check off: everything stayed on this Mac")
+    if meta["names"]:
+        fixes = "; ".join(meta["name_fixes"]) or "none needed"
+        lines.append(f"names: {', '.join(meta['names'])} (fixed: {fixes})")
+    lines.append("returned the existing index" if meta.get("reused") else f"indexed in {meta['build_seconds']:.0f} s")
+    return "\n".join(lines)

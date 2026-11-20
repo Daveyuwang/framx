@@ -1,0 +1,269 @@
+"""Check the captions burned into a video against its own sound.
+
+Apple Vision reads the lower part of the picture ten times a second, Whisper hears the words with
+their times, and ffmpeg finds the visual cuts. Reported:
+  wrong words  caption words that differ from the words spoken while the line is on screen
+  carryover    a caption still on screen after a cut although all its words were spoken before it
+An OCR line counts as a caption when it has at least two words, stays on screen 0.3 to 8 s, and at
+least half of its words are spoken around it; other text on screen is ignored. With a cloud listener
+configured, every flagged line gets a second listen, and the three transcripts decide.
+"""
+import difflib
+import json
+import re
+import subprocess
+import tempfile
+import unicodedata
+from pathlib import Path
+
+from . import cloud, edit
+from .edit import CACHE
+from .index import DECODE, SAME, asr_model, lock
+from .media import SR, ffmpeg, load_audio
+from .render import record_path
+
+FPS = 10        # OCR samples per second
+WINDOW = 0.6    # seconds of slack around a caption when looking for its words
+STATIC = 8.0    # longer than this on screen means an overlay, not a caption
+FILLER = {"uh", "um", "ah", "er", "mm", "hmm"}
+OCR_LOOKALIKE = str.maketrans({"1": "i", "l": "i", "|": "i", "0": "o"})
+
+
+def tokens(text: str) -> list[str]:
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().replace("'", "")
+    raw = []
+    for t in re.split(r"[^a-z0-9]+", text):
+        if raw and t in ("re", "ll", "ve", "m", "d", "s", "t"):
+            raw[-1] += t  # OCR read an apostrophe as a space: "you re"
+        elif t:
+            raw.append(t)
+    return [us(x) for t in raw if t not in FILLER for x in SAME.get(t, t).split()]
+
+
+def us(t: str) -> str:  # used by tokens(), so captions and speech compare in one spelling
+    """The American spelling of common British endings ("stigmatise", "colour", "centre")."""
+    for a, b in (("isation", "ization"), ("ising", "izing"), ("ised", "ized"), ("ises", "izes"), ("ise", "ize"),
+                 ("yse", "yze"), ("tre", "ter"), ("ogue", "og")):
+        if t.endswith(a) and len(t) > len(a) + 2:
+            return t[:-len(a)] + b
+    return t[:-3] + "or" if t.endswith("our") and len(t) >= 6 else t
+
+
+def variant(cap: list[str], spoken: list[str], names: set[str]) -> bool:
+    """A caption span that is not an error: spacing, spelling or OCR look-alikes, words the alignment
+    grouped with neighbours, or one of the video's names (Whisper here has no name list)."""
+    look = lambda ts: [t.translate(OCR_LOOKALIKE) for t in ts]
+    a, b = "".join(cap), "".join(spoken)
+    return (a == b or a.translate(OCR_LOOKALIKE) == b.translate(OCR_LOOKALIKE)
+            or set(look(cap)) <= set(look(spoken)) or a in names)
+
+
+def ocr_tool() -> str:
+    """The Apple Vision helper, compiled from ocr.swift on first use."""
+    src, exe = Path(__file__).with_name("ocr.swift"), CACHE / "bin" / "ocr"
+    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            r = subprocess.run(["swiftc", "-O", str(src), "-o", str(exe)], capture_output=True, text=True)
+        except FileNotFoundError:
+            raise RuntimeError("the caption check needs Apple's Swift compiler: run xcode-select --install") from None
+        if r.returncode:
+            raise RuntimeError(f"building the OCR helper failed: {r.stderr[-500:]}")
+    return str(exe)
+
+
+def ocr_lines(video: Path) -> list[list[dict]]:
+    """Per frame of the lower 45% of the picture, FPS frames a second: [{text, conf, y}]."""
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf",  # full resolution: downscaling turns "I" into "U"
+                        f"fps={FPS},crop=iw:ih*0.45:0:ih*0.55", f"{tmp}/f%05d.png"], check=True)
+        paths = "\n".join(sorted(str(p) for p in Path(tmp).glob("f*.png")))
+        out = subprocess.run([ocr_tool()], input=paths, capture_output=True, text=True, check=True).stdout.splitlines()
+    return [[{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1]} for l in json.loads(line)["lines"] if "text" in l]
+            for line in out]
+
+
+def ocr_events(frames: list[list[dict]]) -> list[dict]:
+    """Caption candidates: runs of the same OCR line, with lines shown together joined top to bottom."""
+    open_runs, events = {}, []
+    for i, lines in enumerate(frames + [[]]):
+        t = i / FPS
+        now = {" ".join(tokens(l["text"])): l for l in lines if l["conf"] >= 0.5 and tokens(l["text"])}
+        for key in list(open_runs):
+            if key not in now:
+                events.append({**open_runs.pop(key), "t1": round(t, 2)})
+        for key, l in now.items():
+            open_runs.setdefault(key, {"t0": round(t, 2), "text": l["text"], "key": key, "y": l["y"]})
+    merged = []  # OCR flicker splits one line into runs a frame or two apart
+    for e in sorted(events, key=lambda e: e["t0"]):
+        prev = next((m for m in reversed(merged[-4:]) if m["key"] == e["key"]), None)
+        if prev and e["t0"] - prev["t1"] <= 0.25:
+            prev["t1"] = e["t1"]
+        else:
+            merged.append(e)
+    grouped = []  # a two-line caption appears and leaves as one
+    for e in merged:
+        g = next((g for g in grouped[-3:] if abs(g["t0"] - e["t0"]) <= 0.15 and abs(g["t1"] - e["t1"]) <= 0.15), None)
+        if g:
+            g["lines"].append(e)
+        else:
+            grouped.append({"t0": e["t0"], "t1": e["t1"], "lines": [e]})
+    return [{"t0": g["t0"], "t1": g["t1"], "text": " ".join(l["text"] for l in sorted(g["lines"], key=lambda l: -l["y"]))}
+            for g in grouped if 0.3 <= g["t1"] - g["t0"] <= STATIC]
+
+
+def asr_words(audio, report) -> list[dict]:
+    import mlx_whisper
+    with lock(CACHE / "asr.lock", lambda: report(0.5, "waiting for another video's transcription")):
+        r = mlx_whisper.transcribe(audio, path_or_hf_repo=asr_model(report), word_timestamps=True, language="en", **DECODE)
+    return [{"w": w["word"].strip(), "s": w["start"], "e": w["end"], "p": w["probability"]}
+            for seg in r["segments"] for w in seg.get("words", []) if w["word"].strip()]
+
+
+def scene_cuts(video: Path) -> list[float]:
+    log = subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf", "select='gt(scene,0.3)',metadata=print:file=-",
+                          "-an", "-f", "null", "-"], capture_output=True, text=True).stdout
+    return [float(x) for x in re.findall(r"pts_time:([0-9.]+)", log)]
+
+
+def find(events: list[dict], words: list[dict], cut_times: list[float], names: set[str]) -> dict:
+    text_issues, carry, n_captions = [], [], 0
+    for ev in events:
+        near = [w for w in words if w["e"] > ev["t0"] - WINDOW and w["s"] < ev["t1"] + WINDOW]
+        cap, spoken = tokens(ev["text"]), [tokens(w["w"]) for w in near]
+        flat = [t for ts in spoken for t in ts]
+        owner = [k for k, ts in enumerate(spoken) for _ in ts]
+        sm = difflib.SequenceMatcher(None, cap, flat, autojunk=False)
+        if len(cap) < 2 or sum(b.size for b in sm.get_matching_blocks()) * 2 < len(cap):
+            continue  # not a caption: text on screen that is not being spoken
+        n_captions += 1
+        for op, i1, i2, j1, j2 in sm.get_opcodes():
+            if op == "replace" and not variant(cap[i1:i2], flat[j1:j2], names):
+                p = [round(near[k]["p"], 2) for k in sorted({owner[j] for j in range(j1, j2)})]
+                text_issues.append({**ev, "shown": " ".join(cap[i1:i2]), "said": " ".join(flat[j1:j2]), "p": p})
+        heard = [near[owner[j]] for b in sm.get_matching_blocks() for j in range(b.b, b.b + b.size)]
+        for c in cut_times:
+            if ev["t0"] < c - 0.05 and ev["t1"] - c >= 0.1 and heard and max(w["e"] for w in heard) < c:
+                carry.append({**ev, "cut": c, "overhang": round(ev["t1"] - c, 2)})
+    return {"captions": n_captions, "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry}
+
+
+GLYPHS = str.maketrans({"1": "i", "l": "i", "|": "i", "!": "i", "u": "i", "0": "o"})  # in caption fonts
+
+
+def one_edit(a: str, b: str) -> bool:
+    """a and b differ by at most one inserted, deleted or changed character."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    k = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[k + 1:] == b[k + 1:] or a[k + 1:] == b[k:] or a[k:] == b[k + 1:]
+
+
+def misread(t: str, heard: list[list[str]]) -> bool:
+    """Whether OCR could have made t from words that were heard (each list in `heard` is one listener's
+    words in order): a lone glyph other than "a" or "i" (an "I" read as "U", "0" or "l"); the same word
+    up to glyphs OCR confuses ("U'd" for "I'd", "l'm" for "I'm"); a stray i or l where an apostrophe
+    was ("donit" for "don't"); or neighbouring words run together, with at most one glyph wrong
+    ("Xin" for "X in", "Dright" for "I right"). A speech recognition error is another word altogether
+    ("sabre" for "stable", "and tired" for "entire")."""
+    c = lambda s: s.translate(GLYPHS).replace("rn", "m")
+    words = {h for seq in heard for h in seq}
+    singles = {c(h) for h in words}
+    expanded = SAME.get(c(t), "").split()
+    merged = {c("".join(seq[k:k + n])) for seq in heard for n in (2, 3, 4) for k in range(len(seq) - n + 1)}
+    return ((len(t) == 1 and t not in "ai" and ("i" in words or not t.isdigit())) or c(t) in singles
+            or any(c(t[:k] + t[k + 1:]) in singles for k, ch in enumerate(t) if ch in "il1|")
+            or bool(expanded) and all(x in words for x in expanded)
+            or any(one_edit(c(t), m) for m in merged))
+
+
+def verdict(issue: dict, heard: str, drawn: set[str] | None) -> str:
+    """Two of three: a flag means Whisper disagrees with the caption. If the second listen hears the
+    caption's words, the caption is fine; if neither listener heard them, the caption is wrong, unless
+    OCR misread it. For a video vidx rendered, `drawn` holds the words actually drawn at that time."""
+    got = tokens(heard)
+    missing = [t for t in tokens(issue["shown"]) if t not in got]
+    if not missing:
+        return "caption ok"
+    if not got:
+        return "unclear"
+    is_misread = (lambda t: t not in drawn) if drawn is not None else (lambda t: misread(t, [got, tokens(issue["said"])]))
+    return "ocr misread" if all(is_misread(t) for t in missing) else "caption wrong"
+
+
+def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> dict:
+    v = Path(video).expanduser().resolve()
+    if not v.is_file():
+        raise FileNotFoundError(f"{video}: no such file")
+    rec = json.loads(record_path(v).read_text()) if record_path(v).exists() else None
+    if rec and rec["mtime"] != v.stat().st_mtime_ns:
+        rec = None  # the file changed since vidx rendered it
+    idx = edit.Index(source) if source else None
+    if rec and not idx:
+        try:
+            idx = edit.Index(rec["source"])
+        except (FileNotFoundError, LookupError):
+            pass  # the source moved or changed since: check without its transcript
+    source = idx and idx.source
+    cfg = cloud.config() if use_cloud is not False else None
+    if use_cloud and cfg is None:
+        raise ValueError("a second listen needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
+    report(0.0, "reading the captions")
+    frames = ocr_lines(v)
+    report(0.5, "transcribing the sound")
+    audio = load_audio(v)
+    words = asr_words(audio, report) if len(audio) else []
+    report(0.85, "finding cuts")
+    joins, t = [], 0.0
+    for s, e in (rec["cuts"][:-1] if rec else []):
+        t += e - s
+        joins.append(round(t, 2))
+    cut_times = sorted({round(c, 2) for c in scene_cuts(v)} | set(joins))
+    names = {"".join(tokens(n)) for n in idx.meta["names"]} if idx else set()
+    r = find(ocr_events(frames), words, cut_times, names)
+    sent = 0.0
+    for n, x in enumerate(r["text"]):
+        x["verdict"] = "not checked"
+        # For a video vidx rendered, the words drawn while the line was on screen.
+        drawn = {t for s, e, text in rec["cues"] if s < x["t1"] + 0.1 and e > x["t0"] - 0.1 for t in tokens(text)} if rec else None
+        if drawn is not None and not any(t in drawn for t in tokens(x["shown"])):
+            x["verdict"] = "ocr misread"
+        elif cfg:
+            report(0.9 + 0.1 * n / len(r["text"]), "second listen")
+            t0, t1 = max(0.0, x["t0"] - 1.0), x["t1"] + 1.0  # a second either side: clip edges lose words
+            try:
+                x["heard"] = cloud.listen(cfg, audio[int(t0 * SR):int(t1 * SR)])
+                x["verdict"] = verdict(x, x["heard"], drawn)
+                sent += t1 - t0
+            except cloud.CloudError as e:
+                x["error"] = str(e)
+    r.update(video=str(v), source=source, cloud_seconds=round(sent, 1))
+    return r
+
+
+def report_text(r: dict) -> str:
+    cuts = ", ".join(f"{c:.2f}" for c in r["cuts"])
+    lines = [f"checked {r['captions']} caption lines against {r['words']} spoken words" + (f"; cuts at {cuts}" if cuts else "")]
+    by = lambda v: [x for x in r["text"] if x["verdict"] == v]
+    line = lambda x: f'- {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}": shows "{x["shown"]}", Whisper heard "{x["said"]}"'
+    if by("caption wrong"):
+        lines.append("wrong caption words (the second listen agrees with Whisper):")
+        lines += [line(x) for x in by("caption wrong")]
+    if by("not checked"):
+        lines.append("possible wrong caption words (no second listen; Whisper's confidence in brackets):")
+        lines += [line(x) + f" {x['p']}" + (f" (second listen failed: {x['error']})" if "error" in x else "") for x in by("not checked")]
+    if by("unclear"):
+        lines.append("flags the second listen could not settle:")
+        lines += [line(x) for x in by("unclear")]
+    if r["carryover"]:
+        lines.append("captions that stay on screen past a cut:")
+        lines += [f'- {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" stays {x["overhang"]:.2f} s past the cut at {x["cut"]:.2f}'
+                  for x in r["carryover"]]
+    if not r["carryover"] and not any(by(v) for v in ("caption wrong", "not checked", "unclear")):
+        lines.append("no caption problems found")
+    if by("caption ok") or by("ocr misread"):
+        lines.append(f"dismissed: {len(by('caption ok'))} flags where the second listen heard the caption's words, "
+                     f"{len(by('ocr misread'))} OCR misreads")
+    if r["cloud_seconds"]:
+        lines.append(f"{r['cloud_seconds']:.0f} s of audio sent for second listens")
+    return "\n".join(lines)

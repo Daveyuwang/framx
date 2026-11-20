@@ -1,0 +1,25 @@
+[project]
+name = "vidx"
+dynamic = ["version"]
+description = "Edit video by its speech: a local word-timed index, safe cuts, captions, rendering and caption checks for AI agents, as an MCP server and a CLI (macOS on Apple silicon)"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "imageio-ffmpeg>=0.6",
+    "mcp>=2.3,<3",
+    "mlx-whisper>=0.4.3",
+    "numpy>=1.26",
+    "scenedetect>=0.7",
+]
+
+[project.scripts]
+vidx = "vidx.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/vidx/__init__.py"

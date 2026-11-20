@@ -1,0 +1,54 @@
+"""ffmpeg helpers. vidx runs the static ffmpeg that imageio-ffmpeg ships, so nothing else needs
+installing and every machine has the same filters (libass for captions) and encoders."""
+import re
+import subprocess
+
+import numpy as np
+
+SR = 16000  # sample rate the speech models take
+
+
+def ffmpeg() -> str:
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def probe(path) -> dict:
+    """Duration, picture size as displayed (after rotation), frame rate, and whether there is sound."""
+    err = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(path)], capture_output=True, text=True).stderr
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
+    if not m:
+        raise ValueError(f"{path}: ffmpeg cannot read it as audio or video")
+    info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3), "audio": " Audio: " in err,
+            "width": None, "height": None, "fps": None}
+    v = re.search(r" Video: (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err)
+    if v:
+        w, h = int(v[1]), int(v[2])
+        if re.search(r"rotation of -?(90|270)\.00 degrees|rotate\s*:\s*(90|270)", err):
+            w, h = h, w
+        info.update(width=w, height=h, fps=float(v[3]) if v[3] else None)
+    return info
+
+
+def rate(fps: float) -> str:
+    """The exact frame rate ffmpeg rounded for display (29.97 is 30000/1001)."""
+    for base in (24, 30, 60, 120):
+        if abs(fps - base * 1000 / 1001) < 0.01:
+            return f"{base * 1000}/1001"
+    return f"{fps:g}"
+
+
+def load_audio(path) -> np.ndarray:
+    """Mono 16 kHz float32 samples of the whole file."""
+    r = subprocess.run([ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
+                       capture_output=True)
+    if r.returncode:
+        raise RuntimeError(f"ffmpeg could not decode the sound of {path}: {r.stderr.decode(errors='replace')[-300:]}")
+    return np.frombuffer(r.stdout, dtype=np.float32)
+
+
+def mp3(samples: np.ndarray) -> bytes:
+    """A 48 kbit/s mono MP3 of 16 kHz samples, for the short clips sent to a cloud listener."""
+    return subprocess.run([ffmpeg(), "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-",
+                           "-b:a", "48k", "-f", "mp3", "-"],
+                          input=samples.astype(np.float32).tobytes(), capture_output=True, check=True).stdout

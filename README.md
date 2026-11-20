@@ -1,0 +1,79 @@
+# vidx
+
+vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, plans cuts that never land inside a word, renders them with captions, and checks the captions in the result against its sound. vidx runs as an MCP server for Claude Code and other MCP clients, and as a command line tool.
+
+## Requirements
+
+- A Mac with Apple silicon. Speech recognition runs on the GPU through MLX.
+- Python 3.12 or later, and [uv](https://docs.astral.sh/uv/).
+- For `check_video`: the Xcode command line tools (`xcode-select --install`). They provide the Swift compiler that builds the Apple Vision OCR helper on first use.
+
+vidx downloads its speech model, `mlx-community/whisper-large-v3-turbo` (about 1.6 GB), the first time it indexes a video, and works offline after that. ffmpeg comes with the `imageio-ffmpeg` package, so nothing else needs installing.
+
+## Install
+
+From a clone of this repository:
+
+```bash
+uv tool install .
+```
+
+## Use with Claude Code
+
+```bash
+claude mcp add --scope user vidx -- vidx mcp
+```
+
+Then ask for an edit, for example: "Make a 40-second vertical clip of the strongest argument in ~/Movies/talk.mp4, with captions." The agent indexes the file, reads or searches the transcript, plans and renders the cuts, and checks the result.
+
+| Tool | What it does |
+|---|---|
+| `index_video` | Transcribes the video with word timing, finds shots and the quiet points between words. Once per file; later calls return the cached index. Pass `names` to fix the spelling of people and products. |
+| `transcript` | What is said, sentence by sentence or word by word, with times, shot changes and long pauses. Words Whisper was unsure of are marked `(?)`. |
+| `search` | Sentences that match keywords or a phrase. |
+| `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge to the quiet point between words, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong. |
+| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, with captions burned in from the transcript. A caption never runs past its cut. An `.srt` copy is written next to the video. |
+| `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words and captions that stay on screen past a cut. |
+
+## Command line
+
+The same tools as commands:
+
+```bash
+vidx index talk.mp4 --names "Ada Lovelace" "Analytical Engine"
+vidx search talk.mp4 "the engine could compose music"
+vidx plan talk.mp4 '[[62.5, 80], [140.2, 151]]' --target 30
+vidx render talk.mp4 '[[62.31, 80.12], [140.05, 151.4]]' clip.mp4 --size 1080x1920
+vidx check clip.mp4
+```
+
+Indexes and render records are kept in `~/.cache/vidx` (set `VIDX_CACHE` to move them). An index belongs to one file path, size and modification time; editing or moving the video makes vidx index it again.
+
+## Optional cloud check
+
+Local transcription gets most words right but sometimes mishears a term both times it listens, and a caption then shows the wrong word. vidx can ask a cloud speech model about the doubtful stretches only. Point it at any OpenAI-compatible chat endpoint whose model accepts audio input:
+
+```bash
+claude mcp add --env VIDX_CLOUD_BASE_URL=https://api.example.com/v1 \
+  --env VIDX_CLOUD_API_KEY=your-key --env VIDX_CLOUD_MODEL=your-audio-model \
+  --transport stdio --scope user vidx -- vidx mcp
+```
+
+With these set, `index_video` runs a second local transcription with shifted chunks and no word timing. Where the two transcriptions disagree, it sends that stretch with a second of context to the cloud model and keeps the version the cloud model hears. Words Whisper was unsure of that are not dictionary words get a listen too. The names you pass go with each clip as a spelling hint. Nothing else leaves the Mac, and `index_video` reports how many seconds of audio it sent. In our tests that was 0 to 4% of a talk's audio, and 16% of a panel with several speakers. `check_video` uses the same model for a second opinion on each caption it flags. `VIDX_CLOUD_EXTRA` takes JSON to merge into every request, for provider-specific options.
+
+## How it works
+
+- **Transcription.** Whisper large-v3-turbo on MLX, in 60-second chunks that end at the quietest point nearby, with greedy decoding that does not condition on the previous text. Against the human transcripts of two TED talks (14 and 20 minutes), word error rate was 3.4% and 5.3%. Whisper's default decoding, which conditions on earlier text and retries at higher temperature, gave 4.9% and 13.9% because of repeated-phrase loops, and took about three times as long. On an M5 Mac, a 5-minute talk indexes in 30 seconds and a 14-minute talk in 72 seconds with the second transcription. Shot detection runs on the CPU at the same time.
+- **Cut points.** For every gap between words, vidx stores the quietest 10 ms point. `plan_cuts` moves cut edges there, so a cut never clips the start or end of a word.
+- **Captions.** Cues come from the word timings of each cut and break at sentence ends, pauses and 3 seconds of speech. Each cut is rendered as a whole number of frames, so sound and picture stay together across the joins.
+- **Caption check.** Apple Vision reads the lower part of the picture ten times a second, and Whisper transcribes the rendered file's own sound. A line is flagged when its words differ from the speech while it is on screen, or when it stays past a visual cut after its words have ended. With the cloud check on, each flagged line gets a second listen, and a vote among OCR, Whisper and the cloud model separates caption errors from OCR misreads.
+
+## Limitations
+
+- English speech only.
+- Apple silicon only.
+- Straight cuts only: no transitions, titles, music or speaker labels yet.
+
+## License
+
+Apache-2.0
