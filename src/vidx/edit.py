@@ -40,6 +40,27 @@ class Index:
             raise LookupError(f"{video} was indexed by another version of vidx: index it again (index_video, or vidx index)")
         self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
         self.source = self.meta["source"]
+        fixes = self.fixes()
+        if fixes:
+            at = {f"{w['s']:.2f}": k for k, w in enumerate(self.words)}
+            for t, fix in fixes.items():
+                if t in at:
+                    self.words[at[t]] = dict(self.words[at[t]], w=fix["w"], src="user")
+            for s in self.sentences:
+                s["text"] = " ".join(w["w"] for w in self.words[s["w0"]:s["w1"] + 1])
+
+    def fixes(self) -> dict:
+        """Caption words the user corrected in review, keyed by the word's start time; they apply on top of
+        every rebuild of this index."""
+        path = self.dir / "fixes.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def fix(self, k: int, text: str) -> dict:
+        fixes, w = self.fixes(), self.words[k]
+        was = fixes.get(f"{w['s']:.2f}", {}).get("was", w["w"])
+        fixes[f"{w['s']:.2f}"] = {"w": text, "was": was}
+        (self.dir / "fixes.json").write_text(json.dumps(fixes, indent=1))
+        return {"k": k, "t": w["s"], "was": w["w"], "w": text}
 
 
 def secs(t) -> float:
@@ -102,7 +123,7 @@ def tokens(text: str) -> list[str]:
     return [t for t in re.findall(r"[a-z0-9']+", text.lower()) if t not in STOP]
 
 
-def search(idx: Index, query: str, top=8, context=0) -> str:
+def rank(idx: Index, query: str, top=8) -> list[dict]:
     """Sentences ranked by the query's keywords (rarer words weigh more); an exact phrase ranks first."""
     sents = idx.sentences
     docs = [set(tokens(s["text"])) for s in sents]
@@ -116,8 +137,12 @@ def search(idx: Index, query: str, top=8, context=0) -> str:
             score += 10
         if score > 0:
             scored.append((score, s))
-    out = []
-    for _, s in sorted(scored, key=lambda x: -x[0])[:top]:
+    return [s for _, s in sorted(scored, key=lambda x: -x[0])[:top]]
+
+
+def search(idx: Index, query: str, top=8, context=0) -> str:
+    sents, out = idx.sentences, []
+    for s in rank(idx, query, top):
         out.append(f"[{fmt(s['s'])}-{fmt(s['e'])}] {s['text']}")
         for j in range(1, context + 1):
             if s["i"] + j < len(sents):
@@ -148,8 +173,15 @@ def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
     if sentences:
         first = next(s["w0"] for s in sents if s["w0"] <= first <= s["w1"])
         last = next(s["w1"] for s in sents if s["w0"] <= last <= s["w1"])
+    s, e = span(words, first, last)
+    return {"s": s, "e": e}
+
+
+def span(words: list[dict], first: int, last: int) -> list[float]:
+    """The cut that plays words first to last: 0.15 s of air outside their sound, never past the quiet
+    point between two words."""
     before = words[first - 1]["cut_after"] if first > 0 else 0.0
-    return {"s": round(max(before, words[first]["on"] - 0.15), 2), "e": round(min(words[last]["cut_after"], words[last]["off"] + 0.15), 2)}
+    return [round(max(before, words[first]["on"] - 0.15), 2), round(min(words[last]["cut_after"], words[last]["off"] + 0.15), 2)]
 
 
 def edges(words: list[dict], s: float, e: float) -> tuple[int, int] | None:

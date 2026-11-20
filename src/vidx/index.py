@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, cloud
+from . import __version__, cloud, feedback
 from .edit import CACHE, VERSION, index_dir
 from .media import SR, load_audio, probe
 
@@ -347,13 +347,13 @@ def name_targets(names: list[str], vocab: set[str]) -> dict[str, str]:
     return out
 
 
-def correct(words: list[dict], targets: dict[str, str], vocab: set[str]) -> tuple[list[dict], list[str]]:
+def correct(words: list[dict], targets: dict[str, str], vocab: set[str], spans=(2, 1)) -> tuple[list[dict], list[str]]:
     """Replace one or two transcript words whose letters nearly match a name ("Lama Index" -> LlamaIndex).
     Two words only when the first is capitalized and the second is not a small word, so "like in" never
     becomes LinkedIn; plurals and possessives of a name stay as they are."""
     out, changes, k = [], [], 0
     while k < len(words):
-        for n in (2, 1):
+        for n in spans:
             span = words[k:k + n]
             s = "".join(key(w["w"]) for w in span)
             if len(span) < n or not s:
@@ -382,6 +382,30 @@ def correct(words: list[dict], targets: dict[str, str], vocab: set[str]) -> tupl
             out.append(words[k])
             k += 1
     return out, changes
+
+
+def correct_phrases(words: list[dict], phrases: list[str]) -> tuple[list[dict], list[str]]:
+    """Fix one word of a multi-word name when the others match exactly ("Gillian Lynn" -> "Gillian Lynne").
+    Names that are dictionary words (the macOS word list has Lynne) never become one-word targets, so the
+    words around them decide; a possessive keeps its 's."""
+    words, changes = list(words), []
+    for phrase in phrases:
+        parts = [p.strip(".,;:!?'\"") for p in phrase.split()]
+        keys = [key(p) for p in parts]
+        if len(parts) < 2 or not all(keys):
+            continue
+        for k in range(len(words) - len(parts) + 1):
+            got = [re.match(r"^(.*?)((?:'s|’s)?)([.,!?;:]*)$", w["w"]).groups() for w in words[k:k + len(parts)]]
+            off = [j for j, (stem, _, _) in enumerate(got) if key(stem) != keys[j]]
+            if len(off) != 1:
+                continue
+            j = off[0]
+            stem, poss, tail = got[j]
+            if len(key(stem)) < 3 or difflib.SequenceMatcher(None, key(stem), keys[j]).ratio() < 0.8:
+                continue
+            words[k + j] = dict(words[k + j], w=parts[j] + poss + tail, src="name")
+            changes.append(f"{stem + poss + tail} -> {parts[j] + poss + tail}")
+    return words, changes
 
 
 # --- the build ---
@@ -417,8 +441,13 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
         raise FileNotFoundError(f"{video}: no such file")
     out = index_dir(src)
     old = _read(out / "meta.json")
-    if old and old["version"] == VERSION and names is None and use_cloud is None:
-        return {**old, "reused": True}
+    glossary = feedback.glossary()  # spellings the user kept in review; used here only, never sent as hints
+    current = old and old["version"] == VERSION
+    if current and names is None and use_cloud is None:
+        if old.get("glossary", []) == glossary:
+            return {**old, "reused": True}
+        with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video")):
+            return respell(out, old, glossary)
     cfg = cloud.config()
     if use_cloud is None:
         use_cloud = cfg is not None
@@ -464,9 +493,11 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
                          "clips": stats["clips"] + rare["clips"], "seconds_sent": round(stats["seconds"] + rare["seconds"], 1),
                          "cloud_words": stats["cloud_words"] + rare["changed"], "failed": len(failed),
                          "error": failed[0] if failed else None}
-        name_fixes = []
-        if names:
-            words, name_fixes = correct(words, name_targets(names, vocab), vocab)
+        name_fixes, spell = [], names + [g for g in glossary if g not in names]
+        if spell:
+            words, name_fixes = correct(words, name_targets(spell, vocab), vocab)
+            words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
+            name_fixes += more
         if words:
             words = add_cut_points(words, db, info["duration"])
         report(0.97, "detecting shots")
@@ -478,7 +509,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
                 "n_words": len(words), "n_sentences": len(sentences), "n_shots": len(shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),
                 "unsure_words": sum(w.get("p", 1.0) < 0.3 and not w.get("src") for w in words),
-                "names": names, "name_fixes": name_fixes,
+                "names": names, "glossary": glossary, "name_fixes": name_fixes,
                 "cloud": {"used": True, **stats, "share_of_source": round(stats["seconds_sent"] / info["duration"], 4)}
                 if stats else {"used": False},
                 "build_seconds": round(time.time() - started, 1)}
@@ -486,6 +517,20 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None) -> d
             _write(out / f"{name}.json", obj)
         report(1.0, "done")
         return meta
+
+
+def respell(out: Path, meta: dict, glossary: list[str]) -> dict:
+    """Apply a changed glossary to a built index without transcribing again. Spellings that would merge
+    two words into one name ("Lama Index" -> LlamaIndex) need index_video with names; a forgotten
+    spelling stays in indexes it was applied to until they are built again."""
+    words, vocab = _read(out / "words.json"), dictionary()
+    spell = meta["names"] + [g for g in glossary if g not in meta["names"]]
+    words, fixes = correct(words, name_targets(spell, vocab), vocab, spans=(1,))
+    words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
+    meta = {**meta, "glossary": glossary, "name_fixes": meta["name_fixes"] + fixes + more}
+    for name, obj in (("words", words), ("sentences", build_sentences(words)), ("meta", meta)):
+        _write(out / f"{name}.json", obj)
+    return {**meta, "respelled": fixes + more}
 
 
 def _cached(path: Path, fn):
@@ -533,8 +578,13 @@ def summary(meta: dict) -> str:
             lines.append(f"cloud check failed on {c['failed']} clips, which kept the local transcript: {c['error']}")
     else:
         lines.append("cloud check off: everything stayed on this Mac")
-    if meta["names"]:
+    if meta["names"] or meta.get("glossary"):
         fixes = "; ".join(meta["name_fixes"]) or "none needed"
-        lines.append(f"names: {', '.join(meta['names'])} (fixed: {fixes})")
-    lines.append("returned the existing index" if meta.get("reused") else f"indexed in {meta['build_seconds']:.0f} s")
+        given = ", ".join(meta["names"]) or "none given"
+        kept = f"; the user's spellings: {', '.join(meta['glossary'])}" if meta.get("glossary") else ""
+        lines.append(f"names: {given}{kept} (fixed: {fixes})")
+    if "respelled" in meta:
+        lines.append(f"applied the user's spellings to the existing index: {'; '.join(meta['respelled']) or 'no changes'}")
+    else:
+        lines.append("returned the existing index" if meta.get("reused") else f"indexed in {meta['build_seconds']:.0f} s")
     return "\n".join(lines)

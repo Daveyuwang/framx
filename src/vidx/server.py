@@ -11,8 +11,11 @@ from mcp_types import ToolAnnotations
 from pydantic import Field
 
 from . import __version__, edit
+from . import feedback as fb
 
 INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Times are seconds in the source video.
+0. profile: the user's preferences from earlier reviews (setting defaults, rules, spellings), the ones related to
+   this video's purpose first. Follow them unless the user asks otherwise now.
 1. index_video, once per file: Whisper transcribes it with word timing on this Mac (about a minute per 8 to 10
    minutes of video the first time; cached after). Pass names (people, products) to get their spelling right.
 2. transcript and search: read what is said and when. frames: look at the picture at given times, to see who
@@ -20,10 +23,14 @@ INSTRUCTIONS = """vidx edits video files on this Mac by what is said in them. Ti
 3. plan_cuts: give [start, end] pairs in output order. It moves every edge into the pause next to it, clear of
    the words' sound (Whisper's word times often end 0.1 to 0.3 s before the sound does), widens cuts to whole
    sentences, fits an optional target length inside the pauses, and lists problems.
-4. render the cuts plan_cuts returned. Captions come from the transcript and never run past their cut. It can
-   crop to a new size around a focus point and close on a title card; with length, the card fills the cuts up to
-   an exact total. It warns about edges that clip a word.
+4. render the cuts plan_cuts returned, with a purpose (who the video is for and where it goes). Captions come
+   from the transcript and never run past their cut. It can crop to a new size around a focus point and close
+   on a title card; with length, the card fills the cuts up to an exact total. Captions, size and fit you leave
+   out come from the user's profile. It warns about edges that clip a word.
 5. check_video on the result: OCR reads the burned-in captions and compares them with the sound.
+6. review opens the result on a page where the user changes it word by word and renders it again. When they
+   are done, feedback says what they changed: word the lasting preferences it shows as short rules, confirm
+   them with the user, and store those with remember.
 Always pass absolute paths."""
 
 mcp = MCPServer("vidx", instructions=INSTRUCTIONS, version=__version__)
@@ -128,10 +135,12 @@ def render(
     video: Video,
     cuts: Cuts,
     output: Annotated[str, Field(description="absolute path of the new .mp4 file")],
-    captions: Annotated[bool, Field(description="burn in captions from the transcript")] = True,
-    size: Annotated[str | None, Field(description='output size such as "1080x1920" for vertical video; default: '
-                                                  "the source size")] = None,
-    fit: Annotated[Literal["crop", "pad"], Field(description="fill a new aspect ratio by cropping or by adding bars")] = "crop",
+    captions: Annotated[bool | None, Field(description="burn in captions from the transcript; default: the user's "
+                                                       "profile, else on")] = None,
+    size: Annotated[str | None, Field(description='output size such as "1080x1920" for vertical video, or "source"; '
+                                                  "default: the user's profile, else the source size")] = None,
+    fit: Annotated[Literal["crop", "pad"] | None, Field(description="fill a new aspect ratio by cropping or by adding "
+                                                                    "bars; default: the user's profile, else crop")] = None,
     focus: Annotated[list[float] | None, Field(description="with fit crop: the point to keep in frame, as [x, y] "
                                                            "fractions of the source picture, [0, 0] top left; "
                                                            "default the centre")] = None,
@@ -142,12 +151,17 @@ def render(
     length: Annotated[float | None, Field(description="wanted total length in seconds, end card included: the card "
                                                        "lasts whatever the cuts leave, 1 to 3 s, and without a card "
                                                        "the cuts must already add up to it")] = None,
+    purpose: Annotated[str | None, Field(description="who the video is for and where it goes, in a few words, such "
+                                                     "as 'LinkedIn reel for managers'; picks the user's matching "
+                                                     "preferences and is kept for review")] = None,
 ) -> str:
     """Render the cuts back to back into a new video with ffmpeg. Use the cuts plan_cuts returned. Captions
     come from the transcript and never run past their cut; an .srt copy is written next to the video.
-    For a video of an exact length with an end card, pass length. Warns about cut edges that clip a word."""
+    For a video of an exact length with an end card, pass length. Warns about cut edges that clip a word.
+    It replaces an existing file only if vidx rendered it."""
     from .render import render as run, report
-    return report(run(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length))
+    return report(run(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
+                      purpose))
 
 
 @tool(annotations=READ)
@@ -161,6 +175,56 @@ def check_video(
     for videos vidx rendered, cut edges that clip a word. Takes about a minute per minute of video."""
     from .capcheck import report_text, run
     return report_text(run(video, source, None, progress(ctx)))
+
+
+PAGES = None  # the review page server, started on first use
+
+
+@tool()
+def review(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
+    """Open the review page of a rendered video in the user's browser. There the user moves cut edges word by
+    word, drops, reorders or adds passages, fixes caption words, changes the shape, crop, captions, end card
+    and length, leaves a note, and renders again to the same file. Call feedback when they are done."""
+    global PAGES
+    from .review import Review, open_page
+    PAGES = PAGES or Review()
+    url = PAGES.url(video)
+    opened = open_page(url)
+    return (f"{'opened' if opened else 'open'} the review page of {Path(video).name}: {url}\n"
+            "It works while this session runs. Ask the user to save their changes there and to tell you when "
+            "they are done; then call feedback.")
+
+
+@tool()
+def feedback(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
+    """What the user changed on the review page since you last asked: passages dropped, added or trimmed,
+    caption words corrected, settings changed, their note, the edit cost, and what they kept as preferences."""
+    return fb.feedback_text(video)
+
+
+@tool(annotations=READ)
+def profile(
+    purpose: Annotated[str | None, Field(description="who the video is for and where it goes, in a few words")] = None,
+) -> str:
+    """The user's preferences, kept on this Mac: setting defaults render applies, rules from their reviews
+    and notes, and spellings index_video enforces. Read it before planning an edit."""
+    return fb.profile_text(purpose)
+
+
+@tool()
+def remember(
+    rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline'")],
+    purpose: Annotated[str | None, Field(description="the kind of video it applies to; leave out for all videos")] = None,
+) -> str:
+    """Store a preference the user confirmed, so later edits follow it. Only rules the user agreed to."""
+    item = fb.remember(rule, purpose)
+    return f"remembered [{item['id']}] {fb.describe(item)}"
+
+
+@tool()
+def forget(item: Annotated[str, Field(description="the id profile lists, such as r3")]) -> str:
+    """Remove a preference from the profile when the user asks."""
+    return fb.forget(item)
 
 
 def serve():

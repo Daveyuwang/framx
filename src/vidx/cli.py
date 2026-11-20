@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+import threading
 from pathlib import Path
 
 from . import __version__, edit
@@ -53,17 +54,30 @@ def main():
     r.add_argument("cuts")
     r.add_argument("output")
     r.add_argument("--no-captions", action="store_true")
-    r.add_argument("--size", help="such as 1080x1920")
-    r.add_argument("--fit", choices=["crop", "pad"], default="crop")
+    r.add_argument("--size", help='such as 1080x1920, or "source" (default: your profile, else the source size)')
+    r.add_argument("--fit", choices=["crop", "pad"], help="default: your profile, else crop")
     r.add_argument("--focus", type=float, nargs=2, metavar=("X", "Y"),
                    help="with --fit crop, the point to keep in frame as fractions of the picture (default 0.5 0.5)")
     r.add_argument("--end-card", nargs="+", metavar="LINE", help="lines of a closing title card")
     r.add_argument("--card-seconds", type=float, default=2.0)
     r.add_argument("--length", type=float, help="total length with the end card; the card takes what the cuts leave")
+    r.add_argument("--purpose", help="who the video is for and where it goes, such as 'LinkedIn reel for managers'")
     c = sub.add_parser("check", help="compare a video's burned-in captions with its sound")
     c.add_argument("video")
     c.add_argument("--source", help="the source video, if vidx did not render this one")
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
+    v = sub.add_parser("review", help="open the review page of a rendered video (serves until Ctrl-C)")
+    v.add_argument("video")
+    v.add_argument("--port", type=int, default=0)
+    fb = sub.add_parser("feedback", help="what changed in reviews of a rendered video since last asked")
+    fb.add_argument("video")
+    pr = sub.add_parser("profile", help="your preferences: setting defaults, rules and spellings")
+    pr.add_argument("--purpose")
+    rm = sub.add_parser("remember", help="add a rule to your preferences")
+    rm.add_argument("rule")
+    rm.add_argument("--purpose")
+    fo = sub.add_parser("forget", help="remove a preference by the id profile shows")
+    fo.add_argument("item")
     sub.add_parser("mcp", help="serve the tools over MCP on stdio")
     a = p.parse_args()
 
@@ -86,11 +100,32 @@ def main():
             print(edit.plan_report(edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)))
         elif a.cmd == "render":
             from .render import render, report
-            print(report(render(edit.Index(a.video), cut_list(a.cuts), a.output, not a.no_captions, a.size, a.fit,
-                                a.focus, a.end_card, a.card_seconds, a.length)))
+            print(report(render(edit.Index(a.video), cut_list(a.cuts), a.output, False if a.no_captions else None,
+                                a.size, a.fit, a.focus, a.end_card, a.card_seconds, a.length, a.purpose)))
         elif a.cmd == "check":
             from .capcheck import report_text, run
             print(report_text(run(a.video, a.source, a.cloud, progress)))
+        elif a.cmd == "review":
+            from .review import Review, open_page
+            url = Review().url(a.video, a.port)
+            print(url, flush=True)
+            open_page(url)
+            print("serving the review page; Ctrl-C stops it", file=sys.stderr)
+            try:
+                threading.Event().wait()
+            except KeyboardInterrupt:
+                pass
+        elif a.cmd in ("feedback", "profile", "remember", "forget"):
+            from . import feedback
+            if a.cmd == "feedback":
+                print(feedback.feedback_text(a.video))
+            elif a.cmd == "profile":
+                print(feedback.profile_text(a.purpose))
+            elif a.cmd == "remember":
+                item = feedback.remember(a.rule, a.purpose)
+                print(f"remembered [{item['id']}] {feedback.describe(item)}")
+            else:
+                print(feedback.forget(a.item))
         else:
             from .server import serve
             serve()

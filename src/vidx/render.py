@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import edit
+from . import edit, feedback
 from .edit import CACHE
 from .media import ffmpeg, probe, rate
 
@@ -16,6 +16,12 @@ FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS ins
 def record_path(output) -> Path:
     """Where render notes what it made, so check_video knows the source and the joins."""
     return CACHE / "renders" / (hashlib.sha1(str(Path(output).expanduser().resolve()).encode()).hexdigest()[:12] + ".json")
+
+
+def rendered_here(out: Path) -> bool:
+    """Whether vidx made this file and nothing changed it since, so a new render may replace it."""
+    rec = record_path(out)
+    return rec.exists() and json.loads(rec.read_text()).get("mtime") == out.stat().st_mtime_ns
 
 
 def style(w: int, h: int) -> str:
@@ -49,16 +55,26 @@ def card_ass(lines: list[str], w: int, h: int, t0: float, t1: float) -> str:
         f"Dialogue: 0,{ts(t0)},{ts(t1)},Title,,0,0,0,,{text}", ""])
 
 
-def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None = None, fit="crop",
-           focus: list[float] | None = None, end_card: list[str] | None = None, card_seconds=2.0,
-           length: float | None = None) -> dict:
+def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, size: str | None = None,
+           fit: str | None = None, focus: list[float] | None = None, end_card: list[str] | None = None,
+           card_seconds=2.0, length: float | None = None, purpose: str | None = None) -> dict:
     """With `length`, the video comes out that long: the end card lasts whatever the cuts leave, 1 to 3 s, and
-    without a card the cuts must already add up to it."""
+    without a card the cuts must already add up to it. Captions, size and fit left as None come from the
+    user's profile for this purpose, else captions on, the source size and crop; size "source" keeps the
+    source size."""
+    given = {"captions": captions, "size": size, "fit": fit}
+    applied = {f: v for f, v in feedback.defaults(purpose).items() if given[f] is None}
+    use = {**given, **applied}
+    captions, fit = use["captions"] is not False, use["fit"] or "crop"
+    size = None if use["size"] and use["size"].strip().lower() == "source" else use["size"]
     out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
     if out == Path(idx.source):
         raise ValueError("the output would overwrite the source video")
+    if out.exists() and not rendered_here(out):
+        raise ValueError(f"{out} already exists and vidx did not render it: give another output path, "
+                         "or remove the file first")
     if not cuts:
         raise ValueError("the cut list is empty")
     if focus is not None and (len(focus) != 2 or not all(0 <= f <= 1 for f in focus)):
@@ -147,17 +163,22 @@ def render(idx: edit.Index, cuts: list, output, captions=True, size: str | None 
     rec = record_path(out)
     rec.parent.mkdir(parents=True, exist_ok=True)
     span = [round(content, 3), round(card_end, 3)] if card else None
+    settings = {"cuts": cuts, "captions": captions, "size": f"{w}x{h}", "fit": fit, "focus": focus, "end_card": card,
+                "length": length, "purpose": purpose}  # what review starts from and compares against
     rec.write_text(json.dumps({"output": str(out), "mtime": out.stat().st_mtime_ns, "source": idx.source,
-                               "cuts": cuts, "cues": cues, "card": span}))
+                               "cuts": cuts, "cues": cues, "card": span, "settings": settings}))
     return {"output": str(out), "duration": info["duration"], "width": info["width"], "height": info["height"],
             "cuts": cuts, "captions": len(cues), "srt": str(srt) if srt else None, "clipped": edit.clipped(idx, cuts),
-            "card": card, "card_span": span}
+            "card": card, "card_span": span, "applied": applied}
 
 
 def report(r: dict) -> str:
     caps = f"{r['captions']} caption lines burned in (also in {r['srt']})" if r["captions"] else "no captions"
     lines = [f"wrote {r['output']}: {r['duration']:.2f} s, {r['width']}x{r['height']}, {len(r['cuts'])} cuts, {caps}",
              f"cuts as rendered (whole frames): {json.dumps(r['cuts'])}"]
+    if r["applied"]:
+        lines.append("from the user's profile: " + ", ".join(f"{feedback.LABEL[f]} {feedback.show(f, v)}"
+                                                              for f, v in r["applied"].items()))
     if r["card"]:
         lines.append(f"end card from {r['card_span'][0]:.2f} to {r['card_span'][1]:.2f} s: " + " / ".join(r["card"]))
     if r["clipped"]:

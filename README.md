@@ -1,6 +1,6 @@
 # vidx
 
-vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, looks at frames, plans cuts that never land inside a word, renders them with captions and an optional end card, and checks the captions in the result against its sound. vidx runs as an MCP server for Claude Code and other MCP clients, and as a command line tool.
+vidx lets an AI agent edit a video by what is said in it. It transcribes the video on your Mac with word timing and finds its shots and the quiet points between words. The agent then reads the transcript, looks at frames, plans cuts that never land inside a word, renders them with captions and an optional end card, and checks the captions in the result against its sound. You review the result on a local page, change it word by word, and vidx keeps what you choose to remember for the next edit. vidx runs as an MCP server for Claude Code, Codex and other MCP clients, and as a command line tool.
 
 ## Requirements
 
@@ -33,8 +33,44 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `search` | Sentences that match keywords or a phrase. |
 | `frames` | Pictures of a video at given times, so the agent can see who is on screen in a shot, where to keep the focus of a crop, and how a rendered video looks. |
 | `plan_cuts` | Takes rough `[start, end]` pairs. Moves every edge into the pause next to it, clear of the words' sound, widens cuts to whole sentences, fits a target length inside the pauses, and lists what is still wrong. |
-| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, cropped around a focus point or padded, with captions burned in from the transcript. A caption never runs past its cut. It can close on a title card over the blurred last picture, and with `length` the card takes whatever the cuts leave of an exact total. An `.srt` copy is written next to the video. Warns about edges that clip a word. |
+| `render` | Plays the cuts back to back into a new file, optionally at a new size such as 1080x1920, cropped around a focus point or padded, with captions burned in from the transcript. A caption never runs past its cut. It can close on a title card over the blurred last picture, and with `length` the card takes whatever the cuts leave of an exact total. An `.srt` copy is written next to the video. Warns about edges that clip a word. Size, fit and captions left out come from your preferences for the video's `purpose`. It replaces an existing file only if vidx rendered it. |
 | `check_video` | Reads the burned-in captions with OCR and compares them with the speech. Reports wrong words, captions that stay on screen past a cut, and, for videos vidx rendered, edges that clip a word. |
+| `review` | Opens the review page of a rendered video in your browser. |
+| `feedback` | Tells the agent what you changed on the review page: passages dropped, added or trimmed, caption words corrected, settings, your note, and the edit cost. |
+| `profile` | Your preferences: setting defaults, rules and spellings, the ones related to the video's purpose first. |
+| `remember`, `forget` | Add a rule you confirmed, or remove a preference by its id. |
+
+## Use with Codex and opencode
+
+Codex reads MCP servers from `~/.codex/config.toml`. Its default tool timeout of 60 s is too short for indexing and caption checks, and in `codex exec` a tool that needs approval is refused, so raise the one and approve vidx's tools:
+
+```toml
+[mcp_servers.vidx]
+command = "vidx"
+args = ["mcp"]
+tool_timeout_sec = 1800
+default_tools_approval_mode = "approve"
+```
+
+opencode 2 reads `~/.config/opencode/opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {"servers": {"vidx": {"type": "local", "command": ["vidx", "mcp"],
+          "timeout": {"startup": 30000, "catalog": 30000, "execution": 1800000}}}}
+}
+```
+
+## Review and preferences
+
+After a render, the agent can call `review`, or you run `vidx review clip.mp4`. The page plays the video and lists its cuts as text. Click a word to start or end a cut there, or to correct its spelling; drop, reorder or add passages by searching what is said; change the shape, crop focus (drawn on a frame of the source), captions, end card and length; leave a note. Save renders the new version to the same file.
+
+Each save is logged with what changed and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting and one per corrected caption word, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The page then offers what to remember: a changed size, fit or captions setting as a default for that kind of video, a corrected name as a spelling for every video, and your note as a rule. Nothing is kept without your tick.
+
+The agent reads your changes with `feedback`, words the lasting preferences it sees (what to keep or cut, pacing, tone) as short rules, and stores the ones you confirm with `remember`. Before the next edit it calls `profile` with the video's purpose and gets the related rules first; `render` applies the setting defaults, and `index_video` applies the spellings, also to videos indexed before.
+
+Preferences and the review log stay on your Mac in `~/Library/Application Support/vidx` (set `VIDX_DATA` to move them). The agent sees only what these tools return.
 
 ## Command line
 
@@ -46,8 +82,13 @@ vidx search talk.mp4 "the engine could compose music"
 vidx frames talk.mp4 62.5 140.2 --out stills
 vidx plan talk.mp4 '[[62.5, 80], [140.2, 151]]' --target 30
 vidx render talk.mp4 '[[62.31, 80.12], [140.05, 151.4]]' clip.mp4 --size 1080x1920 --focus 0.4 0.5 \
-  --end-card "Ada Lovelace" "Notes on the Analytical Engine" --length 31
+  --end-card "Ada Lovelace" "Notes on the Analytical Engine" --length 31 --purpose "LinkedIn reel"
 vidx check clip.mp4
+vidx review clip.mp4
+vidx feedback clip.mp4
+vidx profile --purpose "LinkedIn reel"
+vidx remember "Keep the audience's laughter after a punchline" --purpose "LinkedIn reel"
+vidx forget r3
 ```
 
 Indexes and render records are kept in `~/.cache/vidx` (set `VIDX_CACHE` to move them). An index belongs to one file path, size and modification time; editing or moving the video makes vidx index it again.
