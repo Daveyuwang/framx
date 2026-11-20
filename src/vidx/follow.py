@@ -15,8 +15,8 @@ from .edit import CACHE
 from .media import ffmpeg
 
 FPS = 4          # frames looked at per second
-HOLD = 0.12      # the subject may drift this far from the window's centre (of the picture's width) before it moves
-SPEED = 0.35     # the window crosses at most this share of the picture's width per second
+HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
+SPEED = 1.5      # the window moves at most this many of its own widths per second: fast enough for sport
 
 
 def tool() -> str:
@@ -70,9 +70,12 @@ def target(row: dict, last: float | None) -> tuple[float, float] | None:
     return None
 
 
-def path(video, start: float, end: float, cuts: list[float] = ()) -> list[tuple[float, float]]:
+def path(video, start: float, end: float, cuts: list[float] = (), window: float = 0.5) -> list[tuple[float, float]]:
     """(seconds from `start`, x from 0 to 1) keyframes for the centre of the crop window over video[start:end].
-    `cuts` are shot changes inside the span (seconds of the video): the window may jump there."""
+    `cuts` are shot changes inside the span (seconds of the video): the window may jump there. `window` is the
+    crop window's width as a share of the picture's: how near the edge the subject may drift and how fast the
+    window may move both scale with it."""
+    hold, speed = HOLD * window, SPEED * window
     rows = subjects(video, start, end)
     n = len(rows)
     if not n:
@@ -97,9 +100,9 @@ def path(video, start: float, end: float, cuts: list[float] = ()) -> list[tuple[
             xs = np.median(np.lib.stride_tricks.sliding_window_view(pad, 5), axis=1)
         cam, out = float(np.median(xs[:max(1, FPS)])), []  # start on the subject, not on the first frame's guess
         for x in xs:
-            if abs(x - cam) > HOLD:
-                goal = x - np.sign(x - cam) * HOLD * 0.5
-                cam += float(np.clip(goal - cam, -SPEED / FPS, SPEED / FPS))
+            if abs(x - cam) > hold:
+                goal = x - np.sign(x - cam) * hold * 0.5
+                cam += float(np.clip(goal - cam, -speed / FPS, speed / FPS))
             out.append(cam)
         out = np.convolve(np.pad(out, 2, mode="edge"), np.ones(5) / 5, "valid") if len(out) >= 5 else np.array(out)
         keys += [((a + k) / FPS, float(v)) for k, v in enumerate(out)]

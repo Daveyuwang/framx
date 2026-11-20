@@ -109,13 +109,15 @@ def last_frame(c: dict, fps: Fraction) -> dict:
     return {**c, "zoom": None}
 
 
-def follow_expr(c: dict, fps: float) -> str:
+def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> str:
     """Where the crop window's centre is over a clip that follows its subject, as an expression of the clip's
     own time: the path found in the source, at the clip's speed and direction."""
     from . import follow
     idx = index_of(c["source"])
     cuts = [s["s"] for s in idx.shots] if idx else []
-    keys = follow.path(c["source"], c["in"], c["out"], cuts)
+    src = probe(c["source"])
+    window = min(1.0, (size[0] / size[1]) / (src["width"] / src["height"])) if src["width"] else 0.5
+    keys = follow.path(c["source"], c["in"], c["out"], cuts, window)
     span = (c["out"] - c["in"]) / c["speed"]
     keys = [(t / c["speed"], x) for t, x in keys]
     if c["reverse"]:
@@ -147,7 +149,7 @@ def graph(n: dict) -> tuple[list[str], str]:
         """Filters that bring a picture to the output size the way the clip asks, from `label` to a new label."""
         fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
         if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
-            fx = "(" + follow_expr(c, float(fps)) + ")"
+            fx = "(" + follow_expr(c, float(fps), (w, h)) + ")"
         if c["fit"] == "blur":
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
                          f"boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];"
