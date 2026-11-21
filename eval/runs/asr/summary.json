@@ -1,0 +1,198 @@
+{
+ "plain": [
+  {
+   "bits": 16,
+   "group": null,
+   "talk": "talk-tim-urban-procrastinator-ted",
+   "audio_s": 843.8,
+   "compute_s": 36.9,
+   "rtf": 0.0437,
+   "weights_mb": 1539,
+   "peak_mb": 2091,
+   "wer": 0.034,
+   "words": 2278
+  },
+  {
+   "bits": 16,
+   "group": null,
+   "talk": "ted",
+   "audio_s": 1203.5,
+   "compute_s": 55.4,
+   "rtf": 0.0461,
+   "weights_mb": 1539,
+   "peak_mb": 2091,
+   "wer": 0.0522,
+   "words": 3271
+  },
+  {
+   "bits": 8,
+   "group": 64,
+   "talk": "talk-tim-urban-procrastinator-ted",
+   "audio_s": 843.8,
+   "compute_s": 35.5,
+   "rtf": 0.0421,
+   "weights_mb": 824,
+   "peak_mb": 1470,
+   "wer": 0.034,
+   "words": 2278,
+   "timing_vs_16bit": {
+    "matched": 2278,
+    "median_ms": 0.0,
+    "p90_ms": 0.0,
+    "over_50ms": 0.004
+   }
+  },
+  {
+   "bits": 8,
+   "group": 64,
+   "talk": "ted",
+   "audio_s": 1203.5,
+   "compute_s": 51.7,
+   "rtf": 0.0429,
+   "weights_mb": 824,
+   "peak_mb": 1471,
+   "wer": 0.0528,
+   "words": 3273,
+   "timing_vs_16bit": {
+    "matched": 3271,
+    "median_ms": 0.0,
+    "p90_ms": 0.0,
+    "over_50ms": 0.0037
+   }
+  },
+  {
+   "bits": 6,
+   "group": 64,
+   "talk": "talk-tim-urban-procrastinator-ted",
+   "audio_s": 843.8,
+   "compute_s": 35.7,
+   "rtf": 0.0423,
+   "weights_mb": 633,
+   "peak_mb": 1280,
+   "wer": 0.0335,
+   "words": 2276,
+   "timing_vs_16bit": {
+    "matched": 2273,
+    "median_ms": 0.0,
+    "p90_ms": 20.0,
+    "over_50ms": 0.015
+   }
+  },
+  {
+   "bits": 6,
+   "group": 64,
+   "talk": "ted",
+   "audio_s": 1203.5,
+   "compute_s": 51.6,
+   "rtf": 0.0429,
+   "weights_mb": 633,
+   "peak_mb": 1280,
+   "wer": 0.0541,
+   "words": 3277,
+   "timing_vs_16bit": {
+    "matched": 3270,
+    "median_ms": 0.0,
+    "p90_ms": 20.0,
+    "over_50ms": 0.0098
+   }
+  },
+  {
+   "bits": 4,
+   "group": 64,
+   "talk": "talk-tim-urban-procrastinator-ted",
+   "audio_s": 843.8,
+   "compute_s": 33.2,
+   "rtf": 0.0394,
+   "weights_mb": 442,
+   "peak_mb": 1089,
+   "wer": 0.0335,
+   "words": 2281,
+   "timing_vs_16bit": {
+    "matched": 2274,
+    "median_ms": 0.0,
+    "p90_ms": 20.0,
+    "over_50ms": 0.0237
+   }
+  },
+  {
+   "bits": 4,
+   "group": 64,
+   "talk": "ted",
+   "audio_s": 1203.5,
+   "compute_s": 50.1,
+   "rtf": 0.0416,
+   "weights_mb": 442,
+   "peak_mb": 1089,
+   "wer": 0.0541,
+   "words": 3271,
+   "timing_vs_16bit": {
+    "matched": 3249,
+    "median_ms": 0.0,
+    "p90_ms": 20.0,
+    "over_50ms": 0.0489
+   }
+  }
+ ],
+ "encoding_reused": [
+  {
+   "bits": 16,
+   "group": null,
+   "talk": "talk-tim-urban-procrastinator-ted",
+   "audio_s": 843.8,
+   "compute_s": 27.4,
+   "rtf": 0.0324,
+   "weights_mb": 1539,
+   "peak_mb": 2091,
+   "wer": 0.034,
+   "words": 2278
+  },
+  {
+   "bits": 16,
+   "group": null,
+   "talk": "ted",
+   "audio_s": 1203.5,
+   "compute_s": 41.8,
+   "rtf": 0.0347,
+   "weights_mb": 1539,
+   "peak_mb": 2091,
+   "wer": 0.0522,
+   "words": 3271
+  },
+  {
+   "bits": 8,
+   "group": 64,
+   "talk": "talk-tim-urban-procrastinator-ted",
+   "audio_s": 843.8,
+   "compute_s": 26.2,
+   "rtf": 0.0311,
+   "weights_mb": 824,
+   "peak_mb": 1475,
+   "wer": 0.034,
+   "words": 2278,
+   "timing_vs_16bit": {
+    "matched": 2278,
+    "median_ms": 0.0,
+    "p90_ms": 0.0,
+    "over_50ms": 0.004
+   }
+  },
+  {
+   "bits": 8,
+   "group": 64,
+   "talk": "ted",
+   "audio_s": 1203.5,
+   "compute_s": 38.3,
+   "rtf": 0.0318,
+   "weights_mb": 824,
+   "peak_mb": 1475,
+   "wer": 0.0528,
+   "words": 3273,
+   "timing_vs_16bit": {
+    "matched": 3271,
+    "median_ms": 0.0,
+    "p90_ms": 0.0,
+    "over_50ms": 0.0037
+   }
+  }
+ ]
+}
