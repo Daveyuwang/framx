@@ -1,6 +1,7 @@
 """Render a timeline into a video file: every clip a whole number of frames, the sound mixed to the sample,
 text drawn from one subtitle script. The simple case, parts of one video with captions, goes through the
 same path."""
+import functools
 import hashlib
 import json
 import subprocess
@@ -114,17 +115,60 @@ def last_frame(c: dict, fps: Fraction) -> dict:
 BARS = 0.22  # at most this share of a tall frame's height goes to the blurred fill when following needs a wider view
 
 
+MISS = 0.15  # a view that loses the subject in more of a clip's looked-at frames than this is widened further
+WIDER = (0.35, 0.5)  # shares of a tall frame's height the blurred fill may take, tried in turn, before the whole picture
+
+
+@functools.lru_cache(maxsize=64)
+def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int) -> tuple[tuple, float, float, float]:
+    from . import follow
+    idx = index_of(source)
+    cuts = [s["s"] for s in idx.shots] if idx else []
+    src = probe(source)
+    native = min(1.0, (size[0] / size[1]) / (src["width"] / src["height"])) if src["width"] else 0.5
+    first = follow.width(source, a, b, native, min(1.0, native / (1 - BARS)))
+    tries = [first] + [x for x in [min(1.0, native / (1 - f)) for f in WIDER] + [1.0] if x > first + 0.01]
+    for window in tries:
+        keys = follow.path(source, a, b, cuts, window)
+        share = follow.misses(source, a, b, keys, window)
+        if share <= MISS:
+            break
+    return tuple(keys), native, window, share
+
+
+def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float]], float, float]:
+    """The crop window's path over a clip that follows its subject (seconds from the clip's in point, x), with
+    the window's width as a share of the picture: the native one, and the one used. The window widens, the
+    picture showing smaller over a blurred fill, until the subject stays in it in all but MISS of the frames
+    Vision looked at: first as far as the subject's own span needs (BARS), then further for action too wide
+    or fast to follow, up to the whole picture."""
+    keys, native, window, _ = _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns)
+    return list(keys), native, window
+
+
+def widened(n: dict) -> list[str]:
+    """Notes on follow clips whose view had to widen past BARS for their action."""
+    notes = []
+    w, h = n["size"]
+    for k, c in enumerate(n["video"], 1):
+        if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
+            _, native, window, share = _plan(c["source"], c["in"], c["out"], tuple(n["size"]), Path(c["source"]).stat().st_mtime_ns)
+            if window > min(1.0, native / (1 - BARS)) + 0.01:
+                tall = min(1.0, native / window)
+                notes.append(f"video clip {k}: the action is too wide or fast for a {w}x{h} crop, so the view widens to "
+                             + ("the whole picture" if window >= 0.999 else f"{window:.0%} of the picture's width")
+                             + f", which fills {tall:.0%} of the frame's height over a blurred fill"
+                             + (f"; even so the subject leaves it in {share:.0%} of the clip" if share > MISS else "")
+                             + "; give the clip a fixed focus to crop it tight anyway")
+    return notes
+
+
 def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> tuple[str, float, float]:
     """Where the crop window's centre is over a clip that follows its subject, as an expression of the clip's
     own time (the path found in the source, at the clip's speed and direction), with the window's width as a
     share of the picture: the native one, and the one the subject needs (wider shows the picture smaller)."""
     from . import follow
-    idx = index_of(c["source"])
-    cuts = [s["s"] for s in idx.shots] if idx else []
-    src = probe(c["source"])
-    native = min(1.0, (size[0] / size[1]) / (src["width"] / src["height"])) if src["width"] else 0.5
-    window = follow.width(c["source"], c["in"], c["out"], native, min(1.0, native / (1 - BARS)))
-    keys = follow.path(c["source"], c["in"], c["out"], cuts, window)
+    keys, native, window = follow_plan(c, size)
     span = (c["out"] - c["in"]) / c["speed"]
     keys = [(t / c["speed"], x) for t, x in keys]
     if c["reverse"]:
@@ -385,9 +429,10 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
     if n["captions"] is not False:
         cues = edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
     clipped = problems(n, speech)
+    wide = widened(n)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(cues),
-              "clipped": clipped, "applied": applied, "described": timeline.describe(n), "srt": None, "sound": None,
-              "draft": draft, "dry_run": dry_run}
+              "clipped": clipped, "widened": wide, "applied": applied, "described": timeline.describe(n), "srt": None,
+              "sound": None, "draft": draft, "dry_run": dry_run}
     if dry_run:
         return result
     ins, filters = graph(n)
@@ -492,6 +537,7 @@ def report(r: dict) -> str:
                 if a["under"] is not None and t["under"] is None and a["role"] != "voice":
                     lines.append(f"{Path(a['source']).name}: the clips are silent, so there are no voices to sit under "
                                  "and it keeps its own level")
+    lines += r.get("widened") or []
     if r["applied"]:
         lines.append("from the user's profile: " + ", ".join(f"{feedback.LABEL[f]} {feedback.show(f, v)}" for f, v in r["applied"].items()))
     if r["clipped"]:  # first, after the file line, so they are read

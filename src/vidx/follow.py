@@ -127,6 +127,26 @@ def path(video, start: float, end: float, cuts: list[float] = (), window: float 
     return simplify(keys)
 
 
+def misses(video, start: float, end: float, keys: list[tuple[float, float]], window: float) -> float:
+    """The share of the looked-at frames of video[start:end] where the crop window, moving along `keys`, leaves
+    part of the subject outside it by more than a twentieth of its width: action faster or wider than a
+    tall frame can follow."""
+    rows = subjects(video, start, end)
+    if not rows or not keys:
+        return 0.0
+    ts, xs = np.array([k[0] for k in keys]), np.array([k[1] for k in keys])
+    out = seen = 0
+    for k, row in enumerate(rows):
+        span = subject(row)
+        if not span:
+            continue
+        seen += 1
+        cam = float(np.clip(np.interp(k / FPS, ts, xs), window / 2, 1 - window / 2))
+        slack = window * 0.05
+        out += span[0] < cam - window / 2 - slack or span[1] > cam + window / 2 + slack
+    return out / seen if seen else 0.0
+
+
 def simplify(keys: list[tuple[float, float]], tol=0.004) -> list[tuple[float, float]]:
     """Fewer keyframes that draw the same line, so the crop's expression stays short."""
     out = [keys[0]]
