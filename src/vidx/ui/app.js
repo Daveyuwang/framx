@@ -888,9 +888,18 @@ async function editor(kind, id) {
       h("h3", {}, "Picture"),
       h("label", { class: "row2" }, h("span", {}, "Shape"), shapeSel),
       reshaped ? h("div", { class: "row2" }, h("span", {}, "Fill"), fit) : null,
-      reshaped && set.fit === "crop" && frame ? h("div", { class: "row2" }, h("span", {}, "Keep in frame"), frame) : null,
+      reshaped && set.fit === "crop" ? h("label", { class: "row2" }, h("span", {}, "Follow"), h("span", {}, h("input", { type: "checkbox",
+        checked: set.focus === "follow", onchange: (e) => { set.focus = e.target.checked ? "follow" : [0.5, 0.5]; touch(); drawSide(); } }),
+        " Move the crop with the people in the picture")) : null,
+      reshaped && set.fit === "crop" && frame && set.focus !== "follow" ? h("div", { class: "row2" }, h("span", {}, "Keep in frame"), frame) : null,
       speech ? h("label", { class: "row2" }, h("span", {}, "Captions"), h("span", {}, h("input", { type: "checkbox", checked: !!set.captions,
-        onchange: (e) => { set.captions = e.target.checked; touch(); } }), " Burn in captions")) : null,
+        onchange: (e) => { set.captions = e.target.checked; touch(); drawSide(); } }), " Burn in captions")) : null,
+      speech && set.captions ? h("div", { class: "row2" }, h("span", {}, "Caption look"), h("div", { class: "seg", role: "group", "aria-label": "Caption size" },
+        [["small", 0.04], ["medium", null], ["large", 0.065]].map(([t, v]) => h("button", { type: "button",
+          "aria-pressed": String((set.caption_style?.size ?? null) === v),
+          onclick: () => { set.caption_style = { ...(set.caption_style || {}), size: v }; touch(); drawSide(); } }, t[0].toUpperCase() + t.slice(1))),
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!set.caption_style?.background,
+          onchange: (e) => { set.caption_style = { ...(set.caption_style || {}), background: e.target.checked ? "#000000AA" : null }; touch(); } }), " On a box"))) : null,
       h("div", { class: "row2" }, h("span", {}, "End card"), h("div", { class: "form", style: { gap: "6px" } }, E.edit.card.map((v, i) =>
         h("input", { type: "text", value: v, "aria-label": `End card line ${i + 1}`, placeholder: i === 0 ? "Title, such as the speaker's name" : "Another line (optional)",
           oninput: (e) => { E.edit.card[i] = e.target.value; touch(); } })))),
@@ -1156,7 +1165,7 @@ async function editor(kind, id) {
       audio: E.edit.audio.filter((a) => !a.removed).map((a) => ({ ...(a.i === null ? { source: a.source } : { i: a.i }), fade_out: a.fade_out,
         ...(a.under !== null && a.under !== undefined ? { under: a.under, duck: a.duck } : { gain: a.gain }) })),
       overlays: E.edit.overlays.filter((o) => !o.removed).map((o) => ({ i: o.i, ...(o.kind === "text" ? { text: o.text } : {}) })),
-      settings: { size: set.size, fit: set.fit, focus: set.focus, captions: set.captions, length: set.length ?? null },
+      settings: { size: set.size, fit: set.fit, focus: set.focus, captions: set.captions, length: set.length ?? null, caption_style: set.caption_style ?? null },
     };
     try {
       const r = await api(`clips/${E.clipId}/save`, body);

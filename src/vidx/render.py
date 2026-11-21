@@ -278,6 +278,17 @@ def problems(n: dict, speech: list | None = None) -> list[str]:
         + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
 
 
+def taste(n: dict) -> dict:
+    """The choices of a timeline that carry over to the next video: how captions look, whether crops follow
+    their subject, and how the music sits (comes up between the voices, fades out)."""
+    crops = [c for c in n["video"] if c["kind"] == "clip" and c["fit"] == "crop"]
+    music = [a for a in n["audio"] if a["role"] == "music"]
+    return {"caption_style": n.get("caption_style"),
+            "reframe": ("follow" if any(c["focus"] == "follow" for c in crops) else "still") if crops else None,
+            "duck": bool(music[0]["duck"]) if music else None,
+            "music_fade": music[0]["fade_out"] if music else None}
+
+
 def unsubtitled(speech: list, subtitles: list) -> list[str]:
     """Lines in another language that play with no subtitle over them: captions leave them out."""
     out = []
@@ -344,6 +355,14 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
     for field in feedback.DEFAULTABLE:
         if field in kept and tl.get(field) is None:
             tl[field] = applied[field] = kept[field]
+    if kept.get("reframe") and tl.get("focus") is None and not any(isinstance(c, dict) and c.get("focus") for c in tl["video"]):
+        tl["focus"] = "follow" if kept["reframe"] == "follow" else [0.5, 0.5]
+        applied["reframe"] = kept["reframe"]
+    for field, key in (("duck", "duck"), ("music_fade", "fade_out")):
+        if field in kept and any(isinstance(a, dict) and a.get("role", "music") == "music" and key not in a for a in tl.get("audio") or []):
+            tl["audio"] = [{**a, key: kept[field]} if isinstance(a, dict) and a.get("role", "music") == "music" and key not in a else a
+                           for a in tl["audio"]]
+            applied[field] = kept[field]
     if "music" in kept and any(a.get("role", "music") == "music" and "gain" not in a and a.get("under") is None
                                for a in tl.get("audio") or [] if isinstance(a, dict)):
         tl["audio"] = [{**a, "under": kept["music"]} if a.get("role", "music") == "music" and "gain" not in a
@@ -361,7 +380,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
         raise ValueError(f"{out} already exists and vidx did not render it: give another output path, or remove the file first")
     w, h = n["size"]
     fps = timeline.rate(n)
-    speech = speech_of(n)
+    speech, spans = speech_of(n), timeline.times(n)
     cues = []
     if n["captions"] is not False:
         cues = edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
@@ -411,7 +430,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
                 "length": tl.get("length"), "purpose": n["purpose"], "music": under[0] if under else None,
                 "clips": [timeline.name_of(c) for c in n["video"]],
                 "sound": [Path(a["source"]).name for a in n["audio"]],
-                "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"]}  # what review compares against
+                "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"],  # what review compares against
+                **taste(n)}
     rec = record_path(out)
     rec.parent.mkdir(parents=True, exist_ok=True)
     rec.write_text(json.dumps({

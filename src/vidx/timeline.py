@@ -58,9 +58,10 @@ def caption_style(v) -> dict | None:
     bad = set(v) - {"size", "position", "background"}
     if bad:
         raise ValueError(f"caption_style takes size, position and background, not {', '.join(sorted(bad))}")
-    return {"size": num(v["size"], "caption_style size", 0.02, 0.15) if v.get("size") is not None else None,
+    out = {"size": num(v["size"], "caption_style size", 0.02, 0.15) if v.get("size") is not None else None,
             "position": num(v["position"], "caption_style position", 0.1, 0.98) if v.get("position") is not None else None,
             "background": colour(v["background"], "caption_style background") if v.get("background") else None}
+    return out if any(x is not None for x in out.values()) else None
 
 
 def subtitles(v, duration: float) -> list:

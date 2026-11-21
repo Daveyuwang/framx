@@ -27,11 +27,13 @@ from . import edit
 
 DATA = Path(os.environ.get("VIDX_DATA") or Path.home() / "Library" / "Application Support" / "vidx")
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
-DEFAULTABLE = ("size", "fit", "captions")  # render takes these from the profile when the agent leaves them out
-TYPED = (*DEFAULTABLE, "card", "music", "length")  # card and length guide the agent; render caps the length and
+TASTE = ("caption_style", "reframe", "duck", "music_fade")  # recorded since these were learned
+DEFAULTABLE = ("size", "fit", "captions", "caption_style")  # render takes these from the profile when the agent leaves them out
+TYPED = (*DEFAULTABLE, "card", "music", "reframe", "duck", "music_fade", "length")  # card and length guide the agent; render caps the length and
 #                                                     sets music that gives no level this far under the voices
 LABEL = {"size": "size", "fit": "fit", "focus": "crop focus", "captions": "captions", "end_card": "end card",
-         "length": "length", "card": "end card", "music": "music"}
+         "length": "length", "card": "end card", "music": "music", "caption_style": "caption look",
+         "reframe": "crop", "duck": "music between the voices", "music_fade": "music fade out"}
 PLATFORMS = (("YouTube Shorts", r"\byoutube shorts?\b"), ("YouTube", r"\byoutube\b"), ("TikTok", r"\btik ?tok\b"),
              ("LinkedIn", r"\blinked ?in\b"), ("Instagram", r"\binstagram\b|\binsta\b"),
              ("X", r"\btwitter\b|\bx (?:post|thread|video)\b"), ("Facebook", r"\bfacebook\b"))
@@ -76,6 +78,16 @@ def show(field: str, v) -> str:
         return "on" if v else "off"
     if field == "music":
         return f"{v:g} dB under the voices"
+    if field == "caption_style":
+        size = v.get("size")
+        return ", ".join(([f"{'small' if size < 0.045 else 'large' if size > 0.06 else 'medium'} ({size:g} of the height)"] if size else [])
+                         + ([f"bottom at {v['position']:g}"] if v.get("position") else []) + (["on a box"] if v.get("background") else [])) or "standard"
+    if field == "reframe":
+        return "follows the subject" if v == "follow" else "stays still"
+    if field == "duck":
+        return "comes up" if v else "stays down"
+    if field == "music_fade":
+        return f"over {v:g} s"
     return str(v)
 
 
@@ -290,6 +302,13 @@ def profile_text(purpose: str | None = None) -> str:
     if "music" in active_now:
         lines.append(f"music: {active_now['music']:g} dB under the voices for {where(purpose)}; render sets a music "
                      "track that gives no level there")
+    if "reframe" in active_now:
+        lines.append(f"crops {show('reframe', active_now['reframe'])} for {where(purpose)}; render applies it to clips "
+                     "you give no focus")
+    if "duck" in active_now or "music_fade" in active_now:
+        bits = ([f"the music {show('duck', active_now['duck'])} between the voices"] if "duck" in active_now else []) \
+            + ([f"fades out {show('music_fade', active_now['music_fade'])}"] if "music_fade" in active_now else [])
+        lines.append(f"music: {' and '.join(bits)} for {where(purpose)}; render applies it to music tracks that do not say")
     note = length_note(purpose)
     if note:
         lines.append(f"length: about {note[0]:g} s for {where(purpose)}, the median of {note[1]} reviewed "
@@ -375,7 +394,8 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
         if kind == "clips" and [v for v in x if v in y] != [v for v in y if v in x]:
             ops.append({"op": "move"})
     ops += [{"op": "set", "field": f, "from": before.get(f), "to": after.get(f)}
-            for f in (*FIELDS, "music") if before.get(f) != after.get(f)]
+            for f in (*FIELDS, "music", *(t for t in TASTE if t in before)) if before.get(f) != after.get(f)
+            and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))]  # one choice, counted once
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]
     cost = {"words": words, "settings": sum(o["op"] == "set" for o in ops), "spellings": len(fixes),
             "clips": sum(o["op"] in ("in", "out", "retime", "move") for o in ops)}
@@ -441,6 +461,15 @@ def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list
         elif f == "music" and v is not None:
             out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
                         "label": f"Keep music {v:g} dB under the voices by default for {at}"})
+        elif f == "reframe" and v:
+            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
+                        "label": f"{'Let crops follow the subject' if v == 'follow' else 'Keep crops still'} by default for {at}"})
+        elif f == "duck" and v is not None:
+            out.append({"kind": "defaults", "field": f, "value": bool(v), "purpose": purpose,
+                        "label": f"{'Let the music come up between the voices' if v else 'Keep the music down between the voices'} by default for {at}"})
+        elif f == "music_fade" and v:
+            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
+                        "label": f"Fade the music out over {v:g} s by default for {at}"})
         elif f == "end_card" and bool(v) != bool(op["from"]):
             out.append({"kind": "defaults", "field": "card", "value": bool(v), "purpose": purpose,
                         "label": f"{'Close on an end card' if v else 'Leave out the end card'} by default for {at}"})

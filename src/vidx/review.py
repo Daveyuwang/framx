@@ -78,7 +78,8 @@ def state(out: str) -> dict:
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
             "source_size": f"{info.meta['width']}x{info.meta['height']}" if info else None, "size": st["size"],
-            "settings": {k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose")},
+            "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
+                         "focus": "follow" if st.get("reframe") == "follow" else st.get("focus")},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": [{"i": k, **{key: o[key] for key in ("kind", "start", "end") if key in o},
                           **({"text": o["text"], "position": o["position"]} if o["kind"] == "text" else {"name": Path(o["path"]).name})}
@@ -132,6 +133,8 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
         video[0].pop("background")
     st = body.get("settings") or {}
     tl = {**req, "video": video, "captions": bool(st.get("captions")), "size": st.get("size") or "source"}
+    if "caption_style" in st:
+        tl["caption_style"] = st["caption_style"] or None
     for field in ("fit", "focus"):  # a change here is meant for the whole video: it replaces the clips' own
         if st.get(field) and st[field] != before.get(field):
             tl[field] = st[field]
