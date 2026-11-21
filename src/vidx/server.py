@@ -76,15 +76,18 @@ def index_video(
                                                     "default: on when set up; false keeps everything on this Mac")] = None,
     speech: Annotated[bool | None, Field(description="false skips transcription, for footage without talk (b-roll, "
                                                      "music videos): only the shots are found, in seconds")] = None,
-    other_languages: Annotated[bool | None, Field(description="look for speech in languages other than English between "
-                                                              "the English words; default: when a sample hears some")] = None,
+    other_languages: Annotated[bool | None, Field(description="look for speech in languages other than the main one "
+                                                              "between its words; default: when a sample hears some")] = None,
+    language: Annotated[str | None, Field(description="the main spoken language as a code such as en, zh or ja, when "
+                                                      "the detected one is wrong; default: detected")] = None,
 ) -> str:
     """Transcribe a video on this Mac with word timing, find its shots and the quiet points between words.
     Required once per file before transcript, search and plan_cuts. Called again without names, cloud or
-    speech, it returns the existing index; with them, it redoes only the stages they change. Dialogue in another
-    language is transcribed as spoken and marked; captions leave it out, so write English subtitles for it."""
+    speech, it returns the existing index; with them, it redoes only the stages they change. The main language is
+    detected, and captions are in it. Dialogue in another language is transcribed as spoken and marked; captions
+    leave it out, so write subtitles for it."""
     from .index import build, summary
-    return summary(build(video, names, cloud, progress(ctx), speech, other_languages))
+    return summary(build(video, names, cloud, progress(ctx), speech, other_languages, language))
 
 
 @tool(annotations=READ)

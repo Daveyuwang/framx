@@ -16,6 +16,24 @@ STOP =set("a an and are as at be but by for from has have i if in is it its of o
            "were what when with you your".split())
 
 
+HAN = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"  # Chinese characters and Japanese kana
+TIGHT = re.compile(f"[{HAN}\u3000-\u303f\uff00-\uffef]")  # written without spaces, with full-width punctuation
+
+
+def join(parts) -> str:
+    """Words as text: spaced, except next to Chinese or Japanese characters, which are written without spaces."""
+    out = ""
+    for p in parts:
+        if p:
+            out += ("" if not out or TIGHT.match(p[0]) or TIGHT.match(out[-1]) else " ") + p
+    return out
+
+
+def width(text: str) -> int:
+    """Width on screen in Latin characters: a Chinese or Japanese character is about two wide."""
+    return len(text) + len(TIGHT.findall(text))
+
+
 def index_dir(video) -> Path:
     """Where the index of a file lives, keyed by its path, size and modification time."""
     p = Path(video).expanduser().resolve()
@@ -47,7 +65,7 @@ class Index:
                 if t in at:
                     self.words[at[t]] = dict(self.words[at[t]], w=fix["w"], src="user")
             for s in self.sentences:
-                s["text"] = " ".join(w["w"] for w in self.words[s["w0"]:s["w1"] + 1] if w["w"])
+                s["text"] = join(w["w"] for w in self.words[s["w0"]:s["w1"] + 1] if w["w"])
 
     def fixes(self) -> dict:
         """Caption words the user corrected in review, keyed by the word's start time; they apply on top of
@@ -105,7 +123,7 @@ def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> st
             while k < len(shots) and shots[k]["s"] <= s["s"]:
                 items.append((shots[k]["s"], f"  -- shot {shots[k]['i']} starts at {fmt(shots[k]['s'])} --"))
                 k += 1
-            text = " ".join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1] if w["w"])
+            text = join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1] if w["w"])
             lang = f"({language(s['lang'])}) " if s.get("lang") else ""
             items.append((s["s"], f"[{fmt(s['s'])}-{fmt(s['e'])}] {lang}{text}"))
             if s["gap_after"] >= 1.5:
@@ -126,7 +144,14 @@ def language(code: str) -> str:
 
 
 def tokens(text: str) -> list[str]:
-    return [t for t in re.findall(r"[a-z0-9']+", text.lower()) if t not in STOP]
+    """Search terms: words, and pairs of characters in Chinese or Japanese, which have no spaces to split on."""
+    runs = re.findall(f"[{HAN}]+", text)
+    return ([t for t in re.findall(r"[a-z0-9']+", text.lower()) if t not in STOP]
+            + [r[i:i + 2] for r in runs for i in range(max(1, len(r) - 1))])
+
+
+def compact(text: str) -> str:
+    return " ".join(re.findall(f"[a-z0-9']+|[{HAN}]+", text.lower()))
 
 
 def rank(idx: Index, query: str, top=8) -> list[dict]:
@@ -135,11 +160,11 @@ def rank(idx: Index, query: str, top=8) -> list[dict]:
     docs = [set(tokens(s["text"])) for s in sents]
     q = set(tokens(query))
     df = {t: sum(t in d for d in docs) for t in q}
-    phrase = " ".join(re.findall(r"[a-z0-9']+", query.lower()))
+    phrase = compact(query)
     scored = []
     for s, d in zip(sents, docs):
         score = sum(math.log(1 + len(docs) / (1 + df[t])) for t in q if t in d)
-        if phrase and phrase in " ".join(re.findall(r"[a-z0-9']+", s["text"].lower())):
+        if phrase and phrase in compact(s["text"]):
             score += 10
         if score > 0:
             scored.append((score, s))
@@ -276,13 +301,13 @@ HOLD = 1.5  # a caption stays up through a pause this short, until the next one 
 def lines_of(phrase: list, max_chars: int) -> list[list]:
     """A phrase (words spoken without a real pause) as caption lines of even length: one that is too long
     for a line or runs over 4 s is halved where the halves are most even, preferring a comma or a breath."""
-    text = " ".join(w[2] for w in phrase)
-    if len(phrase) < 2 or (len(text) <= max_chars and phrase[-1][1] - phrase[0][0] <= 4.0):
+    text = join(w[2] for w in phrase)
+    if len(phrase) < 2 or (width(text) <= max_chars and phrase[-1][1] - phrase[0][0] <= 4.0):
         return [phrase]
 
     def cost(j):
-        left, right = len(" ".join(w[2] for w in phrase[:j])), len(" ".join(w[2] for w in phrase[j:]))
-        return abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1]) - (8 if phrase[j - 1][2][-1:] in ",;:" else 0)
+        left, right = width(join(w[2] for w in phrase[:j])), width(join(w[2] for w in phrase[j:]))
+        return abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1]) - (8 if phrase[j - 1][2][-1:] in ",;:，；：、" else 0)
     j = min(range(1, len(phrase)), key=cost)
     return lines_of(phrase[:j], max_chars) + lines_of(phrase[j:], max_chars)
 
@@ -303,7 +328,7 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
                 close()
                 cur = []
             cur.append((ws, we, w["w"]))
-            if re.search(r"[.?!][\"')\]]*$", w["w"]):
+            if re.search(r"[.?!。？！][\"')\]」”]*$", w["w"]):
                 close()
                 cur = []
         if cur:
@@ -315,7 +340,10 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
         if n + 1 < len(cues):
             nxt = cues[n + 1][0][0][0]
             end = nxt - 0.01 if cues[n + 1][2] == k and nxt - said <= HOLD else min(end, nxt - 0.01)
-        lines.append((round(start, 3), round(min(max(end, start + 0.3), stop), 3), " ".join(c[2] for c in cue)))
+        text = join(c[2] for c in cue)
+        if TIGHT.search(text[-1:]):  # Chinese and Japanese subtitles drop a line's closing comma or full stop
+            text = text.rstrip("，。、；：") or text
+        lines.append((round(start, 3), round(min(max(end, start + 0.3), stop), 3), text))
     return lines
 
 
@@ -343,7 +371,7 @@ def plan(idx: Index, cuts: list, target=None, sentences=True) -> dict:
     texts = []
     for s, e in out:
         k = edges(idx.words, s, e)
-        texts.append(" ".join(shown(w) for w in idx.words[k[0]:k[1] + 1] if w["w"]) if k else "(no speech)")
+        texts.append(join(shown(w) for w in idx.words[k[0]:k[1] + 1] if w["w"]) if k else "(no speech)")
     return {"cuts": out, "length": round(sum(e - s for s, e in out), 3), "texts": texts, "notes": notes,
             "problems": check(idx, out, target)}
 

@@ -431,7 +431,7 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
             for op, ws in (("trim", [k for k in rng if k in wa and k not in wb]),
                            ("extend", [k for k in rng if k in wb and k not in wa])):
                 if ws:
-                    ops.append({"op": op, "s": S[i]["s"], "words": " ".join(idx.words[k]["w"] for k in ws),
+                    ops.append({"op": op, "s": S[i]["s"], "words": edit.join(idx.words[k]["w"] for k in ws),
                                 "sentence": S[i]["text"]})
         words = distance(a, b)
         listed = ("sound", "text")

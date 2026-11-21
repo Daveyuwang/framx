@@ -17,18 +17,24 @@ BREATH, PARAGRAPH = 0.28, 0.65  # seconds of quiet between sentences and between
 VOICES = ("Samantha", "Daniel", "Alex", "Karen", "Moira")  # system voices that read English plainly
 
 
-def voices() -> list[str]:
-    """The English voices installed on this Mac, the plain reading voices first."""
+def voices(lang: str = "en") -> list[str]:
+    """The voices installed on this Mac for a language (en, zh, ja), the plain reading voices first; for
+    Chinese, mainland voices first."""
     out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout
-    found = [m[1].strip() for line in out.splitlines() if (m := re.match(r"(.+?)\s+en[_-][A-Z]{2}\s+#", line))]
-    return [v for v in VOICES if v in found] + sorted(v for v in found if v not in VOICES)
+    found = [(m[1].strip(), m[2]) for line in out.splitlines() if (m := re.match(rf"(.+?)\s+({lang}[_-][A-Z]{{2}})\s+#", line))]
+    first = [v for v in (*VOICES, "Tingting", "Kyoko") if v in dict(found)] + [v for v, region in found if region in ("zh_CN", "ja_JP")]
+    return list(dict.fromkeys(first + sorted(v for v, _ in found)))
+
+
+def lang_of(text: str) -> str:
+    return "ja" if re.search(r"[\u3040-\u30ff]", text) else "zh" if re.search(r"[\u4e00-\u9fff]", text) else "en"
 
 
 def sentences(text: str) -> list[tuple[str, bool]]:
     """(sentence, whether it ends a paragraph) for a script."""
     out = []
     for para in re.split(r"\n\s*\n", text.strip()):
-        parts = re.findall(r".+?(?:[.!?…]+[\"')\]]*(?=\s|$)|$)", " ".join(para.split()))
+        parts = re.findall(r".+?(?:[。！？]+[”」』]*|[.!?…]+[\"')\]]*(?=\s|$)|$)", " ".join(para.split()))
         parts, raw = [], [p.strip() for p in parts if p.strip()]
         for p in raw:  # "Dr." and "St." do not end a sentence
             if parts and re.search(r"\b(Mr|Mrs|Ms|Dr|St|Prof|vs|No|Jr|Sr)\.$", parts[-1]):
@@ -44,9 +50,11 @@ def narrate(text: str, output, voice: str | None = None, speed: float = 1.0) -> 
     lines = sentences(text)
     if not lines:
         raise ValueError("give the narration as text, in sentences")
-    have = voices()
+    lang = lang_of(text)
+    have = voices(lang)
     if not have:
-        raise RuntimeError("this Mac has no English voice installed: add one in System Settings, Accessibility, Spoken Content")
+        raise RuntimeError(f"this Mac has no {'English' if lang == 'en' else 'Chinese' if lang == 'zh' else 'Japanese'} voice "
+                           "installed: add one in System Settings, Accessibility, Spoken Content")
     if voice and voice not in have:
         raise ValueError(f"voice {voice!r} is not installed; this Mac has {', '.join(have[:12])}")
     voice = voice or have[0]

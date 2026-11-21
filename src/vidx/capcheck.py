@@ -10,6 +10,7 @@ configured, every flagged line gets a second listen, and the three transcripts d
 """
 import difflib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -21,7 +22,7 @@ import numpy as np
 
 from . import cloud, edit
 from .edit import CACHE
-from .index import DECODE, SAME, asr_model, lock
+from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT, asr_model, lock
 from .media import SR, ffmpeg, load_audio, probe
 from .render import record_path
 
@@ -32,7 +33,19 @@ FILLER = {"uh", "um", "ah", "er", "mm", "hmm"}
 OCR_LOOKALIKE = str.maketrans({"1": "i", "l": "i", "|": "i", "0": "o"})
 
 
+OCR_LANGUAGES = {"zh": "zh-Hans", "yue": "zh-Hant", "ja": "ja-JP", "ko": "ko-KR", "fr": "fr-FR", "de": "de-DE",
+                 "es": "es-ES", "it": "it-IT", "pt": "pt-BR", "ru": "ru-RU", "uk": "uk-UA", "th": "th-TH", "vi": "vi-VT"}
+
+
 def tokens(text: str) -> list[str]:
+    """Words to compare captions and speech by; each Chinese or Japanese character is one."""
+    out = []
+    for part in re.findall(f"[{edit.HAN}]|[^{edit.HAN}]+", text):
+        out += [part] if re.match(f"[{edit.HAN}]", part) else latin_tokens(part)
+    return out
+
+
+def latin_tokens(text: str) -> list[str]:
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().replace("'", "")
     raw = []
     for t in re.split(r"[^a-z0-9]+", text):
@@ -75,13 +88,16 @@ def ocr_tool() -> str:
     return str(exe)
 
 
-def ocr_lines(video: Path) -> list[list[dict]]:
-    """Per frame of the lower 45% of the picture, FPS frames a second: [{text, conf, y}]."""
+def ocr_lines(video: Path, lang: str = "en") -> list[list[dict]]:
+    """Per frame of the lower 45% of the picture, FPS frames a second: [{text, conf, y}]. Read as the video's
+    language, and English."""
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf",  # full resolution: downscaling turns "I" into "U"
                         f"fps={FPS},crop=iw:ih*0.45:0:ih*0.55", f"{tmp}/f%05d.png"], check=True)
         paths = "\n".join(sorted(str(p) for p in Path(tmp).glob("f*.png")))
-        out = subprocess.run([ocr_tool()], input=paths, capture_output=True, text=True, check=True).stdout.splitlines()
+        langs = ",".join(dict.fromkeys([OCR_LANGUAGES.get(lang, "en-US"), "en-US"]))
+        out = subprocess.run([ocr_tool()], input=paths, capture_output=True, text=True, check=True,
+                             env={**os.environ, "VIDX_OCR_LANGUAGES": langs}).stdout.splitlines()
     return [[{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1]} for l in json.loads(line)["lines"] if "text" in l]
             for line in out]
 
@@ -115,11 +131,13 @@ def ocr_events(frames: list[list[dict]]) -> list[dict]:
             for g in grouped if 0.3 <= g["t1"] - g["t0"] <= STATIC]
 
 
-def asr_words(audio, report) -> list[dict]:
+def asr_words(audio, report, lang: str = "en") -> list[dict]:
     import mlx_whisper
     with lock(CACHE / "asr.lock", lambda: report(0.5, "waiting for another video's transcription")):
-        r = mlx_whisper.transcribe(audio, path_or_hf_repo=asr_model(report), word_timestamps=True, language="en", **DECODE)
-    return [{"w": w["word"].strip(), "s": w["start"], "e": w["end"], "p": w["probability"]}
+        r = mlx_whisper.transcribe(audio, path_or_hf_repo=asr_model(report), word_timestamps=True, language=lang,
+                                   initial_prompt=PROMPTS.get(lang), **DECODE)
+    fix = (lambda t: t.translate(FULL_WIDTH)) if lang in TIGHT else (lambda t: t)
+    return [{"w": fix(w["word"].strip()), "s": w["start"], "e": w["end"], "p": w["probability"]}
             for seg in r["segments"] for w in seg.get("words", []) if w["word"].strip()]
 
 
@@ -219,13 +237,14 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     cfg = cloud.config() if use_cloud is not False else None
     if use_cloud and cfg is None:
         raise ValueError("a second listen needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
+    lang = idx.meta.get("language", "en") if idx else "en"
     report(0.0, "reading the captions")
-    frames = ocr_lines(v)
+    frames = ocr_lines(v, lang)
     for s, e in (rec.get("text_spans") or [] if rec else []):  # title cards and text overlays are not captions
         frames = [[] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
     report(0.5, "transcribing the sound")
     audio = load_audio(v)
-    words = asr_words(audio, report) if len(audio) else []
+    words = asr_words(audio, report, lang) if len(audio) else []
     report(0.85, "finding cuts")
     joins = [round(t, 2) for t in rec.get("joins") or []] if rec else []
     seen = [c for c in scene_cuts(v) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late

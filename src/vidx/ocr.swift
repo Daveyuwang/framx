@@ -13,7 +13,8 @@ if paths.isEmpty {
 for path in paths {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
-    request.recognitionLanguages = ["en-US"]
+    request.recognitionLanguages = (ProcessInfo.processInfo.environment["VIDX_OCR_LANGUAGES"] ?? "en-US")
+        .split(separator: ",").map(String.init)
     request.usesLanguageCorrection = true  // fixes caption-font misreads such as "U" for "I"; real words stay as drawn
     let handler = VNImageRequestHandler(url: URL(fileURLWithPath: path), options: [:])
     var lines: [[String: Any]] = []

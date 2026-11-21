@@ -30,12 +30,21 @@ function h(tag, props, ...kids) {
   n.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
   return n;
 }
+// Chinese and Japanese are written without spaces between words
+const TIGHT = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+const spaced = (a, b) => !(TIGHT.test(a.slice(-1)) || TIGHT.test(b.slice(0, 1)));
+function joinWords(parts) {
+  return parts.filter(Boolean).reduce((out, p) => out + (out && spaced(out, p) ? " " : "") + p, "");
+}
+function lead(text, n = 6) {  // the first few words of a text, or its first characters when it has no spaces
+  return TIGHT.test(text) ? text.slice(0, n * 2) : text.split(" ").slice(0, n).join(" ");
+}
 // what a caption block can show: all of it, else its first word, else nothing; never a cut-off word
 const ruler = document.createElement("canvas").getContext("2d");
 function caption(text, room) {
   ruler.font = '500 10px "Inter", sans-serif';
   if (ruler.measureText(text).width <= room) return text;
-  const first = text.split(" ")[0];
+  const first = lead(text, 1);
   return ruler.measureText(first).width <= room ? first : "";
 }
 function icon(name, label) {
@@ -624,9 +633,10 @@ async function editor(kind, id) {
         return;
       }
       marks.forEach(([s, e], k) => {
-        const text = (E.sentences || []).filter((x) => Math.min(e, x.e) - Math.max(s, x.s) > 0.5 * (x.e - x.s)).map((x) => x.text).join(" ");
+        const text = (E.sentences || []).filter((x) => Math.min(e, x.e) - Math.max(s, x.s) > 0.5 * (x.e - x.s)).map((x) => x.text);
+        const joined = joinWords(text);
         pane.append(h("div", { class: `passage${E.stage === "rough" ? " rough" : ""}` }, h("span", { class: "k" }, String(k + 1)),
-          h("div", {}, h("div", { class: "passage-head num" }, `${mins(s)} in the talk, ${secs(e - s)}`), h("p", { class: "words" }, text || "…"))));
+          h("div", {}, h("div", { class: "passage-head num" }, `${mins(s)} in the talk, ${secs(e - s)}`), h("p", { class: "words" }, joined || "…"))));
       });
       return;
     }
@@ -642,15 +652,15 @@ async function editor(kind, id) {
       else {
         body = h("p", { class: "words" });
         if (!c.words.length) body.textContent = c.text;
-        for (const w of c.words) {
+        c.words.forEach((w, j) => {
           const inside = w.k >= c.first && w.k <= c.last;
           const fixed = E.edit.fixes[`${c.source}|${w.k}`]?.text;
           const b = h("button", { class: `w${inside ? " in" : ""}${fixed !== undefined || w.fixed ? " fixed" : ""}${w.unsure ? " unsure" : ""}`,
             type: "button", disabled: c.removed, title: w.unsure ? "The transcript was unsure of this word: listen to it" : null,
             "data-s": w.s, "data-e": w.e }, fixed ?? w.w);
           b.onclick = (e) => openPop(e.currentTarget, c, w);
-          body.append(b, " ");
-        }
+          body.append(b, c.words[j + 1] && spaced(w.w, c.words[j + 1].w) ? " " : "");
+        });
       }
       const at = c.t === undefined ? "new" : clock(c.t);
       pane.append(h("div", { class: `passage${c.removed ? " removed" : ""}${E.selected === i ? " selected" : ""}`, "data-k": i, "data-i": c.i ?? "" },
@@ -1040,7 +1050,7 @@ async function editor(kind, id) {
     let total = 0, rough = false;
     if (st) {
       for (const c of st.clips) {
-        const words = c.words.filter((w) => w.k >= c.first && w.k <= c.last).slice(0, 6).map((w) => w.w).join(" ");
+        const words = lead(joinWords(c.words.filter((w) => w.k >= c.first && w.k <= c.last).slice(0, 12).map((w) => w.w)));
         segs.push({ k: c.i, t: c.t, d: c.d, card: c.kind === "title", fade: c.transition ? c.transition.d : 0,
                     label: c.kind === "title" ? c.title.join(" / ") : `${c.i + 1} ${words || c.label}` });
       }
@@ -1053,7 +1063,7 @@ async function editor(kind, id) {
       let t = 0;
       shownPicks().forEach(([s, e], i) => {
         const first = (E.sentences || []).find((x) => Math.min(e, x.e) - Math.max(s, x.s) > 0.5 * (x.e - x.s));
-        segs.push({ k: i, t, d: e - s, label: `${i + 1} ${first ? first.text.split(" ").slice(0, 6).join(" ") : ""}` });
+        segs.push({ k: i, t, d: e - s, label: `${i + 1} ${first ? lead(first.text) : ""}` });
         t += e - s;
       });
       total = t; rough = E.stage === "rough";
