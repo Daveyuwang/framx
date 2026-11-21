@@ -77,6 +77,9 @@ const secs = (t) => `${(+t).toFixed(1)} s`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const shape = (size) => RATIO[size] || size || "source";
 const KIND = { clip: "Video", freeze: "Held frame", image: "Picture", title: "Title card", color: "Colour" };
+const TRANSITIONS = [["", "Cut"], ["fade", "Fade"], ["fadeblack", "Fade through black"], ["fadewhite", "Fade through white"],
+  ["wipeleft", "Wipe"], ["slideleft", "Slide"], ["circleopen", "Circle"]];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 // a sound's level over time as a mirrored shape; env holds 20 peaks a second, 0 to 255
 function wave(env, from, to) {
   const a = Math.max(0, Math.floor(from * 20)), b = Math.min(env.length, Math.ceil(to * 20)), n = Math.max(2, b - a);
@@ -665,7 +668,7 @@ async function editor(kind, id) {
       const at = c.t === undefined ? "new" : clock(c.t);
       pane.append(h("div", { class: `passage${c.removed ? " removed" : ""}${E.selected === i ? " selected" : ""}`, "data-k": i, "data-i": c.i ?? "" },
         h("span", { class: "k" }, String(i + 1)),
-        h("div", {}, h("div", { class: "passage-head num" }, `${at}, ${secs(cutLength(c))}`, tools), body)));
+        h("div", {}, h("div", { class: "passage-head num" }, `${at}, ${secs(cutLength(c))}`, tools), body, clipOptions(c, i))));
     });
     if (E.edit.card.some((x) => x.trim())) {
       pane.append(h("div", { class: "passage" }, h("span", { class: "k card" }, icon("film")),
@@ -687,6 +690,21 @@ async function editor(kind, id) {
     return h("div", { class: "media-row" },
       c.t !== undefined ? h("img", { class: "shot", alt: "", loading: "lazy", src: `/api/clips/${E.clipId}/thumb?t=${(c.t + c.d / 2).toFixed(2)}&v=${E.clip.version}` }) : null,
       h("div", {}, h("b", {}, name), h("span", { class: "kind" }, `${KIND[c.kind]}${c.mute === false ? ", with its sound" : ""}`), times));
+  }
+  // how a clip comes in (a cut or a transition from the clip before) and how fast it plays
+  function clipOptions(c, i) {
+    if (c.removed || c.kind === "title") return null;
+    const tr = c.transition || null;
+    const type = h("select", { "aria-label": `How clip ${i + 1} comes in`, onchange: (e) => {
+      c.transition = e.target.value ? { type: e.target.value, d: tr?.d || 0.5 } : null; c.trChanged = true; touch(); drawScript();
+    } }, TRANSITIONS.map(([v, label]) => h("option", { value: v, selected: (tr?.type || "") === v }, label)));
+    const d = tr ? h("label", { class: "num" }, h("input", { type: "number", min: 0.1, max: 3, step: 0.1, value: tr.d, "aria-label": `Length of the transition into clip ${i + 1}, seconds`,
+      oninput: (e) => { const v = parseFloat(e.target.value); if (v > 0) { c.transition = { ...c.transition, d: v }; c.trChanged = true; touch(); } } }), "s") : null;
+    const speed = c.kind === "clip" ? h("label", {}, "Speed", h("select", { "aria-label": `Speed of clip ${i + 1}`, onchange: (e) => {
+      c.speed = +e.target.value; touch(); drawScript();
+    } }, SPEEDS.map((v) => h("option", { value: v, selected: (c.speed || 1) === v }, `${v}x`)))) : null;
+    return h("div", { class: "clip-opts" }, i > 0 ? h("label", {}, "In", type, d) : null, speed,
+      said(c) && (c.speed || 1) !== 1 ? h("span", { class: "hint" }, "At another speed, this clip is edited by its times once rendered.") : null);
   }
   function swap(i, j) { const c = E.edit.clips; [c[i], c[j]] = [c[j], c[i]]; touch(); drawScript(); }
   function cutLength(c) {
@@ -957,11 +975,28 @@ async function editor(kind, id) {
     return [h("h3", {}, "Sound"), ...rows, h("div", {}, add), level];
   }
   function textForm() {
-    const rows = E.edit.overlays.filter((o) => o.kind === "text").map((o) => h("div", { class: `sound${o.removed ? " removed" : ""}` },
-      h("div", { class: "sound-head" }, h("span", { class: "meta num" }, `${clock(o.start)} to ${clock(o.end)}`),
-        h("button", { class: "quiet small", type: "button", onclick: () => { o.removed = !o.removed; touch(); drawSide(); } }, o.removed ? "Restore" : "Remove")),
-      o.removed ? null : h("input", { type: "text", value: o.text, "aria-label": "Text on screen", oninput: (e) => { o.text = e.target.value; touch(); } })));
-    return rows.length ? [h("h3", {}, "Text on screen"), ...rows] : null;
+    const time = (o, key, label) => h("input", { type: "number", min: 0, step: 0.1, value: +(+o[key]).toFixed(2), "aria-label": label,
+      oninput: (e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v >= 0) { o[key] = v; touch(); } } });
+    const rows = E.edit.overlays.filter((o) => o.kind === "text").map((o, k) => h("div", { class: `sound${o.removed ? " removed" : ""}` },
+      h("div", { class: "sound-head" }, h("span", { class: "meta num" }, o.i === null ? "New text" : `${clock(o.start)} to ${clock(o.end)}`),
+        h("button", { class: "quiet small", type: "button", onclick: () => {
+          if (o.i === null) E.edit.overlays.splice(E.edit.overlays.indexOf(o), 1); else o.removed = !o.removed;
+          touch(); drawSide();
+        } }, o.removed ? "Restore" : "Remove")),
+      o.removed ? null : h("input", { type: "text", value: o.text, placeholder: "What the text says", "aria-label": `Text on screen ${k + 1}`,
+        oninput: (e) => { o.text = e.target.value; touch(); } }),
+      o.removed ? null : h("div", { class: "times" }, "From", time(o, "start", `Start of text ${k + 1}, seconds`), "to",
+        time(o, "end", `End of text ${k + 1}, seconds`), "s, at the",
+        h("select", { "aria-label": `Where text ${k + 1} sits`, onchange: (e) => { o.position = e.target.value; touch(); } },
+          [["top", "top"], ["center", "middle"], ["bottom", "bottom"]].map(([v, label]) =>
+            h("option", { value: v, selected: (Array.isArray(o.position) ? "" : o.position) === v }, label))))));
+    const add = h("button", { type: "button", onclick: () => {
+      const t = Math.round((video.currentTime || 0) * 10) / 10;
+      E.edit.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.round(Math.min(E.clip.duration, t + 3) * 10) / 10, position: "top", removed: false });
+      touch(); drawSide();
+      [...document.querySelectorAll('input[placeholder="What the text says"]')].pop()?.focus();
+    } }, icon("plus"), "Add text at the playhead");
+    return [h("h3", {}, "Text on screen"), ...rows, h("div", {}, add)];
   }
   function drawWindow(frame) {
     const set = E.edit.set, st = E.clip, win = frame.querySelector(".window");
@@ -1194,9 +1229,11 @@ async function editor(kind, id) {
     E.busy = true; drawTop();
     const set = E.edit.set, was = (i) => E.clip.clips[i];
     const clips = E.edit.clips.filter((c) => !c.removed).map((c) => {
-      const o = c.i === null ? { source: c.source } : { i: c.i };
+      const o = { ...(c.i === null ? { source: c.source } : { i: c.i }),
+        ...(c.trChanged ? { transition: c.transition } : {}),
+        ...(c.kind === "clip" && (c.speed || 1) !== ((c.i !== null && was(c.i).speed) || 1) ? { speed: c.speed } : {}) };
       if (said(c)) return { ...o, first: c.first, last: c.last };
-      if (c.kind === "clip") return was(c.i).in === c.in && was(c.i).out === c.out ? o : { ...o, in: c.in, out: c.out };
+      if (c.kind === "clip") return c.i !== null && was(c.i).in === c.in && was(c.i).out === c.out ? o : { ...o, in: c.in, out: c.out };
       return c.newD === undefined ? o : { ...o, duration: c.newD };
     });
     const card = E.edit.card.map((x) => x.trim()).filter(Boolean);
@@ -1205,7 +1242,8 @@ async function editor(kind, id) {
       clips, fixes: Object.values(E.edit.fixes), note: E.edit.note,
       audio: E.edit.audio.filter((a) => !a.removed).map((a) => ({ ...(a.i === null ? { source: a.source } : { i: a.i }), fade_out: a.fade_out,
         ...(a.under !== null && a.under !== undefined ? { under: a.under, duck: a.duck } : { gain: a.gain }) })),
-      overlays: E.edit.overlays.filter((o) => !o.removed).map((o) => ({ i: o.i, ...(o.kind === "text" ? { text: o.text } : {}) })),
+      overlays: E.edit.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({ i: o.i,
+        ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position } : {}) })),
       settings: { size: set.size, fit: set.fit, focus: set.focus, captions: set.captions, length: set.length ?? null, caption_style: set.caption_style ?? null },
     };
     try {

@@ -162,7 +162,7 @@ opencode 2 reads `~/.config/opencode/opencode.json`:
 
 ## Review and preferences
 
-Open a clip in the app, or after a render let the agent call `review`, or run `vidx review clip.mp4`. The editor plays the video and lists its clips. Spoken clips show as text: click a word to start or end the clip there, leave it out, or correct its spelling, and add sentences from the source transcript. Other clips show a picture and their times, which you can change. Drop or reorder clips; change the shape, fill, crop focus (drawn on a frame of the source), captions, end card and length; set how far the music sits under the voices, whether it comes up between them, and its fade; change or remove text on screen; add a music file; leave a note. Save and render writes the new version to the same file.
+Open a clip in the app, or after a render let the agent call `review`, or run `vidx review clip.mp4`. The editor plays the video and lists its clips. Spoken clips show as text: click a word to start or end the clip there, leave it out, or correct its spelling, and add sentences from the source transcript. Other clips show a picture and their times, which you can change. Drop or reorder clips; choose how each clip comes in (a cut, a fade, a fade through black or white, a wipe, a slide or a circle, and for how long) and how fast it plays; change the shape, fill, crop focus (drawn on a frame of the source), captions, end card and length; set how far the music sits under the voices, whether it comes up between them, and its fade; add text on screen at the playhead, or change, move or remove the text that is there; add a music file; leave a note. Save and render writes the new version to the same file.
 
 Each save is logged with what changed, the length before and after, and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The app then offers what to remember: a changed size, fit, captions, caption look, end card, music level, whether crops follow the subject, whether music comes up between the voices and how it fades out, as a default, the length of your version, a corrected name as a spelling for every video, and your note as a rule. Nothing is kept without your tick.
 
@@ -238,7 +238,7 @@ With these set, `index_video` runs a second local transcription with shifted chu
 - Speech in Chinese, Japanese and other languages is transcribed, but only English and synthetic Mandarin are tested; the cloud check and name spellings are English only.
 - Apple silicon only.
 - Beat tracking is tested on four released tracks and three synthetic ones. Bars are 3/4 or 4/4 and the first beat of the bar is a best guess. Parts and the chorus hint are tested on synthetic songs; on released music they look musical (8-bar parts) but are not checked against annotations.
-- The app changes clips, levels and text that are in the timeline; new overlays, transitions and speed changes go through the agent.
+- The app adds text, transitions and speed changes; pictures over the video, freeze frames and new files go through the agent.
 - No speaker labels and no motion beyond a push in or out.
 
 ## License

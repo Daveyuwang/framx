@@ -429,6 +429,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
                 "fit": n["video"][0]["fit"], "focus": tl.get("focus"), "end_card": card["title"] if card else [],
                 "length": tl.get("length"), "purpose": n["purpose"], "music": under[0] if under else None,
                 "clips": [timeline.name_of(c) for c in n["video"]],
+                "transitions": [f"{c['transition']['type']} {c['transition']['frames'] / float(timeline.rate(n)):.2f} s into "
+                                f"{timeline.name_of(c).split(' [')[0]}" for c in n["video"] if c["transition"]],  # by file: trims and moves leave it
                 "sound": [Path(a["source"]).name for a in n["audio"]],
                 "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"],  # what review compares against
                 **taste(n)}

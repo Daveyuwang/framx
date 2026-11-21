@@ -91,7 +91,8 @@ def state(out: str) -> dict:
 def save(out: str, body: dict, lock: threading.Lock) -> dict:
     """Apply the page's changes to the timeline, render it again to the same file, log the review and propose
     what to keep. The body lists the clips, sound and text that stay, in order, each by its number in the
-    rendered timeline ("i") with what changed, or as a new item."""
+    rendered timeline ("i") with what changed (its words or times, speed, the transition into it), or as a new
+    item. Text on screen is listed the same way, new text with its start, end and position."""
     rec = record(out)
     req, before = rec["request"], rec["settings"]
     fixes, indexes = [], {}
@@ -125,6 +126,12 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
                 continue
         if c.get("duration") is not None:
             base["duration"] = float(c["duration"])
+        if c.get("speed") is not None and base.get("source") and "at" not in base:
+            base["speed"] = float(c["speed"])
+        if "transition" in c:  # {"type", "d"} from the clip before, or None for a straight cut
+            base.pop("transition", None)
+            if c["transition"]:
+                base["transition"] = {"type": c["transition"]["type"], "duration": float(c["transition"]["d"])}
         video.append(base)
     if not video:
         raise ValueError("the clip would be empty: keep at least one clip")

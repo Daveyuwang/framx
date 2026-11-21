@@ -434,9 +434,9 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
                     ops.append({"op": op, "s": S[i]["s"], "words": edit.join(idx.words[k]["w"] for k in ws),
                                 "sentence": S[i]["text"]})
         words = distance(a, b)
-        listed = ("sound", "text")
+        listed = ("sound", "text", "transitions")
     else:
-        listed = ("clips", "sound", "text")
+        listed = ("clips", "sound", "text", "transitions")
     stem = lambda v: v.split(" [")[0]
     for kind in listed:  # what the timeline plays besides speech: taken out, put in, trimmed or moved
         x, y = list(before.get(kind) or []), list(after.get(kind) or [])
@@ -475,7 +475,7 @@ def say(op: dict) -> str:
         case "reorder":
             return "changed the order of the passages"
         case "out" | "in":
-            kind = {"clips": "the clip", "sound": "the sound", "text": "the text"}[op["kind"]]
+            kind = {"clips": "the clip", "sound": "the sound", "text": "the text", "transitions": "the transition"}[op["kind"]]
             return f'{"took out" if op["op"] == "out" else "put in"} {kind} "{op["what"]}"'
         case "retime":
             return f'changed the clip "{op["from"]}" to "{op["to"]}"'
