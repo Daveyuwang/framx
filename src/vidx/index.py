@@ -49,16 +49,70 @@ SAME.update({w: str(i) for i, w in enumerate("zero one two three four five six s
 SMALL = set("a an and as at but for i in is it of on or so the to with".split())
 
 
+ASR_BITS = 8  # weights quantized at load: on two TED talks, the same word error rate and word times as 16 bit,
+# 46% smaller weights and 30% less peak memory (eval/asr_bench.py, eval/runs/ASR.md)
+
+
 def asr_model(report=lambda frac, msg: None) -> str:
-    """The Whisper model's folder: downloaded on first use (about 1.6 GB), then loaded without any
-    network access."""
+    """The Whisper model's folder: downloaded on first use (about 1.6 GB), then loaded without any network
+    access. The model is loaded once, quantized to ASR_BITS, and held for every transcription after."""
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import LocalEntryNotFoundError
     try:
-        return snapshot_download(ASR_MODEL, local_files_only=True)
+        path = snapshot_download(ASR_MODEL, local_files_only=True)
     except LocalEntryNotFoundError:
         report(0.0, f"downloading the speech model {ASR_MODEL} (first use only, about 1.6 GB)")
-        return snapshot_download(ASR_MODEL)
+        path = snapshot_download(ASR_MODEL)
+    hold(path)
+    return path
+
+
+def hold(path: str):
+    """Load the model at ASR_BITS into mlx_whisper's model holder, and let word alignment reuse the audio
+    encoding that decoding just made: mlx_whisper encodes each 30 s window twice, once to decode and once
+    to time the words, and the encoder is most of the work."""
+    import sys
+    import mlx.core as mx
+    import mlx.nn as nn
+    import mlx_whisper  # noqa: F401  (loads mlx_whisper.transcribe)
+    from mlx_whisper.load_models import load_model
+    mt = sys.modules["mlx_whisper.transcribe"]
+    if mt.ModelHolder.model is None or mt.ModelHolder.model_path != path:
+        small = CACHE / "models" / f"{Path(path).parent.parent.name}-{Path(path).name[:8]}-{ASR_BITS}bit"
+        if ASR_BITS < 16 and not (small / "weights.safetensors").exists():  # quantized once, then loaded small
+            import json as js
+            from mlx.utils import tree_flatten
+            model = load_model(path, dtype=mx.float16)
+            nn.quantize(model, group_size=64, bits=ASR_BITS,
+                        class_predicate=lambda p, m: isinstance(m, (nn.Linear, nn.Embedding)) and m.weight.shape[-1] % 64 == 0)
+            small.mkdir(parents=True, exist_ok=True)
+            mx.save_safetensors(str(small / "weights.safetensors"), dict(tree_flatten(model.parameters())))
+            config = js.loads((Path(path) / "config.json").read_text())
+            (small / "config.json").write_text(js.dumps({**config, "quantization": {"group_size": 64, "bits": ASR_BITS}}))
+            del model
+            mx.clear_cache()
+        model = load_model(str(small) if ASR_BITS < 16 else path, dtype=mx.float16)
+        mt.ModelHolder.model, mt.ModelHolder.model_path = model, path
+    reuse_encoding()
+
+
+def reuse_encoding():
+    """Make word alignment reuse the audio encoding decoding just made, for the same window."""
+    import mlx.core as mx
+    from mlx_whisper import whisper
+    enc = whisper.AudioEncoder
+    if not getattr(enc, "_vidx_reuse", False):
+        plain, last = enc.__call__, {}
+
+        def call(self, x):
+            k = last.get(id(self))
+            if k is not None and k[0].shape[-2:] == x.shape[-2:] and k[0].dtype == x.dtype and mx.array_equal(
+                    k[0].reshape(-1), x.reshape(-1)).item():
+                return k[1]
+            out = plain(self, x)
+            last[id(self)] = (x, out)
+            return out
+        enc.__call__, enc._vidx_reuse = call, True
 
 
 def dictionary() -> set[str]:
