@@ -202,7 +202,7 @@ def keep(items: list[dict]) -> list[dict]:
 
 
 def remember(text: str, purpose: str | None = None, review: str | None = None, replaces=(),
-             confirmed: bool = False) -> dict:
+             confirmed: bool = False, origin: str = "agent") -> dict:
     """Store a rule. With review, the review it comes from; it counts as a rule once reviews of two different
     videos support it, or at once when confirmed (the user asked outright). replaces merges rules that say
     the same, or settles a conflict the user decided: their support carries over."""
@@ -225,7 +225,7 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
         confirmed = confirmed or any(r.get("confirmed", "support" not in r) for r in old)
         purpose = purpose or next((r.get("purpose") for r in old if r.get("purpose")), None)
         prof["rules"] = [r for r in prof["rules"] if r not in old]
-        item = _add(prof, "rules", {"text": text, "purpose": purpose, "from": "agent", "support": support,
+        item = _add(prof, "rules", {"text": text, "purpose": purpose, "from": origin, "support": support,
                                     "confirmed": confirmed})
         _write(DATA / "profile.json", prof)
     return item
@@ -257,9 +257,27 @@ def rules_for(purpose: str | None, sources: dict | None = None) -> tuple[list[di
     """The rules that apply to this purpose, most supported first, and the tentative ones, newest first."""
     sources = sources if sources is not None else {e["id"]: e["source"] for e in edits()}
     mine = [r for r in profile()["rules"] if not purpose or not r.get("purpose") or related(purpose, r["purpose"]) > 0]
-    rank = lambda r: (-related(purpose, r.get("purpose")), -videos_behind(r, sources), -int(r["id"][1:]))
+    rank = lambda r: (not stated(r), -related(purpose, r.get("purpose")), -videos_behind(r, sources), -int(r["id"][1:]))
     return (sorted((r for r in mine if active(r, sources)), key=rank),
             sorted((r for r in mine if not active(r, sources)), key=lambda r: -int(r["id"][1:])))
+
+
+def stated(rule: dict) -> bool:
+    """The user said this rule: a note, an answer to the content question, or a rule they kept or confirmed."""
+    return rule.get("confirmed", "support" not in rule)
+
+
+def ask(purpose: str | None, ops: list[dict]) -> dict | None:
+    """The content question a review asks, until the user has said what clips for this platform should keep: a
+    few reviews' changes are too weak a signal to infer it from, and one sentence from the user is not. Asked
+    after a review that changed what is said; the agent's tentative rules come with it as guesses."""
+    if not purpose or not any(o["op"] in ("drop", "add") for o in ops):
+        return None
+    if any(stated(r) and r.get("purpose") and related(purpose, r["purpose"]) > 0 for r in profile()["rules"]):
+        return None
+    _, tentative = rules_for(purpose)
+    return {"kind": "ask", "purpose": purpose, "group": where(purpose), "label": f"What should {where(purpose)} keep, and what should they cut?",
+            "guesses": [{"id": r["id"], "text": r["text"]} for r in tentative[:3]]}
 
 
 def describe(item: dict) -> str:
@@ -324,7 +342,8 @@ def profile_text(purpose: str | None = None) -> str:
     rules, tentative = rules_for(purpose, sources)
     if rules:
         lines.append("rules the user's reviews and confirmations support" + (f", for {where(purpose)}" if purpose else "") + ":")
-        lines += [f"- [{r['id']}] {describe(r)}" for r in rules[:RULES_SHOWN if purpose else None]]
+        lines += [f"- [{r['id']}] {describe(r)}" + ("  (the user's words: they come first)" if r.get("from") in ("answer", "note") else "")
+                  for r in rules[:RULES_SHOWN if purpose else None]]
         if purpose and len(rules) > RULES_SHOWN:
             lines.append(f"({len(rules) - RULES_SHOWN} more for {where(purpose)} are left out: merge them with remember "
                          "and replaces when you next read feedback)")
@@ -488,7 +507,8 @@ def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list
             out.append({"kind": "glossary", "term": term, "was": x["was"], "label": f'Spell "{term}" this way in every video'})
     if note:
         out.append({"kind": "rules", "text": note, "purpose": purpose, "from": "note", "label": f'Remember your note: "{note}"'})
-    return out
+    q = None if note else ask(purpose, ops)
+    return out + ([q] if q else [])
 
 
 def log(entry: dict) -> dict:
@@ -543,6 +563,12 @@ def feedback_text(output) -> str:
     last, purpose = new[-1]["id"], new[-1].get("purpose")
     sources = {e["id"]: e["source"] for e in edits()}
     rules, tentative = rules_for(purpose, sources)
+    q = ask(purpose, [o for e in new for o in e["ops"]])
+    if q and not any(p.get("kind") == "ask" for e in new for p in e.get("proposals", [])):  # the app asked already
+        lines.append(f"The user has not said yet what {where(purpose)} should keep. Ask them in one short question, offering "
+                     "your clearest reading of these changes as a suggestion, and remember their answer with confirmed=true "
+                     f"and review={last} (replaces=[the tentative rule's id] if they take one). One sentence from the user "
+                     "teaches more than many reviews.")
     lines.append(f"{Path(out).name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
                  "length itself. For what these changes show about content, tone or pacing that would hold for other "
                  f"{where(purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "

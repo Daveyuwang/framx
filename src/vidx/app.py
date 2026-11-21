@@ -387,6 +387,11 @@ def handler(app: App):
                 return self.send_json({"kept": feedback.keep(self.body()["items"]), "profile": feedback.profile()})
             if what == "confirm" and post:
                 return self.send_json({"rule": feedback.confirm(self.body()["id"]), "profile": feedback.profile()})
+            if what == "answer" and post:  # the user's answer to a review's content question
+                b = self.body()
+                rule = feedback.remember(b["text"], b.get("purpose"), b.get("edit"), b.get("replaces") or (), confirmed=True,
+                                         origin="answer")
+                return self.send_json({"rule": rule, "profile": feedback.profile()})
             if what == "forget" and post:
                 return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
             if what == "reveal" and post:

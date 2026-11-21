@@ -965,13 +965,13 @@ async function editor(kind, id) {
   }
 
   function drawChanges(r) {
-    const c = r.cost;
-    const boxes = r.proposals.map(() => h("input", { type: "checkbox", checked: true }));
-    const keepList = h("div", { class: "keep" }, r.proposals.map((p, i) => h("label", {}, boxes[i], h("span", {}, p.label))));
+    const c = r.cost, props = r.proposals.filter((p) => p.kind !== "ask"), ask = r.proposals.find((p) => p.kind === "ask");
+    const boxes = props.map(() => h("input", { type: "checkbox", checked: true }));
+    const keepList = h("div", { class: "keep" }, props.map((p, i) => h("label", {}, boxes[i], h("span", {}, p.label))));
     const keepBtn = h("button", { onclick: async () => {
       try {
-        const k = await api("keep", { items: r.proposals.filter((_, i) => boxes[i].checked) });
-        r.kept = k.kept.length; r.proposals = []; drawSide();
+        const k = await api("keep", { items: props.filter((_, i) => boxes[i].checked) });
+        r.kept = k.kept.length; r.proposals = r.proposals.filter((p) => p.kind === "ask"); drawSide();
         toast(k.kept.length ? `Kept ${plural(k.kept.length, "preference")} for next time.` : "Nothing new to keep.");
       } catch (err) { toast(err.message, true); }
     } }, "Keep selected");
@@ -979,8 +979,31 @@ async function editor(kind, id) {
       r.changes.length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Nothing changed."),
       h("p", { class: "muted small num" }, `Edit cost ${c.total}: ${plural(c.words, "word")} of speech, ${plural(c.settings, "setting")}, ${plural(c.spellings, "caption word")}${c.clips ? `, ${plural(c.clips, "clip or text change")}` : ""}.`),
       r.problems.length ? h("ul", { class: "report" }, r.problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
-      r.proposals.length ? [h("h3", {}, "Remember for next time?"), keepList, keepBtn] : null,
-      r.kept !== undefined ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, "See what vidx remembers")) : null);
+      props.length ? [h("h3", {}, "Remember for next time?"), keepList, keepBtn] : null,
+      ask ? drawAsk(r, ask) : null,
+      r.answered ? h("p", { class: "small" }, `Kept for ${r.answered.group}: “${r.answered.text}”`) : null,
+      r.kept !== undefined || r.answered ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, "See what vidx remembers")) : null);
+  }
+  function drawAsk(r, q) {
+    // vidx cannot tell from a few reviews what the user wants kept; one sentence from them settles it
+    let picked = null;
+    const text = h("textarea", { rows: 2, placeholder: "For example: keep the main argument in order and end on the conclusion; cut the jokes.",
+      "aria-label": q.label, oninput: () => { send.disabled = !text.value.trim(); } });
+    const send = h("button", { disabled: true, onclick: async () => {
+      send.disabled = true;
+      try {
+        await api("answer", { text: text.value.trim(), purpose: q.purpose, edit: r.edit, replaces: picked ? [picked] : [] });
+        r.answered = { text: text.value.trim(), group: q.group }; r.proposals = r.proposals.filter((p) => p !== q); drawSide();
+        toast("Kept. Later clips for this purpose follow it.");
+      } catch (err) { toast(err.message, true); send.disabled = false; }
+    } }, "Remember this");
+    const guesses = q.guesses.length ? h("div", { class: "guesses" }, h("p", { class: "hint" }, "The agent's reading of your changes so far:"),
+      q.guesses.map((g) => h("button", { type: "button", class: "quiet small guess", onclick: () => {
+        picked = g.id; text.value = g.text; send.disabled = false; text.focus();
+      } }, g.text))) : null;
+    return h("div", { class: "ask" }, h("h3", {}, q.label),
+      h("p", { class: "hint" }, "One sentence in your words teaches vidx more than many edits. Later clips for this purpose follow it."),
+      guesses, text, h("div", {}, send));
   }
 
   function drawChecks(pane) {

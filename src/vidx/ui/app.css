@@ -290,6 +290,11 @@ input[type=range]:hover::-webkit-slider-thumb { background: #fff; }
 .keep { display: grid; gap: 6px; }
 .keep label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
 .keep input { margin-top: 2px; }
+.ask { display: grid; gap: 8px; margin-top: 16px; }
+.ask h3 { margin: 0; }
+.ask textarea { width: 100%; }
+.guesses { display: grid; gap: 6px; }
+button.quiet.guess { text-align: left; white-space: normal; height: auto; padding: 6px 10px; line-height: 1.4; color: var(--ink); border-color: var(--line); }
 .report { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
 
 .ruler { position: relative; height: 22px; margin-left: 52px; font-size: 11px; color: var(--faint); border-bottom: 1px solid var(--line); }

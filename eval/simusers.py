@@ -247,6 +247,22 @@ def user_edit(idx: edit.Index, task: dict, ctx: dict, ids: list[int], cwd: Path)
     return clean(answer.get("sentences"), len(idx.sentences)), bool(answer.get("satisfied")), usage
 
 
+ANSWER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answer", "pick"],
+                 "properties": {"answer": {"type": "string"}, "pick": {"type": "string"}}}
+
+
+def user_answer(task: dict, ctx: dict, q: dict, cwd: Path) -> tuple[dict, dict]:
+    """The app's content question after a review, answered as the user would: briefly, in their own words."""
+    guesses = "\n".join(f"[{g['id']}] {g['text']}" for g in q["guesses"]) or "(none yet)"
+    prompt = (f"You just reviewed and corrected a clip an editing app cut for you for a {task['purpose']}. This is what "
+              f"you want from clips for this purpose:\n{ctx['content']}\n\nThe app now asks: \"{q['label']}\"\n"
+              f"It offers its reading of your earlier changes, which you may pick if one says what you want:\n{guesses}\n\n"
+              "Answer as a busy person typing into the app would: one sentence of at most 20 words in your own words, "
+              "not a copy of the text above. If you pick a reading, put its id in pick and its text, reworded if you "
+              "like, in answer; otherwise leave pick empty.")
+    return codex(prompt, ANSWER_SCHEMA, cwd)
+
+
 def nearest(store: list[dict], purpose: str) -> str | None:
     """CIPHER-1 retrieval: the preference stored for the past purpose closest by TF-IDF cosine, if any shares a word."""
     if not store:
@@ -352,6 +368,16 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
                     rules.append({"id": item["id"], "text": item["text"], "replaces": replaces})
                 except (ValueError, LookupError):
                     pass
+        q = next((p for p in props if p["kind"] == "ask"), None) if new else None
+        if q:  # the app asks what clips for this platform should keep until the user has said it
+            answer, usage = user_answer(task, ctx, q, cwd)
+            rec["usage"].append(usage)
+            text, pick = " ".join(str(answer.get("answer") or "").split()), str(answer.get("pick") or "").strip()
+            ids = {r["id"] for r in feedback.profile()["rules"]}
+            if text:
+                feedback.remember(text, task["purpose"], entry["id"], [pick] if pick in ids else [], confirmed=True,
+                                  origin="answer")
+            rec["asked"] = {"guesses": q["guesses"], "answer": text, "pick": pick}
         rec["learned"] = {"kept": [feedback.describe(k) for k in kept], "rules": rules}
         if method == "vidx-len":
             store.append({"purpose": task["purpose"], "seconds": rec["user_seconds"]})
