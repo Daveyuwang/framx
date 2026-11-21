@@ -253,6 +253,31 @@ def graph(n: dict) -> tuple[list[str], str]:
 
 # --- rendering ---
 
+def speech_of(n: dict) -> list:
+    """The speech a timeline plays, in output order: clips with their sound on and voice tracks, each as
+    (name, index, in, out, output start, speed). Both are captioned and checked."""
+    spans, indexes = timeline.times(n), {}
+
+    def index(src):
+        if src not in indexes:
+            indexes[src] = index_of(src)
+        return indexes[src]
+    speech = [(f"video clip {k}", index(c["source"]), c["in"], c["out"], s, c["speed"])
+              for k, (c, (s, _)) in enumerate(zip(n["video"], spans), 1)
+              if c["kind"] == "clip" and not c["mute"] and not c["reverse"] and index(c["source"])]
+    speech += [(f"audio {k}", index(a["source"]), a["in"], round(a["in"] + (a["end"] - a["start"]) * a["speed"], 3), a["start"], a["speed"])
+               for k, a in enumerate(n["audio"], 1) if a["role"] == "voice" and not a["loop"] and index(a["source"])]
+    return sorted(speech, key=lambda x: x[4])
+
+
+def problems(n: dict, speech: list | None = None) -> list[str]:
+    """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, lines in
+    another language without subtitles, music joined between bar lines or inside a sung line."""
+    speech = speech_of(n) if speech is None else speech
+    return [f"{what}: {m}" for what, i, a, b, _, _ in speech for m in edit.cuts_into(i, a, b)] \
+        + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
+
+
 def unsubtitled(speech: list, subtitles: list) -> list[str]:
     """Lines in another language that play with no subtitle over them: captions leave them out."""
     out = []
@@ -288,6 +313,21 @@ def off_the_bar(n: dict) -> list[str]:
             out.append(f"audio {k}: enters the song at {a['in']:.2f} s, between bar lines (nearest bar {near:.2f} s): "
                        "start on a bar, or fade in")
         natural = (m["last_sound"] or m["duration"]) - stop < 0.5
+        sung = index_of(a["source"])  # a song with words: a join inside a sung phrase is heard however it sits on the bar
+        if sung and sung.words:
+            ws = sung.words
+            def breath(t):  # between two sung words with a pause of a quarter second or more
+                k = next((k for k, x in enumerate(ws) if x["s"] > t), len(ws))
+                prev, nxt = (ws[k - 1] if k else None), (ws[k] if k < len(ws) else None)
+                return not (prev and prev["e"] > t) and (not prev or not nxt or nxt["s"] - prev["e"] >= 0.25)
+            for t, which in ((a["in"], "enters"), (stop, "leaves")):
+                if (t > 0.5 if which == "enters" else not natural) and not breath(t):
+                    good = [float(b) for b in bars if abs(b - t) <= 4 and breath(b)]
+                    near = min(good, key=lambda b: abs(b - t)) if good else None
+                    said = " ".join(x["w"] for x in ws if t - 2 < x["s"] < t + 2)[:60]
+                    out.append(f"audio {k}: {which} the song at {t:.2f} s in the middle of a sung phrase (\"{said}\")"
+                               + (f": the nearest bar line in a breath is {near:.2f} s" if near is not None else
+                                  ": join in a breath between phrases"))
         if not natural and a["fade_out"] < 0.3 and off(stop) > max(0.06, 0.15 * gap):
             near = float(bars[np.argmin(np.abs(bars - stop))])
             out.append(f"audio {k}: leaves the song at {stop:.2f} s, between bar lines (nearest bar {near:.2f} s): "
@@ -321,25 +361,11 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
         raise ValueError(f"{out} already exists and vidx did not render it: give another output path, or remove the file first")
     w, h = n["size"]
     fps = timeline.rate(n)
-    spans = timeline.times(n)
-    indexes = {}
-
-    def index(src):
-        if src not in indexes:
-            indexes[src] = index_of(src)
-        return indexes[src]
-    # speech plays from clips with their sound on, and from voice tracks: both are captioned and checked
-    speech = [(f"video clip {k}", index(c["source"]), c["in"], c["out"], s, c["speed"])
-              for k, (c, (s, _)) in enumerate(zip(n["video"], spans), 1)
-              if c["kind"] == "clip" and not c["mute"] and not c["reverse"] and index(c["source"])]
-    speech += [(f"audio {k}", index(a["source"]), a["in"], round(a["in"] + (a["end"] - a["start"]) * a["speed"], 3), a["start"], a["speed"])
-               for k, a in enumerate(n["audio"], 1) if a["role"] == "voice" and not a["loop"] and index(a["source"])]
-    speech.sort(key=lambda x: x[4])
+    speech = speech_of(n)
     cues = []
     if n["captions"] is not False:
         cues = edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
-    clipped = [f"{what}: {m}" for what, i, a, b, _, _ in speech for m in edit.cuts_into(i, a, b)]
-    clipped += unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
+    clipped = problems(n, speech)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(cues),
               "clipped": clipped, "applied": applied, "described": timeline.describe(n), "srt": None, "sound": None,
               "draft": draft, "dry_run": dry_run}
@@ -446,8 +472,6 @@ def report(r: dict) -> str:
                                  "and it keeps its own level")
     if r["applied"]:
         lines.append("from the user's profile: " + ", ".join(f"{feedback.LABEL[f]} {feedback.show(f, v)}" for f, v in r["applied"].items()))
-    if r["clipped"]:
-        lines.append("warnings: edges that clip a word (plan_cuts moves them clear of the sound), lines without subtitles, "
-                     "music joined off the bar:")
-        lines += [f"- {m}" for m in r["clipped"]]
+    if r["clipped"]:  # first, after the file line, so they are read
+        lines[1:1] = [f"problems to fix before you hand it over ({len(r['clipped'])}):"] + [f"{k}. {m}" for k, m in enumerate(r["clipped"], 1)]
     return "\n".join(lines)

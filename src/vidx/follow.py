@@ -33,17 +33,19 @@ def tool() -> str:
     return str(exe)
 
 
-def subjects(video, start: float, end: float) -> list[dict]:
-    """What Vision sees in FPS frames a second of video[start:end], cached per file and span."""
+def subjects(video, start: float, end: float, every: float | None = None) -> list[dict]:
+    """What Vision sees in video[start:end], FPS frames a second (or one every `every` seconds), cached per
+    file and span."""
+    rate = 1 / every if every else FPS
     p = Path(video).resolve()
     st = p.stat()
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{FPS}|1".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|1".encode()).hexdigest()[:16]
     cache = CACHE / "follow" / f"{key}.json"
     if cache.exists():
         return json.loads(cache.read_text())
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
-                        "-vf", f"fps={FPS},scale=480:-2", "-q:v", "4", f"{tmp}/f%05d.jpg"], check=True)
+                        "-vf", f"fps={rate:g},scale=480:-2", "-q:v", "4", f"{tmp}/f%05d.jpg"], check=True)
         paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))
         out = subprocess.run([tool()], input="\n".join(paths), capture_output=True, text=True, check=True).stdout.splitlines()
     rows = [json.loads(line) for line in out]

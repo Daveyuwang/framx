@@ -138,7 +138,7 @@ def label(tool: str, a: dict) -> tuple[str, str]:
             return "Checking the edit before rendering", "Checked the edit"
         return ("Rendering a draft", "Rendered a draft") if a.get("draft") else ("Rendering the clip", "Rendered the clip")
     if tool == "check_video":
-        return "Checking the captions and the sound", "Checked the captions and the sound"
+        return "Checking the video", "Checked the video"
     if tool == "feedback":
         return "Reading your review", "Read your review"
     if tool == "remember":
@@ -303,6 +303,8 @@ def first_prompt(m: dict) -> str:
              "Read the music with the music tool before you place it; where cuts should follow it, give the timeline "
              "\"snap\": \"beats\" or \"bars\" and vidx puts them exactly on the beat. Say where the music starts, how it ends, and how it sits against the voices."
              if music else None,
+             "check_video opens with READY or NOT READY. Hand the video over only when it says READY; otherwise fix the "
+             "problems it lists and render again, and if you leave one, say which and why.",
              "The user watches your steps in the vidx app and reviews the video there, so do not call review.",
              "End with two or three sentences on what you chose and why."]
     return "\n".join(x for x in lines if x)

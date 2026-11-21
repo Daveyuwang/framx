@@ -33,7 +33,8 @@ Render:
   voices, captions, loudness. dry_run says what would play; draft renders fast for a look.
 - profile first: the user's preferences for this purpose (size, fit, captions, end card, length, rules). Follow them.
 Check and hand over:
-- check_video: captions against the speech, loudness, peaks, silences, cuts against the beats. frames and shots
+- check_video: READY or NOT READY with the problems to fix (captions, clipped words, missing subtitles, music
+  joins, subjects cut by the frame), then loudness, silences and cuts against the beats. frames and shots
   also work on the result.
 - review opens the result in the vidx app for the user. After they are done, feedback says what they changed and
   how to remember it. app opens the app itself.
@@ -402,10 +403,12 @@ def check_video(
     ctx: Context,
     source: Annotated[str | None, Field(description="the source video; known already for videos vidx rendered")] = None,
 ) -> str:
-    """Measure a video. Captions: OCR reads the burned-in captions and Whisper hears the words; reports caption
-    words that differ from the speech, captions that stay past a cut, and cut edges that clip a word (about a
-    minute per minute of video; skipped when vidx rendered it without captions). Sound: loudness, peaks,
-    silent stretches, and how many cuts land on the beats of the edit's music."""
+    """Check a video before you hand it over. It opens with READY, or NOT READY and a numbered list of
+    problems: caption words that differ from the speech, captions that stay past a cut, cut edges that clip a
+    word, lines in another language without subtitles, music joined between bar lines or inside a sung line,
+    and a subject cut by the frame's edge in a cropped clip. Fix each and render again, or tell the user which
+    one you leave and why. Then the measurements: loudness, peaks, silent stretches and cuts against the beat.
+    About a minute per minute of video when it has captions."""
     from .capcheck import check_text
     return check_text(video, source, progress(ctx))
 

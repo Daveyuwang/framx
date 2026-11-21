@@ -22,7 +22,7 @@ import numpy as np
 from . import cloud, edit
 from .edit import CACHE
 from .index import DECODE, SAME, asr_model, lock
-from .media import SR, ffmpeg, load_audio
+from .media import SR, ffmpeg, load_audio, probe
 from .render import record_path
 
 FPS = 10        # OCR samples per second
@@ -249,7 +249,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
             except cloud.CloudError as e:
                 x["error"] = str(e)
     r.update(video=str(v), source=source, cloud_seconds=round(sent, 1),
-             clipped=rec.get("clipped") or [] if rec else [])
+             clipped=[])
     return r
 
 
@@ -278,6 +278,7 @@ def sound_report(video, rec: dict | None) -> list[str]:
     if gaps:
         lines.append("silent for a second or more at " + ", ".join(gaps[:8]) + " s")
     n = rec and rec.get("timeline")
+    per = {}
     for a in (n["audio"] if n else []):
         if a["role"] != "music" or not rec.get("joins"):
             continue
@@ -288,9 +289,11 @@ def sound_report(video, rec: dict | None) -> list[str]:
             continue
         frame = 1 / float(Fraction(n["fps"]))
         off = [(j, j - min(beats, key=lambda b: abs(b - j))) for j in rec["joins"] if a["start"] <= j <= a["end"]]
-        on = [j for j, d in off if abs(d) <= frame + 1e-3]
-        lines.append(f"{len(on)} of {len(off)} cuts land on a beat of {Path(a['source']).name} (within one frame)"
-                     + ("; off the beat: " + ", ".join(f"{j:.2f} s by {d:+.2f} s" for j, d in off if abs(d) > frame + 1e-3)[:400]
+        per.setdefault(Path(a["source"]).name, []).extend((j, d, abs(d) <= frame + 1e-3) for j, d in off)
+    for name, off in per.items():
+        on = [j for j, d, ok in off if ok]
+        lines.append(f"{len(on)} of {len(off)} cuts land on a beat of {name} (within one frame)"
+                     + ("; off the beat: " + ", ".join(f"{j:.2f} s by {d:+.2f} s" for j, d, ok in off if not ok)[:400]
                         if len(on) < len(off) else "")
                      + ("; cuts in speech follow the pauses, so this matters only where a cut should follow the music"
                         if rec.get("cues") and len(on) < len(off) else ""))
@@ -298,45 +301,86 @@ def sound_report(video, rec: dict | None) -> list[str]:
 
 
 def check_text(video, source=None, report=None, use_cloud=None) -> str:
-    """The whole check of a video as text: its captions against its speech, where it has captions, and its sound."""
+    """The whole check of a video as text. It opens with a verdict, READY or NOT READY and the problems to fix,
+    then the measurements: captions against the speech (where it has captions), the frame, and the sound."""
     v = Path(video).expanduser().resolve()
     rec = json.loads(record_path(v).read_text()) if v.is_file() and record_path(v).exists() else None
     if rec and rec.get("mtime") != v.stat().st_mtime_ns:
         rec = None
-    lines = [report_text(run(video, source, use_cloud, report or (lambda frac, msg: None)))] if not rec or rec.get("cues") or source else \
-        ["no captions were burned in, so there is nothing to compare with the speech"]
-    return "\n".join(lines + sound_report(str(v), rec))
+    if not rec or rec.get("cues") or source:
+        problems, details = caption_findings(run(video, source, use_cloud, report or (lambda frac, msg: None)))
+    else:
+        problems, details = [], ["no captions were burned in, so there is nothing to compare with the speech"]
+    if rec and rec.get("timeline"):  # measured again, so checks added since the render apply
+        from .render import problems as timeline_problems
+        problems += timeline_problems(rec["timeline"])
+    problems += framing(v, rec)
+    head = ([f"NOT READY: {len(problems)} problem{'' if len(problems) == 1 else 's'} to fix before you hand the video over "
+             "(fix each and render again, or tell the user which one you leave and why):"]
+            + [f"{k}. {p}" for k, p in enumerate(problems, 1)]) if problems else ["READY: no problems found"]
+    return "\n".join(head + ["", "measurements:"] + details + sound_report(str(v), rec))
 
 
-def report_text(r: dict) -> str:
+def caption_findings(r: dict) -> tuple[list[str], list[str]]:
+    """(problems to fix, measurements) from a caption check."""
     cuts = ", ".join(f"{c:.2f}" for c in r["cuts"])
-    lines = [f"checked {r['captions']} caption lines against {r['words']} spoken words" + (f"; cuts at {cuts}" if cuts else "")]
+    details = [f"checked {r['captions']} caption lines against {r['words']} spoken words" + (f"; cuts at {cuts}" if cuts else "")]
     by = lambda v: [x for x in r["text"] if x["verdict"] == v]
-    line = lambda x: f'- {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}": shows "{x["shown"]}", Whisper heard "{x["said"]}"'
-    if by("caption wrong"):
-        lines.append("wrong caption words (the second listen agrees with Whisper):")
-        lines += [line(x) for x in by("caption wrong")]
-    if by("not checked"):
-        lines.append("possible wrong caption words (no second listen; Whisper's confidence in brackets):")
-        lines += [line(x) + f" {x['p']}" + (f" (second listen failed: {x['error']})" if "error" in x else "") for x in by("not checked")]
-    if by("unclear"):
-        lines.append("flags the second listen could not settle:")
-        lines += [line(x) for x in by("unclear")]
-    if r["carryover"]:
-        lines.append("captions that stay on screen past a cut:")
-        lines += [f'- {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" stays {x["overhang"]:.2f} s past the cut at {x["cut"]:.2f}'
-                  for x in r["carryover"]]
-    if not r["carryover"] and not any(by(v) for v in ("caption wrong", "not checked", "unclear")):
-        lines.append("no caption problems found")
+    shown = lambda x: f'{x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" shows "{x["shown"]}" where Whisper heard "{x["said"]}"'
+    problems = [f"wrong caption words: {shown(x)} (a second listen agrees): correct them with fix_words" for x in by("caption wrong")]
+    problems += [f"possibly wrong caption words: {shown(x)}, confidence {x['p']}: listen with a second check, or fix_words"
+                 for x in by("not checked")]
+    problems += [f"a caption the second listen could not settle: {shown(x)}" for x in by("unclear")]
+    problems += [f'a caption stays on screen past a cut: {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" stays {x["overhang"]:.2f} s '
+                 f'past the cut at {x["cut"]:.2f}' for x in r["carryover"]]
+    problems += list(r["clipped"])
     if by("small words"):
-        lines.append("one small word heard as another, which speech models often mishear (listen before changing it):")
-        lines += [line(x) for x in by("small words")]
-    if r["clipped"]:
-        lines.append("cut edges that clip a word's sound (in source time; plan_cuts moves them clear of it):")
-        lines += [f"- {m}" for m in r["clipped"]]
+        details.append("one small word heard as another, which speech models often mishear (listen before changing it):")
+        details += [f"- {shown(x)}" for x in by("small words")]
     if by("caption ok") or by("ocr misread"):
-        lines.append(f"dismissed: {len(by('caption ok'))} flags where the second listen heard the caption's words, "
-                     f"{len(by('ocr misread'))} OCR misreads")
+        details.append(f"dismissed: {len(by('caption ok'))} flags where the second listen heard the caption's words, "
+                       f"{len(by('ocr misread'))} OCR misreads")
     if r["cloud_seconds"]:
-        lines.append(f"{r['cloud_seconds']:.0f} s of audio sent for second listens")
-    return "\n".join(lines)
+        details.append(f"{r['cloud_seconds']:.0f} s of audio sent for second listens")
+    return problems, details
+
+
+def framing(video: Path, rec: dict | None) -> list[str]:
+    """Where a cropped clip cuts its subject at the frame's edge: Apple Vision looks at the rendered picture
+    twice a second, over the clips that were cropped from a wider picture."""
+    n = rec and rec.get("timeline")
+    if not n:
+        return []
+    from . import follow
+    w, h = n["size"]
+    fps = float(Fraction(n["fps"]))
+    spans = []
+    for k, c in enumerate(n["video"], 1):
+        if c["kind"] != "clip" or c["fit"] != "crop":
+            continue
+        try:
+            src = probe(c["source"])
+        except (OSError, ValueError):
+            continue
+        if not src["width"] or (w / h) > 0.9 * (src["width"] / src["height"]):
+            continue
+        spans.append((k, c["start"] / fps, (c["start"] + c["frames"]) / fps))
+    out = []
+    for k, a, b in spans:
+        rows = follow.subjects(str(video), a, b, every=0.5)
+        hits = []
+        for i, row in enumerate(rows):
+            people = [x for x in row.get("people", []) if x[4] >= 0.5 and x[3] >= 0.3]
+            boxes = people or [x for x in row.get("salient", []) if x[2] < 0.9 and x[3] >= 0.3]
+            side = next(("left" if x[0] <= 0.01 else "right" for x in boxes if x[0] <= 0.01 or x[0] + x[2] >= 0.99), None)
+            hits.append((a + i * 0.5, side))
+        run_start, side = None, None
+        for t, sd in hits + [(b, None)]:
+            if sd and run_start is None:
+                run_start, side = t, sd
+            elif not sd and run_start is not None:
+                if t - run_start >= 1.0:  # two samples or more: a subject walking out of a shot is brief
+                    out.append(f"video clip {k}: the subject is cut by the frame's {side} edge at {run_start:.1f}-{t:.1f} s: "
+                               'widen the view there ("fit": "blur" for that clip, or split it and frame each part)')
+                run_start = None
+    return out[:12]
