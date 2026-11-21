@@ -25,7 +25,7 @@ SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
 
 
 def settings() -> dict:
-    s = {"clips": str(Path.home() / "Movies" / "vidx"), "agent": "claude"}
+    s = {"clips": str(Path.home() / "Movies" / "vidx"), "agent": "claude", "access": "full"}
     if SETTINGS.exists():
         s.update(json.loads(SETTINGS.read_text()))
     return s
@@ -37,6 +37,8 @@ def update_settings(body: dict) -> dict:
         s["agent"] = body["agent"]
     if body.get("clips"):
         s["clips"] = str(Path(body["clips"]).expanduser())
+    if body.get("access") in runs.ACCESS:
+        s["access"] = body["access"]
     with feedback.locked():
         feedback._write(SETTINGS, s)
     return s

@@ -1366,7 +1366,15 @@ async function settings(fresh) {
   h("div", { class: "setrow" }, h("span", { class: "field-label" }, "Start new clips with"),
     h("div", { class: "seg", role: "group", "aria-label": "Default agent" }, d.agents.map((a) => h("button", { type: "button",
       "aria-pressed": String(d.settings.agent === a.id), onclick: async () => { await api("settings", { agent: a.id }); toast(`New clips start with ${a.name}.`); route(); } }, a.name)))),
-  h("p", { class: "hint" }, "Runs use your own subscription through the agent's command line tool, with only vidx's tools allowed."))));
+  h("p", { class: "hint" }, "Runs use your own subscription through the agent's command line tool, with its own tools, skills and MCP servers as well as vidx's."),
+  h("div", { class: "setrow" }, h("span", { class: "field-label" }, "What the agent may do"),
+    h("div", { class: "seg", role: "group", "aria-label": "What the agent may do" }, [["full", "Everything"], ["own", "What my agent settings allow"]].map(([v, label]) =>
+      h("button", { type: "button", "aria-pressed": String(d.settings.access === v), onclick: async () => {
+        await api("settings", { access: v }); toast(v === "full" ? "Runs may use every tool the agent has." : "Runs follow your agent's own permission settings."); route();
+      } }, label)))),
+  h("p", { class: "hint" }, d.settings.access === "own"
+    ? "Runs may use only what your Claude Code or Codex settings allow without asking; nobody is there to approve the rest, so it is refused."
+    : "Runs may use every tool the agent has without asking: searching and downloading material, running commands and generators, writing files. Nobody approves each step, so give the agent briefs you would trust it with."))));
   const c = d.cloud;
   page.append(h("section", { class: "section" }, h("h2", {}, "Cloud listener"), h("div", { class: "panel card-pad" },
     h("div", { class: "status-line" }, h("span", { class: `dot ${c.configured ? "ok" : ""}` }), c.configured ? `On: ${c.model} at ${c.host}` : "Off"),

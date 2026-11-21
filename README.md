@@ -68,7 +68,7 @@ To run your own build of vidx, or to give it environment variables such as the c
 vidx app
 ```
 
-This opens vidx in your browser. Choose a video, say what the clip is for and how long it should be, and pick Claude Code or Codex. You can add music and more footage, and say whether the edit goes by what is said or by the pictures. vidx indexes the video on your Mac, then runs the agent's own command line tool on your subscription, headless, with only vidx's tools allowed: it cannot run shell commands or touch other files. You watch its steps, the passages it picks light up in the transcript, and its clips land on the timeline.
+This opens vidx in your browser. Choose a video, say what the clip is for and how long it should be, and pick Claude Code or Codex. You can add music and more footage, and say whether the edit goes by what is said or by the pictures. vidx indexes the video on your Mac, then runs the agent's own command line tool on your subscription, headless, with its own tools, skills and MCP servers next to vidx's. When the edit needs material you did not give, such as footage, a picture, music or a voice, the agent may find it or make it with those tools, save it in a `material` folder next to the clip, and say where each piece came from and under what licence. Settings sets what a run may do: everything the agent has, without asking (the default: a run has nobody to approve each step, so this includes the shell, downloads and the accounts your agent is connected to), or only what your own Claude Code or Codex settings allow. vidx keeps one thing from a run: opening the vidx app again from inside it. You watch its steps, the passages it picks light up in the transcript, and its clips land on the timeline.
 
 The editor shows the rendered clip on a timeline with a track for the video, text, captions, the clips' own sound, added voices and each music track, with waveforms as mixed, a line on every beat or bar of the music, and a letter for each part of the song. You can play it, change it, ask the agent for more changes in the same conversation, run the checks, and see and forget what vidx remembers.
 
@@ -105,7 +105,7 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `review` | Opens a rendered video in the vidx app in your browser. |
 | `feedback` | Tells the agent what you changed in the app: passages and clips dropped, added or trimmed, caption words corrected, settings, the music level, your note, and the edit cost. |
 | `profile` | Your preferences: setting defaults, rules and spellings, the ones related to the video's purpose first. |
-| `remember`, `forget` | Add a rule, merge rules or replace one, or remove a preference by its id. A rule the agent infers from one review stays tentative until a review of another video supports it, or you ask outright to remember it. |
+| `remember`, `forget` | Add a rule, merge rules or replace one, keep a setting as a default (`settings`, as the app's review keeps them) or the length the user asked for (`seconds`), or remove a preference by its id. Anything the user can do in the app, the agent can do with the tools. A rule the agent infers from one review stays tentative until a review of another video supports it, or you ask outright to remember it. |
 
 ## Timelines
 

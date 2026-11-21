@@ -145,6 +145,21 @@ def label(tool: str, a: dict) -> tuple[str, str]:
         return f"Remembering: {a.get('rule', '')}", f"Remembered: {a.get('rule', '')}"
     if tool == "forget":
         return f"Forgetting {a.get('item', 'a preference')}", f"Forgot {a.get('item', 'a preference')}"
+    # the agent's own tools: searching, fetching, running commands, writing files, other MCP servers
+    if tool == "WebSearch":
+        return f"Searching the web for “{a.get('query', '')}”", f"Searched the web for “{a.get('query', '')}”"
+    if tool == "WebFetch":
+        return f"Reading {a.get('url', 'a page')}", f"Read {a.get('url', 'a page')}"
+    if tool == "Bash":
+        cmd = str(a.get("description") or a.get("command") or "")[:80]
+        return f"Running: {cmd}", f"Ran: {cmd}"
+    if tool in ("Write", "Edit", "Read"):
+        f = Path(str(a.get("file_path") or "")).name
+        return {"Write": (f"Writing {f}", f"Wrote {f}"), "Edit": (f"Editing {f}", f"Edited {f}"),
+                "Read": (f"Reading {f}", f"Read {f}")}[tool]
+    if tool.startswith("mcp__"):
+        server, _, name = tool[5:].partition("__")
+        return f"Using {name} from {server}", f"Used {name} from {server}"
     return tool, tool
 
 
@@ -293,11 +308,12 @@ def first_prompt(m: dict) -> str:
              else "Length: your choice; keep it short.",
              f"Shape: {shape}.",
              f"Save it as {m['output']}.",
-             "The video is already indexed. Use only the vidx tools: read the profile first, then the transcript and "
-             "search, plan_cuts, render with the purpose, and check_video once render has returned." if talk else
-             "The video is indexed by its shots, not transcribed: it is edited by its pictures. Use only the vidx tools: "
-             "read the profile first, look at the material with shots and frames, then render a timeline with the "
-             "purpose, and check_video once render has returned.",
+             "The video is already indexed. Read the profile first, then the transcript and search, plan_cuts, render "
+             "with the purpose, and check_video once render has returned." if talk else
+             "The video is indexed by its shots, not transcribed: it is edited by its pictures. Read the profile first, "
+             "look at the material with shots and frames, then render a timeline with the purpose, and check_video once "
+             "render has returned.",
+             MATERIAL.format(folder=Path(m["output"]).parent / "material"),
              "Index the other videos with index_video before you read or cut them (speech=false for footage without talk)."
              if any(Path(f).suffix.lower() in VIDEO for f in more) else None,
              "Read the music with the music tool before you place it; where cuts should follow it, give the timeline "
@@ -310,37 +326,60 @@ def first_prompt(m: dict) -> str:
     return "\n".join(x for x in lines if x)
 
 
+MATERIAL = ("Beyond vidx's tools you may use any other tool you have. If the edit needs material the user did not give, such "
+            "as footage, a picture, music, a sound or a voice, find it (search and download) or make it (a generator, a "
+            "script) when you can, save it in {folder}, then look at it with media and index_video like the rest. Prefer "
+            "material whose licence allows this use, and say where each piece came from and under what licence.")
+
+
 def change_prompt(m: dict, text: str) -> str:
     return (f"The user says, about the video {m['output']} (made from {m['video']}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
             "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
             "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
             "two what you changed. If they only answer you or ask you to remember something, do just that, without "
-            "rendering. Do not call review.")
+            "rendering. Do not call review. " + MATERIAL.format(folder=Path(m["output"]).parent / "material"))
 
 
 EFFORT = "xhigh"  # how hard the agent thinks: editing choices are worth it, and runs stay a few minutes
 
 
-def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None) -> list[str]:
+ACCESS = {"full": "every tool the agent has, without asking: the web, the shell, files and its other MCP servers",
+          "own": "what the user's own Claude Code or Codex settings allow; anything else is refused, since nobody is there to approve it"}
+LOOP = ("review", "app")  # the one thing a run may not do: open the vidx app again from inside it
+
+
+def access() -> str:
+    """What the user set in the app: "full" (the default) or "own"."""
+    path = feedback.DATA / "app.json"
+    got = json.loads(path.read_text()).get("access") if path.exists() else None
+    return got if got in ACCESS else "full"
+
+
+def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None,
+            access: str = "full") -> list[str]:
+    """The agent's command line. vidx adds its tools and leaves the agent's own: its tools, skills, MCP servers
+    and settings. With access "full" the agent may use all of them without asking, since a run has nobody to
+    approve a step; with "own" the user's own permission settings decide."""
     server = [sys.executable, "-m", "vidx", "mcp"]
     if agent == "claude":
         cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
+        loop = [f"mcp__{s}__{t}" for s in ("vidx", "plugin_vidx_vidx") for t in LOOP]
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
-                "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__vidx",
-                "--disallowedTools", "mcp__vidx__review", "mcp__vidx__app", "--permission-mode", "dontAsk",
-                "--setting-sources", "project", "--disable-slash-commands", "--effort", EFFORT] + (["--model", model] if model else []) \
-            + (["--resume", session] if session else [])
+                "--allowedTools", "mcp__vidx", "--disallowedTools", *loop,
+                *(["--permission-mode", "bypassPermissions"] if access == "full" else []),
+                "--effort", EFFORT] + (["--model", model] if model else []) + (["--resume", session] if session else [])
     # Codex starts MCP servers with a short list of environment variables: pass vidx's settings on, and its
     # key by name only, so it never shows in the process list
     ours = sorted(k for k in os.environ if k.startswith("VIDX_"))
     plain = ", ".join(f"{k} = {json.dumps(os.environ[k])}" for k in ours if not k.endswith("_KEY"))
     conf = [f"mcp_servers.vidx.command={json.dumps(server[0])}", f"mcp_servers.vidx.args={json.dumps(server[1:])}",
             "mcp_servers.vidx.startup_timeout_sec=60", "mcp_servers.vidx.tool_timeout_sec=1800",
-            'mcp_servers.vidx.default_tools_approval_mode="approve"', 'mcp_servers.vidx.disabled_tools=["review", "app"]',
+            'mcp_servers.vidx.default_tools_approval_mode="approve"', f"mcp_servers.vidx.disabled_tools={json.dumps(list(LOOP))}",
             f"mcp_servers.vidx.env={{{plain}}}",
             f"mcp_servers.vidx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}", f'model_reasoning_effort="{EFFORT}"']
-    opts = ["--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", str(folder)] + (["-m", model] if model else [])
+    opts = ["--json", "--skip-git-repo-check", *(["--sandbox", "danger-full-access"] if access == "full" else []), "-C", str(folder)] \
+        + (["-m", model] if model else [])
     flags = [x for c in conf for x in ("-c", c)]
     return [path, "exec", *opts, *flags, *(["resume", session] if session else []), prompt]
 
@@ -365,7 +404,7 @@ class Claude:
                 if b.get("type") == "text" and b["text"].strip():
                     yield "say", {"text": b["text"].strip()}
                 elif b.get("type") == "tool_use":
-                    tool = b["name"].removeprefix("mcp__vidx__")
+                    tool = b["name"].removeprefix("mcp__vidx__").removeprefix("mcp__plugin_vidx_vidx__")  # ours, or the plugin's copy
                     self.calls[b["id"]] = (tool, b.get("input") or {})
                     yield from started(b["id"], tool, b.get("input") or {})
         elif t == "user":
@@ -468,7 +507,7 @@ def turn(run: Run, prompt: str, shown: str | None):
     parser = Claude() if agent == "claude" else Codex()
     started_at = time.time()
     with (run.folder / "agent.err").open("a") as err:
-        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model")),
+        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access()),
                                     cwd=run.folder,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
                                     start_new_session=True)

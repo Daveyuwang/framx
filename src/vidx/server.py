@@ -38,6 +38,9 @@ Check and hand over:
   also work on the result.
 - review opens the result in the vidx app for the user. After they are done, feedback says what they changed and
   how to remember it. app opens the app itself.
+Use your own tools too: when the edit needs material nobody gave you (footage, pictures, music, sounds, a voice),
+find or make it, save it next to the output, and read it with media and index_video. Say where each piece came
+from and under what licence. Everything the user can do in the vidx app you can do with these tools.
 Always pass absolute paths."""
 
 mcp = MCPServer("vidx", instructions=INSTRUCTIONS, version=__version__)
@@ -87,7 +90,14 @@ def index_video(
     detected, and captions are in it. Dialogue in another language is transcribed as spoken and marked; captions
     leave it out, so write subtitles for it."""
     from .index import build, summary
-    return summary(build(video, names, cloud, progress(ctx), speech, other_languages, language))
+    meta = build(video, names, cloud, progress(ctx), speech, other_languages, language)
+    if meta.get("width"):  # the app's library lists the videos an agent indexed, as it lists the ones the user added
+        from .app import add_video
+        try:
+            add_video(meta["source"])
+        except (OSError, ValueError):
+            pass
+    return summary(meta)
 
 
 @tool(annotations=READ)
@@ -484,6 +494,11 @@ def remember(
     confirmed: Annotated[bool, Field(description="true only when the user asked you outright to remember it")] = False,
     seconds: Annotated[float | None, Field(description="the length the user said clips for this purpose should run, when "
                                                        "they answered feedback's question; needs purpose")] = None,
+    settings: Annotated[dict | None, Field(description="defaults the user asked for, as in the app's review: size "
+                                                       "(\"1080x1920\" or \"source\"), fit (crop, pad, blur), captions, "
+                                                       "caption_style, card (end card on or off), music (dB under the "
+                                                       "voices), reframe (follow or still), duck, music_fade; render uses "
+                                                       "them for this purpose when you leave them out")] = None,
 ) -> str:
     """Store a rule about what to keep or cut, tone or pacing. One review's rule stays tentative until a review
     of another video supports it (pass that review and replaces=[the tentative rule's id]), or the user asks
@@ -491,14 +506,18 @@ def remember(
     is learned from the clips the user keeps until they say one (seconds)."""
     if seconds is not None and not purpose:
         raise ValueError("give the purpose the length is for")
-    if not rule.strip() and seconds is None:
-        raise ValueError("give the rule as one short sentence, or seconds")
+    if not rule.strip() and seconds is None and not settings:
+        raise ValueError("give the rule as one short sentence, or seconds, or settings")
     sources = {e["id"]: e["source"] for e in fb.edits()}
+    kept = fb.set_defaults(purpose, settings, review) if settings else []
+    if not rule.strip() and seconds is None:
+        return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; applies now" for i in kept) or "nothing new to keep"
     if confirmed or seconds is not None:
         items = fb.answer(purpose, review, rule, replaces or (), seconds) if confirmed or not rule.strip() else \
             [fb.remember(rule, purpose, review, replaces or ()), *fb.answer(purpose, review, "", (), seconds)]
     else:
         items = [fb.remember(rule, purpose, review, replaces or ())]
+    items = kept + items
     return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; " + (
         "applies now" if "field" in i or fb.active(i, sources) else "tentative until a review of another video supports it")
         for i in items)

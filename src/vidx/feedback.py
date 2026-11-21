@@ -293,6 +293,25 @@ def ask(purpose: str | None, ops: list[dict]) -> dict | None:
             "kept": defaults(purpose).get("length") if length else None}
 
 
+CHECKS = {  # what each typed default takes, for an agent that sets one
+    "size": lambda v: v == "source" or bool(re.fullmatch(r"\d{2,5}x\d{2,5}", str(v))),
+    "fit": lambda v: v in ("crop", "pad", "blur"), "captions": lambda v: isinstance(v, bool),
+    "caption_style": lambda v: v is None or isinstance(v, dict), "card": lambda v: isinstance(v, bool),
+    "music": lambda v: isinstance(v, (int, float)) and 0 <= v <= 40, "reframe": lambda v: v in ("follow", "still"),
+    "duck": lambda v: isinstance(v, bool), "music_fade": lambda v: isinstance(v, (int, float)) and 0 <= v <= 30}
+
+
+def set_defaults(purpose: str | None, settings: dict, review: str | None = None) -> list[dict]:
+    """Keep typed defaults the user asked for through the agent, as the app keeps the ones they tick."""
+    bad = [k for k in settings if k not in CHECKS or not CHECKS[k](settings[k])]
+    if bad:
+        raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
+                         "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
+                         "background}), music (dB under the voices), reframe (follow, still), music_fade (seconds)")
+    return keep([{"kind": "defaults", "field": k, "value": v, "purpose": purpose, "from": "agent",
+                  **({"edit": review} if review else {})} for k, v in settings.items()])
+
+
 def answer(purpose: str, review: str | None, text: str = "", replaces=(), seconds: float | None = None) -> list[dict]:
     """Store the user's answer to a review's question: what clips for this purpose keep, and how long they run."""
     out = []
