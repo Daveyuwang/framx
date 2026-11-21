@@ -981,31 +981,39 @@ async function editor(kind, id) {
       r.problems.length ? h("ul", { class: "report" }, r.problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
       props.length ? [h("h3", {}, "Remember for next time?"), keepList, keepBtn] : null,
       ask ? drawAsk(r, ask) : null,
-      r.answered ? h("p", { class: "small" }, `Kept for ${r.answered.group}: “${r.answered.text}”`) : null,
+      r.answered ? h("p", { class: "small" }, `Kept for ${r.answered.group}: ${[r.answered.text && `“${r.answered.text}”`, r.answered.seconds && `about ${r.answered.seconds} s`].filter(Boolean).join(", ")}`) : null,
       r.kept !== undefined || r.answered ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, "See what vidx remembers")) : null);
   }
   function drawAsk(r, q) {
-    // vidx cannot tell from a few reviews what the user wants kept; one sentence from them settles it
+    // vidx cannot tell from a few reviews what the user wants kept, or how long; one answer from them settles it
     let picked = null;
-    const text = h("textarea", { rows: 2, placeholder: "For example: keep the main argument in order and end on the conclusion; cut the jokes.",
-      "aria-label": q.label, oninput: () => { send.disabled = !text.value.trim(); } });
+    const ready = () => { send.disabled = !(text?.value.trim() || +secs?.value > 0); };
+    const text = q.content ? h("textarea", { rows: 2, placeholder: "For example: keep the main argument in order and end on the conclusion; cut the jokes.",
+      "aria-label": q.label, oninput: ready }) : null;
+    const secs = q.length ? h("input", { type: "number", min: 1, step: 1, placeholder: q.kept ? String(Math.round(q.kept)) : "", oninput: ready,
+      "aria-label": `Length of ${q.group}, seconds` }) : null;
     const send = h("button", { disabled: true, onclick: async () => {
       send.disabled = true;
+      const said = { text: text?.value.trim() || "", seconds: +secs?.value > 0 ? +secs.value : null };
       try {
-        await api("answer", { text: text.value.trim(), purpose: q.purpose, edit: r.edit, replaces: picked ? [picked] : [] });
-        r.answered = { text: text.value.trim(), group: q.group }; r.proposals = r.proposals.filter((p) => p !== q); drawSide();
+        await api("answer", { ...said, purpose: q.purpose, edit: r.edit, replaces: picked ? [picked] : [] });
+        r.answered = { ...said, group: q.group }; r.proposals = r.proposals.filter((p) => p !== q); drawSide();
         toast("Kept. Later clips for this purpose follow it.");
       } catch (err) { toast(err.message, true); send.disabled = false; }
     } }, "Remember this");
     const guesses = q.guesses.length ? h("div", { class: "guesses" }, h("p", { class: "hint" }, "The agent's reading of your changes so far:"),
       q.guesses.map((g) => h("button", { type: "button", class: "quiet small guess", onclick: () => {
-        picked = g.id; text.value = g.text; send.disabled = false; text.focus();
+        picked = g.id; text.value = g.text; ready(); text.focus();
       } }, g.text))) : null;
+    const length = secs ? h("label", { class: "check num" }, q.content ? "Length: about" : "About", secs, "seconds") : null;
+    ready();
     return h("div", { class: "ask" }, h("h3", {}, q.label),
-      h("p", { class: "hint" }, "One sentence in your words teaches vidx more than many edits. Later clips for this purpose follow it."),
-      guesses, text, h("div", {}, send));
+      h("p", { class: "hint" }, q.content
+        ? "One answer in your words teaches vidx more than many edits. Later clips for this purpose follow it."
+        : "vidx learns the length from the clips you keep, and you may keep one that is near enough. Saying it keeps later clips to the length you want."),
+      q.kept ? h("p", { class: "hint num" }, `Your kept clips run about ${Math.round(q.kept)} s.`) : null,
+      guesses, text, length, h("div", {}, send));
   }
-
   function drawChecks(pane) {
     if (!E.clip) { pane.append(h("p", { class: "muted small" }, "The checks run on the rendered clip.")); return; }
     const btn = h("button", { onclick: async () => {

@@ -137,7 +137,10 @@ def defaults(purpose: str | None = None) -> dict:
         if cands:
             out[field] = max(cands, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
     lengths = [d for d in prof if d["field"] == "length" and fits(d)]
-    if lengths:
+    said = [d for d in lengths if d.get("from") == "answer"]
+    if said:  # the length the user asked for, over the lengths they happened to keep
+        out["length"] = max(said, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
+    elif lengths:
         best = max(related(purpose, d.get("purpose")) for d in lengths)
         near = [d["value"] for d in lengths if related(purpose, d.get("purpose")) >= min(best, 0.6)]
         out["length"] = round(statistics.median(near), 1)
@@ -145,11 +148,13 @@ def defaults(purpose: str | None = None) -> dict:
 
 
 def length_note(purpose: str | None) -> tuple[float, int] | None:
-    """The learned length for this purpose and how many reviews it comes from."""
+    """The length for this purpose and how many reviews it comes from: 0 when the user said it."""
     got = defaults(purpose).get("length")
     if got is None:
         return None
     prof = profile()["defaults"]
+    if any(d["field"] == "length" and d.get("from") == "answer" and related(purpose, d.get("purpose")) > 0 for d in prof):
+        return got, 0
     best = max(related(purpose, d.get("purpose")) for d in prof if d["field"] == "length")
     n = sum(1 for d in prof if d["field"] == "length" and related(purpose, d.get("purpose")) >= min(best, 0.6))
     return got, n
@@ -183,7 +188,7 @@ def keep(items: list[dict]) -> list[dict]:
         for it in items:
             base = {k: it[k] for k in ("purpose", "edit", "from") if it.get(k)}
             if it["kind"] == "defaults" and it["field"] == "length":
-                same = [d for d in prof["defaults"] if d["field"] == "length"
+                same = [d for d in prof["defaults"] if d["field"] == "length" and d.get("from") != "answer"
                         and group(d.get("purpose"))[0] == group(it.get("purpose"))[0]]
                 drop = {d["id"] for d in same[:max(0, len(same) - LENGTHS_KEPT + 1)]}
                 prof["defaults"] = [d for d in prof["defaults"] if d["id"] not in drop]
@@ -268,16 +273,42 @@ def stated(rule: dict) -> bool:
 
 
 def ask(purpose: str | None, ops: list[dict]) -> dict | None:
-    """The content question a review asks, until the user has said what clips for this platform should keep: a
-    few reviews' changes are too weak a signal to infer it from, and one sentence from the user is not. Asked
-    after a review that changed what is said; the agent's tentative rules come with it as guesses."""
+    """The question a review asks until the user has said what clips for this platform should keep and how
+    long they should be: a few reviews' changes are too weak a signal to infer either from (people keep a clip
+    once it is near enough, so kept lengths run long), and one answer from the user is not. Asked after a review
+    that changed what is said; the agent's tentative rules come with it as guesses, the kept length as a start."""
     if not purpose or not any(o["op"] in ("drop", "add") for o in ops):
         return None
-    if any(stated(r) and r.get("purpose") and related(purpose, r["purpose"]) > 0 for r in profile()["rules"]):
+    prof = profile()
+    content = not any(stated(r) and r.get("purpose") and related(purpose, r["purpose"]) > 0 for r in prof["rules"])
+    length = not any(d["field"] == "length" and d.get("from") == "answer" and related(purpose, d.get("purpose")) > 0
+                     for d in prof["defaults"])
+    if not (content or length):
         return None
     _, tentative = rules_for(purpose)
-    return {"kind": "ask", "purpose": purpose, "group": where(purpose), "label": f"What should {where(purpose)} keep, and what should they cut?",
-            "guesses": [{"id": r["id"], "text": r["text"]} for r in tentative[:3]]}
+    at = where(purpose)
+    label = (f"What should {at} keep, and what should they cut?" if content else f"About how long should {at} be?")
+    return {"kind": "ask", "purpose": purpose, "group": at, "label": label, "content": content, "length": length,
+            "guesses": [{"id": r["id"], "text": r["text"]} for r in tentative[:3]] if content else [],
+            "kept": defaults(purpose).get("length") if length else None}
+
+
+def answer(purpose: str, review: str | None, text: str = "", replaces=(), seconds: float | None = None) -> list[dict]:
+    """Store the user's answer to a review's question: what clips for this purpose keep, and how long they run."""
+    out = []
+    if text.strip():
+        out.append(remember(text, purpose, review, replaces, confirmed=True, origin="answer"))
+    if seconds:
+        if not 1 <= float(seconds) <= 3600:
+            raise ValueError("give the length in seconds, such as 45")
+        with locked():
+            prof = profile()
+            prof["defaults"] = [d for d in prof["defaults"] if not (d["field"] == "length" and d.get("from") == "answer"
+                                                                   and group(d.get("purpose"))[0] == group(purpose)[0])]
+            out.append(_add(prof, "defaults", {"field": "length", "value": round(float(seconds), 1), "purpose": purpose,
+                                               "from": "answer", **({"edit": review} if review else {})}))
+            _write(DATA / "profile.json", prof)
+    return out
 
 
 def describe(item: dict) -> str:
@@ -335,8 +366,9 @@ def profile_text(purpose: str | None = None) -> str:
         lines.append(warn)
     note = length_note(purpose)
     if note:
-        lines.append(f"length: about {note[0]:g} s for {where(purpose)}, the median of {note[1]} reviewed "
-                     f"clip{'' if note[1] == 1 else 's'}. Plan to it; render refuses cuts over twice as long unless you "
+        said = "the length the user asked for" if note[1] == 0 else \
+            f"the median of {note[1]} reviewed clip{'' if note[1] == 1 else 's'}"
+        lines.append(f"length: about {note[0]:g} s for {where(purpose)}, {said}. Plan to it; render refuses cuts over twice as long unless you "
                      "pass length because the user asked for a longer clip")
     sources = {e["id"]: e["source"] for e in edits()}
     rules, tentative = rules_for(purpose, sources)
@@ -565,10 +597,14 @@ def feedback_text(output) -> str:
     rules, tentative = rules_for(purpose, sources)
     q = ask(purpose, [o for e in new for o in e["ops"]])
     if q and not any(p.get("kind") == "ask" for e in new for p in e.get("proposals", [])):  # the app asked already
-        lines.append(f"The user has not said yet what {where(purpose)} should keep. Ask them in one short question, offering "
-                     "your clearest reading of these changes as a suggestion, and remember their answer with confirmed=true "
-                     f"and review={last} (replaces=[the tentative rule's id] if they take one). One sentence from the user "
-                     "teaches more than many reviews.")
+        if q["content"]:
+            lines.append(f"The user has not said yet what {where(purpose)} should keep. Ask them in one short question, offering "
+                         "your clearest reading of these changes as a suggestion, and remember their answer with confirmed=true "
+                         f"and review={last} (replaces=[the tentative rule's id] if they take one). One sentence from the user "
+                         "teaches more than many reviews.")
+        if q["length"]:
+            lines.append(f"Ask too how long {where(purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
+                         if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
     lines.append(f"{Path(out).name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
                  "length itself. For what these changes show about content, tone or pacing that would hold for other "
                  f"{where(purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "

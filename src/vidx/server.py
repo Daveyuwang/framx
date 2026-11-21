@@ -470,20 +470,33 @@ def profile(
 
 @tool()
 def remember(
-    rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline'")],
+    rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline'; "
+                                           "empty when you only pass seconds")] = "",
     purpose: Annotated[str | None, Field(description="the kind of video it applies to; leave out for all videos")] = None,
     review: Annotated[str | None, Field(description="the review it comes from, such as e3, as feedback names it")] = None,
     replaces: Annotated[list[str] | None, Field(description="ids of rules this one merges or, in a conflict the user "
                                                             "settled, replaces; their support carries over")] = None,
     confirmed: Annotated[bool, Field(description="true only when the user asked you outright to remember it")] = False,
+    seconds: Annotated[float | None, Field(description="the length the user said clips for this purpose should run, when "
+                                                       "they answered feedback's question; needs purpose")] = None,
 ) -> str:
     """Store a rule about what to keep or cut, tone or pacing. One review's rule stays tentative until a review
     of another video supports it (pass that review and replaces=[the tentative rule's id]), or the user asks
-    outright to remember it (confirmed). Picture settings, the end card and the length are learned without rules."""
-    item = fb.remember(rule, purpose, review, replaces or (), confirmed)
-    state = "applies now" if fb.active(item, {e["id"]: e["source"] for e in fb.edits()}) else \
-        "tentative until a review of another video supports it"
-    return f"remembered [{item['id']}] {fb.describe(item)}; {state}"
+    outright to remember it (confirmed). Picture settings and the end card are learned without rules; the length
+    is learned from the clips the user keeps until they say one (seconds)."""
+    if seconds is not None and not purpose:
+        raise ValueError("give the purpose the length is for")
+    if not rule.strip() and seconds is None:
+        raise ValueError("give the rule as one short sentence, or seconds")
+    sources = {e["id"]: e["source"] for e in fb.edits()}
+    if confirmed or seconds is not None:
+        items = fb.answer(purpose, review, rule, replaces or (), seconds) if confirmed or not rule.strip() else \
+            [fb.remember(rule, purpose, review, replaces or ()), *fb.answer(purpose, review, "", (), seconds)]
+    else:
+        items = [fb.remember(rule, purpose, review, replaces or ())]
+    return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; " + (
+        "applies now" if "field" in i or fb.active(i, sources) else "tentative until a review of another video supports it")
+        for i in items)
 
 
 @tool()
