@@ -100,6 +100,19 @@ def shown(w: dict) -> str:
     return w["w"] + ("(?)" if unsure(w) else "")
 
 
+def seen(shot: dict, room: int = 120) -> str:
+    """What Vision saw in a shot, in a line: its scene labels, people, and the text on screen."""
+    t = shot.get("tags")
+    if not t:
+        return ""
+    bits = [", ".join(t["labels"][:4])] if t["labels"] else []
+    if t["people"]:
+        bits.append(f"{t['people']} {'person' if t['people'] == 1 else 'people'}")
+    if t["text"]:
+        bits.append(f'text "{t["text"][:room]}"')
+    return "; ".join(bits)
+
+
 def word_line(w: dict) -> str:
     """A word with Whisper's times, and its sound's own span where that runs 0.1 s or more past them."""
     line = f"{fmt(w['s'])}-{fmt(w['e'])} {shown(w)}"
@@ -121,7 +134,9 @@ def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> st
             if s["e"] < lo or s["s"] > hi:
                 continue
             while k < len(shots) and shots[k]["s"] <= s["s"]:
-                items.append((shots[k]["s"], f"  -- shot {shots[k]['i']} starts at {fmt(shots[k]['s'])} --"))
+                tags = seen(shots[k], 60)
+                items.append((shots[k]["s"], f"  -- shot {shots[k]['i']} starts at {fmt(shots[k]['s'])}"
+                               + (f": {tags}" if tags else "") + " --"))
                 k += 1
             text = join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1] if w["w"])
             lang = f"({language(s['lang'])}) " if s.get("lang") else ""
@@ -171,6 +186,21 @@ def rank(idx: Index, query: str, top=8) -> list[dict]:
     return [s for _, s in sorted(scored, key=lambda x: -x[0])[:top]]
 
 
+def rank_shots(idx: Index, query: str, top=5) -> list[dict]:
+    """Shots whose Vision tags or on-screen text match the query's keywords."""
+    q = set(tokens(query))
+    tagged = [(sh, set(tokens(" ".join(sh["tags"]["labels"]) + " " + sh["tags"]["text"]))) for sh in idx.shots if sh.get("tags")]
+    df = {t: sum(t in have for _, have in tagged) for t in q}
+    scored = []
+    for sh, have in tagged:  # a rare label or word weighs more than one every shot has, such as "people"
+        hit = sum(math.log(1 + len(tagged) / (1 + df[t])) for t in q & have)
+        if compact(query) and compact(query) in compact(sh["tags"]["text"]):
+            hit += 5
+        if hit:
+            scored.append((hit, sh))
+    return [sh for _, sh in sorted(scored, key=lambda x: (-x[0], x[1]["s"]))[:top]]
+
+
 def search(idx: Index, query: str, top=8, context=0) -> str:
     sents, out = idx.sentences, []
     for s in rank(idx, query, top):
@@ -179,7 +209,11 @@ def search(idx: Index, query: str, top=8, context=0) -> str:
             if s["i"] + j < len(sents):
                 c = sents[s["i"] + j]
                 out.append(f"    +{j} [{fmt(c['s'])}-{fmt(c['e'])}] {c['text']}")
-    return "\n".join(out) or "no matching sentence"
+    shots = rank_shots(idx, query)
+    if shots:
+        out += ([""] if out else []) + ["shots whose picture matches (Vision's tags and text on screen):"]
+        out += [f"shot {sh['i']} [{fmt(sh['s'])}-{fmt(sh['e'])}]: {seen(sh)}" for sh in shots]
+    return "\n".join(out) or "no matching sentence or shot"
 
 
 def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:

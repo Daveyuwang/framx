@@ -10,7 +10,10 @@ a cloud listen too. Last, near misses of the names given are corrected.
 import difflib
 import fcntl
 import json
+import os
 import re
+import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -20,7 +23,7 @@ import numpy as np
 
 from . import __version__, cloud, feedback
 from .edit import CACHE, VERSION, index_dir, join
-from .media import SR, load_audio, probe
+from .media import SR, ffmpeg, load_audio, probe
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -322,9 +325,77 @@ def build_sentences(words: list[dict]) -> list[dict]:
     return sentences
 
 
+def tagger() -> str:
+    """The Apple Vision helper that tags pictures, compiled from tags.swift on first use."""
+    src, exe = Path(__file__).with_name("tags.swift"), CACHE / "bin" / "tags"
+    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            r = subprocess.run(["swiftc", "-O", str(src), "-o", str(exe)], capture_output=True, text=True)
+        except FileNotFoundError:
+            raise RuntimeError("tagging shots needs Apple's Swift compiler: run xcode-select --install") from None
+        if r.returncode:
+            raise RuntimeError(f"building the shot tagger failed: {r.stderr[-500:]}")
+    return str(exe)
+
+
+def tag_shots(src: Path, shots: list[dict]) -> list[dict]:
+    """What each shot's middle picture shows, by Apple Vision on this Mac: scene labels, the text on screen
+    (slides, signs, titles, read in English and Chinese), and how many people and faces."""
+    times = [round((s["s"] + s["e"]) / 2, 2) for s in shots]
+    with tempfile.TemporaryDirectory() as tmp:
+        def grab(k: int):
+            subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{times[k]:.2f}", "-i", str(src), "-frames:v", "1",
+                            "-vf", "scale=640:-2", "-q:v", "3", f"{tmp}/{k:05d}.jpg"], capture_output=True)
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(grab, range(len(times))))
+        paths = [f"{tmp}/{k:05d}.jpg" for k in range(len(times))]
+        have = [q for q in paths if Path(q).exists()]
+        lines = subprocess.run([tagger()], input="\n".join(have), capture_output=True, text=True, check=True,
+                               env={**os.environ, "VIDX_OCR_LANGUAGES": "en-US,zh-Hans"}).stdout.splitlines()
+    seen = dict(zip(have, (json.loads(x) for x in lines)))
+    out = []
+    for q in paths:
+        v = seen.get(q, {})
+        out.append({"labels": [n.replace("_", " ") for n, _ in v.get("labels", [])],
+                    "text": " / ".join(v.get("text", []))[:240], "people": v.get("people", 0), "faces": v.get("faces", 0)})
+    return out
+
+
+def shots_with_tags(src: Path, info: dict, path: Path) -> list[dict]:
+    """The shots, found once and each tagged once; both kept in shots.json."""
+    shots = _cached(path, lambda: detect_shots(src, info["duration"]) if info["width"] else [])
+    if shots and any("tags" not in s for s in shots):
+        try:
+            tags = tag_shots(src, shots)
+        except (RuntimeError, subprocess.CalledProcessError, json.JSONDecodeError):
+            return shots  # without Swift or Vision the shots stay untagged
+        shots = [{**s, "tags": t} for s, t in zip(shots, tags)]
+        _write(path, shots)
+    return shots
+
+
+def grayscale(path: Path, duration: float) -> bool:
+    """Black-and-white picture: the mean colour saturation of eight frames across the video under 4%."""
+    sats = []
+    for k in range(8):
+        r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{duration * (k + 0.5) / 8:.2f}", "-i", str(path), "-frames:v", "1",
+                            "-vf", "scale=64:-2,format=rgb24", "-f", "rawvideo", "-"], capture_output=True)
+        px = np.frombuffer(r.stdout, np.uint8).reshape(-1, 3).astype(float)
+        if len(px):
+            hi, lo = px.max(axis=1), px.min(axis=1)
+            sats.append(float(np.mean((hi - lo) / np.maximum(hi, 1))))
+    return bool(sats) and float(np.mean(sats)) < 0.04
+
+
 def detect_shots(path: Path, duration: float) -> list[dict]:
+    """Shots by the change in content between frames. In black and white, hue and saturation do not change
+    at a cut, so only brightness is compared: with the default weights a 102-minute black-and-white film
+    showed 4 shots, with brightness alone 65 in ten minutes of it."""
     from scenedetect import ContentDetector, detect
-    scenes = detect(str(path), ContentDetector(threshold=27))
+    weights = ContentDetector.Components(delta_hue=0, delta_sat=0, delta_lum=1, delta_edges=0) \
+        if grayscale(path, duration) else ContentDetector.DEFAULT_COMPONENT_WEIGHTS
+    scenes = detect(str(path), ContentDetector(threshold=27, weights=weights))
     if not scenes:
         return [{"i": 0, "s": 0.0, "e": round(duration, 3)}]
     return [{"i": i, "s": round(a.get_seconds(), 3), "e": round(b.get_seconds(), 3)} for i, (a, b) in enumerate(scenes)]
@@ -604,6 +675,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         speech = old.get("speech", True) if old else True
     if current and names is None and use_cloud is None and other_langs is None and old.get("speech", True) == speech \
             and language in (None, old.get("language")) and ("language_detected" in old or not speech) \
+            and ("tagged" in old or not old.get("width")) \
             and ("other_languages" in old or not speech):  # an index from before the other-language pass gets it now
         if old.get("glossary", []) == glossary:
             return {**old, "reused": True}
@@ -625,9 +697,8 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             for f in out.glob("*.json"):
                 f.unlink()
             version_file.write_text(str(VERSION))
-        pool = ThreadPoolExecutor(1)  # shot detection decodes video on the CPU while Whisper runs on the GPU
-        shots_job = pool.submit(_cached, out / "shots.json",
-                                lambda: detect_shots(src, info["duration"]) if info["width"] else [])
+        pool = ThreadPoolExecutor(1)  # shots are found on the CPU and tagged by Vision while Whisper runs on the GPU
+        shots_job = pool.submit(shots_with_tags, src, info, out / "shots.json")
         a_end = 0.6 if use_cloud else 0.95
         stage = lambda lo, hi, what: (lambda f, msg: report(lo + (hi - lo) * f, f"{what}: {msg}"))
         words, stats, vocab, other, languages, detected = [], {}, dictionary(), [], {}, False
@@ -672,7 +743,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             words = sorted(words + other, key=lambda w: w["s"])
         if words:
             words = add_cut_points(words, db, info["duration"])
-        report(0.97, "detecting shots")
+        report(0.97, "finding and tagging shots")
         shots = shots_job.result()
         pool.shutdown()
         sentences = build_sentences(words)
@@ -680,6 +751,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                 "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": language or "en",
                 "language_detected": detected, "other_languages": languages, "speech": bool(speech),
                 "n_words": len(words), "n_sentences": len(sentences), "n_shots": len(shots),
+                "tagged": sum("tags" in x for x in shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),
                 "unsure_words": sum(w.get("p", 1.0) < 0.3 and not w.get("src") for w in words),
                 "names": names, "glossary": glossary, "name_fixes": name_fixes,
@@ -739,7 +811,9 @@ def summary(meta: dict) -> str:
     size += f" at {meta['fps']:g} fps" if meta.get("fps") else ""
     lines = [f"{Path(meta['source']).name}: {meta['duration']:.1f} s{size}",
              (f"speech: {meta['speech_seconds']:.0f} s in {meta['n_sentences']} sentences, {meta['n_words']} words; "
-              if meta.get("speech", True) else "not transcribed (speech off); ") + f"{meta['n_shots']} shots"]
+              if meta.get("speech", True) else "not transcribed (speech off); ") + f"{meta['n_shots']} shots"
+             + (", each tagged with what Vision sees in it (scene labels, text on screen, people): the transcript shows "
+                "the tags at each shot, and search finds shots by them" if meta.get("tagged") else "")]
     from mlx_whisper.tokenizer import LANGUAGES
     main = LANGUAGES.get(meta.get("language", "en"), "english").title()
     if meta.get("language", "en") != "en" and meta.get("speech", True):

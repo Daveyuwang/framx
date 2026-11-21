@@ -142,7 +142,8 @@ def search(
     top: int = 8,
     context: Annotated[int, Field(description="also show this many following sentences")] = 0,
 ) -> str:
-    """Find the sentences that best match keywords or a phrase, with their times."""
+    """Find the sentences that best match keywords or a phrase, with their times, and the shots whose picture
+    matches them: Vision's scene labels (such as people, car, beach, document) and the text on screen."""
     return edit.search(edit.Index(video), query, top, context)
 
 
@@ -225,7 +226,8 @@ def shots(
         inside = [s for s in found if s["e"] > a and s["s"] < b]
         marks = [((s["s"] + s["e"]) / 2, f"{s['i'] + 1}  {edit.fmt(s['s'])}  {s['e'] - s['s']:.1f}s") for s in inside]
         listing = f"{Path(video).name}: {len(inside)} shots (number, start-end, length):\n" + "\n".join(
-            f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s" for s in inside)
+            f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s"
+            + (f": {edit.seen(s, 80)}" if s.get("tags") else "") for s in inside)
     out = [listing + (f"\nshowing the first 60 of {len(marks)}: call again with start for the rest" if len(marks) > 60 else "")]
     for k in range(0, min(len(marks), 60), 20):
         out.append(Image(data=sheet(video, marks[k:k + 20]), format="jpeg"))
