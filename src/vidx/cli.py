@@ -98,6 +98,7 @@ def main():
     v.add_argument("--port", type=int, default=0)
     fb = sub.add_parser("feedback", help="what changed in reviews of a rendered video since last asked")
     fb.add_argument("video")
+    sub.add_parser("lessons", help="which kinds of problems agents leave unfixed, from every check_video run")
     pr = sub.add_parser("profile", help="your preferences: setting defaults, rules and spellings")
     pr.add_argument("--purpose")
     rm = sub.add_parser("remember", help="add a rule to your preferences (it applies at once)")
@@ -169,10 +170,13 @@ def main():
                 threading.Event().wait()
             except KeyboardInterrupt:
                 pass
-        elif a.cmd in ("feedback", "profile", "remember", "forget"):
+        elif a.cmd in ("feedback", "profile", "remember", "forget", "lessons"):
             from . import feedback
             if a.cmd == "feedback":
                 print(feedback.feedback_text(a.video))
+            elif a.cmd == "lessons":
+                from . import lessons
+                print(lessons.report())
             elif a.cmd == "profile":
                 print(feedback.profile_text(a.purpose))
             elif a.cmd == "remember":

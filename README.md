@@ -170,6 +170,8 @@ Preferences are kept by platform. "LinkedIn reel for managers" and "LinkedIn pos
 
 The agent reads your changes with `feedback` and turns what they show about content, tone and pacing into rules with `remember`. A rule from one review stays tentative: it is used once a review of another video shows the same, when the agent restates it with `replaces`, or when you ask outright to remember it or keep it in the app. Before the next edit the agent calls `profile` with the video's purpose and gets the typed defaults, the length, and at most five rules for that platform; it merges rules when there are more. `render` applies the setting defaults and the music level, and `index_video` applies the spellings, also to videos indexed before.
 
+vidx also learns from its own checks. Every `check_video` run is logged with the kinds of problems it found, and the last check of a video is what was handed over. A kind of problem left unfixed in two videos or more, and in at least half the videos where it came up, becomes a lesson: `check_video` says so when it finds that kind again, `profile` warns the agent before it plans, and `vidx lessons` lists how agents dealt with each kind, so whoever improves vidx can see which hints should become support.
+
 These rules come from a simulated-user evaluation in [`eval/`](eval/): typed defaults stopped repeated settings edits after one review, while rules inferred from single edits piled up, often specific to one talk.
 
 Preferences and the review log stay on your Mac in `~/Library/Application Support/vidx` (set `VIDX_DATA` to move them). The agent sees only what these tools return.

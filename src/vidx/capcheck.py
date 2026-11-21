@@ -315,9 +315,12 @@ def check_text(video, source=None, report=None, use_cloud=None) -> str:
         from .render import problems as timeline_problems
         problems += timeline_problems(rec["timeline"])
     problems += framing(v, rec)
+    from . import lessons
+    before = lessons.note(problems)  # read before this check is logged, so it speaks of earlier videos
+    lessons.log(v, problems, (rec or {}).get("settings", {}).get("purpose"))
     head = ([f"NOT READY: {len(problems)} problem{'' if len(problems) == 1 else 's'} to fix before you hand the video over "
              "(fix each and render again, or tell the user which one you leave and why):"]
-            + [f"{k}. {p}" for k, p in enumerate(problems, 1)]) if problems else ["READY: no problems found"]
+            + [f"{k}. {p}" for k, p in enumerate(problems, 1)] + ([before] if before else [])) if problems else ["READY: no problems found"]
     return "\n".join(head + ["", "measurements:"] + details + sound_report(str(v), rec))
 
 

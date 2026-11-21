@@ -288,8 +288,10 @@ def forget(item_id: str) -> str:
 def profile_text(purpose: str | None = None) -> str:
     prof = profile()
     if not (prof["defaults"] or prof["rules"] or prof["glossary"]):
+        from . import lessons
+        warn = lessons.warning()
         return ("no preferences yet: they come from the user's reviews of rendered videos (review, then "
-                "feedback) and from rules the user confirms (remember)")
+                "feedback) and from rules the user confirms (remember)") + (f"\n{warn}" if warn else "")
     lines, active_now = [], defaults(purpose)
     settings_kept = [d for d in prof["defaults"] if d["field"] in DEFAULTABLE]
     if settings_kept:
@@ -309,6 +311,10 @@ def profile_text(purpose: str | None = None) -> str:
         bits = ([f"the music {show('duck', active_now['duck'])} between the voices"] if "duck" in active_now else []) \
             + ([f"fades out {show('music_fade', active_now['music_fade'])}"] if "music_fade" in active_now else [])
         lines.append(f"music: {' and '.join(bits)} for {where(purpose)}; render applies it to music tracks that do not say")
+    from . import lessons
+    warn = lessons.warning()
+    if warn:
+        lines.append(warn)
     note = length_note(purpose)
     if note:
         lines.append(f"length: about {note[0]:g} s for {where(purpose)}, the median of {note[1]} reviewed "
