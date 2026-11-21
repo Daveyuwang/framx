@@ -84,8 +84,12 @@ def codex(prompt: str, schema: dict, cwd: Path) -> tuple[dict, dict]:
     try:
         for attempt in range(3):
             t0 = time.time()
-            r = subprocess.run(args, cwd=cwd, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                               timeout=900)
+            try:
+                r = subprocess.run(args, cwd=cwd, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                   timeout=600)
+            except subprocess.TimeoutExpired:  # a stalled call is tried again, like a failed one
+                print("codex call timed out", file=sys.stderr)
+                continue
             try:
                 answer = json.loads(out.read_text())
                 m = re.search(r"tokens used\s*\n\s*([\d,]+)", r.stderr)
