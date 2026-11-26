@@ -43,7 +43,16 @@ find or make it, save it next to the output, and read it with media and index_vi
 from and under what licence. Everything the user can do in the vidx app you can do with these tools.
 Always pass absolute paths."""
 
-mcp = MCPServer("vidx", instructions=INSTRUCTIONS, version=__version__)
+def tools_line() -> str:
+    """Where vidx's own ffmpeg is, so an agent making or converting material can use it: it is not on PATH."""
+    try:
+        from .media import ffmpeg
+        return f"\nffmpeg for making or converting material yourself: {ffmpeg()} (vidx's own copy; it is not on PATH)."
+    except Exception:  # noqa: BLE001  the instructions stay useful without it
+        return ""
+
+
+mcp = MCPServer("vidx", instructions=INSTRUCTIONS + tools_line(), version=__version__)
 READ = ToolAnnotations(readOnlyHint=True)
 Video = Annotated[str, Field(description="absolute path of the source video")]
 Cuts = Annotated[list[list[float]], Field(description="[start, end] pairs in seconds of the source video, in output order")]

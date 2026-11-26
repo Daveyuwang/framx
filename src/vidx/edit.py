@@ -356,7 +356,10 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
     for k, (words, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
         close = lambda: cues.extend((line, stop, k) for line in lines_of(cur, max_chars))
-        for w in (w for w in words if w["w"] and not w.get("lang") and w["s"] >= s - 0.05 and w["e"] <= e + 0.05):
+        # a word is in the segment when its sound is: Whisper's own times can start a little before a cut that
+        # leaves the whole word audible ("这" at 25.50 when its sound starts at the cut, 25.57)
+        for w in (w for w in words if w["w"] and not w.get("lang") and w.get("on", w["s"]) >= s - 0.05
+                  and w.get("off", w["e"]) <= e + 0.05):
             ws, we = at + max(0.0, w["s"] - s) / speed, at + (min(w["e"], e) - s) / speed
             if cur and ws - cur[-1][1] > 0.6:
                 close()
