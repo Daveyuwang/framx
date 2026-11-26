@@ -56,8 +56,14 @@ def latin_tokens(text: str) -> list[str]:
     return [us(x) for t in raw if t not in FILLER for x in SAME.get(t, t).split()]
 
 
+DOUBLED = re.compile(r"^(cancel|travel|model|label|level|signal|fuel|dial|counsel|marvel|quarrel|total|equal|channel|"
+                     r"tunnel|panel|jewel|shovel|unravel|rival|spiral|duel|refuel|initial|pedal)l(ed|ing|er|ers)$")
+
+
 def us(t: str) -> str:  # used by tokens(), so captions and speech compare in one spelling
-    """The American spelling of common British endings ("stigmatise", "colour", "centre")."""
+    """The American spelling of common British endings ("stigmatise", "colour", "centre", "cancelled")."""
+    if m := DOUBLED.match(t):  # British doubles the l before an ending; "called" and "telling" are not in the list
+        return m[1] + m[2]
     for a, b in (("isation", "ization"), ("ising", "izing"), ("ised", "ized"), ("ises", "izes"), ("ise", "ize"),
                  ("yse", "yze"), ("tre", "ter"), ("ogue", "og")):
         if t.endswith(a) and len(t) > len(a) + 2:
