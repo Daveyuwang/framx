@@ -364,7 +364,9 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     server = [sys.executable, "-m", "vidx", "mcp"]
     if agent == "claude":
         cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
-        loop = [f"mcp__{s}__{t}" for s in ("vidx", "plugin_vidx_vidx") for t in LOOP]
+        # The vidx plugin, when the user has it, would start a second vidx from the user's own setup (its own
+        # data, cache and cloud settings, maybe another version): the run uses this one, the same tools.
+        loop = [f"mcp__vidx__{t}" for t in LOOP] + ["mcp__plugin_vidx_vidx"]
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
                 "--allowedTools", "mcp__vidx", "--disallowedTools", *loop,
                 *(["--permission-mode", "bypassPermissions"] if access == "full" else []),
