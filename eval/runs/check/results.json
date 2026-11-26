@@ -1,0 +1,612 @@
+[
+ {
+  "case": "teams/clean",
+  "defect": null,
+  "via": "vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 0,
+  "check_s": 5.9,
+  "problems": [],
+  "video": "teams/clean.mp4"
+ },
+ {
+  "case": "teams/external-clean",
+  "defect": null,
+  "via": "after vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 0,
+  "check_s": 5.1,
+  "problems": [],
+  "video": "teams/external-clean.mp4"
+ },
+ {
+  "case": "teams/clipped",
+  "defect": "clipped_word",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.2,
+  "problems": [
+   "video clip 1: the edge at 7.38 cuts into 'big.', which sounds from 7.27 to 7.67"
+  ],
+  "video": "teams/clipped.mp4"
+ },
+ {
+  "case": "teams/external-clipped",
+  "defect": "clipped_word",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 4.9,
+  "problems": [
+   "speech stops abruptly at 5.79 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "teams/external-clipped.mp4"
+ },
+ {
+  "case": "teams/wrong-caption",
+  "defect": "caption_words",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.4,
+  "problems": [
+   "possibly wrong caption words: 7.30-9.00 \"we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\", confidence [0.67]: listen with a second check, or fix_words"
+  ],
+  "video": "teams/wrong-caption.mp4"
+ },
+ {
+  "case": "teams/external-wrong-caption",
+  "defect": "caption_words",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 4.7,
+  "problems": [
+   "possibly wrong caption words: 7.30-9.00 \"we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\", confidence [0.67]: listen with a second check, or fix_words"
+  ],
+  "video": "teams/external-wrong-caption.mp4"
+ },
+ {
+  "case": "teams/late-captions",
+  "defect": "caption_timing",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_timing"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.1,
+  "problems": [
+   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 5 lines); render them from the transcript, or move the subtitles by that much"
+  ],
+  "video": "teams/late-captions.mp4"
+ },
+ {
+  "case": "teams/loud",
+  "defect": "clipped_sound",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_sound"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.2,
+  "problems": [
+   "the sound is clipped: 509 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+  ],
+  "video": "teams/loud.mp4"
+ },
+ {
+  "case": "teams/dead-air",
+  "defect": "dead_air",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word",
+   "dead_air"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.8,
+  "problems": [
+   "dead air: the sound is silent for 3.0 s at 5.3-8.3 s inside the video; cut the gap out, or put sound under it",
+   "speech stops abruptly at 5.33 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "teams/dead-air.mp4"
+ },
+ {
+  "case": "garden/clean",
+  "defect": null,
+  "via": "vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 0,
+  "check_s": 4.9,
+  "problems": [],
+  "video": "garden/clean.mp4"
+ },
+ {
+  "case": "garden/external-clean",
+  "defect": null,
+  "via": "after vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 0,
+  "check_s": 5.1,
+  "problems": [],
+  "video": "garden/external-clean.mp4"
+ },
+ {
+  "case": "garden/clipped",
+  "defect": "clipped_word",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.8,
+  "problems": [
+   "video clip 1: the edge at 8.11 cuts into 'thumb.', which sounds from 8.01 to 8.45"
+  ],
+  "video": "garden/clipped.mp4"
+ },
+ {
+  "case": "garden/external-clipped",
+  "defect": "clipped_word",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 4.7,
+  "problems": [
+   "speech stops abruptly at 5.46 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "garden/external-clipped.mp4"
+ },
+ {
+  "case": "garden/wrong-caption",
+  "defect": "caption_words",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.3,
+  "problems": [
+   "possibly wrong caption words: 9.60-11.00 \"only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\", confidence [1.0]: listen with a second check, or fix_words"
+  ],
+  "video": "garden/wrong-caption.mp4"
+ },
+ {
+  "case": "garden/external-wrong-caption",
+  "defect": "caption_words",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.1,
+  "problems": [
+   "possibly wrong caption words: 9.60-11.00 \"only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\", confidence [1.0]: listen with a second check, or fix_words"
+  ],
+  "video": "garden/external-wrong-caption.mp4"
+ },
+ {
+  "case": "garden/late-captions",
+  "defect": "caption_timing",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_timing"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.1,
+  "problems": [
+   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 6 lines); render them from the transcript, or move the subtitles by that much"
+  ],
+  "video": "garden/late-captions.mp4"
+ },
+ {
+  "case": "garden/loud",
+  "defect": "clipped_sound",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_sound"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.4,
+  "problems": [
+   "the sound is clipped: 955 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+  ],
+  "video": "garden/loud.mp4"
+ },
+ {
+  "case": "garden/dead-air",
+  "defect": "dead_air",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word",
+   "dead_air"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 6.3,
+  "problems": [
+   "dead air: the sound is silent for 3.0 s at 5.5-8.6 s inside the video; cut the gap out, or put sound under it",
+   "speech stops abruptly at 5.54 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "garden/dead-air.mp4"
+ },
+ {
+  "case": "ocean/clean",
+  "defect": null,
+  "via": "vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 3,
+  "check_s": 6.7,
+  "problems": [],
+  "video": "ocean/clean.mp4"
+ },
+ {
+  "case": "ocean/external-clean",
+  "defect": null,
+  "via": "after vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 3,
+  "check_s": 6.6,
+  "problems": [],
+  "video": "ocean/external-clean.mp4"
+ },
+ {
+  "case": "ocean/clipped",
+  "defect": "clipped_word",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 6.9,
+  "problems": [
+   "video clip 1: the edge at 7.81 cuts into 'light.', which sounds from 7.64 to 8.17"
+  ],
+  "video": "ocean/clipped.mp4"
+ },
+ {
+  "case": "ocean/external-clipped",
+  "defect": "clipped_word",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 6.2,
+  "problems": [
+   "speech stops abruptly at 5.36 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "ocean/external-clipped.mp4"
+ },
+ {
+  "case": "ocean/wrong-caption",
+  "defect": "caption_words",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 6.5,
+  "problems": [
+   "possibly wrong caption words: 5.90-7.50 \"Lighthouse have mapped less of\" shows \"lighthouse\" where Whisper heard \"light scientists\", confidence [1.0, 0.99]: listen with a second check, or fix_words"
+  ],
+  "video": "ocean/wrong-caption.mp4"
+ },
+ {
+  "case": "ocean/external-wrong-caption",
+  "defect": "caption_words",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 6.1,
+  "problems": [
+   "possibly wrong caption words: 5.90-7.50 \"Lighthouse have mapped less of\" shows \"lighthouse\" where Whisper heard \"light scientists\", confidence [1.0, 0.99]: listen with a second check, or fix_words"
+  ],
+  "video": "ocean/external-wrong-caption.mp4"
+ },
+ {
+  "case": "ocean/late-captions",
+  "defect": "caption_timing",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_timing"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.7,
+  "problems": [
+   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 6 lines); render them from the transcript, or move the subtitles by that much"
+  ],
+  "video": "ocean/late-captions.mp4"
+ },
+ {
+  "case": "ocean/loud",
+  "defect": "clipped_sound",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_sound"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 6.0,
+  "problems": [
+   "the sound is clipped: 201 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+  ],
+  "video": "ocean/loud.mp4"
+ },
+ {
+  "case": "ocean/dead-air",
+  "defect": "dead_air",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word",
+   "dead_air"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 7.5,
+  "problems": [
+   "dead air: the sound is silent for 3.0 s at 6.2-9.2 s inside the video; cut the gap out, or put sound under it",
+   "speech stops abruptly at 6.15 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "ocean/dead-air.mp4"
+ },
+ {
+  "case": "zh/clean",
+  "defect": null,
+  "via": "vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 0,
+  "check_s": 13.8,
+  "problems": [],
+  "video": "zh/clean.mp4"
+ },
+ {
+  "case": "zh/external-clean",
+  "defect": null,
+  "via": "after vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": 0,
+  "check_s": 13.3,
+  "problems": [],
+  "video": "zh/external-clean.mp4"
+ },
+ {
+  "case": "zh/clipped",
+  "defect": "clipped_word",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 12.9,
+  "problems": [
+   "video clip 1: the edge at 20.29 cuts into '组。', which sounds from 20.22 to 20.52"
+  ],
+  "video": "zh/clipped.mp4"
+ },
+ {
+  "case": "zh/external-clipped",
+  "defect": "clipped_word",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 12.6,
+  "problems": [
+   "speech stops abruptly at 15.39 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "zh/external-clipped.mp4"
+ },
+ {
+  "case": "zh/wrong-caption",
+  "defect": "caption_words",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 12.9,
+  "problems": [
+   "possibly wrong caption words: 15.80-19.10 \"灰周，我们取消了大部分会议\" shows \"灰\" where Whisper heard \"小 组 第 一\", confidence [1.0, 1.0, 0.99]: listen with a second check, or fix_words"
+  ],
+  "video": "zh/wrong-caption.mp4"
+ },
+ {
+  "case": "zh/external-wrong-caption",
+  "defect": "caption_words",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_words"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 12.8,
+  "problems": [
+   "possibly wrong caption words: 15.80-19.10 \"灰周，我们取消了大部分会议\" shows \"灰\" where Whisper heard \"小 组 第 一\", confidence [1.0, 1.0, 0.99]: listen with a second check, or fix_words"
+  ],
+  "video": "zh/external-wrong-caption.mp4"
+ },
+ {
+  "case": "zh/late-captions",
+  "defect": "caption_timing",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "caption_timing"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 13.0,
+  "problems": [
+   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 10 lines); render them from the transcript, or move the subtitles by that much"
+  ],
+  "video": "zh/late-captions.mp4"
+ },
+ {
+  "case": "zh/loud",
+  "defect": "clipped_sound",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_sound",
+   "clipped_word"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 13.1,
+  "problems": [
+   "the sound is clipped: 1135 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing",
+   "speech stops abruptly at 15.62 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "zh/loud.mp4"
+ },
+ {
+  "case": "zh/dead-air",
+  "defect": "dead_air",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "clipped_word",
+   "dead_air"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 14.1,
+  "problems": [
+   "dead air: the sound is silent for 3.0 s at 12.9-16.0 s inside the video; cut the gap out, or put sound under it",
+   "speech stops abruptly at 12.94 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+  ],
+  "video": "zh/dead-air.mp4"
+ },
+ {
+  "case": "mixed/subtitled",
+  "defect": null,
+  "via": "vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 5.6,
+  "problems": [],
+  "video": "mixed/subtitled.mp4"
+ },
+ {
+  "case": "mixed/no-subtitle",
+  "defect": "missing_subtitle",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "missing_subtitle"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 4.2,
+  "problems": [
+   "video clip 1: French speech at 3.27-6.55 s has no subtitle (\"Bonjour mes amis, le café est prêt et il fait beau aujourd'h\"): add one to the timeline's subtitles, in English"
+  ],
+  "video": "mixed/unsubtitled.mp4"
+ },
+ {
+  "case": "music/on-bar",
+  "defect": null,
+  "via": "vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 0.2,
+  "problems": [],
+  "video": "music/onbar.mp4"
+ },
+ {
+  "case": "music/off-bar",
+  "defect": "music_off_bar",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "music_off_bar"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 0.2,
+  "problems": [
+   "audio 1: leaves the song at 16.37 s, between bar lines (nearest bar 15.99 s): end on a bar, or fade out"
+  ],
+  "video": "music/offbar.mp4"
+ }
+]

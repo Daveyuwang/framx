@@ -200,19 +200,48 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
 def detect_language(audio: np.ndarray, report) -> str:
     """The video's main language: Whisper's language guess on 30 s windows at a sixth, half and five sixths of the
     way through, summed, so an intro in another language or a stretch of music does not decide it."""
+    total, n = {}, len(audio)
+    for f in ((0.5,) if n < 60 * SR else (1 / 6, 0.5, 5 / 6)):
+        a = max(0, min(n - 30 * SR, int(f * n) - 15 * SR))
+        for k, v in language_probs(audio[a:a + 30 * SR], report).items():
+            total[k] = total.get(k, 0.0) + v
+    return max(total, key=total.get)
+
+
+def language_probs(audio: np.ndarray, report=lambda frac, msg: None) -> dict:
+    """Whisper's guess at the language of up to 30 s of audio: probability by language code."""
     import sys
     import mlx.core as mx
     from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
     hold(asr_model(report))
     model = sys.modules["mlx_whisper.transcribe"].ModelHolder.model
-    total, n = {}, len(audio)
-    for f in ((0.5,) if n < 60 * SR else (1 / 6, 0.5, 5 / 6)):
-        a = max(0, min(n - 30 * SR, int(f * n) - 15 * SR))
-        mel = log_mel_spectrogram(audio[a:a + 30 * SR], n_mels=model.dims.n_mels)
-        _, probs = model.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
-        for k, v in probs.items():
-            total[k] = total.get(k, 0.0) + v
-    return max(total, key=total.get)
+    mel = log_mel_spectrogram(audio[:30 * SR], n_mels=model.dims.n_mels)
+    return model.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))[1]
+
+
+def foreign_sentences(words: list[dict], audio: np.ndarray, main: str, vocab: set[str]) -> dict:
+    """Sentences the main transcription wrote in another language. Told to transcribe English, Whisper
+    sometimes writes a French or Spanish line as it is spoken instead of leaving a gap for other_languages to
+    find. A sentence with letters English does not use, or few dictionary words, is listened to again, and its
+    words are tagged when it is another language. Returns seconds of speech per language found."""
+    if main != "en" or not vocab:
+        return {}
+    found = {}
+    for s in build_sentences(words):
+        ws = words[s["w0"]:s["w1"] + 1]
+        toks = [t for w in ws for t in re.findall(r"[^\W\d_]+", w["w"].lower())]
+        if len(toks) < 3 or s.get("lang"):
+            continue
+        odd = any(not c.isascii() for t in toks for c in t)
+        if not odd and sum(t in vocab for t in toks) >= 0.6 * len(toks):
+            continue
+        probs = language_probs(audio[int(s["s"] * SR):int(s["e"] * SR) + SR // 4])
+        lang = max(probs, key=probs.get)
+        if lang != main and probs[lang] >= 0.5:
+            for w in ws:
+                w["lang"] = lang
+            found[lang] = round(found.get(lang, 0.0) + s["e"] - s["s"], 1)
+    return found
 
 
 def add_cut_points(words: list[dict], db: np.ndarray, duration: float) -> list[dict]:
@@ -741,6 +770,9 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             name_fixes += more
         if other:
             words = sorted(words + other, key=lambda w: w["s"])
+        if words and speech:
+            for k, v in foreign_sentences(words, audio, language or "en", vocab).items():
+                languages[k] = round(languages.get(k, 0.0) + v, 1)
         if words:
             words = add_cut_points(words, db, info["duration"])
         report(0.97, "finding and tagging shots")

@@ -28,6 +28,8 @@ from .render import record_path
 
 FPS = 10        # OCR samples per second
 WINDOW = 0.6    # seconds of slack around a caption when looking for its words
+WIDE = 4.0      # how far a caption's words are looked for when they are not where it is shown
+LATE = 0.6      # captions shown this far before or after their words, at the median, are out of time
 STATIC = 8.0    # longer than this on screen means an overlay, not a caption
 FILLER = {"uh", "um", "ah", "er", "mm", "hmm"}
 OCR_LOOKALIKE = str.maketrans({"1": "i", "l": "i", "|": "i", "0": "o"})
@@ -156,15 +158,23 @@ def scene_cuts(video: Path) -> list[float]:
 def find(events: list[dict], words: list[dict], cut_times: list[float], names: set[str], joins: list[float] | None = None) -> dict:
     """`joins` are the edit's own cuts, when vidx rendered the video: a caption held through a pause may stay
     over a camera change inside one clip, but not past a join, where the picture moves to other speech."""
-    text_issues, carry, n_captions = [], [], 0
+    text_issues, carry, n_captions, lags = [], [], 0, []
     for ev in events:
+        cap = tokens(ev["text"])
+        if len(cap) < 2:
+            continue
+        lag = offset(cap, ev, words)
+        if lag is not None:
+            lags.append(lag)
         near = [w for w in words if w["e"] > ev["t0"] - WINDOW and w["s"] < ev["t1"] + WINDOW]
-        cap, spoken = tokens(ev["text"]), [tokens(w["w"]) for w in near]
+        spoken = [tokens(w["w"]) for w in near]
         flat = [t for ts in spoken for t in ts]
         owner = [k for k, ts in enumerate(spoken) for _ in ts]
         sm = difflib.SequenceMatcher(None, cap, flat, autojunk=False)
-        if len(cap) < 2 or sum(b.size for b in sm.get_matching_blocks()) * 2 < len(cap):
-            continue  # not a caption: text on screen that is not being spoken
+        if sum(b.size for b in sm.get_matching_blocks()) * 2 < len(cap):
+            if lag is not None:
+                n_captions += 1  # a caption, shown away from its words: counted in the timing, not compared here
+            continue  # otherwise not a caption: text on screen that is not being spoken
         n_captions += 1
         for op, i1, i2, j1, j2 in sm.get_opcodes():
             if op == "replace" and not variant(cap[i1:i2], flat[j1:j2], names):
@@ -174,7 +184,25 @@ def find(events: list[dict], words: list[dict], cut_times: list[float], names: s
         for c in cut_times if joins is None else joins:
             if ev["t0"] < c - 0.05 and ev["t1"] - c >= 0.1 and heard and max(w["e"] for w in heard) < c:
                 carry.append({**ev, "cut": c, "overhang": round(ev["t1"] - c, 2)})
-    return {"captions": n_captions, "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry}
+    late = float(np.median(lags)) if len(lags) >= 2 else 0.0
+    return {"captions": n_captions, "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry,
+            "lag": round(late, 2) if abs(late) >= LATE else None, "lags": len(lags)}
+
+
+def offset(cap: list[str], ev: dict, words: list[dict]) -> float | None:
+    """How far a caption is shown after (positive) or before its words start: its tokens found in order among
+    the words within WIDE seconds, most of them in one run; None when they are not found there."""
+    near = [w for w in words if w["e"] > ev["t0"] - WIDE and w["s"] < ev["t1"] + WIDE]
+    spoken = [tokens(w["w"]) for w in near]
+    flat = [t for ts in spoken for t in ts]
+    owner = [k for k, ts in enumerate(spoken) for _ in ts]
+    blocks = [b for b in difflib.SequenceMatcher(None, cap, flat, autojunk=False).get_matching_blocks() if b.size]
+    if not blocks or sum(b.size for b in blocks) < max(2, 0.6 * len(cap)):
+        return None
+    first = blocks[0]
+    if first.a > 1:
+        return None  # the start of the line is not among the words: no time to measure from
+    return ev["t0"] - near[owner[first.b]]["s"]
 
 
 GLYPHS = str.maketrans({"1": "i", "l": "i", "|": "i", "!": "i", "u": "i", "0": "o"})  # in caption fonts
@@ -243,13 +271,18 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     cfg = cloud.config() if use_cloud is not False else None
     if use_cloud and cfg is None:
         raise ValueError("a second listen needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
-    lang = idx.meta.get("language", "en") if idx else "en"
-    report(0.0, "reading the captions")
+    audio = load_audio(v)
+    if idx:
+        lang = idx.meta.get("language", "en")
+    else:  # a file vidx did not render, or one changed since: its own sound says the language
+        from .index import detect_language
+        report(0.0, "telling the language")
+        lang = detect_language(audio, report) if len(audio) >= SR else "en"
+    report(0.05, "reading the captions")
     frames = ocr_lines(v, lang)
     for s, e in (rec.get("text_spans") or [] if rec else []):  # title cards and text overlays are not captions
         frames = [[] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
     report(0.5, "transcribing the sound")
-    audio = load_audio(v)
     words = asr_words(audio, report, lang) if len(audio) else []
     report(0.85, "finding cuts")
     joins = [round(t, 2) for t in rec.get("joins") or []] if rec else []
@@ -276,6 +309,50 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     r.update(video=str(v), source=source, cloud_seconds=round(sent, 1),
              clipped=[])
     return r
+
+
+CLIPPED = 20    # stretches of three or more samples at full scale: more than this and the sound is distorted
+DEAD = 2.0      # seconds of digital silence inside a video that make dead air
+DROP = 30       # dB a voice falls within 10 ms where a cut ends inside a word; a word's own end fades slower
+
+
+def sound_problems(video: Path, rec: dict | None) -> list[str]:
+    """What the sound itself shows is broken: distortion from clipping, dead air inside the video, and, for a
+    file vidx did not render (whose cuts it cannot see), speech that stops inside a word."""
+    from . import sound
+    x = sound.decode(str(video))
+    if not len(x):
+        return []
+    m = x.mean(axis=1)
+    full = np.abs(m) >= 0.98
+    out = []
+    three = full[2:] & full[1:-1] & full[:-2]  # three samples in a row at full scale
+    runs = int(np.sum(three & ~np.r_[False, three[:-1]]))
+    if runs > CLIPPED:
+        out.append(f"the sound is clipped: {runs} stretches hit full scale, which is heard as distortion; render it again "
+                   "with the level vidx sets, or turn it down before mixing")
+    hop = int(0.005 * sound.RATE)
+    n = len(m) // hop
+    env = 20 * np.log10(np.sqrt((m[:n * hop].reshape(n, hop) ** 2).mean(axis=1)) + 1e-9)
+    quiet, start, dur = env < -55, None, n * 0.005
+    for i, q in enumerate([*quiet, False]):
+        if q and start is None:
+            start = i
+        elif not q and start is not None:
+            a, b = start * 0.005, i * 0.005
+            if b - a >= DEAD and a > 0.3 and b < dur - 0.3:
+                out.append(f"dead air: the sound is silent for {b - a:.1f} s at {a:.1f}-{b:.1f} s inside the video; cut "
+                           "the gap out, or put sound under it")
+            start = None
+    if not rec:
+        voiced = env[env > -45]
+        level = float(np.median(voiced)) if len(voiced) else -60.0
+        drops = [k * 0.005 for k in range(2, n - 2) if env[k - 1] > level - 12 and env[k + 1] < env[k - 1] - DROP
+                 and 0.1 < k * 0.005 < dur - 0.1]
+        for t in [t for k, t in enumerate(drops) if k == 0 or t - drops[k - 1] > 0.2][:6]:
+            out.append(f"speech stops abruptly at {t:.2f} s, inside a word: a cut there ends mid-word; move it into "
+                       "the pause after the word")
+    return out
 
 
 def sound_report(video, rec: dict | None) -> list[str]:
@@ -340,6 +417,7 @@ def check_text(video, source=None, report=None, use_cloud=None) -> str:
         from .render import problems as timeline_problems
         problems += timeline_problems(rec["timeline"])
     problems += framing(v, rec)
+    problems += sound_problems(v, rec)
     from . import lessons
     before = lessons.note(problems)  # read before this check is logged, so it speaks of earlier videos
     lessons.log(v, problems, (rec or {}).get("settings", {}).get("purpose"))
@@ -362,6 +440,10 @@ def caption_findings(r: dict) -> tuple[list[str], list[str]]:
     problems += [f'a caption stays on screen past a cut: {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" stays {x["overhang"]:.2f} s '
                  f'past the cut at {x["cut"]:.2f}' for x in r["carryover"]]
     problems += list(r["clipped"])
+    if r.get("lag"):
+        problems.append(f"captions are out of time with the speech: they show {abs(r['lag']):.1f} s "
+                        f"{'behind' if r['lag'] > 0 else 'ahead of'} the speech (the median over {r['lags']} lines); "
+                        "render them from the transcript, or move the subtitles by that much")
     if by("small words"):
         details.append("one small word heard as another, which speech models often mishear (listen before changing it):")
         details += [f"- {shown(x)}" for x in by("small words")]

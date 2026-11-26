@@ -15,7 +15,10 @@ from . import feedback
 KINDS = (  # (kind, how it reads, what a problem's text says)
     ("caption_words", "wrong caption words", r"wrong caption words|could not settle"),
     ("caption_carryover", "captions staying past a cut", r"stays on screen past a cut"),
-    ("clipped_word", "cut edges that clip a word", r"cuts into '"),
+    ("clipped_word", "cut edges that clip a word", r"cuts into '|inside a word"),
+    ("caption_timing", "captions out of time with the speech", r"out of time with the speech"),
+    ("clipped_sound", "distorted, clipped sound", r"the sound is clipped"),
+    ("dead_air", "dead air inside the video", r"dead air"),
     ("missing_subtitle", "lines in another language without subtitles", r"has no subtitle"),
     ("music_off_bar", "music joined between bar lines", r"between bar lines"),
     ("music_mid_phrase", "music joined inside a sung phrase", r"middle of a sung phrase"),

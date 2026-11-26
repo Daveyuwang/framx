@@ -274,7 +274,7 @@ def music(
 def narrate(
     text: Annotated[str, Field(description="the narration script, in sentences; a blank line starts a new paragraph, with a longer breath")],
     output: Annotated[str, Field(description="absolute path of the .wav file to write, next to the video you are making")],
-    voice: Annotated[str | None, Field(description="a voice installed on this Mac, such as Samantha or Daniel; leave out for the default")] = None,
+    voice: Annotated[str | None, Field(description="a voice installed on this Mac, such as Samantha or Daniel; in any language the Mac has (French, Spanish, Mandarin and more); leave out for a voice of the text's language")] = None,
     speed: Annotated[float, Field(description="1 is the voice's normal pace; 0.6 to 1.6")] = 1.0,
 ) -> str:
     """Speak a script you wrote with a voice on this Mac, for a narrated cut: writes one sound file and says

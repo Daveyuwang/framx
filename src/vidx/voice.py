@@ -17,11 +17,12 @@ BREATH, PARAGRAPH = 0.28, 0.65  # seconds of quiet between sentences and between
 VOICES = ("Samantha", "Daniel", "Alex", "Karen", "Moira")  # system voices that read English plainly
 
 
-def voices(lang: str = "en") -> list[str]:
-    """The voices installed on this Mac for a language (en, zh, ja), the plain reading voices first; for
-    Chinese, mainland voices first."""
+def voices(lang: str | None = "en") -> list[str]:
+    """The voices installed on this Mac for a language (en, zh, fr, ...; None: every language), the plain
+    reading voices first; for Chinese, mainland voices first."""
     out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout
-    found = [(m[1].strip(), m[2]) for line in out.splitlines() if (m := re.match(rf"(.+?)\s+({lang}[_-][A-Z]{{2}})\s+#", line))]
+    code = lang or "[a-z]{2,3}"
+    found = [(m[1].strip(), m[2]) for line in out.splitlines() if (m := re.match(rf"(.+?)\s+({code}[_-][A-Z0-9]{{2,3}})\s+#", line))]
     first = [v for v in (*VOICES, "Tingting", "Kyoko") if v in dict(found)] + [v for v, region in found if region in ("zh_CN", "ja_JP")]
     return list(dict.fromkeys(first + sorted(v for v, _ in found)))
 
@@ -51,12 +52,12 @@ def narrate(text: str, output, voice: str | None = None, speed: float = 1.0) -> 
     if not lines:
         raise ValueError("give the narration as text, in sentences")
     lang = lang_of(text)
+    if voice and voice not in voices(None):  # any installed voice, in any language: the caller knows the text
+        raise ValueError(f"voice {voice!r} is not installed; for this text this Mac has {', '.join(voices(lang)[:12])}")
     have = voices(lang)
-    if not have:
+    if not voice and not have:
         raise RuntimeError(f"this Mac has no {'English' if lang == 'en' else 'Chinese' if lang == 'zh' else 'Japanese'} voice "
-                           "installed: add one in System Settings, Accessibility, Spoken Content")
-    if voice and voice not in have:
-        raise ValueError(f"voice {voice!r} is not installed; this Mac has {', '.join(have[:12])}")
+                           "installed: add one in System Settings, Accessibility, Spoken Content, or pass a voice")
     voice = voice or have[0]
     if not 0.6 <= speed <= 1.6:
         raise ValueError("speed: give 0.6 to 1.6")
