@@ -10,7 +10,15 @@ import os
 import re
 from pathlib import Path
 
-CACHE = Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
+_INITIAL_CACHE = Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
+CACHE = _INITIAL_CACHE
+
+
+def cache_dir() -> Path:
+    """Where indexes, renders, thumbnails and helpers live (reads VIDX_CACHE unless CACHE was overridden)."""
+    if CACHE != _INITIAL_CACHE:
+        return Path(CACHE)
+    return Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
 VERSION = 3  # of the index format; an index made by another version is built again
 STOP =set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
            "were what when with you your".split())
@@ -39,7 +47,7 @@ def index_dir(video) -> Path:
     p = Path(video).expanduser().resolve()
     st = p.stat()
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:10]
-    return CACHE / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
+    return cache_dir() / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
 
 
 class Index:
@@ -284,7 +292,7 @@ def fit(idx: Index, cuts: list, target: float) -> list:
     return [[round(s - sign * use * r[0][side], 3), round(e + sign * use * r[1][side], 3)] for (s, e), r in zip(cuts, room)]
 
 
-def cuts_into(idx: Index, s: float, e: float) -> list[str]:
+def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]]:
     """The edges of one cut that fall inside a word's sound, which would clip the word."""
     k = edges(idx.words, s, e)
     if not k:
@@ -294,8 +302,13 @@ def cuts_into(idx: Index, s: float, e: float) -> list[str]:
     for t in (s, e):
         w = next((w for w in near if w["on"] + 0.02 < t < w["off"] - 0.02), None)
         if w:
-            out.append(f"the edge at {fmt(t)} cuts into {w['w']!r}, which sounds from {fmt(w['on'])} to {fmt(w['off'])}")
+            detail = f"the edge at {fmt(t)} cuts into {w['w']!r}, which sounds from {fmt(w['on'])} to {fmt(w['off'])}"
+            out.append((t, w["w"], detail))
     return out
+
+
+def cuts_into(idx: Index, s: float, e: float) -> list[str]:
+    return [detail for _, _, detail in clipped_edges(idx, s, e)]
 
 
 def clipped(idx: Index, cuts: list) -> list[str]:

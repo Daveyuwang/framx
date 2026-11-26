@@ -2,10 +2,11 @@
 logs what changed and offers what to remember."""
 import json
 import threading
+from functools import cache
 from pathlib import Path
 
 from . import edit, feedback, timeline
-from .render import index_of, record_path, render_timeline
+from .render import index_of, record_path, render_preview, render_timeline
 
 CONTEXT = 12  # words shown around each spoken clip, so its edges can move out by a few words
 
@@ -31,6 +32,12 @@ def parts_in(m: dict, a: dict) -> list:
     return out
 
 
+def word_range(words: list, start: int, stop: int) -> list:
+    return [{"k": k, "w": words[k]["w"], "s": words[k]["on"], "e": words[k]["off"],
+             "fixed": words[k].get("src") == "user", "unsure": edit.unsure(words[k])}
+            for k in range(max(0, start), min(len(words), stop))]
+
+
 def state(out: str) -> dict:
     """Everything the page shows: the timeline's clips (with their words where they are speech), its text,
     its sound with waveforms and beats, the settings, the profile."""
@@ -44,7 +51,7 @@ def state(out: str) -> dict:
             indexes[src] = index_of(src)
         return indexes[src]
     for k, (c, (s, e)) in enumerate(zip(n["video"], timeline.times(n))):
-        clip = {"i": k, "kind": c["kind"], "t": round(s, 3), "d": round(e - s, 3), "label": timeline.name_of(c),
+        clip = {"i": k, "kind": c["kind"], "t": round(s, 3), "end": round(e, 3), "d": round(e - s, 3), "label": timeline.name_of(c),
                 "source": c.get("source") or c.get("image"), "words": [], "first": None, "last": None,
                 "transition": c["transition"] and {"type": c["transition"]["type"],
                                                    "d": round(c["transition"]["frames"] / float(timeline.rate(n)), 3)}}
@@ -53,11 +60,8 @@ def state(out: str) -> dict:
             idx = index(c["source"])
             span = idx and edit.edges(idx.words, c["in"], c["out"])
             if span:
-                words = idx.words
-                clip.update(first=span[0], last=span[1], words=[
-                    {"k": j, "w": words[j]["w"], "s": words[j]["on"], "e": words[j]["off"],
-                     "fixed": words[j].get("src") == "user", "unsure": edit.unsure(words[j])}
-                    for j in range(max(0, span[0] - CONTEXT), min(len(words), span[1] + CONTEXT + 1))])
+                clip.update(first=span[0], last=span[1],
+                            words=word_range(idx.words, span[0] - CONTEXT, span[1] + CONTEXT + 1))
         clips.append(clip)
     audio = []
     for k, (a, note) in enumerate(zip(n["audio"], rec["sound"]["tracks"])):
@@ -85,27 +89,25 @@ def state(out: str) -> dict:
                           **({"text": o["text"], "position": o["position"]} if o["kind"] == "text" else {"name": Path(o["path"]).name})}
                          for k, o in enumerate(n["overlays"])],
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
+            "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
+                         "size": h["size"], "clips": h["clips"]} for h in reversed(rec.get("history") or [])],
             "reviews": len(feedback.edits(out)), "profile": feedback.profile()}
 
 
 def save(out: str, body: dict, lock: threading.Lock) -> dict:
-    """Apply the page's changes to the timeline, render it again to the same file, log the review and propose
-    what to keep. The body lists the clips, sound and text that stay, in order, each by its number in the
-    rendered timeline ("i") with what changed (its words or times, speed, the transition into it), or as a new
-    item. Text on screen is listed the same way, new text with its start, end and position."""
-    rec = record(out)
-    req, before = rec["request"], rec["settings"]
-    fixes, indexes = [], {}
+    with lock:
+        return _save(out, body)
 
-    def index(src):
-        if src not in indexes:
-            indexes[src] = edit.Index(src)
-        return indexes[src]
-    for f in body.get("fixes") or []:
-        idx, k, text = index(f["source"]), int(f["k"]), " ".join(str(f["text"]).split())
-        if text and 0 <= k < len(idx.words) and text != idx.words[k]["w"]:
-            fixes.append({**idx.fix(k, text), "term": feedback.spelling(idx, k, text)})
-    indexes.clear()  # read the corrected words again
+
+def _current_render(out: str, body: dict) -> dict:
+    rec = record(out)
+    if body.get("version") is not None and str(rec["mtime"]) != str(body["version"]):
+        raise ValueError("A newer render is available. Reopen the clip to edit that version.")
+    return rec
+
+
+def _edited_timeline(rec: dict, body: dict, index) -> dict:
+    req, before = rec["request"], rec["settings"]
     video, used = [], set()
     for c in body["clips"]:
         base = dict(req["video"][int(c["i"])]) if c.get("i") is not None else \
@@ -143,7 +145,8 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
     if "caption_style" in st:
         tl["caption_style"] = st["caption_style"] or None
     for field in ("fit", "focus"):  # a change here is meant for the whole video: it replaces the clips' own
-        if st.get(field) and st[field] != before.get(field):
+        prev = ("follow" if before.get("reframe") == "follow" else before.get("focus")) if field == "focus" else before.get(field)
+        if st.get(field) and st[field] != prev:
             tl[field] = st[field]
             tl["video"] = video = [{k: v for k, v in c.items() if k != field} for c in video]
     length = float(st["length"]) if st.get("length") not in (None, "") else None
@@ -152,7 +155,8 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
     simple = len({c["source"] for c in speech}) == 1 and len(speech) == len(video) - bool(card) and index_of(speech[0]["source"])
     if length and simple:  # the pauses absorb small differences; an end card takes 1 to 3 s of the total
         idx = index(speech[0]["source"])
-        cuts = edit.fit(idx, [[c["in"], c["out"]] for c in speech], length - 2.0 if card else length)
+        edges = [[c.get("in", 0), c.get("out", idx.meta["duration"])] for c in speech]
+        cuts = edit.fit(idx, edges, length - 2.0 if card else length)
         for c, (s, e) in zip(speech, cuts):
             c["in"], c["out"] = s, e
         left = timeline.card_room(cuts, idx.meta.get("fps") or 30.0, length, bool(card))
@@ -172,24 +176,64 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
                 base["duck"] = {**(base["duck"] if isinstance(base.get("duck"), dict) else {}), "by": float(a["duck"])} if a["duck"] else None
             tl["audio"].append(base)
     if body.get("overlays") is not None:
-        tl["overlays"] = [{**req["overlays"][int(o["i"])], **{k: o[k] for k in ("text", "start", "end") if o.get(k) is not None}}
+        tl["overlays"] = [{**req["overlays"][int(o["i"])], **{k: o[k] for k in ("text", "start", "end", "position") if o.get(k) is not None}}
                           if o.get("i") is not None else {"text": o["text"], "start": o.get("start", 0), "end": o.get("end"),
                                                           "position": o.get("position", "top")}
                           for o in body["overlays"]]
+    return tl
+
+
+def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> dict:
     with lock:
-        r = render_timeline(tl, out)
+        rec = _current_render(out, body)
+        tl = _edited_timeline(rec, body, cache(edit.Index))
+        return render_preview(tl, destination, body.get("fixes") or [])
+
+
+def apply_fixes(body: dict, index) -> list:
+    fixes = []
+    for f in body.get("fixes") or []:
+        idx, k, text = index(f["source"]), int(f["k"]), " ".join(str(f["text"]).split())
+        if text and 0 <= k < len(idx.words) and text != idx.words[k]["w"]:
+            fixes.append({**idx.fix(k, text), "term": feedback.spelling(idx, k, text)})
+    return fixes
+
+
+def _save(out: str, body: dict) -> dict:
+    rec = _current_render(out, body)
+    index = cache(edit.Index)
+    tl = _edited_timeline(rec, body, index)
+    fixes = apply_fixes(body, index)
+    r = render_timeline(tl, out, by="user")
     after = record(out)["settings"]
+    logged = log_review(out, rec, after, r["duration"], body, fixes)
+    idx = index_of(rec["source"]) if rec.get("source") else None
+    cuts = timeline.cuts_of(r["timeline"])
+    problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p] if cuts and idx else r["clipped"]
+    return {"state": state(out), **logged, "problems": problems}
+
+
+def log_review(out, rec, after, duration, body, fixes):
+    before = rec["settings"]
     idx = index_of(rec["source"]) if rec.get("source") else None
     ch = feedback.changes(idx, before, after, fixes)
     note = " ".join(str(body.get("note") or "").split())
     props = feedback.proposals(idx, ch["ops"], before.get("purpose"), fixes, note,
-                               kept=r["duration"] if after.get("cuts") else None)
+                               kept=duration if after.get("cuts") else None)
     entry = feedback.log({"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
                           "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
                           "proposals": props})
     for p in props:
         p["edit"] = entry["id"]
-    cuts = timeline.cuts_of(r["timeline"])
-    problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p] if cuts and idx else r["clipped"]
-    return {"state": state(out), "edit": entry["id"], "changes": [feedback.say(o) for o in ch["ops"]],
-            "cost": ch["cost"], "proposals": props, "problems": problems}
+    return {"edit": entry["id"], "changes": [feedback.say(o) for o in ch["ops"]], "cost": ch["cost"], "proposals": props}
+
+
+def revert(out: str, rev_id: str, lock: threading.Lock) -> dict:
+    """Restore an earlier timeline snapshot of `out` by re-rendering it, keeping the displaced version in history."""
+    rec = record(out)
+    hit = next((h for h in rec.get("history") or [] if h["id"] == rev_id), None)
+    if not hit:
+        raise LookupError(f"no saved version {rev_id}")
+    with lock:
+        render_timeline(hit["request"], out, by="revert", use_defaults=False)
+    return {"reverted": rev_id, "state": state(out)}

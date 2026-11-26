@@ -1,0 +1,194 @@
+// Shared UI primitives, formatting, Markdown rendering, icons, and API client.
+import { lead } from "./draft.js";
+
+export const AGENTS = { claude: "Claude Code", codex: "Codex" };
+export const SHAPES = [
+  ["source", "Same as the source"],
+  ["1920x1080", "Landscape 16:9"],
+  ["1080x1920", "Vertical 9:16"],
+  ["1080x1350", "Portrait 4:5"],
+  ["1080x1080", "Square 1:1"],
+];
+export const RATIO = { "1920x1080": "16:9", "1080x1920": "9:16", "1080x1350": "4:5", "1080x1080": "1:1" };
+export const ACTIVE = ["starting", "indexing", "working"];
+export const KIND = { clip: "Video", freeze: "Held frame", image: "Picture", title: "Title card", color: "Colour" };
+export const TRANSITIONS = [
+  ["", "Cut"],
+  ["fade", "Fade"],
+  ["fadeblack", "Fade through black"],
+  ["fadewhite", "Fade through white"],
+  ["wipeleft", "Wipe"],
+  ["slideleft", "Slide"],
+  ["circleopen", "Circle"],
+];
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+const ICONS = {
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  send: '<path d="M2.5 8h10M9 4l4 4-4 4"/>',
+  folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+  stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1"/>',
+  up: '<path d="M8 12V4M4.5 7.5 8 4l3.5 3.5"/>',
+  down: '<path d="M8 4v8M4.5 8.5 8 12l3.5-3.5"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  play: '<path d="M5 3.2v9.6l7.6-4.8z"/>',
+  pause: '<path d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z"/>',
+  file: '<path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/>',
+  add: '<path d="M8 4v8M4 8h8"/>',
+  music: '<path d="M6 12V4l6-1.5V10"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="10.5" cy="10" r="1.5"/>',
+  film: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M5.5 3v10M10.5 3v10M2.5 8h11"/>',
+  redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
+  undo: '<path d="M3.5 6.5A5 5 0 1 1 3 10"/><path d="M3 3v3.5h3.5"/>',
+};
+
+export const $ = (id) => document.getElementById(id);
+
+export function h(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k === "style") Object.assign(n.style, v);
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (["value", "checked", "disabled", "hidden", "selected"].includes(k)) n[k] = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  n.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+  return n;
+}
+
+const ruler = document.createElement("canvas").getContext("2d");
+export function caption(text, room) {
+  ruler.font = '500 10px "Inter", sans-serif';
+  if (ruler.measureText(text).width <= room) return text;
+  const first = lead(text, 1);
+  return ruler.measureText(first).width <= room ? first : "";
+}
+
+export function icon(name, label) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 16 16");
+  s.setAttribute("class", "i");
+  if (label) s.setAttribute("aria-label", label);
+  else s.setAttribute("aria-hidden", "true");
+  s.innerHTML = ICONS[name];
+  return s;
+}
+
+export async function api(path, body) {
+  const r = await fetch(`/api/${path}`, body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({
+    error: r.status === 403
+      ? "This page has expired: open vidx again with `vidx app`."
+      : `vidx answered ${r.status}`,
+  }));
+  if (!r.ok || data.error) throw new Error(data.error || `vidx answered ${r.status}`);
+  return data;
+}
+
+let toastTimer;
+export function toast(text, error = false) {
+  const t = $("toast");
+  t.textContent = text;
+  t.classList.toggle("error", error);
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), error ? 7000 : 3500);
+}
+
+export function clock(t) {
+  const tenths = Math.round(t * 10);
+  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
+}
+export const mins = (t) =>
+  (t >= 3600 ? `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}` : `${Math.floor(t / 60)}`)
+  + `:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+export const secs = (t) => `${(+t).toFixed(1)} s`;
+export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const shape = (size) => RATIO[size] || size || "source";
+
+export function when(ts) {
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return `Today ${hm}`;
+  if (new Date(now - 864e5).toDateString() === d.toDateString()) return `Yesterday ${hm}`;
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+export const go = (hash) => { location.hash = hash; };
+
+export function topbar({ nav, crumb, actions = [] }) {
+  const links = [
+    ["#/", "Home", "home"],
+    ["#/remembers", "What vidx remembers", "remembers"],
+    ["#/settings", "Settings", "settings"],
+  ];
+  $("top").replaceChildren(
+    h("a", { class: "brand", href: "#/", "aria-label": "vidx home" }, "vidx"),
+    crumb ? h("div", { class: "crumb" }, crumb) : h("nav", { class: "nav", "aria-label": "Main" }, links.map(([href, text, id]) =>
+      h("a", { href, "aria-current": nav === id ? "page" : null, "aria-label": id === "remembers" ? text : null },
+        id === "remembers"
+          ? [h("span", { class: "long" }, text), h("span", { class: "short", "aria-hidden": "true" }, "Remembers")]
+          : text))),
+    h("div", { class: "actions" }, actions),
+  );
+}
+
+export function loading(title, narrow = false) {
+  const body = narrow
+    ? h("div", { class: "section", "aria-busy": "true" }, [0, 1, 2, 3].map((i) => h("span", { class: `skeleton line${i % 2 ? " short" : ""}` })))
+    : h("div", { class: "clips", "aria-busy": "true" }, [0, 1, 2].map(() => h("div", { class: "tile" }, h("div", { class: "thumb skeleton" }),
+      h("span", { class: "skeleton line" }), h("span", { class: "skeleton line short" }))));
+  $("view").replaceChildren(h("div", { class: `page${narrow ? " narrow" : ""}` }, h("div", { class: "page-head" }, h("h1", {}, title)), body));
+}
+
+export function md(text) {
+  const out = [];
+  let para = [];
+  let list = null;
+  const flush = () => { if (para.length) out.push(h("p", {}, inline(para.join(" ")))); para = []; };
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)$/);
+    if (item) {
+      flush();
+      if (!list || list.ordered !== !!item[1]) { list = { ordered: !!item[1], node: h(item[1] ? "ol" : "ul") }; out.push(list.node); }
+      list.node.append(h("li", {}, inline(item[2])));
+    } else if (!line.trim()) {
+      flush();
+      list = null;
+    } else {
+      list = null;
+      para.push(line.trim());
+    }
+  }
+  flush();
+  return out;
+}
+
+function inline(t) {
+  const out = [];
+  const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(t))) {
+    if (m.index > last) out.push(t.slice(last, m.index));
+    out.push(m[1] ? h("strong", {}, m[1]) : m[2] ? h("code", {}, m[2])
+      : /^https?:\/\//.test(m[4]) ? h("a", { href: m[4], target: "_blank", rel: "noopener noreferrer" }, m[3]) : m[3]);
+    last = m.index + m[0].length;
+  }
+  if (last < t.length) out.push(t.slice(last));
+  return out;
+}
+
+// Floating word popover lifecycle.
+let popClose = null;
+export function setPopClose(fn) { popClose = fn; }
+export function closePop() { if (popClose) popClose(); }
+document.addEventListener("pointerdown", (e) => { if (popClose && !$("pop").contains(e.target)) closePop(); });

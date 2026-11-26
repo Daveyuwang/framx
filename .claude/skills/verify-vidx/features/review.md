@@ -7,6 +7,7 @@ The app shows a rendered clip as passages of words. The user takes a passage out
 - `review-open` shows the clip's passages, each with a `Remove` button.
 - `review-save` renders the changed clip to the same file.
 - `review-log` lists the change under `What changed` with an edit cost, and `vidx feedback` reports it.
+- `review-checks` finds a flagged render on Home, previews the issue and checks the edited version.
 
 ## How to get to it (user POV)
 
@@ -20,8 +21,20 @@ Preconditions: `vv doctor` passes, and [clip](clip.md) rendered `$D/clips/clip.m
 
 - **Open.** Open the address `vv up` prints, then `#/clip/<id>` with the id from `vv api home` (`clips[0].id`). Two buttons named `Remove` and one named `Save and render` appear.
 - **Edit.** Click the second `Remove`. Its name becomes `Restore`.
+- **Preview (from a fresh clip in a separate tab).** Move the second passage up and click **Preview changes**. The draft should start with that passage. Close the preview and play the second row. Check that it starts at the cut, with the first passage from the original. Before saving, reopen the clip in another tab and confirm it still plays in the original order.
+- **Edit from playback.** Add a spoken sentence from **Source transcript**. Preview the draft, pause on a word in that sentence and choose **Edit here**. The word menu should open on that word in the added row. Choose **End the passage here**, save, and compare the last spoken word and the exported subtitle with that cut.
+- **Listen before adding.** On a clean clip, open **Source transcript** and play a sentence by its time. Switch to a second sentence while the first plays. Its original audio should stop at its own cut, with **Save and render** still disabled. Add the sentence while listening, then undo. The clip should return to its saved state.
 - **Save.** Find `Save and render` again and click it. After about 5 s a heading `What changed` appears, with two `dropped "…"` lines and `Edit cost 12`. Take a screenshot into `$E`.
 - **Second view.** `vv x feedback $D/clips/clip.mp4 | tee $E/feedback.txt` starts `review e1 of clip.mp4` and lists the same two dropped sentences. `vv x media $D/clips/clip.mp4 | tee $E/media.txt` says about `4.70 s`, down from 9.53 s.
+
+To verify the checks flow, start with a fresh sample before indexing it. Render a timeline at 30 fps with captions off. Use 0–2 s of the sample, a 3 s colour clip, then 4–7 s of the sample. Run `vv x check` on the output. On Home choose **Needs review** and open the clip.
+
+- **Resume a preview.** Play the silence from its issue row. Pause with the player near 2 s. Choose **Check again**, then activate **Resume** with Enter. Playback should continue from the paused position and stop at 6.5 s. Press Play in the player to continue to the end of the file at 8 s.
+- **Replay a preview.** Start the same preview and pause it again. The replay button next to **Resume** should start at 0.5 s and stop at 6.5 s.
+- **Find the edit.** In a narrow window, expand the silence finding and activate **Show clip 2** with Enter. Clips should open with keyboard focus on the colour clip and the saved video paused at 2 s. Return to Checks. The finding should still be expanded. For a gap covering two colour clips with a fade between them, open each clip from the same finding.
+- **Find an audio track.** For a music track that ends between bars on an end card, expand the finding and choose **Show audio track 1**. Add a fade out in the focused track, then **Save and check**. The music finding should clear.
+- **Undo a trim.** In Clips, change the colour clip's length from 3 s to 1.5 s. Click **Undo** directly from the field. Its length should return to 3 s and **Save and render** should be disabled. **Redo** should restore 1.5 s and a draft total of 6.5 s. Undo again before the next step.
+- **Check an edit.** Remove the colour clip and choose **Save and check** in Checks. Confirm **Checks passed**, then reopen the clip from the **Checks passed** filter. Its API state should show a 5 s duration, an empty `check.findings` list and one new history entry.
 
 ## Gotchas
 

@@ -6,13 +6,15 @@ import hashlib
 import json
 import subprocess
 import tempfile
+import time
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
 from . import edit, feedback, sound, timeline
-from .edit import CACHE
+from .checks import finding
+from .edit import cache_dir
 from .media import ffmpeg, probe
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
@@ -20,7 +22,7 @@ FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS ins
 
 def record_path(output) -> Path:
     """Where render notes what it made, so the app and check_video know the timeline behind a file."""
-    return CACHE / "renders" / (hashlib.sha1(str(Path(output).expanduser().resolve()).encode()).hexdigest()[:12] + ".json")
+    return cache_dir() / "renders" / (hashlib.sha1(str(Path(output).expanduser().resolve()).encode()).hexdigest()[:12] + ".json")
 
 
 def rendered_here(out: Path) -> bool:
@@ -243,7 +245,7 @@ def graph(n: dict) -> tuple[list[str], str]:
             tail += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
         if c["zoom"]:
             z0, z1 = c["zoom"]
-            fx, fy = c["focus"]
+            fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
             tail += [f"scale={2 * w}:{2 * h}", f"zoompan=z='{z0}+({z1}-{z0})*on/{max(1, frames - 1)}':x='(iw-iw/zoom)*{fx}'"
                                                 f":y='(ih-ih/zoom)*{fy}':d=1:s={w}x{h}:fps={rate}"]
         if c["look"]:
@@ -314,12 +316,17 @@ def speech_of(n: dict) -> list:
     return sorted(speech, key=lambda x: x[4])
 
 
-def problems(n: dict, speech: list | None = None) -> list[str]:
+def timeline_findings(n: dict, speech: list | None = None) -> list[dict]:
     """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, lines in
     another language without subtitles, music joined between bar lines or inside a sung line."""
     speech = speech_of(n) if speech is None else speech
-    return [f"{what}: {m}" for what, i, a, b, _, _ in speech for m in edit.cuts_into(i, a, b)] \
-        + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
+    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, track=what)
+             for what, idx, a, b, at, speed in speech for t, word, detail in edit.clipped_edges(idx, a, b)]
+    return edges + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
+
+
+def problems(n: dict, speech: list | None = None) -> list[str]:
+    return [issue["detail"] for issue in timeline_findings(n, speech)]
 
 
 def taste(n: dict) -> dict:
@@ -333,7 +340,7 @@ def taste(n: dict) -> dict:
             "music_fade": music[0]["fade_out"] if music else None}
 
 
-def unsubtitled(speech: list, subtitles: list) -> list[str]:
+def unsubtitled(speech: list, subtitles: list) -> list[dict]:
     """Lines in another language that play with no subtitle over them: captions leave them out."""
     out = []
     for what, i, a, b, at, speed in speech:
@@ -341,12 +348,14 @@ def unsubtitled(speech: list, subtitles: list) -> list[str]:
             if s.get("lang") and s["s"] < b and s["e"] > a:
                 t0, t1 = at + (max(s["s"], a) - a) / speed, at + (min(s["e"], b) - a) / speed
                 if t1 - t0 >= 0.5 and not any(x[0] < t1 and x[1] > t0 for x in subtitles):
-                    out.append(f"{what}: {edit.language(s['lang'])} speech at {t0:.2f}-{t1:.2f} s has no subtitle "
-                               f"(\"{s['text'][:60]}\"): add one to the timeline's subtitles, in English")
+                    lang = edit.language(s["lang"])
+                    out.append(finding(f"{lang} speech needs a subtitle",
+                                       f"{lang} speech at {t0:.2f}-{t1:.2f} s has no subtitle "
+                                       f"(\"{s['text'][:60]}\"): add one to the timeline's subtitles, in English", t0, t1, track=what))
     return out
 
 
-def off_the_bar(n: dict) -> list[str]:
+def off_the_bar(n: dict) -> list[dict]:
     """Music that starts or stops between bar lines without a fade: a join in the middle of a bar is heard."""
     from . import sound
     out = []
@@ -365,8 +374,9 @@ def off_the_bar(n: dict) -> list[str]:
         stop = a["in"] + (a["end"] - a["start"]) * a["speed"]
         if a["in"] > 0.5 and a["fade_in"] < 0.3 and off(a["in"]) > max(0.06, 0.15 * gap):
             near = float(bars[np.argmin(np.abs(bars - a["in"]))])
-            out.append(f"audio {k}: enters the song at {a['in']:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                       "start on a bar, or fade in")
+            out.append(finding("Music starts between bars",
+                               f"enters the song at {a['in']:.2f} s, between bar lines (nearest bar {near:.2f} s): "
+                               "start on a bar, or fade in", a["start"], track=f"audio {k}"))
         natural = (m["last_sound"] or m["duration"]) - stop < 0.5
         sung = index_of(a["source"])  # a song with words: a join inside a sung phrase is heard however it sits on the bar
         if sung and sung.words:
@@ -380,22 +390,35 @@ def off_the_bar(n: dict) -> list[str]:
                     good = [float(b) for b in bars if abs(b - t) <= 4 and breath(b)]
                     near = min(good, key=lambda b: abs(b - t)) if good else None
                     said = " ".join(x["w"] for x in ws if t - 2 < x["s"] < t + 2)[:60]
-                    out.append(f"audio {k}: {which} the song at {t:.2f} s in the middle of a sung phrase (\"{said}\")"
-                               + (f": the nearest bar line in a breath is {near:.2f} s" if near is not None else
-                                  ": join in a breath between phrases"))
+                    detail = (f"{which} the song at {t:.2f} s in the middle of a sung phrase (\"{said}\")"
+                              + (f": the nearest bar line in a breath is {near:.2f} s" if near is not None else
+                                 ": join in a breath between phrases"))
+                    out.append(finding("Music cuts into a sung phrase", detail, a["start"] if which == "enters" else a["end"],
+                                       track=f"audio {k}"))
         if not natural and a["fade_out"] < 0.3 and off(stop) > max(0.06, 0.15 * gap):
             near = float(bars[np.argmin(np.abs(bars - stop))])
-            out.append(f"audio {k}: leaves the song at {stop:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                       "end on a bar, or fade out")
+            out.append(finding("Music ends between bars",
+                               f"leaves the song at {stop:.2f} s, between bar lines (nearest bar {near:.2f} s): "
+                               "end on a bar, or fade out", a["end"], track=f"audio {k}"))
     return out
 
 
-def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
-    """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
-    purpose. With dry_run, nothing is rendered: the result says what would play."""
+HISTORY_LIMIT = 20  # previous timeline snapshots kept per rendered output for Revert
+
+
+def _snapshot(rec: dict, seq: int) -> dict:
+    tl = rec["timeline"]
+    st = rec.get("settings") or {}
+    return {"id": f"v{seq}", "time": rec.get("rendered_at") or time.time(), "by": rec.get("by") or "agent",
+            "duration": round(float(tl["duration"]), 2),
+            "size": st.get("size") or f"{tl['size'][0]}x{tl['size'][1]}",
+            "clips": len(tl.get("video") or []), "request": rec["request"]}
+
+
+def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
     tl = dict(tl)
     applied = {}
-    kept = feedback.defaults(tl.get("purpose"))
+    kept = feedback.defaults(tl.get("purpose")) if use_defaults else {}
     for field in feedback.DEFAULTABLE:
         if field in kept and tl.get(field) is None:
             tl[field] = applied[field] = kept[field]
@@ -412,29 +435,17 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
         tl["audio"] = [{**a, "under": kept["music"]} if a.get("role", "music") == "music" and "gain" not in a
                        and a.get("under") is None else a for a in tl["audio"]]
         applied["music"] = kept["music"]
-    n = timeline.normalize(tl)
-    out = Path(output).expanduser().resolve()
-    if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
-        raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
-    sources = {c.get("source") or c.get("image") for c in n["video"]} | {a["source"] for a in n["audio"]} \
-        | {o.get("path") for o in n["overlays"]}
-    if str(out) in sources:
-        raise ValueError("the output would overwrite one of the timeline's own files")
-    if out.exists() and not rendered_here(out):
-        raise ValueError(f"{out} already exists and vidx did not render it: give another output path, or remove the file first")
+    return tl, applied
+
+
+def _caption_cues(n, speech):
+    if n["captions"] is False:
+        return []
     w, h = n["size"]
-    fps = timeline.rate(n)
-    speech, spans = speech_of(n), timeline.times(n)
-    cues = []
-    if n["captions"] is not False:
-        cues = edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
-    clipped = problems(n, speech)
-    wide = widened(n)
-    result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(cues),
-              "clipped": clipped, "widened": wide, "applied": applied, "described": timeline.describe(n), "srt": None,
-              "sound": None, "draft": draft, "dry_run": dry_run}
-    if dry_run:
-        return result
+    return edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
+
+
+def _encode(n: dict, out: Path, cues: list, draft: bool) -> dict:
     ins, filters = graph(n)
     text = script(n, cues)
     with tempfile.TemporaryDirectory() as tmp:
@@ -461,34 +472,108 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False) -> dict:
         r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"ffmpeg failed: {r.stderr[-800:]}")
+    return stats
+
+
+def _preview_spellings(speech, fixes):
+    indexes = {idx.source: idx for _, idx, *_ in speech}
+    for fix in fixes:
+        idx = indexes.get(str(Path(fix["source"]).expanduser().resolve()))
+        k, text = int(fix["k"]), " ".join(str(fix["text"]).split())
+        if idx and text and 0 <= k < len(idx.words):
+            idx.words[k] = {**idx.words[k], "w": text, "src": "user"}
+
+
+def render_preview(tl: dict, out: Path, fixes: list) -> dict:
+    """Encode the draft and map its playback times to the edited source recordings."""
+    tl, _ = _defaults(tl, True)
+    n = timeline.normalize(tl)
+    speech = speech_of(n) if n["captions"] is not False else []
+    _preview_spellings(speech, fixes)
+    _encode(n, out, _caption_cues(n, speech), draft=True)
+    return {"spans": timeline.times(n),
+            "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
+                             for c in n["video"]]}
+
+
+def review_settings(tl, n, captions, music):
+    simple = timeline.cuts_of(n)
+    card = n["video"][-1] if n["video"][-1]["kind"] == "title" else None  # an end card is a title that closes the video
+    w, h = n["size"]
+    return {"cuts": simple[1] if simple else None, "captions": captions, "size": f"{w}x{h}",
+            "fit": n["video"][0]["fit"], "focus": tl.get("focus"), "end_card": card["title"] if card else [],
+            "length": tl.get("length"), "purpose": n["purpose"], "music": music,
+            "clips": [timeline.name_of(c) for c in n["video"]],
+            "transitions": [f"{c['transition']['type']} {c['transition']['frames'] / float(timeline.rate(n)):.2f} s into "
+                            f"{timeline.name_of(c).split(' [')[0]}" for c in n["video"] if c["transition"]],  # by file: trims and moves leave it
+            "sound": [Path(a["source"]).name for a in n["audio"]],
+            "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"],  # what review compares against
+            **taste(n)}
+
+
+def save_record(rec: Path, data: dict):
+    history, next_ver = [], 1
+    if rec.exists():
+        try:
+            prev = json.loads(rec.read_text())
+            history = list(prev.get("history") or [])
+            next_ver = int(prev.get("next_version") or (len(history) + 1))
+            if prev.get("request") and prev.get("timeline"):
+                history = (history + [_snapshot(prev, next_ver)])[-HISTORY_LIMIT:]
+                next_ver += 1
+        except (OSError, ValueError, KeyError):
+            history, next_ver = [], 1
+    feedback._write(rec, {**data, "next_version": next_ver, "history": history})
+
+
+def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
+                    private_record: Path | None = None, fixes=()) -> dict:
+    """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
+    purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
+    nothing is rendered: the result says what would play."""
+    tl, applied = _defaults(tl, use_defaults)
+    n = timeline.normalize(tl)
+    out = Path(output).expanduser().resolve()
+    if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
+        raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
+    sources = {c.get("source") or c.get("image") for c in n["video"]} | {a["source"] for a in n["audio"]} \
+        | {o.get("path") for o in n["overlays"]}
+    if str(out) in sources:
+        raise ValueError("the output would overwrite one of the timeline's own files")
+    if out.exists() and not rendered_here(out):
+        raise ValueError(f"{out} already exists and vidx did not render it: give another output path, or remove the file first")
+    w, h = n["size"]
+    fps = timeline.rate(n)
+    speech, spans = speech_of(n), timeline.times(n)
+    _preview_spellings(speech, fixes)
+    cues = _caption_cues(n, speech)
+    clipped = problems(n, speech)
+    wide = widened(n)
+    result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(cues),
+              "clipped": clipped, "widened": wide, "applied": applied, "described": timeline.describe(n), "srt": None,
+              "sound": None, "draft": draft, "dry_run": dry_run}
+    if dry_run:
+        return result
+    stats = _encode(n, out, cues, draft)
     if cues:
         result["srt"] = str(out.with_suffix(".srt"))
         out.with_suffix(".srt").write_text(edit.srt(cues))
     info = probe(out)
     cards = [[round(s, 3), round(e, 3)] for c, (s, e) in zip(n["video"], spans) if c["kind"] == "title"]
-    simple = timeline.cuts_of(n)
-    card = n["video"][-1] if n["video"][-1]["kind"] == "title" else None  # an end card is a title that closes the video
     first = next((c["source"] for c in n["video"] if c["kind"] == "clip"), None)
-    under = [a["under"] for a, t in zip(n["audio"], stats["tracks"]) if a["role"] == "music" and t["under"] is not None]
-    settings = {"cuts": simple[1] if simple else None, "captions": bool(cues) or n["captions"] is True, "size": f"{w}x{h}",
-                "fit": n["video"][0]["fit"], "focus": tl.get("focus"), "end_card": card["title"] if card else [],
-                "length": tl.get("length"), "purpose": n["purpose"], "music": under[0] if under else None,
-                "clips": [timeline.name_of(c) for c in n["video"]],
-                "transitions": [f"{c['transition']['type']} {c['transition']['frames'] / float(timeline.rate(n)):.2f} s into "
-                                f"{timeline.name_of(c).split(' [')[0]}" for c in n["video"] if c["transition"]],  # by file: trims and moves leave it
-                "sound": [Path(a["source"]).name for a in n["audio"]],
-                "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"],  # what review compares against
-                **taste(n)}
-    rec = record_path(out)
+    music = next((t["under"] for a, t in zip(n["audio"], stats["tracks"]) if a["role"] == "music" and t["under"] is not None), None)
+    settings = review_settings(tl, n, bool(cues) or n["captions"] is True, music)
+    rec = private_record or record_path(out)
     rec.parent.mkdir(parents=True, exist_ok=True)
-    rec.write_text(json.dumps({
-        "output": str(out), "mtime": out.stat().st_mtime_ns, "source": first, "timeline": n, "request": tl, "cues": cues,
+    save_record(rec, {
+        "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by,
+        "source": first, "timeline": n, "request": tl, "cues": cues,
         "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
         "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
-        "clipped": clipped, "card": cards[-1] if card else None,
+        "clipped": clipped, "card": cards[-1] if n["video"][-1]["kind"] == "title" else None,
         "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if o["kind"] == "text"] + [x[:2] for x in n["subtitles"]],
-        "sound": stats, "settings": settings}))
+        "sound": stats, "settings": settings})
     result.update(duration=info["duration"], sound=stats)
     return result
 

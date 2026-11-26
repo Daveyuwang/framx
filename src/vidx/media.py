@@ -2,11 +2,28 @@
 installing and every machine has the same filters (libass for captions) and encoders."""
 import re
 import subprocess
+from pathlib import Path
 
 import numpy as np
 
+from .edit import cache_dir
+
 SR = 16000  # sample rate the speech models take
 FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
+
+
+def compile_swift(source: str, binary: str, needed_for: str) -> str:
+    """Compile a bundled Apple Vision Swift helper on first use (or after source edits) into the cache."""
+    src, exe = Path(__file__).with_name(source), cache_dir() / "bin" / binary
+    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            r = subprocess.run(["swiftc", "-O", str(src), "-o", str(exe)], capture_output=True, text=True)
+        except FileNotFoundError:
+            raise RuntimeError(f"{needed_for} needs Apple's Swift compiler: run xcode-select --install") from None
+        if r.returncode:
+            raise RuntimeError(f"building the {binary} helper failed: {r.stderr[-500:]}")
+    return str(exe)
 
 
 def ffmpeg() -> str:

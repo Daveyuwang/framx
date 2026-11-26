@@ -34,14 +34,14 @@ def kind(problem: str) -> str:
 def log(video, problems: list[str], purpose: str | None):
     """Record one check of a rendered video."""
     with feedback.locked():
-        with (feedback.DATA / "checks.jsonl").open("a") as f:
+        with (feedback.data_dir() / "checks.jsonl").open("a") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "video": str(Path(video).resolve()),
                                 "purpose": purpose, "kinds": sorted({kind(p) for p in problems}), "n": len(problems)}) + "\n")
 
 
 def checks() -> list[dict]:
-    path = feedback.DATA / "checks.jsonl"
-    return [json.loads(line) for line in path.open()] if path.exists() else []
+    path = feedback.data_dir() / "checks.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
 
 def summary() -> dict:

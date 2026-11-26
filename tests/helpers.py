@@ -1,0 +1,161 @@
+"""Synthetic media and isolated environment helpers for vidx tests.
+
+Every fixture produces real files with bundled imageio-ffmpeg and numpy so tests exercise
+actual probing, rendering, audio mixing, indexing reads, review saves, and HTTP endpoints.
+"""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+import numpy as np
+
+from vidx import edit, media, render, runs, sound
+
+
+class IsolatedTestCase(unittest.TestCase):
+    """Run each test with isolated VIDX_DATA and VIDX_CACHE directories."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="vidx-test-")
+        self.root = Path(self._tmp.name)
+        self.data_dir = self.root / "data"
+        self.cache_dir = self.root / "cache"
+        self.media_dir = self.root / "media"
+        for d in (self.data_dir, self.cache_dir, self.media_dir):
+            d.mkdir(parents=True, exist_ok=True)
+        self._old_env = {k: os.environ.get(k) for k in ("VIDX_DATA", "VIDX_CACHE")}
+        os.environ["VIDX_DATA"] = str(self.data_dir)
+        os.environ["VIDX_CACHE"] = str(self.cache_dir)
+        runs.LIVE.clear()
+        render._plan.cache_clear()
+
+    def tearDown(self):
+        runs.LIVE.clear()
+        render._plan.cache_clear()
+        for k, v in self._old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self._tmp.cleanup()
+
+
+def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: int = 30,
+               tone_hz: float = 440.0, silent: bool = False) -> Path:
+    """Create a real H.264/AAC MP4 with moving colour/box graphics and clean audio bursts."""
+    w, h = (int(x) for x in size.split("x"))
+    wav = path.with_suffix(".tmp.wav")
+    n = int(round(duration * sound.RATE))
+    t = np.arange(n, dtype=np.float32) / sound.RATE
+    if silent:
+        audio = np.zeros((n, 2), np.float32)
+    else:
+        # Two spoken-like bursts with quiet pauses around them so loudness & ducking are realistic.
+        env = np.where(((t >= 0.25) & (t <= 1.15)) | ((t >= 1.65) & (t <= 2.65)), 0.25, 0.0)
+        sig = (np.sin(2 * np.pi * tone_hz * t) * env).astype(np.float32)
+        audio = np.stack([sig, sig], axis=1)
+    with wave.open(str(wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sound.RATE)
+        wf.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
+    vf = (f"drawbox=x='mod(t*120,{max(10, w - 80)})':y={h // 3}:w=80:h=80:"
+          f"color=white@0.9:t=fill")
+    args = [media.ffmpeg(), "-v", "error", "-y",
+            "-f", "lavfi", "-i", f"color=c=0x1f2b40:s={w}x{h}:r={fps}:d={duration:.3f}",
+            "-i", str(wav),
+            "-vf", vf,
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-ar", str(sound.RATE),
+            "-shortest", str(path)]
+    r = subprocess.run(args, capture_output=True, text=True)
+    wav.unlink(missing_ok=True)
+    if r.returncode:
+        raise RuntimeError(f"failed to create test video: {r.stderr}")
+    return path
+
+
+def make_music(path: Path, duration: float = 6.0, bpm: float = 120.0) -> Path:
+    """Create a stereo 48 kHz WAV with crisp 120 BPM kick pulses (downbeat accented every 4 beats)."""
+    sr = sound.RATE
+    n = int(round(duration * sr))
+    x = np.zeros(n, np.float32)
+    beat_sec = 60.0 / bpm
+    click_len = int(0.06 * sr)
+    ct = np.arange(click_len, dtype=np.float32) / sr
+    k = 0
+    while k * beat_sec < duration - 0.1:
+        start = int(round(k * beat_sec * sr))
+        amp = 0.7 if k % 4 == 0 else 0.4
+        freq = 75.0 if k % 4 == 0 else 110.0
+        pulse = amp * np.sin(2 * np.pi * freq * ct) * np.exp(-ct * 45.0)
+        end = min(n, start + click_len)
+        x[start:end] += pulse[:end - start]
+        k += 1
+    stereo = np.stack([x, x], axis=1)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes((np.clip(stereo, -1, 1) * 32767).astype(np.int16).tobytes())
+    return path
+
+
+def make_index(video: Path, words: list[dict], shots: list[dict] | None = None,
+               language: str = "en") -> edit.Index:
+    """Write a valid v3 index for `video` using its real media probe metadata."""
+    info = media.probe(video)
+    out = edit.index_dir(video)
+    out.mkdir(parents=True, exist_ok=True)
+    shots = shots or [{"i": 0, "s": 0.0, "e": info["duration"]}]
+    sentences = []
+    cur = []
+    for k, w in enumerate(words):
+        cur.append(k)
+        gap = words[k + 1]["s"] - w["e"] if k + 1 < len(words) else 0.0
+        if w["w"].endswith((".", "?", "!", "。", "？", "！")) or gap > 1.2 or k + 1 == len(words):
+            sentences.append({
+                "i": len(sentences),
+                "s": words[cur[0]]["s"],
+                "e": words[cur[-1]]["e"],
+                "w0": cur[0],
+                "w1": cur[-1],
+                "text": edit.join(words[j]["w"] for j in cur),
+                "gap_after": round(gap, 2),
+            })
+            cur = []
+    meta = {
+        **info,
+        "source": str(video.resolve()),
+        "version": edit.VERSION,
+        "vidx": "test",
+        "language": language,
+        "language_detected": True,
+        "other_languages": {},
+        "speech": True,
+        "n_words": len(words),
+        "n_sentences": len(sentences),
+        "n_shots": len(shots),
+        "tagged": 0,
+        "names": [],
+        "glossary": [],
+        "name_fixes": [],
+        "cloud": {"used": False},
+    }
+    for name, obj in (("meta", meta), ("words", words), ("sentences", sentences), ("shots", shots)):
+        (out / f"{name}.json").write_text(json.dumps(obj))
+    return edit.Index(video)
+
+
+def sample_words() -> list[dict]:
+    """Two clean sentences with realistic sound edges and quiet points inside a 3.0 s clip."""
+    return [
+        {"w": "Hello", "s": 0.30, "e": 0.55, "on": 0.28, "off": 0.60, "cut_after": 0.64, "cut_db": -60.0, "p": 0.95},
+        {"w": "world.", "s": 0.68, "e": 1.05, "on": 0.66, "off": 1.12, "cut_after": 1.35, "cut_db": -65.0, "p": 0.96},
+        {"w": "Build", "s": 1.70, "e": 1.95, "on": 1.68, "off": 2.00, "cut_after": 2.04, "cut_db": -60.0, "p": 0.92},
+        {"w": "fast.", "s": 2.10, "e": 2.50, "on": 2.08, "off": 2.60, "cut_after": 2.85, "cut_db": -65.0, "p": 0.94},
+    ]

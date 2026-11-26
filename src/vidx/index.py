@@ -22,8 +22,8 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__, cloud, feedback
-from .edit import CACHE, VERSION, index_dir, join
-from .media import SR, ffmpeg, load_audio, probe
+from .edit import VERSION, cache_dir, index_dir, join
+from .media import SR, compile_swift, ffmpeg, load_audio, probe
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -84,7 +84,7 @@ def hold(path: str):
     from mlx_whisper.load_models import load_model
     mt = sys.modules["mlx_whisper.transcribe"]
     if mt.ModelHolder.model is None or mt.ModelHolder.model_path != path:
-        small = CACHE / "models" / f"{Path(path).parent.parent.name}-{Path(path).name[:8]}-{ASR_BITS}bit"
+        small = cache_dir() / "models" / f"{Path(path).parent.parent.name}-{Path(path).name[:8]}-{ASR_BITS}bit"
         if ASR_BITS < 16 and not (small / "weights.safetensors").exists():  # quantized once, then loaded small
             import json as js
             from mlx.utils import tree_flatten
@@ -356,16 +356,7 @@ def build_sentences(words: list[dict]) -> list[dict]:
 
 def tagger() -> str:
     """The Apple Vision helper that tags pictures, compiled from tags.swift on first use."""
-    src, exe = Path(__file__).with_name("tags.swift"), CACHE / "bin" / "tags"
-    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
-        exe.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            r = subprocess.run(["swiftc", "-O", str(src), "-o", str(exe)], capture_output=True, text=True)
-        except FileNotFoundError:
-            raise RuntimeError("tagging shots needs Apple's Swift compiler: run xcode-select --install") from None
-        if r.returncode:
-            raise RuntimeError(f"building the shot tagger failed: {r.stderr[-500:]}")
-    return str(exe)
+    return compile_swift("tags.swift", "tags", "tagging shots")
 
 
 def tag_shots(src: Path, shots: list[dict]) -> list[dict]:
@@ -737,7 +728,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             db = energy_db(audio)
             duration = len(audio) / SR
             # One Whisper at a time on this machine.
-            with lock(CACHE / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
+            with lock(cache_dir() / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
                 if language is None:
                     report(0.01, "telling the language")
                     language = (old or {}).get("language") if (old or {}).get("language_detected") else detect_language(audio, report)

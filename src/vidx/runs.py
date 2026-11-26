@@ -1,5 +1,5 @@
-"""Agent runs for the app: vidx drives the user's own Claude Code or Codex command line tool, headless and
-limited to vidx's tools, and turns its event stream into the steps the page shows."""
+"""Agent runs for the app: vidx drives the user's own Claude Code or Codex command line tool, headless
+with the tool access set in Settings, and turns its event stream into the steps the page shows."""
 import hashlib
 import json
 import os
@@ -15,7 +15,10 @@ from pathlib import Path
 
 from . import edit, feedback
 
-RUNS = feedback.DATA / "runs"
+def runs_dir() -> Path:
+    return feedback.data_dir() / "runs"
+
+
 NAMES = {"claude": "Claude Code", "codex": "Codex"}
 PLACES = {"claude": ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude",
                      "/usr/local/bin/claude"],
@@ -211,7 +214,8 @@ def outcome(tool: str, text: str) -> tuple[str, list]:
 class Run:
     """One agent session: the brief, its turns and every event, kept in the vidx data folder."""
 
-    def __init__(self, meta: dict, events: list | None = None):
+    def __init__(self, meta: dict, events: list | None = None, workspace=None):
+        self.workspace = workspace  # disposable for proposals, which never enter the library
         self.meta, self.events, self.cond, self.proc = meta, events or [], threading.Condition(), None
 
     @property
@@ -220,20 +224,24 @@ class Run:
 
     @property
     def folder(self) -> Path:
-        return RUNS / self.id
+        return Path(self.workspace.name) if self.workspace else runs_dir() / self.id
 
     def save(self):
-        RUNS.mkdir(parents=True, exist_ok=True)
-        tmp = RUNS / f"{self.id}.json.tmp"
+        if self.workspace:
+            return
+        rd = runs_dir()
+        rd.mkdir(parents=True, exist_ok=True)
+        tmp = rd / f"{self.id}.json.tmp"
         tmp.write_text(json.dumps(self.meta, indent=1))
-        tmp.replace(RUNS / f"{self.id}.json")
+        tmp.replace(rd / f"{self.id}.json")
 
     def emit(self, kind: str, **kw):
         with self.cond:
             ev = {"n": len(self.events), "kind": kind, "t": round(time.time() - self.meta["created"], 1), **kw}
             self.events.append(ev)
-            with (RUNS / f"{self.id}.jsonl").open("a") as f:
-                f.write(json.dumps(ev) + "\n")
+            if not self.workspace:
+                with (runs_dir() / f"{self.id}.jsonl").open("a") as f:
+                    f.write(json.dumps(ev) + "\n")
             self.cond.notify_all()
 
     def set(self, **kw):
@@ -248,7 +256,7 @@ class Run:
 
 def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str,
             base: dict | None = None, model: str | None = None, more: list | None = None, music: str | None = None,
-            talk: bool = True) -> Run:
+            talk: bool = True, workspace=None) -> Run:
     """A run on one video, with optional more footage and music. talk False: the video is edited by its
     pictures, so it is not transcribed."""
     if agent not in NAMES:
@@ -257,7 +265,7 @@ def new_run(agent: str, video: str, want: str, purpose: str | None, length, size
     run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
                "size": size, "output": output, "status": "starting", "session": None, "created": time.time(),
                "turns": 0, "base": base, "model": model or default_model(agent)[0], "more": more or [],
-               "music": music, "talk": talk})
+               "music": music, "talk": talk}, workspace=workspace)
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
     LIVE[rid] = run
@@ -267,11 +275,12 @@ def new_run(agent: str, video: str, want: str, purpose: str | None, length, size
 def get(rid: str) -> Run:
     if rid in LIVE:
         return LIVE[rid]
-    if not re.fullmatch(r"[\w-]+", rid) or not (RUNS / f"{rid}.json").exists():
+    rd = runs_dir()
+    if not re.fullmatch(r"[\w-]+", rid) or not (rd / f"{rid}.json").exists():
         raise LookupError(f"no run {rid}")
-    meta = json.loads((RUNS / f"{rid}.json").read_text())
-    path = RUNS / f"{rid}.jsonl"
-    events = [json.loads(line) for line in path.open() if line.strip()] if path.exists() else []
+    meta = json.loads((rd / f"{rid}.json").read_text())
+    path = rd / f"{rid}.jsonl"
+    events = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
     if meta["status"] in ("starting", "indexing", "working"):  # the app stopped while it ran
         meta["status"] = "stopped"
     LIVE[rid] = Run(meta, events)
@@ -279,10 +288,11 @@ def get(rid: str) -> Run:
 
 
 def recent(n=12) -> list[dict]:
-    if not RUNS.exists():
+    rd = runs_dir()
+    if not rd.exists():
         return []
     metas = []
-    for p in sorted(RUNS.glob("*.json"), reverse=True)[:n]:
+    for p in sorted(rd.glob("*.json"), reverse=True)[:n]:
         try:
             m = LIVE[p.stem].meta if p.stem in LIVE else json.loads(p.read_text())
         except (OSError, ValueError):
@@ -333,9 +343,12 @@ MATERIAL = ("Beyond vidx's tools you may use any other tool you have. If the edi
 
 
 def change_prompt(m: dict, text: str) -> str:
+    from .render import record_path
+    saved = record_path(m["output"])
+    current = f"Start from the current saved timeline (the request in {saved}). " if saved.is_file() else ""
     return (f"The user says, about the video {m['output']} (made from {m['video']}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
-            "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
+            + current + "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
             "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
             "two what you changed. If they only answer you or ask you to remember something, do just that, without "
             "rendering. Do not call review. " + MATERIAL.format(folder=Path(m["output"]).parent / "material"))
@@ -351,20 +364,21 @@ LOOP = ("review", "app")  # the one thing a run may not do: open the vidx app ag
 
 def access() -> str:
     """What the user set in the app: "full" (the default) or "own"."""
-    path = feedback.DATA / "app.json"
+    path = feedback.data_dir() / "app.json"
     got = json.loads(path.read_text()).get("access") if path.exists() else None
     return got if got in ACCESS else "full"
 
 
 def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None,
-            access: str = "full") -> list[str]:
+            access: str = "full", proposal=False) -> list[str]:
     """The agent's command line. vidx adds its tools and leaves the agent's own: its tools, skills, MCP servers
     and settings. With access "full" the agent may use all of them without asking, since a run has nobody to
     approve a step; with "own" the user's own permission settings decide."""
     server = [sys.executable, "-m", "vidx", "mcp"]
+    disabled = (*LOOP, "render", "fix_words", "feedback", "remember", "forget") if proposal else LOOP
     if agent == "claude":
         cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
-        loop = [f"mcp__{s}__{t}" for s in ("vidx", "plugin_vidx_vidx") for t in LOOP]
+        loop = [f"mcp__{s}__{t}" for s in ("vidx", "plugin_vidx_vidx") for t in disabled]
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
                 "--allowedTools", "mcp__vidx", "--disallowedTools", *loop,
                 *(["--permission-mode", "bypassPermissions"] if access == "full" else []),
@@ -375,7 +389,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     plain = ", ".join(f"{k} = {json.dumps(os.environ[k])}" for k in ours if not k.endswith("_KEY"))
     conf = [f"mcp_servers.vidx.command={json.dumps(server[0])}", f"mcp_servers.vidx.args={json.dumps(server[1:])}",
             "mcp_servers.vidx.startup_timeout_sec=60", "mcp_servers.vidx.tool_timeout_sec=1800",
-            'mcp_servers.vidx.default_tools_approval_mode="approve"', f"mcp_servers.vidx.disabled_tools={json.dumps(list(LOOP))}",
+            'mcp_servers.vidx.default_tools_approval_mode="approve"', f"mcp_servers.vidx.disabled_tools={json.dumps(list(disabled))}",
             f"mcp_servers.vidx.env={{{plain}}}",
             f"mcp_servers.vidx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}", f'model_reasoning_effort="{EFFORT}"']
     opts = ["--json", "--skip-git-repo-check", *(["--sandbox", "danger-full-access"] if access == "full" else []), "-C", str(folder)] \
@@ -493,7 +507,7 @@ def finished(sid: str, tool: str, args: dict, text: str, failed: bool):
         yield kind, kw
 
 
-def turn(run: Run, prompt: str, shown: str | None):
+def turn(run: Run, prompt: str, shown: str | None, finish=None):
     """One agent turn: start the command line tool, read its events until it exits."""
     agent = run.meta["agent"]
     path = find(agent)
@@ -507,7 +521,8 @@ def turn(run: Run, prompt: str, shown: str | None):
     parser = Claude() if agent == "claude" else Codex()
     started_at = time.time()
     with (run.folder / "agent.err").open("a") as err:
-        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access()),
+        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
+                                            proposal=finish is not None),
                                     cwd=run.folder,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
                                     start_new_session=True)
@@ -517,6 +532,8 @@ def turn(run: Run, prompt: str, shown: str | None):
             except ValueError:
                 continue
             for kind, kw in parser.feed(ev):
+                if finish and kind in ("clip", "say"):
+                    continue
                 if kind == "clip":
                     run.meta["output"] = kw["output"]
                 run.emit(kind, **kw)
@@ -532,8 +549,10 @@ def turn(run: Run, prompt: str, shown: str | None):
         run.set(status="failed")
         run.emit("done", ok=False, secs=secs, text=reason[:600])
     else:
-        run.set(status="done")
-        run.emit("done", ok=True, secs=secs, text=parser.final)
+        summary = finish(parser.final) if finish else parser.final
+        if run.meta["status"] != "cancelled":
+            run.set(status="done")
+            run.emit("done", ok=True, secs=round(time.time() - started_at, 1), text=summary)
 
 
 def _guard(run: Run, fn):

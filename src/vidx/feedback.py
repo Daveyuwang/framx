@@ -25,7 +25,15 @@ from pathlib import Path
 
 from . import edit
 
-DATA = Path(os.environ.get("VIDX_DATA") or Path.home() / "Library" / "Application Support" / "vidx")
+_INITIAL_DATA = Path(os.environ.get("VIDX_DATA") or Path.home() / "Library" / "Application Support" / "vidx")
+DATA = _INITIAL_DATA
+
+
+def data_dir() -> Path:
+    """Where preferences, reviews, runs and app settings live (reads VIDX_DATA unless DATA was overridden)."""
+    if DATA != _INITIAL_DATA:
+        return Path(DATA)
+    return Path(os.environ.get("VIDX_DATA") or Path.home() / "Library" / "Application Support" / "vidx")
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
 TASTE = ("caption_style", "reframe", "duck", "music_fade")  # recorded since these were learned
 DEFAULTABLE = ("size", "fit", "captions", "caption_style")  # render takes these from the profile when the agent leaves them out
@@ -44,20 +52,22 @@ LENGTHS_KEPT = 7  # length observations kept per platform
 
 @contextmanager
 def locked():
-    DATA.mkdir(parents=True, exist_ok=True)
-    with open(DATA / ".lock", "w") as f:
+    d = data_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / ".lock", "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
 
 def _write(path: Path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(obj, indent=1))
     tmp.replace(path)
 
 
 def _read(name: str, empty):
-    path = DATA / name
+    path = data_dir() / name
     return json.loads(path.read_text()) if path.exists() else empty
 
 
@@ -67,7 +77,7 @@ def show(field: str, v) -> str:
     if field == "captions":
         return "on" if v else "off"
     if field == "fit":
-        return "bars" if v == "pad" else "crop"
+        return {"pad": "bars", "blur": "blurred fill"}.get(v, "crop")
     if field == "focus":
         return "follows the subject" if v == "follow" else f"x {v[0]:.2f}, y {v[1]:.2f}"
     if field == "end_card":
@@ -202,7 +212,7 @@ def keep(items: list[dict]) -> list[dict]:
             elif it["kind"] == "rules" and all(r["text"] != it["text"] for r in prof["rules"]):
                 kept.append(_add(prof, "rules", {"text": it["text"], **base, "support": [it["edit"]] if it.get("edit") else [],
                                                  "confirmed": True}))  # the user's own note
-        _write(DATA / "profile.json", prof)
+        _write(data_dir() / "profile.json", prof)
     return kept
 
 
@@ -232,7 +242,7 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
         prof["rules"] = [r for r in prof["rules"] if r not in old]
         item = _add(prof, "rules", {"text": text, "purpose": purpose, "from": origin, "support": support,
                                     "confirmed": confirmed})
-        _write(DATA / "profile.json", prof)
+        _write(data_dir() / "profile.json", prof)
     return item
 
 
@@ -244,7 +254,7 @@ def confirm(item_id: str) -> dict:
         if not hit:
             raise LookupError(f"no rule {item_id}: profile lists the rule ids")
         hit["confirmed"] = True
-        _write(DATA / "profile.json", prof)
+        _write(data_dir() / "profile.json", prof)
     return hit
 
 
@@ -326,8 +336,59 @@ def answer(purpose: str, review: str | None, text: str = "", replaces=(), second
                                                                    and group(d.get("purpose"))[0] == group(purpose)[0])]
             out.append(_add(prof, "defaults", {"field": "length", "value": round(float(seconds), 1), "purpose": purpose,
                                                "from": "answer", **({"edit": review} if review else {})}))
-            _write(DATA / "profile.json", prof)
+            _write(data_dir() / "profile.json", prof)
     return out
+
+
+RATIO = {"1920x1080": "16:9", "1080x1920": "9:16", "1080x1350": "4:5", "1080x1080": "1:1"}
+
+
+def display_defaults(prof: dict | None = None) -> list[dict]:
+    """Typed defaults grouped by (platform group, field), formatted once in plain English."""
+    prof = prof if prof is not None else profile()
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for d in prof["defaults"]:
+        groups.setdefault((where(d.get("purpose")), d["field"]), []).append(d)
+    rows = []
+    for (grp, field), xs in groups.items():
+        x = xs[-1]
+        at = "for every clip" if grp == "every clip" else f"for {grp}"
+        if field == "length":
+            said = [y for y in xs if y.get("from") == "answer"]
+            if said:
+                pick = said[-1]
+                rows.append({"id": pick["id"], "ids": [y["id"] for y in xs], "field": field, "group": grp,
+                             "text": f"Length about {round(pick['value'])} s", "sub": f"{at}, as you asked"})
+            else:
+                mid = statistics.median(y["value"] for y in xs)
+                sub = (f"{at}, from the one clip you kept" if len(xs) == 1
+                       else f"{at}, the middle of the {len(xs)} clips you kept")
+                rows.append({"id": x["id"], "ids": [y["id"] for y in xs], "field": field, "group": grp,
+                             "text": f"Length about {round(mid)} s", "sub": sub})
+            continue
+        v = x["value"]
+        if field == "captions":
+            text = f"Captions {'on' if v else 'off'}"
+        elif field == "fit":
+            text = "Fill the shape by cropping" if v == "crop" else f"Fill the shape with {show('fit', v)}"
+        elif field == "size":
+            text = f"Shape {RATIO[v]}, {v}" if v in RATIO else f"Shape {v}"
+        elif field == "card":
+            text = "Close on an end card" if v else "No end card"
+        elif field == "music":
+            text = f"Music {show('music', v)}"
+        elif field == "caption_style":
+            text = f"Caption look: {show('caption_style', v)}"
+        elif field == "reframe":
+            text = f"Crops {show('reframe', v)}"
+        elif field == "duck":
+            text = "Music comes up between the voices" if v else "Music stays down between the voices"
+        elif field == "music_fade":
+            text = f"Fade music out {show('music_fade', v)}"
+        else:
+            text = f"{LABEL.get(field, field)} {show(field, v)}"
+        rows.append({"id": x["id"], "ids": [x["id"]], "field": field, "group": grp, "text": text, "sub": at})
+    return rows
 
 
 def describe(item: dict) -> str:
@@ -348,7 +409,7 @@ def forget(item_id: str) -> str:
             hit = [x for x in prof[kind] if x["id"] == item_id]
             if hit:
                 prof[kind] = [x for x in prof[kind] if x["id"] != item_id]
-                _write(DATA / "profile.json", prof)
+                _write(data_dir() / "profile.json", prof)
                 return f"forgot [{item_id}] {describe(hit[0])}"
     raise LookupError(f"no preference {item_id}: the profile lists the ids")
 
@@ -564,8 +625,8 @@ def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list
 
 def log(entry: dict) -> dict:
     with locked():
-        path = DATA / "edits.jsonl"
-        n = sum(1 for _ in path.open()) if path.exists() else 0
+        path = data_dir() / "edits.jsonl"
+        n = sum(1 for _ in path.read_text().splitlines()) if path.exists() else 0
         entry = {"id": f"e{n + 1}", "time": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}
         with path.open("a") as f:
             f.write(json.dumps(entry) + "\n")
@@ -573,8 +634,8 @@ def log(entry: dict) -> dict:
 
 
 def edits(output=None) -> list[dict]:
-    path = DATA / "edits.jsonl"
-    rows = [json.loads(line) for line in path.open() if line.strip()] if path.exists() else []
+    path = data_dir() / "edits.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
     return [e for e in rows if output is None or e["output"] == str(output)]
 
 
@@ -641,5 +702,5 @@ def feedback_text(output) -> str:
             lines.append(f"there are {len(rules)} rules for {where(purpose)}, more than {RULES_SHOWN}: merge those that "
                          "overlap with remember and replaces, keeping what they say")
     with locked():
-        _write(DATA / "seen.json", sorted(seen | {e["id"] for e in new}))
+        _write(data_dir() / "seen.json", sorted(seen | {e["id"] for e in new}))
     return "\n".join(lines)

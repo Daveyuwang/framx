@@ -1,0 +1,273 @@
+"""HTTP integration tests against a real local vidx.app.App server."""
+import io
+import json
+import unittest
+import urllib.error
+import urllib.request
+import wave
+from email import policy
+from email.parser import BytesParser
+
+from vidx import app, media, render, runs
+from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
+
+
+class TestAppHTTP(IsolatedTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.app = app.App()
+        self.port = self.app.start(0)
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.headers = {"X-Vidx-Key": self.app.key}
+
+    def tearDown(self):
+        if self.app.server:
+            self.app.server.shutdown()
+            self.app.server.server_close()
+        super().tearDown()
+
+    def get_json(self, path: str):
+        req = urllib.request.Request(f"{self.base}{path}", headers=self.headers)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read())
+
+    def test_auth_rejects_missing_key_and_serves_home(self):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(f"{self.base}/api/home", timeout=5)
+        self.assertEqual(ctx.exception.code, 403)
+
+        status, body = self.get_json("/api/home")
+        self.assertEqual(status, 200)
+        self.assertIn("clips", body)
+        self.assertIn("settings", body)
+
+        for asset in ("/app.js", "/api.js", "/draft.js", "/timeline.js", "/editor.js", "/draft-preview.js", "/app.css"):
+            with urllib.request.urlopen(f"{self.base}{asset}", timeout=5) as r:
+                self.assertEqual(r.status, 200)
+                self.assertGreater(len(r.read()), 100)
+
+    def test_clip_endpoint_serves_rendered_clip_state(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        render.render_timeline({
+            "size": "640x360",
+            "fps": 30,
+            "captions": True,
+            "purpose": "LinkedIn reel",
+            "video": [{"source": str(src), "in": 0.13, "out": 1.27}],
+        }, out)
+        cid = runs.uid(out)
+        status, st = self.get_json(f"/api/clips/{cid}")
+        self.assertEqual(status, 200)
+        self.assertEqual(st["id"], cid)
+        self.assertEqual(len(st["clips"]), 1)
+        recording = f"/api/videos/{st['source_id']}"
+        _, transcript = self.get_json(recording)
+        self.assertNotIn("words", transcript)
+        _, editable = self.get_json(recording + "?words=1")
+        self.assertEqual(editable["words"], st["clips"][0]["words"])
+
+    def post_json(self, path: str, payload: dict):
+        req = urllib.request.Request(
+            f"{self.base}{path}",
+            data=json.dumps(payload).encode(),
+            headers={**self.headers, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read())
+
+    def test_source_sentence_audio_ends_at_the_word_cut(self):
+        src = make_video(self.media_dir / "speech.mp4")
+        make_index(src, sample_words())
+        _, data = self.post_json("/api/videos", {"path": str(src)})
+        path = f"{self.base}/api/videos/{data['video']['id']}/sentence-audio?i="
+        req = urllib.request.Request(path + "1", headers=self.headers)
+        with urllib.request.urlopen(req, timeout=5) as response:
+            self.assertEqual(response.headers.get_content_type(), "audio/wav")
+            with wave.open(io.BytesIO(response.read())) as audio:
+                self.assertEqual(audio.getnchannels(), 2)
+                # The two indexed words run from 1.53 to 2.75 with the cut's breathing room.
+                self.assertEqual(audio.getnframes(), round(1.22 * audio.getframerate()))
+        for invalid in ("-1", "2"):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(urllib.request.Request(path + invalid, headers=self.headers), timeout=5)
+            self.assertEqual(err.exception.code, 400)
+
+    def test_unsaved_preview_returns_movie_and_spans_without_publishing_edits(self):
+        src = make_video(self.media_dir / "talk.mp4")
+        idx = make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        render.render_timeline({"captions": True, "video": [{"source": str(src)}, {"color": "#113355", "duration": 1}]}, out)
+        path = f"/api/clips/{runs.uid(out)}"
+        self.post_json(path + "/check", {})
+        _, before = self.get_json(path)
+        files = [out, out.with_suffix(".srt"), render.record_path(out)]
+        original = [p.read_bytes() for p in files]
+        body = {"version": before["version"], "settings": before["settings"],
+                "clips": [{"i": 1}, {"i": 0, "in": 0.2, "out": 1.2}],
+                "fixes": [{"source": str(src), "k": 0, "text": "HELLO"}]}
+        request = urllib.request.Request(f"{self.base}{path}/preview", data=json.dumps(body).encode(),
+                                         headers={**self.headers, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=15) as r:
+            message = BytesParser(policy=policy.default).parsebytes(
+                f"Content-Type: {r.headers['Content-Type']}\r\n\r\n".encode() + r.read())
+        spans, starts, movie = message.iter_parts()
+        self.assertEqual(json.loads(spans.get_content()), [[0, 1], [1, 2]])
+        self.assertEqual(json.loads(starts.get_content()), [None, 0.2])
+        self.assertEqual(movie.get_content_type(), "video/mp4")
+        preview = self.root / "preview.mp4"
+        preview.write_bytes(movie.get_content())
+        self.assertAlmostEqual(media.probe(preview)["duration"], 2, places=1)
+        for invalid in ({"clips": []}, {"version": "stale"}):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                self.post_json(path + "/preview", {**body, **invalid})
+            self.assertEqual(err.exception.code, 400)
+        _, after = self.get_json(path)
+        for key in ("version", "history", "reviews", "check", "clips", "cues"):
+            self.assertEqual(after[key], before[key])
+        self.assertEqual([p.read_bytes() for p in files], original)
+        self.assertEqual(idx.fixes(), {})
+
+    def test_clip_revision_history_and_revert_roundtrip(self):
+        from vidx import feedback
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        # v1: two clips, captions on
+        render.render_timeline({
+            "size": "640x360",
+            "fps": 30,
+            "captions": True,
+            "purpose": "LinkedIn reel",
+            "video": [
+                {"source": str(src), "in": 0.13, "out": 1.27},
+                {"source": str(src), "in": 1.53, "out": 2.75},
+            ],
+        }, out)
+        cid = runs.uid(out)
+        _, st1 = self.get_json(f"/api/clips/{cid}")
+        self.assertEqual(len(st1["clips"]), 2)
+        self.assertEqual(st1["history"], [])
+
+        # v2: user drops second clip and turns captions off via HTTP save
+        status, saved = self.post_json(f"/api/clips/{cid}/save", {
+            "check": True, "version": st1["version"],
+            "clips": [{"i": 0, "first": st1["clips"][0]["first"], "last": st1["clips"][0]["last"]}],
+            "settings": {"size": "source", "fit": "crop", "focus": [0.5, 0.5], "captions": False, "length": None},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(len(saved["state"]["clips"]), 1)
+        self.assertEqual(saved["state"]["check"]["findings"], [])
+        self.assertEqual(saved["state"]["check"]["version"], saved["state"]["version"])
+        self.assertEqual([h["id"] for h in saved["state"]["history"]], ["v1"])
+        self.assertEqual(saved["state"]["history"][0]["by"], "agent")
+
+        # Add a later profile default that v1 did not have; revert must NOT pick it up.
+        feedback.keep([{"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "LinkedIn reel"}])
+        edits_before = len(feedback.edits(str(out)))
+
+        # Revert to v1: restores 2 clips, captions on, original 640x360 size, and keeps v2 in history.
+        status, rev = self.post_json(f"/api/clips/{cid}/revert", {"id": "v1"})
+        self.assertEqual(status, 200)
+        self.assertEqual(rev["reverted"], "v1")
+        self.assertEqual(len(rev["state"]["clips"]), 2)
+        self.assertTrue(rev["state"]["settings"]["captions"])
+        self.assertEqual(rev["state"]["size"], "640x360")
+        self.assertEqual(len(feedback.edits(str(out))), edits_before)
+        hist_ids = [h["id"] for h in rev["state"]["history"]]
+        self.assertEqual(hist_ids, ["v2", "v1"])
+
+        # Reverting back to v2 restores the 1-clip edit.
+        status, rev2 = self.post_json(f"/api/clips/{cid}/revert", {"id": "v2"})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(rev2["state"]["clips"]), 1)
+        self.assertFalse(rev2["state"]["settings"]["captions"])
+
+    def test_check_positions_and_verdict_belong_to_the_render(self):
+        src = make_video(self.media_dir / "talk.mp4")
+        make_index(src, sample_words())
+        out = self.root / "short.mp4"
+        clip = {"source": str(src), "in": 0.4, "out": 2.4, "speed": 2}
+        tl = {"fps": 30, "captions": False, "video": [{"color": "#22313f", "duration": 0.5}, clip]}
+        render.render_timeline(tl, out)
+        path = f"/api/clips/{runs.uid(out)}"
+
+        def library_issues():
+            _, home = self.get_json("/api/home")
+            return next(clip["issues"] for clip in home["clips"] if clip["id"] == runs.uid(out))
+
+        self.assertIsNone(library_issues())
+        _, checked = self.post_json(path + "/check", {})
+        edges = checked["check"]["findings"]
+        self.assertEqual([p["at"] for p in edges], [0.5, 1.5])
+        self.assertEqual([p["track"] for p in edges], [{"kind": "video", "index": 1}] * 2)
+        self.assertIn("NOT READY: 2 problems", checked["report"])
+        self.assertEqual(library_issues(), 2)
+        _, reopened = self.get_json(path)
+        self.assertEqual(reopened["check"], checked["check"])
+        self.assertEqual(reopened["check"]["version"], reopened["version"])
+
+        clip.update({"in": 0.2, "out": 2.8})
+        render.render_timeline(tl, out)
+        _, changed = self.get_json(path)
+        self.assertNotEqual(changed["version"], reopened["version"])
+        self.assertIsNone(changed["check"])
+        self.assertIsNone(library_issues())
+        _, clean = self.post_json(path + "/check", {})
+        self.assertTrue(clean["report"].startswith("READY:"))
+        self.assertEqual(clean["check"]["findings"], [])
+        self.assertEqual(clean["check"]["version"], changed["version"])
+        self.assertEqual(library_issues(), 0)
+
+    def test_failed_check_after_save_can_be_retried_without_another_render(self):
+        from vidx import checks
+        src = make_video(self.media_dir / "talk.mp4")
+        out = self.root / "review.mp4"
+        render.render_timeline({"captions": False, "video": [{"source": str(src)}]}, out)
+        path = f"/api/clips/{runs.uid(out)}"
+        _, before = self.get_json(path)
+        body = {"version": before["version"], "clips": [{"i": 0, "in": 0.2, "out": 1.2}],
+                "settings": before["settings"], "check": True}
+
+        # Occupy the check's temporary filename to make just its atomic write fail.
+        blocked = checks.cache_path(render.record_path(out)).with_suffix(".tmp")
+        blocked.mkdir(parents=True)
+        try:
+            _, saved = self.post_json(path + "/save", body)
+        finally:
+            blocked.rmdir()
+        st = saved["state"]
+        self.assertTrue(saved["check_error"])
+        self.assertIsNone(st["check"])
+        self.assertAlmostEqual(st["duration"], 1)
+        self.assertEqual(len(st["history"]), 1)
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post_json(path + "/save", body)
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post_json(path + "/check", {"version": before["version"]})
+        _, retried = self.post_json(path + "/check", {"version": st["version"]})
+        self.assertEqual(retried["check"]["findings"], [])
+        _, reopened = self.get_json(path)
+        self.assertEqual(reopened["version"], st["version"])
+        self.assertEqual(reopened["history"], st["history"])
+        self.assertEqual(reopened["check"], retried["check"])
+
+    def test_sse_stream_closes_cleanly_for_finished_run(self):
+        """Regression test for app.py:456 looping forever on already-finished runs."""
+        src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="640x360", fps=30)
+        run = runs.new_run("claude", str(src), "cut intro", "LinkedIn reel", 30, None, str(self.root / "out.mp4"))
+        run.emit("user", text="Make a clip")
+        run.set(status="done")
+        run.emit("done", ok=True, secs=1.2, text="Finished.")
+
+        req = urllib.request.Request(f"{self.base}/api/runs/{run.id}/events?from=-1", headers=self.headers)
+        with urllib.request.urlopen(req, timeout=2.0) as r:
+            data = r.read().decode()
+        self.assertIn('"kind": "done"', data)
+
+
+if __name__ == "__main__":
+    unittest.main()

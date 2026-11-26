@@ -31,6 +31,9 @@ def main():
     i.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None,
                    help="check disagreements with the configured cloud listener (default: on when configured)")
     i.add_argument("--no-speech", action="store_true", help="footage without talk: find the shots only, in seconds")
+    i.add_argument("--language", help="main spoken language code (such as en, zh, ja) when detection is wrong")
+    i.add_argument("--other-languages", action=argparse.BooleanOptionalAction, default=None,
+                   help="scan between main-language words for other languages (default: sample first)")
     md = sub.add_parser("media", help="what a file is, or the video, sound and picture files in a folder")
     md.add_argument("path")
     sh = sub.add_parser("shots", help="contact sheets of a video's shots, saved as JPEG files")
@@ -41,11 +44,21 @@ def main():
     sh.add_argument("--out", default=".", help="folder for the sheets (default: here)")
     mu = sub.add_parser("music", help="a track's tempo, beats, bars, sections and how it ends")
     mu.add_argument("file")
+    mu.add_argument("--length", type=float, help="plan how to play the track in this many seconds with whole phrases")
+    mu.add_argument("--start", type=edit.secs, help="with --length: where in the track to begin")
     sn = sub.add_parser("snap", help="move times to the nearest beat, bar, shot change or pause")
     sn.add_argument("file", help="the music file (beats, bars) or the indexed video (shots, pauses)")
     sn.add_argument("to", choices=["beats", "bars", "shots", "pauses"])
     sn.add_argument("times", nargs="+", type=edit.secs)
     sn.add_argument("--offset", type=float, default=0.0, help="where the music's 0 s falls in the output")
+    fx = sub.add_parser("fix-words", help="correct words the transcript got wrong")
+    fx.add_argument("video")
+    fx.add_argument("fixes", help='JSON list of {"wrong", "right", optional "at"} objects, or a file holding one')
+    nr = sub.add_parser("narrate", help="speak a script with a voice on this Mac into a .wav file")
+    nr.add_argument("text", help="the script as text, or the path of a text file")
+    nr.add_argument("output", help="path of the .wav file to write")
+    nr.add_argument("--voice", help="macOS voice name (default: best installed for the script's language)")
+    nr.add_argument("--speed", type=float, default=1.0, help="speaking speed, 0.6 to 1.6 (default 1.0)")
     t = sub.add_parser("transcript", help="what is said, by sentence or by word")
     t.add_argument("video")
     t.add_argument("--start", type=edit.secs)
@@ -73,9 +86,9 @@ def main():
     r.add_argument("output")
     r.add_argument("--no-captions", action="store_true")
     r.add_argument("--size", help='such as 1080x1920, or "source" (default: your profile, else the source size)')
-    r.add_argument("--fit", choices=["crop", "pad"], help="default: your profile, else crop")
-    r.add_argument("--focus", type=float, nargs=2, metavar=("X", "Y"),
-                   help="with --fit crop, the point to keep in frame as fractions of the picture (default 0.5 0.5)")
+    r.add_argument("--fit", choices=["crop", "pad", "blur"], help="default: your profile, else crop")
+    r.add_argument("--focus", nargs="+", metavar="FOCUS",
+                   help='with --fit crop: "follow", or two fractions X Y (default 0.5 0.5)')
     r.add_argument("--end-card", nargs="+", metavar="LINE", help="lines of a closing title card")
     r.add_argument("--card-seconds", type=float, default=2.0)
     r.add_argument("--length", type=float, help="total length with the end card; the card takes what the cuts leave")
@@ -113,15 +126,21 @@ def main():
     try:
         if a.cmd == "index":
             from .index import build, summary
-            print(summary(build(a.video, a.names, a.cloud, progress, False if a.no_speech else None)))
-        elif a.cmd in ("media", "shots", "music", "snap"):
+            print(summary(build(a.video, a.names, a.cloud, progress, False if a.no_speech else None,
+                                a.other_languages, a.language)))
+        elif a.cmd in ("media", "shots", "music", "snap", "fix-words", "narrate"):
             from . import server  # the same code the agent's tools run
             if a.cmd == "media":
                 print(server.media(a.path))
             elif a.cmd == "music":
-                print(server.music(a.file))
+                print(server.music(a.file, a.length, a.start))
             elif a.cmd == "snap":
                 print(server.snap(a.times, a.to, a.file, a.offset))
+            elif a.cmd == "fix-words":
+                print(server.fix_words(a.video, cut_list(a.fixes)))
+            elif a.cmd == "narrate":
+                script_text = Path(a.text).read_text() if Path(a.text).is_file() else a.text
+                print(server.narrate(script_text, a.output, a.voice, a.speed))
             else:
                 text, *sheets = server.shots(a.video, a.start, a.end, a.every)
                 print(text)
@@ -149,8 +168,16 @@ def main():
             print(edit.plan_report(p))
         elif a.cmd == "render":
             from .render import render, report
+            focus = None
+            if a.focus:
+                if a.focus == ["follow"]:
+                    focus = "follow"
+                elif len(a.focus) == 2:
+                    focus = [float(a.focus[0]), float(a.focus[1])]
+                else:
+                    raise ValueError('--focus takes "follow" or two numbers X Y')
             print(report(render(edit.Index(a.video), cut_list(a.cuts), a.output, False if a.no_captions else None,
-                                a.size, a.fit, a.focus, a.end_card, a.card_seconds, a.length, a.purpose)))
+                                a.size, a.fit, focus, a.end_card, a.card_seconds, a.length, a.purpose)))
         elif a.cmd == "timeline":
             from .render import render_timeline, report
             print(report(render_timeline(cut_list(a.timeline), a.output, a.draft, a.dry_run)))

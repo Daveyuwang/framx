@@ -2,32 +2,46 @@
 A small web server on 127.0.0.1 that answers only requests carrying its random key: in the first address,
 then in a cookie the first page load sets."""
 import hashlib
+import io
 import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, cloud, edit, feedback, review, runs
+from . import __version__, checks, cloud, edit, feedback, proposals, review, runs
 from .runs import uid
 
 UI = Path(__file__).with_name("ui")
 ASSETS = {"/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+          "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
+          "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
+          "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
           "/inter.woff2": "font/woff2"}
-VIDEOS = feedback.DATA / "videos.json"
-SETTINGS = feedback.DATA / "app.json"
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
+
+
+def videos_path() -> Path:
+    return feedback.data_dir() / "videos.json"
+
+
+def settings_path() -> Path:
+    return feedback.data_dir() / "app.json"
 
 
 def settings() -> dict:
     s = {"clips": str(Path.home() / "Movies" / "vidx"), "agent": "claude", "access": "full"}
-    if SETTINGS.exists():
-        s.update(json.loads(SETTINGS.read_text()))
+    path = settings_path()
+    if path.exists():
+        s.update(json.loads(path.read_text()))
     return s
 
 
@@ -40,7 +54,7 @@ def update_settings(body: dict) -> dict:
     if body.get("access") in runs.ACCESS:
         s["access"] = body["access"]
     with feedback.locked():
-        feedback._write(SETTINGS, s)
+        feedback._write(settings_path(), s)
     return s
 
 
@@ -54,7 +68,8 @@ def indexed(path) -> dict | None:
 
 
 def videos() -> list[dict]:
-    rows = json.loads(VIDEOS.read_text()) if VIDEOS.exists() else []
+    path = videos_path()
+    rows = json.loads(path.read_text()) if path.exists() else []
     out = []
     for v in rows:
         p = Path(v["path"])
@@ -74,32 +89,37 @@ def add_video(path: str) -> dict:
     if not info["width"] or not info["duration"]:
         raise ValueError(f"{p.name} is not a video")
     with feedback.locked():
-        rows = json.loads(VIDEOS.read_text()) if VIDEOS.exists() else []
+        vp = videos_path()
+        rows = json.loads(vp.read_text()) if vp.exists() else []
         rows = [r for r in rows if r["path"] != str(p)]
         rows.append({"path": str(p), "added": time.time(), "duration": info["duration"],
                      "size": f"{info['width']}x{info['height']}"})
-        feedback._write(VIDEOS, rows)
+        feedback._write(vp, rows)
     return next(v for v in videos() if v["path"] == str(p))
 
 
-def clips() -> list[dict]:
+def clips(*, with_checks=False) -> list[dict]:
     """Every video vidx rendered that still exists, newest first."""
     out = []
-    for path in (edit.CACHE / "renders").glob("*.json"):
+    for path in (edit.cache_dir() / "renders").glob("*.json"):
         try:
             rec = json.loads(path.read_text())
             o = Path(rec["output"])
-            mtime = o.stat().st_mtime
+            stat = o.stat()
         except (OSError, ValueError, KeyError):
             continue
         if "timeline" not in rec:
             continue
         st = rec["settings"]
         files = list(dict.fromkeys(c.get("source") or c.get("image") for c in rec["timeline"]["video"] if c.get("source") or c.get("image")))
-        out.append({"id": uid(o), "output": str(o), "name": o.name, "source": rec.get("source"),
-                    "source_name": Path(files[0]).name if len(files) == 1 else f"{len(files)} files" if files else "titles",
-                    "size": st.get("size"), "purpose": st.get("purpose"), "duration": round(rec["timeline"]["duration"], 2),
-                    "captions": st.get("captions"), "time": mtime})
+        row = {"id": uid(o), "output": str(o), "name": o.name, "source": rec.get("source"),
+               "source_name": Path(files[0]).name if len(files) == 1 else f"{len(files)} files" if files else "titles",
+               "size": st.get("size"), "purpose": st.get("purpose"), "duration": round(rec["timeline"]["duration"], 2),
+               "captions": st.get("captions"), "time": stat.st_mtime}
+        if with_checks:
+            report = checks.latest(path, str(stat.st_mtime_ns)) if stat.st_mtime_ns == rec.get("mtime") else None
+            row["issues"] = len(report["findings"]) if report else None
+        out.append(row)
     return sorted(out, key=lambda c: -c["time"])
 
 
@@ -117,7 +137,10 @@ def clip_state(cid: str) -> dict:
         x["source_id"] = uid(x["source"]) if x["source"] else None
     spoken = next((x for x in st["clips"] if x["words"]), None)  # the transcript shown beside the clip
     first = spoken or next((x for x in st["clips"] if x["kind"] == "clip"), None)
-    st.update(id=cid, source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
+    # Nanosecond timestamps exceed the exact integer range in a browser.
+    version = str(st["version"])
+    check = checks.latest(review.record_path(c["output"]), version) if str(Path(c["output"]).stat().st_mtime_ns) == version else None
+    st.update(id=cid, version=version, check=check, source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
     return st
 
 
@@ -146,12 +169,30 @@ def find_video(vid: str) -> dict:
     return {"id": vid, "path": src, "name": Path(src).name, "indexed": bool(indexed(src))}
 
 
-def transcript(vid: str) -> dict:
+def transcript(vid: str, words: bool = False) -> dict:
     v = find_video(vid)
     if not v["indexed"]:
         return {**v, "sentences": None}
     idx = edit.Index(v["path"])
+    if words:
+        v = {**v, "words": review.word_range(idx.words, 0, len(idx.words)), "context": review.CONTEXT}
     return {**v, "sentences": [{k: s[k] for k in ("i", "s", "e", "w0", "w1", "text")} for s in idx.sentences]}
+
+
+def sentence_audio(path: str, number: int) -> bytes:
+    """The original sound between the same word boundaries that Add sends to the renderer."""
+    from . import sound
+    idx = edit.Index(path)
+    if not 0 <= number < len(idx.sentences):
+        raise LookupError("That sentence is no longer in the transcript.")
+    s = idx.sentences[number]
+    start, end = edit.span(idx.words, s["w0"], s["w1"])
+    samples = sound.decode(path, start, end - start)[:round((end - start) * sound.RATE)]
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setparams((2, 2, sound.RATE, 0, "NONE", "not compressed"))
+        wav.writeframes((samples.clip(-1, 1) * 32767).astype("<i2").tobytes())
+    return buffer.getvalue()
 
 
 def thumb(path: str, t: float) -> bytes:
@@ -160,7 +201,7 @@ def thumb(path: str, t: float) -> bytes:
     p = Path(path)
     st = p.stat()
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.1f}".encode()).hexdigest()[:16]
-    cached = edit.CACHE / "thumbs" / f"{key}.jpg"
+    cached = edit.cache_dir() / "thumbs" / f"{key}.jpg"
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)
         cached.write_bytes(frames(p, [t], 480)[0][1])
@@ -179,7 +220,7 @@ def remembers() -> dict:
         d["group"] = feedback.where(d.get("purpose"))
     for r in prof["rules"]:
         r["group"] = feedback.where(r.get("purpose"))
-    return {"profile": prof, "edits": rows}
+    return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows}
 
 
 def models(app: "App") -> dict:
@@ -200,7 +241,7 @@ def about() -> dict:
         listener = {"configured": bool(cfg), "host": cfg and cfg["host"], "model": cfg and cfg["model"]}
     except ValueError as e:
         listener = {"configured": False, "error": str(e)}
-    return {"version": __version__, "data": str(feedback.DATA), "cache": str(edit.CACHE), "cloud": listener,
+    return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()), "cloud": listener,
             "settings": settings(), "agents": runs.statuses()}
 
 
@@ -227,7 +268,7 @@ def pick(kind="video") -> list[str]:
 def known_path(path: str) -> bool:
     p = str(Path(path).expanduser().resolve())
     return any(p == v["path"] for v in videos()) or any(p == c["output"] for c in clips()) \
-        or p.startswith(str(feedback.DATA)) or p == str(Path(settings()["clips"]).expanduser())
+        or p.startswith(str(feedback.data_dir())) or p == str(Path(settings()["clips"]).expanduser())
 
 
 class App:
@@ -235,6 +276,7 @@ class App:
 
     def __init__(self):
         self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
+        self.proposals = {}
         self.models = {}  # the model of the harness session that opened the app, per agent
 
     def use_model(self, model: str):
@@ -318,7 +360,7 @@ def handler(app: App):
             post = self.command == "POST"
             what, rid, sub = parts[1], parts[2] if len(parts) > 2 else None, parts[3] if len(parts) > 3 else None
             if what == "home":
-                return self.send_json({"videos": videos(), "clips": clips()[:30], "runs": runs.recent(12),
+                return self.send_json({"videos": videos(), "clips": clips(with_checks=True), "runs": runs.recent(12),
                                        "agents": runs.statuses(), "settings": settings()})
             if what == "about":
                 if query.get("fresh"):
@@ -336,13 +378,33 @@ def handler(app: App):
                 return self.send_json({"video": add_video(self.body()["path"])})
             if what == "videos" and rid:
                 v = find_video(rid)
+                if sub == "sentence-audio":
+                    return self.reply(200, sentence_audio(v["path"], int(query["i"][0])), "audio/wav")
                 if sub == "file":
                     return self.file(v["path"])
                 if sub == "thumb":
                     return self.reply(200, thumb(v["path"], min(30.0, v.get("duration", 10.0) * 0.1)), "image/jpeg")
-                return self.send_json(transcript(rid))
+                return self.send_json(transcript(rid, words=query.get("words") == ["1"]))
             if what == "runs" and post and not rid:
                 return self.send_json(self.new_run(self.body()))
+            if what == "proposals" and rid:
+                proposal = app.proposals.get(rid)
+                if not proposal:
+                    raise LookupError("This proposal has expired.")
+                if sub == "video" and proposal.run.meta["status"] == "done":
+                    return self.file(str(proposal.movie))
+                if sub == "accept" and post:
+                    with app.lock:
+                        result = proposal.accept()
+                        state = clip_state(uid(proposal.output))
+                    return self.send_json({**result, "state": state})
+                if sub == "discard" and post:
+                    with app.lock:
+                        closing = app.proposals.pop(rid, None)
+                    if closing:
+                        closing.close()
+                    return self.send_json({"ok": True})
+                raise ValueError("Unknown proposal action.")
             if what == "runs" and rid:
                 run = runs.get(rid)
                 if sub == "events":
@@ -371,13 +433,31 @@ def handler(app: App):
                     idx = edit.Index(c["source"])
                     return self.send_json([{k: s[k] for k in ("s", "e", "w0", "w1", "text")}
                                            for s in edit.rank(idx, query.get("q", [""])[0], 8)])
+                if sub == "preview" and post:
+                    return self.preview(c["output"], self.body())
                 if sub == "save" and post:
-                    r = review.save(c["output"], self.body(), app.lock)
+                    body = self.body()
+                    r = review.save(c["output"], body, app.lock)
+                    if body.get("check"):
+                        from .capcheck import check_video
+                        try:
+                            check_video(c["output"], expected_version=r["state"]["version"])
+                        except Exception as err:
+                            # Rendering and the review log have already succeeded. Retry just the check.
+                            r["check_error"] = str(err)
                     r["state"] = clip_state(rid)
                     return self.send_json(r)
-                if sub == "check" and post:
-                    from .capcheck import check_text
-                    return self.send_json({"report": check_text(c["output"])})
+                if sub == "revert" and post:
+                    r = review.revert(c["output"], str(self.body().get("id") or ""), app.lock)
+                    r["state"] = clip_state(rid)
+                    return self.send_json(r)
+                if sub == "check":
+                    output = Path(c["output"])
+                    if post:
+                        from .capcheck import check_video
+                        result = check_video(output, expected_version=self.body().get("version"))
+                        return self.send_json({"check": result, "report": checks.as_text(result)})
+                    return self.send_json({"check": checks.latest(review.record_path(output), str(output.stat().st_mtime_ns))})
                 if sub == "ask" and post:
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
@@ -432,14 +512,24 @@ def handler(app: App):
         def change(self, c: dict, b: dict) -> dict:
             """Ask for a change to a clip: continue its last run's session, or start a new one from the clip."""
             text = " ".join(str(b.get("text") or "").split())
+            if not text:
+                raise ValueError("say what to change")
+            if "draft" in b:
+                body = b["draft"]
+                if not isinstance(body, dict) or not body.get("version"):
+                    raise ValueError("Reopen the clip to send its current draft.")
+                agent = b.get("agent") or settings()["agent"]
+                with app.lock:
+                    proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent))
+                    app.proposals[proposal.run.id] = proposal
+                    proposal.worker.start()
+                return {"id": proposal.run.id}
             last = next((m for m in runs.for_output(c["output"]) if m.get("agent")), None)
             same_agent = not b.get("agent") or b["agent"] == (last or {}).get("agent")
             if last and runs.get(last["id"]).meta.get("session") and same_agent:
                 run = runs.get(last["id"])
                 runs.ask(run, text)
                 return {"id": run.id}
-            if not text:
-                raise ValueError("say what to change")
             st = review.record(c["output"])["settings"]
             agent = b.get("agent") or settings()["agent"]
             run = runs.new_run(agent, c["source"] or c["output"], text, st.get("purpose"), st.get("length"), st.get("size"),
@@ -448,22 +538,50 @@ def handler(app: App):
             return {"id": run.id}
 
         def events(self, run: runs.Run, n: int):
-            """Server-sent events: every event of the run from n on, then new ones as they happen."""
+            """Server-sent events: every event of the run from n on, then new ones until the run finishes."""
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
+            active = ("starting", "indexing", "working")
             while True:
                 with run.cond:
-                    if n >= len(run.events):
+                    finished = run.meta["status"] not in active and (
+                        run.meta["status"] == "stopped" or (bool(run.events) and run.events[-1].get("kind") == "done"))
+                    if n >= len(run.events) and not finished:
                         run.cond.wait(15)
                     batch = run.events[n:]
-                if not batch:
-                    self.wfile.write(b": still here\n\n")
+                    finished = run.meta["status"] not in active and (
+                        run.meta["status"] == "stopped" or (bool(run.events) and run.events[-1].get("kind") == "done"))
                 for ev in batch:
                     self.wfile.write(f"id: {ev['n']}\ndata: {json.dumps(ev)}\n\n".encode())
                 n += len(batch)
+                if finished and n >= len(run.events):
+                    self.wfile.flush()
+                    return
+                if not batch:
+                    self.wfile.write(b": still here\n\n")
                 self.wfile.flush()
+
+        def preview(self, output: str, body: dict):
+            with tempfile.TemporaryDirectory(prefix="vidx-preview-") as tmp:
+                movie = Path(tmp) / "preview.mp4"
+                timing = review.preview(output, body, movie, app.lock)
+                boundary = secrets.token_hex(16)
+                fields = "".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{json.dumps(value)}\r\n'
+                                 for name, value in timing.items())
+                head = (fields + f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="preview.mp4"\r\n'
+                        'Content-Type: video/mp4\r\n\r\n').encode()
+                tail = f"\r\n--{boundary}--\r\n".encode()
+                self.send_response(200)
+                self.send_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+                self.send_header("Content-Length", str(len(head) + movie.stat().st_size + len(tail)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(head)
+                with movie.open("rb") as video:
+                    shutil.copyfileobj(video, self.wfile)
+                self.wfile.write(tail)
 
         def file(self, path: str):
             ctype = "video/webm" if path.lower().endswith(".webm") else "video/mp4"  # Chrome plays H.264 .mov as mp4

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .edit import CACHE
+from .edit import cache_dir
 from .media import ffmpeg
 
 RATE = 48000   # the mix
@@ -405,7 +405,7 @@ def music(path) -> dict:
     if not p.is_file():
         raise FileNotFoundError(f"{path}: no such file")
     st = p.stat()
-    cache = CACHE / "music" / (hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|8".encode()).hexdigest()[:16] + ".json")
+    cache = cache_dir() / "music" / (hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|8".encode()).hexdigest()[:16] + ".json")
     if cache.exists():
         return json.loads(cache.read_text())
     x = decode(p, rate=ARATE, channels=1)[:, 0]

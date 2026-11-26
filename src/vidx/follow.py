@@ -11,8 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .edit import CACHE
-from .media import ffmpeg
+from .edit import cache_dir
+from .media import compile_swift, ffmpeg
 
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
@@ -21,16 +21,7 @@ SPEED = 1.5      # the window moves at most this many of its own widths per seco
 
 def tool() -> str:
     """The Apple Vision helper, compiled from look.swift on first use."""
-    src, exe = Path(__file__).with_name("look.swift"), CACHE / "bin" / "look"
-    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
-        exe.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            r = subprocess.run(["swiftc", "-O", str(src), "-o", str(exe)], capture_output=True, text=True)
-        except FileNotFoundError:
-            raise RuntimeError('focus "follow" needs Apple\'s Swift compiler: run xcode-select --install') from None
-        if r.returncode:
-            raise RuntimeError(f"building the subject finder failed: {r.stderr[-500:]}")
-    return str(exe)
+    return compile_swift("look.swift", "look", 'focus "follow"')
 
 
 def subjects(video, start: float, end: float, every: float | None = None) -> list[dict]:
@@ -40,7 +31,7 @@ def subjects(video, start: float, end: float, every: float | None = None) -> lis
     p = Path(video).resolve()
     st = p.stat()
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|1".encode()).hexdigest()[:16]
-    cache = CACHE / "follow" / f"{key}.json"
+    cache = cache_dir() / "follow" / f"{key}.json"
     if cache.exists():
         return json.loads(cache.read_text())
     with tempfile.TemporaryDirectory() as tmp:
