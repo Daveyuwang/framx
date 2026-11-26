@@ -4,9 +4,16 @@ vidx is an editing bench for AI agents on a Mac. The agent is the editor: it dec
 
 - **It shows the material.** A transcript with word timing, the shots, contact sheets and frames, and for music the tempo, every beat and bar, the parts (and which come back, such as a chorus) and the ending. An agent cannot watch or listen, so it reads these.
 - **It renders exactly what the agent writes.** One timeline holds the edit: clips from several files, stills, title cards, speed changes, transitions, text, overlays, music and other sound. Every clip is a whole number of frames, sound is placed to the sample, and music sits a stated number of decibels under the voices.
-- **It measures the result.** Captions against the speech, loudness and peaks, silences, and cuts against the beat.
+- **It measures the result.** `check_video` says READY or NOT READY: captions against the speech, in time and in words, with a second opinion from Apple's own speech model on the Mac; cut edges inside words; distortion and dead air; subjects cut by a crop; music joined off the bar; lines in another language without subtitles.
 
 You review the result in the vidx app, change words, clips, music and text, and vidx keeps what you choose to remember for the next edit. vidx runs as a local app that drives Claude Code or Codex for you, as an MCP server for those and other MCP clients, and as a command line tool.
+
+## What it has been measured to do
+
+- **The check stops broken videos.** Of 30 defects put into clips made for the test, it caught 30, with no false alarm on 10 clean ones; on 12 clean edits of real recordings it said NOT READY for 3, each holding a real error in vidx's own transcript ([`eval/runs/CHECK.md`](eval/runs/CHECK.md)).
+- **Agents act on it.** In four briefs run through the app on Claude Code and Codex, the check sent the agent back in three, and every run handed over a READY video in 4 to 7 minutes; one agent found and credited its own music ([`eval/runs/CHECK.md`](eval/runs/CHECK.md#agent-runs-through-the-app)).
+- **Speech recognition is fast and local.** Whisper large-v3-turbo at 8 bit: 3.4% and 5.3% word error rate on two TED talks against TED's transcripts, a 55-minute talk indexed in 112 seconds on an M5 ([`eval/runs/ASR.md`](eval/runs/ASR.md)).
+- **It learns settings, not yet taste.** With a simulated user ([`eval/simusers.py`](eval/simusers.py)), 15 edits on each of two task orders, repeated changes to size, fit and captions fell from about 30 to 0 to 2, and total edit cost fell 37%; which sentences to keep was not learned from edits, so vidx asks once per platform instead.
 
 ![The vidx editor with a talk clip that Claude Code made: the script with the kept words lit, a cutaway to other footage with text over it, and tracks for the video, the text, the captions, the talk's sound, the voice carried under the cutaway and the music under it all](docs/editor.png)
 
