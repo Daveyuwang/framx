@@ -53,3 +53,24 @@ Now 3 of 12 say NOT READY, and each of the three holds a real caption error from
 - The made material is cleaner than real speech, and the defects are ones I chose. Defects outside these classes are not measured.
 - The real-recording test is 12 clips from 3 recordings, and only the TED talk has a human transcript to settle disputes.
 - Captions that both Whisper and Apple's model get wrong pass.
+
+## Agent runs through the app
+
+2026-11-26. Four briefs, each run once through `vidx app` on the subscription, on an isolated profile: a 14-minute TED talk to a 45-second vertical LinkedIn reel (Claude Code, and again with Codex), an 8-minute Mandarin reading from Wikimedia Commons (CC BY-SA 4.0) to a 40-second vertical clip (Claude Code), and skateboarding and boxing footage to a 20-second montage with no music given, so the agent had to find a track (Claude Code).
+
+| Run | First check | Handed over | Minutes |
+|---|---|---|---|
+| TED, Claude Code | NOT READY, 3 subjects cut by the frame | READY after 2 more renders | 7.1 |
+| TED, Codex | NOT READY, 2 subjects cut by the frame | READY after 1 more render | 7.2 |
+| Mandarin, Claude Code | READY | READY | 3.9 |
+| Montage, Claude Code | NOT READY, 1 subject cut by the frame | READY after 1 more render | 5.0 |
+
+Every run handed over a video the check called READY, and in three of four the check sent the agent back first. The montage agent searched the web, downloaded "Upbeat Forever" by Kevin MacLeod from incompetech.com, read the licence page (CC BY 4.0) and credited it.
+
+The runs found three faults, fixed since:
+
+- The first Mandarin and montage runs used the user's vidx plugin instead of the app's own server, so they wrote to the user's real profile and the plugin's cloud settings sent 245 s of audio for second listens. App runs now block the plugin's copy of the same tools.
+- A word whose sound starts at a cut, but whose Whisper start falls just before it, was left out of the captions ("这种" captioned as "种"). Captions now place words by their sound. The check did not catch it: it compares the caption's words with the speech's, and a word missing at the start of a line could belong to the line before.
+- In a clean install, a talk over a plain picture cropped to 1080x1920 was called NOT READY for a "subject cut by the frame": with no person in view, Vision's attention saliency returned a broad box that touched the edge. The frame check now looks at people and faces only. Cropping a still TED speaker so the edge runs through him is still caught; the same crop centred on him, and the plain picture, are READY.
+
+Not yet known: whether the subject-cut flags in the first round were all real, since those renders were replaced as the agents fixed them.

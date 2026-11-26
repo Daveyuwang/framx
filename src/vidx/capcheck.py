@@ -543,8 +543,10 @@ def framing(video: Path, rec: dict | None) -> list[str]:
         rows = follow.subjects(str(video), a, b, every=0.5)
         hits = []
         for i, row in enumerate(rows):
-            people = [x for x in row.get("people", []) if x[4] >= 0.5 and x[3] >= 0.3]
-            boxes = people or [x for x in row.get("salient", []) if x[2] < 0.9 and x[3] >= 0.3]
+            # people and faces only: on a picture with no clear subject, attention saliency returns a broad box
+            # around whatever is there, captions included, and a crop "cuts" it on any plain background
+            boxes = [x for x in row.get("people", []) if x[4] >= 0.5 and x[3] >= 0.3] + \
+                [x for x in row.get("faces", []) if x[3] >= 0.15]
             side = next(("left" if x[0] <= 0.01 else "right" for x in boxes if x[0] <= 0.01 or x[0] + x[2] >= 0.99), None)
             hits.append((a + i * 0.5, side))
         run_start, side = None, None
