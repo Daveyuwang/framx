@@ -294,6 +294,10 @@ export async function editor(kind, id, panel) {
         server.clipId = ev.id;
         if (live) loadClip(ev.id, true);
         break;
+      case "changes":
+        server.convo.push({ type: "changes", data: ev });
+        server.changes = ev;
+        break;
       case "done":
         server.convo.push({ type: "done", ok: ev.ok, text: ev.text, secs: ev.secs });
         if (ui.es) { ui.es.close(); ui.es = null; }
@@ -859,6 +863,8 @@ export async function editor(kind, id, panel) {
                 h("summary", {}, "Check report"), h("p", {}, s.text)) : s.detail ? h("span", { class: "detail" }, s.detail) : null),
             h("time", {}, s.state !== "running" && took >= 0.5 ? secs(took) : ""));
         }))));
+      } else if (item.type === "changes") {
+        box.append(drawChanges(item.data, true));
       } else if (item.type === "done") {
         box.append(h("div", { class: "status-line" }, item.ok ? h("span", { class: "dot ok" }) : h("span", { class: "dot bad" }),
           item.ok ? `Finished in ${mins(item.secs || 0)}${server.model || server.run?.model ? ` on ${server.model || server.run.model}` : ""}`
@@ -1138,10 +1144,10 @@ export async function editor(kind, id, panel) {
     Object.assign(win.style, { left: `${left * 100}%`, top: `${top * 100}%`, width: `${w * 100}%`, height: `${hh * 100}%` });
   }
 
-  function drawChanges(r) {
+  function drawChanges(r, inline = false) {
     const c = r.cost;
-    const props = r.proposals.filter((p) => p.kind !== "ask");
-    const ask = r.proposals.find((p) => p.kind === "ask");
+    const props = (r.proposals || []).filter((p) => p.kind !== "ask");
+    const ask = (r.proposals || []).find((p) => p.kind === "ask");
     const boxes = props.map((p) => h("input", { type: "checkbox", checked: p.default_checked !== false }));
     const keepList = h("div", { class: "keep" }, props.map((p, i) => h("label", {}, boxes[i], h("span", {}, p.label))));
     const keepBtn = h("button", {
@@ -1149,7 +1155,7 @@ export async function editor(kind, id, panel) {
         try {
           const k = await api("keep", { items: props.filter((_, i) => boxes[i].checked) });
           r.kept = k.kept.length;
-          r.proposals = r.proposals.filter((p) => p.kind === "ask");
+          r.proposals = (r.proposals || []).filter((p) => p.kind === "ask");
           const pinned = (k.kept || []).find((x) => x.example_kind === "cut" && x.output === server.clip?.output);
           if (pinned && server.clip) { server.clip.reference_id = pinned.id; drawTop(); }
           drawSide();
@@ -1157,10 +1163,13 @@ export async function editor(kind, id, panel) {
         } catch (err) { toast(err.message, true); }
       },
     }, "Keep selected");
-    return h("div", { class: "changes panel card-pad", style: { marginTop: "16px" } }, h("h3", {}, "What changed"),
-      r.changes.length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Nothing changed."),
-      h("p", { class: "muted small num" }, `Edit cost ${c.total}: ${plural(c.words, "word")} of speech, ${plural(c.settings, "setting")}, ${plural(c.spellings, "caption word")}${c.clips ? `, ${plural(c.clips, "clip or text change")}` : ""}.`),
-      r.problems.length ? h("ul", { class: "report" }, r.problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
+    const problems = r.problems || [];
+    return h("div", { class: `changes panel card-pad${inline ? " inline-changes" : ""}`, style: inline ? undefined : { marginTop: "16px" } },
+      h("h3", {}, "What changed"),
+      r.instruction && !c ? h("p", { class: "muted small" }, `From your request: “${r.instruction}”.`) : null,
+      (r.changes || []).length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Nothing changed."),
+      c ? h("p", { class: "muted small num" }, `Edit cost ${c.total}: ${plural(c.words, "word")} of speech, ${plural(c.settings, "setting")}, ${plural(c.spellings, "caption word")}${c.clips ? `, ${plural(c.clips, "clip or text change")}` : ""}.`) : null,
+      problems.length ? h("ul", { class: "report" }, problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
       props.length ? [h("h3", {}, "Remember for next time?"), keepList, keepBtn] : null,
       ask ? drawAsk(r, ask) : null,
       r.answered ? h("p", { class: "small" }, `Kept for ${r.answered.group}: ${[r.answered.text && `“${r.answered.text}”`, r.answered.seconds && `about ${r.answered.seconds} s`].filter(Boolean).join(", ")}`) : null,

@@ -212,7 +212,7 @@ def remembers() -> dict:
     """The profile as the page shows it: typed defaults, rules, grounded examples, suggestions and check lessons."""
     rows = [{"id": e["id"], "time": e["time"], "name": Path(e["output"]).name, "purpose": e.get("purpose"),
              "cost": e["cost"]} for e in feedback.edits()]
-    sources = {e["id"]: e["source"] for e in feedback.edits()}
+    sources = {e["id"]: e["source"] for e in feedback.edits(include_chat=True)}
     prof = feedback.profile()
     clip_ids = {c["output"]: c["id"] for c in clips()}
     for r in prof["rules"]:

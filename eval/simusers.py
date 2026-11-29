@@ -335,11 +335,11 @@ def memory_for(method: str, task: dict, ctx: dict, store: list[dict]) -> str:
     if method == "cipher":
         return nearest(store, task["purpose"]) or ""
     if method == "vidx-v6":
-        return feedback.profile_text(task["purpose"], include_examples=False)
+        return feedback.profile_text(task["purpose"], include_examples=False, legacy_rules=True)
     if method in ("vidx", "vidx-critique"):
-        return feedback.profile_text(task["purpose"], include_examples=True)
+        return feedback.profile_text(task["purpose"], include_examples=True, rationale_only=True, legacy_rules=False)
     if method == "vidx-len":
-        text, kept = feedback.profile_text(task["purpose"], include_examples=False), kept_length(store, task["purpose"])
+        text, kept = feedback.profile_text(task["purpose"], include_examples=False, legacy_rules=True), kept_length(store, task["purpose"])
         return text + (f"\nlength: the user kept about {kept[0]:.0f} s for {kept[1]}" if kept else "")
     return ""
 
@@ -395,19 +395,24 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
     elif vidx_like:  # the product's loop: review log, proposals the user ticks, rules the agent writes
         key = str((out / f"clip-{n:02d}.mp4").resolve())
         new = method in ("vidx-v6", "vidx", "vidx-critique")
+        # Evaluate the one-time per-platform ask() dialog consistently across vidx-v6, vidx, and vidx-critique
+        # so the critique ablation isolates rationale-bearing revision examples without dropping stated length/brief.
+        q = feedback.ask(task["purpose"], ch["ops"]) if new else None
         props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None,
                                    after=after if grounded else None, seconds=ch["seconds"], output=key,
                                    source=idx.source, instruction=critique if with_critique else "")
         entry = feedback.log({"output": key, "source": idx.source, "purpose": task["purpose"], "before": before,
                               "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"],
                               "note": "", "instruction": critique if with_critique else "", "proposals": props})
-        keep_props = [p for p in props if p["kind"] != "ask" and (grounded or p["kind"] != "examples")]
+        keep_props = [p for p in props if p["kind"] != "ask"
+                      and (grounded or p["kind"] != "examples")
+                      and not (p.get("example_kind") == "revision" and not p.get("instruction"))]
         kept = feedback.keep([{**p, "edit": entry["id"]} for p in keep_props])
         rules = []
         if ch["ops"]:
             # the simulated user cannot be asked, so every rule goes in unconfirmed, as the feedback text says
             prompt = (f"{feedback.feedback_text(key)}\n\nThe user's profile now:\n"
-                      f"{feedback.profile_text(task['purpose'], include_examples=grounded)}"
+                      f"{feedback.profile_text(task['purpose'], include_examples=grounded, rationale_only=True, legacy_rules=not grounded)}"
                       f"\n\nWrite what these changes show for {task['purpose']} clips as at most three short rules, one "
                       "sentence each, about what to keep or cut, tone or pacing. Leave out anything specific to this "
                       "talk. List in replaces the ids of rules a new rule restates or merges. Return an empty list if the "
@@ -422,7 +427,6 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
                     rules.append({"id": item["id"], "text": item["text"], "replaces": replaces})
                 except (ValueError, LookupError):
                     pass
-        q = next((p for p in props if p["kind"] == "ask"), None) if new else None
         if q:  # the app asks what clips for this platform should keep until the user has said it
             answer, usage = user_answer(task, ctx, q, cwd)
             rec["usage"].append(usage)
@@ -519,7 +523,9 @@ def judge_recovery(run: Path, method: str) -> list[dict]:
     out = []
     for ctx in names:
         for purpose in SPEC["contexts"][ctx]["purposes"]:
-            memory = nearest(store, purpose) if method == "cipher" else feedback.profile_text(purpose)
+            memory = (nearest(store, purpose) if method == "cipher"
+                      else feedback.profile_text(purpose, include_examples=method != "vidx-v6",
+                                                 rationale_only=True, legacy_rules=method == "vidx-v6"))
             got = "none"
             if memory:
                 prompt = (f"Notes an editing assistant keeps about a user, to apply to a clip for: {purpose}\n\n{memory}\n\n"
@@ -575,12 +581,23 @@ def _sign_p(wins: int, losses: int) -> float:
     return min(1.0, 2.0 * sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n))
 
 
+def _trimmed_mean(values: list[float]) -> float:
+    """Mean after dropping the single largest-magnitude element (when >= 3 values)."""
+    if not values:
+        return 0.0
+    if len(values) < 3:
+        return sum(values) / len(values)
+    drop = max(range(len(values)), key=lambda i: abs(values[i]))
+    kept = values[:drop] + values[drop + 1:]
+    return sum(kept) / len(kept)
+
+
 def _paired_table(data: dict[str, list[dict]], ref_method: str, key_fn=lambda r: r["id"]) -> list[str]:
     if ref_method not in data:
         return []
     base = {key_fn(r): r["cost"]["total"] for r in data[ref_method]}
-    lines = ["", f"| method vs {ref_method} | lower | equal | higher | sign-test p | median diff | median cost |",
-             "|---|---|---|---|---|---|---|"]
+    lines = ["", f"| method vs {ref_method} | lower | equal | higher | sign-test p | mean diff | trimmed diff | median diff | median cost |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for m, rs in data.items():
         if m == ref_method:
             continue
@@ -589,7 +606,9 @@ def _paired_table(data: dict[str, list[dict]], ref_method: str, key_fn=lambda r:
             continue
         costs = [r["cost"]["total"] for r in rs if key_fn(r) in base]
         lo, eq, hi = sum(d < 0 for d in diffs), sum(d == 0 for d in diffs), sum(d > 0 for d in diffs)
-        lines.append(f"| {m} | {lo} | {eq} | {hi} | {_sign_p(lo, hi):.3f} | {median(diffs):g} | {median(costs):g} |")
+        mean_d, trim_d = sum(diffs) / len(diffs), _trimmed_mean(diffs)
+        lines.append(f"| {m} | {lo} | {eq} | {hi} | {_sign_p(lo, hi):.3f} | {mean_d:+.1f} | {trim_d:+.1f} | "
+                     f"{median(diffs):+g} | {median(costs):g} |")
     return lines
 
 
@@ -692,17 +711,38 @@ def aggregate_report(run: Path, seed_dirs: list[Path]):
     if not pooled:
         return
     lines = [f"# Aggregate across {len(seed_dirs)} seeds ({', '.join(d.name for d in seed_dirs)})", "",
-             "| method | total rounds | total cost | mean cost | post-first rounds | post-first mean | post-first words mean | runaways (>2x target) |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| method | total rounds | total cost | mean cost | post-first rounds | post-first mean | post-first median | post-first words mean | runaways (>2x target) |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for m, rs in pooled.items():
         lat = later_pooled.get(m, [])
         tot = sum(r["cost"]["total"] for r in rs)
         runaways = sum(1 for r in rs if r["seconds"] > 2 * SPEC["contexts"][r["context"]]["length"])
         lat_mean = f"{sum(r['cost']['total'] for r in lat) / len(lat):.1f}" if lat else "-"
+        lat_med = f"{median([r['cost']['total'] for r in lat]):g}" if lat else "-"
         lat_w = f"{sum(r['cost']['words'] for r in lat) / len(lat):.1f}" if lat else "-"
-        lines.append(f"| {m} | {len(rs)} | {tot} | {tot / len(rs):.1f} | {len(lat)} | {lat_mean} | {lat_w} | {runaways} |")
+        lines.append(f"| {m} | {len(rs)} | {tot} | {tot / len(rs):.1f} | {len(lat)} | {lat_mean} | {lat_med} | {lat_w} | {runaways} |")
     lines += _paired_table(later_pooled, "none", key_fn=lambda r: r["_pair"])
     lines += _paired_table(later_pooled, "vidx-v6", key_fn=lambda r: r["_pair"])
+    lines += ["", "| method (post-first mean / median) | " + " | ".join(SPEC["contexts"]) + " |",
+              "|---|" + "---|" * len(SPEC["contexts"])]
+    for m in pooled:
+        lat = later_pooled.get(m, [])
+        cells = []
+        for c in SPEC["contexts"]:
+            vals = [r["cost"]["total"] for r in lat if r["context"] == c]
+            cells.append(f"{sum(vals) / len(vals):.1f} / {median(vals):g}" if vals else "-")
+        lines.append(f"| {m} | " + " | ".join(cells) + " |")
+    usage = Counter()
+    for rs in pooled.values():
+        for r in rs:
+            for u in r.get("usage") or []:
+                usage[f"{u['tool']} calls"] += 1
+                usage[f"{u['tool']} seconds"] += u.get("s") or 0
+                usage["claude tokens"] += (u.get("tokens_in") or 0) + (u.get("tokens_out") or 0)
+                usage["codex tokens"] += u.get("tokens") or 0
+                usage["claude notional usd"] += u.get("notional_usd") or 0
+    if usage:
+        lines += ["", "Usage: " + ", ".join(f"{k} {v:.0f}" if "usd" not in k else f"{k} {v:.2f}" for k, v in sorted(usage.items()))]
     (run / "aggregate.md").write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines))
 

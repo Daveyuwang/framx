@@ -3,7 +3,7 @@ import json
 import threading
 import unittest
 
-from vidx import app, edit, feedback, lessons, proposals, render, review
+from vidx import app, edit, feedback, lessons, proposals, render, review, runs
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -329,6 +329,124 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         spec.loader.exec_module(mod)
         got = mod.consensus_sentences([[1, 2, 5, 9], [1, 5, 6, 9], [2, 5, 9, 10]])
         self.assertEqual(got, [1, 2, 5, 9])
+        self.assertAlmostEqual(mod._trimmed_mean([-236, -2, 0, 1]), -1 / 3)
+
+    def test_note_dedup_ask_recognition_and_profile_hygiene(self):
+        # 1. Editorial op + note -> ONE grounded revision proposal (no duplicate rules proposal, no ask).
+        ops = [{"op": "drop", "s": 0.13, "text": "Hello world."}]
+        props_with_op = feedback.proposals(None, ops, "LinkedIn reel", [], "Cut the greeting and open on data.")
+        rule_props = [p for p in props_with_op if p["kind"] == "rules"]
+        rev_props = [p for p in props_with_op if p["kind"] == "examples" and p.get("example_kind") == "revision"]
+        ask_props = [p for p in props_with_op if p["kind"] == "ask"]
+        self.assertEqual(rule_props, [])
+        self.assertEqual(len(rev_props), 1)
+        self.assertTrue(rev_props[0]["default_checked"])
+        self.assertEqual(rev_props[0]["instruction"], "Cut the greeting and open on data.")
+        self.assertEqual(ask_props, [])
+
+        # 2. Setting-only op + note -> ONE standalone rules proposal, NO empty-highlights revision example.
+        props_note_only = feedback.proposals(
+            None, [{"op": "set", "field": "captions", "from": False, "to": True}],
+            "LinkedIn reel", [], "Keep the punchy examples.",
+        )
+        self.assertEqual(len([p for p in props_note_only if p["kind"] == "rules"]), 1)
+        self.assertEqual([p for p in props_note_only if p["kind"] == "examples"], [])
+
+        # 3. Keeping the explained revision makes ask() stop nagging for content (only asks for length).
+        feedback.keep(rev_props)
+        q = feedback.ask("LinkedIn post", ops)
+        self.assertIsNotNone(q)
+        self.assertFalse(q["content"])
+        self.assertTrue(q["length"])
+
+        # 4. Unexplained raw diff + unpinned unannotated cut are hidden by default (rationale_only=True).
+        feedback.keep([
+            {"kind": "examples", "example_kind": "revision", "purpose": "LinkedIn reel",
+             "source": "/tmp/s2.mp4", "highlights": ['dropped "Random tangent."']},
+            {"kind": "examples", "example_kind": "cut", "purpose": "LinkedIn reel",
+             "source": "/tmp/s3.mp4", "output": "/tmp/unpinned.mp4", "pinned": False,
+             "digest": {"mode": "speech", "opening": "Unpinned opener."}},
+            {"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "TikTok clip"},
+            {"kind": "defaults", "field": "captions", "value": True, "purpose": "LinkedIn reel"},
+        ])
+        # User-stated LinkedIn brief + 4 two-video agent-inferred rules -> inferred capped to INFERRED_WITH_BRIEF (2).
+        ans = feedback.answer("LinkedIn reel", None, "Open on a concrete number.", seconds=45)
+        user_rule_id = next(x["id"] for x in ans if x["id"].startswith("r"))
+        e1 = feedback.log({"output": "/tmp/a.mp4", "source": "/tmp/v1.mp4", "purpose": "LinkedIn reel",
+                           "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
+        e2 = feedback.log({"output": "/tmp/b.mp4", "source": "/tmp/v2.mp4", "purpose": "LinkedIn reel",
+                           "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
+        # Unconfirmed agent remember() cannot overwrite a user-stated rule via replaces.
+        with self.assertRaises(ValueError):
+            feedback.remember("Agent rewrite of brief", purpose="LinkedIn reel", review=e1["id"], replaces=[user_rule_id])
+        self.assertTrue(any(r["id"] == user_rule_id for r in feedback.profile()["rules"]))
+        inferred = []
+        for idx_r in range(4):
+            r = feedback.remember(f"Inferred habit {idx_r}", purpose="LinkedIn reel", review=e1["id"])
+            r = feedback.remember(f"Inferred habit {idx_r}", purpose="LinkedIn reel", review=e2["id"], replaces=[r["id"]])
+            inferred.append(r["id"])
+
+        clean_prof = feedback.profile_text("LinkedIn post")
+        self.assertNotIn("not for this purpose", clean_prof)
+        self.assertNotIn("1080x1920", clean_prof)
+        self.assertIn("Cut the greeting and open on data.", clean_prof)
+        self.assertNotIn("Random tangent.", clean_prof)
+        self.assertNotIn("Unpinned opener.", clean_prof)
+        self.assertIn("take precedence over agent-inferred notes", clean_prof)
+        shown_inferred = [rid for rid in inferred if f"[{rid}]" in clean_prof]
+        self.assertEqual(len(shown_inferred), feedback.INFERRED_WITH_BRIEF)
+
+        # Legacy mode still shows cross-platform defaults and all active inferred rules for v6 ablation parity.
+        legacy_prof = feedback.profile_text("LinkedIn post", include_examples=False, legacy_rules=True)
+        self.assertIn("not for this purpose", legacy_prof)
+        self.assertEqual(len([rid for rid in inferred if f"[{rid}]" in legacy_prof]), 4)
+
+    def test_direct_chat_edit_capture_and_isolation(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0).resolve()
+        make_index(src, sample_words())
+        out = (self.root / "clip.mp4").resolve()
+        video = [{"source": str(src), "in": 0.13, "out": 1.27}, {"source": str(src), "in": 1.53, "out": 2.75}]
+        render.render_timeline({"video": video, "captions": True, "purpose": "LinkedIn reel"}, out)
+
+        before_rec = runs._snapshot_record(str(out))
+        self.assertIsNotNone(before_rec)
+        # No re-render -> returns None and logs nothing.
+        self.assertIsNone(runs._record_chat_edit(before_rec, str(out), str(out), "What is this clip about?"))
+        self.assertEqual(feedback.edits(out, include_chat=True), [])
+
+        # Assistant re-renders clip dropping the opening sentence.
+        render.render_timeline({"video": [video[1]], "captions": True, "purpose": "LinkedIn reel"}, out)
+        ev = runs._record_chat_edit(before_rec, str(out), str(out), "Cut the opening greeting")
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev["instruction"], "Cut the opening greeting")
+        self.assertTrue(ev["changes"])
+        rev_props = [p for p in ev["proposals"] if p["kind"] == "examples" and p.get("example_kind") == "revision"]
+        self.assertEqual(len(rev_props), 1)
+        self.assertFalse(rev_props[0]["default_checked"])
+        self.assertEqual(rev_props[0]["edit"], ev["edit"])
+
+        # Manual edits() excludes chat_edit so costChart stays clean; include_chat & feedback_text surface it.
+        self.assertEqual(feedback.edits(out), [])
+        chat_rows = feedback.edits(out, include_chat=True)
+        self.assertEqual(len(chat_rows), 1)
+        self.assertEqual(chat_rows[0]["kind"], "chat_edit")
+        self.assertIsNone(chat_rows[0]["cost"])
+        self.assertGreater(chat_rows[0]["chat_cost"]["words"], 0)
+        fb = feedback.feedback_text(out)
+        self.assertIn(f"assistant edit {ev['edit']}", fb)
+        self.assertIn("Cut the opening greeting", fb)
+        # remember() accepts chat_edit ids as supporting evidence.
+        rule = feedback.remember("Skip greetings on LinkedIn", purpose="LinkedIn reel", review=ev["edit"])
+        self.assertEqual(rule["support"], [ev["edit"]])
+
+        # Pure setting chat edit (captions off, same duration) -> typed default, no empty revision or spurious length.
+        before_set = runs._snapshot_record(str(out))
+        render.render_timeline({"video": [video[1]], "captions": False, "purpose": "LinkedIn reel"}, out)
+        ev2 = runs._record_chat_edit(before_set, str(out), str(out), "Turn captions off")
+        self.assertIsNotNone(ev2)
+        self.assertTrue(any(p["kind"] == "defaults" and p["field"] == "captions" and p["value"] is False for p in ev2["proposals"]))
+        self.assertFalse(any(p.get("example_kind") == "revision" for p in ev2["proposals"]))
+        self.assertFalse(any(p.get("field") == "length" for p in ev2["proposals"]))
 
 
 if __name__ == "__main__":

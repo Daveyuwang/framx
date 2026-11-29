@@ -207,7 +207,7 @@ def outcome(tool: str, text: str) -> tuple[str, list]:
     if tool in ("remember", "forget"):
         return "", []
     if tool == "feedback":
-        n = len(re.findall(r"^review e\d+", text, re.M))
+        n = len(re.findall(r"^(?:review|assistant edit|discarded proposal) e\d+", text, re.M))
         return (f"{n} review{'' if n == 1 else 's'} since last time" if n else "no new reviews"), []
     return first[:160], []
 
@@ -510,7 +510,53 @@ def finished(sid: str, tool: str, args: dict, text: str, failed: bool):
         yield kind, kw
 
 
-def turn(run: Run, prompt: str, shown: str | None, finish=None):
+def _snapshot_record(output: str | None) -> dict | None:
+    if not output:
+        return None
+    from . import review
+    try:
+        return review.record(output)
+    except (OSError, ValueError, LookupError):
+        return None
+
+
+def _record_chat_edit(before_rec: dict | None, before_output: str | None,
+                      after_output: str | None, instruction: str | None) -> dict | None:
+    """If an Assistant turn re-rendered an existing clip, log the before->after delta and keepable proposals."""
+    if not before_rec or not after_output:
+        return None
+    after_rec = _snapshot_record(after_output)
+    if not after_rec:
+        return None
+    same_file = bool(before_output) and str(Path(before_output).expanduser().resolve()) == str(Path(after_output).expanduser().resolve())
+    if same_file and after_rec.get("mtime") == before_rec.get("mtime"):
+        return None
+    from .render import index_of
+    before, after = before_rec["settings"], after_rec["settings"]
+    src = before_rec.get("source") or after_rec.get("source")
+    idx = index_of(src) if src else None
+    ch = feedback.changes(idx, before, after, [])
+    if not ch["ops"]:
+        return None
+    clean_instr = " ".join(str(instruction or "").split())
+    purpose = after.get("purpose") or before.get("purpose")
+    before_dur = (before_rec.get("timeline") or {}).get("duration")
+    after_dur = (after_rec.get("timeline") or {}).get("duration")
+    kept = after_dur if (after_dur and (before_dur is None or abs(after_dur - before_dur) >= 1.0)) else None
+    out_path = str(Path(after_output).expanduser().resolve())
+    props = feedback.proposals(idx, ch["ops"], purpose, [], "", kept=kept,
+                               after=after_rec, seconds=ch["seconds"], output=out_path,
+                               source=src, instruction=clean_instr)
+    entry = feedback.log_chat_edit(out_path, src, purpose, before, after,
+                                   ch["ops"], ch["cost"], ch["seconds"], clean_instr, props)
+    for p in props:
+        p["edit"] = entry["id"]
+    return {"edit": entry["id"], "instruction": clean_instr,
+            "changes": [feedback.say(o) for o in ch["ops"]], "proposals": props}
+
+
+def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
+         before_rec: dict | None = None, before_output: str | None = None, instruction: str | None = None):
     """One agent turn: start the command line tool, read its events until it exits."""
     agent = run.meta["agent"]
     path = find(agent)
@@ -554,6 +600,10 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None):
     else:
         summary = finish(parser.final) if finish else parser.final
         if run.meta["status"] != "cancelled":
+            if finish is None and before_rec is not None:
+                chat_ev = _record_chat_edit(before_rec, before_output, run.meta.get("output"), instruction)
+                if chat_ev:
+                    run.emit("changes", **chat_ev)
             run.set(status="done")
             run.emit("done", ok=True, secs=round(time.time() - started_at, 1), text=summary)
 
@@ -585,7 +635,11 @@ def start(run: Run):
                  speech=meta.get("speech", True))
         if run.meta["status"] == "cancelled":
             return
-        turn(run, change_prompt(run.meta, run.meta["want"]) if run.meta.get("base") else first_prompt(run.meta), None)
+        before_out = run.meta.get("output") if run.meta.get("base") else None
+        before_rec = _snapshot_record(before_out) if before_out else None
+        turn(run, change_prompt(run.meta, run.meta["want"]) if run.meta.get("base") else first_prompt(run.meta), None,
+             before_rec=before_rec, before_output=before_out,
+             instruction=run.meta["want"] if run.meta.get("base") else None)
     threading.Thread(target=_guard, args=(run, go), daemon=True).start()
 
 
@@ -607,7 +661,11 @@ def ask(run: Run, text: str):
         raise ValueError("the agent is still working; wait for it or cancel it")
     if not run.meta["session"]:
         raise ValueError("this run has no agent session to continue")
-    threading.Thread(target=_guard, args=(run, lambda: turn(run, change_prompt(run.meta, text), text)),
+    before_out = run.meta.get("output")
+    before_rec = _snapshot_record(before_out)
+    threading.Thread(target=_guard,
+                     args=(run, lambda: turn(run, change_prompt(run.meta, text), text,
+                                             before_rec=before_rec, before_output=before_out, instruction=text)),
                      daemon=True).start()
 
 

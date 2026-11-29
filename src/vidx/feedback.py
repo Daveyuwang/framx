@@ -48,9 +48,10 @@ PLATFORMS = (("YouTube Shorts", r"\byoutube shorts?\b"), ("YouTube", r"\byoutube
              ("X", r"\btwitter\b|\bx (?:post|thread|video)\b"), ("Facebook", r"\bfacebook\b"))
 FILLER = {"for", "our", "my", "the", "a", "an", "about", "on", "to", "of", "and", "with"}
 PREFIX = {"defaults": "d", "rules": "r", "glossary": "g", "examples": "x"}
-RULES_SHOWN = 5     # rules per platform a planner sees
-REF_CUTS_SHOWN = 2  # approved reference cuts per platform a planner sees
-REVISIONS_SHOWN = 2 # concrete before/after revision pairs per platform a planner sees
+RULES_SHOWN = 5          # rules per platform a planner sees when no user brief is stated
+INFERRED_WITH_BRIEF = 2  # max agent-inferred rules shown alongside a user-stated platform brief
+REF_CUTS_SHOWN = 2       # approved reference cuts per platform a planner sees
+REVISIONS_SHOWN = 2      # concrete before/after revision pairs per platform a planner sees
 CUT_SCRIPT_WORDS = 110
 EXCERPT_WORDS = 28
 LENGTHS_KEPT = 7    # length observations kept per platform
@@ -364,7 +365,7 @@ def revision_digest(ops: list[dict], seconds: dict | None = None, instruction: s
     if other and len(highlights) < 4:
         highlights.append(other[0])
     highlights = highlights[:4]
-    if not highlights and not instr:
+    if not highlights:
         return None
     out = {"highlights": highlights}
     if instr:
@@ -431,7 +432,7 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
     text = " ".join(text.split())
     if not text:
         raise ValueError("give the rule as one short sentence")
-    sources = {e["id"]: e["source"] for e in edits()}
+    sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
     if review and review not in sources:
         raise LookupError(f"no review {review}: feedback names the reviews, such as e3")
     with locked():
@@ -440,11 +441,16 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
         missing = set(replaces) - {r["id"] for r in old}
         if missing:
             raise LookupError(f"no rule {', '.join(sorted(missing))}: profile lists the rule ids")
+        protected = [r["id"] for r in old if not confirmed and stated(r)]
+        if protected:
+            raise ValueError(f"cannot replace user-confirmed rule {', '.join(protected)} without confirmed=true: ask the user first")
         same = next((r for r in prof["rules"] if r["text"] == text and r not in old), None)
         if same:
             old.append(same)
         support = sorted({e for r in old for e in r.get("support", [])} | ({review} if review else set()))
         confirmed = confirmed or any(r.get("confirmed", "support" not in r) for r in old)
+        if origin == "agent":
+            origin = next((r["from"] for r in old if r.get("from") in ("answer", "note")), origin)
         purpose = purpose or next((r.get("purpose") for r in old if r.get("purpose")), None)
         prof["rules"] = [r for r in prof["rules"] if r not in old]
         item = _add(prof, "rules", {"text": text, "purpose": purpose, "from": origin, "support": support,
@@ -477,7 +483,7 @@ def active(rule: dict, sources: dict) -> bool:
 
 def rules_for(purpose: str | None, sources: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The rules that apply to this purpose, most supported first, and the tentative ones, newest first."""
-    sources = sources if sources is not None else {e["id"]: e["source"] for e in edits()}
+    sources = sources if sources is not None else {e["id"]: e["source"] for e in edits(include_chat=True)}
     mine = [r for r in profile()["rules"] if not purpose or not r.get("purpose") or related(purpose, r["purpose"]) > 0]
     rank = lambda r: (not stated(r), -related(purpose, r.get("purpose")), -videos_behind(r, sources), -int(r["id"][1:]))
     return (sorted((r for r in mine if active(r, sources)), key=rank),
@@ -497,7 +503,10 @@ def ask(purpose: str | None, ops: list[dict]) -> dict | None:
     if not purpose or not any(o["op"] in ("drop", "add") for o in ops):
         return None
     prof = profile()
-    content = not any(stated(r) and r.get("purpose") and related(purpose, r["purpose"]) > 0 for r in prof["rules"])
+    has_rule = any(stated(r) and r.get("purpose") and related(purpose, r["purpose"]) > 0 for r in prof["rules"])
+    has_explained = any((x.get("instruction") or x.get("note")) and x.get("purpose")
+                        and related(purpose, x["purpose"]) > 0 for x in prof["examples"])
+    content = not (has_rule or has_explained)
     length = not any(d["field"] == "length" and d.get("from") == "answer" and related(purpose, d.get("purpose")) > 0
                      for d in prof["defaults"])
     if not (content or length):
@@ -531,13 +540,20 @@ def set_defaults(purpose: str | None, settings: dict, review: str | None = None)
                   **({"edit": review} if review else {})} for k, v in settings.items()])
 
 
-def examples_for(purpose: str | None) -> tuple[list[dict], list[dict]]:
-    """Approved reference cuts and concrete revision pairs matching this purpose, best first."""
+def examples_for(purpose: str | None, *, rationale_only: bool = True) -> tuple[list[dict], list[dict]]:
+    """Approved reference cuts and concrete revision pairs matching this purpose, best first.
+    With rationale_only=True (the default for planning), raw unexplained diffs are excluded and
+    reference cuts prefer explicitly pinned or annotated clips."""
     exs = [x for x in profile()["examples"] if not purpose or not x.get("purpose") or related(purpose, x["purpose"]) > 0]
-    cuts = sorted((x for x in exs if x.get("example_kind") == "cut"),
-                  key=lambda x: (-related(purpose, x.get("purpose")), not x.get("pinned", False), -int(x["id"][1:])))
-    revs = sorted((x for x in exs if x.get("example_kind") == "revision"),
-                  key=lambda x: (-related(purpose, x.get("purpose")), not bool(x.get("instruction")), -int(x["id"][1:])))
+    raw_cuts = [x for x in exs if x.get("example_kind") == "cut"]
+    if rationale_only:
+        curated_cuts = [x for x in raw_cuts if x.get("pinned", False) or x.get("note")]
+        raw_cuts = curated_cuts
+    cuts = sorted(raw_cuts, key=lambda x: (-related(purpose, x.get("purpose")), not x.get("pinned", False), -int(x["id"][1:])))
+    raw_revs = [x for x in exs if x.get("example_kind") == "revision"]
+    if rationale_only:
+        raw_revs = [x for x in raw_revs if x.get("instruction") or x.get("pinned", False)]
+    revs = sorted(raw_revs, key=lambda x: (-related(purpose, x.get("purpose")), not bool(x.get("instruction")), -int(x["id"][1:])))
     return cuts, revs
 
 
@@ -741,7 +757,8 @@ def _format_example(x: dict) -> str:
     return f"- [{x['id']}]" + (f" ({head})" if head else "") + f" {' -> '.join(parts)}"
 
 
-def profile_text(purpose: str | None = None, *, include_examples: bool = True) -> str:
+def profile_text(purpose: str | None = None, *, include_examples: bool = True,
+                 rationale_only: bool = True, legacy_rules: bool = False) -> str:
     prof = profile()
     if not (prof["defaults"] or prof["rules"] or prof["glossary"] or (include_examples and prof["examples"])):
         from . import lessons
@@ -750,6 +767,8 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True) -
                 "feedback) and from rules the user confirms (remember)") + (f"\n{warn}" if warn else "")
     lines, active_now = [], defaults(purpose)
     settings_kept = [d for d in prof["defaults"] if d["field"] in DEFAULTABLE]
+    if purpose and not legacy_rules:
+        settings_kept = [d for d in settings_kept if not d.get("purpose") or related(purpose, d["purpose"]) > 0]
     if settings_kept:
         lines.append("setting defaults (render uses them when you leave the setting out; passing it overrides):")
         for d in sorted(settings_kept, key=lambda d: -related(purpose, d.get("purpose"))):
@@ -779,12 +798,23 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True) -
             f"the median of {note[1]} reviewed clip{'' if note[1] == 1 else 's'}"
         lines.append(f"length: about {note[0]:g} s for {where(purpose)}, {said}. Plan to it; render refuses cuts over twice as long unless you "
                      "pass length because the user asked for a longer clip")
-    sources = {e["id"]: e["source"] for e in edits()}
+    sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
     rules, tentative = rules_for(purpose, sources)
     if rules:
-        lines.append("rules the user's reviews and confirmations support" + (f", for {where(purpose)}" if purpose else "") + ":")
+        if purpose and not legacy_rules:
+            user_rules = [r for r in rules if stated(r)]
+            inferred_rules = [r for r in rules if not stated(r)]
+            cap = INFERRED_WITH_BRIEF if user_rules else RULES_SHOWN
+            shown_rules = (user_rules + inferred_rules[:cap])[:RULES_SHOWN]
+        else:
+            shown_rules = rules[:RULES_SHOWN if purpose else None]
+        has_user_brief = any(r.get("from") in ("answer", "note") for r in shown_rules)
+        head = "rules the user's reviews and confirmations support" + (f", for {where(purpose)}" if purpose else "")
+        if has_user_brief and not legacy_rules:
+            head += " (the user's own words and target length take precedence over agent-inferred notes)"
+        lines.append(head + ":")
         lines += [f"- [{r['id']}] {describe(r)}" + ("  (the user's words: they come first)" if r.get("from") in ("answer", "note") else "")
-                  for r in rules[:RULES_SHOWN if purpose else None]]
+                  for r in shown_rules]
         if purpose and len(rules) > RULES_SHOWN:
             lines.append(f"({len(rules) - RULES_SHOWN} more for {where(purpose)} are left out: merge them with remember "
                          "and replaces when you next read feedback)")
@@ -792,7 +822,7 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True) -
         lines.append(f"{len(tentative)} tentative rule{'' if len(tentative) == 1 else 's'} seen in one video's review "
                      "so far: not used for planning; feedback lists them")
     if include_examples:
-        cuts, revs = examples_for(purpose)
+        cuts, revs = examples_for(purpose, rationale_only=rationale_only)
         shown_cuts = _pick_distinct(cuts, REF_CUTS_SHOWN if purpose else len(cuts))
         shown_revs = _pick_distinct(revs, REVISIONS_SHOWN if purpose else len(revs))
         if shown_cuts:
@@ -806,6 +836,11 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True) -
     if prof["glossary"]:
         lines.append("spellings index_video enforces in every video: "
                      + ", ".join(f"[{g['id']}] {g['term']}" for g in prof["glossary"]))
+    if not lines:
+        return (f"no preferences for {where(purpose)} yet: they come from the user's reviews of rendered videos (review, then "
+                "feedback) and from rules the user confirms (remember)" if purpose else
+                "no preferences yet: they come from the user's reviews of rendered videos (review, then "
+                "feedback) and from rules the user confirms (remember)")
     lines.append("forget an item by its id when the user asks")
     return "\n".join(lines)
 
@@ -961,14 +996,16 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
         term = x["term"] if "term" in x else (spelling(idx, x["k"], x["w"]) if idx else None)
         if term:
             out.append({"kind": "glossary", "term": term, "was": x["was"], "label": f'Spell "{term}" this way in every video'})
-    if note:
-        out.append({"kind": "rules", "text": note, "purpose": purpose, "from": "note", "label": f'Remember your note: "{note}"'})
     rev = revision_digest(ops, seconds, instruction or note)
-    if rev:
-        lbl = (f'Remember this revision for {at}: "{rev["instruction"]}"' if rev.get("instruction")
+    if note and not rev:
+        out.append({"kind": "rules", "text": note, "purpose": purpose, "from": "note", "label": f'Remember your note: "{note}"'})
+    elif rev:
+        has_why = bool(rev.get("instruction"))
+        lbl = (f'Remember this revision for {at}: "{rev["instruction"]}"' if has_why
                else f"Remember what you changed here as an example for {at}")
+        # Explicit "Note for next time" is intended to transfer across videos; one-off chat requests stay opt-in.
         out.append({"kind": "examples", "example_kind": "revision", "purpose": purpose, "source": source,
-                    "output": output, **rev, "label": lbl})
+                    "output": output, **rev, "default_checked": bool(note), "label": lbl})
     if after:
         dig = cut_digest(idx, after)
         already = bool(output and reference_for(output))
@@ -978,9 +1015,9 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
             out.append({"kind": "examples", "example_kind": "cut", "purpose": purpose, "source": source,
                         "output": output, "name": Path(output).name if output else None, "duration": dur,
                         "size": st.get("size"), "captions": st.get("captions"), "end_card": st.get("end_card") or [],
-                        "pinned": False, "note": note or "", "digest": dig, "default_checked": False,
+                        "pinned": True, "note": note or "", "digest": dig, "default_checked": False,
                         "label": f"Use this clip as a reference cut for {at}"})
-    q = None if note else ask(purpose, ops)
+    q = None if (note or instruction) else ask(purpose, ops)
     return out + ([q] if q else [])
 
 
@@ -1002,11 +1039,26 @@ def log_proposal_rejection(output: str, source: str | None, purpose: str | None,
                 "summary": " ".join(str(summary or "").split()), "ops": [], "cost": None, "note": "", "proposals": []})
 
 
-def edits(output=None, *, include_rejected: bool = False) -> list[dict]:
+def log_chat_edit(output: str, source: str | None, purpose: str | None, before: dict, after: dict,
+                  ops: list[dict], chat_cost: dict, seconds: dict, instruction: str, props: list[dict]) -> dict:
+    """Record a direct Assistant chat edit on a saved clip without polluting manual edit-cost history."""
+    return log({"kind": "chat_edit", "output": str(Path(output).expanduser().resolve()),
+                "source": source, "purpose": purpose, "before": before, "after": after,
+                "ops": ops, "cost": None, "chat_cost": chat_cost, "seconds": seconds,
+                "instruction": " ".join(str(instruction or "").split()), "outcome": "applied",
+                "note": "", "proposals": props})
+
+
+def edits(output=None, *, include_rejected: bool = False, include_chat: bool = False) -> list[dict]:
     path = data_dir() / "edits.jsonl"
     rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    skip = set()
     if not include_rejected:
-        rows = [e for e in rows if e.get("kind", "review") != "proposal_rejected"]
+        skip.add("proposal_rejected")
+    if not include_chat:
+        skip.add("chat_edit")
+    if skip:
+        rows = [e for e in rows if e.get("kind", "review") not in skip]
     return [e for e in rows if output is None or e["output"] == str(output)]
 
 
@@ -1023,7 +1075,7 @@ def suggestions() -> list[dict]:
     """Deterministic repeated-override suggestions across >= 2 distinct source videos, with zero LLM guessing."""
     prof = profile()
     dismissed = set(prof.get("dismissed") or [])
-    all_rows = edits(include_rejected=True)
+    all_rows = edits(include_rejected=True, include_chat=True)
     by_group: dict[str, list[dict]] = {}
     for e in all_rows:
         p = e.get("purpose")
@@ -1121,14 +1173,14 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
     seen = set(_read("seen.json", []))
     if output is not None:
         out = str(Path(output).expanduser().resolve())
-        all_for = edits(out, include_rejected=True)
+        all_for = edits(out, include_rejected=True, include_chat=True)
         new = [e for e in all_for if e["id"] not in seen]
         if not new:
             n = len(all_for)
             return (f"no new review of {Path(out).name}" + (f" ({n} seen before)" if n else "")
                     + ": the user saves changes in the vidx app, which review opens")
     else:
-        all_for = [e for e in edits(include_rejected=True)
+        all_for = [e for e in edits(include_rejected=True, include_chat=True)
                    if not purpose or (e.get("purpose") and related(purpose, e["purpose"]) > 0)]
         new = [e for e in all_for if e["id"] not in seen]
         if not new:
@@ -1148,7 +1200,8 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
             if e.get("summary"):
                 lines.append(f'- agent proposed: "{e["summary"]}" (user kept their own draft)')
             continue
-        lines.append(f"review {e['id']} of {name}, saved {e['time']}"
+        label_kind = "assistant edit" if e.get("kind") == "chat_edit" else "review"
+        lines.append(f"{label_kind} {e['id']} of {name}, saved {e['time']}"
                      + (f" (purpose: {e['purpose']})" if e.get("purpose") else "") + ":")
         if e.get("instruction"):
             lines.append(f'- user asked the assistant: "{e["instruction"]}"'
@@ -1169,7 +1222,7 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
     reviews_only = [e for e in new if e.get("kind", "review") != "proposal_rejected"]
     last_entry = reviews_only[-1] if reviews_only else new[-1]
     last, eff_purpose = last_entry["id"], last_entry.get("purpose") or purpose
-    sources = {e["id"]: e["source"] for e in edits()}
+    sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
     rules, tentative = rules_for(eff_purpose, sources)
     q = ask(eff_purpose, [o for e in reviews_only for o in e["ops"]])
     if q and not any(p.get("kind") == "ask" for e in reviews_only for p in e.get("proposals", [])):  # the app asked already
