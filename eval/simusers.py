@@ -35,6 +35,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from statistics import median
 
 from vidx import edit, feedback
 
@@ -583,12 +584,12 @@ def _paired_table(data: dict[str, list[dict]], ref_method: str, key_fn=lambda r:
     for m, rs in data.items():
         if m == ref_method:
             continue
-        diffs = sorted(r["cost"]["total"] - base[key_fn(r)] for r in rs if key_fn(r) in base)
+        diffs = [r["cost"]["total"] - base[key_fn(r)] for r in rs if key_fn(r) in base]
         if not diffs:
             continue
-        costs = sorted(r["cost"]["total"] for r in rs if key_fn(r) in base)
+        costs = [r["cost"]["total"] for r in rs if key_fn(r) in base]
         lo, eq, hi = sum(d < 0 for d in diffs), sum(d == 0 for d in diffs), sum(d > 0 for d in diffs)
-        lines.append(f"| {m} | {lo} | {eq} | {hi} | {_sign_p(lo, hi):.3f} | {diffs[len(diffs) // 2]} | {costs[len(costs) // 2]} |")
+        lines.append(f"| {m} | {lo} | {eq} | {hi} | {_sign_p(lo, hi):.3f} | {median(diffs):g} | {median(costs):g} |")
     return lines
 
 
