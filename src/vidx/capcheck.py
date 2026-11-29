@@ -220,7 +220,7 @@ def misread(t: str, heard: list[list[str]]) -> bool:
     singles = {c(h) for h in words}
     expanded = SAME.get(c(t), "").split()
     merged = {c("".join(seq[k:k + n])) for seq in heard for n in (2, 3, 4) for k in range(len(seq) - n + 1)}
-    return ((len(t) == 1 and t not in "ai" and ("i" in words or not t.isdigit())) or c(t) in singles
+    return ((len(t) == 1 and t.isascii() and t not in "ai" and ("i" in words or not t.isdigit())) or c(t) in singles
             or any(c(t[:k] + t[k + 1:]) in singles for k, ch in enumerate(t) if ch in "il1|")
             or bool(expanded) and all(x in words for x in expanded)
             or any(one_edit(c(t), m) for m in merged))
@@ -234,16 +234,62 @@ def verdict(issue: dict, heard: str, drawn: set[str] | None) -> str:
     mishear unstressed small words, and both listeners heard "the bottom of the arts" for TED's "the
     bottom are the arts". On the pilot reels this set apart 3 of 43 flags, all small-word swaps."""
     got = tokens(heard)
-    missing = [t for t in tokens(issue["shown"]) if t not in got]
+    near = lambda t, n=0.8: any(difflib.SequenceMatcher(None, t, h).ratio() >= n for h in got) if len(t) >= 4 else False
+    missing = [t for t in tokens(issue["shown"]) if t not in got and not near(t)]  # "lanching" heard is "launching" shown
     if not missing:
         return "caption ok"
     if not got:
         return "unclear"
+    capital = {w.lower().strip(".,?!") for k, w in enumerate(issue["text"].split()) if k and w[:1].isupper()}
+    pairs = {"".join(got[k:k + n]) for n in (1, 2) for k in range(len(got) - n + 1)}
+    if all(t in capital for t in missing) and difflib.get_close_matches("".join(missing), pairs, 1, 0.75):
+        return "name"  # a name neither model knows, heard as something close ("Timor" for "Tim Urban")
     is_misread = (lambda t: t not in drawn) if drawn is not None else (lambda t: misread(t, [got, tokens(issue["said"])]))
     if all(is_misread(t) for t in missing):
         return "ocr misread"
     small = lambda ts: bool(ts) and all(t in edit.STOP for t in ts)
     return "small words" if small(missing) and small(tokens(issue["said"])) else "caption wrong"
+
+
+LOCALES = {"en": "en-US", "zh": "zh-CN", "yue": "yue-CN", "ja": "ja-JP", "ko": "ko-KR", "fr": "fr-FR", "de": "de-DE",
+           "es": "es-ES", "it": "it-IT", "pt": "pt-BR"}
+
+
+def listen_tool() -> str:
+    """The helper that listens with Apple's own speech model, compiled from listen.swift on first use."""
+    src, exe = Path(__file__).with_name("listen.swift"), CACHE / "bin" / "listen"
+    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["swiftc", "-O", "-parse-as-library", str(src), "-o", str(exe)], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(f"building the listener failed: {r.stderr[-500:]}")
+    return str(exe)
+
+
+def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str) -> list[str] | None:
+    """What Apple's speech model, on this Mac, hears in each span of the audio: a second opinion from another
+    model family, for the captions Whisper's two transcriptions disagree on. None when this Mac has no such
+    model for the language (macOS before 26, or the language not installed)."""
+    import wave
+    if lang not in LOCALES or not spans:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = []
+        for k, (a, b) in enumerate(spans):
+            clip = audio[int(a * SR):int(b * SR)]
+            path = f"{tmp}/{k}.wav"
+            with wave.open(path, "wb") as w:
+                w.setnchannels(1), w.setsampwidth(2), w.setframerate(SR)
+                w.writeframes((np.clip(clip, -1, 1) * 32767).astype(np.int16).tobytes())
+            paths.append(path)
+        try:
+            r = subprocess.run([listen_tool(), LOCALES[lang], *paths], capture_output=True, text=True, timeout=300)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return None
+        if r.returncode:
+            return None
+        heard = {x["file"]: " ".join(w[0] for w in x.get("words", [])) for x in map(json.loads, r.stdout.splitlines())}
+    return [heard.get(p, "") for p in paths]
 
 
 def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> dict:
@@ -289,6 +335,8 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
         drawn = {t for s, e, text in rec["cues"] if s < x["t1"] + 0.1 and e > x["t0"] - 0.1 for t in tokens(text)} if rec else None
         if drawn is not None and not any(t in drawn for t in tokens(x["shown"])):
             x["verdict"] = "ocr misread"
+        elif not cfg:
+            x["drawn"] = drawn  # settled below, by Apple's model on this Mac, in one call for every flag
         elif cfg:
             report(0.9 + 0.1 * n / len(r["text"]), "second listen")
             t0, t1 = max(0.0, x["t0"] - 1.0), x["t1"] + 1.0  # a second either side: clip edges lose words
@@ -298,6 +346,15 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
                 sent += t1 - t0
             except cloud.CloudError as e:
                 x["error"] = str(e)
+    local = [x for x in r["text"] if x["verdict"] == "not checked" and "drawn" in x]
+    if local:
+        report(0.95, "second listen on this Mac")
+        spans = [(max(0.0, x["t0"] - 1.0), x["t1"] + 1.0) for x in local]  # a second either side: clip edges lose words
+        heard = apple_listen(audio, spans, lang)
+        for x, h in zip(local, heard or []):
+            x["heard"], x["verdict"], x["by"] = h, verdict(x, h, x["drawn"]), "apple"
+    for x in r["text"]:
+        x.pop("drawn", None)
     r.update(video=str(v), source=source, cloud_seconds=round(sent, 1),
              clipped=[])
     return r
@@ -435,8 +492,9 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
     details = [f"checked {r['captions']} caption lines against {r['words']} spoken words" + (f"; cuts at {cuts}" if cuts else "")]
     by = lambda v: [x for x in r["text"] if x["verdict"] == v]
     shown = lambda x: f'{x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" shows "{x["shown"]}" where Whisper heard "{x["said"]}"'
+    second = lambda x: "Apple's speech model on this Mac" if x.get("by") == "apple" else "a second listen"
     problems = [finding(f'Correct the caption “{x["shown"]}”',
-                        f"wrong caption words: {shown(x)} (a second listen agrees): correct them with fix_words", x["t0"], x["t1"])
+                        f"wrong caption words: {shown(x)} ({second(x)} agrees): correct them with fix_words", x["t0"], x["t1"])
                 for x in by("caption wrong")]
     problems += [finding(f'Listen to “{x["shown"]}”',
                          f"possibly wrong caption words: {shown(x)}, confidence {x['p']}: listen with a second check, or fix_words", x["t0"], x["t1"])
@@ -451,12 +509,17 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
         offset = f"{abs(r['lag']):.1f} s {'behind' if r['lag'] > 0 else 'ahead of'} the speech"
         problems.append(finding(f"Captions are {offset}", f"captions are out of time with the speech: they show {offset} "
                                 f"(the median over {r['lags']} lines); render them from the transcript, or move the subtitles by that much"))
+    if by("name"):
+        details.append("names the listeners heard differently; check their spelling, and pass names to index_video:")
+        details += [f"- {shown(x)}" for x in by("name")]
     if by("small words"):
         details.append("one small word heard as another, which speech models often mishear (listen before changing it):")
         details += [f"- {shown(x)}" for x in by("small words")]
     if by("caption ok") or by("ocr misread"):
         details.append(f"dismissed: {len(by('caption ok'))} flags where the second listen heard the caption's words, "
                        f"{len(by('ocr misread'))} OCR misreads")
+    if any(x.get("by") == "apple" for x in r["text"]):
+        details.append("second listens by Apple's speech model, on this Mac")
     if r["cloud_seconds"]:
         details.append(f"{r['cloud_seconds']:.0f} s of audio sent for second listens")
     return problems, details
@@ -487,8 +550,10 @@ def framing(video: Path, rec: dict | None) -> list[dict]:
         rows = follow.subjects(str(video), a, b, every=0.5)
         hits = []
         for i, row in enumerate(rows):
-            people = [x for x in row.get("people", []) if x[4] >= 0.5 and x[3] >= 0.3]
-            boxes = people or [x for x in row.get("salient", []) if x[2] < 0.9 and x[3] >= 0.3]
+            # people and faces only: on a picture with no clear subject, attention saliency returns a broad box
+            # around whatever is there, captions included, and a crop "cuts" it on any plain background
+            boxes = [x for x in row.get("people", []) if x[4] >= 0.5 and x[3] >= 0.3] + \
+                [x for x in row.get("faces", []) if x[3] >= 0.15]
             side = next(("left" if x[0] <= 0.01 else "right" for x in boxes if x[0] <= 0.01 or x[0] + x[2] >= 0.99), None)
             hits.append((a + i * 0.5, side))
         run_start, side = None, None
