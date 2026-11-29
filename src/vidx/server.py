@@ -468,10 +468,15 @@ def review(video: Annotated[str, Field(description="absolute path of a video vid
 
 
 @tool()
-def feedback(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
+def feedback(
+    video: Annotated[str | None, Field(description="absolute path of a video vidx rendered; omit to read unseen "
+                                                   "reviews across recent clips")] = None,
+    purpose: Annotated[str | None, Field(description="when video is omitted, limit unseen reviews to this purpose")] = None,
+) -> str:
     """What the user changed in the vidx app since you last asked: passages dropped, added or trimmed,
-    caption words corrected, settings changed, their note, the edit cost, and what they kept as preferences."""
-    return fb.feedback_text(video)
+    caption words corrected, settings changed, assistant instructions and discarded proposals, their note,
+    the edit cost, and what they kept as preferences."""
+    return fb.feedback_text(video, purpose)
 
 
 @tool(annotations=READ)
@@ -479,14 +484,16 @@ def profile(
     purpose: Annotated[str | None, Field(description="who the video is for and where it goes, in a few words")] = None,
 ) -> str:
     """The user's preferences, kept on this Mac: setting defaults render applies, rules from their reviews
-    and notes, and spellings index_video enforces. Read it before planning an edit."""
+    and notes, approved reference cuts and recent revisions, and spellings index_video enforces. Read it
+    before planning an edit."""
     return fb.profile_text(purpose)
 
 
 @tool()
 def remember(
-    rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline'; "
-                                           "empty when you only pass seconds")] = "",
+    rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline', "
+                                           "or a short note on why a reference cut works; empty when passing only "
+                                           "seconds, settings or reference")] = "",
     purpose: Annotated[str | None, Field(description="the kind of video it applies to; leave out for all videos")] = None,
     review: Annotated[str | None, Field(description="the review it comes from, such as e3, as feedback names it")] = None,
     replaces: Annotated[list[str] | None, Field(description="ids of rules this one merges or, in a conflict the user "
@@ -497,19 +504,26 @@ def remember(
     settings: Annotated[dict | None, Field(description="defaults the user asked for, as in the app's review: size "
                                                        "(\"1080x1920\" or \"source\"), fit (crop, pad, blur), captions, "
                                                        "caption_style, card (end card on or off), music (dB under the "
-                                                       "voices), reframe (follow or still), duck, music_fade; render uses "
-                                                       "them for this purpose when you leave them out")] = None,
+                                                       "voices), reframe (follow or still), duck, music_fade, snap "
+                                                       "(beats or bars); render uses them for this purpose when you "
+                                                       "leave them out")] = None,
+    reference: Annotated[str | None, Field(description="absolute path of a finished clip (rendered by vidx or on disk) "
+                                                       "to save as an approved reference cut for this purpose")] = None,
 ) -> str:
-    """Store a rule about what to keep or cut, tone or pacing. One review's rule stays tentative until a review
-    of another video supports it (pass that review and replaces=[the tentative rule's id]), or the user asks
-    outright to remember it (confirmed). Picture settings and the end card are learned without rules; the length
-    is learned from the clips the user keeps until they say one (seconds)."""
+    """Store a rule about what to keep or cut, tone or pacing, save a reference cut, or store typed defaults
+    and length. One review's rule stays tentative until a review of another video supports it (pass that review
+    and replaces=[the tentative rule's id]), or the user asks outright to remember it (confirmed). Picture
+    settings and the end card are learned without rules; the length is learned from the clips the user keeps
+    until they say one (seconds)."""
     if seconds is not None and not purpose:
         raise ValueError("give the purpose the length is for")
-    if not rule.strip() and seconds is None and not settings:
-        raise ValueError("give the rule as one short sentence, or seconds, or settings")
+    if not rule.strip() and seconds is None and not settings and not reference:
+        raise ValueError("give the rule as one short sentence, or seconds, settings, or reference")
     sources = {e["id"]: e["source"] for e in fb.edits()}
     kept = fb.set_defaults(purpose, settings, review) if settings else []
+    if reference:
+        kept.append(fb.add_reference(reference, purpose=purpose, note=rule))
+        rule = ""
     if not rule.strip() and seconds is None:
         return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; applies now" for i in kept) or "nothing new to keep"
     if confirmed or seconds is not None:
@@ -519,7 +533,8 @@ def remember(
         items = [fb.remember(rule, purpose, review, replaces or ())]
     items = kept + items
     return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; " + (
-        "applies now" if "field" in i or fb.active(i, sources) else "tentative until a review of another video supports it")
+        "applies now" if "field" in i or "example_kind" in i or fb.active(i, sources)
+        else "tentative until a review of another video supports it")
         for i in items)
 
 

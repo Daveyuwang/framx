@@ -145,7 +145,8 @@ def label(tool: str, a: dict) -> tuple[str, str]:
     if tool == "feedback":
         return "Reading your review", "Read your review"
     if tool == "remember":
-        return f"Remembering: {a.get('rule', '')}", f"Remembered: {a.get('rule', '')}"
+        what = a.get("rule") or (Path(str(a["reference"])).name if a.get("reference") else "your preferences")
+        return f"Remembering: {what}", f"Remembered: {what}"
     if tool == "forget":
         return f"Forgetting {a.get('item', 'a preference')}", f"Forgot {a.get('item', 'a preference')}"
     # the agent's own tools: searching, fetching, running commands, writing files, other MCP servers

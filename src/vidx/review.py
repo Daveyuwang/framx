@@ -91,6 +91,7 @@ def state(out: str) -> dict:
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
                          "size": h["size"], "clips": h["clips"]} for h in reversed(rec.get("history") or [])],
+            "reference_id": (ref := feedback.reference_for(out)) and ref["id"],
             "reviews": len(feedback.edits(out)), "profile": feedback.profile()}
 
 
@@ -205,24 +206,38 @@ def _save(out: str, body: dict) -> dict:
     tl = _edited_timeline(rec, body, index)
     fixes = apply_fixes(body, index)
     r = render_timeline(tl, out, by="user")
-    after = record(out)["settings"]
-    logged = log_review(out, rec, after, r["duration"], body, fixes)
+    saved_rec = record(out)
+    after = saved_rec["settings"]
+    logged = log_review(out, rec, after, r["duration"], body, fixes, final_rec=saved_rec)
     idx = index_of(rec["source"]) if rec.get("source") else None
     cuts = timeline.cuts_of(r["timeline"])
     problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p] if cuts and idx else r["clipped"]
     return {"state": state(out), **logged, "problems": problems}
 
 
-def log_review(out, rec, after, duration, body, fixes):
+def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instruction: str = "",
+               outcome: str | None = None, proposal_summary: str = "", proposal_ops: list | None = None):
     before = rec["settings"]
     idx = index_of(rec["source"]) if rec.get("source") else None
     ch = feedback.changes(idx, before, after, fixes)
     note = " ".join(str(body.get("note") or "").split())
-    props = feedback.proposals(idx, ch["ops"], before.get("purpose"), fixes, note,
-                               kept=duration if after.get("cuts") else None)
-    entry = feedback.log({"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
-                          "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
-                          "proposals": props})
+    clean_instr = " ".join(str(instruction or "").split())
+    ops_for_props = ch["ops"] + (proposal_ops or [])
+    props = feedback.proposals(idx, ops_for_props, before.get("purpose"), fixes, note, kept=duration,
+                               after=final_rec or after, seconds=ch["seconds"], output=out,
+                               source=rec.get("source"), instruction=clean_instr)
+    payload = {"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
+               "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
+               "proposals": props}
+    if clean_instr:
+        payload["instruction"] = clean_instr
+    if outcome:
+        payload["outcome"] = outcome
+    if proposal_summary:
+        payload["proposal_summary"] = proposal_summary
+    if proposal_ops:
+        payload["proposal_ops"] = proposal_ops
+    entry = feedback.log(payload)
     for p in props:
         p["edit"] = entry["id"]
     return {"edit": entry["id"], "changes": [feedback.say(o) for o in ch["ops"]], "cost": ch["cost"], "proposals": props}

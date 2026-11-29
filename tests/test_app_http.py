@@ -268,6 +268,70 @@ class TestAppHTTP(IsolatedTestCase):
             data = r.read().decode()
         self.assertIn('"kind": "done"', data)
 
+    def test_examples_rules_suggestions_and_remembers_http_endpoints(self):
+        from vidx import feedback, lessons
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        render.render_timeline({
+            "size": "640x360", "fps": 30, "captions": True, "purpose": "LinkedIn reel",
+            "video": [{"source": str(src), "in": 0.13, "out": 2.75}],
+        }, out)
+        cid = runs.uid(out)
+
+        _, st0 = self.get_json(f"/api/clips/{cid}")
+        self.assertIsNone(st0["reference_id"])
+
+        # Pin rendered clip as reference cut
+        status, ex_res = self.post_json("/api/examples", {"clip_id": cid, "note": "Great hook"})
+        self.assertEqual(status, 200)
+        xid = ex_res["example"]["id"]
+        self.assertTrue(xid.startswith("x"))
+        _, st1 = self.get_json(f"/api/clips/{cid}")
+        self.assertEqual(st1["reference_id"], xid)
+
+        # Import external no-audio video as cold-start reference (exercises speech=False indexing path)
+        import subprocess
+        ext = self.media_dir / "ext-ref.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
+                        "-i", "color=c=0x1f2b40:s=640x360:r=30:d=2.0",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-an", str(ext)], check=True)
+        status, ext_res = self.post_json("/api/examples", {"path": str(ext), "purpose": "YouTube montage"})
+        self.assertEqual(status, 200)
+        self.assertTrue(ext_res["example"]["imported"])
+
+        # Add inline rule directly
+        status, rule_res = self.post_json("/api/rules", {"text": "Start on the concrete story", "purpose": "LinkedIn reel"})
+        self.assertEqual(status, 200)
+        self.assertTrue(rule_res["rule"]["confirmed"])
+
+        # Seed a recurring check lesson and repeated override suggestion
+        lessons.log(self.root / "v1.mp4", ["dead air: silent for 2.5 s"], "LinkedIn reel")
+        lessons.log(self.root / "v2.mp4", ["dead air: silent for 3.0 s"], "LinkedIn reel")
+        for n in (1, 2):
+            feedback.log({
+                "output": f"/tmp/c{n}.mp4", "source": f"/tmp/s{n}.mp4", "purpose": "LinkedIn reel",
+                "before": {}, "after": {}, "ops": [{"op": "set", "field": "fit", "from": "crop", "to": "blur"}],
+                "cost": {"words": 0, "settings": 1, "spellings": 0, "clips": 0, "total": 1},
+                "seconds": {"before": 30.0, "after": 30.0}, "note": "", "proposals": [],
+            })
+
+        _, rem = self.get_json("/api/remembers")
+        self.assertEqual(len(rem["examples"]), 2)
+        self.assertEqual(rem["examples"][0]["clip_id"], cid)
+        self.assertEqual(len(rem["lessons"]), 1)
+        self.assertTrue(rem["lessons"][0]["pattern"])
+        self.assertEqual(len(rem["suggestions"]), 1)
+
+        # Dismiss suggestion and forget pinned reference
+        self.post_json("/api/suggestions/dismiss", {"key": rem["suggestions"][0]["key"]})
+        self.post_json("/api/forget", {"id": xid})
+        _, rem2 = self.get_json("/api/remembers")
+        self.assertEqual(rem2["suggestions"], [])
+        self.assertEqual(len(rem2["examples"]), 1)
+        _, st2 = self.get_json(f"/api/clips/{cid}")
+        self.assertIsNone(st2["reference_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

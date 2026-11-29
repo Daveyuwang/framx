@@ -35,19 +35,25 @@ def data_dir() -> Path:
         return Path(DATA)
     return Path(os.environ.get("VIDX_DATA") or Path.home() / "Library" / "Application Support" / "vidx")
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
-TASTE = ("caption_style", "reframe", "duck", "music_fade")  # recorded since these were learned
+TASTE = ("caption_style", "reframe", "duck", "music_fade", "snap")  # recorded since these were learned
 DEFAULTABLE = ("size", "fit", "captions", "caption_style")  # render takes these from the profile when the agent leaves them out
-TYPED = (*DEFAULTABLE, "card", "music", "reframe", "duck", "music_fade", "length")  # card and length guide the agent; render caps the length and
+TYPED = (*DEFAULTABLE, "card", "music", "reframe", "duck", "music_fade", "snap", "length")  # card, snap and length guide the agent; render caps the length and
 #                                                     sets music that gives no level this far under the voices
 LABEL = {"size": "size", "fit": "fit", "focus": "crop focus", "captions": "captions", "end_card": "end card",
          "length": "length", "card": "end card", "music": "music", "caption_style": "caption look",
-         "reframe": "crop", "duck": "music between the voices", "music_fade": "music fade out"}
+         "reframe": "crop", "duck": "music between the voices", "music_fade": "music fade out",
+         "snap": "beat snapping"}
 PLATFORMS = (("YouTube Shorts", r"\byoutube shorts?\b"), ("YouTube", r"\byoutube\b"), ("TikTok", r"\btik ?tok\b"),
              ("LinkedIn", r"\blinked ?in\b"), ("Instagram", r"\binstagram\b|\binsta\b"),
              ("X", r"\btwitter\b|\bx (?:post|thread|video)\b"), ("Facebook", r"\bfacebook\b"))
 FILLER = {"for", "our", "my", "the", "a", "an", "about", "on", "to", "of", "and", "with"}
-RULES_SHOWN = 5   # rules per platform a planner sees
-LENGTHS_KEPT = 7  # length observations kept per platform
+PREFIX = {"defaults": "d", "rules": "r", "glossary": "g", "examples": "x"}
+RULES_SHOWN = 5     # rules per platform a planner sees
+REF_CUTS_SHOWN = 2  # approved reference cuts per platform a planner sees
+REVISIONS_SHOWN = 2 # concrete before/after revision pairs per platform a planner sees
+CUT_SCRIPT_WORDS = 110
+EXCERPT_WORDS = 28
+LENGTHS_KEPT = 7    # length observations kept per platform
 
 
 @contextmanager
@@ -98,6 +104,8 @@ def show(field: str, v) -> str:
         return "comes up" if v else "stays down"
     if field == "music_fade":
         return f"over {v:g} s"
+    if field == "snap":
+        return f"on the {v}"
     return str(v)
 
 
@@ -106,7 +114,20 @@ def show(field: str, v) -> str:
 def profile() -> dict:
     d = _read("profile.json", {})
     return {"defaults": d.get("defaults", []), "rules": d.get("rules", []), "glossary": d.get("glossary", []),
-            "next": d.get("next", 1)}
+            "examples": d.get("examples", []), "dismissed": d.get("dismissed", []), "next": d.get("next", 1)}
+
+
+def dismiss(key: str) -> list[str]:
+    """Dismiss a deterministic repeated-override suggestion so it does not reappear."""
+    key = " ".join(str(key).split())
+    if not key:
+        raise ValueError("give the suggestion key to dismiss")
+    with locked():
+        prof = profile()
+        if key not in prof["dismissed"]:
+            prof["dismissed"].append(key)
+            _write(data_dir() / "profile.json", prof)
+        return prof["dismissed"]
 
 
 def group(purpose: str | None) -> tuple[str | None, set[str]]:
@@ -184,14 +205,177 @@ def glossary() -> list[str]:
 
 
 def _add(prof: dict, kind: str, item: dict) -> dict:
-    item = {"id": f"{kind[0]}{prof['next']}", **item, "time": time.strftime("%Y-%m-%d %H:%M")}
+    item = {"id": f"{PREFIX[kind]}{prof['next']}", **item, "time": time.strftime("%Y-%m-%d %H:%M")}
     prof["next"] += 1
     prof[kind].append(item)
     return item
 
 
+def _clip_text(text: str, max_words: int = EXCERPT_WORDS) -> str:
+    """Shorten a sentence or excerpt cleanly for prompt budgets, handling both Latin and CJK text."""
+    s = " ".join(str(text or "").split())
+    if not s:
+        return ""
+    if len(edit.TIGHT.findall(s)) > len(s) / 3:
+        cap = max_words * 2
+        return s if len(s) <= cap else s[:cap].rstrip() + "..."
+    ws = s.split()
+    return s if len(ws) <= max_words else " ".join(ws[:max_words]).rstrip(",;:") + "..."
+
+
+def _script_excerpt(lines: list[str], max_words: int = CUT_SCRIPT_WORDS) -> str:
+    """Compact excerpt of a spoken clip that keeps both the opening hook and the closing payoff."""
+    clean = [" ".join(str(x).split()) for x in lines if str(x).strip()]
+    if not clean:
+        return ""
+    full = edit.join(clean)
+    if len(edit.TIGHT.findall(full)) > len(full) / 3:
+        cap = max_words * 2
+        if len(full) <= cap:
+            return full
+        head = round(cap * 0.55)
+        tail = max(12, cap - head - 5)
+        return f"{full[:head].rstrip()} [...] {full[-tail:].lstrip()}"
+    ws = full.split()
+    if len(ws) <= max_words:
+        return full
+    head = round(max_words * 0.55)
+    tail = max(12, max_words - head - 2)
+    return f"{' '.join(ws[:head])} [...] {' '.join(ws[-tail:])}"
+
+
+def _played_lines(idx: edit.Index, cuts: list) -> list[str]:
+    """The spoken lines played by `cuts`, preserving mid-sentence trims."""
+    seq = spoken(idx, cuts)
+    if not seq:
+        return []
+    sent_of = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
+    lines, cur_i, cur_words = [], None, []
+    for k in seq:
+        s = sent_of.get(k)
+        si = s["i"] if s else -1
+        if si != cur_i and cur_words:
+            lines.append(edit.join(cur_words))
+            cur_words = []
+        cur_i = si
+        if idx.words[k]["w"]:
+            cur_words.append(idx.words[k]["w"])
+    if cur_words:
+        lines.append(edit.join(cur_words))
+    return lines
+
+
+def _timeline_style_bits(n: dict | None, st: dict) -> dict:
+    """Compact style metadata from a normalized timeline or settings dict."""
+    bits = {}
+    if n:
+        trs = [c["transition"] for c in n.get("video") or [] if c.get("transition")]
+        if trs:
+            kinds = Counter(t["type"] for t in trs)
+            bits["transitions"] = ", ".join(f"{cnt} {typ}" for typ, cnt in kinds.most_common(2))
+        else:
+            bits["transitions"] = "straight cuts"
+        ov_text = [o for o in n.get("overlays") or [] if o.get("kind") == "text"]
+        if ov_text:
+            pos = Counter(str(o.get("position", "center")) for o in ov_text).most_common(1)[0][0]
+            bits["overlays"] = f"{count(len(ov_text), 'text overlay')} ({pos})"
+        music = next((a for a in n.get("audio") or [] if a.get("role", "music") == "music"), None)
+        if music:
+            parts = ([f"{music['under']:g} dB under"] if music.get("under") is not None else []) \
+                + (["ducked"] if music.get("duck") else []) \
+                + ([f"fade out {music['fade_out']:g} s"] if music.get("fade_out") else [])
+            if parts:
+                bits["music"] = ", ".join(parts)
+        if n.get("snap"):
+            bits["snap"] = n["snap"]["to"]
+    else:
+        if st.get("music") is not None:
+            bits["music"] = f"{st['music']:g} dB under" + (", ducked" if st.get("duck") else "")
+        if st.get("snap"):
+            bits["snap"] = st["snap"]
+    return bits
+
+
+def cut_digest(idx: edit.Index | None, rec_or_state: dict) -> dict:
+    """Compact structural summary of an approved clip, covering both spoken and non-speech timelines."""
+    n = rec_or_state.get("timeline")
+    st = rec_or_state.get("settings") or rec_or_state
+    cuts = st.get("cuts")
+    if not cuts and n:
+        from . import timeline as tl_mod
+        got = tl_mod.cuts_of(n)
+        cuts = got[1] if got else None
+    lines = []
+    if idx and cuts:
+        lines = _played_lines(idx, cuts)
+    elif rec_or_state.get("cues"):
+        lines = [c[2] for c in rec_or_state["cues"] if len(c) >= 3 and str(c[2]).strip()]
+    elif idx and rec_or_state.get("imported") and idx.sentences:
+        lines = [s["text"] for s in idx.sentences if s.get("text")]
+    style = _timeline_style_bits(n, st)
+    if lines:
+        return {"mode": "speech",
+                "opening": _clip_text(lines[0], EXCERPT_WORDS),
+                "closing": _clip_text(lines[-1], EXCERPT_WORDS) if len(lines) > 1 else "",
+                "script": _script_excerpt(lines, CUT_SCRIPT_WORDS),
+                "passages": len(cuts) if cuts else (len([c for c in n["video"] if c["kind"] != "title"]) if n else 1),
+                **style}
+    # Non-speech / multi-track / shot-driven timeline digest
+    durs = []
+    if n:
+        from . import timeline as tl_mod
+        fps = float(tl_mod.rate(n))
+        durs = [c["frames"] / fps for c in n["video"] if c["kind"] != "title"]
+    elif rec_or_state.get("shots"):
+        durs = [max(0.0, s["e"] - s["s"]) for s in rec_or_state["shots"] if s["e"] > s["s"]]
+    med = round(statistics.median(durs), 2) if durs else None
+    summary_bits = ([f"{count(len(durs), 'clip')} (median {med:g} s)"] if durs and med else []) \
+        + ([f"snapped to {style['snap']}"] if style.get("snap") else []) \
+        + ([style["transitions"]] if style.get("transitions") else []) \
+        + ([style["overlays"]] if style.get("overlays") else []) \
+        + ([f"music {style['music']}"] if style.get("music") else [])
+    return {"mode": "timeline", "clips": len(durs), "median_clip_s": med, **style,
+            "summary": ", ".join(summary_bits) or "visual edit"}
+
+
+def revision_digest(ops: list[dict], seconds: dict | None = None, instruction: str = "") -> dict | None:
+    """Compact high-signal summary of what the user changed in a draft, preserving hook and contrast."""
+    instr = " ".join(str(instruction or "").split())
+    drops, adds, other = [], [], []
+    for o in ops:
+        op = o.get("op")
+        if op == "drop":
+            drops.append(f'dropped "{_clip_text(o["text"], EXCERPT_WORDS)}"')
+        elif op == "add":
+            adds.append(f'added "{_clip_text(o["text"], EXCERPT_WORDS)}"')
+        elif op == "trim":
+            drops.append(f'trimmed "{_clip_text(o["words"], 14)}" from "{_clip_text(o["sentence"], 18)}"')
+        elif op == "extend":
+            adds.append(f'kept "{_clip_text(o["words"], 14)}" in "{_clip_text(o["sentence"], 18)}"')
+        elif op == "out":
+            drops.append(f'removed {o["kind"]} "{_clip_text(o["what"], 16)}"')
+        elif op == "in":
+            adds.append(f'added {o["kind"]} "{_clip_text(o["what"], 16)}"')
+        elif op == "retime":
+            other.append(f'retimed "{o["from"]}" -> "{o["to"]}"')
+        elif op in ("reorder", "move"):
+            other.append("reordered passages" if op == "reorder" else "reordered clips")
+    highlights = drops[:2] + adds[:2]
+    if other and len(highlights) < 4:
+        highlights.append(other[0])
+    highlights = highlights[:4]
+    if not highlights and not instr:
+        return None
+    out = {"highlights": highlights}
+    if instr:
+        out["instruction"] = _clip_text(instr, EXCERPT_WORDS)
+    if seconds and seconds.get("before") is not None and seconds.get("after") is not None:
+        out["seconds"] = {"before": seconds["before"], "after": seconds["after"]}
+    return out
+
+
 def keep(items: list[dict]) -> list[dict]:
-    """Add proposals the user accepted (or a rule the agent confirmed with the user) to the profile."""
+    """Add proposals the user accepted (or a rule/example the user confirmed) to the profile."""
     kept = []
     with locked():
         prof = profile()
@@ -212,6 +396,29 @@ def keep(items: list[dict]) -> list[dict]:
             elif it["kind"] == "rules" and all(r["text"] != it["text"] for r in prof["rules"]):
                 kept.append(_add(prof, "rules", {"text": it["text"], **base, "support": [it["edit"]] if it.get("edit") else [],
                                                  "confirmed": True}))  # the user's own note
+            elif it["kind"] == "examples":
+                ekind = it.get("example_kind") or "cut"
+                payload = {k: it[k] for k in ("source", "output", "name", "duration", "size", "captions", "end_card",
+                                              "pinned", "imported", "note", "digest", "instruction", "seconds",
+                                              "highlights") if k in it and it[k] is not None}
+                payload["example_kind"] = ekind
+                if ekind == "cut" and payload.get("output"):
+                    existing = next((x for x in prof["examples"]
+                                     if x.get("example_kind") == "cut" and x.get("output") == payload["output"]), None)
+                    if existing:
+                        existing.update({**base, **payload, "time": time.strftime("%Y-%m-%d %H:%M")})
+                        kept.append(existing)
+                        continue
+                elif ekind == "revision":
+                    dup = next((x for x in prof["examples"] if x.get("example_kind") == "revision" and (
+                        (base.get("edit") and x.get("edit") == base["edit"]) or (
+                            x.get("purpose") == base.get("purpose") and x.get("instruction") == payload.get("instruction")
+                            and x.get("highlights") == payload.get("highlights")))), None)
+                    if dup:
+                        dup.update({**base, **payload, "time": time.strftime("%Y-%m-%d %H:%M")})
+                        kept.append(dup)
+                        continue
+                kept.append(_add(prof, "examples", {**base, **payload}))
         _write(data_dir() / "profile.json", prof)
     return kept
 
@@ -308,7 +515,8 @@ CHECKS = {  # what each typed default takes, for an agent that sets one
     "fit": lambda v: v in ("crop", "pad", "blur"), "captions": lambda v: isinstance(v, bool),
     "caption_style": lambda v: v is None or isinstance(v, dict), "card": lambda v: isinstance(v, bool),
     "music": lambda v: isinstance(v, (int, float)) and 0 <= v <= 40, "reframe": lambda v: v in ("follow", "still"),
-    "duck": lambda v: isinstance(v, bool), "music_fade": lambda v: isinstance(v, (int, float)) and 0 <= v <= 30}
+    "duck": lambda v: isinstance(v, bool), "music_fade": lambda v: isinstance(v, (int, float)) and 0 <= v <= 30,
+    "snap": lambda v: v in ("beats", "bars")}
 
 
 def set_defaults(purpose: str | None, settings: dict, review: str | None = None) -> list[dict]:
@@ -317,9 +525,90 @@ def set_defaults(purpose: str | None, settings: dict, review: str | None = None)
     if bad:
         raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
                          "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
-                         "background}), music (dB under the voices), reframe (follow, still), music_fade (seconds)")
+                         "background}), music (dB under the voices), reframe (follow, still), music_fade (seconds), "
+                         "snap (beats or bars)")
     return keep([{"kind": "defaults", "field": k, "value": v, "purpose": purpose, "from": "agent",
                   **({"edit": review} if review else {})} for k, v in settings.items()])
+
+
+def examples_for(purpose: str | None) -> tuple[list[dict], list[dict]]:
+    """Approved reference cuts and concrete revision pairs matching this purpose, best first."""
+    exs = [x for x in profile()["examples"] if not purpose or not x.get("purpose") or related(purpose, x["purpose"]) > 0]
+    cuts = sorted((x for x in exs if x.get("example_kind") == "cut"),
+                  key=lambda x: (-related(purpose, x.get("purpose")), not x.get("pinned", False), -int(x["id"][1:])))
+    revs = sorted((x for x in exs if x.get("example_kind") == "revision"),
+                  key=lambda x: (-related(purpose, x.get("purpose")), not bool(x.get("instruction")), -int(x["id"][1:])))
+    return cuts, revs
+
+
+def _pick_distinct(items: list[dict], limit: int) -> list[dict]:
+    """Select up to `limit` examples, preferring distinct source videos so one recording never dominates."""
+    picked, seen_src = [], set()
+    for x in items:
+        src = x.get("source") or x.get("output") or x["id"]
+        if src not in seen_src:
+            picked.append(x)
+            seen_src.add(src)
+            if len(picked) >= limit:
+                return picked
+    for x in items:
+        if x not in picked:
+            picked.append(x)
+            if len(picked) >= limit:
+                break
+    return picked
+
+
+def reference_for(output) -> dict | None:
+    """The pinned reference cut item for a rendered video path, if any."""
+    out = str(Path(output).expanduser().resolve())
+    return next((x for x in profile()["examples"]
+                 if x.get("example_kind") == "cut" and x.get("output") == out), None)
+
+
+def add_reference(video, purpose: str | None = None, note: str = "", pinned: bool = True,
+                  report=None, speech: bool | None = None) -> dict:
+    """Store a finished clip (rendered by vidx or imported from disk) as a reference cut in profile.json."""
+    from . import index as idx_mod, media, render as render_mod
+    v = Path(video).expanduser().resolve()
+    if not v.is_file():
+        raise FileNotFoundError(f"{video}: no such file")
+    rec_path = render_mod.record_path(v)
+    rec = None
+    if rec_path.exists():
+        try:
+            cand = json.loads(rec_path.read_text())
+            if cand.get("mtime") == v.stat().st_mtime_ns and "timeline" in cand:
+                rec = cand
+        except (OSError, ValueError):
+            rec = None
+    clean_note = " ".join(str(note or "").split())
+    if rec:
+        st = rec["settings"]
+        use_purpose = " ".join(str(purpose or st.get("purpose") or "").split()) or None
+        idx = render_mod.index_of(rec["source"]) if rec.get("source") else None
+        dig = cut_digest(idx, rec)
+        item = {"kind": "examples", "example_kind": "cut", "purpose": use_purpose,
+                "source": rec.get("source") or str(v), "output": str(v), "name": v.name,
+                "duration": round(rec["timeline"]["duration"], 1), "size": st.get("size"),
+                "captions": st.get("captions"), "end_card": st.get("end_card") or [],
+                "pinned": pinned, "imported": False, "note": clean_note, "digest": dig}
+    else:
+        info = media.probe(v)
+        if not info["width"] or not info["duration"]:
+            raise ValueError(f"{v.name} is not a video")
+        use_purpose = " ".join(str(purpose or "").split()) or None
+        use_speech = False if not info["audio"] else speech
+        idx_mod.build(v, report=report or (lambda frac, msg: None), speech=use_speech)
+        idx = edit.Index(v)
+        dig = cut_digest(idx, {"imported": True, "duration": info["duration"],
+                               "size": f"{info['width']}x{info['height']}", "shots": idx.shots})
+        item = {"kind": "examples", "example_kind": "cut", "purpose": use_purpose,
+                "source": str(v), "output": str(v), "name": v.name,
+                "duration": round(info["duration"], 1), "size": f"{info['width']}x{info['height']}",
+                "captions": None, "end_card": [], "pinned": pinned, "imported": True,
+                "note": clean_note, "digest": dig}
+    return keep([item])[0]
 
 
 def answer(purpose: str, review: str | None, text: str = "", replaces=(), seconds: float | None = None) -> list[dict]:
@@ -385,6 +674,8 @@ def display_defaults(prof: dict | None = None) -> list[dict]:
             text = "Music comes up between the voices" if v else "Music stays down between the voices"
         elif field == "music_fade":
             text = f"Fade music out {show('music_fade', v)}"
+        elif field == "snap":
+            text = f"Snap cuts to the {v} of the music"
         else:
             text = f"{LABEL.get(field, field)} {show(field, v)}"
         rows.append({"id": x["id"], "ids": [x["id"]], "field": field, "group": grp, "text": text, "sub": at})
@@ -396,6 +687,17 @@ def describe(item: dict) -> str:
         text = f"{LABEL[item['field']]} {show(item['field'], item['value'])}" + ("" if item["field"] == "length" else " by default")
     elif "term" in item:
         text = f'spell "{item["term"]}"'
+    elif "example_kind" in item:
+        if item["example_kind"] == "cut":
+            dur = f" ({item['duration']:g} s)" if item.get("duration") else ""
+            text = f'reference cut "{item.get("name") or Path(item.get("output") or "clip").name}"{dur}'
+        else:
+            if item.get("instruction"):
+                text = f'revision "{item["instruction"]}"'
+            elif item.get("highlights"):
+                text = f'revision ({"; ".join(item["highlights"][:2])})'
+            else:
+                text = "revision example"
     else:
         text = item["text"]
     purpose = item.get("purpose")
@@ -405,7 +707,7 @@ def describe(item: dict) -> str:
 def forget(item_id: str) -> str:
     with locked():
         prof = profile()
-        for kind in ("defaults", "rules", "glossary"):
+        for kind in ("defaults", "rules", "glossary", "examples"):
             hit = [x for x in prof[kind] if x["id"] == item_id]
             if hit:
                 prof[kind] = [x for x in prof[kind] if x["id"] != item_id]
@@ -414,9 +716,34 @@ def forget(item_id: str) -> str:
     raise LookupError(f"no preference {item_id}: the profile lists the ids")
 
 
-def profile_text(purpose: str | None = None) -> str:
+def _format_example(x: dict) -> str:
+    src = Path(x.get("source") or x.get("output") or "").name
+    src_note = f"from {src}" if src else ""
+    if x.get("example_kind") == "cut":
+        bits = ([f"{x['duration']:g} s"] if x.get("duration") else []) \
+            + ([x["size"]] if x.get("size") else []) \
+            + ([f"captions {'on' if x['captions'] else 'off'}"] if x.get("captions") is not None else []) \
+            + (["end card"] if x.get("end_card") else []) \
+            + ([src_note] if src_note else [])
+        dig = x.get("digest") or {}
+        if dig.get("mode") == "speech":
+            extra = ", ".join(v for k in ("music", "transitions", "overlays") if (v := dig.get(k)) and v != "straight cuts")
+            body = f'"{dig.get("script") or dig.get("opening") or ""}"' + (f" [{extra}]" if extra else "")
+        else:
+            body = dig.get("summary") or "visual edit"
+        note = f' [user note: "{x["note"]}"]' if x.get("note") else ""
+        return f"- [{x['id']}] {', '.join(bits)}: {body}{note}"
+    sec = x.get("seconds") or {}
+    span = f"{sec['before']:g} s -> {sec['after']:g} s" if sec.get("before") is not None and sec.get("after") is not None else ""
+    head = ", ".join(b for b in (span, src_note) if b)
+    parts = ([f'user asked: "{x["instruction"]}"'] if x.get("instruction") else []) \
+        + (["; ".join(x["highlights"])] if x.get("highlights") else [])
+    return f"- [{x['id']}]" + (f" ({head})" if head else "") + f" {' -> '.join(parts)}"
+
+
+def profile_text(purpose: str | None = None, *, include_examples: bool = True) -> str:
     prof = profile()
-    if not (prof["defaults"] or prof["rules"] or prof["glossary"]):
+    if not (prof["defaults"] or prof["rules"] or prof["glossary"] or (include_examples and prof["examples"])):
         from . import lessons
         warn = lessons.warning()
         return ("no preferences yet: they come from the user's reviews of rendered videos (review, then "
@@ -440,6 +767,8 @@ def profile_text(purpose: str | None = None) -> str:
         bits = ([f"the music {show('duck', active_now['duck'])} between the voices"] if "duck" in active_now else []) \
             + ([f"fades out {show('music_fade', active_now['music_fade'])}"] if "music_fade" in active_now else [])
         lines.append(f"music: {' and '.join(bits)} for {where(purpose)}; render applies it to music tracks that do not say")
+    if "snap" in active_now:
+        lines.append(f"beat snapping: snap cuts to the {active_now['snap']} of the music for {where(purpose)} when cutting to a track")
     from . import lessons
     warn = lessons.warning()
     if warn:
@@ -462,6 +791,18 @@ def profile_text(purpose: str | None = None) -> str:
     if tentative:
         lines.append(f"{len(tentative)} tentative rule{'' if len(tentative) == 1 else 's'} seen in one video's review "
                      "so far: not used for planning; feedback lists them")
+    if include_examples:
+        cuts, revs = examples_for(purpose)
+        shown_cuts = _pick_distinct(cuts, REF_CUTS_SHOWN if purpose else len(cuts))
+        shown_revs = _pick_distinct(revs, REVISIONS_SHOWN if purpose else len(revs))
+        if shown_cuts:
+            lines.append("reference cuts the user approved" + (f" for {where(purpose)}" if purpose else "")
+                         + " (match their hook style, pacing, structure and selection bar; never copy topics or wording from earlier videos):")
+            lines += [_format_example(x) for x in shown_cuts]
+        if shown_revs:
+            lines.append("recent revisions the user made" + (f" for {where(purpose)}" if purpose else "")
+                         + " (what they changed in earlier drafts and why):")
+            lines += [_format_example(x) for x in shown_revs]
     if prof["glossary"]:
         lines.append("spellings index_video enforces in every video: "
                      + ", ".join(f"[{g['id']}] {g['term']}" for g in prof["glossary"]))
@@ -584,11 +925,11 @@ def spelling(idx: edit.Index, k: int, word: str) -> str | None:
     return " ".join(parts)
 
 
-def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list[dict], note: str,
-              kept: float | None = None) -> list[dict]:
+def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixes: list[dict], note: str,
+              kept: float | None = None, *, after: dict | None = None, seconds: dict | None = None,
+              output: str | None = None, source: str | None = None, instruction: str = "") -> list[dict]:
     """What the user may want remembered from one review: settings they changed, the length of their version,
-    names they spelled and their note. Content choices are left to the agent, which reads them through the
-    feedback tool and words them as rules."""
+    names they spelled, their note, and concrete revision or reference-cut examples."""
     out, at = [], where(purpose)
     for op in (o for o in ops if o["op"] == "set"):
         f, v = op["field"], op["to"]
@@ -607,6 +948,9 @@ def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list
         elif f == "music_fade" and v:
             out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
                         "label": f"Fade the music out over {v:g} s by default for {at}"})
+        elif f == "snap" and v:
+            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
+                        "label": f"Snap cuts to the {v} of the music by default for {at}"})
         elif f == "end_card" and bool(v) != bool(op["from"]):
             out.append({"kind": "defaults", "field": "card", "value": bool(v), "purpose": purpose,
                         "label": f"{'Close on an end card' if v else 'Leave out the end card'} by default for {at}"})
@@ -614,11 +958,28 @@ def proposals(idx: edit.Index, ops: list[dict], purpose: str | None, fixes: list
         out.append({"kind": "defaults", "field": "length", "value": round(kept, 1), "purpose": purpose,
                     "label": f"Aim for about {kept:.0f} s for {at}"})
     for x in fixes:
-        term = x["term"] if "term" in x else spelling(idx, x["k"], x["w"])
+        term = x["term"] if "term" in x else (spelling(idx, x["k"], x["w"]) if idx else None)
         if term:
             out.append({"kind": "glossary", "term": term, "was": x["was"], "label": f'Spell "{term}" this way in every video'})
     if note:
         out.append({"kind": "rules", "text": note, "purpose": purpose, "from": "note", "label": f'Remember your note: "{note}"'})
+    rev = revision_digest(ops, seconds, instruction or note)
+    if rev:
+        lbl = (f'Remember this revision for {at}: "{rev["instruction"]}"' if rev.get("instruction")
+               else f"Remember what you changed here as an example for {at}")
+        out.append({"kind": "examples", "example_kind": "revision", "purpose": purpose, "source": source,
+                    "output": output, **rev, "label": lbl})
+    if after:
+        dig = cut_digest(idx, after)
+        already = bool(output and reference_for(output))
+        if not already and (dig.get("script") or dig.get("summary")):
+            st = after.get("settings") or after
+            dur = round(kept, 1) if kept else (round(after["timeline"]["duration"], 1) if after.get("timeline") else None)
+            out.append({"kind": "examples", "example_kind": "cut", "purpose": purpose, "source": source,
+                        "output": output, "name": Path(output).name if output else None, "duration": dur,
+                        "size": st.get("size"), "captions": st.get("captions"), "end_card": st.get("end_card") or [],
+                        "pinned": False, "note": note or "", "digest": dig, "default_checked": False,
+                        "label": f"Use this clip as a reference cut for {at}"})
     q = None if note else ask(purpose, ops)
     return out + ([q] if q else [])
 
@@ -633,73 +994,209 @@ def log(entry: dict) -> dict:
     return entry
 
 
-def edits(output=None) -> list[dict]:
+def log_proposal_rejection(output: str, source: str | None, purpose: str | None,
+                           instruction: str, summary: str) -> dict:
+    """Record a finished proposal the user chose not to use ('Keep my draft')."""
+    return log({"kind": "proposal_rejected", "output": str(Path(output).expanduser().resolve()),
+                "source": source, "purpose": purpose, "instruction": " ".join(str(instruction or "").split()),
+                "summary": " ".join(str(summary or "").split()), "ops": [], "cost": None, "note": "", "proposals": []})
+
+
+def edits(output=None, *, include_rejected: bool = False) -> list[dict]:
     path = data_dir() / "edits.jsonl"
     rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    if not include_rejected:
+        rows = [e for e in rows if e.get("kind", "review") != "proposal_rejected"]
     return [e for e in rows if output is None or e["output"] == str(output)]
+
+
+def proposal_stats(purpose: str | None = None) -> dict:
+    """Count accepted and discarded proposals (optionally filtered to a purpose group)."""
+    rows = [e for e in edits(include_rejected=True)
+            if not purpose or (e.get("purpose") and related(purpose, e["purpose"]) > 0)]
+    accepted = sum(1 for e in rows if e.get("outcome") == "accepted")
+    rejected = sum(1 for e in rows if e.get("kind") == "proposal_rejected")
+    return {"accepted": accepted, "rejected": rejected, "total": accepted + rejected}
+
+
+def suggestions() -> list[dict]:
+    """Deterministic repeated-override suggestions across >= 2 distinct source videos, with zero LLM guessing."""
+    prof = profile()
+    dismissed = set(prof.get("dismissed") or [])
+    all_rows = edits(include_rejected=True)
+    by_group: dict[str, list[dict]] = {}
+    for e in all_rows:
+        p = e.get("purpose")
+        if p:
+            by_group.setdefault(where(p), []).append(e)
+    out = []
+    for grp, rows in by_group.items():
+        sample_purpose = rows[-1]["purpose"]
+        cur_defaults = defaults(sample_purpose)
+        active_rules, _ = rules_for(sample_purpose)
+        # 1. Repeated unkept setting overrides across >= 2 distinct source videos
+        setting_hits: dict[tuple[str, str], dict] = {}
+        for e in rows:
+            src = e.get("source") or e.get("output")
+            for op in e.get("ops") or []:
+                if op.get("op") != "set":
+                    continue
+                f, v = op["field"], op["to"]
+                if f == "end_card" and bool(v) != bool(op.get("from")):
+                    f, v = "card", bool(v)
+                if f not in (*DEFAULTABLE, "card", "reframe", "duck", "snap") or v is None:
+                    continue
+                if cur_defaults.get(f) == v:
+                    continue
+                vkey = json.dumps(v, sort_keys=True)
+                bucket = setting_hits.setdefault((f, vkey), {"field": f, "value": v, "sources": set(), "edits": []})
+                if src:
+                    bucket["sources"].add(src)
+                bucket["edits"].append(e["id"])
+        for (f, vkey), b in setting_hits.items():
+            if len(b["sources"]) < 2:
+                continue
+            key = f"setting:{grp}:{f}:{vkey}"
+            if key in dismissed:
+                continue
+            out.append({"key": key, "group": grp, "purpose": sample_purpose, "kind": "default",
+                        "label": f"Use {LABEL[f]} {show(f, b['value'])} by default for {grp}",
+                        "evidence": f"changed in {count(len(b['sources']), 'video')} ({', '.join(b['edits'][-4:])})",
+                        "item": {"kind": "defaults", "field": f, "value": b["value"], "purpose": sample_purpose}})
+        # 2. Repeated opening sentence/clip drop across >= 2 distinct source videos
+        open_sources, open_edits = set(), []
+        for e in rows:
+            cuts = (e.get("before") or {}).get("cuts") or []
+            if not cuts:
+                continue
+            start_t = cuts[0][0]
+            if any(o.get("op") == "drop" and o.get("s") is not None and abs(o["s"] - start_t) <= 1.5
+                   for o in e.get("ops") or []):
+                open_sources.add(e.get("source") or e.get("output"))
+                open_edits.append(e["id"])
+        has_open_rule = any(re.search(r"\b(open|opening|intro|greeting|start)\b", r["text"], re.I) for r in active_rules)
+        key_open = f"opening_drop:{grp}"
+        if len(open_sources) >= 2 and not has_open_rule and key_open not in dismissed:
+            text = "Cut opening setup and start directly on the main point"
+            out.append({"key": key_open, "group": grp, "purpose": sample_purpose, "kind": "rule",
+                        "label": f'Remember for {grp}: "{text}"',
+                        "evidence": f"you dropped the opening line in {count(len(open_sources), 'video')} ({', '.join(open_edits[-4:])})",
+                        "item": {"kind": "rules", "text": text, "purpose": sample_purpose}})
+        # 3. Repeated >=20% length shortening/lengthening without a stated target length
+        has_said_len = any(d["field"] == "length" and d.get("from") == "answer"
+                           and related(sample_purpose, d.get("purpose")) > 0 for d in prof["defaults"])
+        if not has_said_len:
+            short_src, short_vals, short_ids = set(), [], []
+            for e in rows:
+                sec = e.get("seconds") or {}
+                b_s, a_s = sec.get("before"), sec.get("after")
+                if b_s and a_s and b_s > 0 and a_s <= 0.8 * b_s:
+                    short_src.add(e.get("source") or e.get("output"))
+                    short_vals.append(a_s)
+                    short_ids.append(e["id"])
+            key_len = f"length_short:{grp}"
+            if len(short_src) >= 2 and key_len not in dismissed:
+                med = round(statistics.median(short_vals))
+                out.append({"key": key_len, "group": grp, "purpose": sample_purpose, "kind": "length",
+                            "label": f"Aim for about {med} s for {grp}",
+                            "evidence": f"you shortened {count(len(short_src), 'video')} by 20% or more ({', '.join(short_ids[-4:])})",
+                            "seconds": med})
+        # 4. Repeated rejected proposals on the same platform
+        rej = [e for e in rows if e.get("kind") == "proposal_rejected"]
+        rej_outs = {e.get("output") for e in rej}
+        key_rej = f"proposal_reject:{grp}"
+        if len(rej) >= 2 and len(rej_outs) >= 2 and key_rej not in dismissed:
+            out.append({"key": key_rej, "group": grp, "purpose": sample_purpose, "kind": "notice",
+                        "label": f"{len(rej)} proposed edits were discarded for {grp}: tighten your rules or pin a reference cut",
+                        "evidence": f"across {count(len(rej_outs), 'clip')}"})
+    return out
 
 
 def count(n: int, what: str) -> str:
     return f"{n} {what}{'' if n == 1 else 's'}"
 
 
-def feedback_text(output) -> str:
-    """The reviews of a rendered video the agent has not seen yet; marks them seen."""
-    out = str(Path(output).expanduser().resolve())
+def feedback_text(output=None, purpose: str | None = None) -> str:
+    """Unseen reviews (for one rendered video, or across recent videos for a purpose); marks them seen."""
     seen = set(_read("seen.json", []))
-    new = [e for e in edits(out) if e["id"] not in seen]
-    if not new:
-        n = len(edits(out))
-        return (f"no new review of {Path(out).name}" + (f" ({n} seen before)" if n else "")
-                + ": the user saves changes in the vidx app, which review opens")
+    if output is not None:
+        out = str(Path(output).expanduser().resolve())
+        all_for = edits(out, include_rejected=True)
+        new = [e for e in all_for if e["id"] not in seen]
+        if not new:
+            n = len(all_for)
+            return (f"no new review of {Path(out).name}" + (f" ({n} seen before)" if n else "")
+                    + ": the user saves changes in the vidx app, which review opens")
+    else:
+        all_for = [e for e in edits(include_rejected=True)
+                   if not purpose or (e.get("purpose") and related(purpose, e["purpose"]) > 0)]
+        new = [e for e in all_for if e["id"] not in seen]
+        if not new:
+            return "no new reviews" + (f" for {where(purpose)}" if purpose else "")
     kept = {}
-    for kind in ("defaults", "rules", "glossary"):
+    for kind in ("defaults", "rules", "glossary", "examples"):
         for item in profile()[kind]:
             kept.setdefault(item.get("edit"), []).append(f"[{item['id']}] {describe(item)}")
     lines = []
     for e in new:
-        lines.append(f"review {e['id']} of {Path(out).name}, saved {e['time']}"
+        name = Path(e["output"]).name
+        if e.get("kind") == "proposal_rejected":
+            lines.append(f"discarded proposal {e['id']} on {name}, {e['time']}"
+                         + (f" (purpose: {e['purpose']})" if e.get("purpose") else "") + ":")
+            if e.get("instruction"):
+                lines.append(f'- user asked: "{e["instruction"]}"')
+            if e.get("summary"):
+                lines.append(f'- agent proposed: "{e["summary"]}" (user kept their own draft)')
+            continue
+        lines.append(f"review {e['id']} of {name}, saved {e['time']}"
                      + (f" (purpose: {e['purpose']})" if e.get("purpose") else "") + ":")
+        if e.get("instruction"):
+            lines.append(f'- user asked the assistant: "{e["instruction"]}"'
+                         + (f" ({e['outcome']})" if e.get("outcome") else ""))
         if e.get("seconds") and e["seconds"].get("before") is not None and e["seconds"].get("after") is not None:
             lines.append(f"- the clip played {e['seconds']['before']:g} s of speech; the user's version plays "
                          f"{e['seconds']['after']:g} s")
         lines += [f"- {say(op)}" for op in e["ops"]] or ["- no changes"]
-        c = e["cost"]
-        lines.append(f"edit cost {c['total']}: {count(c['words'], 'word')} of speech, "
-                     f"{count(c['settings'], 'setting')}, {count(c['spellings'], 'caption word')}"
-                     + (f", {count(c['clips'], 'clip, sound or text change')}" if c.get("clips") else ""))
+        c = e.get("cost") or {}
+        if c:
+            lines.append(f"edit cost {c['total']}: {count(c['words'], 'word')} of speech, "
+                         f"{count(c['settings'], 'setting')}, {count(c['spellings'], 'caption word')}"
+                         + (f", {count(c['clips'], 'clip, sound or text change')}" if c.get("clips") else ""))
         if e.get("note"):
             lines.append(f'the user\'s note: "{e["note"]}"')
         if kept.get(e["id"]):
             lines.append("kept as preferences: " + "; ".join(kept[e["id"]]))
-    last, purpose = new[-1]["id"], new[-1].get("purpose")
+    reviews_only = [e for e in new if e.get("kind", "review") != "proposal_rejected"]
+    last_entry = reviews_only[-1] if reviews_only else new[-1]
+    last, eff_purpose = last_entry["id"], last_entry.get("purpose") or purpose
     sources = {e["id"]: e["source"] for e in edits()}
-    rules, tentative = rules_for(purpose, sources)
-    q = ask(purpose, [o for e in new for o in e["ops"]])
-    if q and not any(p.get("kind") == "ask" for e in new for p in e.get("proposals", [])):  # the app asked already
+    rules, tentative = rules_for(eff_purpose, sources)
+    q = ask(eff_purpose, [o for e in reviews_only for o in e["ops"]])
+    if q and not any(p.get("kind") == "ask" for e in reviews_only for p in e.get("proposals", [])):  # the app asked already
         if q["content"]:
-            lines.append(f"The user has not said yet what {where(purpose)} should keep. Ask them in one short question, offering "
+            lines.append(f"The user has not said yet what {where(eff_purpose)} should keep. Ask them in one short question, offering "
                          "your clearest reading of these changes as a suggestion, and remember their answer with confirmed=true "
                          f"and review={last} (replaces=[the tentative rule's id] if they take one). One sentence from the user "
                          "teaches more than many reviews.")
         if q["length"]:
-            lines.append(f"Ask too how long {where(purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
+            lines.append(f"Ask too how long {where(eff_purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
                          if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
-    lines.append(f"{Path(out).name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
+    target_name = Path(last_entry["output"]).name
+    lines.append(f"{target_name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
                  "length itself. For what these changes show about content, tone or pacing that would hold for other "
-                 f"{where(purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "
+                 f"{where(eff_purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "
                  f"review={last} and replaces=[its id]; otherwise remember it with review={last} as a new tentative rule. "
                  "A rule applies once reviews of two different videos support it. If it contradicts a rule, ask the user "
                  "which to keep and remember that one with replaces=[the other id]. Pass confirmed=true only when the "
                  "user asks you outright to remember something.")
     if tentative:
-        lines.append(f"tentative rules for {where(purpose)}:")
+        lines.append(f"tentative rules for {where(eff_purpose)}:")
         lines += [f"- [{r['id']}] {r['text']} (seen in {Path(sources.get(r['support'][0], '?')).name})" if r.get("support")
                   else f"- [{r['id']}] {r['text']}" for r in tentative[:10]]
     if rules:
-        lines.append(f"rules for {where(purpose)}: " + "; ".join(f"[{r['id']}] {r['text']}" for r in rules[:RULES_SHOWN * 2]))
-        if purpose and len(rules) > RULES_SHOWN:
-            lines.append(f"there are {len(rules)} rules for {where(purpose)}, more than {RULES_SHOWN}: merge those that "
+        lines.append(f"rules for {where(eff_purpose)}: " + "; ".join(f"[{r['id']}] {r['text']}" for r in rules[:RULES_SHOWN * 2]))
+        if eff_purpose and len(rules) > RULES_SHOWN:
+            lines.append(f"there are {len(rules)} rules for {where(eff_purpose)}, more than {RULES_SHOWN}: merge those that "
                          "overlap with remember and replaces, keeping what they say")
     with locked():
         _write(data_dir() / "seen.json", sorted(seen | {e["id"] for e in new}))

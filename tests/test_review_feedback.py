@@ -3,8 +3,8 @@ import json
 import threading
 import unittest
 
-from vidx import app, edit, feedback, proposals, render, review
-from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
+from vidx import app, edit, feedback, lessons, proposals, render, review
+from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
 class TestReviewAndFeedback(IsolatedTestCase):
@@ -172,6 +172,163 @@ class TestDraftProposal(IsolatedTestCase):
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["note"], body["note"])
         self.assertEqual(entries[0]["after"]["cuts"], [[c["in"], c["out"]] for c in reversed(video)])
+        self.assertEqual(entries[0]["instruction"], "Shorten the ending")
+        self.assertEqual(entries[0]["outcome"], "accepted")
+        self.assertTrue(any(p["kind"] == "examples" and p["example_kind"] == "revision" for p in result["proposals"]))
+
+    def test_discarded_proposal_logged_without_polluting_manual_edits(self):
+        src = make_video(self.media_dir / "talk.mp4").resolve()
+        make_index(src, sample_words())
+        out = (self.root / "clip.mp4").resolve()
+        video = [{"source": str(src), "in": 0.1, "out": 1.3}, {"source": str(src), "in": 1.5, "out": 2.8}]
+        render.render_timeline({"video": video, "captions": True, "purpose": "LinkedIn reel"}, out)
+        body = {"version": str(review.record(out)["mtime"]), "clips": [{"i": 0}, {"i": 1}],
+                "settings": {"captions": True}}
+
+        p = proposals.Proposal(str(out), body, "Open on the second sentence", "codex", None)
+        p.finish(json.dumps({"changes": {"video": [video[1], video[0]]}, "at": 0, "summary": "Moved sentence 2 first."}))
+        p.run.set(status="done")
+        p.discard()
+
+        self.assertEqual(feedback.edits(out), [])
+        all_rows = feedback.edits(out, include_rejected=True)
+        self.assertEqual(len(all_rows), 1)
+        self.assertEqual(all_rows[0]["kind"], "proposal_rejected")
+        self.assertEqual(all_rows[0]["instruction"], "Open on the second sentence")
+        self.assertEqual(feedback.proposal_stats("LinkedIn post"), {"accepted": 0, "rejected": 1, "total": 1})
+        fb_text = feedback.feedback_text(out)
+        self.assertIn("discarded proposal", fb_text)
+        self.assertIn("Open on the second sentence", fb_text)
+
+
+class TestGroundedEditorialMemory(IsolatedTestCase):
+    def test_reference_cuts_platform_isolation_distinct_sources_and_non_speech_digest(self):
+        outs = []
+        for idx_i, (purpose, fname) in enumerate((
+            ("LinkedIn reel for managers", "li-1.mp4"),
+            ("LinkedIn post for team leads", "li-2.mp4"),
+            ("LinkedIn video for people managers", "li-3.mp4"),
+            ("TikTok clip", "tt-1.mp4"),
+        ), 1):
+            src = make_video(self.media_dir / f"talk-{idx_i}.mp4", duration=3.0)
+            make_index(src, sample_words())
+            out = self.root / fname
+            render.render_timeline({
+                "size": "640x360", "fps": 30, "captions": True, "purpose": purpose,
+                "video": [{"source": str(src), "in": 0.13, "out": 2.75}],
+            }, out)
+            outs.append(feedback.add_reference(out, note=f"Ref {idx_i}"))
+
+        self.assertTrue(outs[0]["id"].startswith("x"))
+        self.assertEqual(outs[0]["digest"]["mode"], "speech")
+        self.assertIn("Hello world.", outs[0]["digest"]["opening"])
+
+        # LinkedIn profile sees at most REF_CUTS_SHOWN (2) cuts: closest purpose match (x1) + newest tie (x3), zero TikTok.
+        li_prof = feedback.profile_text("LinkedIn reel")
+        self.assertIn("reference cuts the user approved", li_prof)
+        self.assertIn(outs[0]["id"], li_prof)
+        self.assertIn(outs[2]["id"], li_prof)
+        self.assertNotIn(outs[1]["id"], li_prof)
+        self.assertNotIn(outs[3]["id"], li_prof)
+        self.assertNotIn("reference cuts", feedback.profile_text("LinkedIn reel", include_examples=False))
+
+        # Forget removes xN cleanly.
+        msg = feedback.forget(outs[2]["id"])
+        self.assertIn(outs[2]["id"], msg)
+        self.assertIsNone(feedback.reference_for(self.root / "li-3.mp4"))
+
+        # Non-speech beat-snapped montage reference cut & review length learning.
+        broll = make_video(self.media_dir / "broll.mp4", duration=4.0, silent=True)
+        song = make_music(self.media_dir / "song.wav", duration=6.0, bpm=120.0)
+        montage = self.root / "montage.mp4"
+        render.render_timeline({
+            "size": "640x360", "fps": 30, "captions": False, "purpose": "YouTube montage",
+            "snap": "beats",
+            "video": [
+                {"source": str(broll), "in": 0.0, "out": 1.6},
+                {"source": str(broll), "in": 1.6, "out": 3.2, "transition": {"type": "fade", "duration": 0.4}},
+            ],
+            "audio": [{"source": str(song), "start": 0, "in": 0, "end": 2.8, "fade_out": 0.5}],
+        }, montage)
+        m_ref = feedback.add_reference(montage, note="Fast beat-cut opener")
+        self.assertEqual(m_ref["digest"]["mode"], "timeline")
+        self.assertEqual(m_ref["digest"]["snap"], "beats")
+        self.assertEqual(m_ref["digest"]["clips"], 2)
+
+        # Saving a review on a non-speech montage still proposes length learning.
+        st = review.state(str(montage))
+        saved = review.save(str(montage), {
+            "version": str(st["version"]),
+            "clips": [{"i": 0, "in": 0.0, "out": 1.5}, {"i": 1, "in": 1.6, "out": 3.0}],
+            "settings": {**st["settings"], "captions": False},
+        }, threading.Lock())
+        self.assertTrue(any(p.get("field") == "length" for p in saved["proposals"]))
+
+    def test_external_video_import_as_reference(self):
+        import subprocess
+        from vidx import media
+        ext = self.media_dir / "external-favorite.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
+                        "-i", "color=c=0x1f2b40:s=640x360:r=30:d=2.5",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-an", str(ext)], check=True)
+        item = feedback.add_reference(ext, purpose="Instagram reel", note="Clean pacing")
+        self.assertTrue(item["imported"])
+        self.assertEqual(item["digest"]["mode"], "timeline")
+        self.assertIn(item["id"], feedback.profile_text("Instagram reel"))
+
+    def test_deterministic_suggestions_and_cross_clip_feedback(self):
+        # Two reviews of the SAME source video must NOT trigger repeated-override suggestions.
+        for k in (1, 2):
+            feedback.log({
+                "output": f"/tmp/same-{k}.mp4", "source": "/tmp/talkA.mp4", "purpose": "LinkedIn reel",
+                "before": {"cuts": [[10.0, 25.0], [30.0, 60.0]]}, "after": {"cuts": [[30.0, 60.0]]},
+                "ops": [{"op": "set", "field": "fit", "from": "crop", "to": "blur"},
+                        {"op": "drop", "s": 10.2, "text": "Welcome everyone."}],
+                "cost": {"words": 20, "settings": 1, "spellings": 0, "clips": 0, "total": 21},
+                "seconds": {"before": 45.0, "after": 30.0}, "note": "", "proposals": [],
+            })
+        self.assertEqual(feedback.suggestions(), [])
+
+        # A second distinct source video triggers setting, opening_drop, and length_short suggestions.
+        feedback.log({
+            "output": "/tmp/other.mp4", "source": "/tmp/talkB.mp4", "purpose": "LinkedIn post for managers",
+            "before": {"cuts": [[5.0, 20.0], [25.0, 50.0]]}, "after": {"cuts": [[25.0, 50.0]]},
+            "ops": [{"op": "set", "field": "fit", "from": "crop", "to": "blur"},
+                    {"op": "drop", "s": 5.1, "text": "Good morning."}],
+            "cost": {"words": 15, "settings": 1, "spellings": 0, "clips": 0, "total": 16},
+            "seconds": {"before": 40.0, "after": 25.0}, "note": "", "proposals": [],
+        })
+        # Separate TikTok review to verify cross-clip feedback filtering.
+        feedback.log({
+            "output": "/tmp/tt.mp4", "source": "/tmp/talkC.mp4", "purpose": "TikTok clip",
+            "before": {}, "after": {}, "ops": [],
+            "cost": {"words": 0, "settings": 0, "spellings": 0, "clips": 0, "total": 0},
+            "seconds": {"before": 30.0, "after": 30.0}, "note": "", "proposals": [],
+        })
+
+        sugs = feedback.suggestions()
+        kinds = {s["kind"] for s in sugs}
+        self.assertEqual(kinds, {"default", "rule", "length"})
+
+        # Dismissing removes only that suggestion.
+        first_key = sugs[0]["key"]
+        feedback.dismiss(first_key)
+        self.assertTrue(all(s["key"] != first_key for s in feedback.suggestions()))
+
+        # Cross-clip feedback(output=None, purpose=...) reads all unseen LinkedIn reviews and skips TikTok.
+        text = feedback.feedback_text(None, purpose="LinkedIn video")
+        self.assertIn("same-1.mp4", text)
+        self.assertIn("other.mp4", text)
+        self.assertNotIn("tt.mp4", text)
+        self.assertIn("no new reviews", feedback.feedback_text(None, purpose="LinkedIn video"))
+
+    def test_simusers_consensus_sentences(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("simusers", "eval/simusers.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        got = mod.consensus_sentences([[1, 2, 5, 9], [1, 5, 6, 9], [2, 5, 9, 10]])
+        self.assertEqual(got, [1, 2, 5, 9])
 
 
 if __name__ == "__main__":

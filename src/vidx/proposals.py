@@ -8,8 +8,8 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import edit, review, runs, timeline
-from .render import _defaults, record_path, render_timeline, review_settings, save_record, speech_of
+from . import edit, feedback, review, runs, timeline
+from .render import _defaults, index_of, record_path, render_timeline, review_settings, save_record, speech_of
 
 
 def draft_speech(n, fixes):
@@ -34,8 +34,13 @@ class Proposal:
     def __init__(self, output, body, text, agent, model):
         self.output = Path(output).resolve()
         self.body = body
+        self.request_text = " ".join(str(text or "").split())
+        self.summary = ""
         self.accepted = None
+        self.discarded = False
         rec = review._current_render(output, body)
+        self.source = rec.get("source")
+        self.purpose = rec.get("settings", {}).get("purpose")
         tl, _ = _defaults(review._edited_timeline(rec, body, cache(edit.Index)), True)
         self.timeline = tl
         normalized = timeline.normalize(tl)
@@ -80,6 +85,7 @@ class Proposal:
         if not isinstance(proposal, dict) or not isinstance(proposal.get("changes"), dict):
             raise ValueError(message)
         summary = str(proposal.get("summary") or "Proposed edit.")
+        self.summary = summary
         if proposal["changes"]:
             self.run.emit("step", id="proposal-render", state="running", doing="Rendering the proposed edit")
             try:
@@ -140,15 +146,32 @@ class Proposal:
             for _, _, backup in backups:
                 if backup:
                     backup.unlink(missing_ok=True)
-        # Attribute only the edits already present at handoff to the human reviewer.
+        # Attribute only the edits already present at handoff to the human reviewer, while recording
+        # the user's instruction and accepted proposal delta so later clips learn why the cut changed.
         self.accepted = {"problems": rec["clipped"]}
         try:
             fixes = review.apply_fixes(self.body, cache(edit.Index))
+            idx = index_of(rec["source"]) if rec.get("source") else None
+            prop_ch = feedback.changes(idx, self.manual_settings, rec["settings"], [])
             self.accepted.update(review.log_review(str(self.output), old, self.manual_settings,
-                                                   self.manual_duration, self.body, fixes))
+                                                   self.manual_duration, self.body, fixes, final_rec=rec,
+                                                   instruction=self.request_text, outcome="accepted",
+                                                   proposal_summary=self.summary, proposal_ops=prop_ch["ops"]))
         except (OSError, LookupError, ValueError) as err:
             self.accepted["warning"] = f"Saved the cut. Could not record all review details: {err}"
         return self.accepted
+
+    def discard(self):
+        """Log a finished proposal the user chose not to use ('Keep my draft'), then clean up."""
+        if (not self.discarded and self.accepted is None and self.run.meta["status"] == "done"
+                and self.record.is_file()):
+            self.discarded = True
+            try:
+                feedback.log_proposal_rejection(str(self.output), self.source, self.purpose,
+                                                self.request_text, self.summary)
+            except OSError:
+                pass
+        self.close()
 
     def close(self):
         runs.cancel(self.run)

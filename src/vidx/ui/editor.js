@@ -411,6 +411,27 @@ export async function editor(kind, id, panel) {
       disabled: !isDirtyNow || !!ui.busy || !server.clip, onclick: () => saveEdit() },
       ui.busy ? [h("span", { class: "spin" }), h("span", { class: "save-detail" }, ui.busy)]
         : h("span", {}, "Save", h("span", { class: "save-detail" }, " and render")));
+    const refPinned = !!server.clip?.reference_id;
+    const refBtn = server.clip ? h("button", {
+      class: refPinned ? "ref-btn pinned" : "quiet ref-btn",
+      "aria-pressed": String(refPinned),
+      "aria-label": refPinned ? "Remove reference cut" : "Use as reference cut",
+      disabled: !!ui.busy,
+      onclick: async () => {
+        try {
+          if (server.clip.reference_id) {
+            await api("forget", { id: server.clip.reference_id });
+            server.clip.reference_id = null;
+            toast("Removed from reference cuts.");
+          } else {
+            const r = await api("examples", { clip_id: server.clipId });
+            server.clip.reference_id = r.example.id;
+            toast("Saved as a reference cut for future clips.");
+          }
+          drawTop();
+        } catch (err) { toast(err.message, true); }
+      },
+    }, icon("bookmark"), h("span", { class: "label" }, refPinned ? "Reference" : "Use as reference")) : null;
     topbar({
       crumb: [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, title()),
         server.clip ? ` from ${server.clip.source_name}` : server.run ? ` from ${server.run.video.split("/").pop()}` : ""],
@@ -420,6 +441,7 @@ export async function editor(kind, id, panel) {
         hist?.future.length ? h("button", { class: "quiet", title: "Redo (Cmd+Shift+Z)", "aria-label": "Redo", disabled: ui.busy, onclick: () => stepHistory(true, true) },
           icon("redo"), h("span", { class: "label" }, "Redo")) : null,
         server.clip && isDirtyNow ? h("button", { class: "quiet", disabled: ui.busy, onclick: discardDraft }, "Discard") : null,
+        refBtn,
         server.clip ? h("button", { "aria-label": "Show in Finder", onclick: () => api("reveal", { path: server.clip.output }).catch((err) => toast(err.message, true)) },
           icon("folder"), h("span", { class: "label" }, "Show in Finder")) : null,
         server.clip ? save : null,
@@ -1120,7 +1142,7 @@ export async function editor(kind, id, panel) {
     const c = r.cost;
     const props = r.proposals.filter((p) => p.kind !== "ask");
     const ask = r.proposals.find((p) => p.kind === "ask");
-    const boxes = props.map(() => h("input", { type: "checkbox", checked: true }));
+    const boxes = props.map((p) => h("input", { type: "checkbox", checked: p.default_checked !== false }));
     const keepList = h("div", { class: "keep" }, props.map((p, i) => h("label", {}, boxes[i], h("span", {}, p.label))));
     const keepBtn = h("button", {
       onclick: async () => {
@@ -1128,6 +1150,8 @@ export async function editor(kind, id, panel) {
           const k = await api("keep", { items: props.filter((_, i) => boxes[i].checked) });
           r.kept = k.kept.length;
           r.proposals = r.proposals.filter((p) => p.kind === "ask");
+          const pinned = (k.kept || []).find((x) => x.example_kind === "cut" && x.output === server.clip?.output);
+          if (pinned && server.clip) { server.clip.reference_id = pinned.id; drawTop(); }
           drawSide();
           toast(k.kept.length ? `Kept ${plural(k.kept.length, "preference")} for next time.` : "Nothing new to keep.");
         } catch (err) { toast(err.message, true); }

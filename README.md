@@ -109,9 +109,9 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `check_video` | Reads the burned-in captions with OCR and compares them with the speech: wrong words, captions that stay past a cut, edges that clip a word. Then measures the sound: loudness, peaks, silent stretches, and how many cuts land on a beat of the music. |
 | `app` | Opens the vidx app in your browser. With `model`, clips started there run on that model. |
 | `review` | Opens a rendered video in the vidx app in your browser. |
-| `feedback` | Tells the agent what you changed in the app: passages and clips dropped, added or trimmed, caption words corrected, settings, the music level, your note, and the edit cost. |
-| `profile` | Your preferences: setting defaults, rules and spellings, the ones related to the video's purpose first. |
-| `remember`, `forget` | Add a rule, merge rules or replace one, keep a setting as a default (`settings`, as the app's review keeps them) or the length the user asked for (`seconds`), or remove a preference by its id. Anything the user can do in the app, the agent can do with the tools. A rule the agent infers from one review stays tentative until a review of another video supports it, or you ask outright to remember it. |
+| `feedback` | Tells the agent what you changed in the app (for one rendered video, or unseen reviews across recent clips): passages and clips dropped, added or trimmed, caption words corrected, settings, the music level, proposal instructions and discarded proposals, your note, and the edit cost. |
+| `profile` | Your preferences: setting defaults, rules, approved reference cuts, recent revision examples and spellings, the ones related to the video's purpose first. |
+| `remember`, `forget` | Add a rule, merge rules or replace one, save a finished clip as an approved reference cut (`reference`), keep a setting as a default (`settings`, as the app's review keeps them) or the length the user asked for (`seconds`), or remove a preference by its id. Anything the user can do in the app, the agent can do with the tools. A rule the agent infers from one review stays tentative until a review of another video supports it, or you ask outright to remember it. |
 
 ## Timelines
 
@@ -174,7 +174,9 @@ In **Source transcript**, click a sentence’s time to hear it in the original r
 
 Choose **Preview changes** to watch the unsaved edit or **Play** beside a passage to start there. In the player, choose **Edit here** when you hear a word you want to change. It pauses playback and opens that word’s cut and spelling controls. During a pause it selects the clip, and on the end card it opens the card text. **Save and render** writes the new version to the same file.
 
-Each save is logged with what changed, the length before and after, and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The app then offers what to remember: a changed size, fit, captions, caption look, end card, music level, whether crops follow the subject, whether music comes up between the voices and how it fades out, as a default, the length of your version, a corrected name as a spelling for every video, and your note as a rule. Nothing is kept without your tick.
+Each save is logged with what changed, the length before and after, and its edit cost: the word-level edit distance between the speech the two versions play, plus one per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed, after PRELUDE ([Gao et al., NeurIPS 2024](https://arxiv.org/abs/2404.15269)). A falling cost over many videos means the edits need less fixing. The app then offers what to remember: a changed size, fit, captions, caption look, end card, music level, whether crops follow the subject, whether music comes up between the voices, its fade and beat snapping, as a default, the length of your version (for both spoken clips and multi-track timelines), a corrected name as a spelling for every video, your note as a rule, and concrete revision examples or an approved reference cut. Nothing is kept without your tick. You can also mark any saved clip as a **Reference** in the editor, or import an existing finished video under **What vidx remembers** (`vidx reference`).
+
+Accepted and discarded draft proposals record what you asked the assistant to change so future runs see why a cut changed. **What vidx remembers** shows every typed default, rule, reference cut, revision example, spelling, deterministic repeated-override suggestion (seen across two or more different videos) and recurring check pattern in one place, where each item can be kept, dismissed or forgotten.
 
 Until you have said what clips for a platform should keep and how long they should be, a save that changed what is said also asks: "What should YouTube clips keep, and what should they cut?", with the agent's tentative rules for that platform as answers you can pick or reword, and a length in seconds. Your answer applies from the next clip: the rule comes before the rules the agent inferred, and the length replaces the one learned from your kept clips. vidx asks because a few reviews' changes are too weak a signal to infer content taste from, and because you keep a clip once it is near enough, so kept lengths run long. When you work through Claude Code or Codex instead of the app, `feedback` tells the agent to ask you the same question.
 
@@ -211,6 +213,7 @@ vidx check clip.mp4
 vidx review clip.mp4
 vidx feedback clip.mp4
 vidx profile --purpose "LinkedIn reel"
+vidx reference clip.mp4 --purpose "LinkedIn reel" --note "Direct hook and tight pacing"
 vidx remember "Keep the audience's laughter after a punchline" --purpose "LinkedIn reel"
 vidx forget r3
 ```

@@ -40,7 +40,7 @@ from vidx import edit, feedback
 
 HERE = Path(__file__).resolve().parent
 SPEC = json.loads((HERE / "preferences.json").read_text())
-METHODS = ("none", "cipher", "vidx", "vidx-len", "oracle")
+METHODS = ("none", "cipher", "vidx-v6", "vidx", "vidx-critique", "vidx-len", "oracle")
 PLANNER = "claude-sonnet-5-5"
 USER = "gpt-6.2-sol"
 CODEX = os.environ.get("VIDX_EVAL_CODEX") or shutil.which("codex") or \
@@ -207,6 +207,10 @@ RULES_SYSTEM = ('You are the editing assistant in vidx. After the user reviews a
 USER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["satisfied", "sentences"],
                "properties": {"satisfied": {"type": "boolean"}, "sentences": {"type": "array", "items": {"type": "integer"}}}}
 
+CRITIQUE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["satisfied", "sentences", "critique"],
+                   "properties": {"satisfied": {"type": "boolean"}, "sentences": {"type": "array", "items": {"type": "integer"}},
+                                  "critique": {"type": "string"}}}
+
 
 def transcript(idx: edit.Index, times=True) -> str:
     return "\n".join(f"[{s['i']}] " + (f"{s['s']:.1f}s " if times else "") + f"({s['e'] - s['s']:.1f} s) {s['text']}"
@@ -229,10 +233,14 @@ def plan_clip(idx: edit.Index, task: dict, memory: str, cwd: Path) -> tuple[dict
     return claude(PLAN_SYSTEM, prompt, cwd)
 
 
-def user_edit(idx: edit.Index, task: dict, ctx: dict, ids: list[int], cwd: Path) -> tuple[list[int], bool, dict]:
+def _user_edit_once(idx: edit.Index, task: dict, ctx: dict, ids: list[int], cwd: Path,
+                    with_critique: bool = False) -> tuple[list[int], bool, str, dict]:
     lo, hi = round(ctx["length"] * 0.85), round(ctx["length"] * 1.15)
     shown = "\n".join(f"[{i}] ({idx.sentences[i]['e'] - idx.sentences[i]['s']:.1f} s) {idx.sentences[i]['text']}"
                       for i in ids) or "(nothing)"
+    extra = ("\nAlso include critique: if you changed the clip, write one short editing request (at most 15 words) "
+             "describing what you changed in THIS clip, as you would type in an assistant box, without stating a "
+             "general rule. Leave critique empty if satisfied." if with_critique else "")
     prompt = (f"You are reviewing a clip that an editing assistant cut for you from a recorded talk. This is what you "
               f"want from clips for this purpose, which the assistant was not told:\n{ctx['content']}\n"
               f"Length: about {ctx['length']} seconds; anything from {lo} to {hi} seconds is fine.\n\n"
@@ -242,9 +250,38 @@ def user_edit(idx: edit.Index, task: dict, ctx: dict, ids: list[int], cwd: Path)
               "Decide whether the clip already gives you what you want in content and length. If it does, return its "
               "sentence ids unchanged with satisfied true. If it does not, change it as little as you can until it "
               "does: remove, add or reorder whole sentences, and keep every sentence that already fits. Return the "
-              "sentence ids of your version in play order.")
-    answer, usage = codex(prompt, USER_SCHEMA, cwd)
-    return clean(answer.get("sentences"), len(idx.sentences)), bool(answer.get("satisfied")), usage
+              f"sentence ids of your version in play order.{extra}")
+    answer, usage = codex(prompt, CRITIQUE_SCHEMA if with_critique else USER_SCHEMA, cwd)
+    critique = " ".join(str(answer.get("critique") or "").split()) if with_critique else ""
+    return clean(answer.get("sentences"), len(idx.sentences)), bool(answer.get("satisfied")), critique, usage
+
+
+def consensus_sentences(ballots: list[list[int]]) -> list[int]:
+    """Keep sentences selected by a majority of votes, ordered by their median position across ballots."""
+    if len(ballots) == 1:
+        return ballots[0]
+    need = (len(ballots) + 1) // 2
+    counts = Counter(i for b in ballots for i in b)
+    kept = [i for i, c in counts.items() if c >= need]
+    if not kept:
+        return ballots[0]
+    pos = lambda i: sorted(b.index(i) for b in ballots if i in b)
+    return sorted(kept, key=lambda i: (pos(i)[len(pos(i)) // 2], i))
+
+
+def user_edit(idx: edit.Index, task: dict, ctx: dict, ids: list[int], cwd: Path,
+              with_critique: bool = False, votes: int = 1) -> tuple[list[int], bool, str, list[dict]]:
+    if votes <= 1:
+        sids, sat, crit, u = _user_edit_once(idx, task, ctx, ids, cwd, with_critique)
+        return sids, sat, crit, [u]
+    with ThreadPoolExecutor(votes) as ex:
+        got = list(ex.map(lambda _: _user_edit_once(idx, task, ctx, ids, cwd, with_critique), range(votes)))
+    usages = [g[3] for g in got]
+    if sum(1 for g in got if g[1]) > votes / 2:
+        return list(ids), True, "", usages
+    sids = consensus_sentences([g[0] for g in got])
+    crit = next((g[2] for g in got if g[2]), "")
+    return sids, False, crit, usages
 
 
 ANSWER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answer", "pick", "seconds"],
@@ -296,10 +333,12 @@ def memory_for(method: str, task: dict, ctx: dict, store: list[dict]) -> str:
         return oracle_text(ctx)
     if method == "cipher":
         return nearest(store, task["purpose"]) or ""
-    if method == "vidx":
-        return feedback.profile_text(task["purpose"])
+    if method == "vidx-v6":
+        return feedback.profile_text(task["purpose"], include_examples=False)
+    if method in ("vidx", "vidx-critique"):
+        return feedback.profile_text(task["purpose"], include_examples=True)
     if method == "vidx-len":
-        text, kept = feedback.profile_text(task["purpose"]), kept_length(store, task["purpose"])
+        text, kept = feedback.profile_text(task["purpose"], include_examples=False), kept_length(store, task["purpose"])
         return text + (f"\nlength: the user kept about {kept[0]:.0f} s for {kept[1]}" if kept else "")
     return ""
 
@@ -314,25 +353,28 @@ def kept_length(store: list[dict], purpose: str) -> tuple[float, str] | None:
     return hits[len(hits) // 2], next(x["purpose"] for r, x in scored if r == best)
 
 
-def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: list[dict]) -> dict:
+def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: list[dict],
+              votes: int = 1) -> dict:
     idx, ctx, talk = index(sources, task["talk"]), SPEC["contexts"][task["context"]], SPEC["talks"][task["talk"]]
     cwd = out / "cwd"
     memory = memory_for(method, task, ctx, store)
     plan, u_plan = plan_clip(idx, task, memory, cwd)
     ids = clean(plan.get("sentences"), len(idx.sentences))
     vidx_like = method.startswith("vidx")
+    grounded = method in ("vidx", "vidx-critique")
+    with_critique = method == "vidx-critique"
     usage = [u_plan]
-    if method == "vidx" and (why := feedback.too_long(task["purpose"], seconds(idx, ids))):
+    if method in ("vidx-v6", "vidx", "vidx-critique") and (why := feedback.too_long(task["purpose"], seconds(idx, ids))):
         plan, u_again = plan_clip(idx, task, memory + f"\nplan_cuts reported on your first plan: {why}", cwd)
         ids, usage = clean(plan.get("sentences"), len(idx.sentences)), [u_plan, u_again]
     before = {"cuts": cuts_of(idx, ids), **settings(plan, idx, feedback.defaults(task["purpose"]) if vidx_like else {})}
-    user_ids, satisfied, u_user = user_edit(idx, task, ctx, ids, cwd)
+    user_ids, satisfied, critique, u_user = user_edit(idx, task, ctx, ids, cwd, with_critique=with_critique, votes=votes)
     after = {**user_settings(before, ctx, talk, source_size(idx)), "cuts": cuts_of(idx, user_ids)}
     ch = feedback.changes(idx, before, after, [])
     rec = {"round": n, "method": method, **task, "memory": memory, "plan": plan, "ids": ids, "before": before,
            "seconds": round(seconds(idx, ids), 1), "user_ids": user_ids, "satisfied": satisfied, "after": after,
-           "user_seconds": round(seconds(idx, user_ids), 1), "changes": [feedback.say(o) for o in ch["ops"]],
-           "cost": ch["cost"], "usage": [*usage, u_user]}
+           "user_seconds": round(seconds(idx, user_ids), 1), "critique": critique,
+           "changes": [feedback.say(o) for o in ch["ops"]], "cost": ch["cost"], "usage": [*usage, *u_user]}
     if method == "cipher":  # CIPHER keeps an inferred preference per context; an accepted clip keeps what it used
         pref = memory or None
         if ch["ops"]:
@@ -351,16 +393,20 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
         rec["learned"] = pref
     elif vidx_like:  # the product's loop: review log, proposals the user ticks, rules the agent writes
         key = str((out / f"clip-{n:02d}.mp4").resolve())
-        new = method == "vidx"  # the product as it is now; vidx-len replays milestone 2's loop
-        props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None)
+        new = method in ("vidx-v6", "vidx", "vidx-critique")
+        props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None,
+                                   after=after if grounded else None, seconds=ch["seconds"], output=key,
+                                   source=idx.source, instruction=critique if with_critique else "")
         entry = feedback.log({"output": key, "source": idx.source, "purpose": task["purpose"], "before": before,
-                              "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": "",
-                              "proposals": props})
-        kept = feedback.keep([{**p, "edit": entry["id"]} for p in props])
+                              "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"],
+                              "note": "", "instruction": critique if with_critique else "", "proposals": props})
+        keep_props = [p for p in props if p["kind"] != "ask" and (grounded or p["kind"] != "examples")]
+        kept = feedback.keep([{**p, "edit": entry["id"]} for p in keep_props])
         rules = []
         if ch["ops"]:
             # the simulated user cannot be asked, so every rule goes in unconfirmed, as the feedback text says
-            prompt = (f"{feedback.feedback_text(key)}\n\nThe user's profile now:\n{feedback.profile_text(task['purpose'])}"
+            prompt = (f"{feedback.feedback_text(key)}\n\nThe user's profile now:\n"
+                      f"{feedback.profile_text(task['purpose'], include_examples=grounded)}"
                       f"\n\nWrite what these changes show for {task['purpose']} clips as at most three short rules, one "
                       "sentence each, about what to keep or cut, tone or pacing. Leave out anything specific to this "
                       "talk. List in replaces the ids of rules a new rule restates or merges. Return an empty list if the "
@@ -393,7 +439,7 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
     return rec
 
 
-def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, seed: int):
+def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, seed: int, votes: int = 1):
     """One method over the tasks in order; each round is saved as it finishes."""
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -405,18 +451,19 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
         path = out / f"{n:02d}.json"
         if path.exists():
             continue  # a finished round from an interrupted run
-        rec = one_round(n, task, method, sources, out, store)
+        rec = one_round(n, task, method, sources, out, store, votes=votes)
         path.write_text(json.dumps(rec, indent=1))
         print(f"{method} {n:02d} {task['id']:<16} cost {rec['cost']['total']:>4} "
               f"(words {rec['cost']['words']}, settings {rec['cost']['settings']})", flush=True)
 
 
-def spawn(methods, run: Path, sources: Path, task_ids: list[str] | None, seed: int):
+def spawn(methods, run: Path, sources: Path, task_ids: list[str] | None, seed: int, votes: int = 1):
     """Each method in its own process with its own VIDX_DATA, so profiles never mix."""
     procs = []
     for m in methods:
         env = dict(os.environ, VIDX_DATA=str(run / m / "data"))
-        args = [sys.executable, __file__, "chain", m, str(run / m), "--sources", str(sources), "--seed", str(seed)]
+        args = [sys.executable, __file__, "chain", m, str(run / m), "--sources", str(sources),
+                "--seed", str(seed), "--review-votes", str(votes)]
         if task_ids:
             args += ["--tasks", *task_ids]
         log = open(run / f"{m}.log", "a")
@@ -432,14 +479,14 @@ def noise(run: Path, sources: Path, repeats: int):
     idx, ctx = index(sources, first["talk"]), SPEC["contexts"][first["context"]]
     cwd = run / "none" / "cwd"
     with ThreadPoolExecutor(repeats) as ex:
-        got = list(ex.map(lambda _: user_edit(idx, first, ctx, first["ids"], cwd), range(repeats)))
+        got = list(ex.map(lambda _: _user_edit_once(idx, first, ctx, first["ids"], cwd), range(repeats)))
     words = [feedback.distance(feedback.spoken(idx, cuts_of(idx, first["ids"])), feedback.spoken(idx, cuts_of(idx, g[0])))
              for g in got]
     pairs = [feedback.distance(feedback.spoken(idx, cuts_of(idx, a[0])), feedback.spoken(idx, cuts_of(idx, b[0])))
              for k, a in enumerate(got) for b in got[k + 1:]]
     result = {"task": first["id"], "original_words_cost": first["cost"]["words"], "repeat_words_costs": words,
               "pairwise_words_between_repeats": pairs, "satisfied": [g[1] for g in got],
-              "usage": [g[2] for g in got]}
+              "usage": [g[3] for g in got]}
     (run / "noise.json").write_text(json.dumps(result, indent=1))
     print(json.dumps({k: v for k, v in result.items() if k != "usage"}))
 
@@ -492,7 +539,8 @@ def chart(series: dict[str, list[int]], path: Path):
     n = max(len(v) for v in series.values())
     x = lambda i: pad + (w - pad - right) * i / max(1, n - 1)
     y = lambda v: h - pad - (h - 2 * pad) * v / top
-    colors = {"none": "#8a8f98", "cipher": "#3b82c4", "vidx": "#c47f17", "vidx-len": "#b4462d", "oracle": "#2f8a4c"}
+    colors = {"none": "#8a8f98", "cipher": "#3b82c4", "vidx-v6": "#c47f17", "vidx": "#7556f5",
+              "vidx-critique": "#9a3b8e", "vidx-len": "#b4462d", "oracle": "#2f8a4c"}
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" font-family="sans-serif" font-size="12">',
              f'<rect width="{w}" height="{h}" fill="#fff"/>',
              f'<line x1="{pad}" y1="{h - pad}" x2="{w - right}" y2="{h - pad}" stroke="#999"/>',
@@ -517,9 +565,38 @@ def chart(series: dict[str, list[int]], path: Path):
     path.write_text("\n".join(parts + ["</svg>"]))
 
 
+def _sign_p(wins: int, losses: int) -> float:
+    """Exact two-sided binomial sign-test p-value."""
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    k = min(wins, losses)
+    return min(1.0, 2.0 * sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n))
+
+
+def _paired_table(data: dict[str, list[dict]], ref_method: str, key_fn=lambda r: r["id"]) -> list[str]:
+    if ref_method not in data:
+        return []
+    base = {key_fn(r): r["cost"]["total"] for r in data[ref_method]}
+    lines = ["", f"| method vs {ref_method} | lower | equal | higher | sign-test p | median diff | median cost |",
+             "|---|---|---|---|---|---|---|"]
+    for m, rs in data.items():
+        if m == ref_method:
+            continue
+        diffs = sorted(r["cost"]["total"] - base[key_fn(r)] for r in rs if key_fn(r) in base)
+        if not diffs:
+            continue
+        costs = sorted(r["cost"]["total"] for r in rs if key_fn(r) in base)
+        lo, eq, hi = sum(d < 0 for d in diffs), sum(d == 0 for d in diffs), sum(d > 0 for d in diffs)
+        lines.append(f"| {m} | {lo} | {eq} | {hi} | {_sign_p(lo, hi):.3f} | {diffs[len(diffs) // 2]} | {costs[len(costs) // 2]} |")
+    return lines
+
+
 def report(run: Path, judge: bool):
     methods = [m for m in METHODS if (run / m).is_dir() and rounds(run, m)]
     data = {m: rounds(run, m) for m in methods}
+    if not data:
+        return
     cum = {}
     for m, rs in data.items():
         total, line = 0, []
@@ -538,15 +615,8 @@ def report(run: Path, judge: bool):
         mean = lambda v: f"{sum(v) / len(v):.1f}" if v else "-"
         lines.append(f"| {m} | {len(rs)} | {sum(r['cost']['total'] for r in rs)} | {sum(r['cost']['words'] for r in rs)} | "
                      f"{sum(r['cost']['settings'] for r in rs)} | {sum(r['satisfied'] for r in rs)} | {mean(first)} | {mean(later)} |")
-    if "none" in data:  # the same tasks for every method, so each one pairs with none task by task
-        base = {r["id"]: r["cost"]["total"] for r in data["none"]}
-        lines += ["", "| method | lower than none | equal | higher | median difference per task | median cost per task |",
-                  "|---|---|---|---|---|---|"]
-        for m, rs in data.items():
-            diffs = sorted(r["cost"]["total"] - base[r["id"]] for r in rs if r["id"] in base)
-            costs = sorted(r["cost"]["total"] for r in rs)
-            lines.append(f"| {m} | {sum(d < 0 for d in diffs)} | {sum(d == 0 for d in diffs)} | {sum(d > 0 for d in diffs)} | "
-                         f"{diffs[len(diffs) // 2]} | {costs[len(costs) // 2]} |")
+    lines += _paired_table(data, "none")
+    lines += _paired_table(data, "vidx-v6")
     lines += ["", "| method | " + " | ".join(SPEC["contexts"]) + " |", "|---|" + "---|" * len(SPEC["contexts"])]
     for m, rs in data.items():
         cells = []
@@ -566,36 +636,74 @@ def report(run: Path, judge: bool):
                 usage["claude notional usd"] += u.get("notional_usd") or 0
     lines += ["", "Usage: " + ", ".join(f"{k} {v:.0f}" if "usd" not in k else f"{k} {v:.2f}" for k, v in sorted(usage.items()))]
     lines += ["", "| method | settings cost after a purpose's first round | clip length off the hidden target, all rounds | "
-              "later rounds |", "|---|---|---|---|"]
+              "later rounds | runaways (>2x target) |", "|---|---|---|---|---|"]
     for m, rs in data.items():
-        seen, later_settings, off, off_later = set(), 0, [], []
+        seen, later_settings, off, off_later, runaways = set(), 0, [], [], 0
         for r in rs:
             target = SPEC["contexts"][r["context"]]["length"]
             off.append(abs(r["seconds"] - target) / target)
+            if r["seconds"] > 2 * target:
+                runaways += 1
             if r["context"] in seen:
                 later_settings += r["cost"]["settings"]
                 off_later.append(off[-1])
             seen.add(r["context"])
-        lines.append(f"| {m} | {later_settings} | {100 * sum(off) / len(off):.0f}% | {100 * sum(off_later) / len(off_later):.0f}% |")
-    for m in (m for m in ("vidx", "vidx-len") if m in data):
+        lines.append(f"| {m} | {later_settings} | {100 * sum(off) / len(off):.0f}% | {100 * sum(off_later) / len(off_later):.0f}% | {runaways} |")
+    for m in (m for m in ("vidx-v6", "vidx", "vidx-critique", "vidx-len") if m in data):
         feedback.DATA = run / m / "data"
         prof = feedback.profile()
         sources = {e["id"]: e["source"] for e in feedback.edits()}
         on = [r for r in prof["rules"] if feedback.active(r, sources)]
         lines.append(f"{m} profile at the end: {len(prof['defaults'])} typed defaults, {len(prof['rules'])} rules "
-                     f"({len(on)} applying); defaults: " + "; ".join(feedback.describe(d) for d in prof["defaults"]))
+                     f"({len(on)} applying), {len(prof['examples'])} examples; defaults: "
+                     + "; ".join(feedback.describe(d) for d in prof["defaults"]))
         lines += [f"- [{r['id']}] ({feedback.videos_behind(r, sources)} videos) {r['text']}" for r in on]
     if judge:
-        for m in (m for m in ("cipher", "vidx") if m in data):
+        for m in (m for m in ("cipher", "vidx-v6", "vidx", "vidx-critique") if m in data):
             path = run / f"recovery-{m}.json"
             if not path.exists():
-                feedback.DATA = run / "vidx" / "data"
+                feedback.DATA = run / m / "data"
                 path.write_text(json.dumps(judge_recovery(run, m), indent=1))
             got = json.loads(path.read_text())
             lines.append(f"{m} content preference recovered: {sum(g['right'] for g in got)} of {len(got)} purpose wordings "
                          f"(choices: {' '.join(g['choice'] for g in got)})")
     (run / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
+
+
+def aggregate_report(run: Path, seed_dirs: list[Path]):
+    """Pool rounds across multiple seed runs for higher statistical power and paired comparisons."""
+    pooled: dict[str, list[dict]] = {}
+    later_pooled: dict[str, list[dict]] = {}
+    for sdir in seed_dirs:
+        tag = sdir.name
+        for m in METHODS:
+            rs = rounds(sdir, m) if (sdir / m).is_dir() else []
+            if not rs:
+                continue
+            seen = set()
+            for r in rs:
+                item = {**r, "_pair": f"{tag}:{r['id']}"}
+                pooled.setdefault(m, []).append(item)
+                if r["context"] in seen:
+                    later_pooled.setdefault(m, []).append(item)
+                seen.add(r["context"])
+    if not pooled:
+        return
+    lines = [f"# Aggregate across {len(seed_dirs)} seeds ({', '.join(d.name for d in seed_dirs)})", "",
+             "| method | total rounds | total cost | mean cost | post-first rounds | post-first mean | post-first words mean | runaways (>2x target) |",
+             "|---|---|---|---|---|---|---|---|"]
+    for m, rs in pooled.items():
+        lat = later_pooled.get(m, [])
+        tot = sum(r["cost"]["total"] for r in rs)
+        runaways = sum(1 for r in rs if r["seconds"] > 2 * SPEC["contexts"][r["context"]]["length"])
+        lat_mean = f"{sum(r['cost']['total'] for r in lat) / len(lat):.1f}" if lat else "-"
+        lat_w = f"{sum(r['cost']['words'] for r in lat) / len(lat):.1f}" if lat else "-"
+        lines.append(f"| {m} | {len(rs)} | {tot} | {tot / len(rs):.1f} | {len(lat)} | {lat_mean} | {lat_w} | {runaways} |")
+    lines += _paired_table(later_pooled, "none", key_fn=lambda r: r["_pair"])
+    lines += _paired_table(later_pooled, "vidx-v6", key_fn=lambda r: r["_pair"])
+    (run / "aggregate.md").write_text("\n".join(lines) + "\n")
+    print("\n" + "\n".join(lines))
 
 
 def main():
@@ -608,13 +716,16 @@ def main():
         s.add_argument("--tasks", nargs="+", help="task ids such as ted/linkedin (default: all)")
         s.add_argument("--repeats", type=int, default=3, help="validate: reviews of one clip to measure noise")
         s.add_argument("--run", type=Path, help="continue this run folder")
-        s.add_argument("--seed", type=int, default=7, help="task order")
+        s.add_argument("--seed", type=int, default=7, help="single task order seed")
+        s.add_argument("--seeds", nargs="+", type=int, help="multiple task order seeds (writes seed-<N> subfolders and aggregate.md)")
+        s.add_argument("--review-votes", type=int, default=1, help="parallel simulated-user votes per round for consensus")
     c = sub.add_parser("chain")
     c.add_argument("method", choices=METHODS)
     c.add_argument("out", type=Path)
     c.add_argument("--sources", required=True, type=Path)
     c.add_argument("--tasks", nargs="+")
     c.add_argument("--seed", type=int, default=7)
+    c.add_argument("--review-votes", type=int, default=1)
     rs = sub.add_parser("rescore")
     rs.add_argument("run", type=Path)
     rs.add_argument("--sources", required=True, type=Path)
@@ -623,21 +734,39 @@ def main():
     r.add_argument("--judge", action="store_true", help="ask the simulated user's model which preference each memory holds")
     a = p.parse_args()
     if a.cmd == "chain":
-        chain(a.method, a.out, a.sources, a.tasks, a.seed)
+        chain(a.method, a.out, a.sources, a.tasks, a.seed, votes=a.review_votes)
     elif a.cmd == "rescore":
         rescore(a.run.resolve(), a.sources)
     elif a.cmd == "report":
-        report(a.run.resolve(), a.judge)
+        run = a.run.resolve()
+        seed_dirs = sorted(d for d in run.glob("seed-*") if d.is_dir())
+        if seed_dirs:
+            for d in seed_dirs:
+                report(d, a.judge)
+            aggregate_report(run, seed_dirs)
+        else:
+            report(run, a.judge)
     else:
         run = (a.run or HERE / "runs" / f"{time.strftime('%Y%m%d-%H%M')}-{a.cmd}").resolve()
         run.mkdir(parents=True, exist_ok=True)
         if a.cmd == "validate":
             ids = a.tasks or ["ted/linkedin", "tim/tiktok", "greta/youtube"]
-            spawn([m for m in a.methods if m in ("none", "oracle")], run, a.sources, ids, a.seed)
+            spawn([m for m in a.methods if m in ("none", "oracle")], run, a.sources, ids, a.seed, votes=a.review_votes)
             noise(run, a.sources, a.repeats)
+            report(run, judge=False)
+        elif a.seeds and len(a.seeds) > 1:
+            seed_dirs = []
+            for sd in a.seeds:
+                sub_run = run / f"seed-{sd}"
+                sub_run.mkdir(parents=True, exist_ok=True)
+                spawn(a.methods, sub_run, a.sources, a.tasks, sd, votes=a.review_votes)
+                report(sub_run, judge=False)
+                seed_dirs.append(sub_run)
+            aggregate_report(run, seed_dirs)
         else:
-            spawn(a.methods, run, a.sources, a.tasks, a.seed)
-        report(run, judge=False)
+            sd = a.seeds[0] if a.seeds else a.seed
+            spawn(a.methods, run, a.sources, a.tasks, sd, votes=a.review_votes)
+            report(run, judge=False)
         print(f"run folder: {run}")
 
 

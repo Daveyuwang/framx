@@ -17,7 +17,7 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, checks, cloud, edit, feedback, proposals, review, runs
+from . import __version__, checks, cloud, edit, feedback, lessons, proposals, review, runs
 from .runs import uid
 
 UI = Path(__file__).with_name("ui")
@@ -209,18 +209,34 @@ def thumb(path: str, t: float) -> bytes:
 
 
 def remembers() -> dict:
-    """The profile as the page shows it: typed defaults, rules that apply and tentative ones, by purpose group."""
+    """The profile as the page shows it: typed defaults, rules, grounded examples, suggestions and check lessons."""
     rows = [{"id": e["id"], "time": e["time"], "name": Path(e["output"]).name, "purpose": e.get("purpose"),
              "cost": e["cost"]} for e in feedback.edits()]
     sources = {e["id"]: e["source"] for e in feedback.edits()}
     prof = feedback.profile()
+    clip_ids = {c["output"]: c["id"] for c in clips()}
     for r in prof["rules"]:
         r.update(active=feedback.active(r, sources), videos=feedback.videos_behind(r, sources))
     for d in prof["defaults"]:
         d["group"] = feedback.where(d.get("purpose"))
     for r in prof["rules"]:
         r["group"] = feedback.where(r.get("purpose"))
-    return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows}
+    for x in prof["examples"]:
+        x["group"] = feedback.where(x.get("purpose"))
+        if x.get("output") in clip_ids:
+            x["clip_id"] = clip_ids[x["output"]]
+    pats = lessons.patterns()
+    lesson_rows = [{"kind": k, "label": lessons.READS.get(k, k), "found": r["found"], "fixed": r["fixed"],
+                    "left": r["left"], "pattern": k in pats, "videos": r["videos"][-4:]}
+                   for k, r in sorted(lessons.summary().items(), key=lambda kv: (-kv[1]["left"], -kv[1]["found"]))
+                   if r["left"] > 0]
+    purposes = list(dict.fromkeys(p for p in [*(c.get("purpose") for c in clips()),
+                                              *(r.get("purpose") for r in prof["rules"]),
+                                              *(d.get("purpose") for d in prof["defaults"]),
+                                              *(x.get("purpose") for x in prof["examples"])] if p))
+    return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows,
+            "examples": prof["examples"], "suggestions": feedback.suggestions(),
+            "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes}
 
 
 def models(app: "App") -> dict:
@@ -246,6 +262,7 @@ def about() -> dict:
 
 
 PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
+        "reference": ("Choose a finished video as a reference", '{"public.movie"}'),
         "music": ("Choose music or other sound", '{"public.audio"}'),
         "more": ("Choose more videos and pictures to use", '{"public.movie", "public.image"}')}
 
@@ -402,7 +419,7 @@ def handler(app: App):
                     with app.lock:
                         closing = app.proposals.pop(rid, None)
                     if closing:
-                        closing.close()
+                        closing.discard()
                     return self.send_json({"ok": True})
                 raise ValueError("Unknown proposal action.")
             if what == "runs" and rid:
@@ -467,6 +484,25 @@ def handler(app: App):
                 return self.send_json(remembers())
             if what == "keep" and post:
                 return self.send_json({"kept": feedback.keep(self.body()["items"]), "profile": feedback.profile()})
+            if what == "examples" and post:
+                b = self.body()
+                if b.get("clip_id"):
+                    target = clip(b["clip_id"])["output"]
+                    item = feedback.add_reference(target, purpose=b.get("purpose"), note=b.get("note") or "")
+                elif b.get("path"):
+                    with runs.INDEXING:
+                        item = feedback.add_reference(b["path"], purpose=b.get("purpose"), note=b.get("note") or "")
+                else:
+                    raise ValueError("give clip_id or path to save a reference cut")
+                return self.send_json({"example": item, "profile": feedback.profile()})
+            if what == "rules" and post:
+                b = self.body()
+                item = feedback.remember(b.get("text") or "", purpose=b.get("purpose") or None,
+                                         replaces=b.get("replaces") or (), confirmed=True, origin="note")
+                return self.send_json({"rule": item, "profile": feedback.profile()})
+            if what == "suggestions" and rid == "dismiss" and post:
+                feedback.dismiss(self.body().get("key") or "")
+                return self.send_json({"ok": True})
             if what == "confirm" and post:
                 return self.send_json({"rule": feedback.confirm(self.body()["id"]), "profile": feedback.profile()})
             if what == "answer" and post:  # the user's answer to a review's content question

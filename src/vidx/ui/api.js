@@ -40,6 +40,7 @@ const ICONS = {
   film: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M5.5 3v10M10.5 3v10M2.5 8h11"/>',
   redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
   undo: '<path d="M3.5 6.5A5 5 0 1 1 3 10"/><path d="M3 3v3.5h3.5"/>',
+  bookmark: '<path d="M4.2 2.5h7.6v11l-3.8-2.5-3.8 2.5z"/>',
 };
 
 export const $ = (id) => document.getElementById(id);

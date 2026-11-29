@@ -109,11 +109,16 @@ def main():
     v = sub.add_parser("review", help="open a rendered video in the vidx app (serves until Ctrl-C)")
     v.add_argument("video")
     v.add_argument("--port", type=int, default=0)
-    fb = sub.add_parser("feedback", help="what changed in reviews of a rendered video since last asked")
-    fb.add_argument("video")
+    fb = sub.add_parser("feedback", help="what changed in reviews of a rendered video (or recent videos) since last asked")
+    fb.add_argument("video", nargs="?")
+    fb.add_argument("--purpose")
     sub.add_parser("lessons", help="which kinds of problems agents leave unfixed, from every check_video run")
-    pr = sub.add_parser("profile", help="your preferences: setting defaults, rules and spellings")
+    pr = sub.add_parser("profile", help="your preferences: setting defaults, rules, reference cuts and spellings")
     pr.add_argument("--purpose")
+    rf = sub.add_parser("reference", help="save a finished clip as an approved reference cut for a purpose")
+    rf.add_argument("video")
+    rf.add_argument("--purpose")
+    rf.add_argument("--note", default="")
     rm = sub.add_parser("remember", help="add a rule to your preferences (it applies at once)")
     rm.add_argument("rule")
     rm.add_argument("--purpose")
@@ -197,15 +202,18 @@ def main():
                 threading.Event().wait()
             except KeyboardInterrupt:
                 pass
-        elif a.cmd in ("feedback", "profile", "remember", "forget", "lessons"):
+        elif a.cmd in ("feedback", "profile", "reference", "remember", "forget", "lessons"):
             from . import feedback
             if a.cmd == "feedback":
-                print(feedback.feedback_text(a.video))
+                print(feedback.feedback_text(a.video, a.purpose))
             elif a.cmd == "lessons":
                 from . import lessons
                 print(lessons.report())
             elif a.cmd == "profile":
                 print(feedback.profile_text(a.purpose))
+            elif a.cmd == "reference":
+                item = feedback.add_reference(a.video, a.purpose, a.note, report=progress)
+                print(f"remembered [{item['id']}] {feedback.describe(item)}")
             elif a.cmd == "remember":
                 item = feedback.remember(a.rule, a.purpose, None, a.replaces, confirmed=True)
                 print(f"remembered [{item['id']}] {feedback.describe(item)}")

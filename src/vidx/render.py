@@ -331,13 +331,14 @@ def problems(n: dict, speech: list | None = None) -> list[str]:
 
 def taste(n: dict) -> dict:
     """The choices of a timeline that carry over to the next video: how captions look, whether crops follow
-    their subject, and how the music sits (comes up between the voices, fades out)."""
+    their subject, how the music sits (comes up between the voices, fades out), and beat snapping."""
     crops = [c for c in n["video"] if c["kind"] == "clip" and c["fit"] == "crop"]
     music = [a for a in n["audio"] if a["role"] == "music"]
     return {"caption_style": n.get("caption_style"),
             "reframe": ("follow" if any(c["focus"] == "follow" for c in crops) else "still") if crops else None,
             "duck": bool(music[0]["duck"]) if music else None,
-            "music_fade": music[0]["fade_out"] if music else None}
+            "music_fade": music[0]["fade_out"] if music else None,
+            "snap": n["snap"]["to"] if n.get("snap") else None}
 
 
 def unsubtitled(speech: list, subtitles: list) -> list[dict]:

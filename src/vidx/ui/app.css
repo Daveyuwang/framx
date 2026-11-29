@@ -388,6 +388,11 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .item:first-child { border-top: 0; }
 .item .k { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .item .for { display: block; font-size: 12px; color: var(--muted); }
+.example-quote { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.inline-form { margin-bottom: 12px; }
+.section-head > button { margin-left: auto; }
+.ref-btn.pinned { background: var(--violet-soft); border-color: var(--violet-line); color: var(--violet-text); }
+.ref-btn.pinned:hover:not(:disabled) { background: var(--violet-soft); border-color: var(--violet); }
 .row-actions { display: flex; gap: 2px; }
 .status-row { display: grid; grid-template-columns: 12px 1fr; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .status-row:first-child { border-top: 0; padding-top: 0; }

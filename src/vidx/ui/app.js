@@ -253,10 +253,11 @@ async function remembers() {
   loading("What vidx remembers", true);
   const d = await api("remembers");
   const p = d.profile;
+  const purposes = d.purposes || [];
   const page = h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "What vidx remembers"),
-    h("p", {}, "What you kept after reviews and the rules you and the agent agreed on, by platform. It stays on this Mac. Forget anything, and later edits stop using it."))));
+    h("p", {}, "What you kept after reviews, reference cuts, revision examples and rules, by platform. It stays on this Mac. Forget anything, and later edits stop using it."))));
   page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Edit cost per review"),
-    h("span", { class: "muted" }, "how much you changed by hand; it should fall as vidx learns")), costChart(d.edits)));
+    h("span", { class: "muted" }, "how much you changed by hand; it should fall as vidx learns")), costChart(d.edits, d.proposals)));
   const act = (label, path, ids, done) => h("button", {
     class: "quiet small",
     onclick: async () => {
@@ -266,25 +267,158 @@ async function remembers() {
   }, label);
   const row = (k, text, sub, ...buttons) => h("div", { class: "item" }, h("span", { class: "k" }, k),
     h("span", {}, text, sub ? h("span", { class: "for" }, sub) : null), h("span", { class: "row-actions" }, buttons));
-  const section = (title, count, rows, empty) => h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, title),
-    h("span", { class: "muted" }, String(count))), rows.length ? h("div", { class: "items panel", style: { padding: "0 16px" } }, rows) : h("p", { class: "muted small" }, empty));
+  const section = (title, count, rows, empty, extraHead = null, beforeList = null) => h("section", { class: "section" },
+    h("div", { class: "section-head" }, h("h2", {}, title), h("span", { class: "muted" }, String(count)), extraHead),
+    beforeList,
+    rows.length ? h("div", { class: "items panel", style: { padding: "0 16px" } }, rows) : h("p", { class: "muted small" }, empty));
+
+  const purposeList = h("datalist", { id: "remember-purposes" }, purposes.map((x) => h("option", { value: x })));
+  page.append(purposeList);
+
+  // Reference cuts & revision examples
+  const examples = d.examples || [];
+  let importOpen = false;
+  let importPath = "";
+  const importForm = h("form", { class: "panel card-pad inline-form", hidden: true });
+  const importBtn = h("button", {
+    type: "button", class: "quiet small",
+    onclick: () => { importOpen = !importOpen; importForm.hidden = !importOpen; },
+  }, icon("plus"), "Add reference clip…");
+  const fileLabel = h("span", { class: "small muted" }, "No file chosen yet.");
+  const pickRef = h("button", {
+    type: "button", class: "small",
+    onclick: async () => {
+      pickRef.disabled = true;
+      try {
+        const r = await api("pick", { kind: "reference" });
+        const picked = r.files?.[0];
+        if (picked) { importPath = picked.path; fileLabel.textContent = picked.name; saveRef.disabled = false; }
+      } catch (err) { toast(err.message, true); }
+      pickRef.disabled = false;
+    },
+  }, icon("file"), "Choose a video…");
+  const refPurpose = h("input", { type: "text", list: "remember-purposes", placeholder: "LinkedIn reel for managers", "aria-label": "Purpose" });
+  const refNote = h("input", { type: "text", placeholder: "Why this clip works (optional)", "aria-label": "Why this clip works" });
+  const saveRef = h("button", { type: "submit", class: "primary small", disabled: true }, "Save reference");
+  importForm.append(
+    h("div", { class: "field-row" }, pickRef, fileLabel),
+    h("div", { class: "two" },
+      h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose"), refPurpose),
+      h("label", { class: "field" }, h("span", { class: "field-label" }, "Note"), refNote)),
+    h("div", { class: "inline" }, saveRef, h("span", { class: "hint" }, "Indexes the clip locally on this Mac to learn its hook, pacing and structure.")));
+  importForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!importPath) return;
+    saveRef.disabled = true;
+    saveRef.textContent = "Indexing…";
+    try {
+      await api("examples", { path: importPath, purpose: refPurpose.value.trim(), note: refNote.value.trim() });
+      toast("Saved reference clip.");
+      route();
+    } catch (err) {
+      toast(err.message, true);
+      saveRef.disabled = false;
+      saveRef.textContent = "Save reference";
+    }
+  });
+  const at = (r) => (r.group === "every clip" ? "for every clip" : `for ${r.group}`);
+  const exampleRows = examples.map((x) => {
+    if (x.example_kind === "cut") {
+      const name = x.name || (x.output ? x.output.split("/").pop() : "Clip");
+      const meta = [x.duration ? secs(x.duration) : null, x.size ? shape(x.size) : null, x.imported ? "imported" : null].filter(Boolean).join(", ");
+      const head = x.clip_id
+        ? [h("a", { href: `#/clip/${x.clip_id}` }, name), meta ? ` (${meta})` : ""]
+        : [`${name}${meta ? ` (${meta})` : ""}`];
+      const dig = x.digest || {};
+      const quote = dig.mode === "speech" ? (dig.opening ? `“${dig.opening}”` : "") : (dig.summary || "");
+      const body = h("span", {}, ...head,
+        quote ? h("span", { class: "example-quote" }, quote) : null,
+        x.note ? h("span", { class: "example-quote" }, `Note: ${x.note}`) : null);
+      return row(x.id, body, `Reference cut, ${at(x)}`, act("Forget", "forget", [x.id], `Forgot ${x.id}.`));
+    }
+    const title = x.instruction ? `Revision: “${x.instruction}”` : "Revision example";
+    const span = x.seconds?.before != null && x.seconds?.after != null ? `${secs(x.seconds.before)} -> ${secs(x.seconds.after)}` : "";
+    const detail = (x.highlights || []).slice(0, 2).join("; ");
+    const body = h("span", {}, title,
+      detail ? h("span", { class: "example-quote" }, detail) : null);
+    return row(x.id, body, [span, at(x)].filter(Boolean).join(", "), act("Forget", "forget", [x.id], `Forgot ${x.id}.`));
+  });
+  page.append(section("Reference cuts and examples", exampleRows.length, exampleRows,
+    "None yet. Mark a clip as a reference in the editor, keep a revision after saving, or import a finished clip you like.",
+    importBtn, importForm));
 
   const defaults = (d.defaults || []).map((x) => row(x.id, x.text, x.sub,
     act("Forget", "forget", x.ids, x.field === "length" ? `Forgot the length ${x.sub.split(",")[0]}.` : `Forgot ${x.id}.`)));
-  const at = (r) => (r.group === "every clip" ? "for every clip" : `for ${r.group}`);
   const rules = p.rules.filter((r) => r.active);
   const tentative = p.rules.filter((r) => !r.active);
   page.append(section("Settings by platform", defaults.length, defaults,
-    "None yet. When you change a clip's shape, fill, captions, end card or length in a review, vidx offers to keep it for that platform."));
+    "None yet. When you change a clip's shape, fill, captions, end card, beat snapping or length in a review, vidx offers to keep it for that platform."));
+
+  // Rules with inline add form
+  let ruleOpen = false;
+  const ruleForm = h("form", { class: "panel card-pad inline-form", hidden: true });
+  const addRuleBtn = h("button", {
+    type: "button", class: "quiet small",
+    onclick: () => { ruleOpen = !ruleOpen; ruleForm.hidden = !ruleOpen; if (ruleOpen) ruleText.focus(); },
+  }, icon("plus"), "Add rule");
+  const rulePurpose = h("input", { type: "text", list: "remember-purposes", placeholder: "LinkedIn reel (blank for every clip)", "aria-label": "Purpose" });
+  const ruleText = h("input", { type: "text", placeholder: "Open on the main story and cut greetings.", "aria-label": "Rule" });
+  const saveRule = h("button", { type: "submit", class: "primary small" }, "Remember");
+  ruleForm.append(
+    h("div", { class: "two" },
+      h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose"), rulePurpose),
+      h("label", { class: "field" }, h("span", { class: "field-label" }, "Rule"), ruleText)),
+    h("div", {}, saveRule));
+  ruleForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!ruleText.value.trim()) return;
+    saveRule.disabled = true;
+    try {
+      await api("rules", { text: ruleText.value.trim(), purpose: rulePurpose.value.trim() });
+      toast("Rule saved.");
+      route();
+    } catch (err) { toast(err.message, true); saveRule.disabled = false; }
+  });
   page.append(section("Rules", rules.length, rules.map((r) => row(r.id, r.text,
     `${at(r)}, ${r.confirmed || !r.support ? "you confirmed it" : `seen in ${plural(r.videos, "video")}`}`,
     act("Forget", "forget", [r.id], `Forgot ${r.id}.`))),
-    "None yet. Rules come from your notes, from what you confirm with the agent, and from changes you make in two different videos."));
-  if (tentative.length) {
-    page.append(section("Tentative", tentative.length, tentative.map((r) => row(r.id, r.text,
+    "None yet. Rules come from your notes, from what you confirm with the agent, and from changes you make in two different videos.",
+    addRuleBtn, ruleForm));
+
+  // Suggestions, tentative rules, and recurring check lessons
+  const suggestions = d.suggestions || [];
+  const lessons = d.lessons || [];
+  const suggestionRows = [
+    ...suggestions.map((s) => {
+      const keepSug = s.kind === "notice" ? null : h("button", {
+        class: "quiet small",
+        onclick: async () => {
+          try {
+            if (s.kind === "length") await api("answer", { purpose: s.purpose, seconds: s.seconds });
+            else await api("keep", { items: [s.item] });
+            toast("Kept for future clips.");
+            route();
+          } catch (err) { toast(err.message, true); }
+        },
+      }, "Keep");
+      const dismissSug = h("button", {
+        class: "quiet small",
+        onclick: async () => {
+          try { await api("suggestions/dismiss", { key: s.key }); toast("Dismissed."); route(); }
+          catch (err) { toast(err.message, true); }
+        },
+      }, "Dismiss");
+      return row("pat", s.label, s.evidence, keepSug, dismissSug);
+    }),
+    ...tentative.map((r) => row(r.id, r.text,
       `${at(r)}, seen in one video so far: not used until another review shows it, or you keep it`,
       act("Keep", "confirm", [r.id], `Kept ${r.id}: it applies from now on.`),
-      act("Forget", "forget", [r.id], `Forgot ${r.id}.`))), ""));
+      act("Forget", "forget", [r.id], `Forgot ${r.id}.`))),
+    ...lessons.map((l) => row("chk", `Check pattern: ${l.label}`,
+      `left unfixed in ${l.left} of ${plural(l.found, "video")}${l.pattern ? ", agent warned before planning" : ""}`)),
+  ];
+  if (suggestionRows.length) {
+    page.append(section("Suggestions and checks", suggestionRows.length, suggestionRows, ""));
   }
   page.append(section("Spellings", p.glossary.length, p.glossary.map((g) => row(g.id, `Spell “${g.term}”`, "in every video",
     act("Forget", "forget", [g.id], `Forgot ${g.id}.`))),
@@ -292,7 +426,7 @@ async function remembers() {
   $("view").replaceChildren(page);
 }
 
-function costChart(rows) {
+function costChart(rows, propStats) {
   if (!rows.length) return h("p", { class: "muted small" }, "No reviews yet. Change a clip and save it, and the cost of each review shows here.");
   const W = 640, H = 180, L = 36, B = 24;
   const max = Math.max(...rows.map((r) => r.cost.total), 1);
@@ -321,8 +455,11 @@ function costChart(rows) {
     }
   });
   const last = rows[rows.length - 1];
+  const avg = (xs) => Math.round(xs.reduce((a, b) => a + b.cost.total, 0) / xs.length);
+  const trend = rows.length >= 6 ? ` First 3 averaged ${avg(rows.slice(0, 3))}, latest 3 averaged ${avg(rows.slice(-3))}.` : "";
+  const props = propStats?.total ? ` Proposed edits accepted: ${propStats.accepted} of ${propStats.total}.` : "";
   return h("div", { class: "chart panel card-pad" }, svg, h("p", { class: "small muted num" },
-    `Latest: ${last.cost.total} (${plural(last.cost.words, "word")} of speech, ${plural(last.cost.settings, "setting")}, ${plural(last.cost.spellings, "caption word")}) on ${last.name}. `,
+    `Latest: ${last.cost.total} (${plural(last.cost.words, "word")} of speech, ${plural(last.cost.settings, "setting")}, ${plural(last.cost.spellings, "caption word")}) on ${last.name}.${trend}${props} `,
     "The cost counts words of speech you added or removed, settings you changed and caption words you fixed."));
 }
 
