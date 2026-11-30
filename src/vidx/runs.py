@@ -218,6 +218,7 @@ class Run:
     def __init__(self, meta: dict, events: list | None = None, workspace=None):
         self.workspace = workspace  # disposable for proposals, which never enter the library
         self.meta, self.events, self.cond, self.proc = meta, events or [], threading.Condition(), None
+        self.turn_seq, self._done_seq = 0, -1
 
     @property
     def id(self) -> str:
@@ -254,8 +255,28 @@ class Run:
             else:
                 self.cond.notify_all()
 
+    def finish_turn(self, status: str, ok: bool, text: str, secs: float | None = None, *,
+                    expect_seq: int | None = None, allow_cancelled: bool = False) -> bool:
+        """Atomically record a turn's terminal status and emit its single 'done' event."""
+        with self.cond:
+            if expect_seq is not None and expect_seq != self.turn_seq:
+                return False
+            if self._done_seq == self.turn_seq:
+                return False
+            if self.meta["status"] == "cancelled" and not allow_cancelled:
+                return False
+            self._done_seq = self.turn_seq
+            if self.meta["status"] != status:
+                self.set(status=status)
+            kw = {"ok": ok, "text": text}
+            if secs is not None:
+                kw["secs"] = secs
+            self.emit("done", **kw)
+            return True
+
     def view(self) -> dict:
-        return {**self.meta, "video_id": uid(self.meta["video"]), "events": list(self.events)}
+        with self.cond:
+            return {**self.meta, "video_id": uid(self.meta["video"]), "events": list(self.events)}
 
 
 def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str,
@@ -559,15 +580,34 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
             "changes": [feedback.say(o) for o in ch["ops"]], "proposals": props}
 
 
+def _terminate(proc):
+    if not proc or proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=2)
+        except (ProcessLookupError, subprocess.TimeoutExpired):
+            pass
+    except ProcessLookupError:
+        pass
+
+
 def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
-         before_rec: dict | None = None, before_output: str | None = None, instruction: str | None = None):
+         before_rec: dict | None = None, before_output: str | None = None, instruction: str | None = None,
+         seq: int | None = None):
     """One agent turn: start the command line tool, read its events until it exits."""
     agent = run.meta["agent"]
     path = find(agent)
     if not path:
         raise RuntimeError(f"{NAMES[agent]} is not installed on this Mac")
     with run.cond:
+        turn_seq = run.turn_seq if seq is None else seq
         if run.meta["status"] == "cancelled":
+            run.finish_turn("cancelled", False, "Cancelled.", expect_seq=turn_seq, allow_cancelled=True)
             return
         if shown:
             run.emit("user", text=shown)
@@ -575,98 +615,111 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
     parser = Claude() if agent == "claude" else Codex()
     started_at = time.time()
     rendered = False
-    with (run.folder / "agent.err").open("a") as err:
-        proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
-                                        proposal=finish is not None),
-                                cwd=run.folder,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
-                                start_new_session=True)
-        with run.cond:
-            run.proc = proc
-            cancelled_now = run.meta["status"] == "cancelled"
-        if cancelled_now and proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        for line in proc.stdout:
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            for kind, kw in parser.feed(ev):
-                if finish and kind in ("clip", "say"):
+    proc = None
+    try:
+        with (run.folder / "agent.err").open("a") as err:
+            proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
+                                            proposal=finish is not None),
+                                    cwd=run.folder,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
+                                    start_new_session=True)
+            with run.cond:
+                run.proc = proc
+                cancelled_now = run.meta["status"] == "cancelled"
+            if cancelled_now:
+                _terminate(proc)
+            for line in proc.stdout:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
                     continue
-                if kind == "clip":
-                    run.meta["output"] = kw["output"]
-                    rendered = True
-                run.emit(kind, **kw)
-            if parser.session and parser.session != run.meta["session"]:
-                run.set(session=parser.session)
-        code = proc.wait()
+                for kind, kw in parser.feed(ev):
+                    if finish and kind in ("clip", "say"):
+                        continue
+                    if kind == "clip":
+                        with run.cond:
+                            run.meta["output"] = kw["output"]
+                        rendered = True
+                    run.emit(kind, **kw)
+                if parser.session and parser.session != run.meta["session"]:
+                    run.set(session=parser.session)
+            code = proc.wait()
+    finally:
+        if proc is not None:
+            with run.cond:
+                if run.proc is proc:
+                    run.proc = None
     secs = round(time.time() - started_at, 1)
-    if run.meta["status"] == "cancelled":
-        run.emit("done", ok=False, secs=secs, text="Cancelled.")
+    with run.cond:
+        is_cancelled = run.meta["status"] == "cancelled"
+    if is_cancelled:
+        run.finish_turn("cancelled", False, "Cancelled.", secs=secs, expect_seq=turn_seq, allow_cancelled=True)
     elif code or parser.error:
         tail = (run.folder / "agent.err").read_text(errors="replace").strip().splitlines()[-3:]
         reason = parser.error or " ".join(tail) or f"{NAMES[agent]} exited with code {code}"
-        run.set(status="failed")
-        run.emit("done", ok=False, secs=secs, text=reason[:600])
+        run.finish_turn("failed", False, reason[:600], secs=secs, expect_seq=turn_seq)
     else:
         summary = finish(parser.final) if finish else parser.final
-        if run.meta["status"] != "cancelled":
+        with run.cond:
+            still_ok = run.meta["status"] != "cancelled"
+            out_path = run.meta.get("output")
+        if still_ok:
             if finish is None and before_rec is not None and rendered:
                 try:
-                    chat_ev = _record_chat_edit(before_rec, before_output, run.meta.get("output"), instruction)
+                    chat_ev = _record_chat_edit(before_rec, before_output, out_path, instruction)
                     if chat_ev:
                         run.emit("changes", **chat_ev)
                 except Exception:
                     pass
-            run.set(status="done")
-            run.emit("done", ok=True, secs=round(time.time() - started_at, 1), text=summary)
+            run.finish_turn("done", True, summary, secs=round(time.time() - started_at, 1), expect_seq=turn_seq)
 
 
-def _guard(run: Run, fn):
+def _guard(run: Run, fn, seq: int | None = None):
+    with run.cond:
+        turn_seq = run.turn_seq if seq is None else seq
     try:
         fn()
     except Exception as e:
-        if run.meta["status"] != "cancelled":
-            run.set(status="failed")
-            run.emit("done", ok=False, text=str(e)[:600])
+        run.finish_turn("failed", False, str(e)[:600], expect_seq=turn_seq)
 
 
 def start(run: Run):
     """Index the video here, with progress the page can show, then hand it to the agent."""
+    with run.cond:
+        seq = run.turn_seq
+
     def go():
-        if run.meta["status"] == "cancelled":
-            return
-        run.emit("user", text=run.meta["want"] if run.meta.get("base") else brief(run.meta))
-        run.set(status="indexing")
+        with run.cond:
+            if run.meta["status"] == "cancelled":
+                return
+            run.emit("user", text=run.meta["want"] if run.meta.get("base") else brief(run.meta))
+            run.set(status="indexing")
         from .index import build
         last = [-1.0]
 
         def report(frac, msg):
-            if run.meta["status"] == "cancelled":
-                return
+            with run.cond:
+                if run.meta["status"] == "cancelled":
+                    return
             if frac - last[0] >= 0.01 or frac >= 1:
                 last[0] = frac
                 run.emit("progress", frac=round(frac, 3), msg=msg)
         with INDEXING:
+            with run.cond:
+                if run.meta["status"] == "cancelled":
+                    return
+            meta = build(run.meta["video"], report=report, speech=None if run.meta.get("talk", True) else False)
+        with run.cond:
             if run.meta["status"] == "cancelled":
                 return
-            meta = build(run.meta["video"], report=report, speech=None if run.meta.get("talk", True) else False)
-        if run.meta["status"] == "cancelled":
-            return
-        run.emit("indexed", sentences=meta["n_sentences"], shots=meta["n_shots"], duration=meta["duration"],
-                 speech=meta.get("speech", True))
-        if run.meta["status"] == "cancelled":
-            return
+            run.emit("indexed", sentences=meta["n_sentences"], shots=meta["n_shots"], duration=meta["duration"],
+                     speech=meta.get("speech", True))
         before_out = run.meta.get("output") if run.meta.get("base") else None
         before_rec = _snapshot_record(before_out) if before_out else None
         turn(run, change_prompt(run.meta, run.meta["want"]) if run.meta.get("base") else first_prompt(run.meta), None,
              before_rec=before_rec, before_output=before_out,
-             instruction=run.meta["want"] if run.meta.get("base") else None)
-    threading.Thread(target=_guard, args=(run, go), daemon=True).start()
+             instruction=run.meta["want"] if run.meta.get("base") else None, seq=seq)
+    threading.Thread(target=_guard, args=(run, go, seq), daemon=True).start()
 
 
 def brief(m: dict) -> str:
@@ -688,13 +741,16 @@ def ask(run: Run, text: str):
             raise ValueError("the agent is still working; wait for it or cancel it")
         if not run.meta["session"]:
             raise ValueError("this run has no agent session to continue")
-        run.meta["status"] = "starting"
-        run.save()
-    before_out = run.meta.get("output")
+        run.turn_seq += 1
+        seq = run.turn_seq
+        run.proc = None
+        run.set(status="starting")
+        before_out = run.meta.get("output")
     before_rec = _snapshot_record(before_out)
     threading.Thread(target=_guard,
                      args=(run, lambda: turn(run, change_prompt(run.meta, text), text,
-                                             before_rec=before_rec, before_output=before_out, instruction=text)),
+                                             before_rec=before_rec, before_output=before_out,
+                                             instruction=text, seq=seq), seq),
                      daemon=True).start()
 
 
@@ -702,15 +758,10 @@ def cancel(run: Run):
     with run.cond:
         if run.meta["status"] not in ("starting", "indexing", "working"):
             return
+        seq = run.turn_seq
         run.set(status="cancelled")
         proc = run.proc
-    if proc and proc.poll() is None:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    if not proc:
-        run.emit("done", ok=False, text="Cancelled.")
+    if proc:
+        _terminate(proc)
+    else:
+        run.finish_turn("cancelled", False, "Cancelled.", expect_seq=seq, allow_cancelled=True)

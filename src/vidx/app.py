@@ -46,14 +46,14 @@ def settings() -> dict:
 
 
 def update_settings(body: dict) -> dict:
-    s = settings()
-    if body.get("agent") in runs.NAMES:
-        s["agent"] = body["agent"]
-    if body.get("clips"):
-        s["clips"] = str(Path(body["clips"]).expanduser())
-    if body.get("access") in runs.ACCESS:
-        s["access"] = body["access"]
     with feedback.locked():
+        s = settings()
+        if body.get("agent") in runs.NAMES:
+            s["agent"] = body["agent"]
+        if body.get("clips"):
+            s["clips"] = str(Path(body["clips"]).expanduser())
+        if body.get("access") in runs.ACCESS:
+            s["access"] = body["access"]
         feedback._write(settings_path(), s)
     return s
 
@@ -227,7 +227,7 @@ def remembers() -> dict:
     """The profile as the page shows it: typed defaults, rules, grounded examples, suggestions and check lessons."""
     rows = [{"id": e["id"], "time": e["time"], "name": Path(e["output"]).name, "purpose": e.get("purpose"),
              "cost": e["cost"]} for e in feedback.edits()]
-    sources = {e["id"]: e["source"] for e in feedback.edits(include_chat=True)}
+    sources = feedback.edit_sources()
     prof = feedback.profile()
     clip_ids = {c["output"]: c["id"] for c in clips()}
     for r in prof["rules"]:
@@ -427,23 +427,32 @@ def handler(app: App):
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
                 if sub == "discard" and post:
+                    should_log = False
                     with app.lock:
                         closing = app.proposals.pop(rid, None)
+                        if closing:
+                            should_log = closing.mark_discard()
                     if closing:
-                        closing.discard()
+                        closing.finish_discard(should_log)
                     return self.send_json({"ok": True})
-                proposal = app.proposals.get(rid)
+                if sub == "accept" and post:
+                    with app.lock:
+                        proposal = app.proposals.get(rid)
+                        if not proposal:
+                            raise LookupError("This proposal has expired.")
+                        result = proposal.accept()
+                        app.proposals.pop(rid, None)
+                    try:
+                        state = clip_state(uid(proposal.output))
+                    finally:
+                        proposal.close()
+                    return self.send_json({**result, "state": state})
+                with app.lock:
+                    proposal = app.proposals.get(rid)
                 if not proposal:
                     raise LookupError("This proposal has expired.")
                 if sub == "video" and proposal.run.meta["status"] == "done":
                     return self.file(str(proposal.movie))
-                if sub == "accept" and post:
-                    with app.lock:
-                        result = proposal.accept()
-                        state = clip_state(uid(proposal.output))
-                        app.proposals.pop(rid, None)
-                    proposal.close()
-                    return self.send_json({**result, "state": state})
                 raise ValueError("Unknown proposal action.")
             if what == "runs" and rid:
                 run = runs.get(rid)
@@ -649,14 +658,14 @@ def handler(app: App):
             ctype = "video/webm" if path.lower().endswith(".webm") else "video/mp4"  # Chrome plays H.264 .mov as mp4
             size = os.path.getsize(path)
             rng = self.headers.get("Range")
+            rng_clean = (rng or "").strip()
+            single_bytes = rng_clean.startswith("bytes=") and "," not in rng_clean
             if size == 0:
-                if rng:
+                if single_bytes:
                     return self.reply(416, b"", "text/plain", [("Content-Range", "bytes */0")])
                 return self.reply(200, b"", ctype, [("Accept-Ranges", "bytes")])
             start, end = 0, size - 1
-            m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng or "")
-            if rng and not (m and (m[1] or m[2])):
-                return self.reply(416, b"", "text/plain", [("Content-Range", f"bytes */{size}")])
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng_clean)
             if m and (m[1] or m[2]):
                 if m[1]:
                     start = int(m[1])
@@ -671,6 +680,8 @@ def handler(app: App):
                     return self.reply(416, b"", "text/plain", [("Content-Range", f"bytes */{size}")])
                 self.send_response(206)
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            elif single_bytes:
+                return self.reply(416, b"", "text/plain", [("Content-Range", f"bytes */{size}")])
             else:
                 self.send_response(200)
             self.send_header("Accept-Ranges", "bytes")

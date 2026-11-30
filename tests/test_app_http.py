@@ -389,19 +389,66 @@ class TestAppHTTP(IsolatedTestCase):
         with mock.patch("vidx.runs.turn", lambda *a, **k: None), mock.patch("threading.Thread.start", lambda self: None):
             runs.ask(run2, "make it shorter")
             self.assertEqual(run2.meta["status"], "starting")
+            self.assertEqual(run2.events[-1]["kind"], "status")
+            self.assertEqual(run2.events[-1]["status"], "starting")
             with self.assertRaisesRegex(ValueError, "still working"):
                 runs.ask(run2, "concurrent ask")
 
-        # H23 & P3: cli.cut_list parses >255-byte inline JSON; App.use_model routes aliases; server.shots guards every<=0.
+        # Cancel state machine emits a single 'done' and never resurrects cancelled status.
+        run3 = runs.new_run("claude", str(src1), "cut", None, None, None, str(self.root / "c3.mp4"))
+        runs.cancel(run3)
+        self.assertEqual(run3.meta["status"], "cancelled")
+        self.assertFalse(run3.finish_turn("done", True, "late finish"))
+        self.assertEqual(run3.meta["status"], "cancelled")
+        self.assertEqual(sum(1 for e in run3.events if e["kind"] == "done"), 1)
+
+        # Accepting a discarded proposal returns HTTP 400 cleanly (TOCTOU guard).
+        make_index(src1, sample_words())
+        prop_out = self.root / "prop_http.mp4"
+        render.render_timeline({"size": "320x240", "fps": 15, "captions": True,
+                                "video": [{"source": str(src1), "in": 0.1, "out": 0.9}]}, prop_out)
+        from vidx import proposals, review
+        st_p = review.state(str(prop_out))
+        prop = proposals.Proposal(str(prop_out), {"version": str(st_p["version"]), "clips": [{"i": 0}], "settings": st_p["settings"]},
+                                  "Trim it", "codex", None)
+        prop.finish(json.dumps({"changes": {"video": [{"source": str(src1), "in": 0.1, "out": 0.7}]}, "at": 0, "summary": "Trimmed."}))
+        prop.run.set(status="done")
+        with self.app.lock:
+            self.app.proposals[prop.run.id] = prop
+        req_disc = urllib.request.Request(f"{self.base}/api/proposals/{prop.run.id}/discard", data=b"{}",
+                                          headers={**self.headers, "Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req_disc, timeout=2.0) as resp:
+            self.assertEqual(resp.status, 200)
+        req_acc = urllib.request.Request(f"{self.base}/api/proposals/{prop.run.id}/accept", data=b"{}",
+                                         headers={**self.headers, "Content-Type": "application/json"}, method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as actx:
+            urllib.request.urlopen(req_acc, timeout=2.0)
+        self.assertEqual(actx.exception.code, 400)
+
+        # Multi-range and non-bytes Range headers fall back to 200 OK per RFC 9110.
+        for ignored_range in ("bytes=0-10, 20-30", "items=0-5"):
+            req_ok = urllib.request.Request(f"{self.base}/api/clips/{cid}/video",
+                                            headers={**self.headers, "Range": ignored_range})
+            with urllib.request.urlopen(req_ok, timeout=2.0) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(len(resp.read()), multi.stat().st_size)
+
+        # H23 & P3: cli.cut_list parses >255-byte inline JSON and '['-prefixed files; shots guards NaN & tiny every.
         big_json = json.dumps([[i * 0.1, i * 0.1 + 0.05] for i in range(40)])
         self.assertGreater(len(big_json), 300)
         self.assertEqual(len(cli.cut_list(big_json)), 40)
+        bracket_file = self.root / "[draft].json"
+        bracket_file.write_text("[[0.0, 0.5]]")
+        self.assertEqual(cli.cut_list(str(bracket_file)), [[0.0, 0.5]])
         dummy_app = app.App()
         dummy_app.use_model("sonnet")
         self.assertEqual(dummy_app.models.get("claude"), "sonnet")
         from vidx import server
-        with self.assertRaises(Exception):
-            server.shots(str(src1), every=0)
+        for bad_every in (0, -1, float("nan"), float("inf")):
+            with self.assertRaises(Exception):
+                server.shots(str(src1), every=bad_every)
+        tiny_out = server.shots(str(src1), every=1e-4)
+        self.assertIn("showing the first 60 of", tiny_out[0])
 
 
 if __name__ == "__main__":

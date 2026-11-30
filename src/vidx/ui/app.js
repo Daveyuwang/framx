@@ -251,8 +251,10 @@ async function brief(vid, isCurrent = () => true) {
           video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
           talk: f.talk, music: f.music?.path || null, more: f.more.map((m) => m.path),
         });
-        go(`#/run/${r.id}`);
-      } catch (err) { toast(err.message, true); start.disabled = false; }
+        if (isCurrent()) go(`#/run/${r.id}`);
+      } catch (err) {
+        if (isCurrent()) { toast(err.message, true); start.disabled = false; }
+      }
     },
   },
   h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Video"), choose), videos),
@@ -292,7 +294,7 @@ async function remembers(_, isCurrent = () => true) {
   const act = (label, path, ids, done) => h("button", {
     class: "quiet small",
     onclick: async () => {
-      try { for (const id of ids) await api(path, { id }); toast(done); route(); }
+      try { for (const id of ids) await api(path, { id }); toast(done); if (isCurrent()) route(); }
       catch (err) { toast(err.message, true); }
     },
   }, label);
@@ -345,11 +347,13 @@ async function remembers(_, isCurrent = () => true) {
     try {
       await api("examples", { path: importPath, purpose: refPurpose.value.trim(), note: refNote.value.trim() });
       toast("Saved reference clip.");
-      route();
+      if (isCurrent()) route();
     } catch (err) {
       toast(err.message, true);
-      saveRef.disabled = false;
-      saveRef.textContent = "Save reference";
+      if (isCurrent()) {
+        saveRef.disabled = false;
+        saveRef.textContent = "Save reference";
+      }
     }
   });
   const at = (r) => (r.group === "every clip" ? "for every clip" : `for ${r.group}`);
@@ -407,8 +411,11 @@ async function remembers(_, isCurrent = () => true) {
     try {
       await api("rules", { text: ruleText.value.trim(), purpose: rulePurpose.value.trim() });
       toast("Rule saved.");
-      route();
-    } catch (err) { toast(err.message, true); saveRule.disabled = false; }
+      if (isCurrent()) route();
+    } catch (err) {
+      toast(err.message, true);
+      if (isCurrent()) saveRule.disabled = false;
+    }
   });
   page.append(section("Rules", rules.length, rules.map((r) => row(r.id, r.text,
     `${at(r)}, ${r.confirmed || !r.support ? "you confirmed it" : `seen in ${plural(r.videos, "video")}`}`,
@@ -428,14 +435,14 @@ async function remembers(_, isCurrent = () => true) {
             if (s.kind === "length") await api("answer", { purpose: s.purpose, seconds: s.seconds });
             else await api("keep", { items: [s.item] });
             toast("Kept for future clips.");
-            route();
+            if (isCurrent()) route();
           } catch (err) { toast(err.message, true); }
         },
       }, "Keep");
       const dismissSug = h("button", {
         class: "quiet small",
         onclick: async () => {
-          try { await api("suggestions/dismiss", { key: s.key }); toast("Dismissed."); route(); }
+          try { await api("suggestions/dismiss", { key: s.key }); toast("Dismissed."); if (isCurrent()) route(); }
           catch (err) { toast(err.message, true); }
         },
       }, "Dismiss");
@@ -516,7 +523,7 @@ async function settings(fresh, isCurrent = () => true) {
     h("div", { class: "seg", role: "group", "aria-label": "Default agent" }, d.agents.map((a) => h("button", {
       type: "button", "aria-pressed": String(d.settings.agent === a.id),
       onclick: async () => {
-        try { await api("settings", { agent: a.id }); toast(`New clips start with ${a.name}.`); route(); }
+        try { await api("settings", { agent: a.id }); toast(`New clips start with ${a.name}.`); if (isCurrent()) route(); }
         catch (err) { toast(err.message, true); }
       },
     }, a.name)))),
@@ -529,7 +536,7 @@ async function settings(fresh, isCurrent = () => true) {
           try {
             await api("settings", { access: v });
             toast(v === "full" ? "Runs may use every tool the agent has." : "Runs follow your agent's own permission settings.");
-            route();
+            if (isCurrent()) route();
           } catch (err) { toast(err.message, true); }
         },
       }, label)))),

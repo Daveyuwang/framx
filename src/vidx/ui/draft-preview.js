@@ -48,7 +48,7 @@ export function createDraftPreview(shell, onEdit) {
     edit.disabled = true;
     if (!dialog.open) dialog.showModal();
     try {
-      if (!cached || cached.key !== key || cached.id !== id) {
+      if (!cached || cached.key !== key || cached.id !== id || player.error) {
         player.hidden = true;
         status.hidden = false;
         status.textContent = "Rendering preview…";
@@ -78,7 +78,11 @@ export function createDraftPreview(shell, onEdit) {
             controller.signal.removeEventListener("abort", abort);
           };
           const done = () => { clean(); resolve(); };
-          const fail = () => { clean(); reject(new Error("This browser could not play the preview.")); };
+          const fail = () => {
+            clean();
+            if (cached) { URL.revokeObjectURL(cached.url); cached = null; }
+            reject(new Error("This browser could not play the preview."));
+          };
           const abort = () => { clean(); reject(Object.assign(new Error("aborted"), { name: "AbortError" })); };
           player.addEventListener("loadedmetadata", done, { once: true });
           player.addEventListener("error", fail, { once: true });

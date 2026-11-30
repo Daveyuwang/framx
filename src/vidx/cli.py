@@ -23,7 +23,7 @@ def _is_file(arg: str) -> bool:
 
 def cut_list(arg: str) -> list:
     """A cut list given as JSON text or as the path of a JSON file."""
-    if not arg.lstrip().startswith(("[", "{")) and _is_file(arg):
+    if _is_file(arg):
         return json.loads(Path(arg).read_text())
     return json.loads(arg)
 

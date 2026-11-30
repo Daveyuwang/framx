@@ -311,7 +311,18 @@ export function deriveTimeline(st, draft) {
     t = start + d;
   }
 
-  const total = !dirty ? st.duration : round3(Math.max(0, t));
+  const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
+  const cardTimingUnchanged = Boolean(origCard) === Boolean(cardLines.length);
+  const canFitLength = st.simple !== false;
+  const lengthChanged = canFitLength && (draft.set.length ?? null) !== (st.settings.length ?? null);
+  const speechFitChanged = lengthChanged || (canFitLength && !cardTimingUnchanged && Boolean(draft.set.length));
+  if (speechFitChanged) {
+    for (const s of segs) s.rough = true;
+  }
+
+  const total = !dirty
+    ? st.duration
+    : (speechFitChanged && draft.set.length > 0 ? round3(draft.set.length) : round3(Math.max(0, t)));
   const overlays = draft.overlays
     .filter((o) => !o.removed && (o.kind !== "text" || o.text.trim()))
     .map((o) => ({
@@ -329,10 +340,9 @@ export function deriveTimeline(st, draft) {
       return { ...a, start, end, rough: isNew };
     });
 
-  const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
-  const cardTimingUnchanged = Boolean(origCard) === Boolean(cardLines.length);
-  const cues = draft.set.captions && speechClipsUnchanged(st, draft) ? st.cues : [];
-  const timingIntact = speechClipsUnchanged(st, draft) && cardTimingUnchanged;
+  const speechIntact = speechClipsUnchanged(st, draft) && !speechFitChanged;
+  const cues = draft.set.captions && speechIntact ? st.cues : [];
+  const timingIntact = speechIntact && cardTimingUnchanged;
   return { segs, overlays, audio, cues, total, dirty, timingIntact };
 }
 

@@ -129,17 +129,28 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   function draftField(value, apply, parse = String) {
     const edit = fieldHistory(value, apply);
+    let lastValid = value ?? "";
     function update(e) {
       const input = e.currentTarget;
       if (!hist || ui.busy || input.validity.badInput) return;
       const nextValue = parse(input.value);
       if (nextValue === undefined) return;
+      lastValid = nextValue;
       const next = edit.update(hist, nextValue);
       if (next === hist) return;
       hist = next;
       drawDraft();
     }
-    return { value: value ?? "", oninput: update, onchange: (e) => { update(e); edit.finish(); }, onblur: edit.finish };
+    return {
+      value: value ?? "",
+      oninput: update,
+      onchange: (e) => { update(e); edit.finish(); },
+      onblur: (e) => {
+        const input = e.currentTarget;
+        if (input.validity.badInput || parse(input.value) === undefined) input.value = String(lastValid ?? "");
+        edit.finish();
+      },
+    };
   }
 
   function numberValue(text) {
@@ -172,6 +183,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
 
   const onKey = (e) => {
+    if (!shell.isConnected || !isCurrent()) return;
     if (draftPreview.dialog.open || proposal.dialog.open) return;
     const activeEl = document.activeElement;
     const tag = activeEl?.tagName;
@@ -197,10 +209,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       seek(video.currentTime + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / 30 : 1));
     }
   };
-  addEventListener("keydown", onKey);
   document.fonts.ready.then(() => { if (shell.isConnected) drawTimeline(); });
   const onLeave = (e) => { if (dirty()) e.preventDefault(); };
-  addEventListener("beforeunload", onLeave);
 
   function teardown() {
     stopListening();
@@ -247,6 +257,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     teardown();
     throw err;
   }
+  addEventListener("keydown", onKey);
+  addEventListener("beforeunload", onLeave);
   if (!server.clip && server.videoId) loadTranscript();
   drawAll();
 
@@ -265,7 +277,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function apply(ev, live) {
     switch (ev.kind) {
       case "status":
-        if (server.run) server.run.status = ev.status;
+        if (live && server.run) server.run.status = ev.status;
         break;
       case "progress":
         if (!server.progress) server.convo.push({ type: "index" });
@@ -724,14 +736,14 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const type = h("select", {
       "aria-label": `How clip ${i + 1} comes in`,
       onchange: (e) => mutate((n) => {
-        n.clips[i].transition = e.target.value ? { type: e.target.value, d: tr?.d || 0.5 } : null;
+        n.clips[i].transition = e.target.value ? { type: e.target.value, d: n.clips[i].transition?.d || 0.5 } : null;
       }, { redrawScript: true }),
     }, trOpts.map(([v, label]) => h("option", { value: v, selected: (tr?.type || "") === v }, label)));
     const dur = tr ? h("label", { class: "num" }, h("input", {
       type: "number", min: 0.1, max: 3, step: 0.1,
       "aria-label": `Length of the transition into clip ${i + 1}, seconds`,
       ...draftField(tr.d, (n, v) => { if (n.clips[i]?.transition) n.clips[i].transition = { ...n.clips[i].transition, d: v }; },
-        (text) => { const v = numberValue(text); return v > 0 ? v : undefined; }),
+        (text) => { const v = numberValue(text); return v >= 0.1 && v <= 3 ? v : undefined; }),
     }), "s") : null;
     const curSpeed = c.speed || 1;
     const speedOpts = SPEEDS.includes(curSpeed) ? SPEEDS : [...SPEEDS, curSpeed].sort((a, b) => a - b);
@@ -800,7 +812,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const p = pop.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - p.width - 8))}px`;
     pop.style.top = `${r.bottom + 6 + p.height > innerHeight ? r.top - p.height - 6 : r.bottom + 6}px`;
-    pop.querySelector("button")?.focus();
+    pop.querySelector("button:not(:disabled), input")?.focus();
     pop.onkeydown = (e) => { if (e.key === "Escape") { closePop(); anchor.focus(); } };
   }
 
@@ -959,16 +971,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       try {
         const r = await api(`clips/${server.clipId}/ask`, { text: t, agent: server.agent || "claude" });
         if (!shell.isConnected) return;
-        if (!server.run || r.id !== server.run.id) { go(`#/run/${r.id}`); return; }
-        const run = await api(`runs/${r.id}`);
-        if (!shell.isConnected) return;
-        server.run = run;
-        server.convo = [];
-        server.steps = {};
-        server.progress = null;
-        for (const ev of run.events) apply(ev, false);
-        if (ACTIVE.includes(run.status)) listen(run.events.length);
-        drawAll();
+        await attachRun(r.id);
       } catch (err) {
         if (shell.isConnected) toast(err.message, true);
         btn.disabled = false;
@@ -1198,9 +1201,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const win = frame.querySelector(".window");
     const img = frame.querySelector("img");
     if (!win || !/^\d+x\d+$/.test(set.size || "")) return;
-    const [sw, sh] = st.source_size && /^\d+x\d+$/.test(st.source_size)
-      ? st.source_size.split("x").map(Number)
-      : [img?.naturalWidth || 0, img?.naturalHeight || 0];
+    const [sw, sh] = img?.naturalWidth && img?.naturalHeight
+      ? [img.naturalWidth, img.naturalHeight]
+      : st.source_size && /^\d+x\d+$/.test(st.source_size)
+        ? st.source_size.split("x").map(Number)
+        : [0, 0];
     if (!sw || !sh) return;
     const [tw, th] = set.size.split("x").map(Number);
     if (!tw || !th) return;
@@ -1646,7 +1651,23 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     try { await api(`runs/${server.run.id}/cancel`, {}); } catch (err) { toast(err.message, true); }
   }
 
+  async function attachRun(runId) {
+    if (!server.run || runId !== server.run.id) { go(`#/run/${runId}`); return; }
+    const run = await api(`runs/${runId}`);
+    if (!shell.isConnected || !isCurrent()) return;
+    server.run = run;
+    server.convo = [];
+    server.steps = {};
+    server.progress = null;
+    for (const ev of run.events) apply(ev, false);
+    if (ACTIVE.includes(run.status)) listen(run.events.length);
+    drawAll();
+  }
+
+  let retrying = false;
   async function retry() {
+    if (retrying || !server.run) return;
+    retrying = true;
     const m = server.run;
     try {
       const r = m.base?.clip
@@ -1655,9 +1676,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
           video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
           agent: m.agent, talk: m.talk, music: m.music, more: m.more,
         });
-      go(`#/run/${r.id}`);
+      if (!shell.isConnected || !isCurrent()) return;
+      await attachRun(r.id);
     } catch (err) {
-      toast(err.message, true);
+      if (shell.isConnected && isCurrent()) toast(err.message, true);
+    } finally {
+      retrying = false;
     }
   }
 

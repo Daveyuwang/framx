@@ -217,3 +217,21 @@ test("adding or removing an end card clears timingIntact while keeping speech cu
   assert.equal(removedTl.timingIntact, false);
   assert.equal(removedTl.cues.length, 2);
 });
+
+test("changing target length or toggling end card under a target length invalidates timingIntact and cues", () => {
+  const st = sampleClip();
+  const resized = createDraft(st);
+  resized.set.length = 30;
+  const resizedTl = deriveTimeline(st, resized);
+  assert.equal(resizedTl.timingIntact, false);
+  assert.equal(resizedTl.cues.length, 0);
+  assert.equal(resizedTl.total, 30);
+  assert.equal(resizedTl.segs.every((s) => s.rough), true);
+
+  st.settings.length = 30;
+  const cardAdded = createDraft(st);
+  cardAdded.card = ["Closing"];
+  const cardAddedTl = deriveTimeline(st, cardAdded);
+  assert.equal(cardAddedTl.timingIntact, false);
+  assert.equal(cardAddedTl.cues.length, 0);
+});
