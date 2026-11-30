@@ -342,14 +342,15 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
                     break
                 r = mlx_whisper.transcribe(seg_audio, path_or_hf_repo=model, language=lang,
                                            word_timestamps=True, **DECODE)
-                lang = lang or r.get("language")
+                chunk_lang = lang or r.get("language")
+                before_n = len(ws)
                 for seg in r["segments"]:
                     first = True
                     for x in seg.get("words", []):
                         text = x["word"].strip()
                         if not text:
                             continue
-                        if lang in TIGHT:
+                        if chunk_lang in TIGHT:
                             text = text.translate(FULL_WIDTH)
                         elif not first and ws and not x["word"][:1].isspace():
                             ws[-1].update(w=ws[-1]["w"] + text, e=round(x["end"] + cur, 3),
@@ -358,6 +359,8 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
                         ws.append({"w": text, "s": round(x["start"] + cur, 3), "e": round(x["end"] + cur, 3),
                                    "p": round(x["probability"], 3)})
                         first = False
+                if len(ws) > before_n and not lang:
+                    lang = chunk_lang
                 cur = nxt
             state["done"][key] = {"lang": lang, "words": ws}
             _write(path, state)
@@ -529,37 +532,60 @@ def vote(A: list[dict], B: list[dict], listen) -> tuple[list[dict], dict]:
     bt, bo = flat(B)
     ops = []
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, at, bt, autojunk=False).get_opcodes():
-        if op != "equal":
-            if ops and ops[-1][0] == "equal":
-                _, pi1, pi2, pj1, pj2 = ops[-1]
-                cut = 0
-                while pi2 - cut > pi1 and ((i2 > i1 and ao[pi2 - cut - 1] == ao[i1 - cut])
-                                           or (j2 > j1 and bo[pj2 - cut - 1] == bo[j1 - cut])):
-                    cut += 1
-                if cut:
-                    if pi2 - cut > pi1:
-                        ops[-1] = ("equal", pi1, pi2 - cut, pj1, pj2 - cut)
-                    else:
-                        ops.pop()
-                    i1 -= cut
-                    j1 -= cut
-            if ops and ops[-1][0] != "equal":
-                _, pi1, _, pj1, _ = ops.pop()
-                i1, j1 = pi1, pj1
-            ops.append(("replace", i1, i2, j1, j2))
+        kind = "equal" if op == "equal" else "replace"
+        if kind == "replace" and ops and ops[-1][0] == "replace":
+            ops[-1][2], ops[-1][4] = i2, j2
         else:
-            if ops and ops[-1][0] != "equal":
-                _, pi1, pi2, pj1, pj2 = ops[-1]
-                cut = 0
-                while i1 + cut < i2 and ((pi2 > pi1 and ao[i1 + cut] == ao[pi2 - 1])
-                                         or (pj2 > pj1 and bo[j1 + cut] == bo[pj2 - 1])):
-                    cut += 1
-                if cut:
-                    ops[-1] = ("replace", pi1, pi2 + cut, pj1, pj2 + cut)
-                    i1 += cut
-                    j1 += cut
-            if i1 < i2:
-                ops.append(("equal", i1, i2, j1, j2))
+            ops.append([kind, i1, i2, j1, j2])
+    # Expand every disagreement block until neither edge splits a multi-token word in A or B.
+    changed = True
+    while changed:
+        changed = False
+        idx = 0
+        while idx < len(ops):
+            if ops[idx][0] != "replace":
+                idx += 1
+                continue
+            _, i1, i2, j1, j2 = ops[idx]
+            if idx > 0 and ((0 < i1 < len(ao) and ao[i1 - 1] == ao[i1])
+                            or (0 < j1 < len(bo) and bo[j1 - 1] == bo[j1])):
+                prev = ops[idx - 1]
+                if prev[0] == "equal":
+                    prev[2] -= 1
+                    prev[4] -= 1
+                    ops[idx][1] -= 1
+                    ops[idx][3] -= 1
+                    if prev[1] == prev[2]:
+                        ops.pop(idx - 1)
+                        idx -= 1
+                else:
+                    ops[idx - 1][2], ops[idx - 1][4] = i2, j2
+                    ops.pop(idx)
+                    idx -= 1
+                changed = True
+                continue
+            if idx + 1 < len(ops) and ((0 < i2 < len(ao) and ao[i2 - 1] == ao[i2])
+                                       or (0 < j2 < len(bo) and bo[j2 - 1] == bo[j2])):
+                nxt = ops[idx + 1]
+                if nxt[0] == "equal":
+                    nxt[1] += 1
+                    nxt[3] += 1
+                    ops[idx][2] += 1
+                    ops[idx][4] += 1
+                    if nxt[1] == nxt[2]:
+                        ops.pop(idx + 1)
+                else:
+                    ops[idx][2], ops[idx][4] = nxt[2], nxt[4]
+                    ops.pop(idx + 1)
+                changed = True
+                continue
+            if idx > 0 and ops[idx - 1][0] == "replace":
+                ops[idx - 1][2], ops[idx - 1][4] = i2, j2
+                ops.pop(idx)
+                changed = True
+                continue
+            idx += 1
+    ops = [tuple(o) for o in ops]
     canon = lambda ts: "".join(SAME.get(t, t).replace(" ", "") for t in ts if t not in DISCOURSE)
     regions, pick = [], {}
     for op, i1, i2, j1, j2 in ops:
@@ -821,7 +847,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                     # One Whisper at a time on this machine.
                     with lock(cache_dir() / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
                         if language is None:
-                            if old and "language_detected" in old and old.get("language"):
+                            if old and old.get("speech", True) and "language_detected" in old and old.get("language"):
                                 language, detected = old["language"], bool(old["language_detected"])
                             else:
                                 report(0.01, "telling the language")

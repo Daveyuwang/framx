@@ -21,14 +21,15 @@ def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, .
         exe.parent.mkdir(parents=True, exist_ok=True)
         tmp = exe.with_name(f".{binary}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
-            r = subprocess.run(["swiftc", "-O", *flags, str(src), "-o", str(tmp)], capture_output=True, text=True)
-        except FileNotFoundError:
+            try:
+                r = subprocess.run(["swiftc", "-O", *flags, str(src), "-o", str(tmp)], capture_output=True, text=True)
+            except FileNotFoundError:
+                raise RuntimeError(f"{needed_for} needs Apple's Swift compiler: run xcode-select --install") from None
+            if r.returncode:
+                raise RuntimeError(f"building the {binary} helper failed: {r.stderr[-500:]}")
+            tmp.replace(exe)
+        finally:
             tmp.unlink(missing_ok=True)
-            raise RuntimeError(f"{needed_for} needs Apple's Swift compiler: run xcode-select --install") from None
-        if r.returncode:
-            tmp.unlink(missing_ok=True)
-            raise RuntimeError(f"building the {binary} helper failed: {r.stderr[-500:]}")
-        tmp.replace(exe)
     return str(exe)
 
 

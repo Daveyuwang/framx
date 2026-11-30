@@ -49,8 +49,11 @@ def subjects(video, start: float, end: float, every: float | None = None) -> lis
     rows = [json.loads(line) for line in out]
     cache.parent.mkdir(parents=True, exist_ok=True)
     tmp_cache = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp_cache.write_text(json.dumps(rows))
-    tmp_cache.replace(cache)
+    try:
+        tmp_cache.write_text(json.dumps(rows))
+        tmp_cache.replace(cache)
+    finally:
+        tmp_cache.unlink(missing_ok=True)
     return rows
 
 
@@ -165,8 +168,14 @@ def expr(keys: list[tuple[float, float]]) -> str:
         return "0.5000"
     clean = [keys[0]]
     for t, x in keys[1:]:
-        if t <= clean[-1][0]:
-            clean[-1] = (clean[-1][0], x)
+        if t < clean[-1][0]:
+            continue
+        if t == clean[-1][0]:
+            # Keep the incoming value and final outgoing value for a step cut at t; collapse duplicates at t0 or 3+ repeats.
+            if len(clean) == 1 or clean[-2][0] == t:
+                clean[-1] = (t, x)
+            else:
+                clean.append((t, x))
         else:
             clean.append((t, x))
     terms = [f"{clean[0][1]:.4f}"]
@@ -174,8 +183,8 @@ def expr(keys: list[tuple[float, float]]) -> str:
         if abs(x1 - x0) <= 1e-5:
             continue
         dt = t1 - t0
-        if dt < 0.001:
-            terms.append(f"{(x1 - x0):.4f}*gte(t,{t0:.3f})")
+        if dt <= 0.0015:
+            terms.append(f"{(x1 - x0):.4f}*gte(t,{t1:.3f})")
         else:
             terms.append(f"{(x1 - x0):.4f}*clip((t-{t0:.3f})/{dt:.3f},0,1)")
     return "+".join(terms).replace("+-", "-")

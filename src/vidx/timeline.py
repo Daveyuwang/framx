@@ -161,7 +161,7 @@ def normalize(tl: dict) -> dict:
                 raise ValueError(f"fps {float(f):g}: give 1 to 120")
             return f.limit_denominator(1001)
         val = num(v, "fps", 1, 120)
-        for base in (24, 30, 60):
+        for base in (24, 30, 60, 120):
             if abs(val - base * 1000 / 1001) < 0.01:
                 return Fraction(base * 1000, 1001)
         return Fraction(val).limit_denominator(1001)
@@ -266,7 +266,10 @@ def normalize(tl: dict) -> dict:
         start = f(num(a.get("start", 0), "the music start", 0))
         cut = f(num(a.get("in", 0), "the music in", 0))
         speed = f(num(a.get("speed", 1), "the music speed", 0.5, 2))
-        m = music(info(a["source"], "the music")["path"])
+        src_info = info(a["source"], "the music")
+        if not src_info["audio"]:
+            raise ValueError(f"snap: {Path(src_info['path']).name} has no sound")
+        m = music(src_info["path"])
         if not m.get("tempo"):
             raise ValueError(f"snap: could not find a beat tempo in {Path(a['source']).name}")
         got = [start + (f(b) - cut) / speed for b in m[to] if f(b) >= cut]

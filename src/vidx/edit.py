@@ -3,6 +3,7 @@
 Times are seconds in the source video. A cut list is a list of [start, end] pairs in output order;
 the rendered video plays them back to back.
 """
+import fcntl
 import hashlib
 import json
 import math
@@ -101,18 +102,22 @@ class Index:
             return {}
 
     def fix(self, k: int, text: str) -> dict:
-        fixes, w = self.fixes(), self.words[k]
+        w = self.words[k]
         key = self._keys[k]
         prev = w["w"]
-        was = fixes.get(key, {}).get("was", prev)
-        fixes[key] = {"w": text, "was": was}
         path = self.dir / "fixes.json"
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        try:
-            tmp.write_text(json.dumps(fixes, indent=1))
-            tmp.replace(path)
-        finally:
-            tmp.unlink(missing_ok=True)
+        lock_path = self.dir / ".fixes.lock"
+        with open(lock_path, "a") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            fixes = self.fixes()
+            was = fixes.get(key, {}).get("was", prev)
+            fixes[key] = {"w": text, "was": was}
+            tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                tmp.write_text(json.dumps(fixes, indent=1))
+                tmp.replace(path)
+            finally:
+                tmp.unlink(missing_ok=True)
         self.words[k] = dict(w, w=text, src="user")
         for s in self.sentences:
             if s["w0"] <= k <= s["w1"]:
@@ -361,7 +366,8 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
             problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): end must come after start")
             continue
         if s < 0 or (dur is not None and e > dur + 0.25):
-            problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): outside the video's 0-{fmt(dur)} s range")
+            span = f"outside the video's 0-{fmt(dur)} s range" if dur is not None else "starts before 0"
+            problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): {span}")
         for m, (s2, e2) in enumerate(cuts[:n - 1], 1):
             if s2 < e2 and s < e2 and s2 < e:
                 problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}) overlaps cut {m} ({fmt(s2)}-{fmt(e2)}): the same speech would play twice")

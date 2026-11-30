@@ -213,7 +213,7 @@ def graph(n: dict) -> tuple[list[str], str]:
             ins.extend(["-ss", f"{c['at']:.3f}", "-t", "1", "-i", c["source"]])
         elif c["kind"] == "image":
             if c["image"].lower().endswith(".gif"):
-                ins.extend(["-ignore_loop", "0", "-t", sec(c["frames"] + 2), "-i", c["image"]])
+                ins.extend(["-stream_loop", "-1", "-t", sec(c["frames"] + 2), "-i", c["image"]])
             else:
                 ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", c["image"]])
         else:
@@ -258,6 +258,8 @@ def graph(n: dict) -> tuple[list[str], str]:
                 + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "freeze":
             head = f"fps={rate},trim=end_frame=1,tpad=stop_mode=clone:stop={frames - 1}"
+        elif base["kind"] == "image":
+            head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:
             head = f"fps={rate},trim=end_frame={frames}"
         parts.append(f"{label}{head},setpts=PTS-STARTPTS[{tag}h]")
@@ -304,13 +306,16 @@ def graph(n: dict) -> tuple[list[str], str]:
         i, dur = count[0], o["end"] - o["start"]
         count[0] += 1
         if o["still"] and o["path"].lower().endswith(".gif"):
-            ins.extend(["-ignore_loop", "0", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
+            ins.extend(["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif o["still"]:
             ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         else:
             ins.extend(["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
-        f = [f"fps={rate}", f"scale={bw}:{bh}:force_original_aspect_ratio=decrease", "format=rgba"]
+        f = [f"fps={rate}"]
+        if o["still"] and o["path"].lower().endswith(".gif"):
+            f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
+        f += [f"scale={bw}:{bh}:force_original_aspect_ratio=decrease", "format=rgba"]
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:

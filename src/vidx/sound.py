@@ -2,6 +2,7 @@
 piece of music is made of (tempo, beats, bars, sections), so an agent that cannot hear can cut to it."""
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -23,7 +24,7 @@ LIMIT = 6.0     # dB the limiter may take off the loudest peaks to reach the lou
 
 def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, channels=2) -> np.ndarray:
     """Samples of a file's sound as float32, shaped (n, channels). `seconds` counts in the file, before speed."""
-    if speed <= 0:
+    if not math.isfinite(speed) or speed <= 0:
         raise ValueError(f"speed must be positive, not {speed!r}")
     p = str(Path(path).expanduser().resolve())
     af, s = [], speed
@@ -468,8 +469,11 @@ def music(path) -> dict:
                                     "energy": "loud" if rel > -3 else "medium" if rel > -9 else "quiet", "part": letter})
     cache.parent.mkdir(parents=True, exist_ok=True)
     tmp_cache = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp_cache.write_text(json.dumps(out, allow_nan=False))
-    tmp_cache.replace(cache)
+    try:
+        tmp_cache.write_text(json.dumps(out, allow_nan=False))
+        tmp_cache.replace(cache)
+    finally:
+        tmp_cache.unlink(missing_ok=True)
     return out
 
 
@@ -488,8 +492,8 @@ def shorten(m: dict, length: float, start: float | None = None) -> list[dict]:
     # phrase boundaries: every fourth bar from the first, and every part start
     marks = sorted({round(b, 3) for k, b in enumerate(bars) if k % 4 == bars.index(min(bars, key=lambda b: abs(b - first))) % 4}
                    | {round(p, 3) for p in part_starts} | {round(end, 3)})
-    level = lambda t: next((p["level"] for p in reversed(parts) if p["s"] <= t + 0.05), parts[0]["level"] if parts else 0.0)
-    letter = lambda t: next((p.get("part", "") for p in reversed(parts) if p["s"] <= t + 0.05), "")
+    level = lambda t, tol=0.05: next((p["level"] for p in reversed(parts) if p["s"] <= t + tol), parts[0]["level"] if parts else 0.0)
+    letter = lambda t, tol=0.05: next((p.get("part", "") for p in reversed(parts) if p["s"] <= t + tol), parts[0].get("part", "") if parts else "")
     near_part = lambda t: min((abs(t - p) for p in part_starts), default=99) < 0.1
     plans = []
     for x in marks:
@@ -505,9 +509,10 @@ def shorten(m: dict, length: float, start: float | None = None) -> list[dict]:
             total = (x - first) + (end - y)
             if abs(total - length) > 2 * bar_len or end - y < 2 * bar_len:
                 continue
-            jump = f"{x:.2f} (end of a phrase in part {letter(x - 0.05)}) to {y:.2f} (start of {'part ' + letter(y) if near_part(y) else 'a phrase in part ' + letter(y)})"
-            score = abs(total - length) + (0 if near_part(y) else 0.5 * bar_len) + 0.15 * abs(level(x - 0.05) - level(y)) \
-                + (0 if letter(y) == letter(x - 0.05) or near_part(y) else 0.25 * bar_len)
+            lx, ly = letter(x, -0.05), letter(y)
+            jump = f"{x:.2f} (end of a phrase in part {lx}) to {y:.2f} (start of {'part ' + ly if near_part(y) else 'a phrase in part ' + ly})"
+            score = abs(total - length) + (0 if near_part(y) else 0.5 * bar_len) + 0.15 * abs(level(x, -0.05) - level(y)) \
+                + (0 if ly == lx or near_part(y) else 0.25 * bar_len)
             plans.append({"ranges": [[first, x], [y, end]], "length": round(total, 2), "joins": [jump], "score": score})
     plans.sort(key=lambda p: p["score"])
     out, seen = [], set()

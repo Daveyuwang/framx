@@ -48,6 +48,9 @@ def tokens(text: str) -> list[str]:
     return out
 
 
+LATIN_FOLD = {"ß": "ss", "œ": "oe", "æ": "ae", "ø": "o", "ł": "l", "ı": "i", "đ": "d", "ð": "d", "þ": "th"}
+
+
 def latin_tokens(text: str) -> list[str]:
     norm = re.sub(r"['\u2019]", "", unicodedata.normalize("NFC", text)).lower()
     out = []
@@ -58,8 +61,8 @@ def latin_tokens(text: str) -> list[str]:
             non_latin = False
         elif ch.isalnum():
             if "LATIN" in unicodedata.name(ch, ""):
-                folded = unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode()
-                out.append(folded if folded.isalnum() else " ")
+                folded = LATIN_FOLD.get(ch) or unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode()
+                out.append(folded if folded.isalnum() else ch)
                 non_latin = False
             else:
                 out.append(ch)
@@ -405,7 +408,6 @@ def sound_problems(video: Path, rec: dict | None) -> list[dict]:
     x = sound.decode(str(video))
     if not len(x):
         return []
-    m = x.mean(axis=1)
     full = np.abs(x).max(axis=1) >= 0.98
     out = []
     three = full[2:] & full[1:-1] & full[:-2]  # three samples in a row at full scale
@@ -415,8 +417,8 @@ def sound_problems(video: Path, rec: dict | None) -> list[dict]:
                            f"the sound is clipped: {runs} stretches hit full scale, which is heard as distortion; render it again "
                            "with the level vidx sets, or turn it down before mixing", float(np.argmax(three)) / sound.RATE))
     hop = int(0.005 * sound.RATE)
-    n = len(m) // hop
-    env = 20 * np.log10(np.sqrt((m[:n * hop].reshape(n, hop) ** 2).mean(axis=1)) + 1e-9)
+    n = len(x) // hop
+    env = 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
     quiet, start, dur = env < -55, None, n * 0.005
     for i, q in enumerate([*quiet, False]):
         if q and start is None:
@@ -471,7 +473,8 @@ def sound_report(video, rec: dict | None) -> list[str]:
     lines = [f"sound: {loud:.1f} LUFS, peak {peak:.1f} dBFS" + (" (peaks this high can distort on phones)" if peak > -0.5 else "")
              + ("; platforms play back near -14 LUFS, so this will sound quiet" if loud < -20 else "")]
     hop = sound.RATE // 10
-    env = 20 * np.log10(np.sqrt((x[:len(x) // hop * hop].mean(axis=1).reshape(-1, hop) ** 2).mean(axis=1)) + 1e-9)
+    n_hops = len(x) // hop
+    env = 20 * np.log10(np.sqrt((x[:n_hops * hop].reshape(n_hops, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
     quiet, gaps, start = env < -55, [], None
     for i, q in enumerate([*quiet, False]):
         if q and start is None:

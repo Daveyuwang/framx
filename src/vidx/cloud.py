@@ -54,7 +54,7 @@ def listen(cfg: dict, samples, names: str = "", lang: str = "en") -> str:
     try:
         content = r.json()["choices"][0]["message"].get("content")
         if isinstance(content, list):
-            text = "".join(x.get("text", "") for x in content if isinstance(x, dict))
+            text = "".join(x.get("text") or "" for x in content if isinstance(x, dict))
         elif isinstance(content, str):
             text = content
         elif content is None:
