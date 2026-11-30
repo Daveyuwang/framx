@@ -14,7 +14,7 @@ import { createProposal } from "./proposal.js";
 
 const REV_BY = { agent: "Agent", user: "Your save", revert: "Revert" };
 
-export async function editor(kind, id, panel) {
+export async function editor(kind, id, panel, isCurrent = () => true) {
   // Immutable/server-owned state vs user-editable draft history vs lightweight view state.
   const server = {
     run: null, agent: null, model: null, convo: [], steps: {}, progress: null,
@@ -188,7 +188,7 @@ export async function editor(kind, id, panel) {
     if (inField || listening || !server.clip) return;
     if (e.key === " " && tag !== "BUTTON") {
       e.preventDefault();
-      video.paused ? video.play() : video.pause();
+      video.paused ? video.play().catch(() => {}) : video.pause();
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (tag === "BUTTON" && !e.target.closest(".transport, .tracks")) return;
       e.preventDefault();
@@ -200,26 +200,50 @@ export async function editor(kind, id, panel) {
   const onLeave = (e) => { if (dirty()) e.preventDefault(); };
   addEventListener("beforeunload", onLeave);
 
+  function teardown() {
+    stopListening();
+    draftPreview.reset();
+    proposal.cleanup();
+    clearTimeout(ui.revealTimer);
+    if (ui.es) { ui.es.close(); ui.es = null; }
+    removeEventListener("keydown", onKey);
+    removeEventListener("beforeunload", onLeave);
+    cancelAnimationFrame(raf);
+    raf = 0;
+    for (const v of [video, source, sentenceAudio]) { v.pause(); v.removeAttribute("src"); v.load(); }
+  }
+
+  let clipSeq = 0;
+
   // Initial load
-  if (kind === "run") {
-    const run = await api(`runs/${id}`);
-    server.run = run;
-    server.agent = run.agent;
-    server.videoId = run.video_id;
-    for (const ev of run.events) apply(ev, false);
-    if (server.clipId) await loadClip(server.clipId, false);
-    if (ACTIVE.includes(run.status)) listen(run.events.length);
-  } else {
-    await loadClip(id, false);
-    if (panel === "checks" || server.clip.check?.findings.length) { ui.sideTab = "checks"; ui.pane = "side"; }
-    const last = server.clip.runs[0];
-    if (last) {
-      const run = await api(`runs/${last.id}`);
+  try {
+    if (kind === "run") {
+      const run = await api(`runs/${id}`);
+      if (!isCurrent()) { teardown(); return; }
       server.run = run;
       server.agent = run.agent;
-      for (const ev of run.events) if (ev.kind !== "clip") apply(ev, false);
+      server.videoId = run.video_id;
+      for (const ev of run.events) apply(ev, false);
+      if (server.clipId) await loadClip(server.clipId, false, true);
+      if (!isCurrent()) { teardown(); return; }
       if (ACTIVE.includes(run.status)) listen(run.events.length);
+    } else {
+      await loadClip(id, false, true);
+      if (!isCurrent()) { teardown(); return; }
+      if (panel === "checks" || server.clip.check?.findings.length) { ui.sideTab = "checks"; ui.pane = "side"; }
+      const last = server.clip.runs[0];
+      if (last) {
+        const run = await api(`runs/${last.id}`);
+        if (!isCurrent()) { teardown(); return; }
+        server.run = run;
+        server.agent = run.agent;
+        for (const ev of run.events) if (ev.kind !== "clip") apply(ev, false);
+        if (ACTIVE.includes(run.status)) listen(run.events.length);
+      }
     }
+  } catch (err) {
+    teardown();
+    throw err;
   }
   if (!server.clip && server.videoId) loadTranscript();
   drawAll();
@@ -325,9 +349,11 @@ export async function editor(kind, id, panel) {
     ui.revealTimer = setTimeout(reveal, 420);
   }
 
-  async function loadClip(cid, draw = true) {
+  async function loadClip(cid, draw = true, rethrow = false) {
+    const seq = ++clipSeq;
     try {
       const st = await api(`clips/${cid}`);
+      if (seq !== clipSeq || !shell.isConnected || !isCurrent()) return;
       server.clip = st;
       server.clipId = cid;
       hist = createHistory(createDraft(st));
@@ -335,7 +361,8 @@ export async function editor(kind, id, panel) {
       loadPreview(st);
       if (draw) drawAll();
     } catch (err) {
-      toast(err.message, true);
+      if (rethrow) throw err;
+      if (shell.isConnected) toast(err.message, true);
     }
   }
 
@@ -351,8 +378,17 @@ export async function editor(kind, id, panel) {
         const hasSourceTab = !!el.script.querySelector('[data-tab="source"]');
         if (!clip || ui.scriptTab === "source" || hasSourceTab !== !!server.sentences.length) drawScript();
         drawTimeline();
+      } else if (clip) {
+        server.sentences = [];
+        server.source = v;
+        drawScript();
       }
-    } catch { /* not in library */ }
+    } catch {
+      if (clip && shell.isConnected && server.videoId === id && server.clip === clip) {
+        server.sentences = [];
+        drawScript();
+      }
+    }
   }
 
   function picked(cuts) {
@@ -425,15 +461,17 @@ export async function editor(kind, id, panel) {
         try {
           if (server.clip.reference_id) {
             await api("forget", { id: server.clip.reference_id });
+            if (!shell.isConnected) return;
             server.clip.reference_id = null;
             toast("Removed from reference cuts.");
           } else {
             const r = await api("examples", { clip_id: server.clipId });
+            if (!shell.isConnected) return;
             server.clip.reference_id = r.example.id;
             toast("Saved as a reference cut for future clips.");
           }
           drawTop();
-        } catch (err) { toast(err.message, true); }
+        } catch (err) { if (shell.isConnected) toast(err.message, true); }
       },
     }, icon("bookmark"), h("span", { class: "label" }, refPinned ? "Reference" : "Use as reference")) : null;
     topbar({
@@ -619,7 +657,7 @@ export async function editor(kind, id, panel) {
         h("button", { class: "quiet", disabled: c.removed && c.t === undefined, title: "Play from here", onclick: () => {
           const clips = draft().clips;
           if (dirty() && !clips[i].removed) openDraftPreview(clips.slice(0, i).filter((row) => !row.removed).length);
-          else { seek(c.t); video.play(); }
+          else { seek(c.t); video.play().catch(() => {}); }
         } }, icon("play"), "Play"),
         h("button", { class: "quiet icon", disabled: i === 0, "aria-label": "Move up", onclick: () => swap(i, i - 1) }, icon("up")),
         h("button", { class: "quiet icon", disabled: i === list.length - 1, "aria-label": "Move down", onclick: () => swap(i, i + 1) }, icon("down")),
@@ -680,21 +718,24 @@ export async function editor(kind, id, panel) {
   function clipOptions(c, i) {
     if (c.removed || c.kind === "title") return null;
     const tr = c.transition || null;
+    const trOpts = tr?.type && !TRANSITIONS.some(([v]) => v === tr.type) ? [...TRANSITIONS, [tr.type, tr.type]] : TRANSITIONS;
     const type = h("select", {
       "aria-label": `How clip ${i + 1} comes in`,
       onchange: (e) => mutate((n) => {
         n.clips[i].transition = e.target.value ? { type: e.target.value, d: tr?.d || 0.5 } : null;
       }, { redrawScript: true }),
-    }, TRANSITIONS.map(([v, label]) => h("option", { value: v, selected: (tr?.type || "") === v }, label)));
+    }, trOpts.map(([v, label]) => h("option", { value: v, selected: (tr?.type || "") === v }, label)));
     const dur = tr ? h("label", { class: "num" }, h("input", {
       type: "number", min: 0.1, max: 3, step: 0.1, value: tr.d,
       "aria-label": `Length of the transition into clip ${i + 1}, seconds`,
       onchange: (e) => { const v = parseFloat(e.target.value); if (v > 0) mutate((n) => { n.clips[i].transition = { ...n.clips[i].transition, d: v }; }); },
     }), "s") : null;
+    const curSpeed = c.speed || 1;
+    const speedOpts = SPEEDS.includes(curSpeed) ? SPEEDS : [...SPEEDS, curSpeed].sort((a, b) => a - b);
     const speed = c.kind === "clip" ? h("label", {}, "Speed", h("select", {
       "aria-label": `Speed of clip ${i + 1}`,
       onchange: (e) => mutate((n) => { n.clips[i].speed = +e.target.value; }, { redrawScript: true }),
-    }, SPEEDS.map((v) => h("option", { value: v, selected: (c.speed || 1) === v }, `${v}x`)))) : null;
+    }, speedOpts.map((v) => h("option", { value: v, selected: curSpeed === v }, `${v}x`)))) : null;
     return h("div", { class: "clip-opts" }, i > 0 ? h("label", {}, "In", type, dur) : null, speed,
       said(c) && (c.speed || 1) !== 1 ? h("span", { class: "hint" }, "At another speed, this clip is edited by its times once rendered.") : null);
   }
@@ -752,12 +793,12 @@ export async function editor(kind, id, panel) {
   function drawStage() {
     if (server.clip) {
       if (!el.stage.contains(video)) {
-        const play = h("button", { class: "play", "aria-label": "Play", onclick: () => (video.paused ? video.play() : video.pause()) }, icon("play"));
+        const play = h("button", { class: "play", "aria-label": "Play", onclick: () => (video.paused ? video.play().catch(() => {}) : video.pause()) }, icon("play"));
         el.stage.replaceChildren(
           h("div", { class: "screen" }, video, editSaved, draftActions),
           h("div", { class: "transport" }, h("span", { class: "num", id: "now" }, "0:00.0"), play, h("span", { class: "num", id: "total" }, "")),
         );
-        video.onclick = () => (video.paused ? video.play() : video.pause());
+        video.onclick = () => (video.paused ? video.play().catch(() => {}) : video.pause());
       }
       drawTime();
       return;
@@ -903,16 +944,19 @@ export async function editor(kind, id, panel) {
       btn.disabled = true;
       try {
         const r = await api(`clips/${server.clipId}/ask`, { text: t, agent: server.agent || "claude" });
+        if (!shell.isConnected) return;
         if (!server.run || r.id !== server.run.id) { go(`#/run/${r.id}`); return; }
         const run = await api(`runs/${r.id}`);
+        if (!shell.isConnected) return;
         server.run = run;
         server.convo = [];
         server.steps = {};
+        server.progress = null;
         for (const ev of run.events) apply(ev, false);
         if (ACTIVE.includes(run.status)) listen(run.events.length);
         drawAll();
       } catch (err) {
-        toast(err.message, true);
+        if (shell.isConnected) toast(err.message, true);
         btn.disabled = false;
       }
     }
@@ -934,11 +978,13 @@ export async function editor(kind, id, panel) {
     const st = server.clip;
     const speech = st.clips.some((c) => c.words.length);
     const pictured = st.clips.find((c) => ["clip", "freeze", "image"].includes(c.kind));
+    const shapeOpts = SHAPES.filter(([v]) => (v === "source" ? st.source_size : v !== st.source_size));
+    if (set.size && !shapeOpts.some(([v]) => v === set.size)) shapeOpts.push([set.size, set.size]);
     const shapeSel = h("select", {
       "aria-label": "Shape",
       onchange: (e) => mutate((n) => { n.set.size = e.target.value; }, { redrawSide: true }),
-    }, SHAPES.filter(([v]) => (v === "source" ? st.source_size : v !== st.source_size)).map(([v, t]) =>
-      h("option", { value: v, selected: v === set.size }, v === "source" ? `${t}, ${st.source_size}` : `${t}, ${v}`)));
+    }, shapeOpts.map(([v, t]) =>
+      h("option", { value: v, selected: v === set.size }, v === "source" ? `${t}, ${st.source_size}` : (t === v ? v : `${t}, ${v}`))));
     const reshaped = set.size !== "source" && set.size !== st.source_size;
     const fit = h("div", { class: "seg", role: "group", "aria-label": "Fill" }, [["crop", "Crop"], ["pad", "Bars"], ["blur", "Blur"]].map(([v, t]) =>
       h("button", { type: "button", "aria-pressed": String(set.fit === v), onclick: () => mutate((n) => { n.set.fit = v; }, { redrawSide: true }) }, t)));
@@ -947,12 +993,12 @@ export async function editor(kind, id, panel) {
     // Cache the crop preview <img> element so toggling unrelated settings does not reload it.
     let frame = null;
     if (pictured) {
-      const fKey = `${server.clipId}|${pictured.i}|${at.toFixed(2)}`;
+      const fKey = `${server.clipId}|${st.version}|${pictured.i}|${at.toFixed(2)}`;
       if (ui.frameKey !== fKey || !ui.frameImg) {
         ui.frameKey = fKey;
         ui.frameImg = h("img", {
           alt: "A picture from the source; the outlined part stays in the crop",
-          src: `/api/clips/${server.clipId}/frame?i=${pictured.i}&t=${at.toFixed(2)}`,
+          src: `/api/clips/${server.clipId}/frame?i=${pictured.i}&t=${at.toFixed(2)}&v=${st.version}`,
         });
       }
       frame = h("div", {
@@ -1054,6 +1100,7 @@ export async function editor(kind, id, panel) {
         add.disabled = true;
         try {
           const r = await api("pick", { kind: "music" });
+          if (!shell.isConnected) return;
           if (r.files.length) {
             mutate((n) => {
               for (const f of r.files) {
@@ -1063,7 +1110,7 @@ export async function editor(kind, id, panel) {
           } else {
             add.disabled = false;
           }
-        } catch (err) { toast(err.message, true); add.disabled = false; }
+        } catch (err) { if (shell.isConnected) toast(err.message, true); add.disabled = false; }
       },
     }, icon("music"), "Add music…");
     const level = st.sound.loudness !== null && st.sound.loudness !== undefined
@@ -1094,15 +1141,20 @@ export async function editor(kind, id, panel) {
         "to", time(idx, "end", `End of text ${idx + 1}, seconds`, o.end), "s, at the",
         h("select", {
           "aria-label": `Where text ${idx + 1} sits`,
-          onchange: (e) => mutate((n) => { n.overlays[idx].position = e.target.value; }),
-        }, [["top", "top"], ["center", "middle"], ["bottom", "bottom"]].map(([v, label]) =>
-          h("option", { value: v, selected: (Array.isArray(o.position) ? "" : o.position) === v }, label))))))).filter(Boolean);
+          onchange: (e) => { if (e.target.value) mutate((n) => { n.overlays[idx].position = e.target.value; }); },
+        }, [
+          ...(Array.isArray(o.position) ? [h("option", { value: "", disabled: true, selected: true }, "Custom")] : []),
+          ...[["top", "top"], ["center", "middle"], ["bottom", "bottom"]].map(([v, label]) =>
+            h("option", { value: v, selected: !Array.isArray(o.position) && o.position === v }, label)),
+        ]))))).filter(Boolean);
     const add = h("button", {
       type: "button",
       onclick: () => {
-        const t = Math.round((video.currentTime || 0) * 10) / 10;
+        const dur = server.clip.duration || 0;
+        const end = Math.round(Math.min(dur, Math.max(0.1, (video.currentTime || 0) + 3)) * 10) / 10;
+        const t = Math.round(Math.max(0, Math.min(video.currentTime || 0, end - 0.1)) * 10) / 10;
         mutate((n) => {
-          n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.round(Math.min(server.clip.duration, t + 3) * 10) / 10, position: "top", removed: false });
+          n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top", removed: false });
         }, { redrawSide: true });
         [...document.querySelectorAll('input[placeholder="What the text says"]')].pop()?.focus();
       },
@@ -1130,9 +1182,14 @@ export async function editor(kind, id, panel) {
     const set = draft().set;
     const st = server.clip;
     const win = frame.querySelector(".window");
-    if (!win || set.size === "source" || !st.source_size) return;
-    const [sw, sh] = st.source_size.split("x").map(Number);
+    const img = frame.querySelector("img");
+    if (!win || !/^\d+x\d+$/.test(set.size || "")) return;
+    const [sw, sh] = st.source_size && /^\d+x\d+$/.test(st.source_size)
+      ? st.source_size.split("x").map(Number)
+      : [img?.naturalWidth || 0, img?.naturalHeight || 0];
+    if (!sw || !sh) return;
     const [tw, th] = set.size.split("x").map(Number);
+    if (!tw || !th) return;
     const [fx, fy] = Array.isArray(set.focus) ? set.focus : [0.5, 0.5];
     const a = sw / sh;
     const b = tw / th;
@@ -1154,13 +1211,14 @@ export async function editor(kind, id, panel) {
       onclick: async () => {
         try {
           const k = await api("keep", { items: props.filter((_, i) => boxes[i].checked) });
+          if (!shell.isConnected) return;
           r.kept = k.kept.length;
           r.proposals = (r.proposals || []).filter((p) => p.kind === "ask");
           const pinned = (k.kept || []).find((x) => x.example_kind === "cut" && x.output === server.clip?.output);
           if (pinned && server.clip) { server.clip.reference_id = pinned.id; drawTop(); }
           drawSide();
           toast(k.kept.length ? `Kept ${plural(k.kept.length, "preference")} for next time.` : "Nothing new to keep.");
-        } catch (err) { toast(err.message, true); }
+        } catch (err) { if (shell.isConnected) toast(err.message, true); }
       },
     }, "Keep selected");
     const problems = r.problems || [];
@@ -1194,11 +1252,12 @@ export async function editor(kind, id, panel) {
         const saidAns = { text: text?.value.trim() || "", seconds: +secInput?.value > 0 ? +secInput.value : null };
         try {
           await api("answer", { ...saidAns, purpose: q.purpose, edit: r.edit, replaces: pickedId ? [pickedId] : [] });
+          if (!shell.isConnected) return;
           r.answered = { ...saidAns, group: q.group };
           r.proposals = r.proposals.filter((p) => p !== q);
           drawSide();
           toast("Kept. Later clips for this purpose follow it.");
-        } catch (err) { toast(err.message, true); send.disabled = false; }
+        } catch (err) { if (shell.isConnected) toast(err.message, true); send.disabled = false; }
       },
     }, "Remember this");
     const guesses = q.guesses.length ? h("div", { class: "guesses" }, h("p", { class: "hint" }, "The agent's reading of your changes so far:"),
@@ -1253,6 +1312,7 @@ export async function editor(kind, id, panel) {
   function loadPreview(clip) {
     stopListening();
     draftPreview.reset();
+    ui.frameKey = ui.frameImg = null;
     if (server.videoId !== clip.source_id || !server.source?.words) server.sentences = server.source = null;
     server.videoId = clip.source_id;
     loadTranscript();
@@ -1292,13 +1352,17 @@ export async function editor(kind, id, panel) {
       if (fromStart) {
         seek(start);
         preview = { issue, end, updateControls };
+        updateControls();
       }
       const current = preview;
-      try { await video.play(); }
-      catch (err) {
-        if (current === preview && shell.isConnected && err.name !== "AbortError") {
-          updateControls();
-          toast(err.message, true);
+      try {
+        await video.play();
+        if (current === preview) updateControls();
+      } catch (err) {
+        if (current === preview) {
+          if (fromStart) clearPreview();
+          else updateControls();
+          if (shell.isConnected && err.name !== "AbortError") toast(err.message, true);
         }
       }
     }
@@ -1547,16 +1611,18 @@ export async function editor(kind, id, panel) {
     drawSide();
     try {
       const r = await api(`clips/${server.clipId}/revert`, { id: revId });
+      if (!shell.isConnected) return;
       server.clip = r.state;
       hist = createHistory(createDraft(r.state));
       server.changes = null;
       loadPreview(r.state);
       toast(`Reverted to ${revId}.`);
     } catch (err) {
-      toast(err.message, true);
+      if (shell.isConnected) toast(err.message, true);
+    } finally {
+      ui.busy = null;
+      if (shell.isConnected) drawAll();
     }
-    ui.busy = null;
-    drawAll();
   }
 
   async function cancel() {
@@ -1576,15 +1642,5 @@ export async function editor(kind, id, panel) {
     }
   }
 
-  return () => {
-    stopListening();
-    draftPreview.reset();
-    proposal.cleanup();
-    clearTimeout(ui.revealTimer);
-    if (ui.es) ui.es.close();
-    removeEventListener("keydown", onKey);
-    removeEventListener("beforeunload", onLeave);
-    cancelAnimationFrame(raf);
-    for (const v of [video, source, sentenceAudio]) { v.pause(); v.removeAttribute("src"); v.load(); }
-  };
+  return teardown;
 }

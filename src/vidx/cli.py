@@ -14,9 +14,18 @@ def progress(frac: float, msg: str):
         print(file=sys.stderr)
 
 
+def _is_file(arg: str) -> bool:
+    try:
+        return Path(arg).is_file()
+    except OSError:
+        return False
+
+
 def cut_list(arg: str) -> list:
     """A cut list given as JSON text or as the path of a JSON file."""
-    return json.loads(Path(arg).read_text() if Path(arg).is_file() else arg)
+    if not arg.lstrip().startswith(("[", "{")) and _is_file(arg):
+        return json.loads(Path(arg).read_text())
+    return json.loads(arg)
 
 
 def main():
@@ -144,7 +153,7 @@ def main():
             elif a.cmd == "fix-words":
                 print(server.fix_words(a.video, cut_list(a.fixes)))
             elif a.cmd == "narrate":
-                script_text = Path(a.text).read_text() if Path(a.text).is_file() else a.text
+                script_text = Path(a.text).read_text() if _is_file(a.text) else a.text
                 print(server.narrate(script_text, a.output, a.voice, a.speed))
             else:
                 text, *sheets = server.shots(a.video, a.start, a.end, a.every)
@@ -222,7 +231,7 @@ def main():
         else:
             from .server import serve
             serve()
-    except (FileNotFoundError, LookupError, ValueError, RuntimeError) as e:
+    except (OSError, LookupError, ValueError, RuntimeError) as e:
         sys.exit(f"vidx: {e}")
     except Exception as e:  # a tool's own error, raised for the agent: its message is the whole story
         if type(e).__name__ != "ToolError":

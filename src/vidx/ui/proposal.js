@@ -16,7 +16,7 @@ export function createProposal(shell, onAccept) {
   }
   function dismiss() {
     if (active?.accepting) return;
-    if (active?.id) release(active.id);
+    if (active?.id && !active.accepted) release(active.id);
     active?.events?.close();
     active = null;
     player.pause();
@@ -32,6 +32,7 @@ export function createProposal(shell, onAccept) {
     use.disabled = close.disabled = true;
     try {
       const result = await api(`proposals/${job.id}/accept`, {});
+      job.accepted = true;
       if (shell.isConnected) onAccept(result);
       job.accepting = false;
       dismiss();

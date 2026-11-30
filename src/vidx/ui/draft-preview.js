@@ -55,7 +55,12 @@ export function createDraftPreview(shell, onEdit) {
         const response = await fetch(`/api/clips/${id}/preview`, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: key, signal: controller.signal,
         });
-        if (!response.ok) throw new Error((await response.json()).error || "Could not render the preview.");
+        if (!response.ok) {
+          const raw = await response.text();
+          let msg = raw || response.statusText || "Could not render the preview.";
+          try { msg = JSON.parse(raw).error || msg; } catch {}
+          throw new Error(msg);
+        }
         const data = await response.formData();
         if (controller.signal.aborted || !dialog.open) return;
         const spans = JSON.parse(data.get("spans"));
@@ -65,8 +70,24 @@ export function createDraftPreview(shell, onEdit) {
         if (cached) URL.revokeObjectURL(cached.url);
         cached = { id, key, url, spans, sourceStarts };
       }
-      const [start, end] = cached.spans[clipIndex];
-      player.currentTime = start + fraction * (end - start);
+      if (player.readyState < 1) {
+        await new Promise((resolve, reject) => {
+          const clean = () => {
+            player.removeEventListener("loadedmetadata", done);
+            player.removeEventListener("error", fail);
+            controller.signal.removeEventListener("abort", abort);
+          };
+          const done = () => { clean(); resolve(); };
+          const fail = () => { clean(); reject(new Error("This browser could not play the preview.")); };
+          const abort = () => { clean(); reject(Object.assign(new Error("aborted"), { name: "AbortError" })); };
+          player.addEventListener("loadedmetadata", done, { once: true });
+          player.addEventListener("error", fail, { once: true });
+          controller.signal.addEventListener("abort", abort, { once: true });
+        });
+        if (controller.signal.aborted || !dialog.open) return;
+      }
+      const span = cached.spans[clipIndex] || cached.spans[0];
+      if (span) player.currentTime = span[0] + fraction * (span[1] - span[0]);
       player.hidden = false;
       status.hidden = true;
       updateEdit();

@@ -332,6 +332,71 @@ class TestAppHTTP(IsolatedTestCase):
         _, st2 = self.get_json(f"/api/clips/{cid}")
         self.assertIsNone(st2["reference_id"])
 
+    def test_find_video_range_416_known_path_sse_cancel_runs_ask_and_cli(self):
+        from vidx import cli
+        # H23: Title-only clip must not crash find_video; second source in multi-file clip is discoverable.
+        title_out = self.root / "title.mp4"
+        render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
+                                "video": [{"title": ["Title"], "duration": 1.0, "background": "#101014"}]}, title_out)
+        with self.assertRaises(LookupError):
+            app.find_video("nonexistent")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.get_json(f"/api/clips/{runs.uid(title_out)}/search?q=hi")
+        self.assertEqual(ctx.exception.code, 400)
+
+        src1 = make_video(self.media_dir / "s1.mp4", duration=1.5)
+        src2 = make_video(self.media_dir / "s2.mp4", duration=1.5)
+        multi = self.root / "multi.mp4"
+        render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
+                                "video": [{"source": str(src1), "in": 0.0, "out": 0.8},
+                                          {"source": str(src2), "in": 0.0, "out": 0.8}]}, multi)
+        self.assertEqual(app.find_video(runs.uid(src2))["path"], str(src2.resolve()))
+
+        # M6: known_path resolves symlinks and rejects sibling prefix directories; invalid Ranges return 416.
+        inside = self.data_dir / "note.txt"
+        inside.write_text("ok")
+        sibling_dir = self.root / "data-other"
+        sibling_dir.mkdir()
+        outside = sibling_dir / "secret.txt"
+        outside.write_text("no")
+        self.assertTrue(app.known_path(str(inside)))
+        self.assertFalse(app.known_path(str(outside)))
+
+        cid = runs.uid(multi)
+        for bad_range in ("bytes=99999999-", "bytes=50-10", "bytes=-0"):
+            req = urllib.request.Request(f"{self.base}/api/clips/{cid}/video",
+                                         headers={**self.headers, "Range": bad_range})
+            with self.assertRaises(urllib.error.HTTPError) as rctx:
+                urllib.request.urlopen(req, timeout=2.0)
+            self.assertEqual(rctx.exception.code, 416)
+        req_suffix = urllib.request.Request(f"{self.base}/api/clips/{cid}/video",
+                                            headers={**self.headers, "Range": "bytes=-99999999"})
+        with urllib.request.urlopen(req_suffix, timeout=2.0) as resp:
+            self.assertEqual(resp.status, 206)
+            self.assertEqual(len(resp.read()), multi.stat().st_size)
+
+        # H22: SSE closes cleanly when a run is cancelled without a trailing done event, and runs.ask guards synchronously.
+        run = runs.new_run("claude", str(src1), "cut", None, None, None, str(self.root / "c.mp4"))
+        run.set(status="cancelled")
+        req_sse = urllib.request.Request(f"{self.base}/api/runs/{run.id}/events?from=-1", headers=self.headers)
+        with urllib.request.urlopen(req_sse, timeout=2.0) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn('"status": "cancelled"', resp.read().decode())
+
+        from unittest import mock
+        run2 = runs.new_run("claude", str(src1), "cut", None, None, None, str(self.root / "c2.mp4"))
+        run2.set(status="done", session="sess-1")
+        with mock.patch("vidx.runs.turn", lambda *a, **k: None), mock.patch("threading.Thread.start", lambda self: None):
+            runs.ask(run2, "make it shorter")
+            self.assertEqual(run2.meta["status"], "starting")
+            with self.assertRaisesRegex(ValueError, "still working"):
+                runs.ask(run2, "concurrent ask")
+
+        # H23: cli.cut_list parses >255-byte inline JSON without OSError.
+        big_json = json.dumps([[i * 0.1, i * 0.1 + 0.05] for i in range(40)])
+        self.assertGreater(len(big_json), 300)
+        self.assertEqual(len(cli.cut_list(big_json)), 40)
+
 
 if __name__ == "__main__":
     unittest.main()

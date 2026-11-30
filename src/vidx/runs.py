@@ -175,7 +175,7 @@ def outcome(tool: str, text: str) -> tuple[str, list]:
         if m:
             cuts = json.loads(m[1])
             problems = "problems: none" not in text
-            line = f"{len(cuts)} passage{'' if len(cuts) == 1 else 's'}, {float(n[1]):.1f} s"
+            line = f"{len(cuts)} passage{'' if len(cuts) == 1 else 's'}" + (f", {float(n[1]):.1f} s" if n else "")
             line += ", with problems" if problems else ""
             return line, [("cuts", {"cuts": cuts, "length": float(n[1]) if n else None, "stage": "planned"})]
     if tool == "music":
@@ -246,10 +246,13 @@ class Run:
             self.cond.notify_all()
 
     def set(self, **kw):
-        self.meta.update(kw)
-        self.save()
-        if "status" in kw:
-            self.emit("status", status=kw["status"])
+        with self.cond:
+            self.meta.update(kw)
+            self.save()
+            if "status" in kw:
+                self.emit("status", status=kw["status"])
+            else:
+                self.cond.notify_all()
 
     def view(self) -> dict:
         return {**self.meta, "video_id": uid(self.meta["video"]), "events": list(self.events)}
@@ -526,15 +529,16 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     if not before_rec or not after_output:
         return None
     after_rec = _snapshot_record(after_output)
-    if not after_rec:
+    if not after_rec or after_rec.get("by") == "user":
         return None
     same_file = bool(before_output) and str(Path(before_output).expanduser().resolve()) == str(Path(after_output).expanduser().resolve())
     if same_file and after_rec.get("mtime") == before_rec.get("mtime"):
         return None
     from .render import index_of
     before, after = before_rec["settings"], after_rec["settings"]
-    src = before_rec.get("source") or after_rec.get("source")
-    idx = index_of(src) if src else None
+    src_before, src_after = before_rec.get("source"), after_rec.get("source")
+    src = src_before or src_after
+    idx = index_of(src_before) if src_before and src_before == src_after else None
     ch = feedback.changes(idx, before, after, [])
     if not ch["ops"]:
         return None
@@ -562,20 +566,30 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
     path = find(agent)
     if not path:
         raise RuntimeError(f"{NAMES[agent]} is not installed on this Mac")
-    if run.meta["status"] == "cancelled":
-        return
-    if shown:
-        run.emit("user", text=shown)
-    run.set(status="working", turns=run.meta["turns"] + 1)
+    with run.cond:
+        if run.meta["status"] == "cancelled":
+            return
+        if shown:
+            run.emit("user", text=shown)
+        run.set(status="working", turns=run.meta["turns"] + 1)
     parser = Claude() if agent == "claude" else Codex()
     started_at = time.time()
+    rendered = False
     with (run.folder / "agent.err").open("a") as err:
-        run.proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
-                                            proposal=finish is not None),
-                                    cwd=run.folder,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
-                                    start_new_session=True)
-        for line in run.proc.stdout:
+        proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
+                                        proposal=finish is not None),
+                                cwd=run.folder,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
+                                start_new_session=True)
+        with run.cond:
+            run.proc = proc
+            cancelled_now = run.meta["status"] == "cancelled"
+        if cancelled_now and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        for line in proc.stdout:
             try:
                 ev = json.loads(line)
             except ValueError:
@@ -585,10 +599,11 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
                     continue
                 if kind == "clip":
                     run.meta["output"] = kw["output"]
+                    rendered = True
                 run.emit(kind, **kw)
             if parser.session and parser.session != run.meta["session"]:
                 run.set(session=parser.session)
-        code = run.proc.wait()
+        code = proc.wait()
     secs = round(time.time() - started_at, 1)
     if run.meta["status"] == "cancelled":
         run.emit("done", ok=False, secs=secs, text="Cancelled.")
@@ -600,10 +615,13 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
     else:
         summary = finish(parser.final) if finish else parser.final
         if run.meta["status"] != "cancelled":
-            if finish is None and before_rec is not None:
-                chat_ev = _record_chat_edit(before_rec, before_output, run.meta.get("output"), instruction)
-                if chat_ev:
-                    run.emit("changes", **chat_ev)
+            if finish is None and before_rec is not None and rendered:
+                try:
+                    chat_ev = _record_chat_edit(before_rec, before_output, run.meta.get("output"), instruction)
+                    if chat_ev:
+                        run.emit("changes", **chat_ev)
+                except Exception:
+                    pass
             run.set(status="done")
             run.emit("done", ok=True, secs=round(time.time() - started_at, 1), text=summary)
 
@@ -611,7 +629,7 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
 def _guard(run: Run, fn):
     try:
         fn()
-    except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+    except Exception as e:
         if run.meta["status"] != "cancelled":
             run.set(status="failed")
             run.emit("done", ok=False, text=str(e)[:600])
@@ -620,17 +638,25 @@ def _guard(run: Run, fn):
 def start(run: Run):
     """Index the video here, with progress the page can show, then hand it to the agent."""
     def go():
+        if run.meta["status"] == "cancelled":
+            return
         run.emit("user", text=run.meta["want"] if run.meta.get("base") else brief(run.meta))
         run.set(status="indexing")
         from .index import build
         last = [-1.0]
 
         def report(frac, msg):
+            if run.meta["status"] == "cancelled":
+                return
             if frac - last[0] >= 0.01 or frac >= 1:
                 last[0] = frac
                 run.emit("progress", frac=round(frac, 3), msg=msg)
         with INDEXING:
+            if run.meta["status"] == "cancelled":
+                return
             meta = build(run.meta["video"], report=report, speech=None if run.meta.get("talk", True) else False)
+        if run.meta["status"] == "cancelled":
+            return
         run.emit("indexed", sentences=meta["n_sentences"], shots=meta["n_shots"], duration=meta["duration"],
                  speech=meta.get("speech", True))
         if run.meta["status"] == "cancelled":
@@ -657,10 +683,13 @@ def ask(run: Run, text: str):
     text = " ".join(text.split())
     if not text:
         raise ValueError("say what to change")
-    if run.meta["status"] in ("starting", "indexing", "working"):
-        raise ValueError("the agent is still working; wait for it or cancel it")
-    if not run.meta["session"]:
-        raise ValueError("this run has no agent session to continue")
+    with run.cond:
+        if run.meta["status"] in ("starting", "indexing", "working"):
+            raise ValueError("the agent is still working; wait for it or cancel it")
+        if not run.meta["session"]:
+            raise ValueError("this run has no agent session to continue")
+        run.meta["status"] = "starting"
+        run.save()
     before_out = run.meta.get("output")
     before_rec = _snapshot_record(before_out)
     threading.Thread(target=_guard,
@@ -670,10 +699,11 @@ def ask(run: Run, text: str):
 
 
 def cancel(run: Run):
-    if run.meta["status"] not in ("starting", "indexing", "working"):
-        return
-    run.set(status="cancelled")
-    proc = run.proc
+    with run.cond:
+        if run.meta["status"] not in ("starting", "indexing", "working"):
+            return
+        run.set(status="cancelled")
+        proc = run.proc
     if proc and proc.poll() is None:
         try:
             os.killpg(proc.pid, signal.SIGTERM)

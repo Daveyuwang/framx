@@ -6,20 +6,40 @@ import {
 import { editor } from "./editor.js";
 
 let cleanup = null;
-async function route() {
+let routeSeq = 0;
+async function runView(view, arg) {
+  const seq = ++routeSeq;
   if (cleanup) { cleanup(); cleanup = null; }
   closePop();
-  const [page = "", id, panel] = location.hash.replace(/^#\/?/, "").split("/");
-  const views = { "": home, new: brief, run: (x) => editor("run", x), clip: (x) => editor("clip", x, panel), remembers, settings };
-  const view = views[page] || home;
   $("view").replaceChildren();
+  const isCurrent = () => seq === routeSeq;
   try {
-    cleanup = (await view(id)) || null;
+    const done = (await view(arg, isCurrent)) || null;
+    if (!isCurrent()) {
+      if (done) done();
+      return;
+    }
+    cleanup = done;
   } catch (err) {
+    if (!isCurrent()) return;
     $("view").replaceChildren(h("div", { class: "page narrow" },
       h("div", { class: "notice error" }, err.message),
       h("p", {}, h("a", { href: "#/" }, "Back to Home"))));
   }
+}
+
+async function route() {
+  const [page = "", id, panel] = location.hash.replace(/^#\/?/, "").split("/");
+  const views = {
+    "": home,
+    new: brief,
+    run: (x, isCurrent) => editor("run", x, undefined, isCurrent),
+    clip: (x, isCurrent) => editor("clip", x, panel, isCurrent),
+    remembers,
+    settings,
+  };
+  const view = views[page] || home;
+  await runView(view, id);
 }
 
 // ---------- home ----------
@@ -58,13 +78,14 @@ function clipLibrary(clips) {
     grid, h("div", {}, more));
 }
 
-async function home() {
+async function home(_, isCurrent = () => true) {
   topbar({
     nav: "home",
     actions: [h("button", { class: "primary", "aria-label": "New clip", onclick: () => go("#/new") }, icon("plus"), h("span", { class: "label" }, "New clip"))],
   });
   loading("Clips");
   const d = await api("home");
+  if (!isCurrent()) return;
   const ready = d.agents.filter((a) => a.ready);
   const working = d.runs.filter((r) => ACTIVE.includes(r.status));
   const page = h("div", { class: "page" });
@@ -104,10 +125,11 @@ async function home() {
 }
 
 // ---------- brief ----------
-async function brief(vid) {
+async function brief(vid, isCurrent = () => true) {
   topbar({ crumb: [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, "New clip")] });
   loading("New clip", true);
   const d = await api("home");
+  if (!isCurrent()) return;
   const f = {
     video: vid || d.videos[0]?.id || null, want: "", purpose: "", length: 45, size: null, talk: true, music: null, more: [],
     agent: (d.agents.find((a) => a.id === d.settings.agent && a.ready) || d.agents.find((a) => a.ready) || {}).id || null,
@@ -189,6 +211,7 @@ async function brief(vid) {
     clearTimeout(hintTimer);
     hintTimer = setTimeout(async () => {
       const def = await api(`defaults?purpose=${encodeURIComponent(f.purpose)}`).catch(() => ({}));
+      if (!isCurrent()) return;
       const at = def.group && def.group !== "every clip" ? `for ${def.group}` : "for this purpose";
       shapeHint.textContent = def.size ? `Your default ${at}: ${shape(def.size)}, kept from a review.`
         : `No shape kept ${at} yet, so your default is the source's shape.`;
@@ -245,13 +268,15 @@ async function brief(vid) {
   h("div", { class: "go" }, start, why));
   $("view").replaceChildren(h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "New clip"),
     h("p", {}, "The agent looks at the material, builds the edit and renders it. You change anything after."))), form));
+  return () => clearTimeout(hintTimer);
 }
 
 // ---------- what vidx remembers ----------
-async function remembers() {
+async function remembers(_, isCurrent = () => true) {
   topbar({ nav: "remembers" });
   loading("What vidx remembers", true);
   const d = await api("remembers");
+  if (!isCurrent()) return;
   const p = d.profile;
   const purposes = d.purposes || [];
   const page = h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "What vidx remembers"),
@@ -464,15 +489,16 @@ function costChart(rows, propStats) {
 }
 
 // ---------- settings ----------
-async function settings(fresh) {
+async function settings(fresh, isCurrent = () => true) {
   topbar({ nav: "settings" });
   loading("Settings", true);
   const d = await api(`about${fresh ? "?fresh=1" : ""}`);
+  if (!isCurrent()) return;
   const reveal = (path) => h("button", { class: "quiet small", onclick: () => api("reveal", { path }).catch((err) => toast(err.message, true)) }, icon("folder"), "Show");
   const page = h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Settings"),
     h("p", {}, `vidx ${d.version}. Everything runs on this Mac except the agent itself and the optional cloud listener.`))));
   page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Agents"),
-    h("button", { class: "quiet small", onclick: () => { $("view").replaceChildren(); settings(true); } }, "Check again")),
+    h("button", { class: "quiet small", onclick: () => runView(settings, true) }, "Check again")),
   h("div", { class: "panel card-pad" }, h("div", { class: "items" }, d.agents.map((a) => h("div", { class: "status-row" },
     h("span", { class: `dot ${a.ready ? "ok" : a.path ? "warn" : "bad"}` }),
     h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.detail),
@@ -481,7 +507,10 @@ async function settings(fresh) {
   h("div", { class: "setrow" }, h("span", { class: "field-label" }, "Start new clips with"),
     h("div", { class: "seg", role: "group", "aria-label": "Default agent" }, d.agents.map((a) => h("button", {
       type: "button", "aria-pressed": String(d.settings.agent === a.id),
-      onclick: async () => { await api("settings", { agent: a.id }); toast(`New clips start with ${a.name}.`); route(); },
+      onclick: async () => {
+        try { await api("settings", { agent: a.id }); toast(`New clips start with ${a.name}.`); route(); }
+        catch (err) { toast(err.message, true); }
+      },
     }, a.name)))),
   h("p", { class: "hint" }, "Runs use your own subscription through the agent's command line tool, with its own tools, skills and MCP servers as well as vidx's."),
   h("div", { class: "setrow" }, h("span", { class: "field-label" }, "What the agent may do"),
@@ -489,9 +518,11 @@ async function settings(fresh) {
       h("button", {
         type: "button", "aria-pressed": String(d.settings.access === v),
         onclick: async () => {
-          await api("settings", { access: v });
-          toast(v === "full" ? "Runs may use every tool the agent has." : "Runs follow your agent's own permission settings.");
-          route();
+          try {
+            await api("settings", { access: v });
+            toast(v === "full" ? "Runs may use every tool the agent has." : "Runs follow your agent's own permission settings.");
+            route();
+          } catch (err) { toast(err.message, true); }
         },
       }, label)))),
   h("p", { class: "hint" }, d.settings.access === "own"

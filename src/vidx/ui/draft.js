@@ -329,8 +329,10 @@ export function deriveTimeline(st, draft) {
       return { ...a, start, end, rough: isNew };
     });
 
+  const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
+  const cardTimingUnchanged = Boolean(origCard) === Boolean(cardLines.length);
   const cues = draft.set.captions && speechClipsUnchanged(st, draft) ? st.cues : [];
-  const timingIntact = speechClipsUnchanged(st, draft);
+  const timingIntact = speechClipsUnchanged(st, draft) && cardTimingUnchanged;
   return { segs, overlays, audio, cues, total, dirty, timingIntact };
 }
 

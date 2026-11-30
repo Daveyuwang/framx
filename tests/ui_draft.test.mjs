@@ -196,3 +196,24 @@ test("moving a passage preserves the pauses outside its words in the timeline an
   assert.deepEqual(buildSaveBody(st, draft).clips, [{ i: 1 }, { i: 0 }]);
   assert.deepEqual(deriveTimeline(st, draft).segs.map(c => [c.t, c.d]), [[0, 3], [3, 2]]);
 });
+
+test("adding or removing an end card clears timingIntact while keeping speech cues", () => {
+  const st = sampleClip();
+  const withAdded = createDraft(st);
+  withAdded.card = ["Closing slide"];
+  const addedTl = deriveTimeline(st, withAdded);
+  assert.equal(addedTl.timingIntact, false);
+  assert.equal(addedTl.cues.length, 2);
+
+  st.clips.push({ i: 2, kind: "title", title: ["Thanks"], t: 5, d: 2, end: 7 });
+  st.duration = 7;
+  const editedText = createDraft(st);
+  editedText.card = ["Thank you"];
+  assert.equal(deriveTimeline(st, editedText).timingIntact, true);
+
+  const removedCard = createDraft(st);
+  removedCard.card = [];
+  const removedTl = deriveTimeline(st, removedCard);
+  assert.equal(removedTl.timingIntact, false);
+  assert.equal(removedTl.cues.length, 2);
+});

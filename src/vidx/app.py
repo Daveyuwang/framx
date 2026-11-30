@@ -159,11 +159,26 @@ def output_for(video: str, purpose: str | None) -> str:
 
 
 def find_video(vid: str) -> dict:
-    """A recording in the library, or the source of a clip vidx rendered."""
+    """A recording in the library, or a source clip of a video vidx rendered."""
     v = next((v for v in videos() if v["id"] == vid), None)
     if v:
         return v
-    src = next((c["source"] for c in clips() if uid(c["source"]) == vid), None)
+    src = None
+    for c in clips():
+        if c.get("source") and uid(c["source"]) == vid:
+            src = c["source"]
+            break
+        try:
+            rec = review.record(c["output"])
+        except (OSError, ValueError, LookupError):
+            continue
+        for item in rec.get("timeline", {}).get("video") or []:
+            p = item.get("source")
+            if p and uid(p) == vid:
+                src = p
+                break
+        if src:
+            break
     if not src or not Path(src).is_file():
         raise LookupError("no such recording")
     return {"id": vid, "path": src, "name": Path(src).name, "indexed": bool(indexed(src))}
@@ -283,9 +298,14 @@ def pick(kind="video") -> list[str]:
 
 
 def known_path(path: str) -> bool:
-    p = str(Path(path).expanduser().resolve())
-    return any(p == v["path"] for v in videos()) or any(p == c["output"] for c in clips()) \
-        or p.startswith(str(feedback.data_dir())) or p == str(Path(settings()["clips"]).expanduser())
+    p = Path(path).expanduser().resolve()
+    ps = str(p)
+    data_root = feedback.data_dir().expanduser().resolve()
+    clips_root = Path(settings()["clips"]).expanduser().resolve()
+    return (any(ps == str(Path(v["path"]).expanduser().resolve()) for v in videos())
+            or any(ps == str(Path(c["output"]).expanduser().resolve()) for c in clips())
+            or p.is_relative_to(data_root)
+            or p == clips_root)
 
 
 class App:
@@ -405,6 +425,12 @@ def handler(app: App):
             if what == "runs" and post and not rid:
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
+                if sub == "discard" and post:
+                    with app.lock:
+                        closing = app.proposals.pop(rid, None)
+                    if closing:
+                        closing.discard()
+                    return self.send_json({"ok": True})
                 proposal = app.proposals.get(rid)
                 if not proposal:
                     raise LookupError("This proposal has expired.")
@@ -414,13 +440,9 @@ def handler(app: App):
                     with app.lock:
                         result = proposal.accept()
                         state = clip_state(uid(proposal.output))
+                        app.proposals.pop(rid, None)
+                    proposal.close()
                     return self.send_json({**result, "state": state})
-                if sub == "discard" and post:
-                    with app.lock:
-                        closing = app.proposals.pop(rid, None)
-                    if closing:
-                        closing.discard()
-                    return self.send_json({"ok": True})
                 raise ValueError("Unknown proposal action.")
             if what == "runs" and rid:
                 run = runs.get(rid)
@@ -447,6 +469,8 @@ def handler(app: App):
                     video = review.record(c["output"])["timeline"]["video"][int(query.get("i", ["0"])[0])]
                     return self.reply(200, frames(video.get("source") or video["image"], [float(query["t"][0])], 640)[0][1], "image/jpeg")
                 if sub == "search":
+                    if not c.get("source"):
+                        raise LookupError("this clip has no spoken source recording to search")
                     idx = edit.Index(c["source"])
                     return self.send_json([{k: s[k] for k in ("s", "e", "w0", "w1", "text")}
                                            for s in edit.rank(idx, query.get("q", [""])[0], 8)])
@@ -512,12 +536,12 @@ def handler(app: App):
             if what == "forget" and post:
                 return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
             if what == "reveal" and post:
-                target = self.body()["path"]
-                if not known_path(target):
+                target = Path(self.body()["path"]).expanduser().resolve()
+                if not known_path(str(target)):
                     raise ValueError("vidx shows only its own videos and folders in Finder")
-                if target == settings()["clips"]:
-                    Path(target).expanduser().mkdir(parents=True, exist_ok=True)
-                subprocess.run(["open", "-R", target] if Path(target).is_file() else ["open", target], check=False)
+                if target == Path(settings()["clips"]).expanduser().resolve():
+                    target.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["open", "-R", str(target)] if target.is_file() else ["open", str(target)], check=False)
                 return self.send_json({"ok": True})
             return self.reply(404, b"not found", "text/plain")
 
@@ -580,15 +604,16 @@ def handler(app: App):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             active = ("starting", "indexing", "working")
+            terminal = ("stopped", "cancelled")
             while True:
                 with run.cond:
                     finished = run.meta["status"] not in active and (
-                        run.meta["status"] == "stopped" or (bool(run.events) and run.events[-1].get("kind") == "done"))
+                        run.meta["status"] in terminal or (bool(run.events) and run.events[-1].get("kind") == "done"))
                     if n >= len(run.events) and not finished:
                         run.cond.wait(15)
                     batch = run.events[n:]
                     finished = run.meta["status"] not in active and (
-                        run.meta["status"] == "stopped" or (bool(run.events) and run.events[-1].get("kind") == "done"))
+                        run.meta["status"] in terminal or (bool(run.events) and run.events[-1].get("kind") == "done"))
                 for ev in batch:
                     self.wfile.write(f"id: {ev['n']}\ndata: {json.dumps(ev)}\n\n".encode())
                 n += len(batch)
@@ -622,11 +647,27 @@ def handler(app: App):
         def file(self, path: str):
             ctype = "video/webm" if path.lower().endswith(".webm") else "video/mp4"  # Chrome plays H.264 .mov as mp4
             size = os.path.getsize(path)
+            rng = self.headers.get("Range")
+            if size == 0:
+                if rng:
+                    return self.reply(416, b"", "text/plain", [("Content-Range", "bytes */0")])
+                return self.reply(200, b"", ctype, [("Accept-Ranges", "bytes")])
             start, end = 0, size - 1
-            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng or "")
+            if rng and not (m and (m[1] or m[2])):
+                return self.reply(416, b"", "text/plain", [("Content-Range", f"bytes */{size}")])
             if m and (m[1] or m[2]):
-                start, end = (int(m[1]), int(m[2]) if m[2] else size - 1) if m[1] else (size - int(m[2]), size - 1)
+                if m[1]:
+                    start = int(m[1])
+                    end = int(m[2]) if m[2] else size - 1
+                else:
+                    suffix = int(m[2])
+                    if suffix == 0:
+                        return self.reply(416, b"", "text/plain", [("Content-Range", f"bytes */{size}")])
+                    start, end = max(0, size - suffix), size - 1
                 end = min(end, size - 1)
+                if start >= size or start > end:
+                    return self.reply(416, b"", "text/plain", [("Content-Range", f"bytes */{size}")])
                 self.send_response(206)
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             else:
