@@ -12,8 +12,10 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -85,16 +87,28 @@ def hold(path: str):
     mt = sys.modules["mlx_whisper.transcribe"]
     if mt.ModelHolder.model is None or mt.ModelHolder.model_path != path:
         small = cache_dir() / "models" / f"{Path(path).parent.parent.name}-{Path(path).name[:8]}-{ASR_BITS}bit"
-        if ASR_BITS < 16 and not (small / "weights.safetensors").exists():  # quantized once, then loaded small
+        ready = (small / "weights.safetensors").exists() and (small / "config.json").exists()
+        if ASR_BITS < 16 and not ready:  # quantized once, then loaded small
             import json as js
             from mlx.utils import tree_flatten
             model = load_model(path, dtype=mx.float16)
             nn.quantize(model, group_size=64, bits=ASR_BITS,
                         class_predicate=lambda p, m: isinstance(m, (nn.Linear, nn.Embedding)) and m.weight.shape[-1] % 64 == 0)
-            small.mkdir(parents=True, exist_ok=True)
-            mx.save_safetensors(str(small / "weights.safetensors"), dict(tree_flatten(model.parameters())))
-            config = js.loads((Path(path) / "config.json").read_text())
-            (small / "config.json").write_text(js.dumps({**config, "quantization": {"group_size": 64, "bits": ASR_BITS}}))
+            small.parent.mkdir(parents=True, exist_ok=True)
+            tmp = small.with_name(f".{small.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            if tmp.exists():
+                shutil.rmtree(tmp)
+            tmp.mkdir(parents=True, exist_ok=True)
+            try:
+                mx.save_safetensors(str(tmp / "weights.safetensors"), dict(tree_flatten(model.parameters())))
+                config = js.loads((Path(path) / "config.json").read_text())
+                (tmp / "config.json").write_text(js.dumps({**config, "quantization": {"group_size": 64, "bits": ASR_BITS}}))
+                if small.exists():
+                    shutil.rmtree(small)
+                tmp.replace(small)
+            except BaseException:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise
             del model
             mx.clear_cache()
         model = load_model(str(small) if ASR_BITS < 16 else path, dtype=mx.float16)
@@ -201,15 +215,21 @@ def detect_language(audio: np.ndarray, report) -> str:
     """The video's main language: Whisper's language guess on 30 s windows at a sixth, half and five sixths of the
     way through, summed, so an intro in another language or a stretch of music does not decide it."""
     total, n = {}, len(audio)
+    if n < 400:
+        return "en"
     for f in ((0.5,) if n < 60 * SR else (1 / 6, 0.5, 5 / 6)):
         a = max(0, min(n - 30 * SR, int(f * n) - 15 * SR))
         for k, v in language_probs(audio[a:a + 30 * SR], report).items():
             total[k] = total.get(k, 0.0) + v
-    return max(total, key=total.get)
+    return max(total, key=total.get) if total else "en"
 
 
 def language_probs(audio: np.ndarray, report=lambda frac, msg: None) -> dict:
     """Whisper's guess at the language of up to 30 s of audio: probability by language code."""
+    if not len(audio):
+        return {}
+    if len(audio) < 400:
+        audio = np.pad(audio, (0, 400 - len(audio)))
     import sys
     import mlx.core as mx
     from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
@@ -224,7 +244,7 @@ def foreign_sentences(words: list[dict], audio: np.ndarray, main: str, vocab: se
     sometimes writes a French or Spanish line as it is spoken instead of leaving a gap for other_languages to
     find. A sentence with letters English does not use, or few dictionary words, is listened to again, and its
     words are tagged when it is another language. Returns seconds of speech per language found."""
-    if main != "en" or not vocab:
+    if main != "en" or not vocab or len(audio) < 400:
         return {}
     found = {}
     for s in build_sentences(words):
@@ -235,7 +255,12 @@ def foreign_sentences(words: list[dict], audio: np.ndarray, main: str, vocab: se
         odd = any(not c.isascii() for t in toks for c in t)
         if not odd and sum(t in vocab for t in toks) >= 0.6 * len(toks):
             continue
-        probs = language_probs(audio[int(s["s"] * SR):int(s["e"] * SR) + SR // 4])
+        seg = audio[int(s["s"] * SR):int(s["e"] * SR) + SR // 4]
+        if len(seg) < 400:
+            continue
+        probs = language_probs(seg)
+        if not probs:
+            continue
         lang = max(probs, key=probs.get)
         if lang != main and probs[lang] >= 0.5:
             for w in ws:
@@ -253,12 +278,18 @@ def add_cut_points(words: list[dict], db: np.ndarray, duration: float) -> list[d
         lo, hi = w["e"] - 0.06, max(w["e"] - 0.06, nxt + 0.06)
         if k + 1 < len(words):
             hi = min(hi, words[k + 1]["e"] - 0.02)
-        w["cut_after"], w["cut_db"] = quietest(db, max(w["s"] + 0.02, lo), hi)
+        lo = max(w["s"] + 0.02, lo)
+        if k:
+            lo = max(lo, words[k - 1]["cut_after"])
+        hi = max(lo, hi)
+        lo = min(lo, hi)
+        w["cut_after"], w["cut_db"] = quietest(db, lo, hi)
     for k, w in enumerate(words):
         before, level = ((words[k - 1]["cut_after"], words[k - 1]["cut_db"]) if k
                          else quietest(db, max(0.0, w["s"] - 0.5), w["s"]))
-        w["on"] = round(max(before, sound_edge(db, w["s"], w["s"] - LEAD, level + RISE)), 3)
-        w["off"] = round(min(w["cut_after"], sound_edge(db, w["e"], w["e"] + TAIL, w["cut_db"] + RISE)), 3)
+        on = round(max(before, sound_edge(db, w["s"], w["s"] - LEAD, level + RISE)), 3)
+        off = round(min(w["cut_after"], sound_edge(db, w["e"], w["e"] + TAIL, w["cut_db"] + RISE)), 3)
+        w["on"], w["off"] = min(on, off), off
     return words
 
 
@@ -288,32 +319,53 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
     import mlx_whisper
     dur = len(audio) / SR
     edges = [0.0] + [x for w in words for x in (w["s"], w["e"])] + [dur]
-    gaps = [(round(a, 2), round(b, 2)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= 1.0]
+    gaps = [[round(a, 2), round(b, 2)] for a, b in zip(edges[::2], edges[1::2]) if b - a >= 1.0]
     if scan is False or not gaps:
         return [], {}
     state = _read(path)
     if not state or state.get("gaps") != gaps:
         state = {"gaps": gaps, "done": {}}
     long = sorted((g for g in gaps if g[1] - g[0] >= 1.5), key=lambda g: g[0])
-    sample = [(a, min(b, a + 8.0)) for a, b in long[::max(1, len(long) // 8)][:8]] if scan is None else gaps
+    sample = [[a, min(b, a + 8.0)] for a, b in long[::max(1, len(long) // 8)][:8]] if scan is None else gaps
     model = asr_model(report)
 
     def hear(g):
         key = f"{g[0]:.2f}-{g[1]:.2f}"
         if key not in state["done"]:
             a, b = g
-            r = mlx_whisper.transcribe(audio[int(a * SR):int(min(b, a + 30) * SR)], path_or_hf_repo=model, language=None,
-                                       word_timestamps=True, **DECODE)
-            ws = [{"w": x["word"].strip().translate(FULL_WIDTH) if r.get("language") in TIGHT else x["word"].strip(),
-                   "s": round(x["start"] + a, 3), "e": round(x["end"] + a, 3),
-                   "p": round(x["probability"], 3)} for seg in r["segments"] for x in seg.get("words", []) if x["word"].strip()]
-            state["done"][key] = {"lang": r.get("language"), "words": ws}
+            ws, lang = [], None
+            cur = a
+            while cur < b - 0.05:
+                nxt = min(b, cur + CHUNK)
+                seg_audio = audio[int(cur * SR):int(nxt * SR)]
+                if len(seg_audio) < 400:
+                    break
+                r = mlx_whisper.transcribe(seg_audio, path_or_hf_repo=model, language=lang,
+                                           word_timestamps=True, **DECODE)
+                lang = lang or r.get("language")
+                for seg in r["segments"]:
+                    first = True
+                    for x in seg.get("words", []):
+                        text = x["word"].strip()
+                        if not text:
+                            continue
+                        if lang in TIGHT:
+                            text = text.translate(FULL_WIDTH)
+                        elif not first and ws and not x["word"][:1].isspace():
+                            ws[-1].update(w=ws[-1]["w"] + text, e=round(x["end"] + cur, 3),
+                                          p=min(ws[-1]["p"], round(x["probability"], 3)))
+                            continue
+                        ws.append({"w": text, "s": round(x["start"] + cur, 3), "e": round(x["end"] + cur, 3),
+                                   "p": round(x["probability"], 3)})
+                        first = False
+                cur = nxt
+            state["done"][key] = {"lang": lang, "words": ws}
             _write(path, state)
         return state["done"][key]
 
     def foreign(h):  # three words or more, heard with some confidence, and not one of Whisper's stock phrases
         ws = h["words"]
-        text = " ".join(w["w"] for w in ws).lower()
+        text = join(w["w"] for w in ws).lower()
         return (h["lang"] not in (None, main) and len(ws) >= 3 and float(np.mean([w["p"] for w in ws])) >= 0.6
                 and not any(x in text for x in HALLUCINATED))
 
@@ -424,7 +476,7 @@ def detect_shots(path: Path, duration: float) -> list[dict]:
 # --- the cloud vote ---
 
 def norm(w: str) -> list[str]:
-    return [t for t in re.split(r"[^a-z0-9]+", w.lower().replace("'", "")) if t]
+    return [t for t in re.split(r"[^a-z0-9]+", w.lower().replace("'", "").replace("’", "")) if t]
 
 
 def flat(words: list[dict]) -> tuple[list[str], list[int]]:
@@ -475,7 +527,39 @@ def vote(A: list[dict], B: list[dict], listen) -> tuple[list[dict], dict]:
     """Merge decode A (timed) and decode B where they disagree, by the cloud's transcript of each stretch."""
     at, ao = flat(A)
     bt, bo = flat(B)
-    ops = difflib.SequenceMatcher(None, at, bt, autojunk=False).get_opcodes()
+    ops = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, at, bt, autojunk=False).get_opcodes():
+        if op != "equal":
+            if ops and ops[-1][0] == "equal":
+                _, pi1, pi2, pj1, pj2 = ops[-1]
+                cut = 0
+                while pi2 - cut > pi1 and ((i2 > i1 and ao[pi2 - cut - 1] == ao[i1 - cut])
+                                           or (j2 > j1 and bo[pj2 - cut - 1] == bo[j1 - cut])):
+                    cut += 1
+                if cut:
+                    if pi2 - cut > pi1:
+                        ops[-1] = ("equal", pi1, pi2 - cut, pj1, pj2 - cut)
+                    else:
+                        ops.pop()
+                    i1 -= cut
+                    j1 -= cut
+            if ops and ops[-1][0] != "equal":
+                _, pi1, _, pj1, _ = ops.pop()
+                i1, j1 = pi1, pj1
+            ops.append(("replace", i1, i2, j1, j2))
+        else:
+            if ops and ops[-1][0] != "equal":
+                _, pi1, pi2, pj1, pj2 = ops[-1]
+                cut = 0
+                while i1 + cut < i2 and ((pi2 > pi1 and ao[i1 + cut] == ao[pi2 - 1])
+                                         or (pj2 > pj1 and bo[j1 + cut] == bo[pj2 - 1])):
+                    cut += 1
+                if cut:
+                    ops[-1] = ("replace", pi1, pi2 + cut, pj1, pj2 + cut)
+                    i1 += cut
+                    j1 += cut
+            if i1 < i2:
+                ops.append(("equal", i1, i2, j1, j2))
     canon = lambda ts: "".join(SAME.get(t, t).replace(" ", "") for t in ts if t not in DISCOURSE)
     regions, pick = [], {}
     for op, i1, i2, j1, j2 in ops:
@@ -606,16 +690,17 @@ def correct(words: list[dict], targets: dict[str, str], vocab: set[str], spans=(
                            or any(key(w["w"]) in targets for w in span)):
                 continue
             hit = None
-            for t, spelling in targets.items():
-                if n == 1 and s == t:
-                    hit = spelling if span[0]["w"].strip(".,!?;:") != spelling else None
-                    break
-                if s in (t + "s", t + "es") or (n == 1 and s in vocab):
-                    continue
-                one_letter = len(s) == len(t) >= 5 and sum(a != b for a, b in zip(s, t)) == 1
-                if one_letter or difflib.SequenceMatcher(None, s, t).ratio() >= 0.85:
-                    hit = spelling
-                    break
+            if n == 1 and s in targets:
+                spelling = targets[s]
+                hit = spelling if span[0]["w"].strip(".,!?;:") != spelling else None
+            else:
+                for t, spelling in targets.items():
+                    if s in (t + "s", t + "es") or (n == 1 and s in vocab):
+                        continue
+                    one_letter = len(s) == len(t) >= 5 and sum(a != b for a, b in zip(s, t)) == 1
+                    if one_letter or difflib.SequenceMatcher(None, s, t).ratio() >= 0.85:
+                        hit = spelling
+                        break
             if hit:
                 tail = re.search(r"[.,!?;:]*$", span[-1]["w"]).group()
                 out.append(dict(span[0], w=hit + tail, e=span[-1]["e"], src="name"))
@@ -676,6 +761,13 @@ def lock(path: Path, on_wait=lambda: None):
         yield
 
 
+def _reusable(old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
+    return bool(old and old.get("version") == VERSION and names is None and use_cloud is None and other_langs is None
+                and old.get("speech", True) == speech and language in (None, old.get("language"))
+                and ("language_detected" in old or not speech) and ("tagged" in old or not old.get("width"))
+                and ("other_languages" in old or not speech))
+
+
 def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, speech=None, other_langs=None,
           language=None) -> dict:
     """Index a video and return the index's meta. With names, use_cloud and speech all None, an existing
@@ -688,97 +780,99 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     if not src.is_file():
         raise FileNotFoundError(f"{video}: no such file")
     out = index_dir(src)
-    old = _read(out / "meta.json")
     glossary = feedback.glossary()  # spellings the user kept in review; used here only, never sent as hints
-    current = old and old["version"] == VERSION
-    if speech is None:
-        speech = old.get("speech", True) if old else True
-    if current and names is None and use_cloud is None and other_langs is None and old.get("speech", True) == speech \
-            and language in (None, old.get("language")) and ("language_detected" in old or not speech) \
-            and ("tagged" in old or not old.get("width")) \
-            and ("other_languages" in old or not speech):  # an index from before the other-language pass gets it now
-        if old.get("glossary", []) == glossary:
-            return {**old, "reused": True}
-        with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video")):
-            return respell(out, old, glossary)
+    old = _read(out / "meta.json")
+    want_speech = (old.get("speech", True) if old else True) if speech is None else speech
+    if _reusable(old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
+        return {**old, "reused": True}
     cfg = cloud.config()
-    if use_cloud is None:
-        use_cloud = cfg is not None
     if use_cloud and cfg is None:
         raise ValueError("a cloud check needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
-    if names is None:
-        names = old["names"] if old else []
-    names = list(dict.fromkeys(n.strip() for n in names if n.strip()))
     started = time.time()
     with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video")):
+        old = _read(out / "meta.json")
+        want_speech = (old.get("speech", True) if old else True) if speech is None else speech
+        if _reusable(old, names, use_cloud, other_langs, want_speech, language):
+            if old.get("glossary", []) == glossary:
+                return {**old, "reused": True}
+            return respell(out, old, glossary)
+        use_cloud_eff = (cfg is not None) if use_cloud is None else use_cloud
+        eff_names = old["names"] if (names is None and old) else (names or [])
+        eff_names = list(dict.fromkeys(n.strip() for n in eff_names if n.strip()))
         info = probe(src)
         version_file = out / "version"
         if (version_file.read_text() if version_file.exists() else "") != str(VERSION):
             for f in out.glob("*.json"):
-                f.unlink()
+                if f.name != "fixes.json":
+                    f.unlink()
             version_file.write_text(str(VERSION))
-        pool = ThreadPoolExecutor(1)  # shots are found on the CPU and tagged by Vision while Whisper runs on the GPU
-        shots_job = pool.submit(shots_with_tags, src, info, out / "shots.json")
-        a_end = 0.6 if use_cloud else 0.95
-        stage = lambda lo, hi, what: (lambda f, msg: report(lo + (hi - lo) * f, f"{what}: {msg}"))
-        words, stats, vocab, other, languages, detected = [], {}, dictionary(), [], {}, False
-        if info["audio"] and speech:
-            report(0.0, "reading the sound")
-            audio = load_audio(src)
-            db = energy_db(audio)
-            duration = len(audio) / SR
-            # One Whisper at a time on this machine.
-            with lock(cache_dir() / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
-                if language is None:
-                    report(0.01, "telling the language")
-                    language = (old or {}).get("language") if (old or {}).get("language_detected") else detect_language(audio, report)
-                    detected = True
-                if language != "en" and use_cloud:  # the cloud check and its dictionary are English
-                    use_cloud, a_end = False, 0.95
-                a = decode(audio, chunk_bounds(db, duration), out / "pass_a.json", True, stage(0.02, a_end, "transcribing"),
-                           language)
-                words = [w for w in a if not NON_SPEECH.match(w["w"])]
-                other, languages = other_languages(audio, words, out / "other_languages.json", other_langs,
-                                                   stage(a_end, a_end + 0.03, "listening"), language)
-                if use_cloud:
-                    b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,
-                               stage(a_end, 0.9, "second transcription"), language)
-                    b = [w for w in b if not NON_SPEECH.match(w["w"])]
-            if use_cloud:
-                report(0.9, f"checking disagreements with {cfg['model']}")
-                listen = _listener(cfg, audio, ", ".join(names), out / "listens.json")
-                words, stats = vote(words, b, listen)
-                rare = check_rare(words, listen, name_targets(names, vocab), vocab)
-                failed = stats["failed"] + rare["failed"]
-                stats = {"model": cfg["model"], "host": cfg["host"], "disagreements": stats["disagreements"],
-                         "clips": stats["clips"] + rare["clips"], "seconds_sent": round(stats["seconds"] + rare["seconds"], 1),
-                         "cloud_words": stats["cloud_words"] + rare["changed"], "failed": len(failed),
-                         "error": failed[0] if failed else None}
-        name_fixes, spell = [], names + [g for g in glossary if g not in names]
-        if spell and language not in TIGHT:  # name matching compares spaced words
-            words, name_fixes = correct(words, name_targets(spell, vocab), vocab)
-            words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
-            name_fixes += more
-        if other:
-            words = sorted(words + other, key=lambda w: w["s"])
-        if words and speech:
-            for k, v in foreign_sentences(words, audio, language or "en", vocab).items():
-                languages[k] = round(languages.get(k, 0.0) + v, 1)
-        if words:
-            words = add_cut_points(words, db, info["duration"])
-        report(0.97, "finding and tagging shots")
-        shots = shots_job.result()
-        pool.shutdown()
+        with ThreadPoolExecutor(1) as pool:  # shots are found on the CPU and tagged by Vision while Whisper runs on the GPU
+            shots_job = pool.submit(shots_with_tags, src, info, out / "shots.json")
+            a_end = 0.6 if use_cloud_eff else 0.95
+            stage = lambda lo, hi, what: (lambda f, msg: report(lo + (hi - lo) * f, f"{what}: {msg}"))
+            words, stats, vocab, other, languages, detected = [], {}, dictionary(), [], {}, False
+            audio, db, duration = np.zeros(0, np.float32), np.zeros(0, np.float32), 0.0
+            if info["audio"] and want_speech:
+                report(0.0, "reading the sound")
+                audio = load_audio(src)
+                if len(audio) >= 400:
+                    db = energy_db(audio)
+                    duration = len(audio) / SR
+                    # One Whisper at a time on this machine.
+                    with lock(cache_dir() / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
+                        if language is None:
+                            if old and "language_detected" in old and old.get("language"):
+                                language, detected = old["language"], bool(old["language_detected"])
+                            else:
+                                report(0.01, "telling the language")
+                                language, detected = detect_language(audio, report), True
+                        if language != "en" and use_cloud_eff:  # the cloud check and its dictionary are English
+                            use_cloud_eff, a_end = False, 0.95
+                        a = decode(audio, chunk_bounds(db, duration), out / "pass_a.json", True, stage(0.02, a_end, "transcribing"),
+                                   language)
+                        words = [w for w in a if not NON_SPEECH.match(w["w"])]
+                        other, languages = other_languages(audio, words, out / "other_languages.json", other_langs,
+                                                           stage(a_end, a_end + 0.03, "listening"), language)
+                        if use_cloud_eff:
+                            b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,
+                                       stage(a_end, 0.9, "second transcription"), language)
+                            b = [w for w in b if not NON_SPEECH.match(w["w"])]
+                    if use_cloud_eff:
+                        report(0.9, f"checking disagreements with {cfg['model']}")
+                        listen = _listener(cfg, audio, ", ".join(eff_names), out / "listens.json")
+                        words, stats = vote(words, b, listen)
+                        rare = check_rare(words, listen, name_targets(eff_names, vocab), vocab)
+                        failed = stats["failed"] + rare["failed"]
+                        stats = {"model": cfg["model"], "host": cfg["host"], "disagreements": stats["disagreements"],
+                                 "clips": stats["clips"] + rare["clips"], "seconds_sent": round(stats["seconds"] + rare["seconds"], 1),
+                                 "cloud_words": stats["cloud_words"] + rare["changed"], "failed": len(failed),
+                                 "error": failed[0] if failed else None}
+            name_fixes, spell = [], eff_names + [g for g in glossary if g not in eff_names]
+            if spell and language not in TIGHT:  # name matching compares spaced words
+                words, name_fixes = correct(words, name_targets(spell, vocab), vocab)
+                words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
+                name_fixes += more
+            if other:
+                words = sorted(words + other, key=lambda w: w["s"])
+            if words and want_speech and (language or "en") == "en" and vocab and len(audio) >= 400:
+                with lock(cache_dir() / "asr.lock", lambda: report(0.95, "waiting for another video's transcription")):
+                    for k, v in foreign_sentences(words, audio, language or "en", vocab).items():
+                        languages[k] = round(languages.get(k, 0.0) + v, 1)
+            dur = info["duration"] or duration
+            if words:
+                words = add_cut_points(words, db, dur)
+            report(0.97, "finding and tagging shots")
+            shots = shots_job.result()
         sentences = build_sentences(words)
         meta = {**info, "source": str(src), "version": VERSION, "vidx": __version__,
                 "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": language or "en",
-                "language_detected": detected, "other_languages": languages, "speech": bool(speech),
+                "language_detected": detected, "other_languages": languages, "speech": bool(want_speech),
                 "n_words": len(words), "n_sentences": len(sentences), "n_shots": len(shots),
                 "tagged": sum("tags" in x for x in shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),
                 "unsure_words": sum(w.get("p", 1.0) < 0.3 and not w.get("src") for w in words),
-                "names": names, "glossary": glossary, "name_fixes": name_fixes,
-                "cloud": {"used": True, **stats, "share_of_source": round(stats["seconds_sent"] / info["duration"], 4)}
+                "names": eff_names, "glossary": glossary, "name_fixes": name_fixes,
+                "cloud": {"used": True, **stats, "share_of_source": round(stats["seconds_sent"] / dur, 4) if dur else 0.0}
                 if stats else {"used": False},
                 "build_seconds": round(time.time() - started, 1)}
         for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
@@ -793,8 +887,10 @@ def respell(out: Path, meta: dict, glossary: list[str]) -> dict:
     spelling stays in indexes it was applied to until they are built again."""
     words, vocab = _read(out / "words.json"), dictionary()
     spell = meta["names"] + [g for g in glossary if g not in meta["names"]]
-    words, fixes = correct(words, name_targets(spell, vocab), vocab, spans=(1,))
-    words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
+    fixes, more = [], []
+    if meta.get("language") not in TIGHT:
+        words, fixes = correct(words, name_targets(spell, vocab), vocab, spans=(1,))
+        words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
     meta = {**meta, "glossary": glossary, "name_fixes": meta["name_fixes"] + fixes + more}
     for name, obj in (("words", words), ("sentences", build_sentences(words)), ("meta", meta)):
         _write(out / f"{name}.json", obj)

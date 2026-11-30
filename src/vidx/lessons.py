@@ -15,7 +15,7 @@ from . import feedback
 KINDS = (  # (kind, how it reads, what a problem's text says)
     ("caption_words", "wrong caption words", r"wrong caption words|could not settle"),
     ("caption_carryover", "captions staying past a cut", r"stays on screen past a cut"),
-    ("clipped_word", "cut edges that clip a word", r"cuts into '|inside a word"),
+    ("clipped_word", "cut edges that clip a word", r"cuts into ['\"]|inside a word"),
     ("caption_timing", "captions out of time with the speech", r"out of time with the speech"),
     ("clipped_sound", "distorted, clipped sound", r"the sound is clipped"),
     ("dead_air", "dead air inside the video", r"dead air"),
@@ -35,19 +35,35 @@ def log(video, problems: list[str], purpose: str | None):
     """Record one check of a rendered video."""
     with feedback.locked():
         with (feedback.data_dir() / "checks.jsonl").open("a") as f:
-            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "video": str(Path(video).resolve()),
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "video": str(Path(video).expanduser().resolve()),
                                 "purpose": purpose, "kinds": sorted({kind(p) for p in problems}), "n": len(problems)}) + "\n")
 
 
 def checks() -> list[dict]:
     path = feedback.data_dir() / "checks.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    with feedback.locked():
+        if not path.exists():
+            return []
+        out = []
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                if isinstance(row, dict) and "video" in row and "kinds" in row:
+                    out.append(row)
+            except ValueError:
+                continue
+        return out
 
 
-def summary() -> dict:
+def summary(exclude=None) -> dict:
     """Per kind: the videos where a check found it, the ones whose last check no longer did, and the ones left."""
+    skip = str(Path(exclude).expanduser().resolve()) if exclude else None
     first, last = {}, {}
     for c in checks():
+        if skip and c["video"] == skip:
+            continue
         first.setdefault(c["video"], set()).update(c["kinds"])
         last[c["video"]] = set(c["kinds"])
     out = {}
@@ -60,13 +76,13 @@ def summary() -> dict:
     return out
 
 
-def patterns() -> dict:
-    return {k: r for k, r in summary().items() if k != "other" and r["left"] >= 2 and r["left"] >= r["found"] / 2}
+def patterns(exclude=None) -> dict:
+    return {k: r for k, r in summary(exclude=exclude).items() if k != "other" and r["left"] >= 2 and r["left"] >= r["found"] / 2}
 
 
-def note(problems: list[str]) -> str | None:
+def note(problems: list[str], exclude=None) -> str | None:
     """What check_video adds when this check finds kinds of problems that were left before."""
-    p = patterns()
+    p = patterns(exclude=exclude)
     hit = sorted({kind(x) for x in problems} & set(p))
     if not hit:
         return None

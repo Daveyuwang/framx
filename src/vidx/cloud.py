@@ -24,13 +24,20 @@ def config() -> dict | None:
         extra = json.loads(os.environ.get("VIDX_CLOUD_EXTRA") or "{}")
     except ValueError as e:
         raise ValueError(f"VIDX_CLOUD_EXTRA is not JSON: {e}") from None
+    if not isinstance(extra, dict):
+        raise ValueError("VIDX_CLOUD_EXTRA must be a JSON object")
     return {"base": base.rstrip("/"), "key": key, "model": model, "extra": extra, "host": urlparse(base).hostname}
 
 
-def listen(cfg: dict, samples, names: str = "") -> str:
+def listen(cfg: dict, samples, names: str = "", lang: str = "en") -> str:
     """The cloud model's blind verbatim transcript of a clip (16 kHz samples)."""
     data = base64.b64encode(mp3(samples)).decode()
-    prompt = ("Transcribe this English speech clip verbatim. " + (f"Names that may occur: {names}. " if names else "")
+    if lang == "en":
+        lang_label = "English"
+    else:
+        from . import edit
+        lang_label = edit.language(lang)
+    prompt = (f"Transcribe this {lang_label} speech clip verbatim. " + (f"Names that may occur: {names}. " if names else "")
               + "Output only the words spoken.")
     body = {"model": cfg["model"], "stream": False, "temperature": 0.0, "modalities": ["text"],
             "messages": [{"role": "user", "content": [
@@ -45,6 +52,15 @@ def listen(cfg: dict, samples, names: str = "") -> str:
     if r.status_code != 200:
         raise CloudError(f"HTTP {r.status_code} from {cfg['host']}: {r.text[:300]}")
     try:
-        return (r.json()["choices"][0]["message"].get("content") or "").strip()
+        content = r.json()["choices"][0]["message"].get("content")
+        if isinstance(content, list):
+            text = "".join(x.get("text", "") for x in content if isinstance(x, dict))
+        elif isinstance(content, str):
+            text = content
+        elif content is None:
+            text = ""
+        else:
+            raise TypeError("unexpected content type")
+        return text.strip()
     except (ValueError, KeyError, IndexError, TypeError):
         raise CloudError(f"unexpected reply from {cfg['host']}: {r.text[:300]}") from None

@@ -69,7 +69,8 @@ def narrate(text: str, output, voice: str | None = None, speed: float = 1.0) -> 
     with tempfile.TemporaryDirectory() as tmp:
         for k, (line, last) in enumerate(lines):
             aiff = Path(tmp) / f"{k}.aiff"
-            r = subprocess.run(["say", "-v", voice, "-r", str(round(175 * speed)), "-o", str(aiff), line], capture_output=True, text=True)
+            r = subprocess.run(["say", "-v", voice, "-r", str(round(175 * speed)), "-o", str(aiff), "-f", "-"],
+                               input=line, capture_output=True, text=True)
             if r.returncode or not aiff.exists():
                 raise RuntimeError(f"the voice {voice} could not speak {line[:60]!r}: {r.stderr.strip()[-200:]}")
             x = decode(aiff)

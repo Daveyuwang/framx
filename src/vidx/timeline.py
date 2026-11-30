@@ -17,6 +17,7 @@ and may carry fit ("crop", "pad", "blur"), focus [x, y], zoom [from, to], look {
 saturation, gamma}, filters (ffmpeg video filters for this clip) and transition {"type", "duration"} from the
 clip before it. Times in clips are seconds of the source; overlays and audio use seconds of the output.
 """
+import math
 import re
 from fractions import Fraction
 from pathlib import Path
@@ -34,10 +35,14 @@ UNDER = 18.0      # dB a music track sits under the voices when the timeline doe
 
 
 def num(v, what: str, lo: float | None = None, hi: float | None = None) -> float:
+    if isinstance(v, bool):
+        raise ValueError(f"{what}: give a number, not {v!r}")
     try:
         v = float(v)
     except (TypeError, ValueError):
         raise ValueError(f"{what}: give a number, not {v!r}") from None
+    if not math.isfinite(v):
+        raise ValueError(f"{what}: give a finite number, not {v!r}")
     if (lo is not None and v < lo) or (hi is not None and v > hi):
         raise ValueError(f"{what}: {v:g} is outside {lo:g} to {hi:g}" if lo is not None and hi is not None
                          else f"{what}: {v:g} must be at least {lo:g}")
@@ -55,6 +60,8 @@ def caption_style(v) -> dict | None:
     """How captions look, where the timeline says: their height, where their bottom edge sits, a box behind."""
     if not v:
         return None
+    if not isinstance(v, dict):
+        raise ValueError("caption_style: give an object with size, position or background")
     bad = set(v) - {"size", "position", "background"}
     if bad:
         raise ValueError(f"caption_style takes size, position and background, not {', '.join(sorted(bad))}")
@@ -120,9 +127,10 @@ def normalize(tl: dict) -> dict:
     seen = {}
 
     def info(path, what) -> dict:
-        p = str(Path(str(path)).expanduser())
-        if not Path(p).is_absolute():
+        raw = Path(str(path)).expanduser()
+        if not raw.is_absolute():
             raise ValueError(f"{what}: give an absolute path, not {path!r}")
+        p = str(raw.resolve())
         if p not in seen:
             if not Path(p).is_file():
                 raise ValueError(f"{what}: {p}: no such file")
@@ -141,6 +149,8 @@ def normalize(tl: dict) -> dict:
             raise ValueError(f'size {size!r}: give width x height, such as "1080x1920"')
         w, h = int(m[1]), int(m[2])
     w, h = w // 2 * 2, h // 2 * 2  # the encoder needs even sizes
+    if w < 16 or h < 16:
+        raise ValueError(f"size {w}x{h}: width and height must be at least 16")
     fps = Fraction(tl["fps"]).limit_denominator(1001) if tl.get("fps") else \
         Fraction(first["fps"]).limit_denominator(1001) if first and first.get("fps") else Fraction(30)
     if not 1 <= fps <= 120:
@@ -157,16 +167,24 @@ def normalize(tl: dict) -> dict:
                "zoom": c.get("zoom"), "look": c.get("look"), "filters": c.get("filters"), "gain": 0.0, "mute": True}
         if out["fit"] not in FITS:
             raise ValueError(f"{what}: fit {out['fit']!r}: give one of {', '.join(FITS)}")
-        if out["focus"] not in ("follow", "auto") and (len(out["focus"]) != 2 or not all(0 <= num(f, f"{what} focus") <= 1 for f in out["focus"])):
-            raise ValueError(f"{what}: focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the picture, "
-                             'or "follow" to keep the subject in the crop')
+        if out["focus"] not in ("follow", "auto"):
+            if not isinstance(out["focus"], (list, tuple)) or len(out["focus"]) != 2 \
+                    or not all(0 <= num(f, f"{what} focus") <= 1 for f in out["focus"]):
+                raise ValueError(f"{what}: focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the picture, "
+                                 'or "follow" to keep the subject in the crop')
+            out["focus"] = [float(out["focus"][0]), float(out["focus"][1])]
         if out["zoom"] is not None:
-            if len(out["zoom"]) != 2 or not all(1 <= num(z, f"{what} zoom") <= 4 for z in out["zoom"]):
+            if not isinstance(out["zoom"], (list, tuple)) or len(out["zoom"]) != 2 \
+                    or not all(1 <= num(z, f"{what} zoom") <= 4 for z in out["zoom"]):
                 raise ValueError(f"{what}: zoom: give [from, to], each from 1 to 4, such as [1, 1.15] for a slow push in")
+            out["zoom"] = [float(out["zoom"][0]), float(out["zoom"][1])]
         if out["look"] is not None:
+            if not isinstance(out["look"], dict):
+                raise ValueError(f"{what}: look: give an object with brightness, contrast, saturation or gamma")
             bad = set(out["look"]) - {"brightness", "contrast", "saturation", "gamma"}
             if bad:
                 raise ValueError(f"{what}: look takes brightness, contrast, saturation and gamma, not {', '.join(sorted(bad))}")
+            out["look"] = {k: num(v, f"{what} look {k}") for k, v in out["look"].items()}
         if c.get("source"):
             src = info(c["source"], what)
             if not src["width"]:
@@ -188,6 +206,8 @@ def normalize(tl: dict) -> dict:
                 out["in"], out["out"] = round(a, 3), round(b, 3)
         elif c.get("image"):
             src = info(c["image"], what)
+            if not src["width"]:
+                raise ValueError(f"{what}: {src['path']} has no picture")
             out.update(kind="image", image=src["path"], exact=exact(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
         elif c.get("title"):
             lines = [" ".join(str(x).split()) for x in ([c["title"]] if isinstance(c["title"], str) else c["title"])]
@@ -209,6 +229,8 @@ def normalize(tl: dict) -> dict:
         if tr:
             if n == 1:
                 raise ValueError(f"{what}: a transition comes from the clip before, and this is the first; use fade_in")
+            if not isinstance(tr, (str, dict)):
+                raise ValueError(f"{what}: transition: give a transition name or {{\"type\": ..., \"duration\": ...}}")
             tr = {"type": tr} if isinstance(tr, str) else dict(tr)
             if tr.get("type", "fade") not in TRANSITIONS:
                 raise ValueError(f"{what}: transition {tr.get('type')!r}: give one of {', '.join(TRANSITIONS)}")
@@ -228,9 +250,13 @@ def normalize(tl: dict) -> dict:
             raise ValueError('snap: it moves the cuts onto the beats of a music track, and "audio" has none')
         from .sound import music
         f = lambda v: Fraction(str(v))
-        start, cut, speed = f(a.get("start", 0)), f(a.get("in", 0)), f(a.get("speed", 1))
+        start = f(num(a.get("start", 0), "the music start", 0))
+        cut = f(num(a.get("in", 0), "the music in", 0))
+        speed = f(num(a.get("speed", 1), "the music speed", 0.5, 2))
         m = music(info(a["source"], "the music")["path"])
-        got = [start + (f(b) - cut) / speed for b in m[to] if b >= cut]
+        if not m.get("tempo"):
+            raise ValueError(f"snap: could not find a beat tempo in {Path(a['source']).name}")
+        got = [start + (f(b) - cut) / speed for b in m[to] if f(b) >= cut]
         if len(got) < 2:
             raise ValueError(f"snap: the music has no {to} to snap to after its {float(cut):g} s")
         return got, f(round(60 / m["tempo"], 4)) / speed / 2
@@ -260,23 +286,39 @@ def normalize(tl: dict) -> dict:
         s = at - Fraction(t) / fps
         if marks and n + 1 < len(video):  # a roll edit: the cut moves to the nearest mark, the total stays
             nxt = video[n + 1]
-            half = Fraction(nxt["transition"]["frames"], 2) / fps if nxt["transition"] else 0
+            t_next = nxt["transition"]["frames"] if nxt["transition"] else 0
+            t_next2 = video[n + 2]["transition"]["frames"] if n + 2 < len(video) and video[n + 2]["transition"] else 0
+            half = Fraction(t_next, 2) / fps
             cut = s + c["exact"] - half  # a transition's middle is where the cut is seen
             m = min(marks, key=lambda x: abs(x - cut))
-            d, gap = m - cut, Fraction(1) / fps
-            ok = abs(d) <= reach and c["exact"] + d >= Fraction(t + 1) / fps and nxt["exact"] - d >= 2 * half + gap
-            if ok and roll(c, d, True):
-                if roll(nxt, d, False):
-                    moved.append(d)
+            d = m - cut
+            c_start = round(s * fps)
+            c_frames_after = max(1, round((s + c["exact"] + d) * fps) - c_start)
+            nxt_start_after = round((s + c["exact"] + d - Fraction(t_next) / fps) * fps)
+            nxt_frames_after = max(1, round((s + c["exact"] + nxt["exact"] - Fraction(t_next) / fps) * fps) - nxt_start_after)
+            ok = (abs(d) <= reach
+                  and c["exact"] + d >= Fraction(t + t_next + 1) / fps
+                  and nxt["exact"] - d >= Fraction(t_next + t_next2 + 1) / fps
+                  and c_frames_after >= t + t_next + 1
+                  and nxt_frames_after >= t_next + t_next2 + 1)
+            if ok:
+                snap_c = {k: c[k] for k in ("in", "out", "exact") if k in c}
+                if roll(c, d, True):
+                    if roll(nxt, d, False):
+                        moved.append(d)
+                    else:
+                        c.update(snap_c)
+                        far += 1
                 else:
-                    roll(c, -d, True)
                     far += 1
             else:
                 far += 1
         c.pop("have", None)
         c["start"] = round(s * fps)
-        c["frames"] = max(1, round((s + c["exact"]) * fps) - c["start"])
-        at = s + c.pop("exact")
+        raw_frames = round((s + c["exact"]) * fps) - c["start"]
+        c["frames"] = max(1, raw_frames)
+        end_exact = s + c.pop("exact")
+        at = Fraction(c["start"] + 1, 1) / fps if raw_frames < 1 else end_exact
         room = min(video[n - 1]["frames"] - (video[n - 1]["transition"]["frames"] if video[n - 1]["transition"] else 0), c["frames"]) if n else 0
         if t and t >= room:
             raise ValueError(f"video clip {n + 1}: its {t / fps:.2f} s transition needs both clips to be longer than that")
@@ -295,21 +337,31 @@ def normalize(tl: dict) -> dict:
     overlays = []
     for n, o in enumerate(tl.get("overlays") or [], 1):
         what = f"overlay {n}"
+        if not isinstance(o, dict):
+            raise ValueError(f'{what}: give an object with "text", or "source" or "image" with a "box"')
         s, e = span(o, what)
         out = {"start": s, "end": e, "fade": num(o.get("fade", 0), f"{what} fade", 0, 5),
                "opacity": num(o.get("opacity", 1), f"{what} opacity", 0, 1)}
         if o.get("text"):
             pos = o.get("position", "center")
-            if not (pos in ("top", "center", "bottom") or (isinstance(pos, list) and len(pos) == 2)):
-                raise ValueError(f"{what}: position: give \"top\", \"center\", \"bottom\" or [x, y] from 0 to 1")
+            if pos not in ("top", "center", "bottom"):
+                if not isinstance(pos, (list, tuple)) or len(pos) != 2 \
+                        or not all(0 <= num(p, f"{what} position") <= 1 for p in pos):
+                    raise ValueError(f"{what}: position: give \"top\", \"center\", \"bottom\" or [x, y] from 0 to 1")
+                pos = [float(pos[0]), float(pos[1])]
             out.update(kind="text", text=str(o["text"]).strip(), position=pos, size=num(o.get("size", 0.06), f"{what} size", 0.01, 0.4),
                        color=colour(o.get("color", "#FFFFFF"), f"{what} color"), bold=bool(o.get("bold", True)),
                        background=colour(o["background"], f"{what} background") if o.get("background") else None)
         elif o.get("source") or o.get("image"):
             src = info(o.get("source") or o.get("image"), what)
+            if not src["width"]:
+                raise ValueError(f"{what}: {src['path']} has no picture")
             box = o.get("box", [0.6, 0.6, 0.35, 0.35])
-            if len(box) != 4 or not all(0 <= num(b, f"{what} box") <= 1 for b in box) or box[2] <= 0 or box[3] <= 0:
+            if not isinstance(box, (list, tuple)) or len(box) != 4 \
+                    or not all(0 <= num(b, f"{what} box") <= 1 for b in box) or box[2] <= 0 or box[3] <= 0:
                 raise ValueError(f"{what}: box: give [x, y, width, height] as fractions of the picture")
+            if round(float(box[2]) * w) < 2 or round(float(box[3]) * h) < 2:
+                raise ValueError(f"{what}: box is too small to draw at {w}x{h}")
             out.update(kind="media", path=src["path"], still=src["still"], box=[float(b) for b in box],
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
             out["in"] = num(o.get("in", 0), f"{what} in", 0, None if src["still"] else src["duration"])
@@ -322,7 +374,7 @@ def normalize(tl: dict) -> dict:
         any(isinstance(a, dict) and a.get("role") == "voice" for a in tl.get("audio") or [])
     for n, a in enumerate(tl.get("audio") or [], 1):
         what = f"audio {n}"
-        if not a.get("source"):
+        if not isinstance(a, dict) or not a.get("source"):
             raise ValueError(f"{what}: give \"source\", a sound or video file")
         src = info(a["source"], what)
         if not src["audio"]:

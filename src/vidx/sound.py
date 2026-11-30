@@ -2,8 +2,10 @@
 piece of music is made of (tempo, beats, bars, sections), so an agent that cannot hear can cut to it."""
 import hashlib
 import json
+import os
 import re
 import subprocess
+import threading
 from fractions import Fraction
 from pathlib import Path
 
@@ -21,6 +23,9 @@ LIMIT = 6.0     # dB the limiter may take off the loudest peaks to reach the lou
 
 def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, channels=2) -> np.ndarray:
     """Samples of a file's sound as float32, shaped (n, channels). `seconds` counts in the file, before speed."""
+    if speed <= 0:
+        raise ValueError(f"speed must be positive, not {speed!r}")
+    p = str(Path(path).expanduser().resolve())
     af, s = [], speed
     while s > 2.0:
         af.append("atempo=2.0")
@@ -33,7 +38,7 @@ def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, c
     if reverse:
         af.append("areverse")
     args = [ffmpeg(), "-v", "error", "-ss", f"{max(0.0, start):.4f}"] + (["-t", f"{seconds:.4f}"] if seconds is not None else []) \
-        + ["-i", str(path), "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
+        + ["-i", p, "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
         + ["-ac", str(channels), "-ar", str(rate), "-f", "f32le", "-"]
     r = subprocess.run(args, capture_output=True)
     if r.returncode:
@@ -65,8 +70,8 @@ def duck_curve(voice: np.ndarray, by: float, attack: float, release: float) -> n
     n = len(voice) // hop
     if n < 2:
         return np.ones(len(voice), np.float32)
-    mono = voice[:n * hop].mean(axis=1).reshape(n, hop)
-    db = 20 * np.log10(np.sqrt((mono ** 2).mean(axis=1)) + 1e-9)
+    frames = voice[:n * hop].reshape(n, hop, voice.shape[1])
+    db = 20 * np.log10(np.sqrt((frames ** 2).mean(axis=(1, 2))) + 1e-9)
     if db.max() < -60:
         return np.ones(len(voice), np.float32)
     on = db > max(-50.0, np.percentile(db, 95) - 30.0)  # relative to how loud this voice is
@@ -77,7 +82,7 @@ def duck_curve(voice: np.ndarray, by: float, attack: float, release: float) -> n
         held[max(0, i - lead):i + hold + 1] = True
     target = np.where(held, -by, 0.0)
     down, up = by / max(attack, 0.01) / 100, by / max(release, 0.01) / 100
-    g, cur = np.empty(n), 0.0
+    g, cur = np.empty(n), float(target[0])
     for i in range(n):
         cur = max(target[i], cur - down) if target[i] < cur else min(target[i], cur + up)
         g[i] = cur
@@ -165,7 +170,8 @@ def mix(n: dict) -> tuple[np.ndarray, dict]:
     waves = {"clips": envelope(voice, 0, total), "audio": []}
     for o in n["overlays"]:
         if o["kind"] == "media" and not o["mute"] and not o["still"]:
-            x = decode(o["path"], o["in"], o["end"] - o["start"]) * gain(o["gain"])
+            need = round((o["end"] - o["start"]) * RATE)
+            x = fit(decode(o["path"], o["in"], o["end"] - o["start"]), need) * gain(o["gain"])
             ramp(x, max(click, round(o["fade"] * RATE)), max(click, round(o["fade"] * RATE)))
             place(other, x, round(o["start"] * RATE))
     tracks = []
@@ -218,18 +224,21 @@ def mix(n: dict) -> tuple[np.ndarray, dict]:
             if change > room:
                 out, stats["limited"] = limit(out, CEILING)
                 loud2, peak2 = measure(out)
-                again = min(n["loudness"] - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
-                if again > 0.2:  # the limiter took some loudness with it: once more
-                    out, more = limit(out * gain(again), CEILING)
-                    change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
-                    loud2, peak2 = measure(out)
-                if peak2 > CEILING:  # peaks between the samples, which the limiter does not see
-                    out *= gain(CEILING - peak2)
-                    change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
+                if loud2 is not None and peak2 is not None:
+                    again = min(n["loudness"] - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
+                    if again > 0.2:  # the limiter took some loudness with it: once more
+                        out, more = limit(out * gain(again), CEILING)
+                        change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
+                        loud2, peak2 = measure(out)
+                    if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
+                        out *= gain(CEILING - peak2)
+                        change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
             else:
                 loud2, peak2 = loud + change, peak + change
-            stats.update(change=round(change, 2), held_back=round(n["loudness"] - loud2, 2), loudness=round(loud2, 1),
-                         peak=round(peak2, 1))
+            stats.update(change=round(change, 2),
+                         held_back=round(n["loudness"] - loud2, 2) if loud2 is not None else 0.0,
+                         loudness=round(loud2, 1) if loud2 is not None else None,
+                         peak=round(peak2, 1) if peak2 is not None else None)
     level = lambda env: [int(v) for v in np.clip(env * gain(stats["change"]) * 255, 0, 255).round()]
     stats["waves"] = {"clips": level(waves["clips"]), "audio": [level(w) for w in waves["audio"]]}
     return out, stats
@@ -292,7 +301,8 @@ def track(onset: np.ndarray, period: float) -> np.ndarray:
     peaks = np.flatnonzero((score[1:-1] > score[:-2]) & (score[1:-1] >= score[2:])) + 1
     if not len(peaks):
         return np.array([], int)
-    last = peaks[score[peaks] >= 0.5 * np.median(score[peaks])][-1]
+    good = peaks[score[peaks] >= 0.5 * np.median(score[peaks])]
+    last = good[-1] if len(good) else peaks[int(np.argmax(score[peaks]))]
     beats = [int(last)]
     while back[beats[-1]] >= 0:
         beats.append(int(back[beats[-1]]))
@@ -407,7 +417,10 @@ def music(path) -> dict:
     st = p.stat()
     cache = cache_dir() / "music" / (hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|8".encode()).hexdigest()[:16] + ".json")
     if cache.exists():
-        return json.loads(cache.read_text())
+        try:
+            return json.loads(cache.read_text())
+        except (OSError, ValueError):
+            pass
     x = decode(p, rate=ARATE, channels=1)[:, 0]
     duration, fr = len(x) / ARATE, ARATE / HOP
     onset, bass = onsets(x)
@@ -419,21 +432,24 @@ def music(path) -> dict:
     if fixed is not None:
         times = fixed[(fixed >= 0) & (fixed < duration)]
         frames = np.clip(np.round((times * ARATE - 512) / HOP).astype(int), 0, len(bass) - 1)
+    keep = np.round(times, 3) < duration - 1 / ARATE
+    times, frames = times[keep], frames[keep]
     beats = [round(float(t), 3) for t in times]
     out = {"source": str(p), "duration": round(duration, 2), "tempo": None, "steady": fixed is not None, "beats": beats,
            "meter": None, "bars": [], "sections": [], "loudness": None, "peak": None, "last_sound": None, "fade_out": 0.0}
     full = decode(p)
     out["loudness"], out["peak"] = measure(full)
     hop = RATE // 10
-    env = 20 * np.log10(np.sqrt((full[:len(full) // hop * hop].mean(axis=1).reshape(-1, hop) ** 2).mean(axis=1)) + 1e-9)
+    env = 20 * np.log10(np.sqrt((full[:len(full) // hop * hop].reshape(-1, hop, full.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
     if len(env):
         top = np.percentile(env, 95)
-        sounding = np.flatnonzero(env > top - 40)
-        if len(sounding):
-            out["last_sound"] = round(float((sounding[-1] + 1) / 10), 1)
-            tail = env[:sounding[-1] + 1]
-            below = np.flatnonzero(tail > top - 9)  # the last moment at near-full level
-            out["fade_out"] = round(max(0.0, float((sounding[-1] - below[-1]) / 10)), 1) if len(below) else 0.0
+        if top > -60:
+            sounding = np.flatnonzero(env > top - 40)
+            if len(sounding):
+                out["last_sound"] = round(float((sounding[-1] + 1) / 10), 1)
+                tail = env[:sounding[-1] + 1]
+                below = np.flatnonzero(tail > top - 9)  # the last moment at near-full level
+                out["fade_out"] = round(max(0.0, float((sounding[-1] - below[-1]) / 10)), 1) if len(below) else 0.0
     if len(beats) >= 8:
         gaps = np.diff(beats)
         out["tempo"] = round(float(60 * (len(beats) - 1) / (beats[-1] - beats[0])), 1)  # the average over the whole track
@@ -442,8 +458,8 @@ def music(path) -> dict:
         m, phase = meter(low, np.concatenate([[0.0], np.abs(np.diff(chroma, axis=0)).sum(axis=1)]))
         out["meter"], out["bars"] = m, beats[phase::m]
         # level per beat, in dB under the loudest stretch, and the parts: where the music changes, and which return
-        edges = (np.array(beats + [min(duration, beats[-1] + float(np.median(gaps)))]) * ARATE).astype(int)
-        level = np.array([10 * np.log10((x[a:b] ** 2).mean() + 1e-10) for a, b in zip(edges[:-1], edges[1:])])
+        edges = np.clip((np.array(beats + [min(duration, beats[-1] + float(np.median(gaps)))]) * ARATE).astype(int), 0, len(x))
+        level = np.array([10 * np.log10((x[a:b] ** 2).mean() + 1e-10) if b > a else -100.0 for a, b in zip(edges[:-1], edges[1:])])
         top = np.percentile(np.convolve(level, np.ones(4) / 4, "same"), 95)
         found = parts(chroma, timbre, level, ([0] if phase else []) + list(range(phase, len(level), m)))
         for (a, letter), (b, _) in zip(found, found[1:] + [(len(level), "")]):
@@ -451,7 +467,9 @@ def music(path) -> dict:
             out["sections"].append({"s": beats[a], "e": round(float(edges[b] / ARATE), 2), "level": round(rel, 1),
                                     "energy": "loud" if rel > -3 else "medium" if rel > -9 else "quiet", "part": letter})
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(out))
+    tmp_cache = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp_cache.write_text(json.dumps(out, allow_nan=False))
+    tmp_cache.replace(cache)
     return out
 
 

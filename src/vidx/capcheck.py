@@ -49,12 +49,32 @@ def tokens(text: str) -> list[str]:
 
 
 def latin_tokens(text: str) -> list[str]:
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().replace("'", "")
+    norm = re.sub(r"['\u2019]", "", unicodedata.normalize("NFC", text)).lower()
+    out = []
+    non_latin = False
+    for ch in norm:
+        if ch.isascii():
+            out.append(ch if ch.isalnum() else " ")
+            non_latin = False
+        elif ch.isalnum():
+            if "LATIN" in unicodedata.name(ch, ""):
+                folded = unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode()
+                out.append(folded if folded.isalnum() else " ")
+                non_latin = False
+            else:
+                out.append(ch)
+                non_latin = True
+        elif unicodedata.category(ch) in ("Mn", "Mc"):
+            if non_latin:
+                out.append(ch)
+        else:
+            out.append(" ")
+            non_latin = False
     raw = []
-    for t in re.split(r"[^a-z0-9]+", text):
-        if raw and t in ("re", "ll", "ve", "m", "d", "s", "t"):
+    for t in "".join(out).split():
+        if raw and raw[-1].isascii() and t in ("re", "ll", "ve", "m", "d", "s", "t"):
             raw[-1] += t  # OCR read an apostrophe as a space: "you re"
-        elif t:
+        else:
             raw.append(t)
     return [us(x) for t in raw if t not in FILLER for x in SAME.get(t, t).split()]
 
@@ -257,13 +277,7 @@ LOCALES = {"en": "en-US", "zh": "zh-CN", "yue": "yue-CN", "ja": "ja-JP", "ko": "
 
 def listen_tool() -> str:
     """The helper that listens with Apple's own speech model, compiled from listen.swift on first use."""
-    src, exe = Path(__file__).with_name("listen.swift"), CACHE / "bin" / "listen"
-    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
-        exe.parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run(["swiftc", "-O", "-parse-as-library", str(src), "-o", str(exe)], capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError(f"building the listener failed: {r.stderr[-500:]}")
-    return str(exe)
+    return compile_swift("listen.swift", "listen", "the second listen", flags=("-parse-as-library",))
 
 
 def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str) -> list[str] | None:
@@ -288,34 +302,51 @@ def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str)
             return None
         if r.returncode:
             return None
-        heard = {x["file"]: " ".join(w[0] for w in x.get("words", [])) for x in map(json.loads, r.stdout.splitlines())}
+        try:
+            heard = {x["file"]: " ".join(w[0] for w in x.get("words", []))
+                     for line in r.stdout.splitlines() if line.strip()
+                     for x in (json.loads(line),)}
+        except (ValueError, KeyError, TypeError):
+            return None
     return [heard.get(p, "") for p in paths]
+
+
+def _load_record(path: Path, version: int) -> dict | None:
+    if not path.exists():
+        return None
+    try:
+        rec = json.loads(path.read_text())
+        return rec if isinstance(rec, dict) and rec.get("mtime") == version else None
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> dict:
     v = Path(video).expanduser().resolve()
     if not v.is_file():
         raise FileNotFoundError(f"{video}: no such file")
-    rec = json.loads(record_path(v).read_text()) if record_path(v).exists() else None
-    if rec and rec["mtime"] != v.stat().st_mtime_ns:
-        rec = None  # the file changed since vidx rendered it
+    rec = _load_record(record_path(v), v.stat().st_mtime_ns)
     idx = edit.Index(source) if source else None
-    if rec and not idx:
+    if rec and rec.get("source") and not idx:
         try:
             idx = edit.Index(rec["source"])
-        except (FileNotFoundError, LookupError):
+        except (FileNotFoundError, LookupError, OSError):
             pass  # the source moved or changed since: check without its transcript
     source = idx and idx.source
     cfg = cloud.config() if use_cloud is not False else None
     if use_cloud and cfg is None:
         raise ValueError("a second listen needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
-    audio = load_audio(v)
+    audio = load_audio(v) if probe(v)["audio"] else np.zeros(0, dtype=np.float32)
     if idx:
         lang = idx.meta.get("language", "en")
     else:  # a file vidx did not render, or one changed since: its own sound says the language
         from .index import detect_language
         report(0.0, "telling the language")
-        lang = detect_language(audio, report) if len(audio) >= SR else "en"
+        if len(audio) >= SR:
+            with lock(cache_dir() / "asr.lock", lambda: report(0.0, "waiting for another video's transcription")):
+                lang = detect_language(audio, report)
+        else:
+            lang = "en"
     report(0.05, "reading the captions")
     frames = ocr_lines(v, lang)
     for s, e in (rec.get("text_spans") or [] if rec else []):  # title cards and text overlays are not captions
@@ -341,7 +372,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
             report(0.9 + 0.1 * n / len(r["text"]), "second listen")
             t0, t1 = max(0.0, x["t0"] - 1.0), x["t1"] + 1.0  # a second either side: clip edges lose words
             try:
-                x["heard"] = cloud.listen(cfg, audio[int(t0 * SR):int(t1 * SR)])
+                x["heard"] = cloud.listen(cfg, audio[int(t0 * SR):int(t1 * SR)], lang=lang)
                 x["verdict"] = verdict(x, x["heard"], drawn)
                 sent += t1 - t0
             except cloud.CloudError as e:
@@ -369,11 +400,13 @@ def sound_problems(video: Path, rec: dict | None) -> list[dict]:
     """What the sound itself shows is broken: distortion from clipping, dead air inside the video, and, for a
     file vidx did not render (whose cuts it cannot see), speech that stops inside a word."""
     from . import sound
+    if not probe(video)["audio"]:
+        return []
     x = sound.decode(str(video))
     if not len(x):
         return []
     m = x.mean(axis=1)
-    full = np.abs(m) >= 0.98
+    full = np.abs(x).max(axis=1) >= 0.98
     out = []
     three = full[2:] & full[1:-1] & full[:-2]  # three samples in a row at full scale
     runs = int(np.sum(three & ~np.r_[False, three[:-1]]))
@@ -406,10 +439,29 @@ def sound_problems(video: Path, rec: dict | None) -> list[dict]:
     return out
 
 
+def _track_beats(a: dict, m: dict) -> list[float]:
+    """Beat timestamps of a music track in output time, tiled when the track loops."""
+    cycle = (m["duration"] - a["in"]) / a["speed"]
+    if not a.get("loop") or cycle <= 0:
+        beats = [a["start"] + (b - a["in"]) / a["speed"] for b in m["beats"]]
+        return [b for b in beats if a["start"] <= b <= a["end"]]
+    out, offset = [], 0.0
+    src_beats = [b for b in m["beats"] if b >= a["in"]]
+    while src_beats and a["start"] + offset <= a["end"]:
+        for b in src_beats:
+            t = a["start"] + offset + (b - a["in"]) / a["speed"]
+            if a["start"] <= t <= a["end"]:
+                out.append(t)
+        offset += cycle
+    return out
+
+
 def sound_report(video, rec: dict | None) -> list[str]:
     """What the sound of a rendered video measures: loudness, peaks, silent stretches, and how its cuts sit on
     the beats of its music."""
     from . import sound
+    if not probe(video)["audio"]:
+        return ["sound: the video has no sound"]
     x = sound.decode(video)
     if not len(x):
         return ["sound: the video has no sound"]
@@ -435,14 +487,17 @@ def sound_report(video, rec: dict | None) -> list[str]:
     for a in (n["audio"] if n else []):
         if a["role"] != "music" or not rec.get("joins"):
             continue
-        m = sound.music(a["source"])
-        beats = [a["start"] + (b - a["in"]) / a["speed"] for b in m["beats"]]
-        beats = [b for b in beats if a["start"] <= b <= a["end"]]
+        try:
+            m = sound.music(a["source"])
+        except (OSError, RuntimeError, ValueError):
+            continue
+        beats = _track_beats(a, m)
         if len(beats) < 4:
             continue
         frame = 1 / float(Fraction(n["fps"]))
         off = [(j, j - min(beats, key=lambda b: abs(b - j))) for j in rec["joins"] if a["start"] <= j <= a["end"]]
-        per.setdefault(Path(a["source"]).name, []).extend((j, d, abs(d) <= frame + 1e-3) for j, d in off)
+        if off:
+            per.setdefault(Path(a["source"]).name, []).extend((j, d, abs(d) <= frame + 1e-3) for j, d in off)
     for name, off in per.items():
         on = [j for j, d, ok in off if ok]
         lines.append(f"{len(on)} of {len(off)} cuts land on a beat of {name} (within one frame)"
@@ -460,9 +515,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     if expected_version is not None and str(version) != str(expected_version):
         raise ValueError("The video changed before the check started. Open the latest render to check it.")
     record = record_path(v)
-    rec = json.loads(record.read_text()) if record.exists() else None
-    if rec and rec.get("mtime") != version:
-        rec = None
+    rec = _load_record(record, version)
     if not rec or rec.get("cues") or source:
         problems, details = caption_findings(run(video, source, use_cloud, report or (lambda frac, msg: None)))
     else:
@@ -474,7 +527,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     problems += sound_problems(v, rec)
     from . import lessons
     messages = [p["detail"] for p in problems]
-    result = {"version": str(version), "findings": problems, "note": lessons.note(messages),
+    result = {"version": str(version), "findings": problems, "note": lessons.note(messages, exclude=v),
               "measurements": details + sound_report(str(v), rec)}
     if rec:  # the editor opens outputs with a render record
         checks.save(v, record, result)

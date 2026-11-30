@@ -32,22 +32,34 @@ struct Listen {
                         for run in r.text.runs {
                             let piece = String(r.text[run.range].characters).trimmingCharacters(in: .whitespaces)
                             guard !piece.isEmpty, let span = run.audioTimeRange else { continue }
-                            words.append([piece, span.start.seconds, span.end.seconds])
+                            let s = span.start.seconds, e = span.end.seconds
+                            guard s.isFinite, e.isFinite else { continue }
+                            words.append([piece, s, e])
                         }
                     }
                     return words
                 }()
-                if let end = try await analyzer.analyzeSequence(from: file) {
-                    try await analyzer.finalizeAndFinish(through: end)
-                } else {
+                do {
+                    if let end = try await analyzer.analyzeSequence(from: file) {
+                        try await analyzer.finalizeAndFinish(through: end)
+                    } else {
+                        await analyzer.cancelAndFinishNow()
+                    }
+                } catch {
                     await analyzer.cancelAndFinishNow()
+                    throw error
                 }
                 out["words"] = try await collected
             } catch {
                 out["error"] = "\(error)"
             }
-            let data = try! JSONSerialization.data(withJSONObject: out)
-            print(String(data: data, encoding: .utf8)!)
+            if let data = try? JSONSerialization.data(withJSONObject: out),
+               let line = String(data: data, encoding: .utf8) {
+                print(line)
+            } else if let fallback = try? JSONSerialization.data(withJSONObject: ["file": path, "error": "non-serializable output"]),
+                      let line = String(data: fallback, encoding: .utf8) {
+                print(line)
+            }
         }
     }
 }

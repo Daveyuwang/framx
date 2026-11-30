@@ -4,8 +4,10 @@ same path."""
 import functools
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
+import threading
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -28,7 +30,12 @@ def record_path(output) -> Path:
 def rendered_here(out: Path) -> bool:
     """Whether vidx made this file and nothing changed it since, so a new render may replace it."""
     rec = record_path(out)
-    return rec.exists() and json.loads(rec.read_text()).get("mtime") == out.stat().st_mtime_ns
+    if not rec.exists():
+        return False
+    try:
+        return json.loads(rec.read_text()).get("mtime") == out.stat().st_mtime_ns
+    except (OSError, ValueError):
+        return False
 
 
 def index_of(path: str):
@@ -114,6 +121,18 @@ def last_frame(c: dict, fps: Fraction) -> dict:
     return {**c, "zoom": None}
 
 
+def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
+    """Resolve a blurred title card's background frame, walking past earlier title cards."""
+    j = k - 1
+    while j >= 0 and video[j]["kind"] == "title":
+        if video[j]["background"] != "blur":
+            return {**video[j], "kind": "color", "color": video[j]["background"], "zoom": None}
+        j -= 1
+    if j < 0:
+        return {**video[k], "kind": "color", "color": "#101014", "zoom": None}
+    return last_frame(video[j], fps)
+
+
 BARS = 0.22  # at most this share of a tall frame's height goes to the blurred fill when following needs a wider view
 
 
@@ -193,7 +212,10 @@ def graph(n: dict) -> tuple[list[str], str]:
         elif c["kind"] == "freeze":
             ins.extend(["-ss", f"{c['at']:.3f}", "-t", "1", "-i", c["source"]])
         elif c["kind"] == "image":
-            ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", c["image"]])
+            if c["image"].lower().endswith(".gif"):
+                ins.extend(["-ignore_loop", "0", "-t", sec(c["frames"] + 2), "-i", c["image"]])
+            else:
+                ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", c["image"]])
         else:
             ins.extend(["-f", "lavfi", "-t", sec(c["frames"] + 2), "-i", f"color=c=0x{c['color'].lstrip('#')[:6]}:s={w}x{h}:r={rate}"])
         return f"[{k}:v:0]"
@@ -228,7 +250,7 @@ def graph(n: dict) -> tuple[list[str], str]:
     labels = []
     for k, c in enumerate(n["video"]):
         tag, frames = f"c{k}", c["frames"]
-        base = {**last_frame(n["video"][k - 1], fps), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
+        base = {**_title_base(n["video"], k, fps), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
             else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         label = source(base)
         if base["kind"] == "clip":
@@ -281,8 +303,12 @@ def graph(n: dict) -> tuple[list[str], str]:
             continue
         i, dur = count[0], o["end"] - o["start"]
         count[0] += 1
-        ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]] if o["still"] else
-                   ["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
+        if o["still"] and o["path"].lower().endswith(".gif"):
+            ins.extend(["-ignore_loop", "0", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
+        elif o["still"]:
+            ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
+        else:
+            ins.extend(["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
         f = [f"fps={rate}", f"scale={bw}:{bh}:force_original_aspect_ratio=decrease", "format=rgba"]
         if o["opacity"] < 1:
@@ -365,14 +391,20 @@ def off_the_bar(n: dict) -> list[dict]:
             continue
         try:
             m = sound.music(a["source"])
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, ValueError):
             continue
         bars = np.array(m["bars"])
         if len(bars) < 2:
             continue
         gap = float(np.median(np.diff(bars))) / (m["meter"] or 4)
         off = lambda t: float(np.min(np.abs(bars - t)))
-        stop = a["in"] + (a["end"] - a["start"]) * a["speed"]
+        span = (a["end"] - a["start"]) * a["speed"]
+        cycle = m["duration"] - a["in"]
+        if a["loop"] and cycle > 0 and span > cycle:
+            rem = span % cycle
+            stop = m["duration"] if rem < 1e-6 else a["in"] + rem
+        else:
+            stop = a["in"] + span
         if a["in"] > 0.5 and a["fade_in"] < 0.3 and off(a["in"]) > max(0.06, 0.15 * gap):
             near = float(bars[np.argmin(np.abs(bars - a["in"]))])
             out.append(finding("Music starts between bars",
@@ -423,7 +455,7 @@ def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
     for field in feedback.DEFAULTABLE:
         if field in kept and tl.get(field) is None:
             tl[field] = applied[field] = kept[field]
-    if kept.get("reframe") and tl.get("focus") is None and not any(isinstance(c, dict) and c.get("focus") for c in tl["video"]):
+    if kept.get("reframe") and tl.get("focus") is None and not any(isinstance(c, dict) and c.get("focus") for c in tl.get("video") or []):
         tl["focus"] = "follow" if kept["reframe"] == "follow" else [0.5, 0.5]
         applied["reframe"] = kept["reframe"]
     for field, key in (("duck", "duck"), ("music_fade", "fade_out")):
@@ -447,13 +479,14 @@ def _caption_cues(n, speech):
 
 
 def _encode(n: dict, out: Path, cues: list, draft: bool) -> dict:
+    out = Path(out).expanduser().resolve()
     ins, filters = graph(n)
     text = script(n, cues)
     with tempfile.TemporaryDirectory() as tmp:
         post = []
         if text:
             (Path(tmp) / "text.ass").write_text(text)
-            post.append(f"subtitles=filename={tmp}/text.ass:fontsdir={FONTS}")
+            post.append(f"subtitles=filename=text.ass:fontsdir={FONTS}")
         if n["fade_in"]:
             post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
         if n["fade_out"]:
@@ -464,15 +497,20 @@ def _encode(n: dict, out: Path, cues: list, draft: bool) -> dict:
         mixed, stats = sound.mix(n)
         (Path(tmp) / "mix.f32").write_bytes(mixed.tobytes())
         k = sum(1 for a in ins if a == "-i")
-        args = [ffmpeg(), "-v", "error", "-y", *ins, "-f", "f32le", "-ar", str(sound.RATE), "-ac", "2", "-i", f"{tmp}/mix.f32",
-                "-filter_complex", filters, "-map", "[outv]", "-map", f"{k}:a:0",
-                "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", "-crf", "28" if draft else "20",
-                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart",
-                "-frames:v", str(n["frames"]), str(out)]
         out.parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run(args, capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError(f"ffmpeg failed: {r.stderr[-800:]}")
+        part = out.with_name(f".{out.stem}.{os.getpid()}.{threading.get_ident()}.tmp{out.suffix}")
+        try:
+            args = [ffmpeg(), "-v", "error", "-y", *ins, "-f", "f32le", "-ar", str(sound.RATE), "-ac", "2", "-i", "mix.f32",
+                    "-filter_complex", filters, "-map", "[outv]", "-map", f"{k}:a:0",
+                    "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", "-crf", "28" if draft else "20",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart",
+                    "-frames:v", str(n["frames"]), str(part)]
+            r = subprocess.run(args, capture_output=True, text=True, cwd=tmp)
+            if r.returncode:
+                raise RuntimeError(f"ffmpeg failed: {r.stderr[-800:]}")
+            part.replace(out)
+        finally:
+            part.unlink(missing_ok=True)
     return stats
 
 
@@ -487,7 +525,7 @@ def _preview_spellings(speech, fixes):
 
 def render_preview(tl: dict, out: Path, fixes: list) -> dict:
     """Encode the draft and map its playback times to the edited source recordings."""
-    tl, _ = _defaults(tl, True)
+    tl, _ = _defaults(tl, False)
     n = timeline.normalize(tl)
     speech = speech_of(n) if n["captions"] is not False else []
     _preview_spellings(speech, fixes)
@@ -527,6 +565,14 @@ def save_record(rec: Path, data: dict):
     feedback._write(rec, {**data, "next_version": next_ver, "history": history})
 
 
+def _blocks_captions(o: dict) -> bool:
+    """Whether a text overlay sits low enough to enter the lower-45% OCR caption band."""
+    if o["kind"] != "text":
+        return False
+    pos = o["position"]
+    return pos != "top" if isinstance(pos, str) else pos[1] >= 0.40
+
+
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=()) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
@@ -537,8 +583,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
-    sources = {c.get("source") or c.get("image") for c in n["video"]} | {a["source"] for a in n["audio"]} \
+    raw_sources = {c.get("source") or c.get("image") for c in n["video"]} | {a["source"] for a in n["audio"]} \
         | {o.get("path") for o in n["overlays"]}
+    sources = {str(Path(p).expanduser().resolve()) for p in raw_sources if p}
     if str(out) in sources:
         raise ValueError("the output would overwrite one of the timeline's own files")
     if out.exists() and not rendered_here(out):
@@ -555,16 +602,24 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
               "sound": None, "draft": draft, "dry_run": dry_run}
     if dry_run:
         return result
+    rec = private_record or record_path(out)
+    had_srt = False
+    if not private_record and rec.exists():
+        try:
+            had_srt = bool(json.loads(rec.read_text()).get("cues"))
+        except (OSError, ValueError):
+            had_srt = False
     stats = _encode(n, out, cues, draft)
     if cues:
         result["srt"] = str(out.with_suffix(".srt"))
         out.with_suffix(".srt").write_text(edit.srt(cues))
+    elif had_srt and not private_record:
+        out.with_suffix(".srt").unlink(missing_ok=True)
     info = probe(out)
     cards = [[round(s, 3), round(e, 3)] for c, (s, e) in zip(n["video"], spans) if c["kind"] == "title"]
     first = next((c["source"] for c in n["video"] if c["kind"] == "clip"), None)
     music = next((t["under"] for a, t in zip(n["audio"], stats["tracks"]) if a["role"] == "music" and t["under"] is not None), None)
     settings = review_settings(tl, n, bool(cues) or n["captions"] is True, music)
-    rec = private_record or record_path(out)
     rec.parent.mkdir(parents=True, exist_ok=True)
     save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by,
@@ -573,7 +628,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
         "clipped": clipped, "card": cards[-1] if n["video"][-1]["kind"] == "title" else None,
-        "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if o["kind"] == "text"] + [x[:2] for x in n["subtitles"]],
+        "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if _blocks_captions(o)] + [x[:2] for x in n["subtitles"]],
         "sound": stats, "settings": settings})
     result.update(duration=info["duration"], sound=stats)
     return result
@@ -582,7 +637,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
 def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, size: str | None = None,
            fit: str | None = None, focus: list[float] | None = None, end_card: list[str] | None = None,
            card_seconds=2.0, length: float | None = None, purpose: str | None = None, limit: bool = True,
-           audio: list | None = None) -> dict:
+           audio: list | None = None, draft: bool = False, dry_run: bool = False) -> dict:
     """The simple case: parts of one video back to back. With `length`, the video comes out that long: the end
     card lasts whatever the cuts leave, 1 to 3 s, and without a card the cuts must already add up to it.
     Unless limit is False (the user's own edit), cuts over twice the length the user keeps for this purpose
@@ -596,7 +651,7 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
         raise ValueError(why)
     tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
     tl.update(length=length, audio=audio or [])
-    return render_timeline(tl, output)
+    return render_timeline(tl, output, draft=draft, dry_run=dry_run)
 
 
 def report(r: dict) -> str:

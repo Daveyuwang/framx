@@ -15,20 +15,22 @@ if paths.isEmpty {
     }
 }
 for path in paths {
-    let people = VNDetectHumanRectanglesRequest()
-    people.upperBodyOnly = false
-    let faces = VNDetectFaceRectanglesRequest()
-    let attention = VNGenerateAttentionBasedSaliencyImageRequest()
-    let handler = VNImageRequestHandler(url: URL(fileURLWithPath: path), options: [:])
-    var out: [String: Any] = ["people": [], "faces": [], "salient": []]
-    do {
-        try handler.perform([people, faces, attention])
-        out["people"] = (people.results ?? []).map { box($0.boundingBox) + [Double($0.confidence)] }
-        out["faces"] = (faces.results ?? []).map { box($0.boundingBox) }
-        out["salient"] = (attention.results?.first?.salientObjects ?? []).map { box($0.boundingBox) }
-    } catch {
-        out["error"] = "\(error)"
+    autoreleasepool {
+        let people = VNDetectHumanRectanglesRequest()
+        people.upperBodyOnly = false
+        let faces = VNDetectFaceRectanglesRequest()
+        let attention = VNGenerateAttentionBasedSaliencyImageRequest()
+        let handler = VNImageRequestHandler(url: URL(fileURLWithPath: path), options: [:])
+        var out: [String: Any] = ["people": [], "faces": [], "salient": []]
+        do {
+            try handler.perform([people, faces, attention])
+            out["people"] = (people.results ?? []).map { box($0.boundingBox) + [Double($0.confidence)] }
+            out["faces"] = (faces.results ?? []).map { box($0.boundingBox) }
+            out["salient"] = (attention.results?.first?.salientObjects ?? []).map { box($0.boundingBox) }
+        } catch {
+            out["error"] = "\(error)"
+        }
+        let data = try! JSONSerialization.data(withJSONObject: out)
+        print(String(data: data, encoding: .utf8)!)
     }
-    let data = try JSONSerialization.data(withJSONObject: out)
-    print(String(data: data, encoding: .utf8)!)
 }

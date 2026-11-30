@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import threading
 from pathlib import Path
 
 _INITIAL_CACHE = Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
@@ -50,6 +51,17 @@ def index_dir(video) -> Path:
     return cache_dir() / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
 
 
+def _word_keys(words: list[dict]) -> list[str]:
+    """Stable key per word: start time to 0.01 s, with #n suffix only when two words share that timestamp."""
+    seen, keys = {}, []
+    for w in words:
+        base = f"{w['s']:.2f}"
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        keys.append(base if n == 0 else f"{base}#{n}")
+    return keys
+
+
 class Index:
     """The built index of one video: meta, words, sentences and shots."""
 
@@ -66,9 +78,10 @@ class Index:
             raise LookupError(f"{video} was indexed by another version of vidx: index it again (index_video, or vidx index)")
         self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
         self.source = self.meta["source"]
+        self._keys = _word_keys(self.words)
         fixes = self.fixes()
         if fixes:
-            at = {f"{w['s']:.2f}": k for k, w in enumerate(self.words)}
+            at = {key: k for k, key in enumerate(self._keys)}
             for t, fix in fixes.items():
                 if t in at:
                     self.words[at[t]] = dict(self.words[at[t]], w=fix["w"], src="user")
@@ -79,14 +92,33 @@ class Index:
         """Caption words the user corrected in review, keyed by the word's start time; they apply on top of
         every rebuild of this index."""
         path = self.dir / "fixes.json"
-        return json.loads(path.read_text()) if path.exists() else {}
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
     def fix(self, k: int, text: str) -> dict:
         fixes, w = self.fixes(), self.words[k]
-        was = fixes.get(f"{w['s']:.2f}", {}).get("was", w["w"])
-        fixes[f"{w['s']:.2f}"] = {"w": text, "was": was}
-        (self.dir / "fixes.json").write_text(json.dumps(fixes, indent=1))
-        return {"k": k, "t": w["s"], "was": w["w"], "w": text}
+        key = self._keys[k]
+        prev = w["w"]
+        was = fixes.get(key, {}).get("was", prev)
+        fixes[key] = {"w": text, "was": was}
+        path = self.dir / "fixes.json"
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(json.dumps(fixes, indent=1))
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+        self.words[k] = dict(w, w=text, src="user")
+        for s in self.sentences:
+            if s["w0"] <= k <= s["w1"]:
+                s["text"] = join(x["w"] for x in self.words[s["w0"]:s["w1"] + 1] if x["w"])
+                break
+        return {"k": k, "t": w["s"], "was": prev, "w": text}
 
 
 def secs(t) -> float:
@@ -272,6 +304,9 @@ def fit(idx: Index, cuts: list, target: float) -> list:
     delta = target - sum(e - s for s, e in cuts)
     room = []  # how far each edge may move: ((start toward longer, toward shorter), (end ...))
     for i, (s, e) in enumerate(cuts):
+        if e <= s:
+            room.append(((0.0, 0.0), (0.0, 0.0)))
+            continue
         k = edges(words, s, e)
         if not k:
             room.append(((0.0, 0.0), (0.0, 0.0)))
@@ -283,7 +318,8 @@ def fit(idx: Index, cuts: list, target: float) -> list:
         lo_s = max(words[f - 1]["off"] + 0.05 if f > 0 else 0.0, s - 1.0, (before + s) / 2)
         hi_s = words[f]["on"] - 0.03
         lo_e = words[l]["off"] + 0.03
-        hi_e = min(words[l + 1]["on"] - 0.05 if l + 1 < len(words) else e + 1.0, e + 1.0, (e + after) / 2)
+        end_limit = words[l + 1]["on"] - 0.05 if l + 1 < len(words) else idx.meta.get("duration", e + 1.0)
+        hi_e = min(end_limit, e + 1.0, (e + after) / 2)
         room.append(((max(0.0, s - lo_s), max(0.0, hi_s - s)), (max(0.0, hi_e - e), max(0.0, e - lo_e))))
     side = 0 if delta > 0 else 1
     capacity = sum(r[0][side] + r[1][side] for r in room)
@@ -294,10 +330,10 @@ def fit(idx: Index, cuts: list, target: float) -> list:
 
 def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]]:
     """The edges of one cut that fall inside a word's sound, which would clip the word."""
-    k = edges(idx.words, s, e)
-    if not k:
+    if e <= s:
         return []
-    near = idx.words[max(0, k[0] - 2):k[1] + 3]
+    k = edges(idx.words, s, e)
+    near = idx.words[max(0, k[0] - 2):k[1] + 3] if k else [w for w in idx.words if w["on"] < e and w["off"] > s]
     out = []
     for t in (s, e):
         w = next((w for w in near if w["on"] + 0.02 < t < w["off"] - 0.02), None)
@@ -318,17 +354,22 @@ def clipped(idx: Index, cuts: list) -> list[str]:
 def check(idx: Index, cuts: list, target=None) -> list[str]:
     """Problems to fix before rendering: an edge inside a word's sound, a cut that starts or ends
     mid-sentence, overlapping cuts, words Whisper was unsure of, and the wrong length."""
-    words, problems = idx.words, []
+    words, problems, dur = idx.words, [], idx.meta.get("duration")
     sent_of = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
     for n, (s, e) in enumerate(cuts, 1):
+        if e <= s:
+            problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): end must come after start")
+            continue
+        if s < 0 or (dur is not None and e > dur + 0.25):
+            problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): outside the video's 0-{fmt(dur)} s range")
         for m, (s2, e2) in enumerate(cuts[:n - 1], 1):
-            if s < e2 and s2 < e:
+            if s2 < e2 and s < e2 and s2 < e:
                 problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}) overlaps cut {m} ({fmt(s2)}-{fmt(e2)}): the same speech would play twice")
+        problems += [f"cut {n}: {m}" for m in cuts_into(idx, s, e)]
         k = edges(words, s, e)
         if not k:
             continue
         f, l = k
-        problems += [f"cut {n}: {m}" for m in cuts_into(idx, s, e)]
         if sent_of[f]["w0"] != f:
             problems.append(f"cut {n}: starts mid-sentence at {words[f]['w']!r}; the sentence begins at {fmt(sent_of[f]['s'])}")
         if sent_of[l]["w1"] != l:
@@ -373,7 +414,10 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
         # leaves the whole word audible ("这" at 25.50 when its sound starts at the cut, 25.57)
         for w in (w for w in words if w["w"] and not w.get("lang") and w.get("on", w["s"]) >= s - 0.05
                   and w.get("off", w["e"]) <= e + 0.05):
-            ws, we = at + max(0.0, w["s"] - s) / speed, at + (min(w["e"], e) - s) / speed
+            ws = min(stop, at + max(0.0, w["s"] - s) / speed)
+            if ws >= stop:
+                continue
+            we = min(stop, max(ws, at + max(0.0, min(w["e"], e) - s) / speed))
             if cur and ws - cur[-1][1] > 0.6:
                 close()
                 cur = []
@@ -383,17 +427,26 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
                 cur = []
         if cur:
             close()
+    cues.sort(key=lambda item: (item[0][0][0], item[2]))
     lines = []
     for n, (cue, stop, k) in enumerate(cues):
         start, said = cue[0][0], cue[-1][1]
-        end = said + 0.15
+        end = max(said + 0.15, start + 0.3)
         if n + 1 < len(cues):
             nxt = cues[n + 1][0][0][0]
-            end = nxt - 0.01 if cues[n + 1][2] == k and nxt - said <= HOLD else min(end, nxt - 0.01)
+            if cues[n + 1][2] == k and nxt - said <= HOLD:
+                end = max(end, nxt - 0.01)
+            end = min(end, nxt - 0.01)
+        end = min(end, stop)
+        if end <= start:
+            end = min(stop, start + 0.01)
+        s_r, e_r = round(start, 3), round(end, 3)
+        if e_r <= s_r:
+            continue
         text = join(c[2] for c in cue)
         if TIGHT.search(text[-1:]):  # Chinese and Japanese subtitles drop a line's closing comma or full stop
             text = text.rstrip("，。、；：") or text
-        lines.append((round(start, 3), round(min(max(end, start + 0.3), stop), 3), text))
+        lines.append((s_r, e_r, text))
     return lines
 
 
@@ -410,12 +463,12 @@ def plan(idx: Index, cuts: list, target=None, sentences=True) -> dict:
     out, notes = [], []
     for n, (s, e) in enumerate(cuts, 1):
         s, e = secs(s), secs(e)
-        r = snap(idx, s, e, sentences)
+        r = snap(idx, s, e, sentences) if e > s else None
         if r:
             out.append([r["s"], r["e"]])
         else:
             out.append([round(s, 2), round(e, 2)])
-            notes.append(f"cut {n} ({fmt(s)}-{fmt(e)}) has no speech; kept as given")
+            notes.append(f"cut {n} ({fmt(s)}-{fmt(e)}) {'has end before start' if e <= s else 'has no speech'}; kept as given")
     if target:
         out = fit(idx, out, target)
     texts = []

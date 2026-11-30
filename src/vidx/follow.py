@@ -5,8 +5,10 @@ The crop window then follows like a camera operator would: it holds still while 
 its middle, moves at a limited speed when the subject leaves it, and never jumps inside a shot."""
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -28,20 +30,27 @@ def subjects(video, start: float, end: float, every: float | None = None) -> lis
     """What Vision sees in video[start:end], FPS frames a second (or one every `every` seconds), cached per
     file and span."""
     rate = 1 / every if every else FPS
-    p = Path(video).resolve()
+    p = Path(video).expanduser().resolve()
     st = p.stat()
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|1".encode()).hexdigest()[:16]
     cache = cache_dir() / "follow" / f"{key}.json"
     if cache.exists():
-        return json.loads(cache.read_text())
+        try:
+            return json.loads(cache.read_text())
+        except (OSError, ValueError):
+            pass
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
-                        "-vf", f"fps={rate:g},scale=480:-2", "-q:v", "4", f"{tmp}/f%05d.jpg"], check=True)
+        r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
+                            "-vf", f"fps={rate:g},scale=480:-2", "-q:v", "4", f"{tmp}/f%05d.jpg"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(f"ffmpeg could not read frames for subject tracking: {r.stderr[-300:]}")
         paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))
         out = subprocess.run([tool()], input="\n".join(paths), capture_output=True, text=True, check=True).stdout.splitlines()
     rows = [json.loads(line) for line in out]
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(rows))
+    tmp_cache = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp_cache.write_text(json.dumps(rows))
+    tmp_cache.replace(cache)
     return rows
 
 
@@ -152,8 +161,21 @@ def simplify(keys: list[tuple[float, float]], tol=0.004) -> list[tuple[float, fl
 
 def expr(keys: list[tuple[float, float]]) -> str:
     """The keyframes as an ffmpeg expression of t: straight lines between them."""
-    terms = [f"{keys[0][1]:.4f}"]
-    for (t0, x0), (t1, x1) in zip(keys[:-1], keys[1:]):
-        if t1 > t0 and abs(x1 - x0) > 1e-5:
-            terms.append(f"{(x1 - x0):.4f}*clip((t-{t0:.3f})/{(t1 - t0):.3f},0,1)")
+    if not keys:
+        return "0.5000"
+    clean = [keys[0]]
+    for t, x in keys[1:]:
+        if t <= clean[-1][0]:
+            clean[-1] = (clean[-1][0], x)
+        else:
+            clean.append((t, x))
+    terms = [f"{clean[0][1]:.4f}"]
+    for (t0, x0), (t1, x1) in zip(clean[:-1], clean[1:]):
+        if abs(x1 - x0) <= 1e-5:
+            continue
+        dt = t1 - t0
+        if dt < 0.001:
+            terms.append(f"{(x1 - x0):.4f}*gte(t,{t0:.3f})")
+        else:
+            terms.append(f"{(x1 - x0):.4f}*clip((t-{t0:.3f})/{dt:.3f},0,1)")
     return "+".join(terms).replace("+-", "-")

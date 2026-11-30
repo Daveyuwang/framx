@@ -41,13 +41,16 @@ def cache_path(record: Path) -> Path:
 def latest(record: Path, version: str) -> dict | None:
     path = cache_path(record)
     if path.exists():
-        result = json.loads(path.read_text())
-        if result["version"] == version:
-            for issue in result["findings"]:
-                # Earlier reports carry the numbered track only in the CLI detail.
-                if "track" not in issue and (track := _track(issue["detail"].partition(":")[0])):
-                    issue["track"] = track
-            return result
+        try:
+            result = json.loads(path.read_text())
+            if result["version"] == version:
+                for issue in result["findings"]:
+                    # Earlier reports carry the numbered track only in the CLI detail.
+                    if "track" not in issue and (track := _track(issue["detail"].partition(":")[0])):
+                        issue["track"] = track
+                return result
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
     return None
 
 
