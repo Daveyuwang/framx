@@ -27,7 +27,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     scriptTab: null, sideTab: "assistant", pane: null, selected: null,
     query: "", busy: null, checking: null, checkError: null, shown: null, revealTimer: null, flash: null,
     es: null, span: 10, tlDrawn: 0, nowWord: null, nowRow: null,
-    frameImg: null, frameKey: null, openFindings: new Set(),
+    frameImg: null, frameKey: null, openFindings: new Set(), changesFirst: false,
   };
 
   const draft = () => hist?.present ?? null;
@@ -53,8 +53,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     hist = createHistory(createDraft(st));
     server.changes = result.cost ? result : null;
     ui.sideTab = "clip";
+    ui.changesFirst = true;
+    const offer = !!server.changes?.proposals?.length;
+    if (offer) ui.pane = "side";
     loadPreview(st);
     drawAll();
+    if (offer) showChanges();
     toast(result.warning || "Saved the proposed cut.", !!result.warning);
   });
   const editSaved = h("button", { class: "small edit-saved", onclick: () => {
@@ -1073,7 +1077,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
           placeholder: "What should later edits do differently? For example: keep the laughs.",
           ...draftField(d.note, (n, v) => { n.note = v; }),
         }))));
-    if (server.changes) pane.append(drawChanges(server.changes));
+    if (server.changes) {
+      const card = drawChanges(server.changes);
+      // After a save in this view, what changed and the remember choices come first.
+      if (ui.changesFirst) { card.style.margin = "0 0 16px"; pane.prepend(card); }
+      else pane.append(card);
+    }
   }
 
   function slider(value, min, max, apply, say, label) {
@@ -1242,7 +1251,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     }, "Keep selected");
     const problems = r.problems || [];
     return h("div", { class: `changes panel card-pad${inline ? " inline-changes" : ""}`, style: inline ? undefined : { marginTop: "16px" } },
-      h("h3", {}, "What changed"),
+      h("h3", { tabindex: -1 }, "What changed"),
       r.instruction && !c ? h("p", { class: "muted small" }, `From your request: “${r.instruction}”.`) : null,
       (r.changes || []).length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Nothing changed."),
       c ? h("p", { class: "muted small num" }, `Edit cost ${c.total}: ${plural(c.words, "word")} of speech, ${plural(c.settings, "setting")}, ${plural(c.spellings, "caption word")}${c.clips ? `, ${plural(c.clips, "clip or text change")}` : ""}.`) : null,
@@ -1595,8 +1604,17 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
 
   // ----- actions -----
+  // Bring "What changed" and the remember choices into view, with focus on their heading.
+  function showChanges() {
+    const card = el.side.querySelector(".changes");
+    if (!card) return;
+    card.querySelector("h3").focus({ preventScroll: true });
+    card.scrollIntoView({ block: "start" });
+  }
+
   async function saveEdit(andCheck = false) {
     if (ui.busy || !dirty()) return;
+    let offer = false;
     stopListening();
     ui.busy = andCheck ? "Saving and checking…" : "Rendering…";
     el.script.inert = el.side.inert = true;
@@ -1608,17 +1626,22 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       server.clip = r.state;
       hist = createHistory(createDraft(r.state));
       server.changes = r;
+      offer = !andCheck && !!r.proposals?.length;
       ui.sideTab = andCheck ? "checks" : "clip";
-      if (andCheck) ui.pane = "side";
+      if (andCheck || offer) ui.pane = "side";
+      ui.changesFirst = true;
       ui.checkError = r.check_error ? { version: r.state.version, message: `Saved. The check failed. ${r.check_error}` } : null;
       loadPreview(r.state);
-      if (!andCheck) toast("Rendered. Choose what vidx should remember.");
+      if (!andCheck) toast(offer ? "Rendered. Choose what vidx should remember." : "Rendered.");
     } catch (err) {
       if (shell.isConnected) toast(err.message, true);
     } finally {
       el.script.inert = el.side.inert = false;
       ui.busy = null;
-      if (shell.isConnected) drawAll();
+      if (shell.isConnected) {
+        drawAll();
+        if (offer) showChanges();
+      }
     }
   }
 

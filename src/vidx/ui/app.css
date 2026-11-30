@@ -304,7 +304,7 @@ input[type=range]:hover::-webkit-slider-thumb { background: #fff; }
 .focus-frame { position: relative; border-radius: var(--r-sm); overflow: hidden; cursor: crosshair; background: #000; }
 .focus-frame img { width: 100%; display: block; }
 .focus-frame .window { position: absolute; border: 2px solid var(--violet); box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); pointer-events: none; transition: left 150ms var(--ease), top 150ms var(--ease); }
-.changes { display: grid; gap: 10px; font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+.changes { display: grid; gap: 10px; font-size: 13px; overflow-wrap: anywhere; min-width: 0; scroll-margin-top: 14px; }
 .convo .changes { padding: 12px; gap: 8px; }
 .changes ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 .keep { display: grid; gap: 6px; }
@@ -421,7 +421,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
   .mtabs .tabs { overflow-x: auto; }
   .side > .tabs { display: none; }
   .editor[data-pane=script] .side, .editor[data-pane=side] .script { display: none; }
-  .passage, .side input, .sound[data-audio] { scroll-margin-top: calc(var(--top) + 48px); }
+  .passage, .side input, .sound[data-audio], .changes { scroll-margin-top: calc(var(--top) + 48px); }
   .pane { overflow: visible; }
   .script > .tabs:has(button:only-child) { display: none; }
   .two, .agents { grid-template-columns: 1fr; }

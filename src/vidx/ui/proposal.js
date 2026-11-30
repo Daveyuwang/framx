@@ -34,9 +34,10 @@ export function createProposal(shell, onAccept) {
     try {
       const result = await api(`proposals/${job.id}/accept`, {});
       job.accepted = true;
-      if (shell.isConnected && !destroyed) onAccept(result);
       job.accepting = false;
       dismiss();
+      // After the dialog closes, so the editor can move focus to what changed.
+      if (shell.isConnected && !destroyed) onAccept(result);
     } catch (err) {
       job.accepting = false;
       if (destroyed) { dismiss(); return; }
