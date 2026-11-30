@@ -1430,6 +1430,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const checking = ui.checking === server.clip.version;
     const form = h("div", { class: "form checks" });
     pane.append(form);
+    // Save and check opens this tab, so point to the remember choices that the save left in Settings.
+    if (ui.changesFirst && server.changes?.proposals?.length) {
+      form.append(h("div", { class: "notice" }, h("span", {}, "vidx can remember something from this save."),
+        h("button", { class: "small", onclick: () => { ui.pane = "side"; ui.sideTab = "clip"; drawSide(); drawTabs(); showChanges(); } },
+          "Choose what to keep")));
+    }
     if (check) {
       const n = check.findings.length;
       form.append(h("h2", { class: "status-line" }, h("span", { class: `dot ${n ? "warn" : "ok"}` }),

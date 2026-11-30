@@ -77,8 +77,8 @@ class Proposal:
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
             "Use these indexed timings for speech, and look up other passages when needed.\n"
             f"Unsaved word corrections: {json.dumps(body.get('fixes') or [], ensure_ascii=False)}\n"
-            f"The user's preferences for this purpose, as the profile tool gives them. Follow them unless the "
-            f"requested change says otherwise:\n{prefs}\n"
+            f"The user's preferences for this purpose, as the profile tool gives them. Use them to decide how to "
+            f"make the requested change; change nothing else in the draft to match them:\n{prefs}\n"
             f"Review note: {body.get('note') or ''}\nRequested change: {text}"
         )
 
