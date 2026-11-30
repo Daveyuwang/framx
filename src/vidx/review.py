@@ -195,6 +195,15 @@ def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> di
         return render_preview(tl, destination, body.get("fixes") or [])
 
 
+_UNSET = object()
+
+
+def _validate_fixes(body: dict, index):
+    for f in body.get("fixes") or []:
+        index(f["source"])
+        int(f["k"])
+
+
 def apply_fixes(body: dict, index) -> list:
     fixes = []
     for f in body.get("fixes") or []:
@@ -207,25 +216,33 @@ def apply_fixes(body: dict, index) -> list:
 def _save(out: str, body: dict) -> dict:
     rec = _current_render(out, body)
     index = cache(edit.Index)
+    _validate_fixes(body, index)
     tl = _edited_timeline(rec, body, index)
     r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [])
-    fixes = apply_fixes(body, index)
+    warning = None
+    try:
+        fixes = apply_fixes(body, index)
+    except (OSError, LookupError, ValueError) as err:
+        fixes, warning = [], f"Saved the clip, but could not save word fixes to the source index: {err}"
     saved_rec = record(out)
     after = saved_rec["settings"]
     logged = log_review(out, rec, after, r["duration"], body, fixes, final_rec=saved_rec)
     cuts = timeline.cuts_of(r["timeline"])
     idx = index_of(cuts[0]) if cuts else None
     problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p] if cuts and idx else r["clipped"]
-    return {"state": state(out), **logged, "problems": problems}
+    out_res = {"state": state(out), **logged, "problems": problems}
+    if warning:
+        out_res["warning"] = warning
+    return out_res
 
 
 def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instruction: str = "",
                outcome: str | None = None, proposal_summary: str = "", proposal_ops: list | None = None,
-               after_source: str | None = None):
+               after_source=_UNSET):
     out = str(Path(out).expanduser().resolve())
     before = rec["settings"]
     src_before = rec.get("source")
-    src_after = after_source if after_source is not None else (final_rec.get("source") if final_rec else src_before)
+    src_after = (final_rec.get("source") if final_rec else src_before) if after_source is _UNSET else after_source
     idx_manual = index_of(src_before) if src_before and src_before == src_after else None
     ch = feedback.changes(idx_manual, before, after, fixes)
     note = " ".join(str(body.get("note") or "").split())
@@ -240,10 +257,11 @@ def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instru
     else:
         ops_for_props = ch["ops"] + (proposal_ops or [])
         secs_for_props = ch["seconds"]
-    props = feedback.proposals(idx_final if proposal_ops is not None and final_rec else idx_manual,
-                               ops_for_props, before.get("purpose"), fixes, note, kept=duration,
+    final_src = final_rec.get("source") if final_rec else src_after
+    idx_for_props = index_of(final_src) if final_src else None
+    props = feedback.proposals(idx_for_props, ops_for_props, before.get("purpose"), fixes, note, kept=duration,
                                after=final_rec or after, seconds=secs_for_props, output=out,
-                               source=src_before, instruction=clean_instr)
+                               source=final_src, instruction=clean_instr)
     payload = {"output": out, "source": src_before, "purpose": before.get("purpose"), "before": before,
                "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
                "proposals": props}

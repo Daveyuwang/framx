@@ -1,6 +1,7 @@
 """vidx as an MCP server over stdio."""
-import re
 import functools
+import math
+import re
 import subprocess
 from pathlib import Path
 from typing import Annotated, Literal
@@ -232,7 +233,7 @@ def shots(
     and length), up to 60 per call, with the list of shots. Use it to pick shots for an edit without speech,
     then frames for a closer look. Shots come from the index; an unindexed video is sampled every few seconds."""
     from .media import probe, sheet
-    if every is not None and every <= 0:
+    if every is not None and (not math.isfinite(every) or every <= 0):
         raise ValueError("every must be greater than 0")
     info = probe(video)
     a, b = max(0.0, start or 0.0), min(info["duration"], end if end is not None else info["duration"])
@@ -241,16 +242,18 @@ def shots(
     except LookupError:
         found, every = [], every or max(2.0, round((b - a) / 40, 1))
     if every:
-        marks = [(a + k * every, f"{edit.fmt(a + k * every)}") for k in range(int((b - a) / every) + 1)]
+        total_marks = int((b - a) / every) + 1
+        marks = [(a + k * every, f"{edit.fmt(a + k * every)}") for k in range(min(total_marks, 60))]
         listing = f"{Path(video).name}: a picture every {every:g} s from {edit.fmt(a)} to {edit.fmt(b)}"
     else:
         inside = [s for s in found if s["e"] > a and s["s"] < b]
-        marks = [((s["s"] + s["e"]) / 2, f"{s['i'] + 1}  {edit.fmt(s['s'])}  {s['e'] - s['s']:.1f}s") for s in inside]
+        total_marks = len(inside)
+        marks = [((s["s"] + s["e"]) / 2, f"{s['i'] + 1}  {edit.fmt(s['s'])}  {s['e'] - s['s']:.1f}s") for s in inside[:60]]
         listing = f"{Path(video).name}: {len(inside)} shots (number, start-end, length):\n" + "\n".join(
             f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s"
             + (f": {edit.seen(s, 80)}" if s.get("tags") else "") for s in inside)
-    out = [listing + (f"\nshowing the first 60 of {len(marks)}: call again with start for the rest" if len(marks) > 60 else "")]
-    for k in range(0, min(len(marks), 60), 20):
+    out = [listing + (f"\nshowing the first 60 of {total_marks}: call again with start for the rest" if total_marks > 60 else "")]
+    for k in range(0, len(marks), 20):
         out.append(Image(data=sheet(video, marks[k:k + 20]), format="jpeg"))
     return out
 
@@ -519,11 +522,32 @@ def remember(
     and replaces=[the tentative rule's id]), or the user asks outright to remember it (confirmed). Picture
     settings and the end card are learned without rules; the length is learned from the clips the user keeps
     until they say one (seconds)."""
-    if seconds is not None and not purpose:
+    if seconds is not None and not (purpose or "").strip():
         raise ValueError("give the purpose the length is for")
+    if seconds is not None:
+        fb.parse_seconds(seconds)
     if not rule.strip() and seconds is None and not settings and not reference:
         raise ValueError("give the rule as one short sentence, or seconds, settings, or reference")
-    sources = {e["id"]: e["source"] for e in fb.edits(include_chat=True)}
+    if settings:
+        bad = [k for k in settings if k not in fb.CHECKS or not fb.CHECKS[k](settings[k])]
+        if bad:
+            raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
+                             "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
+                             "background}), music (dB under the voices), reframe (follow, still), music_fade (seconds), "
+                             "snap (beats or bars)")
+    sources = fb.edit_sources()
+    if review and review not in sources:
+        raise LookupError(f"no review {review}: feedback names the reviews, such as e3")
+    will_write_rule = bool(rule.strip()) and not reference
+    if will_write_rule and replaces:
+        prof = fb.profile()
+        old = [r for r in prof["rules"] if r["id"] in set(replaces)]
+        missing = set(replaces) - {r["id"] for r in old}
+        if missing:
+            raise LookupError(f"no rule {', '.join(sorted(missing))}: profile lists the rule ids")
+        protected = [r["id"] for r in old if not confirmed and fb.stated(r)]
+        if protected:
+            raise ValueError(f"cannot replace user-confirmed rule {', '.join(protected)} without confirmed=true: ask the user first")
     kept = fb.set_defaults(purpose, settings, review) if settings else []
     if reference:
         kept.append(fb.add_reference(reference, purpose=purpose, note=rule))

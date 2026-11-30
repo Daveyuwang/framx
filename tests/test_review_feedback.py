@@ -1,5 +1,6 @@
 """Tests for review round-trips, preference storage/formatting, and rule promotion."""
 import json
+from pathlib import Path
 import threading
 import unittest
 
@@ -324,7 +325,8 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
 
     def test_simusers_consensus_sentences(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("simusers", "eval/simusers.py")
+        sim_path = Path(__file__).resolve().parents[1] / "eval" / "simusers.py"
+        spec = importlib.util.spec_from_file_location("simusers", sim_path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         got = mod.consensus_sentences([[1, 2, 5, 9], [1, 5, 6, 9], [2, 5, 9, 10]])
@@ -487,6 +489,9 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         feedback.answer("product demo", None, seconds=25)
         self.assertEqual(feedback.defaults("podcast highlight")["length"], 60.0)
         self.assertEqual(feedback.defaults("product demo")["length"], 25.0)
+        disp_ids = [r["ids"] for r in feedback.display_defaults() if r["field"] == "length"]
+        self.assertGreaterEqual(len(disp_ids), 3)
+        self.assertTrue(all(len(ids) >= 1 for ids in disp_ids))
         # M3: set_defaults validates caption_style and rejects bool for music/music_fade; answer validates seconds first.
         with self.assertRaises(ValueError):
             feedback.set_defaults("LinkedIn reel", {"caption_style": {"bad_key": 1}})
@@ -594,7 +599,8 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
 
         # H7 & M12: simusers consensus strict majority on even ballots + report handles 1-round run.
         import importlib.util
-        spec = importlib.util.spec_from_file_location("simusers_reg", "eval/simusers.py")
+        sim_path = Path(__file__).resolve().parents[1] / "eval" / "simusers.py"
+        spec = importlib.util.spec_from_file_location("simusers_reg", sim_path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         self.assertEqual(mod.consensus_sentences([[1, 2], [1, 3], [2, 3], [1, 2]]), [1, 2])
@@ -607,6 +613,157 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         }))
         mod.report(run_dir, judge=False)
         self.assertTrue((run_dir / "summary.md").is_file())
+
+    def test_round2_memory_review_server_and_eval_regressions(self):
+        import importlib.util
+        from unittest import mock
+        from vidx import server
+
+        # 1. Read-only edits() does not create data_dir when absent.
+        fresh_dir = self.root / "uncreated-data"
+        prev = feedback.DATA
+        feedback.DATA = fresh_dir
+        try:
+            self.assertEqual(feedback.edits(), [])
+            self.assertFalse(fresh_dir.exists())
+        finally:
+            feedback.DATA = prev
+
+        # 2. profile_text("") includes platform extra defaults; profile_text(None) isolates related non-platform groups.
+        feedback.keep([
+            {"kind": "defaults", "field": "card", "value": False, "purpose": "LinkedIn reel"},
+            {"kind": "defaults", "field": "music", "value": 16, "purpose": "LinkedIn reel"},
+            {"kind": "defaults", "field": "card", "value": True, "purpose": "sales pitch"},
+            {"kind": "defaults", "field": "music", "value": 14, "purpose": "sales demo"},
+        ])
+        self.assertIn("no end card for LinkedIn clips", feedback.profile_text(""))
+        self.assertIn("music: 16 dB under the voices for LinkedIn clips", feedback.profile_text(""))
+        prof_all = feedback.profile_text(None)
+        self.assertNotIn("music: 14 dB under the voices for sales pitch", prof_all)
+        self.assertIn("music: 14 dB under the voices for sales demo", prof_all)
+
+        # 3. _same_group / display_defaults fold non-platform plurals and case.
+        feedback.keep([
+            {"kind": "defaults", "field": "fit", "value": "blur", "purpose": "Podcast Highlight"},
+            {"kind": "defaults", "field": "fit", "value": "crop", "purpose": "podcast highlights"},
+        ])
+        fit_rows = [r for r in feedback.display_defaults() if r["field"] == "fit"]
+        self.assertEqual(len(fit_rows), 1)
+        self.assertEqual(len(fit_rows[0]["ids"]), 1)
+
+        # 4. changes() preserves reframe when switching blur -> crop, and skips false move on duplicate clip delete.
+        ch_crop = feedback.changes(None, {"fit": "blur", "focus": None, "reframe": None},
+                                   {"fit": "crop", "focus": "follow", "reframe": "follow"}, [])
+        fields = {o["field"]: o["to"] for o in ch_crop["ops"] if o["op"] == "set"}
+        self.assertEqual(fields, {"fit": "crop", "reframe": "follow"})
+        ch_dup = feedback.changes(None, {"clips": ["a.mp4 [0-1]", "b.mp4 [0-1]", "a.mp4 [0-1]"]},
+                                  {"clips": ["b.mp4 [0-1]", "a.mp4 [0-1]"]}, [])
+        self.assertFalse(any(o["op"] == "move" for o in ch_dup["ops"]))
+
+        # 5. suggestions() cancels proposal-reverted caption_style->None, end_card->[], and drop+add.
+        for i in (1, 2):
+            feedback.log({
+                "output": str(self.root / f"rev{i}.mp4"), "source": str(self.root / f"s{i}.mp4"), "purpose": "TikTok post",
+                "before": {"caption_style": None, "end_card": [], "cuts": [[0.0, 5.0]]},
+                "after": {"caption_style": {"size": 0.065}, "end_card": ["Hi"], "cuts": [[0.0, 5.0]]},
+                "ops": [
+                    {"op": "set", "field": "caption_style", "from": None, "to": {"size": 0.065}},
+                    {"op": "set", "field": "end_card", "from": [], "to": ["Hi"]},
+                    {"op": "drop", "s": 0.0, "text": "Intro"},
+                ],
+                "proposal_ops": [
+                    {"op": "set", "field": "caption_style", "from": {"size": 0.065}, "to": None},
+                    {"op": "set", "field": "end_card", "from": ["Hi"], "to": []},
+                    {"op": "add", "s": 0.0, "text": "Intro"},
+                ],
+                "cost": {"total": 1, "words": 0, "settings": 1, "spellings": 0, "clips": 0},
+                "note": "", "proposals": [],
+            })
+        self.assertEqual([s for s in feedback.suggestions() if "TikTok" in s["group"]], [])
+
+        # 6. feedback.log() tolerates non-dict JSON lines; videos_behind counts source-less clips by output path.
+        edits_path = feedback.data_dir() / "edits.jsonl"
+        with edits_path.open("a") as f:
+            f.write("null\n[]\n")
+        e_a = feedback.log({"output": str(self.root / "montage.mp4"), "source": None, "purpose": "Instagram reel",
+                            "ops": [], "cost": {"total": 0, "words": 0, "settings": 0, "spellings": 0, "clips": 0}, "note": "", "proposals": []})
+        e_b = feedback.log({"output": str(self.root / "montage.mp4"), "source": None, "purpose": "Instagram reel",
+                            "ops": [], "cost": {"total": 0, "words": 0, "settings": 0, "spellings": 0, "clips": 0}, "note": "", "proposals": []})
+        r_m = feedback.remember("Keep snappy cuts", purpose="Instagram reel", review=e_a["id"])
+        r_m = feedback.remember("Keep snappy cuts", purpose="Instagram reel", review=e_b["id"], replaces=[r_m["id"]])
+        self.assertEqual(feedback.videos_behind(r_m, feedback.edit_sources()), 1)
+        self.assertFalse(feedback.active(r_m, feedback.edit_sources()))
+
+        # 7. Validation guards: answer(None, seconds), caption_style=False, size=10x10, server.remember no partial commit.
+        with self.assertRaises(ValueError):
+            feedback.answer(None, None, seconds=45)
+        with self.assertRaises(ValueError):
+            feedback.set_defaults("LinkedIn reel", {"caption_style": False})
+        with self.assertRaises(ValueError):
+            feedback.set_defaults("LinkedIn reel", {"size": "10x10"})
+        before_prof = feedback.profile()
+        with self.assertRaises(Exception):
+            server.remember(rule="Keep hooks", purpose="LinkedIn reel", confirmed=False,
+                            settings={"fit": "blur"}, seconds=0)
+        self.assertEqual(feedback.profile(), before_prof)
+
+        # 8. review.log_review uses final_rec source & index for proposals; review.save rejects bad fixes before rendering.
+        src_a = make_video(self.media_dir / "srcA.mp4", duration=2.0)
+        src_b = make_video(self.media_dir / "srcB.mp4", duration=2.0)
+        make_index(src_a, sample_words())
+        make_index(src_b, [{"w": "Bravo", "s": 0.1, "e": 0.4, "p": 0.95, "on": 0.1, "off": 0.4, "cut_after": 0.45, "cut_db": -50.0}])
+        out_ab = self.root / "ab.mp4"
+        render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
+                                "video": [{"source": str(src_a), "in": 0.1, "out": 1.0}]}, out_ab)
+        rec_a = review.record(out_ab)
+        render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
+                                "video": [{"source": str(src_b), "in": 0.05, "out": 0.6}]}, out_ab)
+        rec_b = review.record(out_ab)
+        logged = review.log_review(str(out_ab), rec_a, rec_b["settings"], rec_b["timeline"]["duration"], {}, [], final_rec=rec_b)
+        cut_props = [p for p in logged["proposals"] if p.get("example_kind") == "cut"]
+        self.assertEqual(len(cut_props), 1)
+        self.assertEqual(cut_props[0]["source"], str(src_b.resolve()))
+        self.assertEqual(cut_props[0]["digest"]["mode"], "speech")
+        before_mtime = out_ab.stat().st_mtime_ns
+        st_b = review.state(str(out_ab))
+        with self.assertRaises((FileNotFoundError, LookupError)):
+            review.save(str(out_ab), {
+                "version": str(st_b["version"]),
+                "clips": [{"i": 0, "in": 0.05, "out": 0.5}],
+                "settings": st_b["settings"],
+                "fixes": [{"source": str(self.root / "nonexistent.mp4"), "k": 0, "text": "Oops"}],
+            }, threading.Lock())
+        self.assertEqual(out_ab.stat().st_mtime_ns, before_mtime)
+
+        # 9. simusers.chain rolls back cleanly on error and refuses symlinked data_dir.
+        sim_path = Path(__file__).resolve().parents[1] / "eval" / "simusers.py"
+        spec = importlib.util.spec_from_file_location("simusers_chain_test", sim_path)
+        sim_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sim_mod)
+        chain_out = self.root / "chain-test"
+        chain_data = chain_out / "data"
+        chain_data.mkdir(parents=True)
+        (chain_data / "marker.txt").write_text("original")
+        prev_data = feedback.DATA
+        feedback.DATA = chain_data
+        try:
+            def _boom(*a, **kw):
+                (chain_data / "marker.txt").write_text("mutated")
+                raise RuntimeError("boom")
+            with mock.patch.object(sim_mod, "one_round", side_effect=_boom), \
+                    mock.patch.object(sim_mod, "tasks", return_value=[{"id": "t1", "purpose": "LinkedIn reel"}]):
+                with self.assertRaises(RuntimeError):
+                    sim_mod.chain("vidx", chain_out, self.root, None, 1)
+            self.assertEqual((chain_data / "marker.txt").read_text(), "original")
+            self.assertFalse((chain_out / ".round-backup").exists())
+            link_data = self.root / "symlink-data"
+            link_data.symlink_to(chain_data)
+            feedback.DATA = link_data
+            with mock.patch.object(sim_mod, "tasks", return_value=[]):
+                with self.assertRaisesRegex(RuntimeError, "symlink"):
+                    sim_mod.chain("vidx", chain_out, self.root, None, 1)
+        finally:
+            feedback.DATA = prev_data
 
 
 if __name__ == "__main__":

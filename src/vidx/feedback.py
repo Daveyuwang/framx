@@ -18,7 +18,6 @@ import json
 import os
 import re
 import statistics
-import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
@@ -148,8 +147,18 @@ def where(purpose: str | None) -> str:
     return f"{name} clips" if name else (purpose or "every clip")
 
 
+def _group_key(purpose: str | None) -> tuple:
+    name, words = group(purpose)
+    if name:
+        return ("p", name)
+    raw = " ".join((purpose or "").lower().split())
+    if not raw:
+        return ("all",)
+    return ("w", tuple(sorted(words))) if words else ("raw", raw)
+
+
 def _same_group(a: str | None, b: str | None) -> bool:
-    return where(a).lower() == where(b).lower()
+    return _group_key(a) == _group_key(b)
 
 
 def related(a: str | None, b: str | None) -> float:
@@ -446,6 +455,11 @@ def keep(items: list[dict]) -> list[dict]:
     return kept
 
 
+def edit_sources() -> dict[str, str | None]:
+    """Map each logged edit id to its source video (falling back to output for source-less clips)."""
+    return {e["id"]: (e.get("source") or e.get("output")) for e in edits(include_chat=True)}
+
+
 def remember(text: str, purpose: str | None = None, review: str | None = None, replaces=(),
              confirmed: bool = False, origin: str = "agent") -> dict:
     """Store a rule. With review, the review it comes from; it counts as a rule once reviews of two different
@@ -454,7 +468,7 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
     text = " ".join(text.split())
     if not text:
         raise ValueError("give the rule as one short sentence")
-    sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
+    sources = edit_sources()
     if review and review not in sources:
         raise LookupError(f"no review {review}: feedback names the reviews, such as e3")
     with locked():
@@ -506,7 +520,7 @@ def active(rule: dict, sources: dict) -> bool:
 
 def rules_for(purpose: str | None, sources: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The rules that apply to this purpose, most supported first, and the tentative ones, newest first."""
-    sources = sources if sources is not None else {e["id"]: e["source"] for e in edits(include_chat=True)}
+    sources = sources if sources is not None else edit_sources()
     mine = [r for r in profile()["rules"] if not purpose or not r.get("purpose") or related(purpose, r["purpose"]) > 0]
     rank = lambda r: (not stated(r), -related(purpose, r.get("purpose")), -videos_behind(r, sources), -int(r["id"][1:]))
     return (sorted((r for r in mine if active(r, sources)), key=rank),
@@ -545,6 +559,8 @@ def ask(purpose: str | None, ops: list[dict]) -> dict | None:
 def _valid_caption_style(v) -> bool:
     if v is None:
         return True
+    if not isinstance(v, dict):
+        return False
     from . import timeline
     try:
         timeline.caption_style(v)
@@ -553,8 +569,15 @@ def _valid_caption_style(v) -> bool:
         return False
 
 
+def _valid_size(v) -> bool:
+    if v == "source":
+        return True
+    m = re.fullmatch(r"(\d{2,5})x(\d{2,5})", str(v))
+    return bool(m and int(m[1]) >= 16 and int(m[2]) >= 16)
+
+
 CHECKS = {  # what each typed default takes, for an agent that sets one
-    "size": lambda v: v == "source" or bool(re.fullmatch(r"\d{2,5}x\d{2,5}", str(v))),
+    "size": _valid_size,
     "fit": lambda v: v in ("crop", "pad", "blur"), "captions": lambda v: isinstance(v, bool),
     "caption_style": _valid_caption_style, "card": lambda v: isinstance(v, bool),
     "music": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 40,
@@ -665,17 +688,25 @@ def add_reference(video, purpose: str | None = None, note: str = "", pinned: boo
     return keep([item])[0]
 
 
-def answer(purpose: str, review: str | None, text: str = "", replaces=(), seconds: float | None = None) -> list[dict]:
+def parse_seconds(seconds) -> float:
+    if isinstance(seconds, bool):
+        raise ValueError("give the length in seconds, such as 45")
+    try:
+        sec_val = float(seconds)
+    except (TypeError, ValueError):
+        raise ValueError("give the length in seconds, such as 45") from None
+    if not 1 <= sec_val <= 3600:
+        raise ValueError("give the length in seconds, such as 45")
+    return sec_val
+
+
+def answer(purpose: str | None, review: str | None, text: str = "", replaces=(), seconds: float | None = None) -> list[dict]:
     """Store the user's answer to a review's question: what clips for this purpose keep, and how long they run."""
+    purpose = (purpose or "").strip() or None
     if seconds is not None:
-        if isinstance(seconds, bool):
-            raise ValueError("give the length in seconds, such as 45")
-        try:
-            sec_val = float(seconds)
-        except (TypeError, ValueError):
-            raise ValueError("give the length in seconds, such as 45") from None
-        if not 1 <= sec_val <= 3600:
-            raise ValueError("give the length in seconds, such as 45")
+        if not purpose:
+            raise ValueError("give the purpose the length is for")
+        sec_val = parse_seconds(seconds)
     else:
         sec_val = None
     out = []
@@ -698,12 +729,13 @@ RATIO = {"1920x1080": "16:9", "1080x1920": "9:16", "1080x1350": "4:5", "1080x108
 def display_defaults(prof: dict | None = None) -> list[dict]:
     """Typed defaults grouped by (platform group, field), formatted once in plain English."""
     prof = prof if prof is not None else profile()
-    groups: dict[tuple[str, str], list[dict]] = {}
+    groups: dict[tuple[tuple, str], list[dict]] = {}
     for d in prof["defaults"]:
-        groups.setdefault((where(d.get("purpose")), d["field"]), []).append(d)
+        groups.setdefault((_group_key(d.get("purpose")), d["field"]), []).append(d)
     rows = []
-    for (grp, field), xs in groups.items():
+    for (_, field), xs in groups.items():
         x = xs[-1]
+        grp = where(x.get("purpose"))
         at = "for every clip" if grp == "every clip" else f"for {grp}"
         if field == "length":
             said = [y for y in xs if y.get("from") == "answer"]
@@ -847,27 +879,37 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True,
             lines.append(f"- [{d['id']}] {describe(d)}" + ("" if on or not purpose else "  (not for this purpose)"))
     from . import lessons
     warn = lessons.warning()
-    if purpose is not None:
+    if purpose:
         lines += _extra_default_lines(active_now, purpose, length_note(purpose))
         if warn:
             lines.append(warn)
     else:
         lines += _extra_default_lines(active_now, None, length_note(None))
-        seen_groups: dict[str, str] = {}
+        seen_groups: dict[tuple, str] = {}
         for d in prof["defaults"]:
             if d["field"] not in DEFAULTABLE and d.get("purpose"):
-                seen_groups.setdefault(where(d["purpose"]).lower(), d["purpose"])
-        for grp_purpose in seen_groups.values():
-            grp_only = {k: v for k, v in defaults(grp_purpose).items()
-                        if k not in DEFAULTABLE and k != "length" and any(
-                            d["field"] == k and d.get("purpose") and related(grp_purpose, d["purpose"]) > 0
-                            for d in prof["defaults"])}
-            has_grp_len = any(d["field"] == "length" and d.get("purpose") and related(grp_purpose, d["purpose"]) > 0
-                              for d in prof["defaults"])
-            lines += _extra_default_lines(grp_only, grp_purpose, length_note(grp_purpose) if has_grp_len else None)
+                seen_groups.setdefault(_group_key(d["purpose"]), d["purpose"])
+        for gkey, grp_purpose in seen_groups.items():
+            mine = [d for d in prof["defaults"] if d.get("purpose") and _group_key(d["purpose"]) == gkey]
+            grp_only = {}
+            for field in TYPED[:-1]:
+                if field in DEFAULTABLE:
+                    continue
+                cands = [d for d in mine if d["field"] == field]
+                if cands:
+                    grp_only[field] = max(cands, key=lambda d: int(d["id"][1:]))["value"]
+            mine_lens = [d for d in mine if d["field"] == "length"]
+            len_note = None
+            if mine_lens:
+                said = [d for d in mine_lens if d.get("from") == "answer"]
+                if said:
+                    len_note = (max(said, key=lambda d: int(d["id"][1:]))["value"], 0)
+                else:
+                    len_note = (round(statistics.median(d["value"] for d in mine_lens), 1), len(mine_lens))
+            lines += _extra_default_lines(grp_only, grp_purpose, len_note)
         if warn:
             lines.append(warn)
-    sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
+    sources = edit_sources()
     rules, tentative = rules_for(purpose, sources)
     if rules:
         if purpose and not legacy_rules:
@@ -974,21 +1016,19 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
                 ins.remove(to)
         ops += [{"op": "out", "kind": kind, "what": v} for v in outs] + [{"op": "in", "kind": kind, "what": v} for v in ins]
         if kind == "clips":
-            common = Counter(x) & Counter(y)
-            def _keep_common(seq):
-                rem, kept_seq = Counter(common), []
-                for v in seq:
-                    if rem[v] > 0:
-                        kept_seq.append(v)
-                        rem[v] -= 1
-                return kept_seq
-            if _keep_common(x) != _keep_common(y):
+            common_n = sum((Counter(x) & Counter(y)).values())
+            prev_lcs = [0] * (len(y) + 1)
+            for a_item in x:
+                cur_lcs = [0]
+                for j, b_item in enumerate(y, 1):
+                    cur_lcs.append(prev_lcs[j - 1] + 1 if a_item == b_item else max(prev_lcs[j], cur_lcs[-1]))
+                prev_lcs = cur_lcs
+            if prev_lcs[-1] < common_n:
                 ops.append({"op": "move"})
     ops += [{"op": "set", "field": f, "from": before.get(f), "to": after.get(f)}
             for f in (*FIELDS, "music", *(t for t in TASTE if t in before)) if before.get(f) != after.get(f)
             and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))  # one choice, counted once
-            and not (f == "reframe" and before.get("fit") != after.get("fit")
-                     and (before.get("reframe") is None or after.get("reframe") is None))]
+            and not (f == "reframe" and before.get("fit") != after.get("fit") and after.get("reframe") is None)]
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]
     cost = {"words": words, "settings": sum(o["op"] == "set" for o in ops), "spellings": len(fixes),
             "clips": sum(o["op"] in ("in", "out", "retime", "move") for o in ops)}
@@ -1110,7 +1150,8 @@ def log(entry: dict) -> dict:
                 if not line.strip():
                     continue
                 try:
-                    eid = str(json.loads(line).get("id") or "")
+                    row = json.loads(line)
+                    eid = str(row.get("id") or "") if isinstance(row, dict) else ""
                     if eid.startswith("e") and eid[1:].isdigit():
                         last_id = max(last_id, int(eid[1:]))
                 except ValueError:
@@ -1143,6 +1184,8 @@ def log_chat_edit(output: str, source: str | None, purpose: str | None, before: 
 
 def edits(output=None, *, include_rejected: bool = False, include_chat: bool = False) -> list[dict]:
     path = data_dir() / "edits.jsonl"
+    if not path.exists():
+        return []
     with locked():
         rows = []
         if path.exists():
@@ -1178,7 +1221,21 @@ def proposal_stats(purpose: str | None = None) -> dict:
 
 
 def _effective_ops(e: dict) -> list[dict]:
-    return [*(e.get("ops") or []), *(e.get("proposal_ops") or [])]
+    base = list(e.get("ops") or [])
+    prop = list(e.get("proposal_ops") or [])
+    if not prop:
+        return base
+    out = list(base)
+    for p in prop:
+        inv = "add" if p.get("op") == "drop" else "drop" if p.get("op") == "add" else None
+        if inv:
+            hit = next((i for i, o in enumerate(out)
+                        if o.get("op") == inv and o.get("s") == p.get("s") and o.get("text") == p.get("text")), None)
+            if hit is not None:
+                out.pop(hit)
+                continue
+        out.append(p)
+    return out
 
 
 def suggestions() -> list[dict]:
@@ -1186,14 +1243,15 @@ def suggestions() -> list[dict]:
     prof = profile()
     dismissed = set(prof.get("dismissed") or [])
     all_rows = edits(include_rejected=True, include_chat=True)
-    by_group: dict[str, list[dict]] = {}
+    by_group: dict[tuple, list[dict]] = {}
     for e in all_rows:
         p = e.get("purpose")
         if p:
-            by_group.setdefault(where(p), []).append(e)
+            by_group.setdefault(_group_key(p), []).append(e)
     out = []
-    for grp, rows in by_group.items():
+    for rows in by_group.values():
         sample_purpose = rows[-1]["purpose"]
+        grp = where(sample_purpose)
         cur_defaults = defaults(sample_purpose)
         active_rules, _ = rules_for(sample_purpose)
         # 1. Repeated unkept setting overrides across >= 2 distinct source videos
@@ -1206,13 +1264,19 @@ def suggestions() -> list[dict]:
                 if op.get("op") != "set":
                     continue
                 f, v = op["field"], op["to"]
-                if f == "end_card" and bool(v) != bool(op.get("from")):
+                if f == "end_card":
                     f, v = "card", bool(v)
-                if f not in (*DEFAULTABLE, "card", "reframe", "duck", "snap") or v is None:
+                if f not in (*DEFAULTABLE, "card", "reframe", "duck", "snap"):
                     continue
-                final_sets[f] = (op.get("from"), v)
+                if v is None:
+                    final_sets.pop(f, None)
+                else:
+                    final_sets[f] = (op.get("from"), v)
             for f, (_, v) in final_sets.items():
-                if f != "card" and f in before and before.get(f) == v:
+                if f == "card":
+                    if "end_card" in before and bool(before.get("end_card")) == v:
+                        continue
+                elif f in before and before.get(f) == v:
                     continue
                 if cur_defaults.get(f) == v:
                     continue
@@ -1286,8 +1350,7 @@ def count(n: int, what: str) -> str:
 
 def feedback_text(output=None, purpose: str | None = None) -> str:
     """Unseen reviews (for one rendered video, or across recent videos for a purpose); marks them seen."""
-    with locked():
-        seen = set(_read("seen.json", []))
+    seen = set(_read("seen.json", []))
     if output is not None:
         out = str(Path(output).expanduser().resolve())
         all_for = edits(out, include_rejected=True, include_chat=True)
@@ -1344,7 +1407,7 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
     reviews_only = [e for e in new if e.get("kind", "review") != "proposal_rejected"]
     last_entry = reviews_only[-1] if reviews_only else new[-1]
     last, eff_purpose = last_entry["id"], last_entry.get("purpose") or purpose
-    sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
+    sources = edit_sources()
     rules, tentative = rules_for(eff_purpose, sources)
     if reviews_only:
         q = ask(eff_purpose, [o for e in reviews_only for o in _effective_ops(e)])

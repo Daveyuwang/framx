@@ -455,39 +455,60 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
     saved = out / ("lengths.json" if method == "vidx-len" else "cipher.json")
     store = json.loads(saved.read_text()) if saved.exists() else []
     todo = [t for t in tasks(seed) if not task_ids or t["id"] in task_ids]
+    default_user_data = (Path.home() / "Library" / "Application Support" / "vidx").resolve()
+    prev_data = feedback.DATA
+    if not os.environ.get("VIDX_DATA") and feedback.data_dir().resolve() == default_user_data:
+        feedback.DATA = out / "data"
     data_dir = feedback.data_dir()
+    if data_dir.is_symlink():
+        raise RuntimeError(f"refusing to run simusers chain against symlinked data_dir: {data_dir}")
+    if data_dir.resolve() == default_user_data:
+        raise RuntimeError("refusing to run simusers chain against the default user VIDX_DATA directory")
     backup = out / ".round-backup"
-    for n, task in enumerate(todo, 1):
-        path = out / f"{n:02d}.json"
-        if path.exists():
-            continue  # a finished round from an interrupted run
-        if backup.exists():
-            shutil.rmtree(backup)
-        if data_dir.exists():
-            shutil.copytree(data_dir, backup)
-        saved_store = list(store)
-        saved_text = saved.read_text() if saved.exists() else None
-        try:
-            rec = one_round(n, task, method, sources, out, store, votes=votes)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rec, indent=1))
-            tmp.replace(path)
-        except BaseException:
-            store[:] = saved_store
-            if saved_text is not None:
-                saved.write_text(saved_text)
-            elif saved.exists():
-                saved.unlink()
-            if data_dir.exists():
-                shutil.rmtree(data_dir)
-            if backup.exists():
-                shutil.copytree(backup, data_dir)
-            raise
-        finally:
+    failed_dir = out / ".round-failed"
+    if backup.exists() and not data_dir.exists():
+        shutil.move(str(backup), str(data_dir))
+    try:
+        for n, task in enumerate(todo, 1):
+            path = out / f"{n:02d}.json"
+            if path.exists():
+                continue  # a finished round from an interrupted run
             if backup.exists():
                 shutil.rmtree(backup)
-        print(f"{method} {n:02d} {task['id']:<16} cost {rec['cost']['total']:>4} "
-              f"(words {rec['cost']['words']}, settings {rec['cost']['settings']})", flush=True)
+            if failed_dir.exists():
+                shutil.rmtree(failed_dir)
+            had_data = data_dir.exists()
+            if had_data:
+                shutil.copytree(data_dir, backup)
+            saved_store = list(store)
+            saved_text = saved.read_text() if saved.exists() else None
+            try:
+                rec = one_round(n, task, method, sources, out, store, votes=votes)
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(rec, indent=1))
+                tmp.replace(path)
+            except BaseException:
+                store[:] = saved_store
+                if saved_text is not None:
+                    saved.write_text(saved_text)
+                elif saved.exists():
+                    saved.unlink()
+                if had_data and backup.exists():
+                    if data_dir.exists():
+                        shutil.move(str(data_dir), str(failed_dir))
+                    shutil.move(str(backup), str(data_dir))
+                    if failed_dir.exists():
+                        shutil.rmtree(failed_dir)
+                elif not had_data and data_dir.exists():
+                    shutil.rmtree(data_dir)
+                raise
+            else:
+                if backup.exists():
+                    shutil.rmtree(backup)
+            print(f"{method} {n:02d} {task['id']:<16} cost {rec['cost']['total']:>4} "
+                  f"(words {rec['cost']['words']}, settings {rec['cost']['settings']})", flush=True)
+    finally:
+        feedback.DATA = prev_data
 
 
 def spawn(methods, run: Path, sources: Path, task_ids: list[str] | None, seed: int, votes: int = 1):
@@ -705,7 +726,7 @@ def report(run: Path, judge: bool):
         for m in (m for m in ("vidx-v6", "vidx", "vidx-critique", "vidx-len") if m in data):
             feedback.DATA = run / m / "data"
             prof = feedback.profile()
-            sources = {e["id"]: e["source"] for e in feedback.edits(include_chat=True)}
+            sources = feedback.edit_sources()
             on = [r for r in prof["rules"] if feedback.active(r, sources)]
             lines.append(f"{m} profile at the end: {len(prof['defaults'])} typed defaults, {len(prof['rules'])} rules "
                          f"({len(on)} applying), {len(prof['examples'])} examples; defaults: "

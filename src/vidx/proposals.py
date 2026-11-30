@@ -48,8 +48,10 @@ class Proposal:
         has_voices = any(c["kind"] == "clip" and not c["mute"] for c in normalized["video"]) or \
             any(a["role"] == "voice" for a in normalized["audio"])
         music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None) if has_voices else None
-        if music is not None and rec["settings"].get("music") is None and not rec.get("sound", {}).get("voices") \
-                and normalized["video"] == rec["timeline"]["video"] and normalized["audio"] == rec["timeline"]["audio"]:
+        orig_unmuted = {c.get("source") for c in rec["timeline"]["video"] if c.get("kind") == "clip" and not c.get("mute")}
+        cur_unmuted = {c.get("source") for c in normalized["video"] if c["kind"] == "clip" and not c["mute"]}
+        if music is not None and rec["settings"].get("music") is None and not (rec.get("sound") or {}).get("voices") \
+                and not any(a["role"] == "voice" for a in normalized["audio"]) and cur_unmuted <= orig_unmuted:
             music = None
         self.manual_source = next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)
         self.manual_settings = review_settings(tl, normalized, tl["captions"], music)
@@ -170,17 +172,25 @@ class Proposal:
             self.accepted["warning"] = f"Saved the cut. Could not record all review details: {err}"
         return self.accepted
 
-    def discard(self):
-        """Log a finished proposal the user chose not to use ('Keep my draft'), then clean up."""
-        if (not self.discarded and not self.accept_attempted and self.accepted is None
-                and self.run.meta["status"] == "done" and self.record.is_file()):
-            self.discarded = True
+    def mark_discard(self) -> bool:
+        """Reserve discarding under the app lock; returns True if a rejection should be logged."""
+        should_log = (not self.discarded and not self.accept_attempted and self.accepted is None
+                      and self.run.meta["status"] == "done" and self.record.is_file())
+        self.discarded = True
+        return should_log
+
+    def finish_discard(self, should_log: bool):
+        if should_log:
             try:
                 feedback.log_proposal_rejection(str(self.output), self.source, self.purpose,
                                                 self.request_text, self.summary)
             except OSError:
                 pass
         self.close()
+
+    def discard(self):
+        """Log a finished proposal the user chose not to use ('Keep my draft'), then clean up."""
+        self.finish_discard(self.mark_discard())
 
     def close(self):
         runs.cancel(self.run)
