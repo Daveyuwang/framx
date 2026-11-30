@@ -1685,5 +1685,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     }
   }
 
+  // The app asks this before an in-app link or Back leaves the editor.
+  teardown.canLeave = () => !dirty() || confirm("You have unsaved changes. Leave this clip and discard them?");
   return teardown;
 }

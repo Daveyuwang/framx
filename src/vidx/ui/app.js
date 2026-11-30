@@ -28,7 +28,31 @@ async function runView(view, arg) {
   }
 }
 
+// A view with unsaved work gives its cleanup a canLeave() that asks the user. Once they agree, the next
+// route goes ahead without asking again.
+let shown = null;
+let leaveAgreed = false;
+function mayLeave() {
+  if (!leaveAgreed && cleanup?.canLeave && !cleanup.canLeave()) return false;
+  leaveAgreed = true;
+  return true;
+}
+
+// Ask before a link changes the address, so staying leaves history as it was.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href^="#"]');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (a.getAttribute("href") !== location.hash && !mayLeave()) e.preventDefault();
+});
+
 async function route() {
+  // Back, Forward or a typed address have already moved: staying puts the view's address back.
+  if (shown !== null && location.href !== shown && !mayLeave()) {
+    history.pushState(null, "", shown);
+    return;
+  }
+  leaveAgreed = false;
+  shown = location.href;
   const [page = "", id, panel] = location.hash.replace(/^#\/?/, "").split("/");
   const views = {
     "": home,
