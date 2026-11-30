@@ -487,13 +487,17 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         feedback.answer("product demo", None, seconds=25)
         self.assertEqual(feedback.defaults("podcast highlight")["length"], 60.0)
         self.assertEqual(feedback.defaults("product demo")["length"], 25.0)
-        # M3: set_defaults validates caption_style and rejects bool for music/music_fade.
+        # M3: set_defaults validates caption_style and rejects bool for music/music_fade; answer validates seconds first.
         with self.assertRaises(ValueError):
             feedback.set_defaults("LinkedIn reel", {"caption_style": {"bad_key": 1}})
         with self.assertRaises(ValueError):
             feedback.set_defaults("LinkedIn reel", {"music": True})
         with self.assertRaises(ValueError):
             feedback.set_defaults("LinkedIn reel", {"music_fade": False})
+        before_rules = len(feedback.profile()["rules"])
+        with self.assertRaises(ValueError):
+            feedback.answer("LinkedIn reel", None, "Do not partially commit this", seconds=0)
+        self.assertEqual(len(feedback.profile()["rules"]), before_rules)
 
     def test_changes_empty_cuts_duplicate_clips_and_fit_reframe(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0)

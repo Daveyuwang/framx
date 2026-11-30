@@ -173,14 +173,16 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   const onKey = (e) => {
     if (draftPreview.dialog.open || proposal.dialog.open) return;
-    const tag = document.activeElement?.tagName;
+    const activeEl = document.activeElement;
+    const tag = activeEl?.tagName;
+    const inTextField = tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "radio", "range", "button", "submit"].includes(activeEl.type));
     const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(tag);
     if (listening && (e.key === "Escape" || (e.key === " " && !inField && tag !== "BUTTON"))) {
       e.preventDefault();
       stopListening();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !inField && server.clip) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !inTextField && server.clip) {
       e.preventDefault();
       stepHistory(e.shiftKey);
       return;
@@ -654,10 +656,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const list = d.clips;
     list.forEach((c, i) => {
       const tools = h("span", { class: "tools" },
-        h("button", { class: "quiet", disabled: c.removed && c.t === undefined, title: "Play from here", onclick: () => {
+        h("button", { class: "quiet", disabled: c.removed && c.t === undefined && server.clip.clips[c.i]?.t === undefined, title: "Play from here", onclick: () => {
           const clips = draft().clips;
           if (dirty() && !clips[i].removed) openDraftPreview(clips.slice(0, i).filter((row) => !row.removed).length);
-          else { seek(c.t); video.play().catch(() => {}); }
+          else { seek(c.t ?? server.clip.clips[c.i]?.t ?? 0); video.play().catch(() => {}); }
         } }, icon("play"), "Play"),
         h("button", { class: "quiet icon", disabled: i === 0, "aria-label": "Move up", onclick: () => swap(i, i - 1) }, icon("up")),
         h("button", { class: "quiet icon", disabled: i === list.length - 1, "aria-label": "Move down", onclick: () => swap(i, i + 1) }, icon("down")),
@@ -726,9 +728,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       }, { redrawScript: true }),
     }, trOpts.map(([v, label]) => h("option", { value: v, selected: (tr?.type || "") === v }, label)));
     const dur = tr ? h("label", { class: "num" }, h("input", {
-      type: "number", min: 0.1, max: 3, step: 0.1, value: tr.d,
+      type: "number", min: 0.1, max: 3, step: 0.1,
       "aria-label": `Length of the transition into clip ${i + 1}, seconds`,
-      onchange: (e) => { const v = parseFloat(e.target.value); if (v > 0) mutate((n) => { n.clips[i].transition = { ...n.clips[i].transition, d: v }; }); },
+      ...draftField(tr.d, (n, v) => { if (n.clips[i]?.transition) n.clips[i].transition = { ...n.clips[i].transition, d: v }; },
+        (text) => { const v = numberValue(text); return v > 0 ? v : undefined; }),
     }), "s") : null;
     const curSpeed = c.speed || 1;
     const speedOpts = SPEEDS.includes(curSpeed) ? SPEEDS : [...SPEEDS, curSpeed].sort((a, b) => a - b);
@@ -755,8 +758,16 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       onclick: () => { closePop(); mutate((n) => fn(n, n.clips[clipIdx]), { redrawScript: true }); },
     }, label);
     const items = [];
-    if (w.k <= c.last) items.push(act(w.k === c.first ? "Starts here already" : "Start the passage here", (_, x) => { x.first = w.k; }));
-    if (w.k >= c.first) items.push(act(w.k === c.last ? "Ends here already" : "End the passage here", (_, x) => { x.last = w.k; }));
+    if (w.k <= c.last) {
+      items.push(w.k === c.first
+        ? h("button", { type: "button", disabled: true }, "Starts here already")
+        : act("Start the passage here", (_, x) => { x.first = w.k; }));
+    }
+    if (w.k >= c.first) {
+      items.push(w.k === c.last
+        ? h("button", { type: "button", disabled: true }, "Ends here already")
+        : act("End the passage here", (_, x) => { x.last = w.k; }));
+    }
     if (w.k >= c.first && w.k <= c.last && c.first < c.last) {
       items.push(act("Leave this word out", (n, x) => {
         if (w.k === x.first) x.first += 1;
@@ -768,12 +779,15 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       }));
     }
     const key = `${c.source}|${w.k}`;
-    const input = h("input", { type: "text", value: draft().fixes[key]?.text ?? w.w, "aria-label": `Correct the spelling of ${w.w}` });
+    const prevFix = draft().fixes[key]?.text ?? w.w;
+    const input = h("input", { type: "text", value: prevFix, "aria-label": `Correct the spelling of ${w.w}` });
     const form = h("form", {
       onsubmit: (e) => {
         e.preventDefault();
         const v = input.value.trim();
         closePop();
+        const nextText = v && v !== w.w ? v : w.w;
+        if (nextText === prevFix) return;
         mutate((n) => {
           if (v && v !== w.w) n.fixes[key] = { source: c.source, k: w.k, text: v };
           else delete n.fixes[key];
@@ -1604,9 +1618,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
 
   async function revertTo(revId) {
+    if (ui.busy) return;
     if (dirty() && !confirm("You have unsaved changes. Revert to an earlier version and discard them?")) return;
     stopListening();
     ui.busy = "Restoring…";
+    el.script.inert = el.side.inert = true;
     drawTop();
     drawSide();
     try {
@@ -1620,6 +1636,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } catch (err) {
       if (shell.isConnected) toast(err.message, true);
     } finally {
+      el.script.inert = el.side.inert = false;
       ui.busy = null;
       if (shell.isConnected) drawAll();
     }
@@ -1632,10 +1649,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   async function retry() {
     const m = server.run;
     try {
-      const r = await api("runs", {
-        video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
-        agent: m.agent, talk: m.talk, music: m.music, more: m.more,
-      });
+      const r = m.base?.clip
+        ? await api(`clips/${m.base.clip}/ask`, { text: m.want, agent: m.agent })
+        : await api("runs", {
+          video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
+          agent: m.agent, talk: m.talk, music: m.music, more: m.more,
+        });
       go(`#/run/${r.id}`);
     } catch (err) {
       toast(err.message, true);

@@ -667,17 +667,26 @@ def add_reference(video, purpose: str | None = None, note: str = "", pinned: boo
 
 def answer(purpose: str, review: str | None, text: str = "", replaces=(), seconds: float | None = None) -> list[dict]:
     """Store the user's answer to a review's question: what clips for this purpose keep, and how long they run."""
+    if seconds is not None:
+        if isinstance(seconds, bool):
+            raise ValueError("give the length in seconds, such as 45")
+        try:
+            sec_val = float(seconds)
+        except (TypeError, ValueError):
+            raise ValueError("give the length in seconds, such as 45") from None
+        if not 1 <= sec_val <= 3600:
+            raise ValueError("give the length in seconds, such as 45")
+    else:
+        sec_val = None
     out = []
     if text.strip():
         out.append(remember(text, purpose, review, replaces, confirmed=True, origin="answer"))
-    if seconds:
-        if not 1 <= float(seconds) <= 3600:
-            raise ValueError("give the length in seconds, such as 45")
+    if sec_val is not None:
         with locked():
             prof = profile()
             prof["defaults"] = [d for d in prof["defaults"] if not (d["field"] == "length" and d.get("from") == "answer"
                                                                    and _same_group(d.get("purpose"), purpose))]
-            out.append(_add(prof, "defaults", {"field": "length", "value": round(float(seconds), 1), "purpose": purpose,
+            out.append(_add(prof, "defaults", {"field": "length", "value": round(sec_val, 1), "purpose": purpose,
                                                "from": "answer", **({"edit": review} if review else {})}))
             _write(data_dir() / "profile.json", prof)
     return out
@@ -868,12 +877,12 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True,
             shown_rules = (user_rules + inferred_rules[:cap])[:RULES_SHOWN]
         else:
             shown_rules = rules[:RULES_SHOWN if purpose else None]
-        has_user_brief = any(r.get("from") in ("answer", "note") for r in shown_rules)
+        has_user_brief = any(stated(r) for r in shown_rules)
         head = "rules the user's reviews and confirmations support" + (f", for {where(purpose)}" if purpose else "")
         if has_user_brief and not legacy_rules:
             head += " (the user's own words and target length take precedence over agent-inferred notes)"
         lines.append(head + ":")
-        lines += [f"- [{r['id']}] {describe(r)}" + ("  (the user's words: they come first)" if r.get("from") in ("answer", "note") else "")
+        lines += [f"- [{r['id']}] {describe(r)}" + ("  (the user's words: they come first)" if stated(r) else "")
                   for r in shown_rules]
         if purpose and len(rules) > RULES_SHOWN:
             lines.append(f"({len(rules) - RULES_SHOWN} more for {where(purpose)} are left out: merge them with remember "

@@ -318,7 +318,8 @@ class App:
 
     def use_model(self, model: str):
         """Runs this app starts with that agent use the model of the session that opened it."""
-        self.models["claude" if model.startswith("claude") else "codex"] = model
+        m = model.lower()
+        self.models["claude" if m.startswith(("claude", "sonnet", "opus", "haiku")) else "codex"] = model
 
     def start(self, port=0) -> int:
         if not self.server:

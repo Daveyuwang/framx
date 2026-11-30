@@ -232,6 +232,8 @@ def shots(
     and length), up to 60 per call, with the list of shots. Use it to pick shots for an edit without speech,
     then frames for a closer look. Shots come from the index; an unindexed video is sampled every few seconds."""
     from .media import probe, sheet
+    if every is not None and every <= 0:
+        raise ValueError("every must be greater than 0")
     info = probe(video)
     a, b = max(0.0, start or 0.0), min(info["duration"], end if end is not None else info["duration"])
     try:

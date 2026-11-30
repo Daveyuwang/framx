@@ -207,16 +207,22 @@ async function brief(vid, isCurrent = () => true) {
     .map(([v, t]) => h("button", { type: "button", "aria-pressed": String(f.size === v), onclick: () => { f.size = v; drawSeg(); } }, t)));
   drawSeg();
   let hintTimer;
+  let hintSeq = 0;
   const loadHint = () => {
     clearTimeout(hintTimer);
+    const seq = ++hintSeq;
     hintTimer = setTimeout(async () => {
       const def = await api(`defaults?purpose=${encodeURIComponent(f.purpose)}`).catch(() => ({}));
-      if (!isCurrent()) return;
+      if (!isCurrent() || seq !== hintSeq) return;
       const at = def.group && def.group !== "every clip" ? `for ${def.group}` : "for this purpose";
       shapeHint.textContent = def.size ? `Your default ${at}: ${shape(def.size)}, kept from a review.`
         : `No shape kept ${at} yet, so your default is the source's shape.`;
       lengthHint.textContent = def.length ? `You usually keep about ${Math.round(def.length)} s ${at}.` : "";
-      if (def.length && !f.lengthTouched) { f.length = Math.round(def.length); lengthInput.value = f.length; drawChips(); }
+      if (def.length && !f.lengthTouched) {
+        f.length = Math.max(5, Math.min(600, Math.round(def.length)));
+        lengthInput.value = f.length;
+        drawChips();
+      }
     }, 250);
   };
   loadHint();
@@ -455,7 +461,9 @@ function costChart(rows, propStats) {
   if (!rows.length) return h("p", { class: "muted small" }, "No reviews yet. Change a clip and save it, and the cost of each review shows here.");
   const W = 640, H = 180, L = 36, B = 24;
   const max = Math.max(...rows.map((r) => r.cost.total), 1);
-  const bw = Math.min(28, (W - L - 8) / rows.length - 4);
+  const slot = (W - L - 8) / rows.length;
+  const gap = slot > 6 ? 4 : slot > 2 ? 1 : 0;
+  const bw = Math.min(28, Math.max(1, slot - gap));
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -472,7 +480,7 @@ function costChart(rows, propStats) {
     add("text", { x: L - 6, y: H - B - (v / max) * (H - B - 12) + 4, "text-anchor": "end" }, String(v));
   }
   rows.forEach((r, i) => {
-    const x = L + 6 + i * (bw + 4);
+    const x = L + 6 + i * (bw + gap);
     const bh = Math.max(2, (r.cost.total / max) * (H - B - 12));
     add("rect", { x, y: H - B - bh, width: bw, height: bh, rx: 3, class: `bar${i === rows.length - 1 ? " last" : ""}` });
     if (rows.length <= 16 || i % Math.ceil(rows.length / 16) === 0) {

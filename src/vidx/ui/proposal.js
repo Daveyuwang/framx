@@ -11,6 +11,7 @@ export function createProposal(shell, onAccept) {
     h("header", {}, title, close, use), status, player);
   shell.append(dialog);
   let active = null;
+  let destroyed = false;
   function release(id) {
     return fetch(`/api/proposals/${id}/discard`, { method: "POST", keepalive: true }).catch(() => {});
   }
@@ -33,11 +34,12 @@ export function createProposal(shell, onAccept) {
     try {
       const result = await api(`proposals/${job.id}/accept`, {});
       job.accepted = true;
-      if (shell.isConnected) onAccept(result);
+      if (shell.isConnected && !destroyed) onAccept(result);
       job.accepting = false;
       dismiss();
     } catch (err) {
       job.accepting = false;
+      if (destroyed) { dismiss(); return; }
       status.textContent = err.message;
       use.disabled = close.disabled = false;
     }
@@ -99,6 +101,7 @@ export function createProposal(shell, onAccept) {
     }
   }
   function cleanup() {
+    destroyed = true;
     removeEventListener("pagehide", dismiss);
     dismiss();
   }

@@ -507,7 +507,7 @@ def shorten(m: dict, length: float, start: float | None = None) -> list[dict]:
                 continue
             jump = f"{x:.2f} (end of a phrase in part {letter(x - 0.05)}) to {y:.2f} (start of {'part ' + letter(y) if near_part(y) else 'a phrase in part ' + letter(y)})"
             score = abs(total - length) + (0 if near_part(y) else 0.5 * bar_len) + 0.15 * abs(level(x - 0.05) - level(y)) \
-                + (0 if letter(y) == letter(x) or near_part(y) else 0.25 * bar_len)
+                + (0 if letter(y) == letter(x - 0.05) or near_part(y) else 0.25 * bar_len)
             plans.append({"ranges": [[first, x], [y, end]], "length": round(total, 2), "joins": [jump], "score": score})
     plans.sort(key=lambda p: p["score"])
     out, seen = [], set()

@@ -151,10 +151,23 @@ def normalize(tl: dict) -> dict:
     w, h = w // 2 * 2, h // 2 * 2  # the encoder needs even sizes
     if w < 16 or h < 16:
         raise ValueError(f"size {w}x{h}: width and height must be at least 16")
-    fps = Fraction(tl["fps"]).limit_denominator(1001) if tl.get("fps") else \
-        Fraction(first["fps"]).limit_denominator(1001) if first and first.get("fps") else Fraction(30)
-    if not 1 <= fps <= 120:
-        raise ValueError(f"fps {float(fps):g}: give 1 to 120")
+    def _fps(v) -> Fraction:
+        if isinstance(v, str) and "/" in v:
+            try:
+                f = Fraction(v)
+            except (ValueError, ZeroDivisionError):
+                raise ValueError(f"fps {v!r}: give a number from 1 to 120") from None
+            if not 1 <= f <= 120:
+                raise ValueError(f"fps {float(f):g}: give 1 to 120")
+            return f.limit_denominator(1001)
+        val = num(v, "fps", 1, 120)
+        for base in (24, 30, 60):
+            if abs(val - base * 1000 / 1001) < 0.01:
+                return Fraction(base * 1000, 1001)
+        return Fraction(val).limit_denominator(1001)
+
+    fps = _fps(tl["fps"]) if tl.get("fps") is not None else \
+        _fps(first["fps"]) if first and first.get("fps") else Fraction(30)
     frames = lambda seconds: max(1, round(Fraction(str(seconds)) * fps))
     exact = lambda seconds: Fraction(str(seconds))
 

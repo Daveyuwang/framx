@@ -179,9 +179,10 @@ class TestCorePipeline(IsolatedTestCase):
         })
         self.assertEqual(len(n2["video"]), 3)
 
-        # Schema guards reject degenerate dimensions and non-list/non-dict shapes cleanly.
+        # Schema guards reject degenerate dimensions, invalid fps, and non-list/non-dict shapes cleanly.
         for bad in (
             {"size": "10x10", "video": [{"color": "#000000", "duration": 1}]},
+            {"size": "320x240", "fps": 0, "video": [{"color": "#000000", "duration": 1}]},
             {"size": "320x240", "video": [{"color": "#000000", "duration": 1, "focus": "bad"}]},
             {"size": "320x240", "video": [{"color": "#000000", "duration": 1, "zoom": "bad"}]},
             {"size": "320x240", "video": [{"color": "#000000", "duration": 1, "look": "bad"}]},
@@ -189,6 +190,8 @@ class TestCorePipeline(IsolatedTestCase):
         ):
             with self.assertRaises(ValueError):
                 timeline.normalize(bad)
+        ntsc = timeline.normalize({"size": "320x240", "fps": 29.97, "video": [{"color": "#000000", "duration": 1}]})
+        self.assertEqual(ntsc["fps"], "30000/1001")
 
     def test_edit_fit_captions_clipped_edges_and_fix_ties(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

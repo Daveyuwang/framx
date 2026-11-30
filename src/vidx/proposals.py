@@ -14,7 +14,7 @@ from .render import _defaults, index_of, record_path, render_timeline, review_se
 
 def draft_speech(n, fixes):
     """Selected sentences in source seconds, including trims and the user's pending spellings."""
-    replacements = {(f["source"], f["k"]): f["text"] for f in fixes}
+    replacements = {(str(Path(f["source"]).expanduser().resolve()), int(f["k"])): f["text"] for f in fixes}
     rows = []
     for track, idx, start, end, _, _ in speech_of(n):
         lines = []

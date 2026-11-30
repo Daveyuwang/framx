@@ -392,10 +392,16 @@ class TestAppHTTP(IsolatedTestCase):
             with self.assertRaisesRegex(ValueError, "still working"):
                 runs.ask(run2, "concurrent ask")
 
-        # H23: cli.cut_list parses >255-byte inline JSON without OSError.
+        # H23 & P3: cli.cut_list parses >255-byte inline JSON; App.use_model routes aliases; server.shots guards every<=0.
         big_json = json.dumps([[i * 0.1, i * 0.1 + 0.05] for i in range(40)])
         self.assertGreater(len(big_json), 300)
         self.assertEqual(len(cli.cut_list(big_json)), 40)
+        dummy_app = app.App()
+        dummy_app.use_model("sonnet")
+        self.assertEqual(dummy_app.models.get("claude"), "sonnet")
+        from vidx import server
+        with self.assertRaises(Exception):
+            server.shots(str(src1), every=0)
 
 
 if __name__ == "__main__":

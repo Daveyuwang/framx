@@ -260,7 +260,7 @@ def verdict(issue: dict, heard: str, drawn: set[str] | None) -> str:
         return "caption ok"
     if not got:
         return "unclear"
-    capital = {w.lower().strip(".,?!") for k, w in enumerate(issue["text"].split()) if k and w[:1].isupper()}
+    capital = {t for k, w in enumerate(issue["text"].split()) if k and w[:1].isupper() for t in tokens(w)}
     pairs = {"".join(got[k:k + n]) for n in (1, 2) for k in range(len(got) - n + 1)}
     if all(t in capital for t in missing) and difflib.get_close_matches("".join(missing), pairs, 1, 0.75):
         return "name"  # a name neither model knows, heard as something close ("Timor" for "Tim Urban")
