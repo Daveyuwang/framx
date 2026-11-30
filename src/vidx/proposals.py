@@ -37,14 +37,21 @@ class Proposal:
         self.request_text = " ".join(str(text or "").split())
         self.summary = ""
         self.accepted = None
+        self.accept_attempted = False
         self.discarded = False
         rec = review._current_render(output, body)
         self.source = rec.get("source")
         self.purpose = rec.get("settings", {}).get("purpose")
-        tl, _ = _defaults(review._edited_timeline(rec, body, cache(edit.Index)), True)
+        tl, _ = _defaults(review._edited_timeline(rec, body, cache(edit.Index)), False)
         self.timeline = tl
         normalized = timeline.normalize(tl)
-        music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None)
+        has_voices = any(c["kind"] == "clip" and not c["mute"] for c in normalized["video"]) or \
+            any(a["role"] == "voice" for a in normalized["audio"])
+        music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None) if has_voices else None
+        if music is not None and rec["settings"].get("music") is None and not rec.get("sound", {}).get("voices") \
+                and normalized["video"] == rec["timeline"]["video"] and normalized["audio"] == rec["timeline"]["audio"]:
+            music = None
+        self.manual_source = next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)
         self.manual_settings = review_settings(tl, normalized, tl["captions"], music)
         self.manual_duration = normalized["duration"]
         speech = draft_speech(normalized, body.get("fixes") or [])
@@ -102,6 +109,7 @@ class Proposal:
             return self.accepted
         if self.run.meta["status"] != "done" or not self.record.is_file():
             raise ValueError("The proposed edit is not ready.")
+        self.accept_attempted = True
         old = review._current_render(str(self.output), self.body)
         if self.output.stat().st_mtime_ns != old["mtime"]:
             raise ValueError("The saved file changed. Reopen it before accepting a proposal.")
@@ -151,20 +159,21 @@ class Proposal:
         self.accepted = {"problems": rec["clipped"]}
         try:
             fixes = review.apply_fixes(self.body, cache(edit.Index))
-            idx = index_of(rec["source"]) if rec.get("source") else None
+            idx = index_of(rec["source"]) if rec.get("source") and rec.get("source") == self.manual_source else None
             prop_ch = feedback.changes(idx, self.manual_settings, rec["settings"], [])
             self.accepted.update(review.log_review(str(self.output), old, self.manual_settings,
-                                                   self.manual_duration, self.body, fixes, final_rec=rec,
+                                                   rec["timeline"]["duration"], self.body, fixes, final_rec=rec,
                                                    instruction=self.request_text, outcome="accepted",
-                                                   proposal_summary=self.summary, proposal_ops=prop_ch["ops"]))
+                                                   proposal_summary=self.summary, proposal_ops=prop_ch["ops"],
+                                                   after_source=self.manual_source))
         except (OSError, LookupError, ValueError) as err:
             self.accepted["warning"] = f"Saved the cut. Could not record all review details: {err}"
         return self.accepted
 
     def discard(self):
         """Log a finished proposal the user chose not to use ('Keep my draft'), then clean up."""
-        if (not self.discarded and self.accepted is None and self.run.meta["status"] == "done"
-                and self.record.is_file()):
+        if (not self.discarded and not self.accept_attempted and self.accepted is None
+                and self.run.meta["status"] == "done" and self.record.is_file()):
             self.discarded = True
             try:
                 feedback.log_proposal_rejection(str(self.output), self.source, self.purpose,

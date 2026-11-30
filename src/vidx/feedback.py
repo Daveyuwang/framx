@@ -18,6 +18,7 @@ import json
 import os
 import re
 import statistics
+import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
@@ -147,6 +148,10 @@ def where(purpose: str | None) -> str:
     return f"{name} clips" if name else (purpose or "every clip")
 
 
+def _same_group(a: str | None, b: str | None) -> bool:
+    return where(a).lower() == where(b).lower()
+
+
 def related(a: str | None, b: str | None) -> float:
     """How much two purposes share, from 0 to 1. Purposes on the same platform are related (more so when they
     also share the audience), on different platforms never; without a platform, by shared keywords."""
@@ -156,19 +161,26 @@ def related(a: str | None, b: str | None) -> float:
     share = len(wa & wb) / len(wa | wb) if wa and wb else 0.0
     if pa and pb:
         return 0.6 + 0.4 * share if pa == pb else 0.0
-    return share if not (pa or pb) else 0.25 * share
+    if pa or pb:
+        return 0.0
+    return share
+
+
+def _fits_default(purpose: str | None, d: dict) -> bool:
+    if not d.get("purpose"):
+        return True
+    return bool(purpose) and related(purpose, d["purpose"]) > 0
 
 
 def defaults(purpose: str | None = None) -> dict:
     """Per typed setting, the kept default that fits this purpose: one kept for a related purpose, or for none;
     the most related first, then the newest. The length is the median the user kept for the closest group."""
     out, prof = {}, profile()["defaults"]
-    fits = lambda d: not purpose or not d.get("purpose") or related(purpose, d["purpose"]) > 0
     for field in TYPED[:-1]:  # all but the length
-        cands = [d for d in prof if d["field"] == field and fits(d)]
+        cands = [d for d in prof if d["field"] == field and _fits_default(purpose, d)]
         if cands:
             out[field] = max(cands, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
-    lengths = [d for d in prof if d["field"] == "length" and fits(d)]
+    lengths = [d for d in prof if d["field"] == "length" and _fits_default(purpose, d)]
     said = [d for d in lengths if d.get("from") == "answer"]
     if said:  # the length the user asked for, over the lengths they happened to keep
         out["length"] = max(said, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
@@ -184,11 +196,11 @@ def length_note(purpose: str | None) -> tuple[float, int] | None:
     got = defaults(purpose).get("length")
     if got is None:
         return None
-    prof = profile()["defaults"]
-    if any(d["field"] == "length" and d.get("from") == "answer" and related(purpose, d.get("purpose")) > 0 for d in prof):
+    lengths = [d for d in profile()["defaults"] if d["field"] == "length" and _fits_default(purpose, d)]
+    if any(d.get("from") == "answer" for d in lengths):
         return got, 0
-    best = max(related(purpose, d.get("purpose")) for d in prof if d["field"] == "length")
-    n = sum(1 for d in prof if d["field"] == "length" and related(purpose, d.get("purpose")) >= min(best, 0.6))
+    best = max(related(purpose, d.get("purpose")) for d in lengths)
+    n = sum(1 for d in lengths if related(purpose, d.get("purpose")) >= min(best, 0.6))
     return got, n
 
 
@@ -384,24 +396,34 @@ def keep(items: list[dict]) -> list[dict]:
             base = {k: it[k] for k in ("purpose", "edit", "from") if it.get(k)}
             if it["kind"] == "defaults" and it["field"] == "length":
                 same = [d for d in prof["defaults"] if d["field"] == "length" and d.get("from") != "answer"
-                        and group(d.get("purpose"))[0] == group(it.get("purpose"))[0]]
+                        and _same_group(d.get("purpose"), it.get("purpose"))]
                 drop = {d["id"] for d in same[:max(0, len(same) - LENGTHS_KEPT + 1)]}
                 prof["defaults"] = [d for d in prof["defaults"] if d["id"] not in drop]
                 kept.append(_add(prof, "defaults", {"field": "length", "value": it["value"], **base}))
             elif it["kind"] == "defaults":
                 prof["defaults"] = [d for d in prof["defaults"]
-                                    if not (d["field"] == it["field"] and d.get("purpose") == it.get("purpose"))]
+                                    if not (d["field"] == it["field"] and _same_group(d.get("purpose"), it.get("purpose")))]
                 kept.append(_add(prof, "defaults", {"field": it["field"], "value": it["value"], **base}))
             elif it["kind"] == "glossary" and all(g["term"] != it["term"] for g in prof["glossary"]):
                 kept.append(_add(prof, "glossary", {"term": it["term"], "was": it.get("was"), **base}))
-            elif it["kind"] == "rules" and all(r["text"] != it["text"] for r in prof["rules"]):
-                kept.append(_add(prof, "rules", {"text": it["text"], **base, "support": [it["edit"]] if it.get("edit") else [],
-                                                 "confirmed": True}))  # the user's own note
+            elif it["kind"] == "rules":
+                existing = next((r for r in prof["rules"]
+                                 if r["text"] == it["text"] and _same_group(r.get("purpose"), it.get("purpose"))), None)
+                if existing:
+                    existing["confirmed"] = True
+                    if it.get("edit") and it["edit"] not in existing.setdefault("support", []):
+                        existing["support"].append(it["edit"])
+                    kept.append(existing)
+                else:
+                    kept.append(_add(prof, "rules", {"text": it["text"], **base, "support": [it["edit"]] if it.get("edit") else [],
+                                                     "confirmed": True}))  # the user's own note
             elif it["kind"] == "examples":
                 ekind = it.get("example_kind") or "cut"
                 payload = {k: it[k] for k in ("source", "output", "name", "duration", "size", "captions", "end_card",
                                               "pinned", "imported", "note", "digest", "instruction", "seconds",
                                               "highlights") if k in it and it[k] is not None}
+                if payload.get("output"):
+                    payload["output"] = str(Path(payload["output"]).expanduser().resolve())
                 payload["example_kind"] = ekind
                 if ekind == "cut" and payload.get("output"):
                     existing = next((x for x in prof["examples"]
@@ -441,12 +463,13 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
         missing = set(replaces) - {r["id"] for r in old}
         if missing:
             raise LookupError(f"no rule {', '.join(sorted(missing))}: profile lists the rule ids")
+        same = next((r for r in prof["rules"] if r["text"] == text and r not in old
+                     and _same_group(r.get("purpose"), purpose)), None)
+        if same:
+            old.append(same)
         protected = [r["id"] for r in old if not confirmed and stated(r)]
         if protected:
             raise ValueError(f"cannot replace user-confirmed rule {', '.join(protected)} without confirmed=true: ask the user first")
-        same = next((r for r in prof["rules"] if r["text"] == text and r not in old), None)
-        if same:
-            old.append(same)
         support = sorted({e for r in old for e in r.get("support", [])} | ({review} if review else set()))
         confirmed = confirmed or any(r.get("confirmed", "support" not in r) for r in old)
         if origin == "agent":
@@ -472,7 +495,7 @@ def confirm(item_id: str) -> dict:
 
 
 def videos_behind(rule: dict, sources: dict) -> int:
-    return len({sources.get(e, e) for e in rule.get("support", [])})
+    return len({sources.get(e) or e for e in rule.get("support", [])})
 
 
 def active(rule: dict, sources: dict) -> bool:
@@ -519,12 +542,25 @@ def ask(purpose: str | None, ops: list[dict]) -> dict | None:
             "kept": defaults(purpose).get("length") if length else None}
 
 
+def _valid_caption_style(v) -> bool:
+    if v is None:
+        return True
+    from . import timeline
+    try:
+        timeline.caption_style(v)
+        return True
+    except ValueError:
+        return False
+
+
 CHECKS = {  # what each typed default takes, for an agent that sets one
     "size": lambda v: v == "source" or bool(re.fullmatch(r"\d{2,5}x\d{2,5}", str(v))),
     "fit": lambda v: v in ("crop", "pad", "blur"), "captions": lambda v: isinstance(v, bool),
-    "caption_style": lambda v: v is None or isinstance(v, dict), "card": lambda v: isinstance(v, bool),
-    "music": lambda v: isinstance(v, (int, float)) and 0 <= v <= 40, "reframe": lambda v: v in ("follow", "still"),
-    "duck": lambda v: isinstance(v, bool), "music_fade": lambda v: isinstance(v, (int, float)) and 0 <= v <= 30,
+    "caption_style": _valid_caption_style, "card": lambda v: isinstance(v, bool),
+    "music": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 40,
+    "reframe": lambda v: v in ("follow", "still"),
+    "duck": lambda v: isinstance(v, bool),
+    "music_fade": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 30,
     "snap": lambda v: v in ("beats", "bars")}
 
 
@@ -536,8 +572,10 @@ def set_defaults(purpose: str | None, settings: dict, review: str | None = None)
                          "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
                          "background}), music (dB under the voices), reframe (follow, still), music_fade (seconds), "
                          "snap (beats or bars)")
+    from . import timeline
+    norm = {k: (timeline.caption_style(v) if k == "caption_style" and v is not None else v) for k, v in settings.items()}
     return keep([{"kind": "defaults", "field": k, "value": v, "purpose": purpose, "from": "agent",
-                  **({"edit": review} if review else {})} for k, v in settings.items()])
+                  **({"edit": review} if review else {})} for k, v in norm.items()])
 
 
 def examples_for(purpose: str | None, *, rationale_only: bool = True) -> tuple[list[dict], list[dict]]:
@@ -638,7 +676,7 @@ def answer(purpose: str, review: str | None, text: str = "", replaces=(), second
         with locked():
             prof = profile()
             prof["defaults"] = [d for d in prof["defaults"] if not (d["field"] == "length" and d.get("from") == "answer"
-                                                                   and group(d.get("purpose"))[0] == group(purpose)[0])]
+                                                                   and _same_group(d.get("purpose"), purpose))]
             out.append(_add(prof, "defaults", {"field": "length", "value": round(float(seconds), 1), "purpose": purpose,
                                                "from": "answer", **({"edit": review} if review else {})}))
             _write(data_dir() / "profile.json", prof)
@@ -694,7 +732,7 @@ def display_defaults(prof: dict | None = None) -> list[dict]:
             text = f"Snap cuts to the {v} of the music"
         else:
             text = f"{LABEL.get(field, field)} {show(field, v)}"
-        rows.append({"id": x["id"], "ids": [x["id"]], "field": field, "group": grp, "text": text, "sub": at})
+        rows.append({"id": x["id"], "ids": [y["id"] for y in xs], "field": field, "group": grp, "text": text, "sub": at})
     return rows
 
 
@@ -757,6 +795,30 @@ def _format_example(x: dict) -> str:
     return f"- [{x['id']}]" + (f" ({head})" if head else "") + f" {' -> '.join(parts)}"
 
 
+def _extra_default_lines(active_now: dict, scope: str | None, note: tuple[float, int] | None) -> list[str]:
+    out = []
+    if "card" in active_now:
+        out.append(f"end card: {'close on a title card' if active_now['card'] else 'no end card'} for {where(scope)}")
+    if "music" in active_now:
+        out.append(f"music: {active_now['music']:g} dB under the voices for {where(scope)}; render sets a music "
+                   "track that gives no level there")
+    if "reframe" in active_now:
+        out.append(f"crops {show('reframe', active_now['reframe'])} for {where(scope)}; render applies it to clips "
+                   "you give no focus")
+    if "duck" in active_now or "music_fade" in active_now:
+        bits = ([f"the music {show('duck', active_now['duck'])} between the voices"] if "duck" in active_now else []) \
+            + ([f"fades out {show('music_fade', active_now['music_fade'])}"] if "music_fade" in active_now else [])
+        out.append(f"music: {' and '.join(bits)} for {where(scope)}; render applies it to music tracks that do not say")
+    if "snap" in active_now:
+        out.append(f"beat snapping: snap cuts to the {active_now['snap']} of the music for {where(scope)} when cutting to a track")
+    if note:
+        said = "the length the user asked for" if note[1] == 0 else \
+            f"the median of {note[1]} reviewed clip{'' if note[1] == 1 else 's'}"
+        out.append(f"length: about {note[0]:g} s for {where(scope)}, {said}. Plan to it; render refuses cuts over twice as long unless you "
+                   "pass length because the user asked for a longer clip")
+    return out
+
+
 def profile_text(purpose: str | None = None, *, include_examples: bool = True,
                  rationale_only: bool = True, legacy_rules: bool = False) -> str:
     prof = profile()
@@ -774,30 +836,28 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True,
         for d in sorted(settings_kept, key=lambda d: -related(purpose, d.get("purpose"))):
             on = active_now.get(d["field"]) == d["value"]
             lines.append(f"- [{d['id']}] {describe(d)}" + ("" if on or not purpose else "  (not for this purpose)"))
-    if "card" in active_now:
-        lines.append(f"end card: {'close on a title card' if active_now['card'] else 'no end card'} for {where(purpose)}")
-    if "music" in active_now:
-        lines.append(f"music: {active_now['music']:g} dB under the voices for {where(purpose)}; render sets a music "
-                     "track that gives no level there")
-    if "reframe" in active_now:
-        lines.append(f"crops {show('reframe', active_now['reframe'])} for {where(purpose)}; render applies it to clips "
-                     "you give no focus")
-    if "duck" in active_now or "music_fade" in active_now:
-        bits = ([f"the music {show('duck', active_now['duck'])} between the voices"] if "duck" in active_now else []) \
-            + ([f"fades out {show('music_fade', active_now['music_fade'])}"] if "music_fade" in active_now else [])
-        lines.append(f"music: {' and '.join(bits)} for {where(purpose)}; render applies it to music tracks that do not say")
-    if "snap" in active_now:
-        lines.append(f"beat snapping: snap cuts to the {active_now['snap']} of the music for {where(purpose)} when cutting to a track")
     from . import lessons
     warn = lessons.warning()
-    if warn:
-        lines.append(warn)
-    note = length_note(purpose)
-    if note:
-        said = "the length the user asked for" if note[1] == 0 else \
-            f"the median of {note[1]} reviewed clip{'' if note[1] == 1 else 's'}"
-        lines.append(f"length: about {note[0]:g} s for {where(purpose)}, {said}. Plan to it; render refuses cuts over twice as long unless you "
-                     "pass length because the user asked for a longer clip")
+    if purpose is not None:
+        lines += _extra_default_lines(active_now, purpose, length_note(purpose))
+        if warn:
+            lines.append(warn)
+    else:
+        lines += _extra_default_lines(active_now, None, length_note(None))
+        seen_groups: dict[str, str] = {}
+        for d in prof["defaults"]:
+            if d["field"] not in DEFAULTABLE and d.get("purpose"):
+                seen_groups.setdefault(where(d["purpose"]).lower(), d["purpose"])
+        for grp_purpose in seen_groups.values():
+            grp_only = {k: v for k, v in defaults(grp_purpose).items()
+                        if k not in DEFAULTABLE and k != "length" and any(
+                            d["field"] == k and d.get("purpose") and related(grp_purpose, d["purpose"]) > 0
+                            for d in prof["defaults"])}
+            has_grp_len = any(d["field"] == "length" and d.get("purpose") and related(grp_purpose, d["purpose"]) > 0
+                              for d in prof["defaults"])
+            lines += _extra_default_lines(grp_only, grp_purpose, length_note(grp_purpose) if has_grp_len else None)
+        if warn:
+            lines.append(warn)
     sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
     rules, tentative = rules_for(purpose, sources)
     if rules:
@@ -872,7 +932,7 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
     """What one review changed, as typed operations, and its cost. Parts of one transcribed video are compared
     by their words; any other edit by its clips."""
     ops, words = [], 0
-    if idx and before.get("cuts") and after.get("cuts"):
+    if idx and before.get("cuts") is not None and after.get("cuts") is not None:
         a, b = spoken(idx, before["cuts"]), spoken(idx, after["cuts"])
         sent = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
         sa, sb = list(dict.fromkeys(sent[k]["i"] for k in a)), list(dict.fromkeys(sent[k]["i"] for k in b))
@@ -904,16 +964,27 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
                 outs.remove(v)
                 ins.remove(to)
         ops += [{"op": "out", "kind": kind, "what": v} for v in outs] + [{"op": "in", "kind": kind, "what": v} for v in ins]
-        if kind == "clips" and [v for v in x if v in y] != [v for v in y if v in x]:
-            ops.append({"op": "move"})
+        if kind == "clips":
+            common = Counter(x) & Counter(y)
+            def _keep_common(seq):
+                rem, kept_seq = Counter(common), []
+                for v in seq:
+                    if rem[v] > 0:
+                        kept_seq.append(v)
+                        rem[v] -= 1
+                return kept_seq
+            if _keep_common(x) != _keep_common(y):
+                ops.append({"op": "move"})
     ops += [{"op": "set", "field": f, "from": before.get(f), "to": after.get(f)}
             for f in (*FIELDS, "music", *(t for t in TASTE if t in before)) if before.get(f) != after.get(f)
-            and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))]  # one choice, counted once
+            and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))  # one choice, counted once
+            and not (f == "reframe" and before.get("fit") != after.get("fit")
+                     and (before.get("reframe") is None or after.get("reframe") is None))]
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]
     cost = {"words": words, "settings": sum(o["op"] == "set" for o in ops), "spellings": len(fixes),
             "clips": sum(o["op"] in ("in", "out", "retime", "move") for o in ops)}
     cost["total"] = sum(cost.values())
-    secs = lambda st: round(sum(e - s for s, e in st["cuts"]), 1) if st.get("cuts") else None
+    secs = lambda st: round(sum(e - s for s, e in st["cuts"]), 1) if st.get("cuts") is not None else None
     return {"ops": ops, "cost": cost, "seconds": {"before": secs(before), "after": secs(after)}}
 
 
@@ -997,15 +1068,15 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
         if term:
             out.append({"kind": "glossary", "term": term, "was": x["was"], "label": f'Spell "{term}" this way in every video'})
     rev = revision_digest(ops, seconds, instruction or note)
-    if note and not rev:
+    if note and (not rev or instruction):
         out.append({"kind": "rules", "text": note, "purpose": purpose, "from": "note", "label": f'Remember your note: "{note}"'})
-    elif rev:
+    if rev:
         has_why = bool(rev.get("instruction"))
         lbl = (f'Remember this revision for {at}: "{rev["instruction"]}"' if has_why
                else f"Remember what you changed here as an example for {at}")
         # Explicit "Note for next time" is intended to transfer across videos; one-off chat requests stay opt-in.
         out.append({"kind": "examples", "example_kind": "revision", "purpose": purpose, "source": source,
-                    "output": output, **rev, "default_checked": bool(note), "label": lbl})
+                    "output": output, **rev, "default_checked": bool(note and not instruction), "label": lbl})
     if after:
         dig = cut_digest(idx, after)
         already = bool(output and reference_for(output))
@@ -1024,8 +1095,20 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
 def log(entry: dict) -> dict:
     with locked():
         path = data_dir() / "edits.jsonl"
-        n = sum(1 for _ in path.read_text().splitlines()) if path.exists() else 0
-        entry = {"id": f"e{n + 1}", "time": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}
+        last_id = 0
+        if path.exists():
+            for line in path.read_text().splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    eid = str(json.loads(line).get("id") or "")
+                    if eid.startswith("e") and eid[1:].isdigit():
+                        last_id = max(last_id, int(eid[1:]))
+                except ValueError:
+                    continue
+        out = str(Path(entry["output"]).expanduser().resolve()) if entry.get("output") else entry.get("output")
+        entry = {"id": f"e{last_id + 1}", "time": time.strftime("%Y-%m-%d %H:%M:%S"), **entry,
+                 **({"output": out} if out is not None else {})}
         with path.open("a") as f:
             f.write(json.dumps(entry) + "\n")
     return entry
@@ -1051,7 +1134,18 @@ def log_chat_edit(output: str, source: str | None, purpose: str | None, before: 
 
 def edits(output=None, *, include_rejected: bool = False, include_chat: bool = False) -> list[dict]:
     path = data_dir() / "edits.jsonl"
-    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    with locked():
+        rows = []
+        if path.exists():
+            for line in path.read_text().splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                    if isinstance(row, dict):
+                        rows.append(row)
+                except ValueError:
+                    continue
     skip = set()
     if not include_rejected:
         skip.add("proposal_rejected")
@@ -1059,7 +1153,10 @@ def edits(output=None, *, include_rejected: bool = False, include_chat: bool = F
         skip.add("chat_edit")
     if skip:
         rows = [e for e in rows if e.get("kind", "review") not in skip]
-    return [e for e in rows if output is None or e["output"] == str(output)]
+    if output is None:
+        return rows
+    target = str(Path(output).expanduser().resolve())
+    return [e for e in rows if e.get("output") and str(Path(e["output"]).expanduser().resolve()) == target]
 
 
 def proposal_stats(purpose: str | None = None) -> dict:
@@ -1069,6 +1166,10 @@ def proposal_stats(purpose: str | None = None) -> dict:
     accepted = sum(1 for e in rows if e.get("outcome") == "accepted")
     rejected = sum(1 for e in rows if e.get("kind") == "proposal_rejected")
     return {"accepted": accepted, "rejected": rejected, "total": accepted + rejected}
+
+
+def _effective_ops(e: dict) -> list[dict]:
+    return [*(e.get("ops") or []), *(e.get("proposal_ops") or [])]
 
 
 def suggestions() -> list[dict]:
@@ -1090,13 +1191,19 @@ def suggestions() -> list[dict]:
         setting_hits: dict[tuple[str, str], dict] = {}
         for e in rows:
             src = e.get("source") or e.get("output")
-            for op in e.get("ops") or []:
+            before = e.get("before") or {}
+            final_sets: dict[str, tuple[object, object]] = {}
+            for op in _effective_ops(e):
                 if op.get("op") != "set":
                     continue
                 f, v = op["field"], op["to"]
                 if f == "end_card" and bool(v) != bool(op.get("from")):
                     f, v = "card", bool(v)
                 if f not in (*DEFAULTABLE, "card", "reframe", "duck", "snap") or v is None:
+                    continue
+                final_sets[f] = (op.get("from"), v)
+            for f, (_, v) in final_sets.items():
+                if f != "card" and f in before and before.get(f) == v:
                     continue
                 if cur_defaults.get(f) == v:
                     continue
@@ -1123,7 +1230,7 @@ def suggestions() -> list[dict]:
                 continue
             start_t = cuts[0][0]
             if any(o.get("op") == "drop" and o.get("s") is not None and abs(o["s"] - start_t) <= 1.5
-                   for o in e.get("ops") or []):
+                   for o in _effective_ops(e)):
                 open_sources.add(e.get("source") or e.get("output"))
                 open_edits.append(e["id"])
         has_open_rule = any(re.search(r"\b(open|opening|intro|greeting|start)\b", r["text"], re.I) for r in active_rules)
@@ -1140,7 +1247,7 @@ def suggestions() -> list[dict]:
         if not has_said_len:
             short_src, short_vals, short_ids = set(), [], []
             for e in rows:
-                sec = e.get("seconds") or {}
+                sec = e.get("final_seconds") or e.get("seconds") or {}
                 b_s, a_s = sec.get("before"), sec.get("after")
                 if b_s and a_s and b_s > 0 and a_s <= 0.8 * b_s:
                     short_src.add(e.get("source") or e.get("output"))
@@ -1170,7 +1277,8 @@ def count(n: int, what: str) -> str:
 
 def feedback_text(output=None, purpose: str | None = None) -> str:
     """Unseen reviews (for one rendered video, or across recent videos for a purpose); marks them seen."""
-    seen = set(_read("seen.json", []))
+    with locked():
+        seen = set(_read("seen.json", []))
     if output is not None:
         out = str(Path(output).expanduser().resolve())
         all_for = edits(out, include_rejected=True, include_chat=True)
@@ -1206,10 +1314,15 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
         if e.get("instruction"):
             lines.append(f'- user asked the assistant: "{e["instruction"]}"'
                          + (f" ({e['outcome']})" if e.get("outcome") else ""))
-        if e.get("seconds") and e["seconds"].get("before") is not None and e["seconds"].get("after") is not None:
-            lines.append(f"- the clip played {e['seconds']['before']:g} s of speech; the user's version plays "
-                         f"{e['seconds']['after']:g} s")
-        lines += [f"- {say(op)}" for op in e["ops"]] or ["- no changes"]
+        if e.get("proposal_summary"):
+            lines.append(f'- accepted proposal: "{e["proposal_summary"]}"')
+        sec = e.get("final_seconds") or e.get("seconds")
+        if sec and sec.get("before") is not None and sec.get("after") is not None:
+            lines.append(f"- the clip played {sec['before']:g} s of speech; the user's version plays "
+                         f"{sec['after']:g} s")
+        lines += [f"- {say(op)}" for op in e["ops"]] or ([] if e.get("proposal_ops") else ["- no changes"])
+        if e.get("proposal_ops"):
+            lines += [f"- (from accepted proposal) {say(op)}" for op in e["proposal_ops"]]
         c = e.get("cost") or {}
         if c:
             lines.append(f"edit cost {c['total']}: {count(c['words'], 'word')} of speech, "
@@ -1224,27 +1337,31 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
     last, eff_purpose = last_entry["id"], last_entry.get("purpose") or purpose
     sources = {e["id"]: e["source"] for e in edits(include_chat=True)}
     rules, tentative = rules_for(eff_purpose, sources)
-    q = ask(eff_purpose, [o for e in reviews_only for o in e["ops"]])
-    if q and not any(p.get("kind") == "ask" for e in reviews_only for p in e.get("proposals", [])):  # the app asked already
-        if q["content"]:
-            lines.append(f"The user has not said yet what {where(eff_purpose)} should keep. Ask them in one short question, offering "
-                         "your clearest reading of these changes as a suggestion, and remember their answer with confirmed=true "
-                         f"and review={last} (replaces=[the tentative rule's id] if they take one). One sentence from the user "
-                         "teaches more than many reviews.")
-        if q["length"]:
-            lines.append(f"Ask too how long {where(eff_purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
-                         if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
-    target_name = Path(last_entry["output"]).name
-    lines.append(f"{target_name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
-                 "length itself. For what these changes show about content, tone or pacing that would hold for other "
-                 f"{where(eff_purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "
-                 f"review={last} and replaces=[its id]; otherwise remember it with review={last} as a new tentative rule. "
-                 "A rule applies once reviews of two different videos support it. If it contradicts a rule, ask the user "
-                 "which to keep and remember that one with replaces=[the other id]. Pass confirmed=true only when the "
-                 "user asks you outright to remember something.")
+    if reviews_only:
+        q = ask(eff_purpose, [o for e in reviews_only for o in _effective_ops(e)])
+        if q and not any(p.get("kind") == "ask" for e in reviews_only for p in e.get("proposals", [])):  # the app asked already
+            if q["content"]:
+                lines.append(f"The user has not said yet what {where(eff_purpose)} should keep. Ask them in one short question, offering "
+                             "your clearest reading of these changes as a suggestion, and remember their answer with confirmed=true "
+                             f"and review={last} (replaces=[the tentative rule's id] if they take one). One sentence from the user "
+                             "teaches more than many reviews.")
+            if q["length"]:
+                lines.append(f"Ask too how long {where(eff_purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
+                             if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
+        target_name = Path(last_entry["output"]).name
+        lines.append(f"{target_name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
+                     "length itself. For what these changes show about content, tone or pacing that would hold for other "
+                     f"{where(eff_purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "
+                     f"review={last} and replaces=[its id]; otherwise remember it with review={last} as a new tentative rule. "
+                     "A rule applies once reviews of two different videos support it. If it contradicts a rule, ask the user "
+                     "which to keep and remember that one with replaces=[the other id]. Pass confirmed=true only when the "
+                     "user asks you outright to remember something.")
+    else:
+        lines.append("Only discarded proposals were logged since the last feedback check; the user kept their previous draft. "
+                     "Review what they rejected above before proposing similar edits.")
     if tentative:
         lines.append(f"tentative rules for {where(eff_purpose)}:")
-        lines += [f"- [{r['id']}] {r['text']} (seen in {Path(sources.get(r['support'][0], '?')).name})" if r.get("support")
+        lines += [f"- [{r['id']}] {r['text']} (seen in {Path(sources.get(r['support'][0]) or '?').name})" if r.get("support")
                   else f"- [{r['id']}] {r['text']}" for r in tentative[:10]]
     if rules:
         lines.append(f"rules for {where(eff_purpose)}: " + "; ".join(f"[{r['id']}] {r['text']}" for r in rules[:RULES_SHOWN * 2]))
@@ -1252,5 +1369,6 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
             lines.append(f"there are {len(rules)} rules for {where(eff_purpose)}, more than {RULES_SHOWN}: merge those that "
                          "overlap with remember and replaces, keeping what they say")
     with locked():
-        _write(data_dir() / "seen.json", sorted(seen | {e["id"] for e in new}))
+        cur_seen = set(_read("seen.json", []))
+        _write(data_dir() / "seen.json", sorted(cur_seen | {e["id"] for e in new}))
     return "\n".join(lines)

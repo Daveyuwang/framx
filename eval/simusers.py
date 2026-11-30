@@ -261,7 +261,7 @@ def consensus_sentences(ballots: list[list[int]]) -> list[int]:
     """Keep sentences selected by a majority of votes, ordered by their median position across ballots."""
     if len(ballots) == 1:
         return ballots[0]
-    need = (len(ballots) + 1) // 2
+    need = len(ballots) // 2 + 1
     counts = Counter(i for b in ballots for i in b)
     kept = [i for i, c in counts.items() if c >= need]
     if not kept:
@@ -351,7 +351,7 @@ def kept_length(store: list[dict], purpose: str) -> tuple[float, str] | None:
     if best <= 0:
         return None
     hits = sorted(x["seconds"] for r, x in scored if r == best)
-    return hits[len(hits) // 2], next(x["purpose"] for r, x in scored if r == best)
+    return median(hits), next(x["purpose"] for r, x in scored if r == best)
 
 
 def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: list[dict],
@@ -401,6 +401,8 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
         props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None,
                                    after=after if grounded else None, seconds=ch["seconds"], output=key,
                                    source=idx.source, instruction=critique if with_critique else "")
+        if q and not any(p.get("kind") == "ask" for p in props):
+            props = [*props, q]
         entry = feedback.log({"output": key, "source": idx.source, "purpose": task["purpose"], "before": before,
                               "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"],
                               "note": "", "instruction": critique if with_critique else "", "proposals": props})
@@ -432,7 +434,8 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
             rec["usage"].append(usage)
             text, pick = " ".join(str(answer.get("answer") or "").split()), str(answer.get("pick") or "").strip()
             ids = {r["id"] for r in feedback.profile()["rules"]}
-            secs = float(answer.get("seconds") or 0) or None
+            raw_secs = answer.get("seconds")
+            secs = float(raw_secs) if raw_secs and 1 <= float(raw_secs) <= 3600 else None
             feedback.answer(task["purpose"], entry["id"], text if q["content"] else "", [pick] if pick in ids else [],
                             secs if q["length"] else None)
             rec["asked"] = {"content": q["content"], "length": q["length"], "kept": q["kept"], "guesses": q["guesses"],
@@ -452,12 +455,37 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
     saved = out / ("lengths.json" if method == "vidx-len" else "cipher.json")
     store = json.loads(saved.read_text()) if saved.exists() else []
     todo = [t for t in tasks(seed) if not task_ids or t["id"] in task_ids]
+    data_dir = feedback.data_dir()
+    backup = out / ".round-backup"
     for n, task in enumerate(todo, 1):
         path = out / f"{n:02d}.json"
         if path.exists():
             continue  # a finished round from an interrupted run
-        rec = one_round(n, task, method, sources, out, store, votes=votes)
-        path.write_text(json.dumps(rec, indent=1))
+        if backup.exists():
+            shutil.rmtree(backup)
+        if data_dir.exists():
+            shutil.copytree(data_dir, backup)
+        saved_store = list(store)
+        saved_text = saved.read_text() if saved.exists() else None
+        try:
+            rec = one_round(n, task, method, sources, out, store, votes=votes)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rec, indent=1))
+            tmp.replace(path)
+        except BaseException:
+            store[:] = saved_store
+            if saved_text is not None:
+                saved.write_text(saved_text)
+            elif saved.exists():
+                saved.unlink()
+            if data_dir.exists():
+                shutil.rmtree(data_dir)
+            if backup.exists():
+                shutil.copytree(backup, data_dir)
+            raise
+        finally:
+            if backup.exists():
+                shutil.rmtree(backup)
         print(f"{method} {n:02d} {task['id']:<16} cost {rec['cost']['total']:>4} "
               f"(words {rec['cost']['words']}, settings {rec['cost']['settings']})", flush=True)
 
@@ -592,11 +620,12 @@ def _trimmed_mean(values: list[float]) -> float:
     return sum(kept) / len(kept)
 
 
-def _paired_table(data: dict[str, list[dict]], ref_method: str, key_fn=lambda r: r["id"]) -> list[str]:
+def _paired_table(data: dict[str, list[dict]], ref_method: str, key_fn=lambda r: r["id"],
+                  scope: str = "all rounds") -> list[str]:
     if ref_method not in data:
         return []
     base = {key_fn(r): r["cost"]["total"] for r in data[ref_method]}
-    lines = ["", f"| method vs {ref_method} | lower | equal | higher | sign-test p | mean diff | trimmed diff | median diff | median cost |",
+    lines = ["", f"| method vs {ref_method} ({scope}) | lower | equal | higher | sign-test p | mean diff | trimmed diff | median diff | median cost |",
              "|---|---|---|---|---|---|---|---|---|"]
     for m, rs in data.items():
         if m == ref_method:
@@ -668,25 +697,31 @@ def report(run: Path, judge: bool):
                 later_settings += r["cost"]["settings"]
                 off_later.append(off[-1])
             seen.add(r["context"])
-        lines.append(f"| {m} | {later_settings} | {100 * sum(off) / len(off):.0f}% | {100 * sum(off_later) / len(off_later):.0f}% | {runaways} |")
-    for m in (m for m in ("vidx-v6", "vidx", "vidx-critique", "vidx-len") if m in data):
-        feedback.DATA = run / m / "data"
-        prof = feedback.profile()
-        sources = {e["id"]: e["source"] for e in feedback.edits()}
-        on = [r for r in prof["rules"] if feedback.active(r, sources)]
-        lines.append(f"{m} profile at the end: {len(prof['defaults'])} typed defaults, {len(prof['rules'])} rules "
-                     f"({len(on)} applying), {len(prof['examples'])} examples; defaults: "
-                     + "; ".join(feedback.describe(d) for d in prof["defaults"]))
-        lines += [f"- [{r['id']}] ({feedback.videos_behind(r, sources)} videos) {r['text']}" for r in on]
-    if judge:
-        for m in (m for m in ("cipher", "vidx-v6", "vidx", "vidx-critique") if m in data):
-            path = run / f"recovery-{m}.json"
-            if not path.exists():
-                feedback.DATA = run / m / "data"
-                path.write_text(json.dumps(judge_recovery(run, m), indent=1))
-            got = json.loads(path.read_text())
-            lines.append(f"{m} content preference recovered: {sum(g['right'] for g in got)} of {len(got)} purpose wordings "
-                         f"(choices: {' '.join(g['choice'] for g in got)})")
+        off_all = f"{100 * sum(off) / len(off):.0f}%" if off else "-"
+        off_lat = f"{100 * sum(off_later) / len(off_later):.0f}%" if off_later else "-"
+        lines.append(f"| {m} | {later_settings} | {off_all} | {off_lat} | {runaways} |")
+    prev_data = feedback.DATA
+    try:
+        for m in (m for m in ("vidx-v6", "vidx", "vidx-critique", "vidx-len") if m in data):
+            feedback.DATA = run / m / "data"
+            prof = feedback.profile()
+            sources = {e["id"]: e["source"] for e in feedback.edits(include_chat=True)}
+            on = [r for r in prof["rules"] if feedback.active(r, sources)]
+            lines.append(f"{m} profile at the end: {len(prof['defaults'])} typed defaults, {len(prof['rules'])} rules "
+                         f"({len(on)} applying), {len(prof['examples'])} examples; defaults: "
+                         + "; ".join(feedback.describe(d) for d in prof["defaults"]))
+            lines += [f"- [{r['id']}] ({feedback.videos_behind(r, sources)} videos) {r['text']}" for r in on]
+        if judge:
+            for m in (m for m in ("cipher", "vidx-v6", "vidx", "vidx-critique") if m in data):
+                path = run / f"recovery-{m}.json"
+                if not path.exists():
+                    feedback.DATA = run / m / "data"
+                    path.write_text(json.dumps(judge_recovery(run, m), indent=1))
+                got = json.loads(path.read_text())
+                lines.append(f"{m} content preference recovered: {sum(g['right'] for g in got)} of {len(got)} purpose wordings "
+                             f"(choices: {' '.join(g['choice'] for g in got)})")
+    finally:
+        feedback.DATA = prev_data
     (run / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 
@@ -721,8 +756,8 @@ def aggregate_report(run: Path, seed_dirs: list[Path]):
         lat_med = f"{median([r['cost']['total'] for r in lat]):g}" if lat else "-"
         lat_w = f"{sum(r['cost']['words'] for r in lat) / len(lat):.1f}" if lat else "-"
         lines.append(f"| {m} | {len(rs)} | {tot} | {tot / len(rs):.1f} | {len(lat)} | {lat_mean} | {lat_med} | {lat_w} | {runaways} |")
-    lines += _paired_table(later_pooled, "none", key_fn=lambda r: r["_pair"])
-    lines += _paired_table(later_pooled, "vidx-v6", key_fn=lambda r: r["_pair"])
+    lines += _paired_table(later_pooled, "none", key_fn=lambda r: r["_pair"], scope="post-first rounds")
+    lines += _paired_table(later_pooled, "vidx-v6", key_fn=lambda r: r["_pair"], scope="post-first rounds")
     lines += ["", "| method (post-first mean / median) | " + " | ".join(SPEC["contexts"]) + " |",
               "|---|" + "---|" * len(SPEC["contexts"])]
     for m in pooled:

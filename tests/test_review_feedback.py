@@ -448,6 +448,162 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertFalse(any(p.get("example_kind") == "revision" for p in ev2["proposals"]))
         self.assertFalse(any(p.get("field") == "length" for p in ev2["proposals"]))
 
+    def test_platform_isolation_rule_scoping_and_validation(self):
+        # C3: Identical rule text on another platform must not steal a confirmed LinkedIn rule.
+        r_li = feedback.remember("Start with a hook", purpose="LinkedIn reel", confirmed=True)
+        e_tt = feedback.log({"output": "/tmp/tt.mp4", "source": "/tmp/tt-src.mp4", "purpose": "TikTok clip",
+                             "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
+        r_tt = feedback.remember("Start with a hook", purpose="TikTok clip", review=e_tt["id"], confirmed=False)
+        self.assertNotEqual(r_li["id"], r_tt["id"])
+        rules = feedback.profile()["rules"]
+        self.assertEqual(len(rules), 2)
+        self.assertTrue(any(r["id"] == r_li["id"] and r["confirmed"] for r in rules))
+        # Unconfirmed remember on the same platform cannot overwrite the confirmed rule.
+        e_li = feedback.log({"output": "/tmp/li.mp4", "source": "/tmp/li-src.mp4", "purpose": "LinkedIn post",
+                             "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
+        with self.assertRaises(ValueError):
+            feedback.remember("Start with a hook", purpose="LinkedIn post", review=e_li["id"], confirmed=False)
+        # keep() confirms an existing tentative rule in the same group instead of dropping it.
+        kept = feedback.keep([{"kind": "rules", "text": "Start with a hook", "purpose": "TikTok video"}])
+        self.assertEqual(kept[0]["id"], r_tt["id"])
+        self.assertTrue(kept[0]["confirmed"])
+
+        # H1: Platform vs non-platform purposes never cross-pollinate, and defaults(None) stays global.
+        self.assertEqual(feedback.related("LinkedIn reel", "team reel"), 0.0)
+        feedback.keep([
+            {"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "TikTok clip"},
+            {"kind": "defaults", "field": "card", "value": False, "purpose": "TikTok clip"},
+            {"kind": "defaults", "field": "length", "value": 30.0, "purpose": "TikTok clip"},
+        ])
+        self.assertEqual(feedback.defaults(None), {})
+        self.assertIsNone(feedback.length_note(None))
+        self.assertIsNone(feedback.too_long(None, 90.0))
+        prof_all = feedback.profile_text(None)
+        self.assertIn("for TikTok clips", prof_all)
+        self.assertNotIn("no end card for every clip", prof_all)
+
+        # H5: Unrelated non-platform purposes keep separate lengths; display_defaults exposes all IDs.
+        feedback.answer("podcast highlight", None, seconds=60)
+        feedback.answer("product demo", None, seconds=25)
+        self.assertEqual(feedback.defaults("podcast highlight")["length"], 60.0)
+        self.assertEqual(feedback.defaults("product demo")["length"], 25.0)
+        # M3: set_defaults validates caption_style and rejects bool for music/music_fade.
+        with self.assertRaises(ValueError):
+            feedback.set_defaults("LinkedIn reel", {"caption_style": {"bad_key": 1}})
+        with self.assertRaises(ValueError):
+            feedback.set_defaults("LinkedIn reel", {"music": True})
+        with self.assertRaises(ValueError):
+            feedback.set_defaults("LinkedIn reel", {"music_fade": False})
+
+    def test_changes_empty_cuts_duplicate_clips_and_fit_reframe(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0)
+        idx = make_index(src, sample_words())
+        # C4: Empty cuts list is still diffed as speech drops with 0.0 s after.
+        ch = feedback.changes(idx, {"cuts": [[0.2, 1.2]]}, {"cuts": []}, [])
+        self.assertTrue(any(o["op"] == "drop" for o in ch["ops"]))
+        self.assertGreater(ch["cost"]["words"], 0)
+        self.assertEqual(ch["seconds"], {"before": 1.0, "after": 0.0})
+
+        # M12: Removing one duplicate clip does not emit false "move"; fit change suppresses spurious reframe.
+        ch2 = feedback.changes(
+            None,
+            {"clips": ["a.mp4 [0-1]", "a.mp4 [0-1]"], "fit": "crop", "reframe": "follow"},
+            {"clips": ["a.mp4 [0-1]"], "fit": "blur", "reframe": None},
+            [],
+        )
+        self.assertFalse(any(o["op"] == "move" for o in ch2["ops"]))
+        self.assertFalse(any(o["op"] == "set" and o["field"] == "reframe" for o in ch2["ops"]))
+        self.assertTrue(any(o["op"] == "set" and o["field"] == "fit" and o["to"] == "blur" for o in ch2["ops"]))
+
+    def test_review_save_clears_caption_style_and_defers_fixes_on_render_error(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0)
+        make_index(src, sample_words())
+        out = self.root / "styled.mp4"
+        feedback.keep([{"kind": "defaults", "field": "caption_style", "value": {"size": 0.065}, "purpose": "LinkedIn reel"}])
+        render.render_timeline({
+            "size": "640x360", "fps": 30, "captions": True, "purpose": "LinkedIn reel",
+            "video": [{"source": str(src), "in": 0.13, "out": 1.27}],
+        }, out)
+        st = review.state(str(out))
+        self.assertEqual(st["settings"]["caption_style"]["size"], 0.065)
+
+        # H2: Clearing caption_style in review.save() must not be overwritten by profile defaults.
+        saved = review.save(str(out), {
+            "version": str(st["version"]),
+            "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"]}],
+            "settings": {**st["settings"], "caption_style": None},
+        }, threading.Lock())
+        self.assertIsNone(saved["state"]["settings"]["caption_style"])
+
+        # H6: Failed render must not persist pending word fixes to fixes.json.
+        st2 = saved["state"]
+        with self.assertRaises(ValueError):
+            review.save(str(out), {
+                "version": str(st2["version"]),
+                "clips": [{"i": 0, "in": 2.0, "out": 1.0}],  # invalid reversed range
+                "settings": st2["settings"],
+                "fixes": [{"source": str(src), "k": 0, "text": "BROKEN"}],
+            }, threading.Lock())
+        self.assertEqual(edit.Index(src).fixes(), {})
+
+    def test_proposal_note_instruction_final_duration_rejected_feedback_and_simusers(self):
+        from vidx import server
+        # H3: Both note and instruction emit a rule proposal for note AND an opt-in revision for instruction.
+        props = feedback.proposals(
+            None, [{"op": "drop", "s": 0.2, "text": "Hello world."}],
+            "LinkedIn reel", [], "Always open with a number.", instruction="Cut the intro sentence",
+        )
+        rules = [p for p in props if p["kind"] == "rules"]
+        revs = [p for p in props if p["kind"] == "examples" and p.get("example_kind") == "revision"]
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["text"], "Always open with a number.")
+        self.assertEqual(len(revs), 1)
+        self.assertFalse(revs[0]["default_checked"])
+
+        # H4: Rejected-only feedback never instructs remember(review=eN); server.remember sees chat_edit videos.
+        feedback.log_proposal_rejection(str(self.root / "rej.mp4"), None, "TikTok clip", "Cut it shorter", "Trimmed 5s.")
+        fb_rej = feedback.feedback_text(self.root / "rej.mp4")
+        self.assertIn("discarded proposal", fb_rej)
+        self.assertNotIn("call remember with review=", fb_rej)
+
+        e1 = feedback.log_chat_edit(str(self.root / "c1.mp4"), "/tmp/s1.mp4", "YouTube recap", {}, {}, [], {}, {}, "cut", [])
+        e2 = feedback.log_chat_edit(str(self.root / "c2.mp4"), "/tmp/s2.mp4", "YouTube recap", {}, {}, [], {}, {}, "cut", [])
+        r1 = feedback.remember("Keep concrete metrics", purpose="YouTube recap", review=e1["id"])
+        msg = server.remember("Keep concrete metrics", purpose="YouTube recap", review=e2["id"], replaces=[r1["id"]])
+        self.assertIn("applies now", msg)
+
+        # M5: Failed Proposal.accept() followed by discard() does not log a false rejection.
+        src = make_video(self.media_dir / "talk.mp4").resolve()
+        make_index(src, sample_words())
+        out = (self.root / "prop.mp4").resolve()
+        render.render_timeline({"video": [{"source": str(src), "in": 0.1, "out": 1.3}], "captions": True}, out)
+        body = {"version": "0", "clips": [{"i": 0}], "settings": {"captions": True}}
+        p = proposals.Proposal(str(out), {**body, "version": str(review.record(out)["mtime"])}, "Trim", "codex", None)
+        p.finish(json.dumps({"changes": {"video": [{"source": str(src), "in": 0.1, "out": 1.0}]}, "at": 0, "summary": "Trimmed."}))
+        p.run.set(status="done")
+        # Mutate body version to make accept fail, then discard.
+        p.body = body
+        with self.assertRaises(ValueError):
+            p.accept()
+        p.discard()
+        self.assertEqual(feedback.edits(out, include_rejected=True), [])
+
+        # H7 & M12: simusers consensus strict majority on even ballots + report handles 1-round run.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("simusers_reg", "eval/simusers.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.consensus_sentences([[1, 2], [1, 3], [2, 3], [1, 2]]), [1, 2])
+        run_dir = self.root / "simrun"
+        (run_dir / "none").mkdir(parents=True)
+        (run_dir / "none" / "01.json").write_text(json.dumps({
+            "round": 1, "method": "none", "id": "ted/linkedin", "talk": "ted", "context": "linkedin",
+            "purpose": "LinkedIn reel", "seconds": 45.0, "satisfied": False,
+            "cost": {"words": 10, "settings": 1, "spellings": 0, "clips": 0, "total": 11}, "usage": [],
+        }))
+        mod.report(run_dir, judge=False)
+        self.assertTrue((run_dir / "summary.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

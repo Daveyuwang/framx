@@ -410,15 +410,8 @@ def render(
         return report(render_timeline(tl, output, draft, dry_run))
     if not video or not cuts:
         raise ValueError("give video and cuts, or a timeline")
-    if draft or dry_run:
-        from . import timeline as tls
-        idx = edit.Index(video)
-        tl = tls.from_cuts(idx.source, [[edit.secs(s), edit.secs(e)] for s, e in cuts], idx.meta.get("fps") or 30.0, captions,
-                           size, fit, focus, end_card, card_seconds, length, purpose)
-        tl.update(audio=audio or [])
-        return report(render_timeline(tl, output, draft, dry_run))
     return report(simple(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
-                         purpose, audio=audio))
+                         purpose, audio=audio, draft=draft, dry_run=dry_run))
 
 
 @tool(annotations=READ)
@@ -528,7 +521,7 @@ def remember(
         raise ValueError("give the purpose the length is for")
     if not rule.strip() and seconds is None and not settings and not reference:
         raise ValueError("give the rule as one short sentence, or seconds, settings, or reference")
-    sources = {e["id"]: e["source"] for e in fb.edits()}
+    sources = {e["id"]: e["source"] for e in fb.edits(include_chat=True)}
     kept = fb.set_defaults(purpose, settings, review) if settings else []
     if reference:
         kept.append(fb.add_reference(reference, purpose=purpose, note=rule))

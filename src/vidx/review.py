@@ -153,7 +153,11 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
     length = float(st["length"]) if st.get("length") not in (None, "") else None
     speech = [c for c in video if c.get("source") and "at" not in c]
     card = video[-1] if "title" in video[-1] else None
-    simple = len({c["source"] for c in speech}) == 1 and len(speech) == len(video) - bool(card) and index_of(speech[0]["source"])
+    simple = (bool(speech) and len({c["source"] for c in speech}) == 1
+              and len(speech) == len(video) - bool(card)
+              and all(c.get("speed", 1) == 1 and not c.get("reverse") and not c.get("transition") for c in speech)
+              and not (card and card.get("transition"))
+              and bool(index_of(speech[0]["source"])))
     if length and simple:  # the pauses absorb small differences; an end card takes 1 to 3 s of the total
         idx = index(speech[0]["source"])
         edges = [[c.get("in", 0), c.get("out", idx.meta["duration"])] for c in speech]
@@ -204,29 +208,43 @@ def _save(out: str, body: dict) -> dict:
     rec = _current_render(out, body)
     index = cache(edit.Index)
     tl = _edited_timeline(rec, body, index)
+    r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [])
     fixes = apply_fixes(body, index)
-    r = render_timeline(tl, out, by="user")
     saved_rec = record(out)
     after = saved_rec["settings"]
     logged = log_review(out, rec, after, r["duration"], body, fixes, final_rec=saved_rec)
-    idx = index_of(rec["source"]) if rec.get("source") else None
     cuts = timeline.cuts_of(r["timeline"])
+    idx = index_of(cuts[0]) if cuts else None
     problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p] if cuts and idx else r["clipped"]
     return {"state": state(out), **logged, "problems": problems}
 
 
 def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instruction: str = "",
-               outcome: str | None = None, proposal_summary: str = "", proposal_ops: list | None = None):
+               outcome: str | None = None, proposal_summary: str = "", proposal_ops: list | None = None,
+               after_source: str | None = None):
+    out = str(Path(out).expanduser().resolve())
     before = rec["settings"]
-    idx = index_of(rec["source"]) if rec.get("source") else None
-    ch = feedback.changes(idx, before, after, fixes)
+    src_before = rec.get("source")
+    src_after = after_source if after_source is not None else (final_rec.get("source") if final_rec else src_before)
+    idx_manual = index_of(src_before) if src_before and src_before == src_after else None
+    ch = feedback.changes(idx_manual, before, after, fixes)
     note = " ".join(str(body.get("note") or "").split())
     clean_instr = " ".join(str(instruction or "").split())
-    ops_for_props = ch["ops"] + (proposal_ops or [])
-    props = feedback.proposals(idx, ops_for_props, before.get("purpose"), fixes, note, kept=duration,
-                               after=final_rec or after, seconds=ch["seconds"], output=out,
-                               source=rec.get("source"), instruction=clean_instr)
-    payload = {"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
+    final_seconds = None
+    if proposal_ops is not None and final_rec:
+        idx_final = index_of(src_before) if src_before and src_before == final_rec.get("source") else None
+        net_ch = feedback.changes(idx_final, before, final_rec["settings"], fixes)
+        ops_for_props = net_ch["ops"]
+        secs_for_props = net_ch["seconds"]
+        final_seconds = net_ch["seconds"]
+    else:
+        ops_for_props = ch["ops"] + (proposal_ops or [])
+        secs_for_props = ch["seconds"]
+    props = feedback.proposals(idx_final if proposal_ops is not None and final_rec else idx_manual,
+                               ops_for_props, before.get("purpose"), fixes, note, kept=duration,
+                               after=final_rec or after, seconds=secs_for_props, output=out,
+                               source=src_before, instruction=clean_instr)
+    payload = {"output": out, "source": src_before, "purpose": before.get("purpose"), "before": before,
                "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
                "proposals": props}
     if clean_instr:
@@ -237,6 +255,8 @@ def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instru
         payload["proposal_summary"] = proposal_summary
     if proposal_ops:
         payload["proposal_ops"] = proposal_ops
+    if final_seconds:
+        payload["final_seconds"] = final_seconds
     entry = feedback.log(payload)
     for p in props:
         p["edit"] = entry["id"]
@@ -245,10 +265,10 @@ def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instru
 
 def revert(out: str, rev_id: str, lock: threading.Lock) -> dict:
     """Restore an earlier timeline snapshot of `out` by re-rendering it, keeping the displaced version in history."""
-    rec = record(out)
-    hit = next((h for h in rec.get("history") or [] if h["id"] == rev_id), None)
-    if not hit:
-        raise LookupError(f"no saved version {rev_id}")
     with lock:
+        rec = record(out)
+        hit = next((h for h in rec.get("history") or [] if h["id"] == rev_id), None)
+        if not hit:
+            raise LookupError(f"no saved version {rev_id}")
         render_timeline(hit["request"], out, by="revert", use_defaults=False)
-    return {"reverted": rev_id, "state": state(out)}
+        return {"reverted": rev_id, "state": state(out)}
