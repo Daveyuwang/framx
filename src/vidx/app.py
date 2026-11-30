@@ -427,14 +427,14 @@ def handler(app: App):
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
                 if sub == "discard" and post:
-                    should_log = False
+                    should_log, row = False, None
                     with app.lock:
                         closing = app.proposals.pop(rid, None)
                         if closing:
                             should_log = closing.mark_discard()
                     if closing:
-                        closing.finish_discard(should_log)
-                    return self.send_json({"ok": True})
+                        row = closing.finish_discard(should_log)
+                    return self.send_json({"ok": True, "ask": review.asked(row) if row else None})
                 if sub == "accept" and post:
                     with app.lock:
                         proposal = app.proposals.get(rid)

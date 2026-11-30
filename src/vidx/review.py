@@ -2,6 +2,7 @@
 logs what changed and offers what to remember."""
 import json
 import threading
+import time
 from functools import cache
 from pathlib import Path
 
@@ -36,6 +37,13 @@ def word_range(words: list, start: int, stop: int) -> list:
     return [{"k": k, "w": words[k]["w"], "s": words[k]["on"], "e": words[k]["off"],
              "fixed": words[k].get("src") == "user", "unsure": edit.unsure(words[k])}
             for k in range(max(0, start), min(len(words), stop))]
+
+
+def asked(row: dict) -> dict:
+    """A proposal the user used or discarded, as a line in the Assistant conversation."""
+    return {"t": time.mktime(time.strptime(row["time"], "%Y-%m-%d %H:%M:%S")), "text": row.get("instruction") or "",
+            "outcome": "accepted" if row.get("outcome") == "accepted" else "discarded",
+            "summary": row.get("proposal_summary") or row.get("summary") or ""}
 
 
 def state(out: str) -> dict:
@@ -79,6 +87,7 @@ def state(out: str) -> dict:
     first = next((c for c in n["video"] if c.get("source")), None)
     info = index(first["source"]) if first else None
     names = list(dict.fromkeys(Path(c["source"]).name for c in clips if c["source"]))
+    logged = feedback.edits(out, include_rejected=True)
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
             "source_size": f"{info.meta['width']}x{info.meta['height']}" if info else None, "size": st["size"],
@@ -92,7 +101,9 @@ def state(out: str) -> dict:
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
                          "size": h["size"], "clips": h["clips"]} for h in reversed(rec.get("history") or [])],
             "reference_id": (ref := feedback.reference_for(out)) and ref["id"],
-            "reviews": len(feedback.edits(out)), "profile": feedback.profile()}
+            "reviews": sum(e.get("kind", "review") != "proposal_rejected" for e in logged),
+            "asks": [asked(e) for e in logged if e.get("kind") == "proposal_rejected" or e.get("outcome") == "accepted"],
+            "profile": feedback.profile()}
 
 
 def save(out: str, body: dict, lock: threading.Lock) -> dict:

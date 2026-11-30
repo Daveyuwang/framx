@@ -57,6 +57,7 @@ class Proposal:
         self.manual_settings = review_settings(tl, normalized, tl["captions"], music)
         self.manual_duration = normalized["duration"]
         speech = draft_speech(normalized, body.get("fixes") or [])
+        prefs = feedback.profile_text(tl.get("purpose"))
         workspace = tempfile.TemporaryDirectory(dir=self.output.parent, prefix=".vidx-proposal-")
         self.movie = Path(workspace.name) / ("candidate" + self.output.suffix)
         self.record = self.movie.with_suffix(".json")
@@ -76,6 +77,8 @@ class Proposal:
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
             "Use these indexed timings for speech, and look up other passages when needed.\n"
             f"Unsaved word corrections: {json.dumps(body.get('fixes') or [], ensure_ascii=False)}\n"
+            f"The user's preferences for this purpose, as the profile tool gives them. Follow them unless the "
+            f"requested change says otherwise:\n{prefs}\n"
             f"Review note: {body.get('note') or ''}\nRequested change: {text}"
         )
 
@@ -179,14 +182,17 @@ class Proposal:
         self.discarded = True
         return should_log
 
-    def finish_discard(self, should_log: bool):
+    def finish_discard(self, should_log: bool) -> dict | None:
+        """Close the proposal; returns the logged rejection, if any."""
+        row = None
         if should_log:
             try:
-                feedback.log_proposal_rejection(str(self.output), self.source, self.purpose,
-                                                self.request_text, self.summary)
+                row = feedback.log_proposal_rejection(str(self.output), self.source, self.purpose,
+                                                      self.request_text, self.summary)
             except OSError:
                 pass
         self.close()
+        return row
 
     def discard(self):
         """Log a finished proposal the user chose not to use ('Keep my draft'), then clean up."""

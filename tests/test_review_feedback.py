@@ -201,6 +201,40 @@ class TestDraftProposal(IsolatedTestCase):
         self.assertIn("discarded proposal", fb_text)
         self.assertIn("Open on the second sentence", fb_text)
 
+    def test_proposal_reads_preferences_and_outcomes_reach_the_conversation(self):
+        from unittest import mock
+        src = make_video(self.media_dir / "talk.mp4").resolve()
+        make_index(src, sample_words())
+        out = (self.root / "clip.mp4").resolve()
+        video = [{"source": str(src), "in": 0.1, "out": 1.3}, {"source": str(src), "in": 1.5, "out": 2.8}]
+        render.render_timeline({"video": video, "captions": True, "purpose": "LinkedIn reel"}, out)
+        feedback.remember("End on the main conclusion", purpose="LinkedIn reel", confirmed=True, origin="user")
+        body = {"version": str(review.record(out)["mtime"]), "clips": [{"i": 0}, {"i": 1}],
+                "settings": {"captions": True}}
+
+        discarded = proposals.Proposal(str(out), body, "Open on the second sentence", "codex", None)
+        prompts = []
+        with mock.patch.object(runs, "turn", lambda run, prompt, *a, **k: prompts.append(prompt)):
+            discarded.worker.run()
+        self.assertIn(feedback.profile_text("LinkedIn reel"), prompts[0])
+        self.assertIn("End on the main conclusion", prompts[0])
+
+        discarded.finish(json.dumps({"changes": {"video": [video[1], video[0]]}, "summary": "Moved sentence 2 first."}))
+        discarded.run.set(status="done")
+        row = discarded.finish_discard(discarded.mark_discard())
+        accepted = proposals.Proposal(str(out), body, "Trim the end", "codex", None)
+        self.addCleanup(accepted.close)
+        accepted.finish(json.dumps({"changes": {"video": [video[0], {**video[1], "out": 2.5}]}, "summary": "Trimmed."}))
+        accepted.run.set(status="done")
+        accepted.accept()
+
+        st = review.state(str(out))
+        self.assertEqual([(a["text"], a["outcome"], a["summary"]) for a in st["asks"]],
+                         [("Open on the second sentence", "discarded", "Moved sentence 2 first."),
+                          ("Trim the end", "accepted", "Trimmed.")])
+        self.assertEqual(st["asks"][0], review.asked(row))
+        self.assertEqual(st["reviews"], 1)
+
 
 class TestGroundedEditorialMemory(IsolatedTestCase):
     def test_reference_cuts_platform_isolation_distinct_sources_and_non_speech_digest(self):

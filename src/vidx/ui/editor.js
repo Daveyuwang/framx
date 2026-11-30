@@ -60,7 +60,16 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     drawAll();
     if (offer) showChanges();
     toast(result.warning || "Saved the proposed cut.", !!result.warning);
+  }, (ask) => {
+    server.clip.asks.push(ask);
+    const convo = ui.sideTab === "assistant" && el.side.querySelector(".convo");
+    if (convo) {
+      convo.append(askLine(ask));
+      convo.parentElement.scrollTop = convo.parentElement.scrollHeight;
+    }
   });
+  // Says what Send will do; drawTop keeps it in step with the draft.
+  const askNote = h("p", { class: "hint", id: "ask-mode" });
   const editSaved = h("button", { class: "small edit-saved", onclick: () => {
     video.pause();
     const clips = server.clip.clips;
@@ -293,7 +302,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         if (live) loadTranscript();
         break;
       case "user":
-        server.convo.push({ type: "user", text: ev.text });
+        server.convo.push({ type: "user", text: ev.text, at: ev.t });
         break;
       case "agent":
         server.model = ev.model;
@@ -460,6 +469,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   function drawTop() {
     const isDirtyNow = dirty();
+    askNote.textContent = isDirtyNow
+      ? "You have unsaved edits, so the agent proposes a change to your draft. You choose whether to use it."
+      : "The agent edits the saved clip and renders it again. The current version stays under Earlier versions in Settings.";
     draftActions.hidden = !isDirtyNow;
     draftActions.querySelector("button").disabled = !!ui.busy;
     editSaved.hidden = isDirtyNow;
@@ -914,7 +926,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     if (!server.run) {
       box.append(h("p", { class: "muted small" }, "Ask Claude Code or Codex to change this clip, for example “end on the applause”, “cut it to the beat” or “make it 30 seconds”."));
     }
+    // Proposals for a draft run outside the agent's session: place each before the turn that followed it.
+    const asks = (server.clip?.asks || []).filter((a) => !server.run || a.t >= server.run.created);
+    let shownAsks = 0;
+    const asksBefore = (t) => { while (shownAsks < asks.length && asks[shownAsks].t < t) box.append(askLine(asks[shownAsks++])); };
     for (const item of server.convo) {
+      if (item.type === "user" && item.at !== undefined) asksBefore(server.run.created + item.at);
       if (item.type === "index") {
         const p = server.progress;
         box.append(h("div", { class: "msg" }, h("div", { class: "who" }, "vidx"), h("div", { class: "steps" },
@@ -942,7 +959,14 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
             : (item.text === "Cancelled." ? "Cancelled" : `Stopped: ${item.text}`)));
       }
     }
+    asksBefore(Infinity);
     pane.append(box);
+  }
+
+  function askLine(a) {
+    return h("div", { class: "status-line", title: a.summary || null },
+      h("span", { class: `dot${a.outcome === "accepted" ? " ok" : ""}` }),
+      `You asked for “${a.text}” and ${a.outcome === "accepted" ? "used the proposed edit" : "kept your draft"}`);
   }
 
   function askBox() {
@@ -955,7 +979,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     }
     if (!server.clip) return h("div");
     const text = h("textarea", {
-      placeholder: "Ask for changes…", "aria-label": "Ask the agent for changes", rows: 2,
+      placeholder: "Ask for changes…", "aria-label": "Ask the agent for changes", "aria-describedby": askNote.id, rows: 2,
       onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); },
     });
     const agentSel = server.run ? null : h("div", { class: "seg", role: "group", "aria-label": "Agent" }, Object.entries(AGENTS).map(([k, v]) =>
@@ -985,7 +1009,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const open = () => { ui.sideTab = "clip"; ui.pane = "side"; drawSide(); drawTabs(); };
     const prop = (label, value) => h("button", { class: "prop", type: "button", onclick: open, title: "Change it in Settings" }, h("span", {}, label), h("b", { class: "num" }, value));
     const music = server.clip.audio.find((a) => a.role === "music");
-    return h("div", { class: "pane-foot ask" }, text,
+    return h("div", { class: "pane-foot ask" }, text, askNote,
       h("div", { class: "ask-row" }, agentSel || h("span", { class: "hint" }, `${AGENTS[server.agent]}`), btn),
       h("div", { class: "grid2" }, prop("Shape", shape(st.size)), prop("Captions", st.captions ? "On" : "Off"),
         prop("Length", secs(server.clip.duration)), music ? prop("Music", music.under !== null ? `${music.under} dB under` : music.name)

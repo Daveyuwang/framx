@@ -1,7 +1,7 @@
 import { api, h } from "./api.js";
 
 // A modal keeps the draft and its undo stack in place until the viewer chooses a cut.
-export function createProposal(shell, onAccept) {
+export function createProposal(shell, onAccept, onDiscard) {
   const title = h("h2", { id: "proposal-title" }, "Proposed edit");
   const status = h("p", { role: "status" });
   const player = h("video", { controls: true, hidden: true, playsinline: true, "aria-label": "Proposed video" });
@@ -13,7 +13,10 @@ export function createProposal(shell, onAccept) {
   let active = null;
   let destroyed = false;
   function release(id) {
-    return fetch(`/api/proposals/${id}/discard`, { method: "POST", keepalive: true }).catch(() => {});
+    return fetch(`/api/proposals/${id}/discard`, { method: "POST", keepalive: true })
+      .then((r) => r.json())
+      .then((r) => { if (r.ask && shell.isConnected && !destroyed) onDiscard(r.ask); })
+      .catch(() => {});
   }
   function dismiss() {
     if (active?.accepting) return;
