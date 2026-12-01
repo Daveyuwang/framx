@@ -63,12 +63,11 @@ def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: in
         wf.setsampwidth(2)
         wf.setframerate(sound.RATE)
         wf.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
-    vf = (f"drawbox=x='mod(t*120,{max(10, w - 80)})':y={h // 3}:w=80:h=80:"
-          f"color=white@0.9:t=fill")
     args = [media.ffmpeg(), "-v", "error", "-y",
             "-f", "lavfi", "-i", f"color=c=0x1f2b40:s={w}x{h}:r={fps}:d={duration:.3f}",
-            "-i", str(wav),
-            "-vf", vf,
+            "-f", "lavfi", "-i", f"color=c=0xe6e6e6:s=80x80:r={fps}:d={duration:.3f}",
+            "-i", str(wav),  # a square that moves across the picture: overlay takes t as the time, drawbox as thickness
+            "-filter_complex", f"[0:v][1:v]overlay=x='mod(t*120,{max(10, w - 80)})':y={h // 3}[v]", "-map", "[v]", "-map", "2:a",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sound.RATE),
             "-shortest", str(path)]

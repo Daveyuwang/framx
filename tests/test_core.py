@@ -48,6 +48,44 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertIsNotNone(res["sound"]["loudness"])
         self.assertLessEqual(res["sound"]["peak"], -0.9)
 
+    def test_a_waveform_of_the_voices_moves_where_the_voice_does_and_the_picture_is_not_still(self):
+        """A voice over one plain card, with music under it: the waveform of the voices moves in its box while the voice
+        speaks and lies flat where only the music plays, and the still check, which flags the card alone, passes it."""
+        from vidx import capcheck
+        rate = sound.RATE
+        t = np.arange(12 * rate) / rate
+        speech = (0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 1.5 * t)) * (t < 9)).astype(np.float32)
+        talk = self.media_dir / "voice.wav"
+        import wave
+        with wave.open(str(talk), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes((speech * 32767).astype(np.int16).tobytes())
+        bed = make_music(self.media_dir / "bed.wav", duration=12.0, bpm=120)
+        tl = {"size": "320x568", "fps": 30, "captions": False, "video": [{"color": "#203040", "duration": 12}],
+              "audio": [{"source": str(talk), "role": "voice"}, {"source": str(bed), "under": 10}]}
+        card, drawn = self.root / "card.mp4", self.root / "wave.mp4"
+        render.render_timeline(tl, card)
+        res = render.render_timeline({**tl, "overlays": [{"waveform": "voices", "box": [0.1, 0.4, 0.8, 0.2], "color": "#7FD1FF"}]}, drawn)
+        self.assertIn("waveform of the voices in box [0.1, 0.4, 0.8, 0.2]", res["described"])
+
+        raw = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(drawn), "-vf", "fps=4,format=gray", "-f", "rawvideo", "-"],
+                             capture_output=True, check=True).stdout
+        frames = np.frombuffer(raw, np.uint8).reshape(-1, 568, 320).astype(np.int16)
+        moves = np.abs(np.diff(frames[:, 227:341, 32:288], axis=0)).mean(axis=(1, 2))  # inside the box
+        outside = np.abs(np.diff(frames[:, :200], axis=0)).mean(axis=(1, 2))
+        self.assertGreater(np.mean(moves[:32] > 1), 0.8)  # the voice speaks for 9 s
+        self.assertLess(moves[40:].max(), 0.5)  # music alone: the voices' waveform lies flat
+        self.assertLess(outside.max(), 0.5)
+
+        rec = json.loads(render.record_path(drawn).read_text())
+        self.assertEqual(capcheck.still_picture(drawn, rec, {})[0], [])
+        still = capcheck.still_picture(card, json.loads(render.record_path(card).read_text()), {})[0]
+        self.assertEqual([p["title"] for p in still], ["Picture stands still"])
+
+        with self.assertRaisesRegex(ValueError, 'no voice to draw; give "mix"'):
+            timeline.normalize({**tl, "audio": tl["audio"][1:], "overlays": [{"waveform": "voices"}]})
+        with self.assertRaisesRegex(ValueError, 'waveform: give "voices"'):
+            timeline.normalize({**tl, "overlays": [{"waveform": "speech"}]})
+
     def test_a_frame_held_at_the_end_of_its_file_still_plays(self):
         """A blurred end card after a clip that plays to its file's last frame, and a frame held there, keep their length."""
         src = make_video(self.media_dir / "short.mp4", duration=2.0, size="640x360", fps=30)

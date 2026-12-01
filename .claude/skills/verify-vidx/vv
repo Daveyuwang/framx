@@ -36,7 +36,10 @@ narrate("Good morning. Today I want to talk about small teams. For six years I r
         "written at the top. The first week, we cancelled eleven of fourteen meetings. Nobody missed them. Then we wrote "
         "down who decides, and got out of their way. Three months later we shipped every week instead of every month. "
         "Small teams are not a trick. They are a decision. Thank you.", f"{d}/talk.wav")
+# a square crosses the upper half, clear of the captions: a talk over one still card is NOT READY
 subprocess.run([ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x22313f:s=1280x720:r=30", "-i", f"{d}/talk.wav",
+                "-f", "lavfi", "-i", "color=c=0xe6e6e6:s=80x80:r=30", "-filter_complex",
+                "[0:v][2:v]overlay=x='mod(t*120,1200)':y=200[v]", "-map", "[v]", "-map", "1:a",
                 "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", f"{d}/talk.mp4"], check=True)
 EOF
     nohup "$PY" -m vidx app --port 0 >"$D/app.out" 2>"$D/app.err" &

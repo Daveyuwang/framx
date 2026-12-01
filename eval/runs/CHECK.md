@@ -31,6 +31,20 @@ What changed to catch them:
 
 The thresholds were set on these same cases, so the real-recording test below is the check against overfitting.
 
+### A picture that stands still
+
+2026-12-01. `check_video` now also reports a voice over one unchanging card. The talks above were plain pictures, and would now be reported for that, so a square moves across their upper half, clear of the captions; three cases were added: the first English talk over its plain picture alone, six sentences with vidx's captions, rendered by vidx and remuxed by another tool, and the same edit with a waveform of the voice drawn over it. Run again, every case:
+
+| Defect | Via | Cases | Caught |
+|---|---|---|---|
+| the thirty defects above | vidx and after vidx | 30 | 30 |
+| a voice over one still card | vidx | 1 | 1 |
+| a voice over one still card | after vidx | 1 | 1 |
+| **all defects** | | **32** | **32** |
+| clean clips said READY (one with a waveform over the card) | | 11 | 11 |
+
+Mean check time 8.8 s. Its thresholds were set on clips from the agent benchmark, below.
+
 ## Real recordings
 
 Twelve clips cut from three recordings (a 14-minute TED talk, a 55-minute conference keynote and a 44-minute panel with people talking over each other), two passages each, planned by vidx, captions from vidx's transcript, then remuxed so the check has only the file. They are clean edits, so any NOT READY means the check found something in vidx's own transcript.

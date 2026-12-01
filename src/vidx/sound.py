@@ -146,8 +146,10 @@ def spans(on: np.ndarray, rate: float) -> list[list[float]]:
     return [[round(a / rate, 2), round(b / rate, 2)] for a, b in zip(edges[::2], edges[1::2])]
 
 
-def mix(n: dict) -> tuple[np.ndarray, dict]:
-    """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it."""
+def mix(n: dict, voices: bool = False) -> tuple:
+    """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it; with `voices`, also the
+    voices alone (the clips' own sound and voice tracks) at the level they have in the mix, for a waveform of the
+    speech that music does not fill."""
     fps = Fraction(n["fps"])
     at = lambda frame: round(frame / fps * RATE)
     total = at(n["frames"])
@@ -244,7 +246,7 @@ def mix(n: dict) -> tuple[np.ndarray, dict]:
                          peak=round(peak2, 1) if peak2 is not None else None)
     level = lambda env: [int(v) for v in np.clip(env * gain(stats["change"]) * 255, 0, 255).round()]
     stats["waves"] = {"clips": level(waves["clips"]), "audio": [level(w) for w in waves["audio"]]}
-    return out, stats
+    return (out, stats, voice * gain(stats["change"])) if voices else (out, stats)
 
 
 # --- music ---

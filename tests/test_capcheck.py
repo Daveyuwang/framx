@@ -3,12 +3,13 @@ itself, and framing hints."""
 import json
 import subprocess
 import unittest
+from pathlib import Path
 
 from vidx import capcheck, checks, lessons, media, render, voice
 from vidx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
                             unread, verdict)
 from vidx.index import dictionary, name_targets
-from tests.helpers import IsolatedTestCase, make_index, make_video, rework, sample_words
+from tests.helpers import IsolatedTestCase, ass, make_index, make_video, rework, sample_words
 
 line = lambda text, y: {"text": text, "conf": 0.9, "y": y}
 spoken = lambda text, start, step=0.3: [{"w": w, "s": start + k * step, "e": start + k * step + 0.25, "p": 0.9}
@@ -354,6 +355,71 @@ class TestCaptionCheck(IsolatedTestCase):
         rework(out, "-t", "1.0", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")
         r = capcheck.check_video(out, use_cloud=False)
         self.assertFalse(any(p["title"] == "Changed after vidx rendered it" for p in r["findings"]))
+
+
+
+class TestStillPicture(IsolatedTestCase):
+    """The check that the picture moves: a voice over one card with only the captions changing is NOT READY; footage,
+    a small inset that moves, a waveform and slides that change are not."""
+
+    def picture(self, name: str, seconds: float, vf: str = "null", color: str = "0x1f2b40", captions: bool = True,
+                inset: bool = False) -> Path:
+        """A 640x360 picture with a line of captions low in the frame that changes every 1.5 s, drawn with `vf`; with
+        `inset`, a 12-pixel square moves inside a small box in the lower left, as a speaker's inset on a slide."""
+        path = self.media_dir / name
+        script = self.root / f"{name}.ass"
+        ts = lambda t: f"0:{int(t // 60):02d}:{t % 60:05.2f}"
+        words = ["the first part", "and then the next", "what we found", "why it matters", "where it goes"]
+        script.write_text(ass(640, 360, [f"Dialogue: 0,{ts(1.5 * k)},{ts(1.5 * k + 1.4)},Caption,,0,0,0,,{words[k % 5]}"
+                                         for k in range(int(seconds / 1.5))] if captions else []))
+        moving = ("[0:v]drawbox=x=20:y=250:w=60:h=60:color=0x8899aa:t=fill[p];"
+                  "[p][1:v]overlay=x='24+20*abs(sin(t*3))':y='260+10*abs(cos(t*2))'[q];[q]") if inset else "[0:v]"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=640x360:r=30:d={seconds}",
+                        "-f", "lavfi", "-i", f"color=c=white:s=12x12:r=30:d={seconds}", "-filter_complex",
+                        f"{moving}{vf},subtitles=filename={script.name}:fontsdir={render.FONTS}[v]", "-map", "[v]",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True, cwd=self.root)
+        return path
+
+    def check(self, video: Path, rec=None) -> tuple[list, list]:
+        """still_picture as check_video runs it, with the caption lines OCR reads in the lower part of the frame."""
+        top = band_top(rec)
+        return capcheck.still_picture(video, rec, {"caption_boxes": capcheck.caption_boxes(ocr_events(ocr_lines(video, top=top)), top)})
+
+    def test_one_card_under_changing_captions_stands_still(self):
+        problems, details = self.check(self.picture("card.mp4", 12))
+        self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
+        self.assertIn("waveform", problems[0]["detail"])
+        self.assertNotIn("zoom", problems[0]["detail"])
+        self.assertEqual(lessons.kind(problems[0]["detail"]), "still_picture")
+        self.assertGreaterEqual(problems[0]["end"] - problems[0]["at"], 11)
+        self.assertIn("picture still", details[0])
+        # the agent's own caption_file is read over the whole frame (caption_box [0, 1]): measured from what OCR reads
+        problems, _ = self.check(self.picture("own.mp4", 12), {"caption_box": [0.0, 1.0]})
+        self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
+        # vidx's own caption band, from its record, is left out the same way
+        problems, _ = capcheck.still_picture(self.picture("band.mp4", 12), {"caption_box": [0.8, 0.95]}, {})
+        self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
+
+    def test_footage_a_small_inset_and_changing_slides_do_not(self):
+        self.assertEqual(self.check(make_video(self.media_dir / "moving.mp4", duration=12.0)), ([], []))
+        self.assertEqual(self.check(self.picture("inset.mp4", 12, inset=True)), ([], []))
+        # three slides of 12 s, each a new picture: still stretches are measured, none is a problem
+        slides = [self.picture(f"slide{k}.mp4", 12, f"drawbox=x={40 + 180 * k}:y=40:w=200:h=150:color=white:t=fill", c, captions=False)
+                  for k, c in enumerate(("0x1f2b40", "0x402b1f", "0x1f4030"))]
+        talk = self.media_dir / "slides.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", *sum((["-i", str(v)] for v in slides), []), "-filter_complex",
+                        "concat=n=3:v=1:a=0", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(talk)], check=True)
+        problems, details = capcheck.still_picture(talk, None, {})
+        self.assertEqual(problems, [])
+        self.assertIn("at 0.0-11.5, 12.0-23.5, 24.0-35.5 s, the longest 11.5 s of 36.0 s", details[0])
+
+    def test_still_stretches_break_at_a_new_picture_or_movement_not_at_a_swapped_label(self):
+        still, label, cut = (0.0, 0.0), (5.0, 0.01), (40.0, 0.6)
+        pairs = [still] * 20 + [label] * 3 + [still] * 20 + [cut] + [still] * 6 + [label] * 4 + [still] * 5
+        change, area = zip(*pairs)
+        self.assertEqual(capcheck.still_spans(change, area), [(0.0, 21.5), (22.0, 25.0), (27.0, 29.5)])
+        self.assertEqual(capcheck.still_spans([0.4] * 6, [0.0] * 6), [(0.0, 3.0)])  # under MOVES: noise, not movement
+        self.assertEqual(capcheck.still_spans([], []), [])
 
 
 if __name__ == "__main__":

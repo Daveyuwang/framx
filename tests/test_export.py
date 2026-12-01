@@ -108,6 +108,17 @@ class TestExport(IsolatedTestCase):
         self.assertIn("its line in another style is not here", notes)
         self.assertIn("not here (black and white)", notes)
 
+    def test_a_waveform_is_left_out_and_named(self):
+        out = self.root / "wave.mp4"
+        render.render_timeline({"size": "360x640", "fps": 30, "captions": False,
+                                "video": [{"source": str(self.talk), "in": 0.2, "out": 2.7}],
+                                "overlays": [{"waveform": "voices", "box": [0.1, 0.2, 0.8, 0.15], "start": 0.5}]}, out)
+        r = export(out)
+        self.assertIn("Waveforms of the sound are left out (overlay 1, of the voices, 0.50-2.50 s)", "\n".join(r["notes"]))
+        seq = ET.parse(r["fcpxml"]).getroot().find("library/event/project/sequence")
+        self.assertEqual(len(seq.findall(".//*[@lane='1']")), 0)  # nothing drawn over the clip
+        self.assertEqual([t["name"] for t in json.loads(open(r["otio"]).read())["tracks"]["children"]], ["V1", "A1"])
+
     def test_an_older_render_without_track_levels_gets_them_again(self):
         rec_path = render.record_path(self.out)
         rec = json.loads(rec_path.read_text())

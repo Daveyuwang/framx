@@ -542,7 +542,23 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
         cur, have = f"x{j}", have - t["frames"] + sum(n["video"][k]["frames"] for k in g)
     parts.append(f"[{cur}]fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS[base]")
     cur = "base"
+    sound_at = count[0] + sum(o["kind"] == "media" for o in n["overlays"])  # the mix, then the voices: _encode adds them
     for k, o in enumerate(n["overlays"]):
+        if o["kind"] == "waveform":
+            bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
+            dur = o["end"] - o["start"]
+            f = [f"atrim=start={o['start']:.3f}:end={o['end']:.3f}", "asetpts=PTS-STARTPTS", "aformat=channel_layouts=mono",
+                 f"showwaves=s={bw}x{bh}:mode=cline:rate={rate}:scale=sqrt:draw=full:colors=0x{o['color'].lstrip('#')}",
+                 f"fps={rate}", "format=rgba"]
+            if o["opacity"] < 1:
+                f.append(f"colorchannelmixer=aa={o['opacity']:g}")
+            if o["fade"]:
+                f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
+            parts.append(f"[{sound_at + (o['waveform'] == 'voices')}:a:0]{','.join(f)},setpts=PTS-STARTPTS+{o['start']:.3f}/TB[o{k}]")
+            parts.append(f"[{cur}][o{k}]overlay=x={bx}:y={by}:enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
+                         f":eof_action=pass[b{k}]")
+            cur = f"b{k}"
+            continue
         if o["kind"] != "media":
             continue
         i, dur = count[0], o["end"] - o["start"]
@@ -645,7 +661,7 @@ def unspoken(n: dict, speech: list) -> list[dict]:
 
 def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
     """Captions that caption_style placed under a phone app's own text and buttons (the bottom quarter and right
-    edge of a 9:16 frame), and text overlays that cover the captions while they are up."""
+    edge of a 9:16 frame), and text overlays and waveforms that cover the captions while they are up."""
     w, h = n["size"]
     spans = sorted([(s, e) for s, e, _ in cues] + [(s, e) for s, e, _ in n["subtitles"]])
     if not spans:
@@ -665,11 +681,16 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
     box = caption_box(n, look, look["rows"])
     unit = min(w, h)
     for k, o in enumerate(n["overlays"], 1):
+        hit = [(max(s, o["start"]), min(e, o["end"])) for s, e in spans if s < o["end"] and e > o["start"]]
+        if o["kind"] == "waveform" and hit and o["box"][1] < bottom and o["box"][1] + o["box"][3] > top:
+            out.append(finding("Waveform covers the captions",
+                               f"the waveform, overlay {k}, sits across the captions, which span {top:.2f} to {bottom:.2f} of "
+                               f"the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move its box clear of them",
+                               hit[0][0], hit[-1][1]))
         if o["kind"] != "text":
             continue
         y = text_y(o, n, box)
         half = unit * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / h
-        hit = [(max(s, o["start"]), min(e, o["end"])) for s, e in spans if s < o["end"] and e > o["start"]]
         if y - half < bottom and y + half > top and hit:
             out.append(finding("Text covers the captions",
                                f"text overlay {k} (“{o['text'][:40]}”) sits across the captions, which span {top:.2f} to "
@@ -881,13 +902,19 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool) -> di
         if n["filters"]:
             post.append(str(n["filters"]))
         filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
-        mixed, stats = sound.mix(n)
+        drawn = any(o["kind"] == "waveform" and o["waveform"] == "voices" for o in n["overlays"])
+        mixed, stats, *voices = sound.mix(n, voices=drawn)
         (Path(tmp) / "mix.f32").write_bytes(mixed.tobytes())
+        raw = ["-f", "f32le", "-ar", str(sound.RATE), "-ac", "2", "-i"]
+        sounds = raw + ["mix.f32"]
+        if voices:  # a waveform of the voices alone, after the mix (graph counts on that order)
+            (Path(tmp) / "voices.f32").write_bytes(voices[0].astype(np.float32).tobytes())
+            sounds += raw + ["voices.f32"]
         k = sum(1 for a in ins if a == "-i")
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name(f".{out.stem}.{os.getpid()}.{threading.get_ident()}.tmp{out.suffix}")
         try:
-            args = [ffmpeg(), "-v", "error", "-y", *ins, "-f", "f32le", "-ar", str(sound.RATE), "-ac", "2", "-i", "mix.f32",
+            args = [ffmpeg(), "-v", "error", "-y", *ins, *sounds,
                     "-filter_complex", filters, "-map", "[outv]", "-map", f"{k}:a:0",
                     "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", "-crf", "28" if draft else "20",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart",

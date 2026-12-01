@@ -31,14 +31,15 @@ Plan exactly:
   each sentence falls, so pictures can follow the lines.
 Render:
 - render: parts of one video back to back (video and cuts), or any edit as a timeline: clips from several
-  files, stills, title cards, speed, transitions, overlays, text, music and other sound with ducking under
-  voices, captions, loudness. dry_run says what would play; draft renders fast for a look. render and dry_run
+  files, stills, title cards, speed, transitions, overlays, text, a waveform of the voice, music and other sound
+  with ducking under voices, captions, loudness. dry_run says what would play; draft renders fast for a look. render and dry_run
   write a .words.json next to the video (clip.words.json for clip.mp4): every word at its time in the output, to
   write your own captions from.
 - profile first: the user's preferences for this purpose (size, fit, captions, end card, length, rules). Follow them.
 Check and hand over:
 - check_video: READY or NOT READY with the problems to fix (captions, clipped words, missing subtitles, music
-  joins, subjects cut by the frame), then loudness, silences and cuts against the beats. It reads the captions
+  joins, subjects cut by the frame, a picture that stands still under the voice), then loudness, silences and
+  cuts against the beats. It reads the captions
   on screen whoever drew them. frames and shots also work on the result.
 - review opens the result in the vidx app for the user. After they are done, feedback says what they changed and
   how to remember it. app opens the app itself. export writes the edit as a project for Final Cut Pro, DaVinci
@@ -46,7 +47,8 @@ Check and hand over:
 Use your own tools too: when the edit needs material nobody gave you (footage, pictures, music, sounds, a voice),
 find or make it, save it next to the output, and read it with media and index_video. Say where each piece came
 from and under what licence. Put what you make into the timeline, where render, check_video and the app keep it:
-a card as an image clip or a clip's background, a grade as a clip's look or filters, graphics as overlays, your
+a card as an image clip or a clip's background, a grade as a clip's look or filters, graphics as overlays, a
+moving picture for speech with none (a reading, a podcast) as a waveform overlay or pictures you find or make, your
 own captions as a caption_file (an .ass script whose speech lines have the style Caption). Change a rendered file
 in place only as a last resort, then call adopt with what you changed. Everything the user can do in the vidx
 app you can do with these tools.
@@ -416,7 +418,10 @@ def render(
     before it is fitted to the frame, so a crop is in the source's pixels).
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
       "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
-      "end": s, "box": [x, y, width, height], "opacity": 1, "fade": 0.2, "mute": true}.
+      "end": s, "box": [x, y, width, height], "opacity": 1, "fade": 0.2, "mute": true} or {"waveform": "voices"|"mix",
+      "box": [x, y, width, height], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
+      drawn as it plays, the voices alone (clip sound and voice tracks, without the music) or all of it, in its box,
+      for speech with no picture of its own; keep the box clear of the captions.
     audio, in output seconds: {"source": file, "start": s, "in": s (where in the file), "end": s, "under": dB,
       "duck": true or {"by": 12, "attack": 0.15, "release": 0.6}, "fade_in": s, "fade_out": s, "loop": false,
       "role": "music"|"voice"|"effect"}. You cannot hear a file, so set music by "under": it then sits that many dB
@@ -476,8 +481,10 @@ def check_video(
     """Check a video before you hand it over. It opens with READY, or NOT READY and a numbered list of
     problems: caption words that differ from the speech, captions that stay past a cut, cut edges that clip a
     word, lines in another language without subtitles, music joined between bar lines or inside a sung line,
-    a subject cut by the frame's edge in a cropped clip, and a render you changed in place without adopt. Fix
-    each and render again, or tell the user which one you leave and why. Then the measurements: loudness, peaks, silent stretches and cuts against the beat.
+    a subject cut by the frame's edge in a cropped clip, a picture that stands still for over half the video while
+    only the captions change, and a render you changed in place without adopt. Fix each and render again, or tell
+    the user which one you leave and why. Then the measurements: still stretches of the picture, loudness, peaks,
+    silent stretches and cuts against the beat.
     It reads the captions on screen whoever drew them, vidx or you, so it takes about a minute per minute of video."""
     from .capcheck import check_text
     return check_text(video, source, progress(ctx))

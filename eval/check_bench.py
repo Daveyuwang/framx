@@ -1,8 +1,8 @@
 """How well check_video tells a finished video from a broken one.
 
 All material is made on this Mac, so the truth is known: talks read by system voices from fixed scripts (three
-English voices, one Mandarin, one English talk with a French sentence in it), a synthetic song at 120 BPM in 4/4,
-and test-pattern footage. Each case renders a clip from them and then leaves it as it is or puts in one known
+English voices, one Mandarin, one English talk with a French sentence in it) over a plain picture with a square
+moving across its upper half, a synthetic song at 120 BPM in 4/4, and test-pattern footage. Each case renders a clip from them and then leaves it as it is or puts in one known
 defect, either through vidx (an agent's mistake in the edit) or after vidx (another tool changed the file, so
 vidx's render record no longer matches it). The check should say READY on clean clips and NOT READY, naming the
 defect, on the others. Clean clips' captions are also compared with the script, so a flag on a clean clip can be
@@ -77,9 +77,13 @@ def write_wav(path, x: np.ndarray, rate=SR):
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes(y.tobytes())
 
 
-def to_video(wav: Path, mp4: Path, color="0x22313f"):
+def to_video(wav: Path, mp4: Path, color="0x22313f", moving=True):
+    """The talk over a plain picture; with `moving`, a square crosses its upper half, clear of the captions, so the
+    picture is not one still card (which check_video reports)."""
+    square = ["-f", "lavfi", "-i", "color=c=0xe6e6e6:s=80x80:r=30", "-filter_complex",
+              "[0:v][2:v]overlay=x='mod(t*120,1200)':y=200[v]", "-map", "[v]", "-map", "1:a"] if moving else []
     subprocess.run([ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=1280x720:r=30", "-i", str(wav),
-                    "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(mp4)], check=True)
+                    *square, "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(mp4)], check=True)
 
 
 def make_talks(src: Path) -> dict:
@@ -107,6 +111,10 @@ def make_talks(src: Path) -> dict:
         meta.write_text(json.dumps(lines))
         to_video(src / "mixed.wav", mp4)
     talks["mixed"] = {"video": mp4, "lines": json.loads(meta.read_text())}
+    mp4 = src / "card.mp4"  # the first talk over the plain picture alone: a voice over one still card
+    if not mp4.exists():
+        to_video(src / "teams.wav", mp4, moving=False)
+    talks["card"] = {"video": mp4, "lines": talks["teams"]["lines"]}
     return talks
 
 
@@ -288,6 +296,20 @@ def cases(talks: dict, song: Path, footage: Path) -> list:
         return timeline_render(tl, OUT / "clips" / "music" / ("offbar.mp4" if offbar else "onbar.mp4")), None, None
     out += [("music/on-bar", None, "vidx", lambda: montage(False)),
             ("music/off-bar", "music_off_bar", "vidx", lambda: montage(True))]
+
+    def card(variant: str):
+        """Six sentences of a talk over one still card: as it is, after another tool, and with a waveform of the voice."""
+        v, lines = talks["card"]["video"], talks["card"]["lines"]
+        idx = edit.Index(v)
+        cuts = edit.plan(idx, [[lines[0]["s"], lines[5]["e"]]])["cuts"]
+        tl = {"video": [{"source": str(v), "in": s, "out": e} for s, e in cuts], "size": "1280x720", "captions": True}
+        if variant == "waveform":
+            tl["overlays"] = [{"waveform": "voices", "box": [0.1, 0.3, 0.8, 0.2]}]
+        f = timeline_render(tl, OUT / "clips" / "card" / ("waveform.mp4" if variant == "waveform" else "card.mp4"))
+        return (remux(f, OUT / "clips" / "card" / "external-card.mp4") if variant == "external" else f), None, None
+    out += [("still/card", "still_picture", "vidx", lambda: card("card")),
+            ("still/external-card", "still_picture", "after vidx", lambda: card("external")),
+            ("still/waveform", None, "vidx", lambda: card("waveform"))]
     return out
 
 

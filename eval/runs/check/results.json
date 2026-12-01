@@ -7,7 +7,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 6.8,
+  "check_s": 7.9,
   "problems": [],
   "video": "teams/clean.mp4"
  },
@@ -19,7 +19,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 5.9,
+  "check_s": 6.6,
   "problems": [],
   "video": "teams/external-clean.mp4"
  },
@@ -33,7 +33,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.2,
+  "check_s": 6.5,
   "problems": [
    "video clip 1: the edge at 7.38 cuts into 'big.', which sounds from 7.27 to 7.67"
   ],
@@ -49,7 +49,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.8,
+  "check_s": 6.2,
   "problems": [
    "speech stops abruptly at 5.79 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
   ],
@@ -65,9 +65,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.4,
+  "check_s": 8.4,
   "problems": [
-   "wrong caption words: 7.30-9.00 \"we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 6.20-9.00 \"The first week, we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
   "video": "teams/wrong-caption.mp4"
  },
@@ -81,9 +81,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.1,
+  "check_s": 6.9,
   "problems": [
-   "wrong caption words: 7.30-9.00 \"we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 6.20-9.00 \"The first week, we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "teams/external-wrong-caption.mp4"
  },
@@ -97,9 +97,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.5,
+  "check_s": 6.2,
   "problems": [
-   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 5 lines); render them from the transcript, or move the subtitles by that much"
+   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 4 lines); render them from the transcript, or move the subtitles by that much"
   ],
   "video": "teams/late-captions.mp4"
  },
@@ -113,9 +113,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.2,
+  "check_s": 6.7,
   "problems": [
-   "the sound is clipped: 509 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+   "the sound is clipped: 514 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
   ],
   "video": "teams/loud.mp4"
  },
@@ -130,7 +130,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.4,
+  "check_s": 6.9,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 5.3-8.3 s inside the video; cut the gap out, or put sound under it",
    "speech stops abruptly at 5.33 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
@@ -145,7 +145,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 5.8,
+  "check_s": 6.4,
   "problems": [],
   "video": "garden/clean.mp4"
  },
@@ -157,7 +157,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 4.8,
+  "check_s": 6.1,
   "problems": [],
   "video": "garden/external-clean.mp4"
  },
@@ -171,7 +171,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.3,
+  "check_s": 6.1,
   "problems": [
    "video clip 1: the edge at 8.11 cuts into 'thumb.', which sounds from 8.01 to 8.45"
   ],
@@ -187,7 +187,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.6,
+  "check_s": 5.4,
   "problems": [
    "speech stops abruptly at 5.46 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
   ],
@@ -203,9 +203,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.1,
+  "check_s": 6.2,
   "problems": [
-   "wrong caption words: 9.60-11.00 \"only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 8.40-11.00 \"Her tomatoes were the only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
   "video": "garden/wrong-caption.mp4"
  },
@@ -219,9 +219,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.4,
+  "check_s": 5.9,
   "problems": [
-   "wrong caption words: 9.60-11.00 \"only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 8.40-11.00 \"Her tomatoes were the only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "garden/external-wrong-caption.mp4"
  },
@@ -235,9 +235,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.3,
+  "check_s": 5.5,
   "problems": [
-   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 6 lines); render them from the transcript, or move the subtitles by that much"
+   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 4 lines); render them from the transcript, or move the subtitles by that much"
   ],
   "video": "garden/late-captions.mp4"
  },
@@ -251,9 +251,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.1,
+  "check_s": 6.0,
   "problems": [
-   "the sound is clipped: 955 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+   "the sound is clipped: 972 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
   ],
   "video": "garden/loud.mp4"
  },
@@ -268,7 +268,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.2,
+  "check_s": 6.5,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 5.5-8.6 s inside the video; cut the gap out, or put sound under it",
    "speech stops abruptly at 5.54 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
@@ -283,7 +283,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 3,
-  "check_s": 6.6,
+  "check_s": 6.7,
   "problems": [],
   "video": "ocean/clean.mp4"
  },
@@ -309,7 +309,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.7,
+  "check_s": 6.5,
   "problems": [
    "video clip 1: the edge at 7.81 cuts into 'light.', which sounds from 7.64 to 8.17"
   ],
@@ -325,7 +325,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.9,
+  "check_s": 6.0,
   "problems": [
    "speech stops abruptly at 5.36 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
   ],
@@ -341,9 +341,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.6,
+  "check_s": 6.9,
   "problems": [
-   "wrong caption words: 5.90-7.50 \"Lighthouse have mapped less of\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 5.90-9.00 \"Lighthouse have mapped less of the sea floor than the moon.\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
   "video": "ocean/wrong-caption.mp4"
  },
@@ -357,9 +357,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.1,
+  "check_s": 6.5,
   "problems": [
-   "wrong caption words: 5.90-7.50 \"Lighthouse have mapped less of\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 5.90-9.00 \"Lighthouse have mapped less of the sea floor than the moon.\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "ocean/external-wrong-caption.mp4"
  },
@@ -373,9 +373,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.9,
+  "check_s": 6.3,
   "problems": [
-   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 6 lines); render them from the transcript, or move the subtitles by that much"
+   "captions are out of time with the speech: they show 1.3 s behind the speech (the median over 4 lines); render them from the transcript, or move the subtitles by that much"
   ],
   "video": "ocean/late-captions.mp4"
  },
@@ -389,9 +389,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.9,
+  "check_s": 6.7,
   "problems": [
-   "the sound is clipped: 201 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+   "the sound is clipped: 230 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
   ],
   "video": "ocean/loud.mp4"
  },
@@ -406,7 +406,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 7.4,
+  "check_s": 7.1,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 6.2-9.2 s inside the video; cut the gap out, or put sound under it",
    "speech stops abruptly at 6.15 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
@@ -421,7 +421,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 13.0,
+  "check_s": 15.0,
   "problems": [],
   "video": "zh/clean.mp4"
  },
@@ -433,7 +433,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 12.5,
+  "check_s": 14.5,
   "problems": [],
   "video": "zh/external-clean.mp4"
  },
@@ -447,7 +447,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 12.7,
+  "check_s": 14.8,
   "problems": [
    "video clip 1: the edge at 20.29 cuts into '组。', which sounds from 20.22 to 20.52"
   ],
@@ -463,7 +463,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 11.9,
+  "check_s": 14.1,
   "problems": [
    "speech stops abruptly at 15.39 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
   ],
@@ -479,9 +479,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 13.4,
+  "check_s": 15.4,
   "problems": [
-   "wrong caption words: 15.80-19.10 \"灰周，我们取消了大部分会议\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 15.80-20.70 \"灰周，我们取消了大部分会议 没有人觉得少了什么\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
   "video": "zh/wrong-caption.mp4"
  },
@@ -495,9 +495,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 12.7,
+  "check_s": 16.2,
   "problems": [
-   "wrong caption words: 15.80-19.10 \"灰周，我们取消了大部分会议\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct them with fix_words"
+   "wrong caption words: 15.80-20.70 \"灰周，我们取消了大部分会议 没有人觉得少了什么\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "zh/external-wrong-caption.mp4"
  },
@@ -511,9 +511,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 12.4,
+  "check_s": 17.3,
   "problems": [
-   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 10 lines); render them from the transcript, or move the subtitles by that much"
+   "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 5 lines); render them from the transcript, or move the subtitles by that much"
   ],
   "video": "zh/late-captions.mp4"
  },
@@ -528,9 +528,9 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 12.5,
+  "check_s": 17.1,
   "problems": [
-   "the sound is clipped: 1135 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing",
+   "the sound is clipped: 1056 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing",
    "speech stops abruptly at 15.62 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
   ],
   "video": "zh/loud.mp4"
@@ -546,7 +546,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 13.2,
+  "check_s": 17.0,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 12.9-16.0 s inside the video; cut the gap out, or put sound under it",
    "speech stops abruptly at 12.94 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
@@ -561,7 +561,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.1,
+  "check_s": 7.0,
   "problems": [],
   "video": "mixed/subtitled.mp4"
  },
@@ -575,7 +575,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 3.8,
+  "check_s": 5.2,
   "problems": [
    "video clip 1: French speech at 3.27-6.55 s has no subtitle (\"Bonjour mes amis, le café est prêt et il fait beau aujourd'h\"): add one to the timeline's subtitles, in English"
   ],
@@ -589,7 +589,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 0.2,
+  "check_s": 10.8,
   "problems": [],
   "video": "music/onbar.mp4"
  },
@@ -603,10 +603,54 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 0.2,
+  "check_s": 10.8,
   "problems": [
    "audio 1: leaves the song at 16.37 s, between bar lines (nearest bar 15.99 s): end on a bar, or fade out"
   ],
   "video": "music/offbar.mp4"
+ },
+ {
+  "case": "still/card",
+  "defect": "still_picture",
+  "via": "vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "still_picture"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 9.1,
+  "problems": [
+   "the picture stands still for 15.0 s of the 15.5 s (0.0-15.0 s): nothing in the frame changes but the captions, so a viewer has nothing to watch. Give the voice something that moves with it: a waveform overlay ({\"waveform\": \"voices\", \"box\": [x, y, width, height]}, clear of the captions), a new card or picture for each part of what is said, or pictures or footage under the voice that you find or make; or tell the user why the picture stays still"
+  ],
+  "video": "card/card.mp4"
+ },
+ {
+  "case": "still/external-card",
+  "defect": "still_picture",
+  "via": "after vidx",
+  "verdict": "NOT READY",
+  "kinds": [
+   "still_picture"
+  ],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 9.2,
+  "problems": [
+   "the picture stands still for 15.0 s of the 15.5 s (0.0-15.0 s): nothing in the frame changes but the captions, so a viewer has nothing to watch. Give the voice something that moves with it: a waveform overlay ({\"waveform\": \"voices\", \"box\": [x, y, width, height]}, clear of the captions), a new card or picture for each part of what is said, or pictures or footage under the voice that you find or make; or tell the user why the picture stays still"
+  ],
+  "video": "card/external-card.mp4"
+ },
+ {
+  "case": "still/waveform",
+  "defect": null,
+  "via": "vidx",
+  "verdict": "READY",
+  "kinds": [],
+  "right": true,
+  "caption_errors_vs_script": null,
+  "check_s": 9.9,
+  "problems": [],
+  "video": "card/waveform.mp4"
  }
 ]

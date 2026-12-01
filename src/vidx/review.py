@@ -132,6 +132,8 @@ def state(out: str) -> dict:
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": [{"i": k, **{key: o[key] for key in ("kind", "start", "end") if key in o},
                           **({"text": o["text"], "position": o["position"]} if o["kind"] == "text"
+                             else {"name": f"Waveform of the {o['waveform']}", "waveform": o["waveform"], "box": o["box"]}
+                             if o["kind"] == "waveform"
                              else {"name": Path(o["path"]).name, "path": o["path"], "box": o["box"], "still": o["still"]})}
                          for k, o in enumerate(n["overlays"])],
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},

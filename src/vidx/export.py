@@ -2,7 +2,8 @@
 Resolve, OpenTimelineIO for Premiere Pro and Resolve, and the captions as an .srt. The clips point at the
 original files, so grading starts from the source. What an editing app cannot take as vidx drew it comes
 along another way, and the result says how: title cards and plain colours as stills of the render, held
-frames as stills of the source, text on screen as markers, captions as the .srt."""
+frames as stills of the source, text on screen as markers, captions as the .srt; waveforms of the sound are
+left out and named in the notes."""
 import itertools
 import json
 import subprocess
@@ -120,6 +121,11 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         out.append(f"Held frames are stills of the source frame ({clips(lambda c: c['kind'] == 'freeze')}).")
     if any(o["kind"] == "text" for o in n["overlays"]):
         out.append("Text on screen is a marker with its words and times: set it in the editor's own titles.")
+    waves = [(k, o) for k, o in enumerate(n["overlays"], 1) if o["kind"] == "waveform"]
+    if waves:
+        out.append("Waveforms of the sound are left out (" + "; ".join(
+            f"overlay {k}, of the {o['waveform']}, {o['start']:.2f}-{o['end']:.2f} s" for k, o in waves)
+            + "): draw them with the editor's own audio visualizer, or keep the render's picture.")
     if any(c["kind"] == "clip" and c["focus"] == "follow" for c in video):
         out.append(f"vidx moved the crop to follow the subject in {clips(lambda c: c['kind'] == 'clip' and c['focus'] == 'follow')}; "
                    "here the crop is centred, so reframe them.")
@@ -303,6 +309,8 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
         if o["kind"] == "text":
             host[4].append(ET.Element("marker", start=secs(local), duration=secs(e - s), value=o["text"] or "text"))
             continue
+        if o["kind"] == "waveform":  # nothing in the project draws it: notes_for lists it
+            continue
         f = files(o["path"])
         inner = None
         if o["still"]:
@@ -449,6 +457,8 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
         s, e = Fraction(str(o["start"])), Fraction(str(o["end"]))
         if o["kind"] == "text":
             markers.append(_marker(o["text"] or "text", s, e - s, fps))
+            continue
+        if o["kind"] == "waveform":
             continue
         clip = _clip(Path(o["path"]).name, o["path"], 0 if o["still"] else files.grid(o["path"], Fraction(str(o["in"]))), e - s, fps, files)
         clip["metadata"]["vidx"] = {"box": o["box"], "opacity": o["opacity"]}

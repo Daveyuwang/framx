@@ -24,6 +24,7 @@ KINDS = (  # (kind, how it reads, what a problem's text says)
     ("music_off_bar", "music joined between bar lines", r"between bar lines"),
     ("music_mid_phrase", "music joined inside a sung phrase", r"middle of a sung phrase"),
     ("subject_cut", "a subject cut by the frame's edge", r"cut by the frame's"),
+    ("still_picture", "a picture that stands still under the voice", r"the picture stands still for"),
 )
 READS = {k: r for k, r, _ in KINDS}
 

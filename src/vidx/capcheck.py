@@ -127,8 +127,9 @@ def band_top(rec: dict | None) -> float:
 
 
 def ocr_lines(video: Path, lang: str = "en", top: float = BAND) -> list[list[dict]]:
-    """Per frame of the picture from `top` (a share of its height) down, FPS frames a second: [{text, conf, y}],
-    with y measured up from the bottom of that part. Read as the video's language, and English."""
+    """Per frame of the picture from `top` (a share of its height) down, FPS frames a second: [{text, conf, y, box}],
+    with y measured up from the bottom of that part and box its [x, y, width, height] there. Read as the video's
+    language, and English."""
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf",  # full resolution: downscaling turns "I" into "U"
                         f"fps={FPS},crop=iw:ih*{1 - top:.4f}:0:ih*{top:.4f}", f"{tmp}/f%05d.png"], check=True)
@@ -136,12 +137,13 @@ def ocr_lines(video: Path, lang: str = "en", top: float = BAND) -> list[list[dic
         langs = ",".join(dict.fromkeys([OCR_LANGUAGES.get(lang, "en-US"), "en-US"]))
         out = subprocess.run([ocr_tool()], input=paths, capture_output=True, text=True, check=True,
                              env={**os.environ, "VIDX_OCR_LANGUAGES": langs}).stdout.splitlines()
-    return [[{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1]} for l in json.loads(line)["lines"] if "text" in l]
-            for line in out]
+    return [[{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1], "box": l["box"]}
+             for l in json.loads(line)["lines"] if "text" in l] for line in out]
 
 
 def ocr_events(frames: list[list[dict]]) -> list[dict]:
-    """Caption candidates: runs of the same OCR line, with lines shown together joined top to bottom."""
+    """Caption candidates: runs of the same OCR line, with lines shown together joined top to bottom, and where
+    each line was read (boxes, as ocr_lines gives them)."""
     open_runs, events = {}, []
     for i, lines in enumerate(frames + [[]]):
         t = i / FPS
@@ -150,7 +152,7 @@ def ocr_events(frames: list[list[dict]]) -> list[dict]:
             if key not in now:
                 events.append({**open_runs.pop(key), "t1": round(t, 2)})
         for key, l in now.items():
-            open_runs.setdefault(key, {"t0": round(t, 2), "text": l["text"], "key": key, "y": l["y"]})
+            open_runs.setdefault(key, {"t0": round(t, 2), "text": l["text"], "key": key, "y": l["y"], "box": l.get("box")})
     merged = []  # OCR flicker splits one line into runs a frame or two apart
     for e in sorted(events, key=lambda e: e["t0"]):
         prev = next((m for m in reversed(merged[-4:]) if m["key"] == e["key"]), None)
@@ -165,8 +167,15 @@ def ocr_events(frames: list[list[dict]]) -> list[dict]:
             g["lines"].append(e)
         else:
             grouped.append({"t0": e["t0"], "t1": e["t1"], "lines": [e]})
-    return [{"t0": g["t0"], "t1": g["t1"], "text": " ".join(l["text"] for l in sorted(g["lines"], key=lambda l: -l["y"]))}
+    return [{"t0": g["t0"], "t1": g["t1"], "text": " ".join(l["text"] for l in sorted(g["lines"], key=lambda l: -l["y"])),
+             "boxes": [l["box"] for l in g["lines"] if l["box"]]}
             for g in grouped if 0.3 <= g["t1"] - g["t0"] <= STATIC]
+
+
+def caption_boxes(events: list[dict], top: float) -> list[list[float]]:
+    """Where each caption candidate's lines were read, as [left, top, right, bottom] shares of the whole frame, from
+    OCR boxes in the part read from `top` down (origin at its bottom left)."""
+    return [[x, top + (1 - top) * (1 - y - h), x + w, top + (1 - top) * (1 - y)] for e in events for x, y, w, h in e["boxes"]]
 
 
 def asr_words(audio, report, lang: str = "en") -> list[dict]:
@@ -424,7 +433,8 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     r = find(events, words, cut_times, joins if rec else None)
     guarded = rec and rec.get("caption_box") and not r["captions"] and ocr_reads(rec["cues"], lang)
     r.update(band=top, unread=unread(events, rec["cues"], hidden_spans(rec)) if guarded else [],
-             subtitles=bool(rec and (rec.get("timeline") or {}).get("subtitles")))
+             subtitles=bool(rec and (rec.get("timeline") or {}).get("subtitles")),
+             caption_boxes=caption_boxes(events, top))
     r["fix_in"] = unread_fix(rec, r["unread"]) if r["unread"] else None
     # The lines vidx's record says it drew. Without them, each flag is judged as in a file vidx did not render. In a
     # file changed outside vidx since (adopted), a line is taken as one vidx drew when half its words or more are
@@ -660,11 +670,13 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     if rec and rec.get("timeline"):  # measured again, so checks added since the render apply
         problems += timeline_findings(rec["timeline"], placed=bool(rec.get("caption_box")))
     problems += framing(v, rec)
+    still, still_details = still_picture(v, rec, r)
+    problems += still
     problems += sound_problems(v, rec)
     from . import lessons
     messages = [p["detail"] for p in problems]
     result = {"version": str(version), "findings": problems, "note": lessons.note(messages, exclude=v), "notice": notice,
-              "measurements": details + sound_report(str(v), rec)}
+              "measurements": details + still_details + sound_report(str(v), rec)}
     if rec:  # the editor opens outputs with a render record
         checks.save(v, record, result)
     lessons.log(v, messages, (rec or {}).get("settings", {}).get("purpose"))
@@ -914,3 +926,98 @@ def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follo
                                    f"{run_start:.1f}-{t:.1f} s: {fix}", run_start, t, track=f"video clip {k}"))
             run_start = None
     return out
+
+
+STILL_RATE = 2      # pictures a second the still check compares
+STILL_WIDTH = 160   # pixels across: a small picture-in-picture or a thin waveform still shows its movement
+MOVES = 1.0         # mean change in grey level over the 4x4 block of the frame that changes most: movement
+NEW_PICTURE = 0.10  # share of the frame that changes at once at a cut or a new card
+SUSTAINED = 4       # changes in a row (2 s) that make movement, unlike a label swapped or a title fading in on a card
+STILL_NOTE = 3.0    # a still stretch this long is measured
+STILL_LONG = 10.0   # one this long and over half the video is a problem
+# On four rounds of an agent benchmark (40 clips) these flagged the four Mandarin readings delivered as one card with
+# changing captions (39 of 40 s still) and no other clip; a keynote with a small speaker inset and an audiogram with
+# a thin waveform never stood still, and end cards measured 2 to 8 s.
+
+
+def still_spans(change, area) -> list[tuple[float, float]]:
+    """Where the picture stands still, as (start, end) seconds, from each pair of frames 1/STILL_RATE s apart: how much
+    its most changed block changes and what share of the frame changes. A change breaks a still stretch when it changes
+    NEW_PICTURE of the frame or more (a cut, a new card) or when SUSTAINED pairs in a row change (movement); a few
+    changes in a small part of the frame, such as a label swapped on a card, do not."""
+    moving = [c >= MOVES for c in change]
+    breaks, k = [False] * len(moving), 0
+    while k < len(moving):
+        if not moving[k]:
+            k += 1
+            continue
+        j = k
+        while j < len(moving) and moving[j]:
+            j += 1
+        for i in range(k, j):
+            breaks[i] = j - k >= SUSTAINED or area[i] >= NEW_PICTURE
+        k = j
+    out, start = [], None
+    for i, b in enumerate([*breaks, True]):
+        if not b and start is None:
+            start = i
+        elif b and start is not None:
+            out.append((start / STILL_RATE, i / STILL_RATE))
+            start = None
+    return out
+
+
+def still_mask(rec: dict | None, r: dict, h: int, w: int) -> np.ndarray:
+    """The part of a (h, w) frame the still check leaves out, where captions change while the picture stands still:
+    the caption band a render drew, 2% wider each way, or, for the agent's own caption_file (drawn anywhere) and a
+    file with no captions vidx drew, everywhere OCR read a caption line in the whole video. Never frame by frame: a
+    caption OCR missed for a moment would read as movement."""
+    m = np.zeros((h, w), bool)
+    box = rec and rec.get("caption_box")
+    if box and list(box) != [0.0, 1.0]:
+        m[max(0, int((box[0] - 0.02) * h)):min(h, int(np.ceil((box[1] + 0.02) * h))), :] = True
+        return m
+    for left, top, right, bottom in r.get("caption_boxes") or []:
+        m[max(0, int((top - 0.01) * h)):min(h, int(np.ceil((bottom + 0.01) * h))),
+          max(0, int((left - 0.01) * w)):min(w, int(np.ceil((right + 0.01) * w)))] = True
+    return m
+
+
+def still_picture(video: Path, rec: dict | None, r: dict) -> tuple[list[dict], list[str]]:
+    """(problems, measurements): where nothing in the frame but the captions changes. A still stretch of STILL_NOTE s
+    is measured; one of STILL_LONG s that is over half the video is a problem: a voice over one unchanging card."""
+    p = probe(video)
+    if not p["width"] or not p["duration"]:
+        return [], []
+    h = max(4, round(p["height"] * STILL_WIDTH / p["width"] / 2) * 2)
+    raw = subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-an", "-vf",
+                          f"fps={STILL_RATE},scale={STILL_WIDTH}:{h},format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True).stdout
+    size = h * STILL_WIDTH
+    frames = np.frombuffer(raw[:len(raw) // size * size], np.uint8).reshape(-1, h, STILL_WIDTH).astype(np.int16)
+    keep = ~still_mask(rec, r, h, STILL_WIDTH)
+    if len(frames) < 2 or keep.mean() < 0.2:
+        return [], []
+    d = np.abs(np.diff(frames, axis=0))
+    bh, bw, change = h // 4, STILL_WIDTH // 4, np.zeros(len(d))
+    for i in range(4):
+        for j in range(4):
+            k = keep[i * bh:(i + 1) * bh, j * bw:(j + 1) * bw]
+            if k.mean() >= 0.2:  # a block mostly under the captions says little
+                change = np.maximum(change, d[:, i * bh:(i + 1) * bh, j * bw:(j + 1) * bw][:, k].mean(axis=1))
+    area = (d[:, keep] > 12).mean(axis=1)
+    spans = [(a, b) for a, b in still_spans(change, area) if b - a >= STILL_NOTE]
+    if not spans:
+        return [], []
+    dur = p["duration"]
+    a, b = max(spans, key=lambda s: s[1] - s[0])
+    details = [f"picture still (nothing but the captions changes) for {STILL_NOTE:g} s or more at "
+               + ", ".join(f"{s:.1f}-{e:.1f}" for s, e in spans[:8]) + f" s, the longest {b - a:.1f} s of {dur:.1f} s"]
+    if b - a < STILL_LONG or b - a <= dur / 2:
+        return [], details
+    return [finding("Picture stands still",
+                    f"the picture stands still for {b - a:.1f} s of the {dur:.1f} s ({a:.1f}-{b:.1f} s): nothing in the "
+                    "frame changes but the captions, so a viewer has nothing to watch. Give the voice something that "
+                    'moves with it: a waveform overlay ({"waveform": "voices", "box": [x, y, width, height]}, clear of the '
+                    "captions), a new card or picture for each part of what is said, or pictures or footage under the "
+                    "voice that you find or make; or tell the user why the picture stays still", a, b)], details

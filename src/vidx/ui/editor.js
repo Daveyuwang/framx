@@ -1351,8 +1351,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         }, o.removed ? "Restore" : "Remove")),
       o.removed ? null : h("div", { class: "times" },
         "From", time(idx, "start", `Start of ${o.name}, seconds`, o.start),
-        "to", time(idx, "end", `End of ${o.name}, seconds`, o.end), "s,",
-        h("select", {
+        "to", time(idx, "end", `End of ${o.name}, seconds`, o.end), o.kind === "waveform" ? "s" : "s,",
+        o.kind === "waveform" ? null : h("select", {
           "aria-label": `Where ${o.name} sits`,
           onchange: (e) => { const at = PLACES.find(([v]) => v === e.target.value); if (at) mutate((n) => { n.overlays[idx].box = [...at[2]]; }); },
         }, [
@@ -1361,7 +1361,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ]))))).filter(Boolean);
     const busy = !!ui.busy;
     return [
-      h("h3", {}, "Pictures and held frames"),
+      h("h3", {}, draft().overlays.some((o) => o.kind === "waveform") ? "Pictures, waveforms and held frames" : "Pictures and held frames"),
       ...rows,
       h("div", { class: "button-row" },
         h("button", { type: "button", disabled: busy, onclick: addPicture }, icon("plus"), "Add a picture at the playhead…"),

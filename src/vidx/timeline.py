@@ -3,7 +3,7 @@ choice here. It checks the timeline, works every time out to the frame, and says
 
     {"size": "1080x1920", "fps": 30, "purpose": "...",
      "video": [clips, played in order],
-     "overlays": [pictures, videos and text drawn over the video],
+     "overlays": [pictures, videos, text and waveforms of the sound drawn over the video],
      "audio": [music, voice-over and effects],
      "captions": true, "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters",
      "caption_file": "the agent's own .ass script, burned in over the picture"}
@@ -563,11 +563,20 @@ def normalize(tl: dict) -> dict:
             raise ValueError(f"{what}: end {e:g} must come after start {s:g}")
         return round(s, 3), round(min(e, duration), 3)
 
+    def box_of(o, what, default) -> list[float]:
+        box = o.get("box", default)
+        if not isinstance(box, (list, tuple)) or len(box) != 4 \
+                or not all(0 <= num(b, f"{what} box") <= 1 for b in box) or box[2] <= 0 or box[3] <= 0:
+            raise ValueError(f"{what}: box: give [x, y, width, height] as fractions of the picture")
+        if round(float(box[2]) * w) < 2 or round(float(box[3]) * h) < 2:
+            raise ValueError(f"{what}: box is too small to draw at {w}x{h}")
+        return [float(b) for b in box]
+
     overlays = []
     for n, o in enumerate(tl.get("overlays") or [], 1):
         what = f"overlay {n}"
         if not isinstance(o, dict):
-            raise ValueError(f'{what}: give an object with "text", or "source" or "image" with a "box"')
+            raise ValueError(f'{what}: give an object with "text", "waveform", or "source" or "image" with a "box"')
         s, e = span(o, what)
         out = {"start": s, "end": e, "fade": num(o.get("fade", 0), f"{what} fade", 0, 5),
                "opacity": num(o.get("opacity", 1), f"{what} opacity", 0, 1)}
@@ -581,21 +590,25 @@ def normalize(tl: dict) -> dict:
             out.update(kind="text", text=str(o["text"]).strip(), position=pos, size=num(o.get("size", 0.06), f"{what} size", 0.01, 0.4),
                        color=colour(o.get("color", "#FFFFFF"), f"{what} color"), bold=bool(o.get("bold", True)),
                        background=colour(o["background"], f"{what} background") if o.get("background") else None)
+        elif o.get("waveform"):
+            which = "voices" if o["waveform"] is True else o["waveform"]
+            if which not in ("voices", "mix"):
+                raise ValueError(f'{what}: waveform: give "voices" (the speech alone) or "mix" (all the sound)')
+            if which == "voices" and not (any(c["kind"] == "clip" and not c["mute"] for c in video)
+                                          or any(isinstance(a, dict) and a.get("role") == "voice" for a in tl.get("audio") or [])):
+                raise ValueError(f'{what}: waveform "voices": no clip plays its own sound and no audio track has the role '
+                                 'voice, so there is no voice to draw; give "mix" to draw all the sound')
+            out.update(kind="waveform", waveform=which, box=box_of(o, what, [0.1, 0.4, 0.8, 0.2]),
+                       color=colour(o.get("color", "#FFFFFF"), f"{what} color"))
         elif o.get("source") or o.get("image"):
             src = info(o.get("source") or o.get("image"), what)
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
-            box = o.get("box", [0.6, 0.6, 0.35, 0.35])
-            if not isinstance(box, (list, tuple)) or len(box) != 4 \
-                    or not all(0 <= num(b, f"{what} box") <= 1 for b in box) or box[2] <= 0 or box[3] <= 0:
-                raise ValueError(f"{what}: box: give [x, y, width, height] as fractions of the picture")
-            if round(float(box[2]) * w) < 2 or round(float(box[3]) * h) < 2:
-                raise ValueError(f"{what}: box is too small to draw at {w}x{h}")
-            out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"], box=[float(b) for b in box],
+            out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"], box=box_of(o, what, [0.6, 0.6, 0.35, 0.35]),
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
             out["in"] = num(o.get("in", 0), f"{what} in", 0, None if src["still"] else src["duration"])
         else:
-            raise ValueError(f"{what}: give \"text\", or \"source\" or \"image\" with a \"box\"")
+            raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
         overlays.append(out)
 
     audio = []
@@ -746,7 +759,8 @@ def describe(n: dict) -> str:
         tr = f", {c['transition']['type']} {c['transition']['frames'] / float(rate(n)):.2f} s from clip {k - 1}" if c["transition"] else ""
         lines.append(f"  {k}. {s:.2f}-{e:.2f} {what}{tr}")
     for k, o in enumerate(n["overlays"], 1):
-        what = f'text "{o["text"]}"' if o["kind"] == "text" else f"{name(o['path'])} in box {o['box']}"
+        what = f'text "{o["text"]}"' if o["kind"] == "text" else f"waveform of the {o['waveform']} in box {o['box']}" \
+            if o["kind"] == "waveform" else f"{name(o['path'])} in box {o['box']}"
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
     own = n.get("caption_file")
     if own:
