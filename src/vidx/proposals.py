@@ -11,6 +11,16 @@ from pathlib import Path
 from . import edit, feedback, review, runs, timeline
 from .render import _defaults, index_of, record_path, render_timeline, review_settings, save_record, speech_of
 
+CAPTION_LOOK = (
+    "caption_style is the caption look. Give only the keys you change; a key set to null goes back to vidx's "
+    "default. size: 0.5 to 2, 1 is the default. position: where the bottom of the captions sits, 0.1 to 0.98 "
+    "(0 top, 1 bottom). background: a box behind them, \"#RRGGBB\" or \"#RRGGBBAA\". color: the text, \"#RRGGBB\", "
+    "white by default. highlight: the colour of the spoken word, or of the key words when keywords are given, "
+    "\"#RRGGBB\", yellow by default (off for Chinese or Japanese speech); false for none. keywords: 1 to 30 words or short phrases to colour instead of "
+    f"the spoken word. font: one of {', '.join(timeline.CAPTION_FONTS)}. area: [left, right], the span of the "
+    "width the captions are centred in, as fractions at least 0.3 apart, such as beside a picture-in-picture."
+)
+
 
 def draft_speech(n, fixes):
     """Selected sentences in source seconds, including trims and the user's pending spellings."""
@@ -28,6 +38,17 @@ def draft_speech(n, fixes):
                               edit.join([replacements.get((idx.source, k), w["w"]) for k, w in words])])
         rows.append({"track": track, "source": idx.source, "lines": lines})
     return rows
+
+
+def revised(tl: dict, changes: dict) -> dict:
+    """The timeline with an agent's changes. Each change replaces its field, except a caption_style object, which
+    changes only the keys it gives: a key set to null goes back to vidx's default."""
+    out = {**tl, **changes}
+    look = changes.get("caption_style")
+    if isinstance(look, dict):
+        merged = {**(tl.get("caption_style") or {}), **look}
+        out["caption_style"] = {k: v for k, v in merged.items() if v is not None} or None
+    return out
 
 
 class Proposal:
@@ -71,6 +92,7 @@ class Proposal:
             "Return JSON only, with keys changes (only changed top-level timeline fields; for a changed track, "
             "give its complete array), at (seconds in the revised OUTPUT where the viewer should hear or see "
             "the change), and summary (a short sentence). For a question, reply with empty changes and a summary.\n"
+            f"{CAPTION_LOOK}\n"
             f"Timeline: {json.dumps(tl, ensure_ascii=False)}\n"
             f"Speech in the draft [first word onset, last word end, words], in SOURCE seconds: {json.dumps(speech, ensure_ascii=False)}\n"
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
@@ -99,9 +121,9 @@ class Proposal:
             self.run.emit("step", id="proposal-render", state="running", doing="Rendering the proposed edit")
             try:
                 at = float(proposal.get("at") or 0)
-                result = render_timeline({**self.timeline, **proposal["changes"]}, self.movie,
+                result = render_timeline(revised(self.timeline, proposal["changes"]), self.movie,
                                          private_record=self.record, fixes=self.body.get("fixes") or [], use_defaults=False)
-            except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as err:
+            except (TypeError, KeyError, AttributeError, IndexError, OverflowError, ValueError) as err:
                 raise ValueError(f"The agent returned an invalid timeline: {err}") from err
             self.run.emit("proposal", at=max(0, min(at, result["duration"]) - 2))
         return summary

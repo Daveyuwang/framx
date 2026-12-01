@@ -364,6 +364,8 @@ def render(
                                                        "the card lasts whatever the cuts leave, 1 to 3 s")] = None,
     audio: Annotated[list[dict] | None, Field(description="simple case: music or other sound to add, as in a "
                                                           "timeline's audio list")] = None,
+    caption_style: Annotated[dict | None, Field(description="how the captions look, as a timeline's caption_style "
+                                                            "below; default: the user's profile, else vidx's look")] = None,
     purpose: Annotated[str | None, Field(description="who the video is for and where it goes, such as 'LinkedIn reel "
                                                      "for managers'; picks the user's preferences and is kept for review")] = None,
     draft: Annotated[bool, Field(description="render fast at low quality, to look at with frames or shots")] = False,
@@ -374,7 +376,7 @@ def render(
 
     {"video": [clip, ...], "overlays": [...], "audio": [...], "size": "1080x1920", "fps": 30, "captions": true,
      "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
-     "snap": "beats"|"bars", "caption_style": {"size": 0.05, "position": 0.7}}
+     "snap": "beats"|"bars", "caption_style": {"keywords": ["life calendar"]}}
 
     video plays in order; each clip is one of
       {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
@@ -403,11 +405,19 @@ def render(
     there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
     ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to "loudness" LUFS (null keeps
     levels), with a limiter on the loudest peaks. Captions come from the transcripts of indexed clips and voice
-    tracks. By default they are bold white with an outline, and in a tall frame they sit above the band and clear
-    of the button column that TikTok, Reels and Shorts lay over the picture; leave the look alone unless the user
-    asks, since a box behind them ("background") reads as TV subtitles on a phone. "caption_style" changes their
-    height ("size", a fraction of the frame height), where their bottom edge sits ("position", 0 at the top to 1
-    at the bottom) and puts a box behind them. To change a caption's
+    tracks. By default they are heavy white type with an outline and a soft shadow, at most two rows broken
+    between phrases, with the word being spoken in yellow (Chinese and Japanese: PingFang, no word colour); in a
+    9:16 frame they sit above the bottom quarter and clear of the button column TikTok, Reels and Shorts lay over
+    the picture. "caption_style" changes the look: "keywords" (["mass extinction", "start today"]: a few one- to
+    three-word phrases that carry the point, about one caption in four, coloured in place of the spoken word; the
+    look most worth setting), "highlight" (the colour that marks them, or false for none), "color" (the text),
+    "font" (Arial Black, Arial, Helvetica Neue, Avenir Next, Futura, Georgia, PingFang SC, Hiragino Sans GB),
+    "size" (against the default: 1.2 is a fifth larger), "position" (where the bottom edge sits, 0 at the top to 1
+    at the bottom; in 9:16 keep it at 0.73 or less), "area" ([left, right] fractions of the width to
+    centre them in, beside an inset picture) and "background" (a box behind them, which reads as TV subtitles on a
+    phone). A key set to null goes back to vidx's default, also when the user's profile keeps one. Text at
+    "bottom" sits above the captions in a video that has them, where they would otherwise cover it; other text that covers them, and captions placed
+    under a phone app's buttons, are reported as problems. To change a caption's
     words, correct the transcript with fix_words and render again. For speech vidx does not transcribe (another
     language, a song), write the lines yourself: "subtitles": [{"start": s, "end": s, "text": "..."}], in output
     seconds, drawn like captions. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
@@ -415,12 +425,12 @@ def render(
     from .render import render as simple, render_timeline, report
     if timeline:
         tl = {**timeline, **{k: v for k, v in (("captions", captions), ("size", size), ("fit", fit), ("focus", focus),
-                                                ("purpose", purpose)) if v is not None}}
+                                                ("purpose", purpose), ("caption_style", caption_style)) if v is not None}}
         return report(render_timeline(tl, output, draft, dry_run))
     if not video or not cuts:
         raise ValueError("give video and cuts, or a timeline")
     return report(simple(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
-                         purpose, audio=audio, draft=draft, dry_run=dry_run))
+                         purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style))
 
 
 @tool(annotations=READ)
@@ -514,7 +524,8 @@ def remember(
                                                        "they answered feedback's question; needs purpose")] = None,
     settings: Annotated[dict | None, Field(description="defaults the user asked for, as in the app's review: size "
                                                        "(\"1080x1920\" or \"source\"), fit (crop, pad, blur), captions, "
-                                                       "caption_style, card (end card on or off), music (dB under the "
+                                                       "caption_style (its keywords and area belong to one video and "
+                                                       "are not kept), card (end card on or off), music (dB under the "
                                                        "voices), reframe (follow or still), duck, music_fade, snap "
                                                        "(beats or bars); render uses them for this purpose when you "
                                                        "leave them out")] = None,
@@ -533,12 +544,15 @@ def remember(
     if not rule.strip() and seconds is None and not settings and not reference:
         raise ValueError("give the rule as one short sentence, or seconds, settings, or reference")
     if settings:
+        if isinstance(settings.get("caption_style"), dict):
+            from .timeline import caption_style
+            caption_style(settings["caption_style"])  # its own error names the keys and fonts it takes
         bad = [k for k in settings if k not in fb.CHECKS or not fb.CHECKS[k](settings[k])]
         if bad:
             raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
                              "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
-                             "background}), music (dB under the voices), reframe (follow, still), music_fade (seconds), "
-                             "snap (beats or bars)")
+                             "background, color, highlight, font}), music (dB under the voices), reframe (follow, still), "
+                             "music_fade (seconds), snap (beats or bars)")
     sources = fb.edit_sources()
     if review and review not in sources:
         raise LookupError(f"no review {review}: feedback names the reviews, such as e3")

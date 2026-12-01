@@ -91,7 +91,7 @@ export function createDraft(st) {
   const set = {
     ...st.settings,
     focus: Array.isArray(st.settings.focus) ? [...st.settings.focus] : st.settings.focus,
-    caption_style: st.settings.caption_style ? { ...st.settings.caption_style } : null,
+    caption_style: structuredClone(st.settings.caption_style || null),
   };
   if (st.source_size && (!set.size || set.size === st.source_size)) set.size = "source";
   return {
@@ -106,6 +106,29 @@ export function createDraft(st) {
     set,
     note: "",
   };
+}
+
+const HIGHLIGHT = "#FFD60A"; // vidx's own highlight colour
+
+// Change part of the caption look, keeping every other key the agent or the user set.
+export function restyle(set, change) {
+  set.caption_style = { ...set.caption_style, ...change };
+}
+
+// Whether the captions colour words. With no highlight of its own, vidx colours the key words when there are any,
+// else the spoken word unless the speech is Chinese or Japanese (the state's caption_highlight_default).
+export function highlighted(set) {
+  const cs = set.caption_style || {};
+  if (cs.highlight === false) return false;
+  return Boolean(cs.highlight) || Boolean(cs.keywords?.length) || set.caption_highlight_default !== false;
+}
+
+// Highlights turned back on take the colour the clip was rendered with, else vidx's own default where it colours words.
+export function setHighlight(st, set, on) {
+  const saved = st.settings.caption_style?.highlight;
+  const byDefault = highlighted({ ...set, caption_style: { ...set.caption_style, highlight: null } });
+  const colour = typeof saved === "string" ? saved : byDefault ? null : HIGHLIGHT;
+  restyle(set, { highlight: on ? colour : false });
 }
 
 export function createHistory(initial) {

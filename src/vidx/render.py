@@ -4,11 +4,14 @@ same path."""
 import functools
 import hashlib
 import json
+import math
 import os
+import re
 import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 from fractions import Fraction
 from pathlib import Path
 
@@ -67,40 +70,168 @@ def ass_text(s: str) -> str:
     return "\\N".join(" ".join(line.replace("\\", "/").replace("{", "(").replace("}", ")").split()) for line in str(s).splitlines())
 
 
-def script(n: dict, cues: list) -> str | None:
-    """The subtitle script of a timeline, or None when it draws no text."""
+def caption_look(n: dict, cjk: bool = False) -> dict:
+    """How a timeline's captions are drawn, in pixels: vidx's default for the frame's shape with caption_style on
+    top. Heavy white type with an outline and a soft shadow, at most two rows, the word being spoken in yellow (key
+    words instead, when the style names them; neither for Chinese or Japanese unless asked). In a 9:16 phone frame
+    the block sits above the bottom quarter and in from the right, where TikTok, Reels and Shorts draw their own
+    text and buttons; elsewhere it sits a little above the bottom, clear of a player's controls. `cjk` says the
+    speech is Chinese or Japanese, which picks the font and how wide a character draws."""
+    w, h = n["size"]
+    look = timeline.caption_style(n.get("caption_style"), (w, h)) or {}  # also reads a record made before scales
+    phone = feed(w, h)
+    font = look.get("font") or ("PingFang SC" if cjk else "Arial Black")
+    face, latin, han = timeline.CAPTION_FONTS[font]
+    size = min(w, h) * (0.088 if phone else 0.08) * look.get("size", 1)
+    side = w * (0.12 if phone else 0.1)
+    edge = w * 0.03  # an area reaching the frame's edge keeps this much, for the outline and wide letters such as "m"
+    left, right = (max(edge, w * look["area"][0]), max(edge, w * (1 - look["area"][1]))) if look.get("area") else (side, side)
+    per = (han / 2 if cjk else latin) + SPACING  # edit.width counts a Chinese or Japanese character as two
+    highlight = look.get("highlight")
+    if highlight is None:
+        highlight = timeline.HIGHLIGHT if look.get("keywords") or not cjk else False
+    outline = size * 0.09
+    # captions take two rows at most; the agent's own subtitles, which libass wraps, as many as their width needs
+    rows = max([2] + [math.ceil(edit.width(t) * size * per / (w - left - right)) for _, _, t in n.get("subtitles") or []])
+    lowest = (1.1 * size * rows + 2 * outline) / h + 0.02  # placed higher, the first row would leave the frame
+    return {"face": face, "size": size, "colour": look.get("color") or "#FFFFFF", "highlight": highlight,
+            "keywords": look.get("keywords") or [], "box": look.get("background"), "rows": rows,
+            "bottom": max(lowest, look.get("position") or (0.73 if phone else 0.85 if h > w else 0.88)),
+            "left": left, "right": right, "per": per, "max_chars": max(4, int((w - left - right) / (size * per))),
+            "outline": outline, "shadow": size * 0.04}
+
+
+def shaped(text: str) -> bool:
+    """Whether text needs its letters shaped together (Arabic, Hebrew, Hindi, Thai and other scripts with joined
+    letters or marks over them), which libass does only without letter spacing."""
+    return any(unicodedata.category(c).startswith("M") or unicodedata.bidirectional(c) in ("R", "AL") for c in text)
+
+
+SPACING = 0.02  # letter spacing in caption rows, as a share of the font size: heavy type with an outline runs together
+# (left out, with \fsp0, for text that shaped() says needs it)
+
+
+def caption_box(n: dict, look: dict, rows: int) -> list[float]:
+    """Where captions of `rows` rows are drawn, as [top, bottom] fractions of the frame's height."""
+    h = n["size"][1]
+    return [round(max(0.0, look["bottom"] - (1.1 * look["size"] * rows + 2 * look["outline"]) / h), 3), look["bottom"]]
+
+
+def caption_highlight_default(n: dict) -> bool:
+    """Whether a timeline's captions mark the word being spoken when caption_style says nothing about it: yes,
+    except for Chinese or Japanese speech, where a word is one character at a time."""
+    return not spoken_cjk(speech_of(n))
+
+
+def spoken_cjk(speech: list) -> bool:
+    """Whether the speech a timeline captions is mostly Chinese or Japanese, judged by its first words."""
+    text = "".join(w["w"] for _, idx, a, b, *_ in speech for w in idx.words if a <= w["s"] < b)[:200]
+    return len(edit.TIGHT.findall(text)) > len(text) / 3 if text else False
+
+
+def ass_bgr(hex_: str) -> str:
+    """#RRGGBB as an override tag colour: &HBBGGRR&."""
+    h = hex_.lstrip("#")
+    return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
+
+
+def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
+    """A caption's rows as ASS text, each word escaped and coloured where it is a key word, or, without key words
+    and when `spoken`, from the moment it is spoken until the next word starts. Punctuation keeps the text colour."""
+    base, mark = ass_bgr(look["colour"]), look["highlight"] and ass_bgr(look["highlight"])
+    words = [w for row in rows for w in row]
+    out, k = [], 0
+    for row in rows:
+        text, prev = "", ""
+        for w in row:
+            sep = "" if not prev or edit.TIGHT.match(w[2][:1]) or edit.TIGHT.match(prev[-1:]) else " "
+            lead, core, tail = edit.outer(w[2])
+            if mark and core and (w[3] if look["keywords"] else spoken):
+                if look["keywords"]:
+                    tags = f"\\1c{mark}"
+                else:
+                    a = max(0, round((w[0] - start) * 1000))
+                    b = max(a + 1, round(((words[k + 1][0] if k + 1 < len(words) else w[1]) - start) * 1000))
+                    tags = (f"\\1c{mark}" if a == 0 else f"\\t({a},{a + 1},\\1c{mark})") + f"\\t({b},{b + 1},\\1c{base})"
+                core = f"{{{tags}}}{ass_text(core)}{{\\1c{base}}}"
+            else:
+                core = ass_text(core)
+            text += sep + ass_text(lead) + core + ass_text(tail)
+            prev, k = w[2], k + 1
+        out.append(text)
+    return "\\N".join(out)
+
+
+def keyed_text(text: str, look: dict) -> str:
+    """A line the agent wrote, as ASS text with its key words coloured: whole words in spaced writing, anywhere in
+    Chinese or Japanese."""
+    keys = [k for k in look["keywords"] if k.strip()] if look["highlight"] else []
+    if not keys:
+        return ass_text(text)
+    pattern = "|".join(re.escape(k) if edit.TIGHT.search(k) else rf"(?<![\w'’]){re.escape(k)}(?![\w'’])"
+                       for k in sorted(keys, key=len, reverse=True))
+    esc = lambda x: x.replace("\\", "/").replace("{", "(").replace("}", ")")  # as ass_text, keeping the spaces
+    out, at = "", 0
+    for m in re.finditer(pattern, text, re.I):
+        out += f"{esc(text[at:m.start()])}{{\\1c{ass_bgr(look['highlight'])}}}{esc(m[0])}{{\\1c{ass_bgr(look['colour'])}}}"
+        at = m.end()
+    return out + esc(text[at:])
+
+
+def text_y(o: dict, n: dict, box: list | None) -> float:
+    """Where a text overlay's centre sits, as a share of the frame's height. "bottom" (0.8) moves up above the
+    captions when they would cover it, as they do in square and wide frames."""
+    pos = o["position"]
+    if not isinstance(pos, str):
+        return pos[1]
+    y = {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]
+    half = min(n["size"]) * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / n["size"][1]
+    if pos == "bottom" and box and y - half < box[1] and y + half > box[0]:
+        y = box[0] - half - 0.02
+    return y
+
+
+def script(n: dict, cues: list, look: dict | None = None) -> str | None:
+    """The subtitle script of a timeline, or None when it draws no text. Each cue is (start, end, rows) with its
+    words timed (edit.caption_rows), or (start, end, text) with its rows on lines of their own."""
     w, h = n["size"]
     unit, margin = min(w, h), round(w * 0.08)
-    cap_size, cap_margin = (h * 12 / 288, h * 52 / 288) if h > w else (h * 16 / 288, h * 18 / 288)
-    cap_side = margin
-    if feed(w, h):  # TikTok, Reels and Shorts lay the account, description and buttons over the bottom quarter and
-        cap_margin, cap_side = h * 0.27, round(w * 0.12)  # down the right side: captions sit above and clear of them
-    style = lambda name, size, colour, bold, outline, back, border, align, mv, side=margin: (
-        f"Style: {name},Arial,{round(size)},{colour},&H00FFFFFF,{back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,{border},"
-        f"{outline:.1f},0,{align},{side},{side},{round(mv)},1")
-    look = n.get("caption_style") or {}
-    if look.get("size"):
-        cap_size = h * look["size"]
-    if look.get("position"):
-        cap_margin = h * (1 - look["position"])
-    boxed = look.get("background")
-    styles = [style("Caption", cap_size, "&H00FFFFFF", True, cap_size * 0.3 if boxed else h * 1.5 / 288,
-                    ass_colour(boxed) if boxed else "&H00000000", 3 if boxed else 1, 2, cap_margin, cap_side),
-              style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
+    look = look or caption_look(n)
+    style = lambda name, size, colour, bold, outline, back, border, align, mv, left=margin, right=margin, face="Arial", \
+        shadow=0, line=None: (
+        f"Style: {name},{face},{round(size)},{colour},&H00FFFFFF,{line or back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,"
+        f"{border},{outline:.1f},{shadow:.1f},{align},{round(left)},{round(right)},{round(mv)},1")
+    boxed = look["box"]
+    caption = style("Caption", look["size"], ass_colour(look["colour"]), True, look["outline"] * (0.5 if boxed else 1),
+                    ass_colour(boxed) if boxed else "&H90000000", 4 if boxed else 1, 2, h * (1 - look["bottom"]),
+                    look["left"], look["right"], look["face"], look["size"] * 0.3 if boxed else look["shadow"], "&H00000000")
+    caption = caption.replace(",100,100,0,0,", f",100,100,{look['size'] * SPACING:.1f},0,", 1)
+    styles = [caption, style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
               style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
-    events = [f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{ass_text(t)}" for s, e, t in [*cues, *n["subtitles"]]]
+    events = []
+    room = w - look["left"] - look["right"]
+    for s, e, rows in cues:
+        if isinstance(rows, str):
+            rows = [[(s, e, x, False) for x in line.split()] for line in rows.splitlines()]
+        wide = max(edit.width(edit.join(x[2] for x in row)) for row in rows) * look["size"] * look["per"]
+        fit = f"\\fscx{int(100 * room / wide)}\\fscy{int(100 * room / wide)}" if wide > room else ""  # one long word
+        flat = "\\fsp0" if shaped("".join(x[2] for row in rows for x in row)) else ""
+        events.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{{\\q2{fit}{flat}}}{marked(rows, s, look)}")
+    for s, e, t in n["subtitles"]:  # the agent's own lines, as written: libass wraps them, and key words are coloured
+        flat = "{\\fsp0}" if shaped(t) else ""
+        events.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{flat}{keyed_text(t, look)}")
     for c, (s, e) in zip(n["video"], timeline.times(n)):
         if c["kind"] == "title":
             text = "{\\fad(250,0)}" + ass_text(c["title"][0]) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, c["title"][1:])) if c["title"][1:] else "")
             events.append(f"Dialogue: 1,{ass_time(s)},{ass_time(e)},Title,,0,0,0,,{text}")
+    box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     for k, o in enumerate(n["overlays"]):
         if o["kind"] != "text":
             continue
         size, boxed = unit * o["size"], bool(o["background"])
         styles.append(style(f"T{k}", size, ass_colour(o["color"]), o["bold"], size * 0.35 if boxed else size * 0.06,
                             ass_colour(o["background"]) if boxed else "&H00000000", 3 if boxed else 1, 5, 0))
-        pos = o["position"]
-        x, y = (0.5, {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]) if isinstance(pos, str) else pos
+        x, y = (0.5 if isinstance(o["position"], str) else o["position"][0]), text_y(o, n, box)
         fade = round(o["fade"] * 1000)
         tags = f"\\an5\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({fade},{fade})" if fade else "") \
             + (f"\\alpha&H{round(255 * (1 - o['opacity'])):02X}&" if o["opacity"] < 1 else "")
@@ -183,7 +314,8 @@ def widened(n: dict) -> list[str]:
                              + ("the whole picture" if window >= 0.999 else f"{window:.0%} of the picture's width")
                              + f", which fills {tall:.0%} of the frame's height over a blurred fill"
                              + (f"; even so the subject leaves it in {share:.0%} of the clip" if share > MISS else "")
-                             + "; give the clip a fixed focus to crop it tight anyway")
+                             + "; to keep a tight crop, split the clip where the subject moves and give each part its "
+                               "own fixed focus, and check_video then looks at whether each part cuts the subject")
     return notes
 
 
@@ -349,14 +481,55 @@ def speech_of(n: dict) -> list:
     return sorted(speech, key=lambda x: x[4])
 
 
-def timeline_findings(n: dict, speech: list | None = None) -> list[dict]:
+def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | None = None, placed: bool = True) -> list[dict]:
     """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, lines in
-    another language without subtitles, music joined between bar lines or inside a sung line."""
+    another language without subtitles, music joined between bar lines or inside a sung line, and, unless `placed`
+    is False (a file rendered before vidx placed captions this way), captions placed where a phone app draws its
+    own text and buttons and text that covers the captions."""
     speech = speech_of(n) if speech is None else speech
     edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, track=first if t == a else last)
              for first, last, idx, a, b, at, speed in played_through(speech, n)
              for t, word, detail in edit.clipped_edges(idx, a, b)]
-    return edges + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
+    found = edges + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
+    if placed:
+        found += caption_place(n, *(captioned or _caption_cues(n, speech)))
+    return found
+
+
+def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
+    """Captions that caption_style placed under a phone app's own text and buttons (the bottom quarter and right
+    edge of a 9:16 frame), and text overlays that cover the captions while they are up."""
+    w, h = n["size"]
+    spans = sorted([(s, e) for s, e, _ in cues] + [(s, e) for s, e, _ in n["subtitles"]])
+    if not spans:
+        return []
+    out = []
+    if feed(w, h) and (look["bottom"] > 0.74 or look["right"] < 0.12 * w - 1):
+        low = look["bottom"] > 0.74
+        out.append(finding("Captions sit under the app's buttons",
+                           f"caption_style {'position' if low else 'area'} puts the captions "
+                           f"{'in the bottom quarter' if low else 'at the right edge'} of the 9:16 frame, where TikTok, "
+                           "Reels and Shorts draw the account, description and buttons: give "
+                           + ('"position": null for vidx\'s placement (null also clears one the user\'s profile keeps), '
+                              "or 0.73 or less" if low else '"area": null, or keep its right edge at 0.88 or less'),
+                           spans[0][0], spans[-1][1], track="captions"))
+    rows = max([len(r) for *_, r in cues if not isinstance(r, str)] + [look["rows"] if n["subtitles"] else 1])
+    top, bottom = caption_box(n, look, rows)
+    box = caption_box(n, look, look["rows"])
+    unit = min(w, h)
+    for k, o in enumerate(n["overlays"], 1):
+        if o["kind"] != "text":
+            continue
+        y = text_y(o, n, box)
+        half = unit * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / h
+        hit = [(max(s, o["start"]), min(e, o["end"])) for s, e in spans if s < o["end"] and e > o["start"]]
+        if y - half < bottom and y + half > top and hit:
+            out.append(finding("Text covers the captions",
+                               f"text overlay {k} (“{o['text'][:40]}”) sits across the captions, which span {top:.2f} to "
+                               f"{bottom:.2f} of the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move it with "
+                               '"position": "top", "bottom" or [x, y] clear of them, or move the captions with caption_style '
+                               "position", hit[0][0], hit[-1][1]))
+    return out
 
 
 def played_through(speech: list, n: dict) -> list:
@@ -379,8 +552,8 @@ def played_through(speech: list, n: dict) -> list:
     return out
 
 
-def problems(n: dict, speech: list | None = None) -> list[str]:
-    return [issue["detail"] for issue in timeline_findings(n, speech)]
+def problems(n: dict, speech: list | None = None, captioned: tuple | None = None) -> list[str]:
+    return [issue["detail"] for issue in timeline_findings(n, speech, captioned)]
 
 
 def taste(n: dict) -> dict:
@@ -483,6 +656,11 @@ def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
     for field in feedback.DEFAULTABLE:
         if field in kept and tl.get(field) is None:
             tl[field] = applied[field] = kept[field]
+    own, style = tl.get("caption_style"), kept.get("caption_style")
+    if isinstance(own, dict) and isinstance(style, dict) and own is not style:  # the agent's keys over the user's look
+        extra = {k: v for k, v in style.items() if k not in own and k not in timeline.PER_VIDEO and v is not None}
+        if extra:
+            tl["caption_style"], applied["caption_style"] = {**extra, **own}, extra
     if kept.get("reframe") and tl.get("focus") is None and not any(isinstance(c, dict) and c.get("focus") for c in tl.get("video") or []):
         tl["focus"] = "follow" if kept["reframe"] == "follow" else [0.5, 0.5]
         applied["reframe"] = kept["reframe"]
@@ -499,12 +677,18 @@ def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
     return tl, applied
 
 
-def _caption_cues(n, speech):
+def _caption_cues(n, speech) -> tuple[list, dict]:
+    """The captions a timeline burns in, each as (start, end, rows) with its words timed, and how they look."""
+    look = caption_look(n, spoken_cjk(speech))
     if n["captions"] is False:
-        return []
-    w, h = n["size"]
-    return edit.captions([(i.words, a, b, at, speed) for _, _, i, a, b, at, speed in played_through(speech, n)],
-                         max_chars=22 if feed(w, h) else 26 if h > w else 42)
+        return [], look
+    return edit.caption_rows([(i.words, a, b, at, speed) for _, _, i, a, b, at, speed in played_through(speech, n)],
+                             look["max_chars"], rows=2, keywords=look["keywords"]), look
+
+
+def plain(cues: list) -> list:
+    """Timed caption rows as (start, end, text), a cue's rows on lines of their own: what the record and .srt keep."""
+    return [(s, e, "\n".join(edit.join(w[2] for w in row) for row in rows)) for s, e, rows in cues]
 
 
 def feed(w: int, h: int) -> bool:
@@ -512,10 +696,10 @@ def feed(w: int, h: int) -> bool:
     return h >= 1.6 * w
 
 
-def _encode(n: dict, out: Path, cues: list, draft: bool) -> dict:
+def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool) -> dict:
     out = Path(out).expanduser().resolve()
     ins, filters = graph(n)
-    text = script(n, cues)
+    text = script(n, *captioned)
     with tempfile.TemporaryDirectory() as tmp:
         post = []
         if text:
@@ -600,7 +784,7 @@ def save_record(rec: Path, data: dict):
 
 
 def _blocks_captions(o: dict) -> bool:
-    """Whether a text overlay sits low enough to enter the lower-45% OCR caption band."""
+    """Whether a text overlay sits in the lower part of the frame (from 0.40 of its height down), where captions are."""
     if o["kind"] != "text":
         return False
     pos = o["position"]
@@ -628,8 +812,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     fps = timeline.rate(n)
     speech, spans = speech_of(n), timeline.times(n)
     _preview_spellings(speech, fixes)
-    cues = _caption_cues(n, speech)
-    clipped = problems(n, speech)
+    captioned = _caption_cues(n, speech)
+    cues, look = plain(captioned[0]), captioned[1]
+    clipped = problems(n, speech, captioned)
     wide = widened(n)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(cues),
               "clipped": clipped, "widened": wide, "applied": applied, "described": timeline.describe(n), "srt": None,
@@ -643,7 +828,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             had_srt = bool(json.loads(rec.read_text()).get("cues"))
         except (OSError, ValueError):
             had_srt = False
-    stats = _encode(n, out, cues, draft)
+    stats = _encode(n, out, captioned, draft)
     if cues:
         result["srt"] = str(out.with_suffix(".srt"))
         out.with_suffix(".srt").write_text(edit.srt(cues))
@@ -663,6 +848,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
         "clipped": clipped, "card": cards[-1] if n["video"][-1]["kind"] == "title" else None,
         "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if _blocks_captions(o)] + [x[:2] for x in n["subtitles"]],
+        "caption_box": caption_box(n, look, max([len(rows) for _, _, rows in captioned[0]] + [look["rows"] if n["subtitles"] else 1]))
+        if cues or n["subtitles"] else None,
         "sound": stats, "settings": settings})
     result.update(duration=info["duration"], sound=stats)
     return result
@@ -671,11 +858,12 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
 def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, size: str | None = None,
            fit: str | None = None, focus: list[float] | None = None, end_card: list[str] | None = None,
            card_seconds=2.0, length: float | None = None, purpose: str | None = None, limit: bool = True,
-           audio: list | None = None, draft: bool = False, dry_run: bool = False) -> dict:
+           audio: list | None = None, draft: bool = False, dry_run: bool = False, caption_style: dict | None = None) -> dict:
     """The simple case: parts of one video back to back. With `length`, the video comes out that long: the end
     card lasts whatever the cuts leave, 1 to 3 s, and without a card the cuts must already add up to it.
     Unless limit is False (the user's own edit), cuts over twice the length the user keeps for this purpose
-    are refused when length is not given. `audio` adds music or other sound, as in a timeline."""
+    are refused when length is not given. `audio` adds music or other sound, and `caption_style` sets how the
+    captions look, as in a timeline."""
     if not cuts:
         raise ValueError("the cut list is empty")
     fps = idx.meta.get("fps") or 30.0
@@ -684,7 +872,7 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
     if limit and length is None and (why := feedback.too_long(purpose, content)):
         raise ValueError(why)
     tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
-    tl.update(length=length, audio=audio or [])
+    tl.update(length=length, audio=audio or [], caption_style=caption_style)
     return render_timeline(tl, output, draft=draft, dry_run=dry_run)
 
 

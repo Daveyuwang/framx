@@ -190,6 +190,26 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(len(rev2["state"]["clips"]), 1)
         self.assertFalse(rev2["state"]["settings"]["captions"])
 
+    def test_saving_a_new_caption_size_keeps_the_agents_caption_look(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        look = {"color": "#FFFFFF", "highlight": False, "keywords": ["build fast"], "font": "Futura", "area": [0.1, 0.6]}
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": True, "caption_style": look,
+                                "video": [{"source": str(src), "in": 0.13, "out": 2.75}]}, out)
+        cid = runs.uid(out)
+        _, st = self.get_json(f"/api/clips/{cid}")
+        self.assertEqual(st["settings"]["caption_style"], look)
+        self.assertIs(st["settings"]["caption_highlight_default"], True)
+
+        # The body the app sends after the user picks Large and changes nothing else (draft.js buildSaveBody).
+        settings = {key: st["settings"][key] for key in ("fit", "focus", "captions", "length")}
+        _, saved = self.post_json(f"/api/clips/{cid}/save", {
+            "version": st["version"], "clips": [{"i": 0}], "fixes": [], "note": "",
+            "settings": {**settings, "size": "source", "caption_style": {**look, "size": 1.25}},
+        })
+        self.assertEqual(saved["state"]["settings"]["caption_style"], {"size": 1.25, **look})
+
     def test_check_positions_and_verdict_belong_to_the_render(self):
         src = make_video(self.media_dir / "talk.mp4")
         make_index(src, sample_words())

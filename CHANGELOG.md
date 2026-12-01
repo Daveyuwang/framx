@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+**Captions**
+- A new default look, from the agent benchmark's visual reviews: Arial Black in white with an outline and a soft shadow, at most two even rows per caption, and the word being spoken in yellow. Chinese and Japanese captions use PingFang and colour no word. Square and wide frames get larger captions placed higher, clear of a player's controls.
+- Rows break at a comma or a breath rather than after a word such as "the", "and" or "every", or a number that counts the next word ("11 | hours"), never inside a key phrase, and reluctantly between two capitalised words. A row holds as many characters as the font, size and frame width allow, and vidx breaks the rows itself, so a larger size no longer leaves libass to wrap them at random; a single word too wide for the row is drawn smaller instead of running off the frame. Korean counts as wide as Chinese.
+- `caption_style` takes `keywords` (phrases coloured in place of the spoken word), `highlight` (their colour, or `false`), `color`, `font` (a list that renders the same on every Mac), and `area` (the span of the width to centre the captions in). `size` is now a scale against the default for the frame, 1 being the default; a size from before, a fraction of the frame's height, keeps its ratio to the earlier default (within 0.5 to 2), so it draws larger along with the new default. A key set to null goes back to vidx's default, also over the user's profile.
+- The simple `render` (video and cuts) takes `caption_style` too, and a kept caption look fills in only the keys the agent leaves out.
+- A box behind the captions is one box around both rows.
+- The `render` tool no longer tells the agent to leave the caption look alone. `render` and `check_video` report captions placed under a phone app's buttons in a 9:16 frame and text overlays that cover the captions; a text overlay at "bottom" moves up above the captions instead. Two rows placed near the top, or a subtitle that wraps to more, move down far enough to keep the first row in the frame.
+- The app's caption sizes are relative to the default, and it can turn the word colour off.
+- `check_video` reads captions from where the render drew them, so captions moved up or made larger are still checked, and says NOT READY when it can read none of a render's captions, where before it passed with "checked 0 caption lines". It does not ask this of captions in a script Apple Vision cannot read (such as Hindi or Greek), captions under a title card, or a file rendered before this version, and it judges caption placement only in files rendered with it.
+- The word colour leaves Hindi and Thai vowel signs with their letters, and the letter spacing that keeps heavy Latin type apart is left out for Arabic, Hebrew, Hindi, Thai and other scripts whose letters join, so they draw as before. A key word matches whole words only ("well" no longer colours "we'll"; in Chinese captions, a whole word).
+- A kept caption look leaves out key words and the caption area, which belong to one video, and an app proposal that changes one caption key keeps the others.
+
+**Framing**
+- The framing check tells a clip with a fixed focus to move it toward the cut side first, then to follow the subject, and a clip that already follows to be split where the subject moves with each part framed on its own; a blurred fill is last. The render note on a follow crop that had to widen no longer suggests a fixed focus for the whole clip. A part of a split clip that still cuts its subject can still be told to follow, which widens again: changing how a follow crop widens is left for later.
+
 ## 0.2.0 (2026-11-30)
 
 The first version meant for other people to use. 0.1.0 cut clips by speech; 0.2.0 is an editing bench with an app, a timeline engine, a release check and a memory of the user's edits.

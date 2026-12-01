@@ -4,7 +4,7 @@ from pathlib import Path
 import threading
 import unittest
 
-from vidx import app, edit, feedback, media, proposals, render, review, runs
+from vidx import app, edit, feedback, media, proposals, render, review, runs, timeline
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -235,6 +235,35 @@ class TestDraftProposal(IsolatedTestCase):
         fb_text = feedback.feedback_text(out)
         self.assertIn("discarded proposal", fb_text)
         self.assertIn("Open on the second sentence", fb_text)
+
+    def test_proposal_changes_only_the_caption_keys_it_gives(self):
+        src = make_video(self.media_dir / "talk.mp4").resolve()
+        make_index(src, sample_words())
+        out = (self.root / "clip.mp4").resolve()
+        render.render_timeline({"video": [{"source": str(src), "in": 0.1, "out": 1.3}], "captions": True,
+                                "caption_style": {"size": 1.3, "background": "#000000AA"}}, out)
+        body = {"version": str(review.record(out)["mtime"]), "clips": [{"i": 0}], "settings": {"captions": True}}
+        p = proposals.Proposal(str(out), body, "Make the highlight green", "codex", None)
+        self.addCleanup(p.close)
+        with self.assertRaisesRegex(ValueError, "invalid timeline"):
+            p.finish(json.dumps({"changes": {"caption_style": {"colour": "#00FF00"}}}))
+        p.finish(json.dumps({"changes": {"caption_style": {"highlight": "#00FF00"}}, "at": 0}))
+        self.assertEqual(json.loads(p.record.read_text())["timeline"]["caption_style"],
+                         {"size": 1.3, "background": "#000000AA", "highlight": "#00FF00"})
+
+    def test_revised_merges_caption_style_key_by_key(self):
+        tl = {"video": [], "captions": True, "caption_style": {"size": 1.3, "background": "#000000AA"}}
+        merged = lambda changes: proposals.revised(tl, changes)["caption_style"]
+        self.assertEqual(merged({"caption_style": {"highlight": "#00FF00"}}),
+                         {"size": 1.3, "background": "#000000AA", "highlight": "#00FF00"})
+        self.assertEqual(merged({"caption_style": {"background": None, "highlight": False}}), {"size": 1.3, "highlight": False})
+        self.assertIsNone(merged({"caption_style": {"size": None, "background": None}}))
+        self.assertIsNone(merged({"caption_style": None}))
+        self.assertEqual(proposals.revised({"video": []}, {"caption_style": {"size": 1.2}})["caption_style"], {"size": 1.2})
+        self.assertEqual(proposals.revised(tl, {"captions": False}), {**tl, "captions": False})
+        self.assertEqual(tl["caption_style"], {"size": 1.3, "background": "#000000AA"})
+        for key in timeline.CAPTION_KEYS:  # the proposing agent is told every key it may change
+            self.assertIn(key, proposals.CAPTION_LOOK)
 
 
 class TestGroundedEditorialMemory(IsolatedTestCase):
@@ -570,7 +599,8 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
             "video": [{"source": str(src), "in": 0.13, "out": 1.27}],
         }, out)
         st = review.state(str(out))
-        self.assertEqual(st["settings"]["caption_style"]["size"], 0.065)
+        # a default kept as a fraction of the height becomes the same size against the default for a wide frame
+        self.assertAlmostEqual(st["settings"]["caption_style"]["size"], 0.065 * 288 / 16, places=2)
 
         # Clearing caption_style in review.save() must not be overwritten by profile defaults.
         saved = review.save(str(out), {
@@ -800,6 +830,71 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
                     sim_mod.chain("vidx", chain_out, self.root, None, 1)
         finally:
             feedback.DATA = prev_data
+
+
+class TestCaptionLook(IsolatedTestCase):
+    SETTLED = {"total": 1, "words": 0, "settings": 1, "spellings": 0, "clips": 0}
+
+    def test_show_says_each_key_in_plain_words(self):
+        show = lambda v: feedback.show("caption_style", v)
+        self.assertEqual(show({"size": 1.4, "highlight": "#FFD60A"}), "large (1.4x), yellow highlight")
+        self.assertEqual(show({"highlight": False, "background": "#000000AA"}), "no highlight, on a box")
+        self.assertEqual(show({"font": "Futura", "color": "#FFFFFF"}), "Futura, white")
+        self.assertEqual(show({"size": 0.8, "position": 0.7}), "small (0.8x), bottom at 0.7")
+        self.assertEqual(show({"size": 1}), "medium (1x)")
+        self.assertEqual(show({"keywords": ["mass extinction", "asteroid"], "area": [0.35, 0.98]}),
+                         "key words mass extinction / asteroid, beside the picture")
+        self.assertEqual(show({}), "standard")
+        # a record or profile from before scales holds a fraction of the frame's height, and keys left empty
+        self.assertEqual(show({"size": 0.04, "position": None, "background": None}), "small (0.04 of the height)")
+        self.assertEqual(show({"size": 0.05}), "medium (0.05 of the height)")
+        self.assertEqual(show({"size": 0.065, "position": None, "background": "#000000AA"}),
+                         "large (0.065 of the height), on a box")
+        feedback.keep([{"kind": "defaults", "field": "caption_style", "purpose": "TikTok post",
+                        "value": {"size": 1.3, "highlight": False, "background": "#000000AA"}}])
+        row = next(r for r in feedback.display_defaults() if r["field"] == "caption_style")
+        self.assertEqual(row["text"], "Caption look: large (1.3x), no highlight, on a box")
+
+    def test_changes_learn_only_the_look_that_lasts(self):
+        old = {"caption_style": {"size": None, "position": 0.7, "background": None}}  # a record from before
+        ch = feedback.changes(None, old, {"caption_style": {"position": 0.7}}, [])
+        self.assertEqual((ch["ops"], ch["cost"]["settings"]), ([], 0))
+        ch = feedback.changes(None, {"caption_style": {"position": 0.7}},
+                              {"caption_style": {"position": 0.7, "keywords": ["asteroid"], "area": [0.4, 1.0]}}, [])
+        self.assertEqual(ch["ops"], [])
+        ch = feedback.changes(None, old, {"caption_style": {"position": 0.7, "size": 1.4, "keywords": ["asteroid"]}}, [])
+        self.assertEqual([(o["field"], o["from"], o["to"]) for o in ch["ops"]],
+                         [("caption_style", {"position": 0.7}, {"position": 0.7, "size": 1.4})])
+        props = feedback.proposals(None, ch["ops"], "TikTok post", [], "")
+        self.assertEqual([(p["field"], p["value"]) for p in props], [("caption_style", {"position": 0.7, "size": 1.4})])
+        self.assertIn("large (1.4x)", props[0]["label"])
+        only_words = [{"op": "set", "field": "caption_style", "from": None, "to": {"keywords": ["asteroid"]}}]
+        self.assertEqual(feedback.proposals(None, only_words, "TikTok post", [], ""), [])
+
+    def test_suggestions_leave_out_what_belongs_to_one_video(self):
+        for i, extra in ((1, {"keywords": ["asteroid"]}), (2, {"area": [0.4, 1.0]})):
+            old = {"size": None, "position": None, "background": None}
+            feedback.log({"output": str(self.root / f"c{i}.mp4"), "source": str(self.root / f"s{i}.mp4"),
+                          "purpose": "TikTok post", "before": {"caption_style": old},
+                          "after": {"caption_style": {"size": 1.4, **extra}},
+                          "ops": [{"op": "set", "field": "caption_style", "from": old, "to": {"size": 1.4, **extra}}],
+                          "cost": self.SETTLED, "note": "", "proposals": []})
+        got = [s for s in feedback.suggestions() if s["kind"] == "default"]
+        self.assertEqual([s["item"]["value"] for s in got], [{"size": 1.4}])
+        feedback.keep([got[0]["item"]])
+        self.assertEqual([s for s in feedback.suggestions() if s["kind"] == "default"], [])
+
+    def test_defaults_refuse_keys_that_belong_to_one_video(self):
+        from vidx import server
+        with self.assertRaisesRegex(ValueError, "one video"):
+            feedback.set_defaults("TikTok post", {"caption_style": {"keywords": ["asteroid"]}})
+        with self.assertRaisesRegex(Exception, "one video"):  # the tool reports the ValueError as a tool error
+            server.remember(settings={"caption_style": {"area": [0.4, 1.0]}}, purpose="TikTok post")
+        self.assertEqual(feedback.profile()["defaults"], [])
+        kept = feedback.set_defaults("TikTok post", {"caption_style": {"font": "futura", "keywords": ["asteroid"]}})
+        self.assertEqual(kept[0]["value"], {"font": "Futura"})
+        with self.assertRaisesRegex(ValueError, "color, highlight, font"):  # names the keys a default takes
+            feedback.set_defaults("TikTok post", {"caption_style": {"colour": "#FFFFFF"}})
 
 
 if __name__ == "__main__":

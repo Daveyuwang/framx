@@ -61,7 +61,7 @@ Rules inferred as free text from every review piled up to 29 to 36 and contradic
 
 ### vidx picks no passage
 
-Nothing in the bench picks a passage; the skill and the tool descriptions tell the agent what each measurement means and when a clip is ready. vidx does set defaults the agent can override: cuts widen to whole sentences, music sits 18 dB under the voices, and captions are white with an outline, placed clear of the platforms' buttons in a 9:16 frame. Agents lean on what the tools show them, so these choices shape the result: in the first benchmark round, 5 of 7 captioned clips copied the boxed caption from the `render` tool's example, and after the example changed, none used a box and 5 of 7 kept the default look.
+Nothing in the bench picks a passage; the skill and the tool descriptions tell the agent what each measurement means and when a clip is ready. vidx does set defaults the agent can override: cuts widen to whole sentences, music sits 18 dB under the voices, and captions are heavy white type in up to two rows with the spoken word in yellow, placed clear of the platforms' buttons in a 9:16 frame. Agents lean on what the tools show them, so these choices shape the result: in the first benchmark round, 5 of 7 captioned clips copied the boxed caption from the `render` tool's example, and after the example changed, none used a box and 5 of 7 kept the default look. That default, one light style for every word, then lost most of the visual reviews to agents that styled their own captions, so the default became the look that won, and the `render` tool now describes what `caption_style` can change and suggests key words instead of telling the agent to leave the look alone.
 
 ## Reading the code
 

@@ -10,6 +10,7 @@ import math
 import os
 import re
 import threading
+import unicodedata
 from pathlib import Path
 
 _INITIAL_CACHE = Path(os.environ.get("VIDX_CACHE") or Path.home() / ".cache" / "vidx")
@@ -39,9 +40,12 @@ def join(parts) -> str:
     return out
 
 
+HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")  # Korean: spaced like English, wide like Chinese
+
+
 def width(text: str) -> int:
-    """Width on screen in Latin characters: a Chinese or Japanese character is about two wide."""
-    return len(text) + len(TIGHT.findall(text))
+    """Width on screen in Latin characters: a Chinese, Japanese or Korean character is about two wide."""
+    return len(text) + len(TIGHT.findall(text)) + len(HANGUL.findall(text))
 
 
 def index_dir(video) -> Path:
@@ -390,24 +394,105 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
 
 
 HOLD = 1.5  # a caption stays up through a pause this short, until the next one replaces it
+CUE_SECONDS = 6.0  # a caption of two rows stays up at most this long while it is spoken (the check skips text up 8 s)
+STOP = frozenset("a an the of to in on at by for from with and or but nor so as than that which who whom whose is are "
+                 "was were be been am it its our your their my his her we i you they he she this these those not no "
+                 "if then when while because into onto over under about every each some any all very too more most "
+                 "such much many few own".split())  # a row reads badly ending on these
+
+
+def outer(word: str) -> tuple[str, str, str]:
+    """A word as the punctuation before it, itself, and the punctuation after it ('"life', 'calendar",'). Marks
+    that belong to a letter, such as Hindi and Thai vowel signs, stay with the word."""
+    a, b = 0, len(word)
+    while a < b and unicodedata.category(word[a]).startswith("P"):
+        a += 1
+    while b > a and unicodedata.category(word[b - 1]).startswith("P"):
+        b -= 1
+    return word[:a], word[a:b], word[b:]
+
+
+def bare(text: str) -> str:
+    """A word as key words are matched: lower case, without the punctuation around it ("we'll" stays "we'll")."""
+    return outer(text.strip())[1].lower()
+
+
+def break_cost(phrase: list, j: int, glued: list) -> float:
+    """What breaking a phrase before its j-th word costs: the halves' difference in width, less for a pause or a
+    comma before the break, more where the first half ends on a function word or the break parts two capitalised
+    words (a name such as "React Foundation"), and glued[j] on top. The comma and the function word weigh more in a
+    longer phrase, where the halves have more room to even out elsewhere."""
+    left, right = width(join(w[2] for w in phrase[:j])), width(join(w[2] for w in phrase[j:]))
+    last, first = phrase[j - 1][2], phrase[j][2]
+    name = last[:1].isupper() and first[:1].isupper() and last[-1:].isalnum() and "I" not in (last, first)
+    counted = re.fullmatch(r"\d[\d.,:%]*", last) and first[:1].islower() and bare(first) not in STOP  # "11 | hours"
+    return (abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1]) + glued[j] + (10 if name else 0)
+            - (max(8, 0.25 * (left + right)) if last[-1:] in ",;:，；：、" else 0)
+            + (max(12, 0.4 * (left + right)) if last[-1:].isalnum() and (bare(last) in STOP or counted) else 0))
+
+
+def rows_of(phrase: list, max_chars: int, glued: list, rows: int) -> list[list] | None:
+    """A phrase as one row, or as two rows broken where it costs least, when that fits max_chars; else None. A
+    break inside a word or a key phrase is no place for a row break: the caption splits instead."""
+    if width(join(w[2] for w in phrase)) <= max_chars:
+        return [phrase]
+    fits = [j for j in range(1, len(phrase)) if glued[j] < INSIDE
+            and width(join(w[2] for w in phrase[:j])) <= max_chars and width(join(w[2] for w in phrase[j:])) <= max_chars]
+    if rows < 2 or not fits:
+        return None
+    j = min(fits, key=lambda j: break_cost(phrase, j, glued))
+    return [phrase[:j], phrase[j:]]
+
+
+def cues_of(phrase: list, max_chars: int, glued: list | None = None, rows: int = 2) -> list[list[list]]:
+    """A phrase (words spoken without a real pause) as captions of up to `rows` rows of at most max_chars: one that
+    does not fit or runs over 4 s (CUE_SECONDS with two rows) is halved where breaking costs least (break_cost),
+    and each caption is a list of rows. glued[j] is what breaking before the j-th token costs (see glue): a break
+    inside a Chinese or Japanese word or a key phrase only when nothing else will do, before a Japanese particle
+    only reluctantly."""
+    glued = glued or [0] * len(phrase)
+    if len(phrase) < 2:
+        return [[phrase]]
+    if phrase[-1][1] - phrase[0][0] <= (CUE_SECONDS if rows > 1 else 4.0):
+        split = rows_of(phrase, max_chars, glued, rows)
+        if split:
+            return [split]
+    j = min(range(1, len(phrase)), key=lambda j: break_cost(phrase, j, glued))
+    return cues_of(phrase[:j], max_chars, glued[:j], rows) + cues_of(phrase[j:], max_chars, [0] + glued[j + 1:], rows)
 
 
 def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[list]:
-    """A phrase (words spoken without a real pause) as caption lines of even length: one that is too long
-    for a line or runs over 4 s is halved where the halves are most even, preferring a comma or a breath.
-    glued[j] is what breaking before the j-th token costs in Chinese or Japanese, where a token is one character
-    (see glue): a break inside a word only when nothing else will do, before a Japanese particle only reluctantly."""
-    text = join(w[2] for w in phrase)
-    if len(phrase) < 2 or (width(text) <= max_chars and phrase[-1][1] - phrase[0][0] <= 4.0):
-        return [phrase]
-    glued = glued or [0] * len(phrase)
+    """A phrase as caption lines of even length, one row each (cues_of with one row)."""
+    return [cue[0] for cue in cues_of(phrase, max_chars, glued, rows=1)]
 
-    def cost(j):
-        left, right = width(join(w[2] for w in phrase[:j])), width(join(w[2] for w in phrase[j:]))
-        return (abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1])
-                - (8 if phrase[j - 1][2][-1:] in ",;:，；：、" else 0) + glued[j])
-    j = min(range(1, len(phrase)), key=cost)
-    return lines_of(phrase[:j], max_chars, glued[:j]) + lines_of(phrase[j:], max_chars, [0] + glued[j + 1:])
+
+def keyed(texts: list[str], keywords, bounds: set[int] | None = None) -> tuple[set[int], set[int]]:
+    """Which of a phrase's words make up one of the key words or phrases, matched whole and without case or the
+    punctuation around them, and the breaks (before word j) that would split one. In Chinese or Japanese, where a
+    word is one character at a time, a match must also start and end where a word does (`bounds`, the character
+    offsets word_bounds gives for the joined text)."""
+    targets = {t for t in (join(bare(x) for x in k.split()) for k in keywords or ()) if t}
+    longest = max(map(len, targets), default=0)
+    norm = [bare(t) for t in texts]
+    starts, text = [], ""
+    for t in texts:
+        gap = "" if not text or TIGHT.match(t[:1]) or TIGHT.match(text[-1:]) else " "
+        starts.append(len(text) + len(gap))
+        text += gap + t
+    ends = bounds | {0, len(text)} if bounds is not None else None
+    whole = lambda i, j: ends is None or (starts[i] + len(outer(texts[i])[0]) in ends
+                                          and starts[j] + len(texts[j]) - len(outer(texts[j])[2]) in ends)
+    marks, inside = set(), set()
+    for i in range(len(texts) if targets else 0):
+        acc = ""
+        for j in range(i, len(texts)):
+            acc = join([acc, norm[j]])
+            if len(acc) > longest:
+                break
+            if acc in targets and norm[i] and norm[j] and whole(i, j):
+                marks.update(range(i, j + 1))
+                inside.update(range(i + 1, j + 1))
+    return marks, inside
 
 
 def word_bounds(texts: list[str]) -> list[set[int] | None]:
@@ -456,12 +541,13 @@ def glue(phrase: list, bounds: set[int] | None) -> list[int]:
     return out
 
 
-def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
-    """Caption cues in output time. A segment is (words, start, end, at, speed): a source's words between
-    start and end, playing from `at` in the output at that speed. Cues break at sentence ends and pauses over
-    0.6 s; what lies between is split into even lines of at most max_chars and 4 s. A cue stays up through a
-    short pause until the next cue of its segment, so a slow speaker's lines do not blink off between
-    phrases, and it never runs past its segment."""
+def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tuple[float, float, list]]:
+    """Caption cues in output time, each as (start, end, rows): a row is its words as (start, end, text, key) in
+    output time, key when the word is one of `keywords`. A segment is (words, start, end, at, speed): a source's
+    words between start and end, playing from `at` in the output at that speed. Cues break at sentence ends and
+    pauses over 0.6 s; what lies between is split into captions of up to `rows` even rows of at most max_chars
+    (cues_of). A cue stays up through a short pause until the next cue of its segment, so a slow speaker's lines
+    do not blink off between phrases, and it never runs past its segment."""
     phrases = []  # (words, end of their segment in output time, segment number)
     for k, (words, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
@@ -485,15 +571,18 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
             close()
     tight = [n for n, (cur, _, _) in enumerate(phrases) if TIGHT.search(join(w[2] for w in cur))]
     bounds = dict(zip(tight, word_bounds([join(w[2] for w in phrases[n][0]) for n in tight])))
-    cues = [(line, stop, k) for n, (cur, stop, k) in enumerate(phrases)
-            for line in lines_of(cur, max_chars, glue(cur, bounds.get(n)))]
-    cues.sort(key=lambda item: (item[0][0][0], item[2]))
-    lines = []
+    cues = []
+    for n, (cur, stop, k) in enumerate(phrases):
+        marks, inside = keyed([w[2] for w in cur], keywords, bounds.get(n))
+        glued = [g + (INSIDE if j in inside else 0) for j, g in enumerate(glue(cur, bounds.get(n)))]
+        cues += [(cue, stop, k) for cue in cues_of([(*w, i in marks) for i, w in enumerate(cur)], max_chars, glued, rows)]
+    cues.sort(key=lambda item: (item[0][0][0][0], item[2]))
+    out = []
     for n, (cue, stop, k) in enumerate(cues):
-        start, said = cue[0][0], cue[-1][1]
+        start, said = cue[0][0][0], cue[-1][-1][1]
         end = max(said + 0.15, start + 0.3)
         if n + 1 < len(cues):
-            nxt = cues[n + 1][0][0][0]
+            nxt = cues[n + 1][0][0][0][0]
             if cues[n + 1][2] == k and nxt - said <= HOLD:
                 end = max(end, nxt - 0.01)
             end = min(end, nxt - 0.01)
@@ -503,11 +592,28 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
         s_r, e_r = round(start, 3), round(end, 3)
         if e_r <= s_r:
             continue
-        text = join(c[2] for c in cue)
-        if TIGHT.search(text[-1:]):  # Chinese and Japanese subtitles drop a line's closing comma or full stop
-            text = text.rstrip("，。、；：") or text
-        lines.append((s_r, e_r, text))
-    return lines
+        out.append((s_r, e_r, [trim(row) for row in cue]))
+    return out
+
+
+def trim(row: list) -> list:
+    """A row without the closing comma or full stop that Chinese and Japanese captions leave out."""
+    if not TIGHT.search(join(w[2] for w in row)[-1:]):
+        return row
+    kept = list(row)
+    while kept:
+        text = kept[-1][2].rstrip("，。、；：")
+        if text:
+            kept[-1] = (*kept[-1][:2], text, *kept[-1][3:])
+            return kept
+        kept.pop()
+    return row
+
+
+def captions(segments: list, max_chars=42, rows=1, keywords=()) -> list[tuple[float, float, str]]:
+    """Caption cues in output time as (start, end, text), the rows of a cue on lines of their own (caption_rows)."""
+    return [(s, e, "\n".join(join(w[2] for w in row) for row in cue)) for s, e, cue in
+            caption_rows(segments, max_chars, rows, keywords)]
 
 
 def srt(cues: list) -> str:

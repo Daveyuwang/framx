@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  buildSaveBody, createDraft, createHistory, deriveTimeline, fieldHistory, findingTargets,
-  isDirty, playbackTarget, pushHistory, redoHistory, undoHistory,
+  buildSaveBody, createDraft, createHistory, deriveTimeline, fieldHistory, findingTargets, highlighted,
+  isDirty, playbackTarget, pushHistory, redoHistory, restyle, setHighlight, undoHistory,
 } from "../src/vidx/ui/draft.js";
 
 function sampleClip() {
@@ -234,4 +234,52 @@ test("changing target length or toggling end card under a target length invalida
   const cardAddedTl = deriveTimeline(st, cardAdded);
   assert.equal(cardAddedTl.timingIntact, false);
   assert.equal(cardAddedTl.cues.length, 0);
+});
+
+test("a size change keeps the rest of the agent's caption look, highlight off included", () => {
+  const st = sampleClip();
+  const look = { font: "Futura", color: "#FFFFFF", highlight: false, keywords: ["build fast"], area: [0.1, 0.6] };
+  st.settings.caption_style = structuredClone(look);
+  const d = createDraft(st);
+  assert.equal(highlighted(d.set), false);
+  restyle(d.set, { size: 1.25 });
+  assert.deepEqual(buildSaveBody(st, d).settings.caption_style, { ...look, size: 1.25 });
+  restyle(d.set, { size: null });
+  assert.equal(isDirty(st, d), false);
+  d.set.caption_style.keywords.push("hello");
+  d.set.caption_style.area[1] = 0.9;
+  assert.deepEqual(st.settings.caption_style, look); // the draft's lists are its own
+});
+
+test("the highlight box shows what vidx draws and turns it on and off without losing other keys", () => {
+  const st = sampleClip();
+  st.settings.caption_style = { font: "Arial", keywords: ["fast"] };
+  st.settings.caption_highlight_default = false; // Chinese speech: the spoken word is not coloured
+  const d = createDraft(st);
+  assert.equal(highlighted(d.set), true); // key words are coloured all the same
+  setHighlight(st, d.set, false);
+  assert.deepEqual(buildSaveBody(st, d).settings.caption_style, { font: "Arial", keywords: ["fast"], highlight: false });
+  setHighlight(st, d.set, true);
+  assert.deepEqual(buildSaveBody(st, d).settings.caption_style, { font: "Arial", keywords: ["fast"] });
+  assert.equal(isDirty(st, d), false);
+
+  delete st.settings.caption_style.keywords;
+  const cjk = createDraft(st);
+  assert.equal(highlighted(cjk.set), false);
+  setHighlight(st, cjk.set, true);
+  assert.equal(cjk.set.caption_style.highlight, "#FFD60A");
+
+  st.settings.caption_style = { highlight: "#00E5FF" };
+  const own = createDraft(st);
+  setHighlight(st, own.set, false);
+  setHighlight(st, own.set, true);
+  assert.equal(own.set.caption_style.highlight, "#00E5FF"); // the agent's colour comes back
+
+  st.settings.caption_style = null;
+  delete st.settings.caption_highlight_default; // a render from before the setting: vidx colours the spoken word
+  const plain = createDraft(st);
+  assert.equal(highlighted(plain.set), true);
+  setHighlight(st, plain.set, false);
+  setHighlight(st, plain.set, true);
+  assert.equal(buildSaveBody(st, plain).settings.caption_style, null);
 });

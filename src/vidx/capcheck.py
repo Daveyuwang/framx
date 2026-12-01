@@ -1,9 +1,11 @@
 """Check the captions burned into a video against its own sound.
 
-Apple Vision reads the lower part of the picture ten times a second, Whisper hears the words with
-their times, and ffmpeg finds the visual cuts. Reported:
+Apple Vision reads the lower part of the picture ten times a second (for a video vidx rendered, from
+just above the captions it drew), Whisper hears the words with their times, and ffmpeg finds the
+visual cuts. Reported:
   wrong words  caption words that differ from the words spoken while the line is on screen
   carryover    a caption still on screen after a cut although all its words were spoken before it
+  unread       a video vidx captioned in which the check read none of its captions
 An OCR line counts as a caption when it has at least two words, stays on screen 0.3 to 8 s, and at
 least half of its words are spoken around it; other text on screen is ignored. With a cloud listener
 configured, every flagged line gets a second listen, and the three transcripts decide.
@@ -32,6 +34,8 @@ WINDOW = 0.6    # seconds of slack around a caption when looking for its words
 WIDE = 4.0      # how far a caption's words are looked for when they are not where it is shown
 LATE = 0.6      # captions shown this far before or after their words, at the median, are out of time
 STATIC = 8.0    # longer than this on screen means an overlay, not a caption
+BAND = 0.55     # OCR reads the picture from this share of its height down, unless a render drew captions higher
+READABLE = 0.5  # a caption vidx drew for this long, with two words or more, is one the check should read
 FILLER = {"uh", "um", "ah", "er", "mm", "hmm"}
 OCR_LOOKALIKE = str.maketrans({"1": "i", "l": "i", "|": "i", "0": "o"})
 
@@ -111,12 +115,19 @@ def ocr_tool() -> str:
     return compile_swift("ocr.swift", "ocr", "the caption check")
 
 
-def ocr_lines(video: Path, lang: str = "en") -> list[list[dict]]:
-    """Per frame of the lower 45% of the picture, FPS frames a second: [{text, conf, y}]. Read as the video's
-    language, and English."""
+def band_top(rec: dict | None) -> float:
+    """Where OCR starts reading, as a share of the frame's height from the top: BAND, or higher when the render's
+    record says its captions reach above it (caption_box [top, bottom]), with a little room over them."""
+    box = rec and rec.get("caption_box")
+    return max(0.0, min(BAND, box[0] - 0.03)) if box else BAND
+
+
+def ocr_lines(video: Path, lang: str = "en", top: float = BAND) -> list[list[dict]]:
+    """Per frame of the picture from `top` (a share of its height) down, FPS frames a second: [{text, conf, y}],
+    with y measured up from the bottom of that part. Read as the video's language, and English."""
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf",  # full resolution: downscaling turns "I" into "U"
-                        f"fps={FPS},crop=iw:ih*0.45:0:ih*0.55", f"{tmp}/f%05d.png"], check=True)
+                        f"fps={FPS},crop=iw:ih*{1 - top:.4f}:0:ih*{top:.4f}", f"{tmp}/f%05d.png"], check=True)
         paths = "\n".join(sorted(str(p) for p in Path(tmp).glob("f*.png")))
         langs = ",".join(dict.fromkeys([OCR_LANGUAGES.get(lang, "en-US"), "en-US"]))
         out = subprocess.run([ocr_tool()], input=paths, capture_output=True, text=True, check=True,
@@ -218,6 +229,21 @@ def offset(cap: list[str], ev: dict, words: list[dict]) -> float | None:
     if first.a > 1:
         return None  # the start of the line is not among the words: no time to measure from
     return ev["t0"] - near[owner[first.b]]["s"]
+
+
+def unread(events: list[dict], cues: list, hidden: list | None = None) -> list:
+    """The captions a render drew that the check should read (READABLE seconds or more, two words or more, not under
+    a title card or other text the check leaves out, `hidden`) when there are three or more and OCR read none of
+    them, else []. A caption is read when a line of two words or more, on screen with it, has at least half its
+    words among the caption's."""
+    readable = [(s, e, set(tokens(t))) for s, e, t in cues if e - s >= READABLE and len(tokens(t)) >= 2
+                and not any(s < he + 0.1 and e > hs - 0.1 for hs, he in hidden or [])]
+    lines = [(ev["t0"], ev["t1"], set(tokens(ev["text"]))) for ev in events]
+    read = lambda s, e, drawn: any(t0 < e + WINDOW and t1 > s - WINDOW and len(got) >= 2 and 2 * len(got & drawn) >= len(got)
+                                   for t0, t1, got in lines)
+    if len(readable) < 3 or any(read(*c) for c in readable):
+        return []
+    return [[s, e] for s, e, _ in readable]
 
 
 GLYPHS = str.maketrans({"1": "i", "l": "i", "|": "i", "!": "i", "u": "i", "0": "o"})  # in caption fonts
@@ -351,7 +377,8 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
         else:
             lang = "en"
     report(0.05, "reading the captions")
-    frames = without_text_on_screen(ocr_lines(v, lang), rec)
+    top = band_top(rec)
+    events = ocr_events(without_text_on_screen(ocr_lines(v, lang, top), rec))
     report(0.5, "transcribing the sound")
     words = asr_words(audio, report, lang) if len(audio) else []
     report(0.85, "finding cuts")
@@ -359,7 +386,9 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     seen = [c for c in scene_cuts(v) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late
     cut_times = sorted({round(c, 2) for c in seen} | set(joins))
     names = {"".join(tokens(n)) for n in idx.meta["names"]} if idx else set()
-    r = find(ocr_events(frames), words, cut_times, names, joins if rec else None)
+    r = find(events, words, cut_times, names, joins if rec else None)
+    guarded = rec and rec.get("caption_box") and not r["captions"] and ocr_reads(rec["cues"], lang)
+    r.update(band=top, unread=unread(events, rec["cues"], hidden_spans(rec)) if guarded else [])
     sent = 0.0
     for n, x in enumerate(r["text"]):
         x["verdict"] = "not checked"
@@ -509,6 +538,20 @@ def sound_report(video, rec: dict | None) -> list[str]:
     return lines
 
 
+def ocr_reads(cues: list, lang: str) -> bool:
+    """Whether OCR can read captions in this language: one Apple Vision is asked for, or Latin letters."""
+    letters = [c for _, _, t in cues for c in t if c.isalpha()]
+    latin = sum("LATIN" in unicodedata.name(c, "") for c in letters)
+    return lang in OCR_LANGUAGES or (bool(letters) and latin >= 0.9 * len(letters))
+
+
+def hidden_spans(rec: dict) -> list:
+    """The spans where without_text_on_screen leaves every frame out: title cards and the agent's own subtitles."""
+    overlays = [(o["start"], o["end"]) for o in (rec.get("timeline") or {}).get("overlays") or [] if o.get("kind") == "text"]
+    return [[s, e] for s, e in rec.get("text_spans") or []
+            if not any(abs(s - os) < 1e-3 and abs(e - oe) < 1e-3 for os, oe in overlays)]
+
+
 def without_text_on_screen(frames: list[list[dict]], rec: dict | None) -> list[list[dict]]:
     """OCR lines with the text vidx drew itself taken out, so it is not read as captions: frames under a title card
     or the agent's own subtitles are left empty, and while a text overlay is up only the lines that read as its
@@ -544,7 +587,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
         problems, details = [], ["no captions were burned in, so there is nothing to compare with the speech"]
     if rec and rec.get("timeline"):  # measured again, so checks added since the render apply
         from .render import timeline_findings
-        problems += timeline_findings(rec["timeline"])
+        problems += timeline_findings(rec["timeline"], placed=bool(rec.get("caption_box")))
     problems += framing(v, rec)
     problems += sound_problems(v, rec)
     from . import lessons
@@ -584,6 +627,14 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
         offset = f"{abs(r['lag']):.1f} s {'behind' if r['lag'] > 0 else 'ahead of'} the speech"
         problems.append(finding(f"Captions are {offset}", f"captions are out of time with the speech: they show {offset} "
                                 f"(the median over {r['lags']} lines); render them from the transcript, or move the subtitles by that much"))
+    if r["unread"]:
+        s, e = r["unread"][0]
+        problems.append(finding("Captions could not be read",
+                                f"the check could not read the captions: it read none of the {len(r['unread'])} captions this render "
+                                f"drew, looking at the frame from {r['band']:.0%} of its height down, so none was compared with the "
+                                "speech. They may sit outside that part of the frame, or the picture behind them may hide them: "
+                                f"look at a frame while one is up (frames at {(s + e) / 2:.1f} s), then move them or give them a "
+                                "background with caption_style", s, e))
     if by("name"):
         details.append("names the listeners heard differently; check their spelling, and pass names to index_video:")
         details += [f"- {shown(x)}" for x in by("name")]
@@ -638,22 +689,30 @@ def framing(video: Path, rec: dict | None) -> list[dict]:
             continue
         if not src["width"] or (w / h) > 0.9 * (src["width"] / src["height"]):
             continue
-        spans.append((k, c["start"] / fps, (c["start"] + c["frames"]) / fps))
+        spans.append((k, c["start"] / fps, (c["start"] + c["frames"]) / fps, c.get("focus") == "follow"))
     out = []
-    for k, a, b in spans:
+    for k, a, b, follows in spans:
         rows = follow.subjects(str(video), a, b, every=0.5)
-        hits = []
-        for i, row in enumerate(rows):
-            hits.append((a + i * 0.5, cut_side(row)))
-        run_start, side = None, None
-        for t, sd in hits + [(b, None)]:
-            if sd and run_start is None:
-                run_start, side = t, sd
-            elif not sd and run_start is not None:
-                if t - run_start >= 1.0:  # two samples or more: a subject walking out of a shot is brief
-                    out.append(finding(f"Subject is cut off on the {side}",
-                                       f"the subject is cut by the frame's {side} edge at {run_start:.1f}-{t:.1f} s: "
-                                       'widen the view there ("fit": "blur" for that clip, or split it and frame each part)',
-                                       run_start, t, track=f"video clip {k}"))
-                run_start = None
+        out += cut_findings(k, [(a + i * 0.5, cut_side(row)) for i, row in enumerate(rows)], b, follows)
     return out[:12]
+
+
+def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follows: bool) -> list[dict]:
+    """Problems for video clip k, from (time, side the frame cuts the subject at, or None) samples ending at `end`.
+    A clip with a fixed focus is told first to move it toward the cut side, then to follow the subject; a clip that
+    follows, to be split where the subject moves with each part framed on its own. A blurred fill is last."""
+    out, run_start, side = [], None, None
+    for t, sd in hits + [(end, None)]:
+        if sd and run_start is None:
+            run_start, side = t, sd
+        elif not sd and run_start is not None:
+            if t - run_start >= 1.0:  # two samples or more: a subject walking out of a shot is brief
+                fix = ("the clip already follows its subject, so split it where the subject moves and frame each part "
+                       'with its own "focus"' if follows else f'move that clip\'s "focus" toward the {side}, give it "focus": '
+                       '"follow", or split it where the subject moves and frame each part with its own "focus"')
+                out.append(finding(f"Subject is cut off on the {side}",
+                                   f"the subject is cut by the frame's {side} edge at {run_start:.1f}-{t:.1f} s: {fix}; "
+                                   'a blurred fill ("fit": "blur") is the last resort',
+                                   run_start, t, track=f"video clip {k}"))
+            run_start = None
+    return out

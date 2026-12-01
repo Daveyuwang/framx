@@ -5,7 +5,7 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, timeline
+from . import edit, feedback, render, timeline
 from .render import index_of, record_path, render_preview, render_timeline
 
 CONTEXT = 12  # words shown around each spoken clip, so its edges can move out by a few words
@@ -83,7 +83,9 @@ def state(out: str) -> dict:
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
             "source_size": f"{info.meta['width']}x{info.meta['height']}" if info else None, "size": st["size"],
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
-                         "focus": "follow" if st.get("reframe") == "follow" else st.get("focus")},
+                         "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
+                         "caption_style": feedback.kept_look(st.get("caption_style"), st.get("size"), whole=True),
+                         "caption_highlight_default": render.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": [{"i": k, **{key: o[key] for key in ("kind", "start", "end") if key in o},
                           **({"text": o["text"], "position": o["position"]} if o["kind"] == "text" else {"name": Path(o["path"]).name})}

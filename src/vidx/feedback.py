@@ -13,6 +13,7 @@ The cost follows PRELUDE (Gao et al., NeurIPS 2024), which measures how much a u
 agent's output: here the word-level edit distance between the speech the two versions play, plus one
 per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed.
 """
+import colorsys
 import fcntl
 import json
 import os
@@ -79,6 +80,8 @@ def _read(name: str, empty):
 
 
 def show(field: str, v) -> str:
+    if field == "caption_style" and not v:
+        return "standard"  # vidx's own look
     if v is None or v == []:
         return "none"
     if field == "captions":
@@ -96,9 +99,7 @@ def show(field: str, v) -> str:
     if field == "music":
         return f"{v:g} dB under the voices"
     if field == "caption_style":
-        size = v.get("size")
-        return ", ".join(([f"{'small' if size < 0.045 else 'large' if size > 0.06 else 'medium'} ({size:g} of the height)"] if size else [])
-                         + ([f"bottom at {v['position']:g}"] if v.get("position") else []) + (["on a box"] if v.get("background") else [])) or "standard"
+        return _look(v)
     if field == "reframe":
         return "follows the subject" if v == "follow" else "stays still"
     if field == "duck":
@@ -108,6 +109,58 @@ def show(field: str, v) -> str:
     if field == "snap":
         return f"on the {v}"
     return str(v)
+
+
+def _colour_name(v: str) -> str:
+    """The plain name of a "#RRGGBB" colour, such as "yellow" for #FFD60A."""
+    r, g, b = (int(v[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    if max(r, g, b) - min(r, g, b) < 0.15:
+        return "white" if max(r, g, b) > 0.85 else "black" if max(r, g, b) < 0.2 else "grey"
+    hue = colorsys.rgb_to_hsv(r, g, b)[0] * 360
+    return next(name for top, name in ((15, "red"), (42, "orange"), (70, "yellow"), (165, "green"), (200, "cyan"),
+                                       (255, "blue"), (315, "purple"), (345, "pink"), (361, "red")) if hue < top)
+
+
+def _look(v: dict) -> str:
+    """A caption look in plain words, such as "large (1.4x), yellow highlight" or "no highlight, on a box".
+    A size of 0.15 or less is the earlier fraction of the frame's height; a larger one is a scale of the default."""
+    size, words = v.get("size"), v.get("keywords") or []
+    bits = [v["font"]] if v.get("font") else []
+    if size is not None and size <= 0.15:
+        bits.append(f"{'small' if size < 0.045 else 'large' if size > 0.06 else 'medium'} ({size:g} of the height)")
+    elif size is not None:
+        bits.append(f"{'small' if size < 0.9 else 'large' if size > 1.1 else 'medium'} ({size:g}x)")
+    if v.get("color"):
+        bits.append(_colour_name(v["color"]))
+    if v.get("highlight") is False:
+        bits.append("no highlight")
+    elif v.get("highlight"):
+        bits.append(f"{_colour_name(v['highlight'])} highlight")
+    if v.get("background"):
+        bits.append("on a box")
+    if v.get("position") is not None:
+        bits.append(f"bottom at {v['position']:g}")
+    if words:
+        bits.append(f"key words {' / '.join(words[:3])}" + (f" and {len(words) - 3} more" if len(words) > 3 else ""))
+    if v.get("area"):
+        bits.append("beside the picture")
+    return ", ".join(bits) or "standard"
+
+
+def kept_look(v, size: str | None = None, whole: bool = False):
+    """The part of a caption look the profile can learn and keep: without keys left empty and without the keys
+    that belong to one video (key words, the span of the width; kept when `whole`). None when nothing is left.
+    With the frame's `size` ("1080x1920"), a size from before scales reads as the scale it is now, so an older
+    record's look and the same look saved again compare equal."""
+    if not isinstance(v, dict):
+        return v
+    from . import timeline
+    frame = tuple(int(x) for x in size.split("x")) if isinstance(size, str) and re.fullmatch(r"\d+x\d+", size) else None
+    try:
+        v = timeline.caption_style(v, frame) or {} if frame else v
+    except ValueError:
+        pass  # kept as it was written
+    return {k: x for k, x in v.items() if x is not None and (whole or k not in timeline.PER_VIDEO)} or None
 
 
 # --- the profile ---
@@ -588,15 +641,23 @@ CHECKS = {  # what each typed default takes, for an agent that sets one
 
 
 def set_defaults(purpose: str | None, settings: dict, review: str | None = None) -> list[dict]:
-    """Keep typed defaults the user asked for through the agent, as the app keeps the ones they tick."""
+    """Keep typed defaults the user asked for through the agent, as the app keeps the ones they tick. A caption
+    look keeps what suits every video: key words and the span of the width belong to one render."""
+    from . import timeline
+    keys = ", ".join(k for k in timeline.CAPTION_KEYS if k not in timeline.PER_VIDEO)
     bad = [k for k in settings if k not in CHECKS or not CHECKS[k](settings[k])]
     if bad:
         raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
-                         "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
-                         "background}), music (dB under the voices), reframe (follow, still), music_fade (seconds), "
+                         f"(crop, pad, blur), captions, card, duck (true or false), caption_style ({{{keys}}}), "
+                         "music (dB under the voices), reframe (follow, still), music_fade (seconds), "
                          "snap (beats or bars)")
-    from . import timeline
-    norm = {k: (timeline.caption_style(v) if k == "caption_style" and v is not None else v) for k, v in settings.items()}
+    norm = dict(settings)
+    if settings.get("caption_style") is not None:
+        look = timeline.caption_style(settings["caption_style"])
+        norm["caption_style"] = kept_look(look)
+        if look and not norm["caption_style"]:
+            raise ValueError(f"caption_style: {' and '.join(timeline.PER_VIDEO)} belong to one video, so they are not "
+                             f"kept as a default: give them in the render's caption_style. A default look takes {keys}")
     return keep([{"kind": "defaults", "field": k, "value": v, "purpose": purpose, "from": "agent",
                   **({"edit": review} if review else {})} for k, v in norm.items()])
 
@@ -1025,6 +1086,10 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
                 prev_lcs = cur_lcs
             if prev_lcs[-1] < common_n:
                 ops.append({"op": "move"})
+    # a caption look compares as the profile keeps it, so an older record's empty keys and a change to this
+    # video's key words alone are no change to learn from
+    look = lambda st: {**st, "caption_style": kept_look(st["caption_style"], st.get("size"))} if "caption_style" in st else st
+    before, after = look(before), look(after)
     ops += [{"op": "set", "field": f, "from": before.get(f), "to": after.get(f)}
             for f in (*FIELDS, "music", *(t for t in TASTE if t in before)) if before.get(f) != after.get(f)
             and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))  # one choice, counted once
@@ -1088,6 +1153,10 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
     out, at = [], where(purpose)
     for op in (o for o in ops if o["op"] == "set"):
         f, v = op["field"], op["to"]
+        if f == "caption_style":
+            v = kept_look(v)
+            if v == kept_look(op["from"]):
+                continue
         if f in DEFAULTABLE:
             out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
                         "label": f"Use {LABEL[f]} {show(f, v)} by default for {at}"})
@@ -1256,6 +1325,7 @@ def suggestions() -> list[dict]:
         active_rules, _ = rules_for(sample_purpose)
         # 1. Repeated unkept setting overrides across >= 2 distinct source videos
         setting_hits: dict[tuple[str, str], dict] = {}
+        plain = lambda f, v: kept_look(v) if f == "caption_style" else v  # a look as the profile keeps it
         for e in rows:
             src = e.get("source") or e.get("output")
             before = e.get("before") or {}
@@ -1268,6 +1338,7 @@ def suggestions() -> list[dict]:
                     f, v = "card", bool(v)
                 if f not in (*DEFAULTABLE, "card", "reframe", "duck", "snap"):
                     continue
+                v = plain(f, v)
                 if v is None:
                     final_sets.pop(f, None)
                 else:
@@ -1276,9 +1347,9 @@ def suggestions() -> list[dict]:
                 if f == "card":
                     if "end_card" in before and bool(before.get("end_card")) == v:
                         continue
-                elif f in before and before.get(f) == v:
+                elif f in before and plain(f, before.get(f)) == v:
                     continue
-                if cur_defaults.get(f) == v:
+                if plain(f, cur_defaults.get(f)) == v:
                     continue
                 vkey = json.dumps(v, sort_keys=True)
                 bucket = setting_hits.setdefault((f, vkey), {"field": f, "value": v, "sources": set(), "edits": []})
@@ -1422,7 +1493,7 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
                              if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
         target_name = Path(last_entry["output"]).name
         lines.append(f"{target_name} is now the user's version. vidx learns picture settings, the end card, the music level and the "
-                     "length itself. For what these changes show about content, tone or pacing that would hold for other "
+                     "length itself. For what these changes show about content, tone or pacing that would hold for "
                      f"{where(eff_purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "
                      f"review={last} and replaces=[its id]; otherwise remember it with review={last} as a new tentative rule. "
                      "A rule applies once reviews of two different videos support it. If it contradicts a rule, ask the user "

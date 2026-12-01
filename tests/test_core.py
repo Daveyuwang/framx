@@ -41,6 +41,9 @@ class TestCorePipeline(IsolatedTestCase):
         # 1.05 + 1.20 - 0.30 (fade overlap) + 1.00 = 2.95 s
         self.assertAlmostEqual(info["duration"], 2.95, delta=0.08)
         self.assertGreater(res["captions"], 0)
+        rec = json.loads(render.record_path(out).read_text())
+        self.assertEqual(rec["caption_box"][1], 0.88)  # where the check reads them: above the bottom of a wide frame
+        self.assertTrue(all(isinstance(t, str) and "{" not in t for _, _, t in rec["cues"]))  # plain text, as in the .srt
         self.assertIsNotNone(res["sound"]["loudness"])
         self.assertLessEqual(res["sound"]["peak"], -0.9)
 
@@ -242,8 +245,146 @@ class TestCorePipeline(IsolatedTestCase):
         side, bottom, h = caption_style("1080x1920")
         self.assertEqual((side, bottom), (130, round(h * 0.27)))  # above TikTok, Reels and Shorts' own text and buttons
         side, bottom, h = caption_style("1080x1350")
-        self.assertEqual((side, bottom), (86, round(h * 52 / 288)))  # a 4:5 feed post has no such band
+        self.assertEqual((side, bottom), (108, round(h * (1 - 0.85))))  # a 4:5 feed post has no such band
         self.assertTrue(render.feed(1080, 1920) and not render.feed(1080, 1350))
+
+    def test_caption_style_keys_scales_and_errors(self):
+        style = timeline.caption_style({"size": 1.2, "highlight": False, "font": "futura", "keywords": "life calendar",
+                                        "area": [0.35, 0.98], "color": "#FFEEDD", "position": None})
+        self.assertEqual(style, {"size": 1.2, "highlight": False, "font": "Futura", "keywords": ["life calendar"],
+                                 "area": [0.35, 0.98], "color": "#FFEEDD"})  # None keys are left out, False kept
+        self.assertEqual(timeline.caption_style(style, (1080, 1920)), style)  # its own output goes through unchanged
+        # a size from before scales is the same size against the earlier default once the frame is known
+        self.assertEqual(timeline.caption_style({"size": 0.065}), {"size": 0.065})
+        self.assertAlmostEqual(timeline.caption_style({"size": 0.065}, (1080, 1920))["size"], 0.065 * 288 / 12, places=2)
+        self.assertEqual(timeline.caption_style({"size": 0.02}, (1920, 1080))["size"], 0.5)
+        for bad in ({"size": 0.3}, {"font": "Comic Sans"}, {"area": [0.6, 0.7]}, {"keywords": [1]}, {"shadow": 2}):
+            with self.assertRaises(ValueError):
+                timeline.caption_style(bad)
+
+    def test_captions_break_into_two_even_rows_between_phrases(self):
+        words = lambda text: [{"w": w, "s": k * 0.3, "e": k * 0.3 + 0.25} for k, w in enumerate(text.split())]
+        said = words("You have stolen my dreams and my childhood with your empty words.")
+        cues = edit.captions([(said, 0.0, 6.0, 0.0, 1.0)], max_chars=19, rows=2)
+        self.assertTrue(all(len(c[2].split("\n")) <= 2 and max(map(len, c[2].split("\n"))) <= 19 for c in cues))
+        self.assertTrue(any("\n" in c[2] for c in cues))  # two rows where one does not hold the phrase
+        for row in (r for c in cues for r in c[2].split("\n")):  # no row ends on "my" or "and"
+            self.assertNotIn(edit.bare(row.split()[-1]), edit.STOP, row)
+        self.assertEqual(" ".join(c[2].replace("\n", " ") for c in cues), " ".join(w["w"] for w in said))
+        # a key phrase stays on one row, and its words are marked for colour
+        said = words("we are announcing the React Foundation today together with partners.")
+        rows = edit.caption_rows([(said, 0.0, 6.0, 0.0, 1.0)], 19, rows=2, keywords=["react foundation"])
+        marked = [[w[2] for w in row if w[3]] for _, _, cue in rows for row in cue]
+        self.assertIn(["React", "Foundation"], marked)
+        # a long run of speech is cut into captions short enough for the caption check (under 8 s on screen)
+        said = [{"w": "word", "s": k * 0.2, "e": k * 0.2 + 0.15} for k in range(60)]
+        self.assertTrue(all(e - s <= edit.CUE_SECONDS + edit.HOLD for s, e, _ in edit.captions([(said, 0, 12, 0, 1)], 40, rows=2)))
+
+    def test_caption_look_colours_the_spoken_word_or_the_key_words(self):
+        n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]})
+        look = render.caption_look(n)
+        self.assertEqual((look["face"], look["highlight"], look["max_chars"]), ("Arial Black", timeline.HIGHLIGHT, 19))
+        cue = [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", False)]])]
+        events = [x for x in render.script(n, cue, look).splitlines() if x.startswith("Dialogue")]
+        # the first word is yellow from the start, the second from 0.5 s, each back to white when the next starts
+        self.assertIn("{\\1c&H0AD6FF&\\t(500,501,\\1c&HFFFFFF&)}Hello{\\1c&HFFFFFF&},", events[0])
+        self.assertIn("{\\t(500,501,\\1c&H0AD6FF&)\\t(900,901,\\1c&HFFFFFF&)}world{\\1c&HFFFFFF&}.", events[0])
+        keyed = render.caption_look({**n, "caption_style": {"keywords": ["world"], "font": "Avenir Next"}})
+        events = [x for x in render.script(n, [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", True)]])],
+                                           keyed).splitlines() if x.startswith(("Dialogue", "Style: Caption"))]
+        self.assertIn(",Avenir Next Bold,", events[0])
+        self.assertTrue(events[1].endswith("{\\q2}Hello, {\\1c&H0AD6FF&}world{\\1c&HFFFFFF&}."))
+        # a cue given as plain text (two rows) is drawn as written, with no colour and no tag from its text
+        plain = render.script(n, [(0.0, 1.0, "say {this}\nnow")], {**look, "highlight": False})
+        self.assertIn("{\\q2}say (this)\\Nnow", plain)
+        # a box is one box around both rows
+        boxed = render.caption_look({**n, "caption_style": {"background": "#000000AA"}})
+        self.assertEqual(render.script(n, cue, boxed).split("Style: Caption,")[1].split(",")[14], "4")
+        # Chinese speech gets PingFang and no word colour unless asked
+        cjk = render.caption_look(n, cjk=True)
+        self.assertEqual((cjk["face"], cjk["highlight"]), ("PingFang SC", False))
+
+    def test_caption_placement_and_covering_text_are_reported(self):
+        tl = {"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
+              "subtitles": [{"start": 0.5, "end": 2.0, "text": "Hola a todos"}]}
+        quiet = timeline.normalize(tl)
+        self.assertEqual(render.caption_place(quiet, [], render.caption_look(quiet)), [])
+        low = timeline.normalize({**tl, "caption_style": {"position": 0.9}})
+        self.assertEqual([f["title"] for f in render.caption_place(low, [], render.caption_look(low))],
+                         ["Captions sit under the app's buttons"])
+        square = timeline.normalize({**tl, "size": "1080x1080", "overlays": [
+            {"text": "Greta Thunberg", "start": 0.0, "end": 3.0, "position": [0.5, 0.8]},
+            {"text": "UN Climate Summit", "start": 0.0, "end": 3.0, "position": "top"},
+            {"text": "PBS NewsHour", "start": 0.0, "end": 3.0, "position": "bottom"}]})
+        look = render.caption_look(square)
+        found = render.caption_place(square, [], look)
+        self.assertEqual([(f["title"], f["at"]) for f in found], [("Text covers the captions", 0.5)])
+        self.assertIn("text overlay 1 (", found[0]["detail"])
+        # "bottom" moves up above the captions instead of covering them
+        box = render.caption_box(square, look, 2)
+        self.assertLess(render.text_y(square["overlays"][2], square, box), box[0])
+        self.assertEqual(render.text_y(square["overlays"][2], square, None), 0.8)
+        # two rows asked to sit near the top move down far enough to keep the first row in the frame
+        high = timeline.normalize({**tl, "size": "1920x1080", "caption_style": {"position": 0.1, "size": 1.3}})
+        self.assertGreater(render.caption_box(high, render.caption_look(high), 2)[0], 0)
+
+    def test_profile_caption_look_sits_under_the_agents(self):
+        from vidx import feedback
+        feedback.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.25, "background": "#000000AA"}})
+        tl, applied = render._defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, True)
+        self.assertEqual(tl["caption_style"], {"size": 1.25, "keywords": ["x"], "background": None})
+        self.assertEqual(applied["caption_style"], {"size": 1.25})  # the agent's own "no box" wins over the kept box
+        tl, applied = render._defaults({"purpose": "LinkedIn reel"}, True)
+        self.assertEqual(tl["caption_style"], {"size": 1.25, "background": "#000000AA"})
+
+    def test_caption_words_keep_their_marks_and_key_words_match_whole(self):
+        self.assertEqual(edit.outer('"calendar",'), ('"', "calendar", '",'))
+        self.assertEqual(edit.outer("दोस्तों।"), ("", "दोस्तों", "।"))  # the vowel signs stay with their letters
+        self.assertEqual(edit.outer("วันนี้"), ("", "วันนี้", ""))
+        self.assertEqual(edit.keyed(["we'll", "do", "it", "well."], ["well"])[0], {3})
+        self.assertEqual(edit.keyed(["the", "U.S.", "and", "us"], ["U.S."])[0], {1})
+        # in Chinese a key word must start and end where a word does: 研究生 is not in 研究|生命
+        self.assertEqual(edit.keyed(list("研究生命"), ["研究生"], {0, 2, 4})[0], set())
+        self.assertEqual(edit.keyed(list("研究生来了"), ["研究生"], {0, 3, 5})[0], {0, 1, 2})
+        # a row does not end on a number that counts the next word ("11 | hours")
+        said = [{"w": w, "s": k * 0.3, "e": k * 0.3 + 0.25} for k, w in enumerate("every engineer spent 11 hours a week".split())]
+        rows = [t for _, _, t in edit.captions([(said, 0, 3, 0, 1)], max_chars=20, rows=2)]
+        self.assertFalse(any(r.split()[-1] == "11" for t in rows for r in t.split("\n")), rows)
+        self.assertEqual(edit.width("오늘은"), 6)  # Korean draws as wide as Chinese
+
+    def test_a_row_too_wide_for_the_frame_is_drawn_smaller(self):
+        n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
+                                "caption_style": {"size": 2}})
+        look = render.caption_look(n)
+        event = next(x for x in render.script(n, [(0.0, 1.0, "internationalization")], look).splitlines() if x.startswith("Dialogue"))
+        self.assertRegex(event, r"\\q2\\fscx\d+\\fscy\d+")
+        event = next(x for x in render.script(n, [(0.0, 1.0, "we did")], look).splitlines() if x.startswith("Dialogue"))
+        self.assertNotIn("fscx", event)
+        # key words colour inside a Chinese subtitle, and the agent's own spacing is kept
+        styled = render.caption_look({**n, "caption_style": {"keywords": ["大模型", "big model"]}})
+        self.assertEqual(render.keyed_text("用大模型 and a big model", styled),
+                         "用{\\1c&H0AD6FF&}大模型{\\1c&HFFFFFF&} and a {\\1c&H0AD6FF&}big model{\\1c&HFFFFFF&}")
+
+    def test_joined_scripts_drop_the_letter_spacing_and_long_subtitles_count_their_rows(self):
+        self.assertTrue(render.shaped("नमस्ते") and render.shaped("مرحبا") and render.shaped("วันนี้"))
+        self.assertFalse(render.shaped("Hello, world") or render.shaped("你好") or render.shaped("Καλημέρα"))
+        n = timeline.normalize({"size": "1080x1080", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
+                                "subtitles": [{"start": 0, "end": 2, "text": "नमस्ते दोस्तों, आज हम कुछ नया देखेंगे और फिर उसके बारे में बात करेंगे"}],
+                                "caption_style": {"position": 0.1}})
+        look = render.caption_look(n)
+        events = [x for x in render.script(n, [(2.0, 3.0, "Hello there")], look).splitlines() if x.startswith("Dialogue")]
+        self.assertNotIn("fsp0", events[0])
+        self.assertTrue(events[1].split(",,", 1)[1].split(",,", 1)[1].startswith("{\\fsp0}"))
+        self.assertGreater(look["rows"], 2)  # the subtitle wraps to more than two rows
+        self.assertGreater(render.caption_box(n, look, look["rows"])[0], 0)  # and still starts inside the frame
+        edge = render.caption_look({**n, "caption_style": {"area": [0.0, 0.3]}})
+        self.assertGreaterEqual(edge["left"], 0.03 * 1080)
+
+    def test_an_older_records_caption_size_is_no_change_when_saved_again(self):
+        from vidx import feedback
+        self.assertEqual(feedback.kept_look({"size": 0.065, "position": None, "background": None}, "1920x1080"),
+                         feedback.kept_look({"size": 1.17}, "1920x1080"))
+        self.assertEqual(feedback.show("caption_style", None), "standard")
 
     def test_chinese_captions_break_between_words(self):
         text = "这种文学形式以规则文本为基础构建"
@@ -285,7 +426,7 @@ class TestCorePipeline(IsolatedTestCase):
         seam = round(0.6 * sound.RATE)
         level = lambda x: float(np.sqrt((x[seam - 96:seam + 96] ** 2).mean()))
         self.assertGreater(level(sound.mix(split)[0]), 0.8 * level(sound.mix(one)[0]))
-        self.assertIn("Hello world.", [t for _, _, t in render._caption_cues(split, render.speech_of(split))])
+        self.assertIn("Hello world.", [t for _, _, t in render.plain(render._caption_cues(split, render.speech_of(split))[0])])
         # a voice track that starts while the first part plays does not break the passage apart
         narr = make_video(self.media_dir / "narr.mp4", duration=1.0, size="320x240", fps=30)
         make_index(narr, [{"w": "Yes.", "s": 0.3, "e": 0.6, "on": 0.28, "off": 0.62, "cut_after": 0.7, "cut_db": -60.0, "p": 0.9}])

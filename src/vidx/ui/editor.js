@@ -6,7 +6,8 @@ import {
 } from "./api.js";
 import {
   buildSaveBody, clipChanged, cloneDraft, createDraft, createHistory, fieldHistory,
-  findingTargets, isDirty, joinWords, playbackTarget, pushHistory, redoHistory, said, spaced, undoHistory,
+  findingTargets, highlighted, isDirty, joinWords, playbackTarget, pushHistory, redoHistory, restyle, said,
+  setHighlight, spaced, undoHistory,
 } from "./draft.js";
 import { renderTimeline, renderTimelineHead } from "./timeline.js";
 import { createDraftPreview } from "./draft-preview.js";
@@ -1051,15 +1052,20 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         type: "checkbox", checked: !!set.captions,
         onchange: (e) => mutate((n) => { n.set.captions = e.target.checked; }, { redrawSide: true }),
       }), " Burn in captions")) : null,
-      speech && set.captions ? h("div", { class: "row2" }, h("span", {}, "Caption look"), h("div", { class: "seg", role: "group", "aria-label": "Caption size" },
-        [["small", 0.04], ["medium", null], ["large", 0.065]].map(([t, v]) => h("button", {
-          type: "button", "aria-pressed": String((set.caption_style?.size ?? null) === v),
-          onclick: () => mutate((n) => { n.set.caption_style = { ...(n.set.caption_style || {}), size: v }; }, { redrawSide: true }),
-        }, t[0].toUpperCase() + t.slice(1))),
+      speech && set.captions ? h("div", { class: "row2" }, h("span", {}, "Caption look"), h("div", { class: "form", style: { gap: "6px" } },
+        h("div", { class: "seg", role: "group", "aria-label": "Caption size" },
+          [["small", 0.8], ["medium", null], ["large", 1.25]].map(([t, v]) => h("button", {
+            type: "button", "aria-pressed": String((set.caption_style?.size ?? 1) === (v ?? 1)),
+            onclick: () => mutate((n) => restyle(n.set, { size: v }), { redrawSide: true }),
+          }, t[0].toUpperCase() + t.slice(1)))),
         h("label", { class: "check" }, h("input", {
           type: "checkbox", checked: !!set.caption_style?.background,
-          onchange: (e) => mutate((n) => { n.set.caption_style = { ...(n.set.caption_style || {}), background: e.target.checked ? "#000000AA" : null }; }),
-        }), " On a box"))) : null,
+          onchange: (e) => mutate((n) => restyle(n.set, { background: e.target.checked ? "#000000AA" : null })),
+        }), " On a box"),
+        h("label", { class: "check" }, h("input", {
+          type: "checkbox", checked: highlighted(set),
+          onchange: (e) => mutate((n) => setHighlight(st, n.set, e.target.checked)),
+        }), " Highlight words"))) : null,
       h("div", { class: "row2" }, h("span", {}, "End card"), h("div", { class: "form", style: { gap: "6px" } }, cardInputs)),
       st.simple ? h("label", { class: "row2" }, h("span", {}, "Length"), h("input", {
         type: "number", min: 1, step: 0.5, placeholder: "Keep the cuts as they are",

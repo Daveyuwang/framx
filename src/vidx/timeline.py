@@ -56,19 +56,72 @@ def colour(v, what: str) -> str:
     return v
 
 
-def caption_style(v) -> dict | None:
-    """How captions look, where the timeline says: their height, where their bottom edge sits, a box behind."""
+# Caption fonts checked on vidx's ffmpeg (libass through CoreText): the name libass asks for, and how wide a Latin
+# character and a Chinese one draw, as shares of the font size. Another name would silently become Helvetica.
+CAPTION_FONTS = {"Arial Black": ("Arial Black", 0.43, 0.71), "Arial": ("Arial", 0.475, 0.71),
+                 "Helvetica Neue": ("Helvetica Neue", 0.445, 0.71), "Avenir Next": ("Avenir Next Bold", 0.39, 0.71),
+                 "Futura": ("Futura", 0.46, 0.71), "Georgia": ("Georgia", 0.5, 1.0),
+                 "PingFang SC": ("PingFang SC", 0.38, 0.71), "Hiragino Sans GB": ("Hiragino Sans GB", 0.49, 0.8)}
+CAPTION_KEYS = ("size", "position", "background", "color", "highlight", "keywords", "font", "area")
+PER_VIDEO = ("keywords", "area")  # chosen for one video's words and picture: never kept as the user's default look
+HIGHLIGHT = "#FFD60A"  # the colour that marks the spoken word or a key word unless caption_style gives another
+
+
+def caption_style(v, frame: tuple[int, int] | None = None) -> dict | None:
+    """How captions look, where the timeline says: their size against vidx's default for the frame, where their
+    bottom edge sits, a box behind, the text colour, the colour that marks the spoken word or the key words (false
+    for none), the key words, the font, and the span of the width they are centred in. Keys left out keep vidx's
+    default and do not appear in the result. A size of 0.15 or less is the earlier fraction of the frame's height:
+    with the frame's size known it becomes the same size against the earlier default."""
     if not v:
         return None
     if not isinstance(v, dict):
-        raise ValueError("caption_style: give an object with size, position or background")
-    bad = set(v) - {"size", "position", "background"}
+        raise ValueError(f"caption_style: give an object with {', '.join(CAPTION_KEYS)}")
+    bad = set(v) - set(CAPTION_KEYS)
     if bad:
-        raise ValueError(f"caption_style takes size, position and background, not {', '.join(sorted(bad))}")
-    out = {"size": num(v["size"], "caption_style size", 0.02, 0.15) if v.get("size") is not None else None,
-            "position": num(v["position"], "caption_style position", 0.1, 0.98) if v.get("position") is not None else None,
-            "background": colour(v["background"], "caption_style background") if v.get("background") else None}
-    return out if any(x is not None for x in out.values()) else None
+        raise ValueError(f"caption_style takes {', '.join(CAPTION_KEYS)}, not {', '.join(sorted(bad))}")
+    out = {}
+    if v.get("size") is not None:
+        size = num(v["size"], "caption_style size")
+        if not 0.02 <= size <= 2:
+            raise ValueError(f"caption_style size: {size:g} is outside 0.5 to 2 (1 is vidx's default size)")
+        if size <= 0.15 and frame:
+            w, h = frame
+            size = size / (12 / 288 if h > w else 16 / 288)
+        elif 0.15 < size < 0.5:
+            raise ValueError(f"caption_style size: {size:g} is outside 0.5 to 2 (1 is vidx's default size)")
+        out["size"] = round(min(2.0, max(0.5, size)), 3) if size > 0.15 or frame else size
+    if v.get("position") is not None:
+        out["position"] = num(v["position"], "caption_style position", 0.1, 0.98)
+    for key in ("background", "color"):
+        if v.get(key):
+            out[key] = colour(v[key], f"caption_style {key}")
+    if v.get("highlight") is False:
+        out["highlight"] = False
+    elif v.get("highlight") is not None:
+        out["highlight"] = colour(v["highlight"], "caption_style highlight")
+    if v.get("keywords") is not None:
+        words = [v["keywords"]] if isinstance(v["keywords"], str) else v["keywords"]
+        if not isinstance(words, list) or not all(isinstance(x, str) for x in words):
+            raise ValueError('caption_style keywords: give a list of words or short phrases, such as ["mass extinction"]')
+        words = list(dict.fromkeys(" ".join(x.split()) for x in words if x.strip()))
+        if not 1 <= len(words) <= 30 or any(len(x) > 60 for x in words):
+            raise ValueError("caption_style keywords: give 1 to 30 words or phrases of at most 60 characters")
+        out["keywords"] = words
+    if v.get("font") is not None:
+        font = next((f for f in CAPTION_FONTS if f.lower() == str(v["font"]).strip().lower()), None)
+        if not font:
+            raise ValueError(f"caption_style font: {v['font']!r} is not one of {', '.join(CAPTION_FONTS)}")
+        out["font"] = font
+    if v.get("area") is not None:
+        a = v["area"]
+        if not isinstance(a, (list, tuple)) or len(a) != 2:
+            raise ValueError("caption_style area: give [left, right] as fractions of the width, such as [0.35, 0.85]")
+        left, right = num(a[0], "caption_style area left", 0, 1), num(a[1], "caption_style area right", 0, 1)
+        if right - left < 0.3 - 1e-9:
+            raise ValueError(f"caption_style area: [{left:g}, {right:g}] is narrower than 0.3 of the width")
+        out["area"] = [left, right]
+    return out or None
 
 
 def subtitles(v, duration: float) -> list:
@@ -426,7 +479,7 @@ def normalize(tl: dict) -> dict:
     loud = tl.get("loudness", LOUDNESS)
     return {"size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
-            "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style")),
+            "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
             "subtitles": subtitles(tl.get("subtitles"), duration), "purpose": tl.get("purpose"),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
