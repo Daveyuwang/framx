@@ -288,6 +288,16 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertIn("world.", found[0]["title"])
         self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
 
+    def test_caption_check_reads_captions_under_a_name_tag(self):
+        from vidx.capcheck import FPS, without_text_on_screen
+        line = lambda text, y=0.2: {"text": text, "conf": 0.9, "y": y}
+        frames = [[line("Jerry Liu - LlamaIndex", 0.6), line("we shipped it last week")] for _ in range(int(2 * FPS))]
+        rec = {"timeline": {"overlays": [{"kind": "text", "text": "Jerry Liu · LlamaIndex", "start": 0.0, "end": 2.0}]},
+               "text_spans": [[0.0, 2.0], [1.5, 2.0]]}  # the name tag, and an end card over the last half second
+        kept = without_text_on_screen(frames, rec)
+        self.assertEqual([x["text"] for x in kept[0]], ["we shipped it last week"])  # the tag goes, the caption stays
+        self.assertEqual(kept[-1], [])  # nothing is read under the card
+
     def test_framing_counts_cut_faces_not_cropped_shoulders(self):
         from vidx.capcheck import cut_side
         face_in = [0.35, 0.45, 0.3, 0.35]

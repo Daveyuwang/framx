@@ -351,9 +351,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
         else:
             lang = "en"
     report(0.05, "reading the captions")
-    frames = ocr_lines(v, lang)
-    for s, e in (rec.get("text_spans") or [] if rec else []):  # title cards and text overlays are not captions
-        frames = [[] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
+    frames = without_text_on_screen(ocr_lines(v, lang), rec)
     report(0.5, "transcribing the sound")
     words = asr_words(audio, report, lang) if len(audio) else []
     report(0.85, "finding cuts")
@@ -509,6 +507,27 @@ def sound_report(video, rec: dict | None) -> list[str]:
                      + ("; cuts in speech follow the pauses, so this matters only where a cut should follow the music"
                         if rec.get("cues") and len(on) < len(off) else ""))
     return lines
+
+
+def without_text_on_screen(frames: list[list[dict]], rec: dict | None) -> list[list[dict]]:
+    """OCR lines with the text vidx drew itself taken out, so it is not read as captions: frames under a title card
+    or the agent's own subtitles are left empty, and while a text overlay is up only the lines that read as its
+    text go, so a name tag kept in the caption band does not hide the captions under it."""
+    if not rec:
+        return frames
+    n = rec.get("timeline") or {}
+    overlays = [(o["start"], o["end"], set(tokens(o["text"]))) for o in n.get("overlays") or []
+                if o.get("kind") == "text" and o.get("text")]
+    same = lambda a, b: abs(a - b) < 1e-3
+    for s, e in rec.get("text_spans") or []:
+        if not any(same(s, os) and same(e, oe) for os, oe, _ in overlays):
+            frames = [[] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
+    for s, e, words in overlays:
+        def drawn(line):
+            got = set(tokens(line["text"]))
+            return bool(got) and len(got & words) >= 0.6 * len(got)
+        frames = [[x for x in f if not drawn(x)] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
+    return frames
 
 
 def check_video(video, source=None, report=None, use_cloud=None, *, expected_version=None) -> dict:
