@@ -44,7 +44,7 @@ macOS 26 ships an on-device transcriber (`SpeechTranscriber`), already installed
 | Whisper large-v3-turbo, 8 bit | 31.7x | 3.40% / 5.28% | |
 | macOS SpeechTranscriber | 92x / 98x | 3.97% / 8.69% | 120 / 310 ms apart |
 
-It is three times faster and needs nothing downloaded, but on the longer talk it makes two thirds more errors, and its word times differ from Whisper's by a tenth of a second at the median. vidx keeps Whisper for the transcript. The system model is a candidate where speed matters more than every word, such as a first look at a long file while Whisper runs.
+It is three times faster and needs nothing downloaded, but on the longer talk it makes two thirds more errors, and its word times differ from Whisper's by a tenth of a second at the median. vidx keeps Whisper for the transcript and uses the system model as the second listener in `check_video`, on captions that OCR and Whisper disagree about ([CHECK.md](CHECK.md)).
 
 ## Where the time goes on a long video, and batching
 

@@ -15,7 +15,7 @@ The user picks a video, says what the clip is for, and the app runs Claude Code 
 
 ## Driving it with a browser tool and vv
 
-Not yet driven end to end with this helper: the steps below come from the page's code. Fix them here after the first real run.
+The steps below come from the page's code and have not been checked against a real run with this helper.
 
 Preconditions: `vv doctor` passes and its last line names an agent. The sample is in the library: `vv api videos "{\"path\": \"$D/sample/talk.mp4\"}"`, since a browser tool cannot drive the Mac's file dialog behind `Choose a file…`. Set `E=$D/evidence/agent-run; mkdir -p $E`.
 

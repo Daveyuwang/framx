@@ -10,7 +10,10 @@ methods differ only in what the planner is told about the user:
           rules an agent writes from the feedback text, which apply once reviews of two different videos
           support them, retrieved by platform; settings the planner leaves out take the defaults, and a plan
           over twice the learned length is sent back once, as plan_cuts and render would
-  vidx-len  milestone 2's simulated typed length, before vidx learned the length itself (kept for old runs)
+  vidx-v6   the vidx profile before reference cuts: defaults of other platforms shown too, every active inferred
+            rule, no reference cuts or revision examples (the baseline the reference cuts are compared with)
+  vidx-critique  the vidx profile plus each review's one-off request kept as a revision example
+  vidx-len  the vidx profile with a simulated typed length, from before vidx kept the length itself (reads old runs)
   oracle  the hidden preferences themselves
 
 The planner runs through `claude -p` on a Claude subscription and the simulated user through `codex exec`
