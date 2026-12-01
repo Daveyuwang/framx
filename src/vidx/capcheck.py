@@ -255,7 +255,7 @@ def verdict(issue: dict, heard: str, drawn: set[str] | None) -> str:
     OCR misread it. For a video vidx rendered, `drawn` holds the words actually drawn at that time.
     One small word heard as another ("are" as "of", "this" as "it") is reported apart: speech models often
     mishear unstressed small words, and both listeners heard "the bottom of the arts" for TED's "the
-    bottom are the arts". On the pilot reels this set apart 3 of 43 flags, all small-word swaps."""
+    bottom are the arts". On a set of test reels this set apart 3 of 43 flags, all small-word swaps."""
     got = tokens(heard)
     near = lambda t, n=0.8: any(difflib.SequenceMatcher(None, t, h).ratio() >= n for h in got) if len(t) >= 4 else False
     missing = [t for t in tokens(issue["shown"]) if t not in got and not near(t)]  # "lanching" heard is "launching" shown
