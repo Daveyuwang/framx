@@ -230,6 +230,16 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertLess(cues[0][1], cues[1][0])
         self.assertLessEqual(cues[-1][1], 0.5)
 
+    def test_chinese_captions_break_between_words(self):
+        text = "这种文学形式以规则文本为基础构建"
+        if edit.word_bounds([text]) == [None]:
+            self.skipTest("no Swift compiler for the word tokenizer")
+        words = [{"w": ch, "s": 0.2 * i, "e": 0.2 * i + 0.18} for i, ch in enumerate(text)]
+        lines = [t for _, _, t in edit.captions([(words, 0.0, 4.0, 0.0, 1.0)], max_chars=16)]
+        self.assertEqual("".join(lines), text)
+        # halving by length alone would end a line on 规 and start the next on 则
+        self.assertFalse(any(a.endswith("规") and b.startswith("则") for a, b in zip(lines, lines[1:])), lines)
+
     def test_split_passage_is_not_a_cut_inside_a_word(self):
         from vidx import timeline
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

@@ -392,18 +392,53 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
 HOLD = 1.5  # a caption stays up through a pause this short, until the next one replaces it
 
 
-def lines_of(phrase: list, max_chars: int) -> list[list]:
+def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[list]:
     """A phrase (words spoken without a real pause) as caption lines of even length: one that is too long
-    for a line or runs over 4 s is halved where the halves are most even, preferring a comma or a breath."""
+    for a line or runs over 4 s is halved where the halves are most even, preferring a comma or a breath.
+    glued[j] says the j-th token goes on the word before it (Chinese or Japanese, where a token is one
+    character): the line breaks there only when no break between words would do."""
     text = join(w[2] for w in phrase)
     if len(phrase) < 2 or (width(text) <= max_chars and phrase[-1][1] - phrase[0][0] <= 4.0):
         return [phrase]
+    glued = glued or [False] * len(phrase)
 
     def cost(j):
         left, right = width(join(w[2] for w in phrase[:j])), width(join(w[2] for w in phrase[j:]))
-        return abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1]) - (8 if phrase[j - 1][2][-1:] in ",;:，；：、" else 0)
+        return (abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1])
+                - (8 if phrase[j - 1][2][-1:] in ",;:，；：、" else 0) + (1000 if glued[j] else 0))
     j = min(range(1, len(phrase)), key=cost)
-    return lines_of(phrase[:j], max_chars) + lines_of(phrase[j:], max_chars)
+    return lines_of(phrase[:j], max_chars, glued[:j]) + lines_of(phrase[j:], max_chars, [False] + glued[j + 1:])
+
+
+def word_bounds(texts: list[str]) -> list[set[int] | None]:
+    """For each text, the character offsets where a word starts or ends, from Apple's tokenizer; None for all
+    when the helper cannot be built (no Swift compiler), so lines break as before."""
+    if not texts:
+        return []
+    from .media import compile_swift
+    import subprocess
+    try:
+        tool = compile_swift("words.swift", "words", "breaking Chinese and Japanese captions between words")
+        out = subprocess.run([tool], input="".join(t.replace("\n", " ") + "\n" for t in texts), capture_output=True,
+                             text=True, check=True).stdout.splitlines()
+        return [set(json.loads(line)["bounds"]) for line in out] if len(out) == len(texts) else [None] * len(texts)
+    except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError):
+        return [None] * len(texts)
+
+
+def glue(phrase: list, bounds: set[int] | None) -> list[bool]:
+    """Which tokens of a phrase continue the word before them: both sides written without spaces and no word
+    boundary between them."""
+    if not bounds:
+        return [False] * len(phrase)
+    out, at, text = [], 0, ""
+    for k, (_, _, w) in enumerate(phrase):
+        gap = "" if not text or TIGHT.match(w[0]) or TIGHT.match(text[-1]) else " "
+        at += len(gap)
+        out.append(k > 0 and not gap and bool(TIGHT.match(w[0])) and bool(TIGHT.match(text[-1])) and at not in bounds)
+        text += gap + w
+        at += len(w)
+    return out
 
 
 def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
@@ -412,10 +447,10 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
     0.6 s; what lies between is split into even lines of at most max_chars and 4 s. A cue stays up through a
     short pause until the next cue of its segment, so a slow speaker's lines do not blink off between
     phrases, and it never runs past its segment."""
-    cues = []  # (words, end of their segment in output time, segment number)
+    phrases = []  # (words, end of their segment in output time, segment number)
     for k, (words, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
-        close = lambda: cues.extend((line, stop, k) for line in lines_of(cur, max_chars))
+        close = lambda: phrases.append((cur, stop, k))
         # a word is in the segment when its sound is: Whisper's own times can start a little before a cut that
         # leaves the whole word audible ("这" at 25.50 when its sound starts at the cut, 25.57)
         for w in (w for w in words if w["w"] and not w.get("lang") and w.get("on", w["s"]) >= s - 0.05
@@ -433,6 +468,10 @@ def captions(segments: list, max_chars=42) -> list[tuple[float, float, str]]:
                 cur = []
         if cur:
             close()
+    tight = [n for n, (cur, _, _) in enumerate(phrases) if TIGHT.search(join(w[2] for w in cur))]
+    bounds = dict(zip(tight, word_bounds([join(w[2] for w in phrases[n][0]) for n in tight])))
+    cues = [(line, stop, k) for n, (cur, stop, k) in enumerate(phrases)
+            for line in lines_of(cur, max_chars, glue(cur, bounds.get(n)))]
     cues.sort(key=lambda item: (item[0][0][0], item[2]))
     lines = []
     for n, (cue, stop, k) in enumerate(cues):
