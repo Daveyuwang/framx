@@ -230,6 +230,23 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertLess(cues[0][1], cues[1][0])
         self.assertLessEqual(cues[-1][1], 0.5)
 
+    def test_framing_counts_cut_faces_not_cropped_shoulders(self):
+        from vidx.capcheck import cut_side
+        face_in = [0.35, 0.45, 0.3, 0.35]
+        # a close-up: the speaker's body runs past the left edge, the face is whole
+        self.assertIsNone(cut_side({"people": [[0.0, 0.0, 0.8, 0.9, 0.9]], "faces": [face_in]}))
+        # the face itself is cut
+        self.assertEqual(cut_side({"people": [[0.6, 0.0, 0.4, 0.9, 0.9]], "faces": [[0.85, 0.4, 0.15, 0.3]]}), "right")
+        # a whole person at the edge with no face seen, as in a wide shot
+        self.assertEqual(cut_side({"people": [[0.0, 0.2, 0.3, 0.7, 0.9]], "faces": []}), "left")
+        # one speaker framed by their face, a second person cut at the other edge
+        self.assertEqual(cut_side({"people": [[0.2, 0.0, 0.5, 0.9, 0.9], [0.9, 0.1, 0.1, 0.8, 0.8]],
+                                   "faces": [face_in]}), "right")
+        # a speaker pushed to the edge: the face is whole but beside the edge, the body is cut
+        self.assertEqual(cut_side({"people": [[0.0, 0.1, 0.35, 0.9, 0.9]], "faces": [[0.03, 0.2, 0.2, 0.25]]}), "left")
+        # small faces in a crowd and weak detections do not count
+        self.assertIsNone(cut_side({"people": [[0.0, 0.2, 0.3, 0.7, 0.3]], "faces": [[0.0, 0.1, 0.05, 0.08]]}))
+
     def test_media_follow_sound_index_capcheck_lessons_edge_cases(self):
         import subprocess
         import numpy as np

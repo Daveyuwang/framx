@@ -581,6 +581,25 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
     return problems, details
 
 
+def cut_side(row: dict) -> str | None:
+    """The edge ("left" or "right") where the frame cuts a person in one picture, from Apple Vision's boxes.
+    People and faces only: on a picture with no clear subject, attention saliency returns a broad box around
+    whatever is there, captions included, and a crop "cuts" it on any plain background. A face cut by the edge
+    always counts. A person's body cut by the edge counts unless the frame holds their face whole and in its
+    middle half: a close-up crops the shoulders by design, while a speaker pushed to the edge is badly framed."""
+    at_edge = lambda x: x[0] <= 0.01 or x[0] + x[2] >= 0.99
+    side = lambda x: "left" if x[0] <= 0.01 else "right"
+    faces = [x for x in row.get("faces", []) if x[3] >= 0.15]
+    whole = [f for f in faces if not at_edge(f) and 0.25 <= f[0] + f[2] / 2 <= 0.75]
+    for f in faces:
+        if at_edge(f):
+            return side(f)
+    for p in row.get("people", []):
+        if p[4] >= 0.5 and p[3] >= 0.3 and at_edge(p) and not any(p[0] <= f[0] + f[2] / 2 <= p[0] + p[2] for f in whole):
+            return side(p)
+    return None
+
+
 def framing(video: Path, rec: dict | None) -> list[dict]:
     """Where a cropped clip cuts its subject at the frame's edge: Apple Vision looks at the rendered picture
     twice a second, over the clips that were cropped from a wider picture."""
@@ -606,12 +625,7 @@ def framing(video: Path, rec: dict | None) -> list[dict]:
         rows = follow.subjects(str(video), a, b, every=0.5)
         hits = []
         for i, row in enumerate(rows):
-            # people and faces only: on a picture with no clear subject, attention saliency returns a broad box
-            # around whatever is there, captions included, and a crop "cuts" it on any plain background
-            boxes = [x for x in row.get("people", []) if x[4] >= 0.5 and x[3] >= 0.3] + \
-                [x for x in row.get("faces", []) if x[3] >= 0.15]
-            side = next(("left" if x[0] <= 0.01 else "right" for x in boxes if x[0] <= 0.01 or x[0] + x[2] >= 0.99), None)
-            hits.append((a + i * 0.5, side))
+            hits.append((a + i * 0.5, cut_side(row)))
         run_start, side = None, None
         for t, sd in hits + [(b, None)]:
             if sd and run_start is None:
