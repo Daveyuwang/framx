@@ -60,6 +60,32 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertAlmostEqual(res["duration"], 2.5, delta=0.01)
         self.assertAlmostEqual(media.probe(out)["duration"], 2.5, delta=0.05)
 
+    def test_transition_after_a_half_frame_end_shows_the_clip_from_its_start(self):
+        """When the clip before ends on a half frame, the clip coming in with a transition still starts in the
+        picture at its start frame, where its sound is placed, and plays to its last frame."""
+        import subprocess
+        src = self.media_dir / "bars.mp4"  # source frame k shows a bright bar at x = 6k, so every frame says which it is
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30:d=3",
+                        "-vf", "geq=lum='if(between(X,6*N,6*N+5),235,16)':cb=128:cr=128",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(src)], check=True)
+        tl = {"size": "640x360", "fps": 30, "captions": False, "video": [
+            {"source": str(src), "in": 0.2, "out": 1.25},  # 1.05 s: it ends 31.5 frames in
+            {"source": str(src), "in": 1.5, "out": 2.7, "transition": {"type": "fade", "duration": 0.3}},
+        ]}
+        n = timeline.normalize(tl)
+        a, b = n["video"]
+        t = b["transition"]["frames"]
+        self.assertEqual(a["start"] + a["frames"] - b["start"], t)  # the clips overlap by the transition, no more
+        out = self.root / "fade.mp4"
+        render.render_timeline(tl, out)
+        raw = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                             capture_output=True, check=True).stdout
+        shown = [int(np.argmax(f.mean(axis=0))) // 6 for f in np.frombuffer(raw, np.uint8).reshape(-1, 360, 640)]
+        self.assertEqual(len(shown), n["frames"])
+        # clip 1 alone, then clip 2 alone from its first fully shown frame (start + t) to its last
+        self.assertEqual(shown[:b["start"]], [6 + k for k in range(b["start"])])
+        self.assertEqual(shown[b["start"] + t:], [45 + k for k in range(t, b["frames"])])
+
     def test_render_fit_blur_sets_dimensions_and_record(self):
         src = make_video(self.media_dir / "wide.mp4", duration=2.0, size="640x360", fps=30)
         out = self.root / "blur.mp4"

@@ -353,6 +353,8 @@ def normalize(tl: dict) -> dict:
     for n, c in enumerate(video):  # cuts placed on a beat grid stay on it however many clips there are
         t = c["transition"]["frames"] if c["transition"] else 0
         s = at - Fraction(t) / fps
+        start = round(at * fps) - t  # a transition takes exactly its t frames from the frame the clip before ends on,
+        # as the picture's crossfade does, also when `at` falls on a half frame and rounding would give one more or less
         if marks and n + 1 < len(video):  # a roll edit: the cut moves to the nearest mark, the total stays
             nxt = video[n + 1]
             t_next = nxt["transition"]["frames"] if nxt["transition"] else 0
@@ -361,9 +363,8 @@ def normalize(tl: dict) -> dict:
             cut = s + c["exact"] - half  # a transition's middle is where the cut is seen
             m = min(marks, key=lambda x: abs(x - cut))
             d = m - cut
-            c_start = round(s * fps)
-            c_frames_after = max(1, round((s + c["exact"] + d) * fps) - c_start)
-            nxt_start_after = round((s + c["exact"] + d - Fraction(t_next) / fps) * fps)
+            c_frames_after = max(1, round((s + c["exact"] + d) * fps) - start)
+            nxt_start_after = round((s + c["exact"] + d) * fps) - t_next
             nxt_frames_after = max(1, round((s + c["exact"] + nxt["exact"] - Fraction(t_next) / fps) * fps) - nxt_start_after)
             ok = (abs(d) <= reach
                   and c["exact"] + d >= Fraction(t + t_next + 1) / fps
@@ -383,8 +384,8 @@ def normalize(tl: dict) -> dict:
             else:
                 far += 1
         c.pop("have", None)
-        c["start"] = round(s * fps)
-        raw_frames = round((s + c["exact"]) * fps) - c["start"]
+        c["start"] = start
+        raw_frames = round((s + c["exact"]) * fps) - start
         c["frames"] = max(1, raw_frames)
         end_exact = s + c.pop("exact")
         at = Fraction(c["start"] + 1, 1) / fps if raw_frames < 1 else end_exact
