@@ -1226,7 +1226,7 @@ def log(entry: dict) -> dict:
                 except ValueError:
                     continue
         out = str(Path(entry["output"]).expanduser().resolve()) if entry.get("output") else entry.get("output")
-        entry = {"id": f"e{last_id + 1}", "time": time.strftime("%Y-%m-%d %H:%M:%S"), **entry,
+        entry = {"id": f"e{last_id + 1}", "time": time.strftime("%Y-%m-%d %H:%M:%S"), "t": round(time.time(), 3), **entry,
                  **({"output": out} if out is not None else {})}
         with path.open("a") as f:
             f.write(json.dumps(entry) + "\n")

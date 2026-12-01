@@ -28,7 +28,43 @@ async function runView(view, arg) {
   }
 }
 
+// A view with unsaved work gives its cleanup a canLeave() that asks the user. Once they agree, the next
+// route goes ahead without asking again. Each entry the app shows carries its place in history (state.i), so
+// staying after Back, Forward or a typed address returns to the view's own entry and keeps history as it was.
+let shown = null;
+let shownAt = 0;
+let restoring = false;
+let leaveAgreed = false;
+function mayLeave() {
+  if (!leaveAgreed && cleanup?.canLeave && !cleanup.canLeave()) return false;
+  leaveAgreed = true;
+  return true;
+}
+
+// Ask before a link changes the address, so staying leaves history as it was.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href^="#"]');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (a.getAttribute("href") !== location.hash && !mayLeave()) e.preventDefault();
+});
+
 async function route() {
+  if (restoring) {  // the step back to the view's own entry after the user chose to stay
+    restoring = false;
+    if (location.href === shown) return;
+  }
+  // Back, Forward or a typed address have already moved: staying goes back to the view's entry.
+  if (shown !== null && location.href !== shown && !mayLeave()) {
+    // A new entry sits right after the view's own; give it that place now, so a later jump onto it is counted right.
+    if (!Number.isInteger(history.state?.i)) history.replaceState({ ...history.state, i: shownAt + 1 }, "");
+    restoring = true;
+    history.go(shownAt - history.state.i || -1);
+    return;
+  }
+  leaveAgreed = false;
+  if (!Number.isInteger(history.state?.i)) history.replaceState({ ...history.state, i: shown === null ? 0 : shownAt + 1 }, "");
+  shownAt = history.state.i;
+  shown = location.href;
   const [page = "", id, panel] = location.hash.replace(/^#\/?/, "").split("/");
   const views = {
     "": home,
