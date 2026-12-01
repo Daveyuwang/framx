@@ -395,19 +395,19 @@ HOLD = 1.5  # a caption stays up through a pause this short, until the next one 
 def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[list]:
     """A phrase (words spoken without a real pause) as caption lines of even length: one that is too long
     for a line or runs over 4 s is halved where the halves are most even, preferring a comma or a breath.
-    glued[j] says the j-th token goes on the word before it (Chinese or Japanese, where a token is one
-    character): the line breaks there only when no break between words would do."""
+    glued[j] is what breaking before the j-th token costs in Chinese or Japanese, where a token is one character
+    (see glue): a break inside a word only when nothing else will do, before a Japanese particle only reluctantly."""
     text = join(w[2] for w in phrase)
     if len(phrase) < 2 or (width(text) <= max_chars and phrase[-1][1] - phrase[0][0] <= 4.0):
         return [phrase]
-    glued = glued or [False] * len(phrase)
+    glued = glued or [0] * len(phrase)
 
     def cost(j):
         left, right = width(join(w[2] for w in phrase[:j])), width(join(w[2] for w in phrase[j:]))
         return (abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1])
-                - (8 if phrase[j - 1][2][-1:] in ",;:，；：、" else 0) + (1000 if glued[j] else 0))
+                - (8 if phrase[j - 1][2][-1:] in ",;:，；：、" else 0) + glued[j])
     j = min(range(1, len(phrase)), key=cost)
-    return lines_of(phrase[:j], max_chars, glued[:j]) + lines_of(phrase[j:], max_chars, [False] + glued[j + 1:])
+    return lines_of(phrase[:j], max_chars, glued[:j]) + lines_of(phrase[j:], max_chars, [0] + glued[j + 1:])
 
 
 def word_bounds(texts: list[str]) -> list[set[int] | None]:
@@ -426,18 +426,33 @@ def word_bounds(texts: list[str]) -> list[set[int] | None]:
         return [None] * len(texts)
 
 
-def glue(phrase: list, bounds: set[int] | None) -> list[bool]:
-    """Which tokens of a phrase continue the word before them: both sides written without spaces and no word
-    boundary between them."""
+PARTICLES = {"は", "が", "を", "に", "で", "と", "の", "も", "へ", "や", "か", "から", "まで", "より", "って", "ね", "よ"}
+INSIDE, PARTICLE = 1000, 300  # what a line break costs inside a word, and before a Japanese particle
+
+
+def glue(phrase: list, bounds: set[int] | None) -> list[int]:
+    """What a line break before each token of a phrase costs: INSIDE where the token continues the word before it
+    (both sides written without spaces and no word boundary between them), PARTICLE where it starts a Japanese
+    particle, which stays with the word before it, else 0."""
     if not bounds:
-        return [False] * len(phrase)
-    out, at, text = [], 0, ""
-    for k, (_, _, w) in enumerate(phrase):
+        return [0] * len(phrase)
+    starts, text = [], ""
+    for _, _, w in phrase:
         gap = "" if not text or TIGHT.match(w[0]) or TIGHT.match(text[-1]) else " "
-        at += len(gap)
-        out.append(k > 0 and not gap and bool(TIGHT.match(w[0])) and bool(TIGHT.match(text[-1])) and at not in bounds)
+        starts.append(len(text) + len(gap))
         text += gap + w
-        at += len(w)
+    kana = bool(re.search(r"[\u3040-\u30ff]", text))
+    marks = sorted(bounds | {len(text)})
+    out = []
+    for k, (_, _, w) in enumerate(phrase):
+        at = starts[k]
+        tight = k > 0 and at == starts[k - 1] + len(phrase[k - 1][2]) and bool(TIGHT.match(w[0])) and bool(TIGHT.match(text[at - 1]))
+        if tight and at not in bounds:
+            out.append(INSIDE)
+        elif tight and kana and text[at:next((m for m in marks if m > at), len(text))] in PARTICLES:
+            out.append(PARTICLE)
+        else:
+            out.append(0)
     return out
 
 

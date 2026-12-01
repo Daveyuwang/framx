@@ -236,6 +236,9 @@ def _save(out: str, body: dict) -> dict:
         fixes, warning = [], f"Saved the clip, but could not save word fixes to the source index: {err}"
     saved_rec = record(out)
     after = saved_rec["settings"]
+    sent, had = (body.get("settings") or {}).get("length"), rec["settings"].get("length")
+    if after.get("length") is None and had is not None and sent not in (None, "") and float(sent) == float(had):
+        after = {**after, "length": had}  # the length yielded to the words the user left out; they did not change it
     logged = log_review(out, rec, after, r["duration"], body, fixes, final_rec=saved_rec)
     cuts = timeline.cuts_of(r["timeline"])
     idx = index_of(cuts[0]) if cuts else None

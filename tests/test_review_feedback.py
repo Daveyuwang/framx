@@ -44,8 +44,9 @@ class TestReviewAndFeedback(IsolatedTestCase):
                                 "video": [{"source": str(src), "in": 0.2, "out": 2.75},
                                           {"title": ["End"], "duration": 2.45}]}, out)
         st = review.state(str(out))
-        first, last = st["clips"][0]["first"], st["clips"][0]["last"]
-        settings = {"size": "source", "fit": "crop", "focus": [0.5, 0.5], "captions": False, "length": 5.0}
+        first = st["clips"][0]["first"]
+        settings = dict(st["settings"])  # what the page sends back: the clip's own settings, length 5 s included
+        self.assertEqual(settings["length"], 5.0)
         end_card = {"title": ["End"]}
         # leave out "Build fast.": what is left cannot fill 5 s with a card of at most 3 s
         res = review.save(str(out), {"clips": [{"i": 0, "first": first, "last": first + 1}, end_card],
@@ -54,11 +55,20 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertLess(media.probe(out)["duration"], 4.5)
         self.assertTrue(1.0 <= tl["video"][-1]["frames"] / 30 <= 3.0)
         self.assertIsNotNone(res["state"])
-        # asking for a length the kept words cannot reach is refused, in the editor's terms
+        self.assertFalse(any("length" in c for c in res["changes"]), res["changes"])  # the user changed words, not the length
+        self.assertEqual(res["cost"]["settings"], 0)
+        # a length the user asks for in the same save holds: one the kept words cannot reach is refused, in the
+        # editor's terms, and the clip keeps the length it had
+        fresh = self.root / "fresh.mp4"
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False, "length": 5.0,
+                                "video": [{"source": str(src), "in": 0.2, "out": 2.75},
+                                          {"title": ["End"], "duration": 2.45}]}, fresh)
+        f0 = review.state(str(fresh))["clips"][0]
         with self.assertRaises(ValueError) as err:
-            review.save(str(out), {"clips": [{"i": 0, "first": first, "last": last}, end_card],
-                                   "settings": {**settings, "length": 9.0}}, threading.Lock())
+            review.save(str(fresh), {"clips": [{"i": 0, "first": f0["first"], "last": f0["first"] + 1}, end_card],
+                                     "settings": {**settings, "length": 9.0}}, threading.Lock())
         self.assertIn("change the length", str(err.exception))
+        self.assertEqual(review.record(str(fresh))["settings"]["length"], 5.0)
 
     def test_review_save_preserves_per_clip_focus_on_unrelated_edit(self):
         """An unrelated review save does not wipe clip-level focus overrides."""

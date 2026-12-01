@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import timeline
 from .edit import cache_dir
 from .media import ffmpeg
 
@@ -159,12 +160,13 @@ def mix(n: dict) -> tuple[np.ndarray, dict]:
             bus[start:end] += x[:end - start]
 
     video = n["video"]
-    for k, c in enumerate(video):
+    for run in timeline.sound_runs(n):  # a passage split to frame each part is decoded and placed as one stretch
+        c, last = video[run[0]], video[run[-1]]
         if c["kind"] != "clip" or c["mute"]:
             continue
-        s, e = at(c["start"]), at(c["start"] + c["frames"])
-        x = fit(decode(c["source"], c["in"], c["out"] - c["in"], c["speed"], c["reverse"]), e - s) * gain(c["gain"])
-        nxt = video[k + 1] if k + 1 < len(video) else None
+        s, e = at(c["start"]), at(last["start"] + last["frames"])
+        x = fit(decode(c["source"], c["in"], last["out"] - c["in"], c["speed"], c["reverse"]), e - s) * gain(c["gain"])
+        nxt = video[run[-1] + 1] if run[-1] + 1 < len(video) else None
         ramp(x, at(c["transition"]["frames"]) if c["transition"] else click,
              at(nxt["transition"]["frames"]) if nxt and nxt["transition"] else click)
         place(voice, x, s)

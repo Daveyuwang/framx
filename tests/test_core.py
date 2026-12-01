@@ -2,6 +2,8 @@
 import json
 import unittest
 
+import numpy as np
+
 from vidx import edit, media, render, sound, timeline
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
@@ -230,6 +232,19 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertLess(cues[0][1], cues[1][0])
         self.assertLessEqual(cues[-1][1], 0.5)
 
+    def test_captions_keep_out_of_the_phone_feed_band_only_in_9_16(self):
+        def caption_style(size):
+            w, h = (int(x) for x in size.split("x"))
+            n = timeline.normalize({"size": size, "fps": 30, "video": [{"color": "#000000", "duration": 1}]})
+            line = next(x for x in render.script(n, [(0.0, 0.5, "Hello")]).splitlines() if x.startswith("Style: Caption"))
+            fields = line.split(",")
+            return int(fields[-4]), int(fields[-2]), h  # MarginL, MarginV, height
+        side, bottom, h = caption_style("1080x1920")
+        self.assertEqual((side, bottom), (130, round(h * 0.27)))  # above TikTok, Reels and Shorts' own text and buttons
+        side, bottom, h = caption_style("1080x1350")
+        self.assertEqual((side, bottom), (86, round(h * 52 / 288)))  # a 4:5 feed post has no such band
+        self.assertTrue(render.feed(1080, 1920) and not render.feed(1080, 1350))
+
     def test_chinese_captions_break_between_words(self):
         text = "这种文学形式以规则文本为基础构建"
         if edit.word_bounds([text]) == [None]:
@@ -239,6 +254,12 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual("".join(lines), text)
         # halving by length alone would end a line on 规 and start the next on 则
         self.assertFalse(any(a.endswith("规") and b.startswith("则") for a, b in zip(lines, lines[1:])), lines)
+        # a Japanese particle stays with the word before it
+        ja = "私たちは新しいプロダクトを来月リリースします"
+        words = [{"w": ch, "s": 0.2 * i, "e": 0.2 * i + 0.18} for i, ch in enumerate(ja)]
+        lines = [t for _, _, t in edit.captions([(words, 0.0, 6.0, 0.0, 1.0)], max_chars=26)]
+        self.assertEqual("".join(lines), ja)
+        self.assertFalse(any(line[0] in "はがをにでとのもへや" for line in lines[1:]), lines)
 
     def test_split_passage_is_not_a_cut_inside_a_word(self):
         from vidx import timeline
@@ -248,6 +269,18 @@ class TestCorePipeline(IsolatedTestCase):
         # one passage split at 0.80, inside "world." (0.66-1.12), to frame each part: the sound plays straight on
         split = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(0.8, 2.9, 0.6)]})
         self.assertEqual([f for f in render.timeline_findings(split) if "interrupts" in f["title"]], [])
+        # and its sound plays straight through the seam, so "world." is heard and captioned whole
+        one = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 2.9, 0.5)]})
+        seam = round(0.6 * sound.RATE)
+        level = lambda x: float(np.sqrt((x[seam - 96:seam + 96] ** 2).mean()))
+        self.assertGreater(level(sound.mix(split)[0]), 0.8 * level(sound.mix(one)[0]))
+        self.assertIn("Hello world.", [t for _, _, t in render._caption_cues(split, render.speech_of(split))])
+        # a voice track that starts while the first part plays does not break the passage apart
+        narr = make_video(self.media_dir / "narr.mp4", duration=1.0, size="320x240", fps=30)
+        make_index(narr, [{"w": "Yes.", "s": 0.3, "e": 0.6, "on": 0.28, "off": 0.62, "cut_after": 0.7, "cut_db": -60.0, "p": 0.9}])
+        voiced = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(0.8, 2.9, 0.6)],
+                                     "audio": [{"source": str(narr), "role": "voice", "start": 0.3, "in": 0, "end": 1.0}]})
+        self.assertEqual([f for f in render.timeline_findings(voiced) if "interrupts" in f["title"]], [])
         # a real cut at the same point still clips the word
         cut = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(1.5, 2.9, 0.6)]})
         found = [f for f in render.timeline_findings(cut) if "interrupts" in f["title"]]

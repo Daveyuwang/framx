@@ -443,6 +443,23 @@ def times(n: dict) -> list[tuple[float, float]]:
     return [(float(c["start"] / f), float((c["start"] + c["frames"]) / f)) for c in n["video"]]
 
 
+def sound_runs(n: dict) -> list[list[int]]:
+    """The video clips as runs whose sound plays straight on: a clip joins the run before it when it picks up the
+    same file where that one stopped, at the same speed and gain, with its sound on, not reversed and with no
+    transition, as when one passage is split to frame each part. A run's sound is mixed as one stretch, so the
+    seams inside it are no cuts, whatever the picture does. Each run is a list of clip indexes, in order."""
+    runs: list[list[int]] = []
+    for k, c in enumerate(n["video"]):
+        p = n["video"][k - 1] if k else None
+        if p is not None and p["kind"] == c["kind"] == "clip" and not c["transition"] and c["source"] == p["source"] \
+                and c["speed"] == p["speed"] and c["gain"] == p["gain"] and not (c["mute"] or p["mute"]) \
+                and not (c["reverse"] or p["reverse"]) and abs(c["in"] - p["out"]) < 0.002:
+            runs[-1].append(k)
+        else:
+            runs.append([k])
+    return runs
+
+
 def seamless(n: dict) -> set[int]:
     """The clips that play on from the clip before without a visible change: the same file, picked up where
     it stopped, at the same speed and framing, with no transition. The cut before such a clip is not seen."""

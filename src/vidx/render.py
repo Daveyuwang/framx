@@ -71,10 +71,10 @@ def script(n: dict, cues: list) -> str | None:
     """The subtitle script of a timeline, or None when it draws no text."""
     w, h = n["size"]
     unit, margin = min(w, h), round(w * 0.08)
-    cap_size, cap_margin = (h * 12 / 288, h * 0.27) if h > w else (h * 16 / 288, h * 18 / 288)
-    # a tall frame is a phone feed: TikTok, Reels and Shorts lay the account, description and buttons over the
-    # bottom quarter and down the right side, so captions sit above that band and clear of the button column
-    cap_side = round(w * 0.12) if h > w else margin
+    cap_size, cap_margin = (h * 12 / 288, h * 52 / 288) if h > w else (h * 16 / 288, h * 18 / 288)
+    cap_side = margin
+    if feed(w, h):  # TikTok, Reels and Shorts lay the account, description and buttons over the bottom quarter and
+        cap_margin, cap_side = h * 0.27, round(w * 0.12)  # down the right side: captions sit above and clear of them
     style = lambda name, size, colour, bold, outline, back, border, align, mv, side=margin: (
         f"Style: {name},Arial,{round(size)},{colour},&H00FFFFFF,{back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,{border},"
         f"{outline:.1f},0,{align},{side},{side},{round(mv)},1")
@@ -355,22 +355,27 @@ def timeline_findings(n: dict, speech: list | None = None) -> list[dict]:
     another language without subtitles, music joined between bar lines or inside a sung line."""
     speech = speech_of(n) if speech is None else speech
     edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, track=first if t == a else last)
-             for first, last, idx, a, b, at, speed in played_through(speech)
+             for first, last, idx, a, b, at, speed in played_through(speech, n)
              for t, word, detail in edit.clipped_edges(idx, a, b)]
     return edges + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
 
 
-def played_through(speech: list) -> list:
-    """Speech spans joined where one clip plays straight on from the one before in the same source, at the same
-    speed and with no gap, as when a passage is split to frame each part: the sound does not break there, so
-    the seam is no cut. Each span as (first clip, last clip, index, in, out, output start, speed)."""
-    out = []
+def played_through(speech: list, n: dict) -> list:
+    """Speech spans joined where clips play their sound straight on (timeline.sound_runs), as when a passage is
+    split to frame each part: the mix plays them as one stretch, so the seam is no cut and no caption break. Each
+    span as (first clip, last clip, index, in, out, output start, speed); voice tracks stay as they are."""
+    run_of = {k: r[0] for r in timeline.sound_runs(n) for k in r}
+    out, open_run = [], {}
     for what, idx, a, b, at, speed in speech:
-        if out:
-            first, _, pidx, pa, pb, pat, psp = out[-1]
-            if pidx is idx and psp == speed and abs(a - pb) < 0.002 and abs(at - (pat + (pb - pa) / psp)) < 0.05:
-                out[-1] = (first, what, pidx, pa, b, pat, psp)
-                continue
+        k = int(what.rsplit(" ", 1)[1]) - 1 if what.startswith("video clip ") else None
+        r = run_of.get(k)
+        if r is not None and r in open_run:
+            j = open_run[r]
+            first, _, pidx, pa, _, pat, psp = out[j]
+            out[j] = (first, what, pidx, pa, b, pat, psp)
+            continue
+        if r is not None:
+            open_run[r] = len(out)
         out.append((what, what, idx, a, b, at, speed))
     return out
 
@@ -499,7 +504,13 @@ def _caption_cues(n, speech):
     if n["captions"] is False:
         return []
     w, h = n["size"]
-    return edit.captions([(i.words, a, b, at, speed) for _, i, a, b, at, speed in speech], max_chars=26 if h > w else 42)
+    return edit.captions([(i.words, a, b, at, speed) for _, _, i, a, b, at, speed in played_through(speech, n)],
+                         max_chars=22 if feed(w, h) else 26 if h > w else 42)
+
+
+def feed(w: int, h: int) -> bool:
+    """A full-screen phone frame (9:16 and near it), where TikTok, Reels and Shorts draw their own text and buttons."""
+    return h >= 1.6 * w
 
 
 def _encode(n: dict, out: Path, cues: list, draft: bool) -> dict:
