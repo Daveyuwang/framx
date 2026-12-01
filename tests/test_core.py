@@ -230,6 +230,21 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertLess(cues[0][1], cues[1][0])
         self.assertLessEqual(cues[-1][1], 0.5)
 
+    def test_split_passage_is_not_a_cut_inside_a_word(self):
+        from vidx import timeline
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        clip = lambda a, b, fx: {"source": str(src), "in": a, "out": b, "fit": "crop", "focus": [fx, 0.5]}
+        # one passage split at 0.80, inside "world." (0.66-1.12), to frame each part: the sound plays straight on
+        split = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(0.8, 2.9, 0.6)]})
+        self.assertEqual([f for f in render.timeline_findings(split) if "interrupts" in f["title"]], [])
+        # a real cut at the same point still clips the word
+        cut = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(1.5, 2.9, 0.6)]})
+        found = [f for f in render.timeline_findings(cut) if "interrupts" in f["title"]]
+        self.assertEqual(len(found), 1)
+        self.assertIn("world.", found[0]["title"])
+        self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
+
     def test_framing_counts_cut_faces_not_cropped_shoulders(self):
         from vidx.capcheck import cut_side
         face_in = [0.35, 0.45, 0.3, 0.35]

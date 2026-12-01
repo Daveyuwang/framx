@@ -351,9 +351,25 @@ def timeline_findings(n: dict, speech: list | None = None) -> list[dict]:
     """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, lines in
     another language without subtitles, music joined between bar lines or inside a sung line."""
     speech = speech_of(n) if speech is None else speech
-    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, track=what)
-             for what, idx, a, b, at, speed in speech for t, word, detail in edit.clipped_edges(idx, a, b)]
+    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, track=first if t == a else last)
+             for first, last, idx, a, b, at, speed in played_through(speech)
+             for t, word, detail in edit.clipped_edges(idx, a, b)]
     return edges + unsubtitled(speech, n["subtitles"]) + off_the_bar(n)
+
+
+def played_through(speech: list) -> list:
+    """Speech spans joined where one clip plays straight on from the one before in the same source, at the same
+    speed and with no gap, as when a passage is split to frame each part: the sound does not break there, so
+    the seam is no cut. Each span as (first clip, last clip, index, in, out, output start, speed)."""
+    out = []
+    for what, idx, a, b, at, speed in speech:
+        if out:
+            first, _, pidx, pa, pb, pat, psp = out[-1]
+            if pidx is idx and psp == speed and abs(a - pb) < 0.002 and abs(at - (pat + (pb - pa) / psp)) < 0.05:
+                out[-1] = (first, what, pidx, pa, b, pat, psp)
+                continue
+        out.append((what, what, idx, a, b, at, speed))
+    return out
 
 
 def problems(n: dict, speech: list | None = None) -> list[str]:
