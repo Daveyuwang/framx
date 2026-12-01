@@ -71,10 +71,13 @@ def script(n: dict, cues: list) -> str | None:
     """The subtitle script of a timeline, or None when it draws no text."""
     w, h = n["size"]
     unit, margin = min(w, h), round(w * 0.08)
-    cap_size, cap_margin = (h * 12 / 288, h * 52 / 288) if h > w else (h * 16 / 288, h * 18 / 288)
-    style = lambda name, size, colour, bold, outline, back, border, align, mv: (
+    cap_size, cap_margin = (h * 12 / 288, h * 0.27) if h > w else (h * 16 / 288, h * 18 / 288)
+    # a tall frame is a phone feed: TikTok, Reels and Shorts lay the account, description and buttons over the
+    # bottom quarter and down the right side, so captions sit above that band and clear of the button column
+    cap_side = round(w * 0.12) if h > w else margin
+    style = lambda name, size, colour, bold, outline, back, border, align, mv, side=margin: (
         f"Style: {name},Arial,{round(size)},{colour},&H00FFFFFF,{back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,{border},"
-        f"{outline:.1f},0,{align},{margin},{margin},{round(mv)},1")
+        f"{outline:.1f},0,{align},{side},{side},{round(mv)},1")
     look = n.get("caption_style") or {}
     if look.get("size"):
         cap_size = h * look["size"]
@@ -82,7 +85,7 @@ def script(n: dict, cues: list) -> str | None:
         cap_margin = h * (1 - look["position"])
     boxed = look.get("background")
     styles = [style("Caption", cap_size, "&H00FFFFFF", True, cap_size * 0.3 if boxed else h * 1.5 / 288,
-                    ass_colour(boxed) if boxed else "&H00000000", 3 if boxed else 1, 2, cap_margin),
+                    ass_colour(boxed) if boxed else "&H00000000", 3 if boxed else 1, 2, cap_margin, cap_side),
               style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
               style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
     events = [f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{ass_text(t)}" for s, e, t in [*cues, *n["subtitles"]]]

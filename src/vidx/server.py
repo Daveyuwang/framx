@@ -374,7 +374,7 @@ def render(
 
     {"video": [clip, ...], "overlays": [...], "audio": [...], "size": "1080x1920", "fps": 30, "captions": true,
      "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
-     "snap": "beats"|"bars", "caption_style": {"size": 0.05, "position": 0.9, "background": "#000000AA"}}
+     "snap": "beats"|"bars", "caption_style": {"size": 0.05, "position": 0.7}}
 
     video plays in order; each clip is one of
       {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
@@ -402,8 +402,11 @@ def render(
     there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
     ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to "loudness" LUFS (null keeps
     levels), with a limiter on the loudest peaks. Captions come from the transcripts of indexed clips and voice
-    tracks; "caption_style" changes their height ("size", a fraction of the frame height), where their bottom
-    edge sits ("position", 0 at the top to 1 at the bottom) and puts a box behind them. To change a caption's
+    tracks. By default they are bold white with an outline, and in a tall frame they sit above the band and clear
+    of the button column that TikTok, Reels and Shorts lay over the picture; leave the look alone unless the user
+    asks, since a box behind them ("background") reads as TV subtitles on a phone. "caption_style" changes their
+    height ("size", a fraction of the frame height), where their bottom edge sits ("position", 0 at the top to 1
+    at the bottom) and puts a box behind them. To change a caption's
     words, correct the transcript with fix_words and render again. For speech vidx does not transcribe (another
     language, a song), write the lines yourself: "subtitles": [{"start": s, "end": s, "text": "..."}], in output
     seconds, drawn like captions. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
