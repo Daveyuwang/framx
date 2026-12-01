@@ -1,0 +1,46 @@
+# Changelog
+
+## 0.2.0 (2026-11-30)
+
+The first version meant for other people to use. 0.1.0 cut clips by speech; 0.2.0 is an editing bench with an app, a timeline engine, a release check and a memory of the user's edits.
+
+**Editing**
+- One JSON timeline for the whole edit: clips from several files, stills, title cards, speed, transitions, overlays, text, music and other sound with ducking under voices, subtitles, loudness.
+- Cut edges kept clear of each word's sound, an end card, and crop focus.
+- Music analysis: tempo, beats, 3/4 or 4/4 bars, song parts and which come back, and how to play a track in a given length with its phrases whole. Cuts snap to the beat or the bar.
+- Crops that follow the subject with Apple Vision, widening over a blurred fill when the action is too wide.
+- Narration with a voice on the Mac; `fix_words` for transcript errors; caption looks.
+- Speech in Chinese, Japanese and other languages, and other-language lines found inside an English talk.
+- Shots tagged by Apple Vision (scene labels, text on screen, people and faces), searchable.
+
+**Checking**
+- `check_video` opens with READY or NOT READY: caption words against the speech with a second listen from Apple's speech model, captions past a cut or out of time, speech cut mid-word, distortion, dead air, people cut by the edge of a clip cropped from a wider picture, music joined off the bar, untranslated lines.
+- `vidx lessons`: kinds of problems agents keep leaving across videos.
+
+**App and agents**
+- `vidx app`: a local web app that runs the user's own Claude Code or Codex, with its own sign-in, shows the agent's steps live, and opens the result in a word-level, multi-track editor with draft preview, agent proposals, undo and redo, and a review of the check's findings.
+- Plugins for Claude Code and Codex.
+
+**Memory**
+- Typed defaults per platform (size, fit, captions and their look, end card, music level, length), rules that need a second video before they apply, one question per platform about what clips should keep, pinned reference cuts and revision examples with the user's reason. Everything kept can be seen and forgotten.
+
+**Fixed after an agent benchmark**
+- `check_video` no longer calls a close-up NOT READY because the shoulders touch the frame's edge: a face cut by the edge still counts, and so does a body cut with the face beside the edge. One agent re-rendered a well-framed close-up four times and still handed it over NOT READY.
+- Clips that pick up the same file where the one before stopped, as when a passage is split to frame each part, are mixed as one stretch of sound. The seam is no longer reported as a cut inside a word, and a word across it keeps its caption.
+- Chinese and Japanese captions break between the words that Apple's NaturalLanguage tokenizer finds, instead of by width alone, and a Japanese particle stays with the word before it.
+- In a 9:16 frame, default captions sit above the bottom quarter and in from the right edge, where TikTok, Reels and Shorts draw the account, description and buttons, and the render tool no longer suggests a box behind them.
+- The caption check reads captions under a text overlay. Before, every frame under an overlay in the caption band was left out, so a name tag kept up for a whole clip turned the check off.
+- A clip's own `filters` apply to its picture before it is fitted to the frame. A crop there, in the source's pixels, made the whole render fail.
+
+**Also fixed**
+- Saving an edit in the app no longer fails when the words the user leaves out cannot fill the length the clip came with: the clip follows the edit, and a length the user sets in the same save still holds.
+
+**Speed**
+- Whisper large-v3-turbo at 8 bit with each window encoded once: on a 14-minute talk, indexing took 34% less time and 30% less memory than the same model at 16 bit through stock mlx-whisper, with nearly the same word error rate (5.28% against 5.22% on the longer test talk).
+
+**Evaluation**
+- Benchmarks for speech recognition, the release check, the memory loop with a simulated user, and Claude Code with and without vidx, in [`eval/runs`](eval/runs).
+
+## 0.1.0 (2026-11-19)
+
+Cut a clip from a long recording by what is said: a local word-timed index, cuts placed in the quiet points between words, captions, and a check of the burned-in captions against the speech, as an MCP server and a CLI.
