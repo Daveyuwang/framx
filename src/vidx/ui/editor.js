@@ -786,7 +786,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       : h("div", { class: "times" }, "Lasts", num(c.newD ?? c.d, `Length of ${name}, seconds`, (x, v) => { x.d = x.newD = v; }), "s");
     return h("div", { class: "media-row" },
       c.t !== undefined ? h("img", { class: "shot", alt: "", loading: "lazy", src: `/api/clips/${server.clipId}/thumb?t=${(c.t + c.d / 2).toFixed(2)}&v=${server.clip.version}` }) : null,
-      h("div", {}, h("b", {}, name), h("span", { class: "kind" }, `${KIND[c.kind]}${c.mute === false ? ", with its sound" : ""}`), times));
+      h("div", {}, h("b", {}, name), h("span", { class: "kind" }, `${KIND[c.kind]}${c.mute === false ? ", with its sound" : ""}`),
+        c.made ? h("span", { class: "kind made", title: "From the record of how this file was made, beside it" }, c.made) : null, times));
   }
 
   function clipOptions(c, i) {

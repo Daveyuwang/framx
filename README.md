@@ -273,6 +273,24 @@ claude mcp add --env VIDX_CLOUD_BASE_URL=https://api.example.com/v1 \
 
 With these set, `index_video` runs a second local transcription with shifted chunks and no word timing. Where the two transcriptions disagree, it sends that stretch with a second of context to the cloud model and keeps the version the cloud model hears. Words Whisper was unsure of that are not dictionary words get a listen too. The names you pass go with each clip as a spelling hint. Nothing else leaves the Mac, and `index_video` reports how many seconds of audio it sent. In our tests that was 0 to 4% of a talk's audio, and 16% of a panel with several speakers. `check_video` uses the same model for a second opinion on each caption it flags. `VIDX_CLOUD_EXTRA` takes JSON to merge into every request, for provider-specific options.
 
+## Optional generator
+
+When an edit needs material nobody gave, such as a card, an illustration or an establishing shot, an agent can make it with a generation API. vidx gives it a `generate` tool (and `vidx generate`) once a key is set, saves each result in the clip's material folder and writes how it was made beside it. The API tested is Volcengine Ark: Seedream 5.5 for pictures, including ones on a transparent background for cards and overlays, and Seedance 2.5 for video shots without sound, from a prompt or from a picture as the first frame.
+
+```bash
+claude mcp add --env VIDX_GEN_API_KEY=your-ark-key \
+  --env VIDX_GEN_LIMIT=images=8,video_seconds=15,daily_images=30,daily_video_seconds=60 \
+  --transport stdio --scope user vidx -- vidx mcp
+```
+
+- `VIDX_GEN_BASE_URL` (default `https://ark.cn-beijing.volces.com/api/v3`), `VIDX_GEN_IMAGE_MODEL` and `VIDX_GEN_VIDEO_MODEL` (default `doubao-seedream-5-5-261028` and `doubao-seedance-2-5-260628`) pick the endpoint and models; `VIDX_GEN_EXTRA` takes `{"image": {...}, "video": {...}}` to merge into the requests. vidx sends plain HTTP and uses no provider SDK.
+- `VIDX_GEN_LIMIT` caps pictures and seconds of video, not money: per clip's material folder and per day across folders, with the values above as the defaults. A request takes its share before it is sent and gives it back if it fails, drafts count like any other seconds, and each result says what is left. The account's balance is the real limit.
+- A shot takes one to two minutes. A 480p draft costs about a fifth of a 1080p shot; on Ark the finished shot made from a draft (`from_draft`) is 1080p only. A shot still being made after five minutes comes back as a task id that `generate` fetches later without making it again.
+- Each file gets a record beside it, named after the file with `.made.json` added: how it was made, whether it is AI-generated, the model, prompt, picture it started from, the request, tokens, time and terms. The agent writes the same record for material it makes with code or downloads. `media` and the editor show where each file came from, `export` lists the AI-generated ones, and `check_video` measures them and names material in a `material` folder that has no record.
+- Runs the app starts only to propose a change never get `generate`, so nothing is spent before you accept.
+
+Measured on Ark on 2026-12-01: a 1080x1920 Seedream picture in 15 to 23 s, a 5-second 480p Seedance draft in 60 s (48,437 tokens), the same shot from a first-frame picture in 138 s, and a 1080p shot from the draft in 38 s (245,025 tokens). Ark counts width x height x frames / 1024 tokens; the price list was not available to check.
+
 ## How it works
 
 - **Transcription.** Whisper large-v3-turbo on MLX, in 60-second chunks that end at the quietest point nearby, with greedy decoding that does not condition on the previous text. Against the human transcripts of two TED talks (14 and 20 minutes), word error rate was 3.4% and 5.3%. Whisper's default decoding, which conditions on earlier text and retries at higher temperature, gave 4.9% and 13.9% because of repeated-phrase loops, and took about three times as long. On an M5 Mac, a 5-minute talk indexes in 30 seconds and a 14-minute talk in 72 seconds with the second transcription. Shot detection runs on the CPU at the same time. The model runs at 8 bit, quantized once on this Mac, and each 30-second window is encoded once where mlx-whisper would encode it twice (once to decode, once to time the words). On the 14-minute talk that took indexing from 56 s to 37 s and peak memory from 2.1 GB to 1.5 GB, with the same words and word times. A 55-minute talk indexes in 112 seconds, nine tenths of it transcription, and the encoder there is bound by arithmetic: decoding eight windows at once saved 12% for 900 MB more memory, so vidx does not. The precision sweep, the profiles, the batching test and a comparison with macOS's own speech model are in [`eval/runs/ASR.md`](eval/runs/ASR.md).

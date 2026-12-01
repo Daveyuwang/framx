@@ -113,6 +113,21 @@ def main():
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
     ex = sub.add_parser("export", help="write a rendered edit as a project for Final Cut Pro, DaVinci Resolve or Premiere Pro")
     ex.add_argument("video")
+    g = sub.add_parser("generate", help="make a picture or a video shot with the generation API set up in VIDX_GEN_*, "
+                                        "into a material folder with a record of how it was made")
+    g.add_argument("folder", help="the material folder to save into")
+    g.add_argument("prompt", nargs="?", help="what to make")
+    g.add_argument("--video", action="store_true", help="a video shot instead of a picture")
+    g.add_argument("--size", help="a picture's size, WIDTHxHEIGHT")
+    g.add_argument("--transparent", action="store_true", help="a picture on a transparent background (PNG)")
+    g.add_argument("--seconds", type=int, default=5, help="a shot's length, 4 to 30 s")
+    g.add_argument("--ratio", help="a shot's shape, such as 9:16")
+    g.add_argument("--draft", action="store_true", help="a quick 480p draft of the shot")
+    g.add_argument("--from-draft", help="the task id of a draft: the finished shot from it")
+    g.add_argument("--image", help="a picture to start the shot from")
+    g.add_argument("--resolution", help="480p, 720p or 1080p")
+    g.add_argument("--name", help="the file's name")
+    g.add_argument("--task", help="fetch a shot that was still being made")
     ad = sub.add_parser("adopt", help="keep a change made with other tools to a video vidx rendered, as that render")
     ad.add_argument("video")
     ad.add_argument("change", help="what you changed, in a few words, such as 'colour grade with a LUT'")
@@ -206,6 +221,21 @@ def main():
         elif a.cmd == "export":
             from .export import export_text
             print(export_text(a.video))
+        elif a.cmd == "generate":
+            from . import generate as gen
+            cfg = gen.config()
+            if not cfg:
+                raise ValueError("no generator is set up: set VIDX_GEN_API_KEY (and VIDX_GEN_BASE_URL, VIDX_GEN_IMAGE_MODEL, "
+                                 "VIDX_GEN_VIDEO_MODEL, VIDX_GEN_LIMIT for other than the defaults; see the README)")
+            if a.task:
+                r = gen.fetch(cfg, a.folder, a.task)
+            elif a.video or a.from_draft:
+                r = gen.video(cfg, a.folder, a.prompt, a.seconds, a.ratio, a.draft, a.from_draft, a.image, a.resolution, a.name)
+            elif not a.prompt:
+                raise ValueError("give a prompt")
+            else:
+                r = gen.picture(cfg, a.folder, a.prompt, a.size, a.transparent, a.name)
+            print(gen.report(r, a.folder, cfg))
         elif a.cmd == "adopt":
             from .review import adopt
             print(adopt(a.video, a.change))

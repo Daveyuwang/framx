@@ -557,7 +557,7 @@ async function settings(fresh, isCurrent = () => true) {
   if (!isCurrent()) return;
   const reveal = (path) => h("button", { class: "quiet small", onclick: () => api("reveal", { path }).catch((err) => toast(err.message, true)) }, icon("folder"), "Show");
   const page = h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Settings"),
-    h("p", {}, `vidx ${d.version}. Everything runs on this Mac except the agent itself and the optional cloud listener.`))));
+    h("p", {}, `vidx ${d.version}. Everything runs on this Mac except the agent itself, the optional cloud listener and the optional generator.`))));
   page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Agents"),
     h("button", { class: "quiet small", onclick: () => runView(settings, true) }, "Check again")),
   h("div", { class: "panel card-pad" }, h("div", { class: "items" }, d.agents.map((a) => h("div", { class: "status-row" },
@@ -595,6 +595,13 @@ async function settings(fresh, isCurrent = () => true) {
     h("p", { class: "small" }, c.configured
       ? "When the two transcriptions vidx makes on this Mac disagree, it sends just those short stretches of audio, a second either side, to this listener. Indexing reports how many seconds went."
       : c.error ? c.error : "Everything stays on this Mac. To let a cloud model settle words the two local transcriptions disagree on, start vidx with VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL set."))));
+  const g = d.generator || {};
+  const lim = g.limits || {};
+  page.append(h("section", { class: "section" }, h("h2", {}, "Generator"), h("div", { class: "panel card-pad" },
+    h("div", { class: "status-line" }, h("span", { class: `dot ${g.configured ? "ok" : ""}` }), g.configured ? `On: ${g.image_model} and ${g.video_model} at ${g.host}` : "Off"),
+    h("p", { class: "small" }, g.configured
+      ? `Agents can make pictures and short video shots for an edit, saved with a record of how each was made. Limits: ${lim.images} pictures and ${lim.video_seconds} s of video per clip's material folder, ${lim.daily_images} pictures and ${lim.daily_video_seconds} s a day. Drafts count too. The account's balance is the real limit.`
+      : g.error ? g.error : "Off. To let agents make pictures and video shots for an edit, start vidx with VIDX_GEN_API_KEY set (see the README); VIDX_GEN_LIMIT caps how many."))));
   page.append(h("section", { class: "section" }, h("h2", {}, "Where things are"), h("div", { class: "panel card-pad kv" },
     h("span", {}, "New clips"), h("code", {}, d.settings.clips), reveal(d.settings.clips),
     h("span", {}, "Preferences and reviews"), h("code", {}, d.data), reveal(d.data),

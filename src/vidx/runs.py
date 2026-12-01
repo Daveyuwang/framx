@@ -416,7 +416,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     and settings. With access "full" the agent may use all of them without asking, since a run has nobody to
     approve a step; with "own" the user's own permission settings decide."""
     server = [sys.executable, "-m", "vidx", "mcp"]
-    disabled = (*LOOP, "render", "adopt", "fix_words", "feedback", "remember", "forget") if proposal else LOOP
+    disabled = (*LOOP, "render", "adopt", "fix_words", "feedback", "remember", "forget", "generate") if proposal else LOOP
     if agent == "claude":
         cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
         # The vidx plugin, when the user has it, would start a second vidx from the user's own setup (its own

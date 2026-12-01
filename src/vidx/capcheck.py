@@ -677,6 +677,9 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     messages = [p["detail"] for p in problems]
     result = {"version": str(version), "findings": problems, "note": lessons.note(messages, exclude=v), "notice": notice,
               "measurements": details + still_details + sound_report(str(v), rec)}
+    from .generate import provenance
+    if rec and rec.get("timeline") and (made := provenance(rec["timeline"])):
+        result["measurements"].append(made)
     if rec:  # the editor opens outputs with a render record
         checks.save(v, record, result)
     lessons.log(v, messages, (rec or {}).get("settings", {}).get("purpose"))

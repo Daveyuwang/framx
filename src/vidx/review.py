@@ -7,6 +7,7 @@ from functools import cache
 from pathlib import Path
 
 from . import edit, feedback, render, timeline
+from .generate import made_note
 from .media import probe
 from .render import index_of, record_path, render_preview, render_timeline
 
@@ -92,7 +93,8 @@ def state(out: str) -> dict:
                 "transition": c["transition"] and {"type": c["transition"]["type"],
                                                    "d": round(c["transition"]["frames"] / float(timeline.rate(n)), 3)}}
         clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "at", "title") if key in c},
-                    split=timeline.split(c))  # two crops the agent placed, which the app's crop controls would replace
+                    split=timeline.split(c),  # two crops the agent placed, which the app's crop controls would replace
+                    made=clip["source"] and made_note(clip["source"]))  # where the file came from, from its .made.json
         if c["kind"] == "clip" and c["speed"] == 1 and not c["reverse"]:
             idx = index(c["source"])
             span = idx and edit.edges(idx.words, c["in"], c["out"])

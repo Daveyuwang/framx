@@ -63,7 +63,15 @@ def tools_line() -> str:
         return ""
 
 
-mcp = MCPServer("vidx", instructions=INSTRUCTIONS + tools_line(), version=__version__)
+def _generator() -> bool:
+    """generate, and its line in the instructions, exist only when the user has set up a generator."""
+    import os
+    return bool(os.environ.get("VIDX_GEN_API_KEY", "").strip())
+
+
+GENERATE = ("\nA generator is set up: generate makes a picture or a short video shot for material the edit needs, into a "
+            "material folder with a record of how it was made, within a limit it reports.")
+mcp = MCPServer("vidx", instructions=INSTRUCTIONS + tools_line() + (GENERATE if _generator() else ""), version=__version__)
 READ = ToolAnnotations(readOnlyHint=True)
 Video = Annotated[str, Field(description="absolute path of the source video")]
 Cuts = Annotated[list[list[float]], Field(description="[start, end] pairs in seconds of the source video, in output order")]
@@ -233,6 +241,9 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
                 bits.append(f"indexed: {m['n_shots']} shot{'' if m['n_shots'] == 1 else 's'}" + (f", {m['n_sentences']} sentences" if m.get("speech", True) else ", not transcribed"))
             except (OSError, LookupError):
                 bits.append("not indexed")
+        from .generate import made_note
+        if note := made_note(f):
+            bits.append(note)
         lines.append(f"{f}: " + ", ".join(bits))
     return "\n".join(lines) + (f"\n({len(files) - 200} more files not shown)" if len(files) > 200 else "")
 
@@ -654,6 +665,58 @@ def remember(
 def forget(item: Annotated[str, Field(description="the id profile lists, such as r3")]) -> str:
     """Remove a preference from the profile when the user asks."""
     return fb.forget(item)
+
+
+def generate(
+    folder: Annotated[str, Field(description="absolute path of the material folder next to the output, where the file "
+                                             "and its record go")],
+    prompt: Annotated[str | None, Field(description="what to make, in plain words; for a shot, also how the camera "
+                                                    "moves. No real person's face")] = None,
+    video: Annotated[bool, Field(description="a video shot instead of a picture")] = False,
+    size: Annotated[str | None, Field(description="a picture's size as WIDTHxHEIGHT, such as 1080x1920")] = None,
+    transparent: Annotated[bool, Field(description="a picture on a transparent background, as a PNG, for a card or "
+                                                   "an overlay")] = False,
+    seconds: Annotated[int, Field(description="a shot's length, 4 to 30 seconds")] = 5,
+    ratio: Annotated[str | None, Field(description="a shot's shape: 9:16, 16:9, 1:1, 4:3, 3:4 or 21:9; with image, "
+                                                   "the shot takes the picture's shape")] = None,
+    draft: Annotated[bool, Field(description="a quick 480p draft of the shot to look at first")] = False,
+    from_draft: Annotated[str | None, Field(description="the task id of a draft you liked: the finished shot from it")] = None,
+    image: Annotated[str | None, Field(description="absolute path of a picture to start the shot from (its first frame)")] = None,
+    resolution: Annotated[str | None, Field(description="480p, 720p (the default) or 1080p")] = None,
+    name: Annotated[str | None, Field(description="the file's name, without extension")] = None,
+    task: Annotated[str | None, Field(description="the task id of a shot that was still being made: fetch it")] = None,
+) -> list[str | Image]:
+    """Make a picture or a short video shot with the generation API the user set up, for material the edit needs
+    and nobody gave you (a card, an illustration, an establishing shot): it is saved in folder with a record of how
+    it was made (<file>.made.json), and you get a look at it. Video has no sound, plays at 24 fps (render brings it
+    to the timeline's rate), and takes a minute or two; a draft is a cheaper 480p look, and from_draft makes the
+    finished shot of the same seconds from it. A shot still being made comes back as a task id: fetch it with task,
+    which never makes or counts it again. Each call counts against a limit in pictures and seconds of video, drafts
+    included, and says what is left. Look at what comes back before you use it, and say in your hand-over which
+    material is AI-generated."""
+    from . import generate as gen
+    from .media import probe, sheet
+    cfg = gen.config()
+    if not cfg:
+        raise ValueError("no generator is set up: VIDX_GEN_API_KEY is not set")
+    if task:
+        r = gen.fetch(cfg, folder, task)
+    elif video or from_draft:
+        r = gen.video(cfg, folder, prompt, seconds, ratio, draft, from_draft, image, resolution, name)
+    else:
+        if not prompt:
+            raise ValueError("give a prompt")
+        r = gen.picture(cfg, folder, prompt, size, transparent, name)
+    out: list[str | Image] = [gen.report(r, folder, cfg)]
+    if r.get("path"):
+        d = probe(r["path"])["duration"]
+        marks = [(d * (k + 0.5) / 5, f"{d * (k + 0.5) / 5:.1f}s") for k in range(5)] if d else [(0.0, Path(r["path"]).name)]
+        out.append(Image(data=sheet(r["path"], marks), format="jpeg"))
+    return out
+
+
+if _generator():
+    tool()(generate)
 
 
 def serve():

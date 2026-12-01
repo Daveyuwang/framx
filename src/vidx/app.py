@@ -275,8 +275,14 @@ def about() -> dict:
         listener = {"configured": bool(cfg), "host": cfg and cfg["host"], "model": cfg and cfg["model"]}
     except ValueError as e:
         listener = {"configured": False, "error": str(e)}
+    from . import generate
+    try:
+        cfg = generate.config()
+        maker = {"configured": bool(cfg), **(generate.describe(cfg) if cfg else {})}
+    except ValueError as e:
+        maker = {"configured": False, "error": str(e)}
     return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()), "cloud": listener,
-            "settings": settings(), "agents": runs.statuses()}
+            "generator": maker, "settings": settings(), "agents": runs.statuses()}
 
 
 PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),

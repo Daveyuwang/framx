@@ -30,12 +30,13 @@ flowchart LR
 | Index, plan, render, check, memory (`src/vidx/*.py`, about 8,900 lines) | Python 3.12, numpy, the static ffmpeg from imageio-ffmpeg, PySceneDetect | the Mac's CPU |
 | Speech recognition (`index.py`) | Whisper large-v3-turbo at 8 bit on MLX | the Mac's GPU |
 | Helpers in Swift (`*.swift`) | OCR, shot tags, subject tracking, a second listener (Apple's SpeechTranscriber) and word breaks for Chinese and Japanese captions, compiled on first use | Apple Vision, Speech and NaturalLanguage frameworks, macOS 26 |
-| MCP server (`server.py`) and CLI (`cli.py`) | the same 20 tools, over stdio or as commands | local |
+| MCP server (`server.py`) and CLI (`cli.py`) | the same 20 tools (21 with the generator), over stdio or as commands | local |
 | The app (`app.py`, `runs.py`, `review.py`, `ui/`) | a web server on 127.0.0.1 and static pages with no build step; it runs the user's own Claude Code or Codex headless and streams its steps | local, in the browser |
 | Plugins (`plugins/`) | a `/vidx` skill and the MCP server for Claude Code and Codex | the agent |
+| Optional generator (`generate.py`) | a generation API over plain HTTP (tested: Volcengine Ark's Seedream and Seedance), sent the agent's prompt and, for a shot, the picture to start from; results saved with a `.made.json` record, within limits in pictures and seconds | off by default |
 | Optional cloud listener (`cloud.py`) | any OpenAI-compatible endpoint with audio input, sent only short clips: where two local transcriptions disagree, unsure words not in the dictionary, and captions the check flags, with the names given to `index_video` | off by default |
 
-vidx itself sends nothing off the Mac unless the user sets up the cloud listener, and `index_video` and `check_video` report how many seconds of audio they sent. What its tools return, such as transcripts and frames, goes to the agent's model provider like any other tool result.
+vidx itself sends nothing off the Mac unless the user sets up the cloud listener or the generator, and `index_video` and `check_video` report how many seconds of audio they sent. What its tools return, such as transcripts and frames, goes to the agent's model provider like any other tool result.
 
 ## Decisions and the evidence behind them
 
