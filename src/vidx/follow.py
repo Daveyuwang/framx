@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .edit import cache_dir
-from .media import compile_swift, ffmpeg
+from .media import compile_swift, ffmpeg, probe, sdr
 
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
@@ -32,7 +32,7 @@ def subjects(video, start: float, end: float, every: float | None = None) -> lis
     rate = 1 / every if every else FPS
     p = Path(video).expanduser().resolve()
     st = p.stat()
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|1".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|2".encode()).hexdigest()[:16]
     cache = cache_dir() / "follow" / f"{key}.json"
     if cache.exists():
         try:
@@ -41,7 +41,8 @@ def subjects(video, start: float, end: float, every: float | None = None) -> lis
             pass
     with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
-                            "-vf", f"fps={rate:g},scale=480:-2", "-q:v", "4", f"{tmp}/f%05d.jpg"], capture_output=True, text=True)
+                            "-vf", f"fps={rate:g},scale=480:-2{sdr(probe(p)['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
+                           capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"ffmpeg could not read frames for subject tracking: {r.stderr[-300:]}")
         paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))

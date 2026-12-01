@@ -215,7 +215,7 @@ def thumb(path: str, t: float) -> bytes:
     from .media import frames
     p = Path(path)
     st = p.stat()
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.1f}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.1f}|sdr".encode()).hexdigest()[:16]
     cached = edit.cache_dir() / "thumbs" / f"{key}.jpg"
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)

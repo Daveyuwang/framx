@@ -20,7 +20,7 @@ import numpy as np
 from . import edit, feedback, sound, timeline
 from .checks import finding
 from .edit import cache_dir
-from .media import ffmpeg, probe
+from .media import ffmpeg, probe, sdr
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 
@@ -412,9 +412,11 @@ def graph(n: dict) -> tuple[list[str], str]:
         else:
             head = f"fps={rate},trim=end_frame={frames}"
         own = f",{c['filters']}" if c["filters"] and base["kind"] != "color" else ""  # on the clip's own picture, before it is fitted
-        parts.append(f"{label}{head},setpts=PTS-STARTPTS{own}[{tag}h]")
+        to_sdr = sdr(base.get("hdr"))  # at the output size: a fraction of the cost at 4K,
+        early = to_sdr if own else ""  # unless the clip's own filters need the SDR picture
+        parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}[{tag}h]")
         label = fitted(f"[{tag}h]", base, tag) if base["kind"] != "color" else f"[{tag}h]"
-        tail = []
+        tail = [to_sdr[1:]] if to_sdr and not early else []
         if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
             tail += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
         if c["zoom"]:
@@ -463,7 +465,7 @@ def graph(n: dict) -> tuple[list[str], str]:
         f = [f"fps={rate}"]
         if o["still"] and o["path"].lower().endswith(".gif"):
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
-        f += [f"scale={bw}:{bh}:force_original_aspect_ratio=decrease", "format=rgba"]
+        f += [f"scale={bw}:{bh}:force_original_aspect_ratio=decrease{sdr(o.get('hdr'))}", "format=rgba"]
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:

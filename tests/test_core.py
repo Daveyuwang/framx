@@ -1,5 +1,6 @@
 """Real-media tests for timeline normalization, rendering, audio mixing, and edit planning."""
 import json
+import subprocess
 import unittest
 
 import numpy as np
@@ -412,6 +413,27 @@ class TestCorePipeline(IsolatedTestCase):
         info = media.probe(out)
         self.assertEqual((info["width"], info["height"]), (1920, 1080))
         self.assertAlmostEqual(info["duration"], 2.0, delta=0.05)
+
+    def test_hdr_sources_render_and_show_in_sdr(self):
+        # red (192, 48, 32) in HLG, as an iPhone films; decoded as it is, it comes out washed out (149, 44, 43)
+        src = self.media_dir / "hlg.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0xC03020:s=160x120:r=15:d=1",
+                        "-vf", "zscale=tin=bt709:min=bt709:pin=bt709:rin=tv:npl=203:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv,"
+                        "format=yuv420p10le", "-c:v", "libx265", "-x265-params",
+                        "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", str(src)], check=True)
+        self.assertIn("HDR (HLG)", media.probe(src)["format"])
+        out = self.root / "hdr.mp4"
+        render.render_timeline({"size": "160x120", "fps": 15, "captions": False, "video": [{"source": str(src)}]}, out)
+        self.assertIsNone(media.probe(out)["hdr"])
+
+        def saturation(path):
+            px = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(path), "-frames:v", "1",
+                                 "-vf", "scale=1:1,format=rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+            return (max(px) - min(px)) / max(px)
+        jpeg = self.root / "frame.jpg"
+        jpeg.write_bytes(media.frames(src, [0.5])[0][1])
+        for picture in (out, jpeg):  # Apple's own conversion gives (139, 46, 22): saturation 0.84
+            self.assertAlmostEqual(saturation(picture), 0.84, delta=0.04)
 
     def test_split_passage_is_not_a_cut_inside_a_word(self):
         from vidx import timeline

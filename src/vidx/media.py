@@ -12,6 +12,10 @@ from .edit import cache_dir
 
 SR = 16000  # sample rate the speech models take
 FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
+# HDR to SDR BT.709 in linear light: the nits that become 1.0, and the curve that brings the highlights down.
+# Fitted to Apple's own conversion (avconvert to H.264) of grey ramps. HLG, as iPhones film by default: 4 of 255
+# grey levels off on average, 9 at most. PQ: 0.5 on average and 3 at most up to 1000 nits.
+TONEMAP = {"arib-std-b67": (250, "hable:desat=0:peak=5"), "smpte2084": (203, "mobius:desat=0:peak=3:param=0.5")}
 
 
 def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, ...] = ()) -> str:
@@ -40,7 +44,8 @@ def ffmpeg() -> str:
 
 def probe(path) -> dict:
     """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, whether
-    there is sound, and the codecs in words ("h264, aac stereo 48 kHz")."""
+    there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
+    colours as "matrix/primaries/transfer" under "hdr" (None for SDR)."""
     p = str(Path(path).expanduser().resolve())
     err = subprocess.run([ffmpeg(), "-hide_banner", "-i", p], capture_output=True).stderr.decode("utf-8", errors="replace")
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
@@ -54,10 +59,24 @@ def probe(path) -> dict:
         if re.search(r"rotation of -?(90|270)\.00 degrees|rotate\s*:\s*-?(90|270)\b", err):
             w, h = h, w
         info.update(width=w, height=h, fps=float(v[3]) if v[3] else None)
-    codec = re.search(r"^\s*Stream #[^\n]*?: Video: (?!.*attached pic)(\w+)", err, re.M)
+    codec = re.search(r"^\s*Stream #[^\n]*?: Video: (?!.*attached pic)(\w+)[^\n]*", err, re.M)
+    hdr = re.search(r"\((?:(?:tv|pc), )?([\w-]+)/([\w-]+)/(arib-std-b67|smpte2084)\b", codec[0]) if codec else None
+    info["hdr"] = f"{hdr[1].replace('unknown', 'bt2020nc')}/{hdr[2].replace('unknown', 'bt2020')}/{hdr[3]}" if hdr else None
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)
-    info["format"] = ", ".join(([codec[1]] if codec and v else []) + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
+    picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
+    info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
     return info
+
+
+def sdr(hdr: str | None) -> str:
+    """The filters, each after a comma, that bring a picture with probe's "hdr" colours to SDR BT.709: what
+    every vidx render shows and what it looks at. Nothing for an SDR picture."""
+    if not hdr:
+        return ""
+    matrix, primaries, transfer = hdr.split("/")
+    npl, curve = TONEMAP[transfer]
+    return (f",setparams=colorspace={matrix}:color_primaries={primaries}:color_trc={transfer},zscale=t=linear:npl={npl},"
+            f"format=gbrpf32le,zscale=p=bt709,tonemap={curve},zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 
 
 def rate(fps: float) -> str:
@@ -85,7 +104,7 @@ def frames(path, times: list[float], width: int = 640) -> list[tuple[float, byte
     for t in times:
         for seek in (t, t - 0.5, t - 2.0):
             r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", p, "-frames:v", "1",
-                                "-vf", f"scale={width}:-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
+                                "-vf", f"scale={width}:-2{sdr(info['hdr'])}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
                                capture_output=True)
             if not r.returncode and r.stdout:
                 out.append((round(max(0.0, seek), 2), r.stdout))
@@ -112,7 +131,7 @@ def sheet(path, marks: list[tuple[float, str]], cols=5) -> bytes:
         for i, (t, label) in enumerate(marks):
             args += ["-ss", f"{max(0.0, min(t, cap)):.3f}", "-i", p]
             text = label.replace("\\", "").replace("'", "").replace(":", "\\:").replace("%", "")
-            parts.append(f"[{i}:v:0]setpts=PTS-STARTPTS,scale={w}:{h},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
+            parts.append(f"[{i}:v:0]setpts=PTS-STARTPTS,scale={w}:{h}{sdr(info['hdr'])},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
                          f"fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4:x=5:y=5[t{i}]")
         if len(marks) > 1:
             layout = "|".join(f"{(i % cols) * w}_{(i // cols) * h}" for i in range(len(marks)))

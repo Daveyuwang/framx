@@ -255,7 +255,7 @@ def normalize(tl: dict) -> dict:
             src = info(c["source"], what)
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture; put sound under \"audio\"")
-            out["source"] = src["path"]
+            out["source"], out["hdr"] = src["path"], src["hdr"]
             if "at" in c:
                 out.update(kind="freeze", at=num(c["at"], f"{what} at", 0, src["duration"]),
                            exact=exact(num(c.get("duration", 2), f"{what} duration", 0.04, 600)))
@@ -274,7 +274,7 @@ def normalize(tl: dict) -> dict:
             src = info(c["image"], what)
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
-            out.update(kind="image", image=src["path"], exact=exact(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
+            out.update(kind="image", image=src["path"], hdr=src["hdr"], exact=exact(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
         elif c.get("title"):
             lines = [" ".join(str(x).split()) for x in ([c["title"]] if isinstance(c["title"], str) else c["title"])]
             lines = [x for x in lines if x]
@@ -431,7 +431,7 @@ def normalize(tl: dict) -> dict:
                 raise ValueError(f"{what}: box: give [x, y, width, height] as fractions of the picture")
             if round(float(box[2]) * w) < 2 or round(float(box[3]) * h) < 2:
                 raise ValueError(f"{what}: box is too small to draw at {w}x{h}")
-            out.update(kind="media", path=src["path"], still=src["still"], box=[float(b) for b in box],
+            out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"], box=[float(b) for b in box],
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
             out["in"] = num(o.get("in", 0), f"{what} in", 0, None if src["still"] else src["duration"])
         else:

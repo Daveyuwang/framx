@@ -25,7 +25,7 @@ import numpy as np
 
 from . import __version__, cloud, feedback
 from .edit import VERSION, cache_dir, index_dir, join
-from .media import SR, compile_swift, ffmpeg, load_audio, probe
+from .media import SR, compile_swift, ffmpeg, load_audio, probe, sdr
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -414,14 +414,14 @@ def tagger() -> str:
     return compile_swift("tags.swift", "tags", "tagging shots")
 
 
-def tag_shots(src: Path, shots: list[dict]) -> list[dict]:
+def tag_shots(src: Path, shots: list[dict], hdr: str | None = None) -> list[dict]:
     """What each shot's middle picture shows, by Apple Vision on this Mac: scene labels, the text on screen
     (slides, signs, titles, read in English and Chinese), and how many people and faces."""
     times = [round((s["s"] + s["e"]) / 2, 2) for s in shots]
     with tempfile.TemporaryDirectory() as tmp:
         def grab(k: int):
             subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{times[k]:.2f}", "-i", str(src), "-frames:v", "1",
-                            "-vf", "scale=640:-2", "-q:v", "3", f"{tmp}/{k:05d}.jpg"], capture_output=True)
+                            "-vf", f"scale=640:-2{sdr(hdr)}", "-q:v", "3", f"{tmp}/{k:05d}.jpg"], capture_output=True)
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(grab, range(len(times))))
         paths = [f"{tmp}/{k:05d}.jpg" for k in range(len(times))]
@@ -439,10 +439,10 @@ def tag_shots(src: Path, shots: list[dict]) -> list[dict]:
 
 def shots_with_tags(src: Path, info: dict, path: Path) -> list[dict]:
     """The shots, found once and each tagged once; both kept in shots.json."""
-    shots = _cached(path, lambda: detect_shots(src, info["duration"]) if info["width"] else [])
+    shots = _cached(path, lambda: detect_shots(src, info["duration"], info.get("hdr")) if info["width"] else [])
     if shots and any("tags" not in s for s in shots):
         try:
-            tags = tag_shots(src, shots)
+            tags = tag_shots(src, shots, info.get("hdr"))
         except (RuntimeError, subprocess.CalledProcessError, json.JSONDecodeError):
             return shots  # without Swift or Vision the shots stay untagged
         shots = [{**s, "tags": t} for s, t in zip(shots, tags)]
@@ -450,12 +450,12 @@ def shots_with_tags(src: Path, info: dict, path: Path) -> list[dict]:
     return shots
 
 
-def grayscale(path: Path, duration: float) -> bool:
+def grayscale(path: Path, duration: float, hdr: str | None = None) -> bool:
     """Black-and-white picture: the mean colour saturation of eight frames across the video under 4%."""
     sats = []
     for k in range(8):
         r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{duration * (k + 0.5) / 8:.2f}", "-i", str(path), "-frames:v", "1",
-                            "-vf", "scale=64:-2,format=rgb24", "-f", "rawvideo", "-"], capture_output=True)
+                            "-vf", f"scale=64:-2{sdr(hdr)},format=rgb24", "-f", "rawvideo", "-"], capture_output=True)
         px = np.frombuffer(r.stdout, np.uint8).reshape(-1, 3).astype(float)
         if len(px):
             hi, lo = px.max(axis=1), px.min(axis=1)
@@ -463,13 +463,13 @@ def grayscale(path: Path, duration: float) -> bool:
     return bool(sats) and float(np.mean(sats)) < 0.04
 
 
-def detect_shots(path: Path, duration: float) -> list[dict]:
+def detect_shots(path: Path, duration: float, hdr: str | None = None) -> list[dict]:
     """Shots by the change in content between frames. In black and white, hue and saturation do not change
     at a cut, so only brightness is compared: with the default weights a 102-minute black-and-white film
     showed 4 shots, with brightness alone 65 in ten minutes of it."""
     from scenedetect import ContentDetector, detect
     weights = ContentDetector.Components(delta_hue=0, delta_sat=0, delta_lum=1, delta_edges=0) \
-        if grayscale(path, duration) else ContentDetector.DEFAULT_COMPONENT_WEIGHTS
+        if grayscale(path, duration, hdr) else ContentDetector.DEFAULT_COMPONENT_WEIGHTS
     scenes = detect(str(path), ContentDetector(threshold=27, weights=weights))
     if not scenes:
         return [{"i": 0, "s": 0.0, "e": round(duration, 3)}]
