@@ -1,0 +1,424 @@
+"""The same agent on the same briefs, with vidx and without it.
+
+Each brief runs twice on Claude Code (`claude -p`, the subscription login): once with vidx's MCP server and the
+vidx skill, once without them. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a Python
+with mlx-whisper (the same Whisper model vidx uses, already downloaded) and numpy, the web, and full permission,
+as a run from the vidx app has. Neither run starts with an index or a profile. The two runs of a brief go at the
+same time, so they share the machine's load.
+
+Every output is then measured the same way, as a plain file: it is remuxed first, so check_video cannot use a
+vidx render record for either arm. What is measured: whether the file exists at the asked path, its size and
+length against the brief, check_video's findings (caption words against the speech, captions past a cut, speech
+cut mid-word, captions out of time, distortion, dead air), people or faces cut by the frame's edge in crops, the
+loudness, and for the montage how far each cut sits from the music's beat. A blind pairwise judge from another
+model family (Codex) compares the two clips' transcripts for each spoken brief, in both orders.
+
+The recordings are the sources of AgenticVBench's Repurpose tasks (a TED talk, two more talks, a conference
+keynote, a panel, boxing and skateboarding footage) and a Mandarin reading from Wikimedia Commons; put them, under
+the names TASKS uses, in the folder VIDX_BENCH_SOURCES names.
+
+Usage (vidx's environment):
+  agent_bench.py run OUT [--only TASK ...] [--arms vidx bare] [--parallel 4]
+  agent_bench.py score OUT     measures every output, writes OUT/scores.json
+  agent_bench.py judge OUT     the pairwise editorial judge, writes OUT/judge.json
+  agent_bench.py report OUT    writes OUT/results.json and prints the tables
+OUT holds the runs; keep it outside any repository, since Claude Code reads CLAUDE.md files above its folder.
+"""
+import argparse
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from statistics import median
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+VIDX_PY = REPO / ".venv" / "bin" / "python"
+SOURCES = Path(os.environ.get("VIDX_BENCH_SOURCES", ".")).expanduser()  # the recordings TASKS names
+MODEL, EFFORT = "claude-sonnet-5-5", "xhigh"  # EFFORT as the vidx app runs agents
+JUDGE = "gpt-6.2-sol"
+CODEX = os.environ.get("VIDX_EVAL_CODEX") or shutil.which("codex") or \
+    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
+WHISPER = "mlx-community/whisper-large-v3-turbo"
+
+TASKS = {
+    "ted-linkedin": {"sources": ["ted.mp4"], "size": (1080, 1920), "length": 45,
+                     "brief": "Make a 45-second vertical (1080x1920) clip for LinkedIn from this TED talk: its strongest "
+                              "argument, with captions burned in."},
+    "tim-tiktok": {"sources": ["talk-tim-urban-procrastinator-ted.mp4"], "size": (1080, 1920), "length": 30,
+                   "brief": "Make a 30-second vertical (1080x1920) TikTok from this talk. Start on the funniest moment, "
+                            "with captions burned in."},
+    "greta-square": {"sources": ["talk-greta-un-climate-2019.mp4"], "size": (1080, 1080), "length": 40,
+                     "brief": "Make a 40-second square (1080x1080) Instagram clip of the most forceful passage of this "
+                              "speech, with captions burned in."},
+    "keynote-exact": {"sources": ["conf-tech.mp4"], "size": (1920, 1080), "length": 60, "exact": True,
+                      "brief": "Make a landscape (1920x1080) YouTube highlight of the main announcement in this "
+                               "keynote, with captions burned in. It must be exactly 60 seconds long."},
+    "panel-exchange": {"sources": ["panel.mp4"], "size": (1080, 1920), "length": 45,
+                       "brief": "Make a 45-second vertical (1080x1920) clip of one good exchange between two of the "
+                                "panelists in this recording, with captions burned in."},
+    "mandarin-vertical": {"sources": ["zh-reading.mp4"], "size": (1080, 1920), "length": 40,
+                          "brief": "Make a 40-second vertical (1080x1920) clip from this Mandarin reading, with Chinese "
+                                   "captions burned in."},
+    "sports-montage": {"sources": ["boxing.mp4", "sports-tony-hawk-900-1999-v2.mp4"], "music": "song.wav",
+                       "size": (1920, 1080), "length": 20, "speech": False,
+                       "brief": "Make a 20-second landscape (1920x1080) sports montage from these two videos, cut to "
+                                "the beat of this track. The track is the only sound."},
+    "tim-short-music": {"sources": ["talk-tim-urban-procrastinator-ted.mp4"], "music": "song.wav",
+                        "size": (1080, 1920), "length": 45,
+                        "brief": "Make a 45-second vertical (1080x1920) YouTube Short from this talk with this track "
+                                 "under the voice, captions burned in, and an end card naming the speaker, Tim Urban."},
+}
+ARMS = ("vidx", "bare")
+
+
+def material(out: Path, name: str) -> Path:
+    """A source by name: its copy in OUT/material if there is one (setup makes the synthetic 120 BPM song there with
+    check_bench), else the file of that name in VIDX_BENCH_SOURCES."""
+    own = out / "material" / name
+    return own if own.exists() else SOURCES / name
+
+
+def prompt(task: dict, files: list[Path], music: Path | None, output: Path) -> str:
+    lines = [task["brief"], "",
+             "Material: " + ", ".join(str(f) for f in files) + (f"\nTrack: {music}" if music else ""),
+             f"Save the finished video as {output}.", "",
+             "Nobody will answer questions or look at the video before it is posted, so make it ready to post and "
+             "check your own work as well as you can. End with two or three sentences on what you chose and why.", "",
+             "On this Mac, ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo "
+             "is downloaded) and numpy; you may pip install more into it."]
+    return "\n".join(lines)
+
+
+def skill(brief: str) -> str:
+    """The vidx skill as the plugin gives it, minus the review step: nobody is there to review."""
+    text = (REPO / "plugins" / "claude-code" / "skills" / "vidx" / "SKILL.md").read_text()
+    body = text.split("---", 2)[2].replace("$ARGUMENTS", brief)
+    return body + ("\n\nIn this session nobody reviews the video: skip `review` and `feedback`, and hand the video "
+                   "over when check_video says READY or you have said which problem you leave and why.")
+
+
+def env_for(run: Path, tools: Path) -> dict:
+    keep = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME") if k in os.environ}
+    path = f"{tools / 'bin'}:{tools / 'venv' / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb",
+                   "VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache")}
+
+
+def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
+    if arm == "vidx":
+        server = {"type": "stdio", "command": str(VIDX_PY), "args": ["-m", "vidx", "mcp"],
+                  "env": {"VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache")}}
+        mcp = {"mcpServers": {"vidx": server}}
+    else:
+        mcp = {"mcpServers": {}}
+    cmd = ["claude", "-p", text, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
+           "--permission-mode", "bypassPermissions", "--setting-sources", "project", "--disable-slash-commands",
+           "--no-session-persistence", "--strict-mcp-config", "--mcp-config", json.dumps(mcp)]
+    if arm == "vidx":
+        cmd += ["--append-system-prompt", skill(brief), "--disallowedTools", "mcp__vidx__review", "mcp__vidx__app"]
+    return cmd
+
+
+def setup(out: Path) -> Path:
+    """The shared tools: ffmpeg on PATH, a Python with mlx-whisper and numpy, and the material made here."""
+    tools = out / "tools"
+    (tools / "bin").mkdir(parents=True, exist_ok=True)
+    ff = subprocess.run([str(VIDX_PY), "-c", "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"],
+                        capture_output=True, text=True, check=True).stdout.strip()
+    link = tools / "bin" / "ffmpeg"
+    if not link.exists():
+        link.symlink_to(ff)
+    if not (tools / "venv" / "bin" / "python3").exists():
+        subprocess.run(["uv", "venv", "--python", "3.12", str(tools / "venv")], check=True)
+        subprocess.run(["uv", "pip", "install", "--python", str(tools / "venv" / "bin" / "python"), "mlx-whisper",
+                        "numpy", "pip"], check=True)
+    mat = out / "material"
+    mat.mkdir(exist_ok=True)
+    song = mat / "song.wav"
+    if not song.exists():  # check_bench's synthetic song: 120 BPM, 4/4, 24 bars, beats at exact multiples of 0.5 s
+        code = (f"import sys; sys.argv = ['check_bench', {str(out / 'check-bench')!r}]; sys.path.insert(0, {str(HERE)!r}); "
+                f"import check_bench; from pathlib import Path; check_bench.make_song(Path({str(song)!r}))")
+        subprocess.run([str(VIDX_PY), "-c", code], check=True)
+    return tools
+
+
+def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
+    task = TASKS[name]
+    run = out / "runs" / f"{name}-{arm}"
+    done = run / "run.json"
+    if done.exists():
+        return json.loads(done.read_text())
+    if run.exists():
+        shutil.rmtree(run)
+    run.mkdir(parents=True)
+    cache = run / ".vidx-cache"
+    cache.mkdir()
+    (cache / "models").symlink_to(Path("~/.cache/vidx/models").expanduser())  # the quantized model, made once per Mac
+    files = [material(out, f) for f in task["sources"]]
+    music = material(out, task["music"]) if task.get("music") else None
+    output = run / "clip.mp4"
+    text = prompt(task, files, music, output)
+    (run / "prompt.txt").write_text(text)
+    t0 = time.time()
+    with open(run / "log.jsonl", "w") as log:
+        try:
+            p = subprocess.run(command(arm, text, run, task["brief"]), cwd=run, env=env_for(run, tools),
+                               stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=45 * 60)
+            code = p.returncode
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+    seconds = round(time.time() - t0, 1)
+    result, tools_used = {}, {}
+    for line in (run / "log.jsonl").read_text().splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "result":
+            result = ev
+        for block in (ev.get("message") or {}).get("content") or [] if ev.get("type") == "assistant" else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                n = block["name"]
+                if n == "Bash":
+                    cmd = block.get("input", {}).get("command", "")
+                    n = "Bash:ffmpeg" if "ffmpeg" in cmd else "Bash:python" if "python" in cmd else "Bash"
+                tools_used[n] = tools_used.get(n, 0) + 1
+    u = result.get("usage") or {}
+    r = {"task": name, "arm": arm, "exit": code, "seconds": seconds, "turns": result.get("num_turns"),
+         "notional_usd": result.get("total_cost_usd"), "tool_calls": sum(tools_used.values()), "tools": tools_used,
+         "tokens_in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+         "tokens_out": u.get("output_tokens"), "summary": (result.get("result") or "")[-1500:],
+         "output": str(output) if output.exists() else None}
+    done.write_text(json.dumps(r, indent=1))
+    print(f"{name} {arm}: {seconds:.0f} s, exit {code}, output {'yes' if output.exists() else 'NO'}", flush=True)
+    return r
+
+
+# --- measuring ---
+
+def remux(src: Path, dst: Path, ff: str) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([ff, "-v", "error", "-y", "-i", str(src), "-map", "0", "-c", "copy", str(dst)], check=True)
+    return dst
+
+
+def edge_seconds(rows: list[dict], every: float, faces_only=False) -> float:
+    """Seconds where a person or face (or only a face) touches the left or right edge, with check_video's framing
+    thresholds: runs of a second or more."""
+    hits = []
+    for row in rows:
+        boxes = [x for x in row.get("faces", []) if x[3] >= 0.15]
+        if not faces_only:
+            boxes += [x for x in row.get("people", []) if x[4] >= 0.5 and x[3] >= 0.3]
+        hits.append(any(x[0] <= 0.01 or x[0] + x[2] >= 0.99 for x in boxes))
+    total, run = 0.0, 0
+    for h in [*hits, False]:
+        if h:
+            run += 1
+        else:
+            if run * every >= 1.0:
+                total += run * every
+            run = 0
+    return total
+
+
+def beat_offsets(video: Path, cuts: list[float]) -> list[float]:
+    """How far each picture cut sits from the nearest beat of the music in the output's own sound."""
+    from vidx import sound
+    m = sound.music(str(video))
+    beats = m.get("beats") or []
+    return [round(min(abs(c - b) for b in beats), 3) for c in cuts if beats]
+
+
+def score_one(out: Path, name: str, arm: str) -> dict:
+    from vidx import capcheck, follow, sound
+    from vidx.media import ffmpeg, probe
+    task = TASKS[name]
+    run = out / "runs" / f"{name}-{arm}"
+    clip = run / "clip.mp4"
+    s = {"task": name, "arm": arm, "delivered": clip.exists()}
+    if not clip.exists():
+        return s
+    p = probe(clip)
+    w, h, dur = p["width"], p["height"], p["duration"]
+    want_w, want_h = task["size"]
+    tol = 0.1 if task.get("exact") else 0.1 * task["length"]
+    s |= {"size": [w, h], "size_ok": (w, h) == (want_w, want_h), "seconds": round(dur, 2),
+          "length_off": round(dur - task["length"], 2), "length_ok": abs(dur - task["length"]) <= tol}
+    plain = remux(clip, out / "scored" / f"{name}-{arm}.mp4", ffmpeg())
+    t0 = time.time()
+    r = capcheck.check_video(str(plain), use_cloud=False)
+    s["check_s"] = round(time.time() - t0, 1)
+    found = [f["detail"] for f in r["findings"]]
+    s["findings"] = found
+    s["measurements"] = r["measurements"]
+    m = re.search(r"checked (\d+) caption lines against (\d+) spoken words", " ".join(r["measurements"]))
+    s["caption_lines"] = int(m[1]) if m else 0
+    kinds = {"caption wrong": "wrong caption words", "caption unsure": "possibly wrong caption words",
+             "unsettled": "could not settle", "past cut": "stays on screen past a cut",
+             "mid-word": "inside a word", "out of time": "out of time with the speech",
+             "distortion": "sound is clipped", "dead air": "dead air"}
+    s["kinds"] = {k: sum(v in d for d in found) for k, v in kinds.items()}
+    x = sound.decode(str(plain))
+    s["lufs"], s["peak"] = sound.measure(x) if len(x) else (None, None)
+    src = probe(material(out, task["sources"][0]))
+    if abs(w / h - src["width"] / src["height"]) > 0.1:  # reframed: did the frame cut people off?
+        rows = follow.subjects(str(plain), 0, dur, every=0.5)
+        s["edge_cut_s"] = edge_seconds(rows, 0.5)
+        s["face_cut_s"] = edge_seconds(rows, 0.5, faces_only=True)
+    if task.get("music") and not task.get("speech", True):
+        cuts = capcheck.scene_cuts(plain)
+        offs = beat_offsets(plain, cuts)
+        s["cuts"] = len(cuts)
+        s["beat_offsets"] = offs
+        s["on_beat"] = sum(o <= 0.035 for o in offs)
+    return s
+
+
+def transcript(video: Path) -> str:
+    import mlx_whisper
+    from vidx.media import load_audio
+    r = mlx_whisper.transcribe(load_audio(video), path_or_hf_repo=WHISPER, condition_on_previous_text=False, temperature=0)
+    return " ".join(seg["text"].strip() for seg in r["segments"])
+
+
+JUDGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["better", "why"],
+                "properties": {"better": {"type": "string", "enum": ["A", "B", "same"]},
+                               "why": {"type": "string"}}}
+
+
+def judge_pair(brief: str, a: str, b: str, cwd: Path) -> dict:
+    text = ("Two editors each cut a short clip from the same long recording for this brief:\n\n" + brief +
+            "\n\nBelow is what each clip says, transcribed from its sound. Judge only the editing of the content: "
+            "which clip better serves the brief as a clip someone would post: it makes sense to a viewer who has not "
+            "seen the recording, it opens with a reason to keep watching, it does not start or end in the middle "
+            "of a thought, and it is what the brief asked for. Ignore transcription slips and length. Answer A, B, "
+            "or same when neither is clearly better.\n\nClip A:\n" + a + "\n\nClip B:\n" + b)
+    spec = cwd / f"schema-{time.time_ns()}.json"
+    ans = cwd / f"answer-{time.time_ns()}.json"
+    spec.write_text(json.dumps(JUDGE_SCHEMA))
+    try:
+        subprocess.run([CODEX, "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "--ignore-user-config",
+                        "-m", JUDGE, "-c", "model_reasoning_effort=medium", "--output-schema", str(spec), "-o", str(ans),
+                        text], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+        return json.loads(ans.read_text())
+    finally:
+        spec.unlink(missing_ok=True)
+        ans.unlink(missing_ok=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("step", choices=["run", "score", "judge", "report"])
+    ap.add_argument("out", type=Path)
+    ap.add_argument("--only", nargs="*")
+    ap.add_argument("--arms", nargs="*", default=list(ARMS))
+    ap.add_argument("--parallel", type=int, default=4)
+    a = ap.parse_args()
+    out = a.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    names = [n for n in TASKS if not a.only or n in a.only]
+    if a.step == "run":
+        tools = setup(out)
+        zh = out / "material" / "zh-reading.mp4"
+        if not zh.exists() and not (SOURCES / "zh-reading.mp4").exists():
+            sys.exit(f"put the Mandarin reading at {zh}")
+        jobs = [(n, arm) for n in names for arm in a.arms]
+        with ThreadPoolExecutor(a.parallel) as pool:
+            list(pool.map(lambda j: run_one(out, tools, *j), jobs))
+    elif a.step == "score":
+        os.environ["VIDX_DATA"], os.environ["VIDX_CACHE"] = str(out / "score-data"), str(out / "score-cache")
+        cache = out / "score-cache"
+        cache.mkdir(exist_ok=True)
+        if not (cache / "models").exists():
+            (cache / "models").symlink_to(Path("~/.cache/vidx/models").expanduser())
+        path = out / "scores.json"
+        scores = json.loads(path.read_text()) if path.exists() else {}
+        for n in names:
+            for arm in a.arms:
+                key = f"{n}-{arm}"
+                if key not in scores:
+                    scores[key] = score_one(out, n, arm)
+                    path.write_text(json.dumps(scores, indent=1))
+                    print(key, json.dumps({k: v for k, v in scores[key].items() if k not in ("findings", "measurements")}),
+                          flush=True)
+    elif a.step == "judge":
+        path = out / "judge.json"
+        got = json.loads(path.read_text()) if path.exists() else {}
+        rng = random.Random(7)
+        for n in names:
+            if n in got or not TASKS[n].get("speech", True):
+                continue
+            clips = {arm: out / "runs" / f"{n}-{arm}" / "clip.mp4" for arm in ARMS}
+            if not all(c.exists() for c in clips.values()):
+                continue
+            said = {arm: transcript(c) for arm, c in clips.items()}
+            order = ["vidx", "bare"]
+            rng.shuffle(order)
+            votes = []
+            for first, second in (order, order[::-1]):  # both orders: a position preference cancels out
+                with tempfile.TemporaryDirectory() as tmp:
+                    v = judge_pair(TASKS[n]["brief"], said[first], said[second], Path(tmp))
+                votes.append({"A": first, "B": second, **v,
+                              "winner": {"A": first, "B": second}.get(v["better"], "same")})
+            w = {v["winner"] for v in votes}
+            got[n] = {"transcripts": said, "votes": votes, "winner": w.pop() if len(w) == 1 else "split"}
+            path.write_text(json.dumps(got, indent=1, ensure_ascii=False))
+            print(n, got[n]["winner"], flush=True)
+    else:
+        report(out)
+
+
+def report(out: Path):
+    runs = {p.parent.name: json.loads(p.read_text()) for p in (out / "runs").glob("*/run.json")}
+    scores = json.loads((out / "scores.json").read_text()) if (out / "scores.json").exists() else {}
+    judged = json.loads((out / "judge.json").read_text()) if (out / "judge.json").exists() else {}
+    rows = []
+    for n in TASKS:
+        for arm in ARMS:
+            key = f"{n}-{arm}"
+            if key in runs:
+                rows.append(runs[key] | {"score": scores.get(key, {})})
+    print("| task | arm | minutes | tool calls | renders | delivered | size | length (s) | caption lines | findings | face at edge (s) | LUFS | judge |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for r in rows:
+        s = r["score"]
+        renders = r["tools"].get("mcp__vidx__render", 0) if r["arm"] == "vidx" else ""  # the shell's ffmpeg calls mix renders and probes
+        j = judged.get(r["task"], {}).get("winner", "")
+        print(f"| {r['task']} | {r['arm']} | {r['seconds'] / 60:.1f} | {r['tool_calls']} | {renders} | "
+              f"{'yes' if s.get('delivered') else 'no'} | {'ok' if s.get('size_ok') else s.get('size')} | "
+              f"{s.get('seconds')} | {s.get('caption_lines')} | {len(s.get('findings') or [])} | "
+              f"{s.get('face_cut_s', '')} | {s.get('lufs')} | {'win' if j == r['arm'] else j if j in ('split', 'same') else ''} |")
+    summary = {}
+    for arm in ARMS:
+        mine = [r for r in rows if r["arm"] == arm]
+        sc = [r["score"] for r in mine if r["score"].get("delivered")]
+        summary[arm] = {
+            "runs": len(mine), "delivered": len(sc),
+            "median_minutes": round(median(r["seconds"] for r in mine) / 60, 1) if mine else None,
+            "size_ok": sum(bool(s.get("size_ok")) for s in sc), "length_ok": sum(bool(s.get("length_ok")) for s in sc),
+            "ready": sum(not s.get("findings") for s in sc),
+            "findings": sum(len(s.get("findings") or []) for s in sc),
+            "edge_cut_s": round(sum(s.get("edge_cut_s", 0) for s in sc), 1),
+            "face_cut_s": round(sum(s.get("face_cut_s", 0) for s in sc), 1),
+            "tokens_in": sum(r["tokens_in"] for r in mine), "tokens_out": sum(r["tokens_out"] or 0 for r in mine),
+            "notional_usd": round(sum(r["notional_usd"] or 0 for r in mine), 2),
+            "judge_wins": sum(j["winner"] == arm for j in judged.values()),
+        }
+    summary["judge_split_or_same"] = sum(j["winner"] in ("split", "same") for j in judged.values())
+    (out / "results.json").write_text(json.dumps({"runs": rows, "summary": summary,
+                                                   "judge": {n: {k: v for k, v in j.items() if k != "transcripts"}
+                                                             for n, j in judged.items()}}, indent=1, ensure_ascii=False))
+    print(json.dumps(summary, indent=1))
+
+
+if __name__ == "__main__":
+    main()
