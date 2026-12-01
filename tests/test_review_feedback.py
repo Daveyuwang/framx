@@ -4,14 +4,14 @@ from pathlib import Path
 import threading
 import unittest
 
-from vidx import app, edit, feedback, lessons, proposals, render, review, runs
+from vidx import app, edit, feedback, proposals, render, review, runs
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
 class TestReviewAndFeedback(IsolatedTestCase):
 
     def test_review_save_preserves_text_overlay_position(self):
-        """Regression test for review.py:175 silently dropping edited text overlay position."""
+        """review.save keeps an edited text overlay position instead of dropping it."""
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "clip.mp4"
@@ -36,7 +36,7 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertEqual(review.record(str(out))["timeline"]["overlays"][0]["position"], "bottom")
 
     def test_review_save_preserves_per_clip_focus_on_unrelated_edit(self):
-        """Regression test for review.py:82+145 wiping clip-level focus overrides on unrelated save."""
+        """An unrelated review save does not wipe clip-level focus overrides."""
         src = make_video(self.media_dir / "wide.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "mixed-focus.mp4"
@@ -72,7 +72,7 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertEqual(saved_tl["video"][1]["focus"], "follow")
 
     def test_feedback_blur_formatting_and_proposals(self):
-        """Regression test for feedback.py:69 formatting fit='blur' as 'crop'."""
+        """feedback.show and proposals describe fit='blur' as blur, not crop."""
         self.assertNotEqual(feedback.show("fit", "blur"), "crop")
         self.assertIn("blur", feedback.show("fit", "blur").lower())
         props = feedback.proposals(
@@ -398,7 +398,8 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         shown_inferred = [rid for rid in inferred if f"[{rid}]" in clean_prof]
         self.assertEqual(len(shown_inferred), feedback.INFERRED_WITH_BRIEF)
 
-        # Legacy mode still shows cross-platform defaults and all active inferred rules for v6 ablation parity.
+        # Legacy mode still shows cross-platform defaults and all active inferred rules, as the profile did before
+        # reference cuts, so the simulated-user baseline stays comparable.
         legacy_prof = feedback.profile_text("LinkedIn post", include_examples=False, legacy_rules=True)
         self.assertIn("not for this purpose", legacy_prof)
         self.assertEqual(len([rid for rid in inferred if f"[{rid}]" in legacy_prof]), 4)
@@ -451,7 +452,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertFalse(any(p.get("field") == "length" for p in ev2["proposals"]))
 
     def test_platform_isolation_rule_scoping_and_validation(self):
-        # C3: Identical rule text on another platform must not steal a confirmed LinkedIn rule.
+        # Identical rule text on another platform must not steal a confirmed LinkedIn rule.
         r_li = feedback.remember("Start with a hook", purpose="LinkedIn reel", confirmed=True)
         e_tt = feedback.log({"output": "/tmp/tt.mp4", "source": "/tmp/tt-src.mp4", "purpose": "TikTok clip",
                              "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
@@ -470,7 +471,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual(kept[0]["id"], r_tt["id"])
         self.assertTrue(kept[0]["confirmed"])
 
-        # H1: Platform vs non-platform purposes never cross-pollinate, and defaults(None) stays global.
+        # Platform vs non-platform purposes never cross-pollinate, and defaults(None) stays global.
         self.assertEqual(feedback.related("LinkedIn reel", "team reel"), 0.0)
         feedback.keep([
             {"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "TikTok clip"},
@@ -484,7 +485,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertIn("for TikTok clips", prof_all)
         self.assertNotIn("no end card for every clip", prof_all)
 
-        # H5: Unrelated non-platform purposes keep separate lengths; display_defaults exposes all IDs.
+        # Unrelated non-platform purposes keep separate lengths; display_defaults exposes all IDs.
         feedback.answer("podcast highlight", None, seconds=60)
         feedback.answer("product demo", None, seconds=25)
         self.assertEqual(feedback.defaults("podcast highlight")["length"], 60.0)
@@ -492,7 +493,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         disp_ids = [r["ids"] for r in feedback.display_defaults() if r["field"] == "length"]
         self.assertGreaterEqual(len(disp_ids), 3)
         self.assertTrue(all(len(ids) >= 1 for ids in disp_ids))
-        # M3: set_defaults validates caption_style and rejects bool for music/music_fade; answer validates seconds first.
+        # set_defaults validates caption_style and rejects bool for music/music_fade; answer validates seconds first.
         with self.assertRaises(ValueError):
             feedback.set_defaults("LinkedIn reel", {"caption_style": {"bad_key": 1}})
         with self.assertRaises(ValueError):
@@ -507,13 +508,13 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
     def test_changes_empty_cuts_duplicate_clips_and_fit_reframe(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0)
         idx = make_index(src, sample_words())
-        # C4: Empty cuts list is still diffed as speech drops with 0.0 s after.
+        # Empty cuts list is still diffed as speech drops with 0.0 s after.
         ch = feedback.changes(idx, {"cuts": [[0.2, 1.2]]}, {"cuts": []}, [])
         self.assertTrue(any(o["op"] == "drop" for o in ch["ops"]))
         self.assertGreater(ch["cost"]["words"], 0)
         self.assertEqual(ch["seconds"], {"before": 1.0, "after": 0.0})
 
-        # M12: Removing one duplicate clip does not emit false "move"; fit change suppresses spurious reframe.
+        # Removing one duplicate clip does not emit false "move"; fit change suppresses spurious reframe.
         ch2 = feedback.changes(
             None,
             {"clips": ["a.mp4 [0-1]", "a.mp4 [0-1]"], "fit": "crop", "reframe": "follow"},
@@ -536,7 +537,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         st = review.state(str(out))
         self.assertEqual(st["settings"]["caption_style"]["size"], 0.065)
 
-        # H2: Clearing caption_style in review.save() must not be overwritten by profile defaults.
+        # Clearing caption_style in review.save() must not be overwritten by profile defaults.
         saved = review.save(str(out), {
             "version": str(st["version"]),
             "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"]}],
@@ -544,7 +545,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         }, threading.Lock())
         self.assertIsNone(saved["state"]["settings"]["caption_style"])
 
-        # H6: Failed render must not persist pending word fixes to fixes.json.
+        # Failed render must not persist pending word fixes to fixes.json.
         st2 = saved["state"]
         with self.assertRaises(ValueError):
             review.save(str(out), {
@@ -557,7 +558,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
 
     def test_proposal_note_instruction_final_duration_rejected_feedback_and_simusers(self):
         from vidx import server
-        # H3: Both note and instruction emit a rule proposal for note AND an opt-in revision for instruction.
+        # Both note and instruction emit a rule proposal for note AND an opt-in revision for instruction.
         props = feedback.proposals(
             None, [{"op": "drop", "s": 0.2, "text": "Hello world."}],
             "LinkedIn reel", [], "Always open with a number.", instruction="Cut the intro sentence",
@@ -569,7 +570,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual(len(revs), 1)
         self.assertFalse(revs[0]["default_checked"])
 
-        # H4: Rejected-only feedback never instructs remember(review=eN); server.remember sees chat_edit videos.
+        # Rejected-only feedback never instructs remember(review=eN); server.remember sees chat_edit videos.
         feedback.log_proposal_rejection(str(self.root / "rej.mp4"), None, "TikTok clip", "Cut it shorter", "Trimmed 5s.")
         fb_rej = feedback.feedback_text(self.root / "rej.mp4")
         self.assertIn("discarded proposal", fb_rej)
@@ -581,7 +582,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         msg = server.remember("Keep concrete metrics", purpose="YouTube recap", review=e2["id"], replaces=[r1["id"]])
         self.assertIn("applies now", msg)
 
-        # M5: Failed Proposal.accept() followed by discard() does not log a false rejection.
+        # Failed Proposal.accept() followed by discard() does not log a false rejection.
         src = make_video(self.media_dir / "talk.mp4").resolve()
         make_index(src, sample_words())
         out = (self.root / "prop.mp4").resolve()
@@ -597,7 +598,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         p.discard()
         self.assertEqual(feedback.edits(out, include_rejected=True), [])
 
-        # H7 & M12: simusers consensus strict majority on even ballots + report handles 1-round run.
+        # simusers consensus strict majority on even ballots + report handles 1-round run.
         import importlib.util
         sim_path = Path(__file__).resolve().parents[1] / "eval" / "simusers.py"
         spec = importlib.util.spec_from_file_location("simusers_reg", sim_path)
@@ -614,7 +615,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         mod.report(run_dir, judge=False)
         self.assertTrue((run_dir / "summary.md").is_file())
 
-    def test_round2_memory_review_server_and_eval_regressions(self):
+    def test_memory_review_server_and_eval_regressions(self):
         import importlib.util
         from unittest import mock
         from vidx import server

@@ -1,0 +1,32 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # vidx needs Apple silicon: MLX for speech, Swift and Apple Vision and Speech (macOS 26) for checks, tags and subject tracking
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          uv venv --python 3.12
+          uv pip install -e .
+      - name: Lint
+        run: uvx ruff check src tests eval
+      - name: Python tests
+        run: .venv/bin/python -m unittest discover -s tests -t . -v
+      - name: Editor tests
+        run: node --test tests/ui_draft.test.mjs

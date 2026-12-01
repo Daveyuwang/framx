@@ -57,7 +57,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertAlmostEqual(res["duration"], 1.5, delta=0.08)
 
     def test_render_zoom_with_follow_focus(self):
-        """Regression test for render.py:246 crashing when zoom is combined with focus='follow'."""
+        """Zoom combined with focus='follow' renders without crashing."""
         src = make_video(self.media_dir / "wide.mp4", duration=2.0, size="640x360", fps=30)
         out = self.root / "zoom-follow.mp4"
         res = render.render_timeline({
@@ -114,7 +114,6 @@ class TestCorePipeline(IsolatedTestCase):
             self.assertLessEqual(edit.width(text), 24)
 
     def test_render_guards_symlink_overwrite_consecutive_titles_gif_and_stale_srt(self):
-        import json
         import subprocess
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
@@ -236,7 +235,7 @@ class TestCorePipeline(IsolatedTestCase):
         import numpy as np
         from vidx import capcheck, follow, index, lessons, voice
 
-        # C1: capcheck.listen_tool compiles via compile_swift without NameError.
+        # capcheck.listen_tool compiles via compile_swift without NameError.
         try:
             exe = capcheck.listen_tool()
             self.assertTrue(exe.endswith("/listen"))
@@ -244,7 +243,7 @@ class TestCorePipeline(IsolatedTestCase):
             if "SpeechAnalyzer" not in str(err) and "SpeechTranscriber" not in str(err):
                 raise
 
-        # H13/M8: silent/no-audio video and title-only check_video succeed cleanly.
+        # silent/no-audio video and title-only check_video succeed cleanly.
         no_audio = self.media_dir / "muted.mp4"
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
                         "-i", "color=c=0x112233:s=320x240:r=15:d=1.0",
@@ -257,12 +256,12 @@ class TestCorePipeline(IsolatedTestCase):
         chk = capcheck.check_video(title_out)
         self.assertEqual(chk["findings"], [])
 
-        # H14: capcheck.tokens preserves non-Latin scripts while keeping Latin normalization.
+        # capcheck.tokens preserves non-Latin scripts while keeping Latin normalization.
         self.assertEqual(capcheck.tokens("안녕하세요 세계"), ["안녕하세요", "세계"])
         self.assertEqual(capcheck.tokens("Привет, мир!"), ["привет", "мир"])
         self.assertEqual(capcheck.tokens("you re colour stigmatising café"), ["you", "are", "color", "stigmatizing", "cafe"])
 
-        # M8: lessons.kind matches contractions and lessons.note excludes the current video.
+        # lessons.kind matches contractions and lessons.note excludes the current video.
         self.assertEqual(lessons.kind('the edge at 1.20 cuts into "don\'t", which sounds from 1.1 to 1.4'), "clipped_word")
         v1, v2 = self.root / "v1.mp4", self.root / "v2.mp4"
         lessons.log(v1, ["dead air: silent for 2.5 s"], "LinkedIn reel")
@@ -270,7 +269,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertIsNotNone(lessons.note(["dead air: silent for 2.5 s"], exclude=self.root / "v3.mp4"))
         self.assertIsNone(lessons.note(["dead air: silent for 2.5 s"], exclude=v2))
 
-        # H17/H20: follow.expr avoids /0.000; duck_curve ducks at t=0; silent music cache has no NaN.
+        # follow.expr avoids /0.000; duck_curve ducks at t=0; silent music cache has no NaN.
         expr = follow.expr([(0.0, 0.2), (0.0004, 0.8), (0.5, 0.5)])
         self.assertNotIn("/0.000", expr)
         speech = np.full((sound.RATE, 2), 0.25, dtype=np.float32)
@@ -286,7 +285,7 @@ class TestCorePipeline(IsolatedTestCase):
         qm = sound.music(silent_wav)
         self.assertIsNone(qm["tempo"])
 
-        # H19: index.vote preserves multi-token words; index.correct keeps exact targets.
+        # index.vote preserves multi-token words; index.correct keeps exact targets.
         ws = [
             {"w": "The", "s": 0.0, "e": 0.2, "p": 0.9},
             {"w": "1.5", "s": 0.2, "e": 0.5, "p": 0.9},
@@ -306,13 +305,13 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(changes, [])
         self.assertEqual(corrected[0]["w"], "OpenAL")
 
-        # H21: voice.narrate accepts lines starting with '-'.
+        # voice.narrate accepts lines starting with '-'.
         wav_out = self.root / "dash.wav"
         nar = voice.narrate("- Hello there.", wav_out)
         self.assertTrue(wav_out.is_file())
         self.assertGreater(nar["duration"], 0.1)
 
-    def test_round2_core_regressions(self):
+    def test_core_edge_case_regressions(self):
         import math
         import subprocess
         import wave

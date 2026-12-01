@@ -23,7 +23,7 @@ from mlx_whisper.load_models import load_model
 from vidx.capcheck import tokens
 
 mt = sys.modules["mlx_whisper.transcribe"]  # the module; the package's own name for it is the function
-from vidx.index import CHUNK, DECODE, SR, asr_model, chunk_bounds, energy_db, load_audio, reuse_encoding
+from vidx.index import DECODE, SR, asr_model, chunk_bounds, energy_db, load_audio, reuse_encoding
 
 
 def model_at(bits: int, group: int):

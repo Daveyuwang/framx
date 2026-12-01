@@ -423,7 +423,7 @@ def music(path) -> dict:
         except (OSError, ValueError):
             pass
     x = decode(p, rate=ARATE, channels=1)[:, 0]
-    duration, fr = len(x) / ARATE, ARATE / HOP
+    duration = len(x) / ARATE
     onset, bass = onsets(x)
     period = tempo_period(onset)
     z = lambda v: v / v.std() if v.std() else v

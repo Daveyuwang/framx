@@ -23,3 +23,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.version]
 path = "src/vidx/__init__.py"
+
+[tool.ruff.lint]
+select = ["E9", "F"]  # syntax errors and pyflakes: names, imports and variables

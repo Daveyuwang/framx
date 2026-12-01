@@ -256,7 +256,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(reopened["check"], retried["check"])
 
     def test_sse_stream_closes_cleanly_for_finished_run(self):
-        """Regression test for app.py:456 looping forever on already-finished runs."""
+        """The run events stream closes, rather than looping forever, for an already-finished run."""
         src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="640x360", fps=30)
         run = runs.new_run("claude", str(src), "cut intro", "LinkedIn reel", 30, None, str(self.root / "out.mp4"))
         run.emit("user", text="Make a clip")
@@ -334,7 +334,7 @@ class TestAppHTTP(IsolatedTestCase):
 
     def test_find_video_range_416_known_path_sse_cancel_runs_ask_and_cli(self):
         from vidx import cli
-        # H23: Title-only clip must not crash find_video; second source in multi-file clip is discoverable.
+        # Title-only clip must not crash find_video; second source in multi-file clip is discoverable.
         title_out = self.root / "title.mp4"
         render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
                                 "video": [{"title": ["Title"], "duration": 1.0, "background": "#101014"}]}, title_out)
@@ -352,7 +352,7 @@ class TestAppHTTP(IsolatedTestCase):
                                           {"source": str(src2), "in": 0.0, "out": 0.8}]}, multi)
         self.assertEqual(app.find_video(runs.uid(src2))["path"], str(src2.resolve()))
 
-        # M6: known_path resolves symlinks and rejects sibling prefix directories; invalid Ranges return 416.
+        # known_path resolves symlinks and rejects sibling prefix directories; invalid Ranges return 416.
         inside = self.data_dir / "note.txt"
         inside.write_text("ok")
         sibling_dir = self.root / "data-other"
@@ -375,7 +375,7 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertEqual(resp.status, 206)
             self.assertEqual(len(resp.read()), multi.stat().st_size)
 
-        # H22: SSE closes cleanly when a run is cancelled without a trailing done event, and runs.ask guards synchronously.
+        # SSE closes cleanly when a run is cancelled without a trailing done event, and runs.ask guards synchronously.
         run = runs.new_run("claude", str(src1), "cut", None, None, None, str(self.root / "c.mp4"))
         run.set(status="cancelled")
         req_sse = urllib.request.Request(f"{self.base}/api/runs/{run.id}/events?from=-1", headers=self.headers)
@@ -433,7 +433,7 @@ class TestAppHTTP(IsolatedTestCase):
                 self.assertEqual(resp.status, 200)
                 self.assertEqual(len(resp.read()), multi.stat().st_size)
 
-        # H23 & P3: cli.cut_list parses >255-byte inline JSON and '['-prefixed files; shots guards NaN & tiny every.
+        # cli.cut_list parses >255-byte inline JSON and '['-prefixed files; shots guards NaN & tiny every.
         big_json = json.dumps([[i * 0.1, i * 0.1 + 0.05] for i in range(40)])
         self.assertGreater(len(big_json), 300)
         self.assertEqual(len(cli.cut_list(big_json)), 40)
