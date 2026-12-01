@@ -15,7 +15,7 @@
 - A kept caption look leaves out key words and the caption area, which belong to one video, and an app proposal that changes one caption key keeps the others.
 
 **Framing**
-- The framing check tells a clip with a fixed focus to move it toward the cut side first, then to follow the subject, and a clip that already follows to be split where the subject moves with each part framed on its own; a blurred fill is last. The render note on a follow crop that had to widen no longer suggests a fixed focus for the whole clip. A part of a split clip that still cuts its subject can still be told to follow, which widens again: changing how a follow crop widens is left for later.
+- The framing check tells a clip with a fixed focus to move it toward the cut side first, then to follow the subject, and a clip that already follows to be split where the subject moves with each part framed on its own; a blurred fill is last. The render note on a follow crop that had to widen no longer suggests a fixed focus for the whole clip. A part of a split clip that still cuts its subject can still be told to follow, which widens again.
 
 ## 0.2.0 (2026-11-30)
 
@@ -56,7 +56,7 @@ The first version meant for other people to use. 0.1.0 cut clips by speech; 0.2.
 - Whisper large-v3-turbo at 8 bit with each window encoded once: on a 14-minute talk, indexing took 34% less time and 30% less memory than the same model at 16 bit through stock mlx-whisper, with nearly the same word error rate (5.28% against 5.22% on the longer test talk).
 
 **Evaluation**
-- Benchmarks for speech recognition, the release check, the memory loop with a simulated user, and Claude Code with and without vidx, in [`eval/runs`](eval/runs).
+- Benchmarks for speech recognition, the release check and Claude Code with and without vidx, in [`eval/runs`](eval/runs), and a simulated user for the memory loop, in [`eval/simusers.py`](eval/simusers.py).
 
 ## 0.1.0 (2026-11-19)
 

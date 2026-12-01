@@ -15,7 +15,7 @@ A real run in the vidx app: Claude Code (Sonnet 5.5) cut a 45-second clip from a
 | Does an agent need vidx? | Claude Code (Sonnet 5.5) on 8 editing briefs, with and without vidx. With it: faster on 7 of 8, and on 6 of 8 when the vidx arm ran again with fixes against the same bare runs, most of all on long recordings (10 vs 26 minutes on a 55-minute keynote); 42% fewer tokens; no caption left on screen past a cut (0 vs 4); every spoken clip within 0.6 dB of -14 LUFS (without it, -13.9 to -16.4). Blind judges still preferred the clips made without it on the picture, for their captions and layout in about 6 of 10 picks and for framing in the rest, and found no steady difference in which passages were chosen. The benchmark also found two kinds of flag that sent agents round in circles: close-ups whose shoulders touched the crop's edge, and the seam inside a passage split to frame each part, where the mix did leave a short dip (fixed since). After those changes every run handed over a clip its check called READY, though the file-only check still found problems in 2 of the 8. | [AGENTS.md](eval/runs/AGENTS.md) |
 | Does the check stop broken videos? | It caught 30 of 30 defects put into made clips, with no false alarm on 10 clean ones, on the cases its thresholds were set on. On 12 clean edits of real recordings it said NOT READY for 3, each holding a real error in vidx's own transcript, and passed one more real error ("a lot my index" for "LlamaIndex"). Measured on 2026-11-26; none of these clips was cropped, so the framing check is not covered here (see the agent benchmark). | [CHECK.md](eval/runs/CHECK.md) |
 | Is speech recognition on the Mac good enough? | 3.4% and 5.3% word error rate on two TED talks, and a 55-minute talk indexed in 112 s on an M5. On a 14-minute talk, 8-bit weights and encoding each window once cut indexing time by a third and peak memory by 30%, with the same words. | [ASR.md](eval/runs/ASR.md) |
-| Does memory make later edits need less fixing? | With a simulated user over 15 reviews in each of two task orders, typed defaults and rules that need a second video cut total edit cost by 37% against no memory. Measured later against the version before them, with a newer simulated user, pinned reference cuts and cleaner prompts lowered it 9% over three task orders, but it fell in two orders and rose in one, and nearly all of the drop came from a single order, so this is not significant (p = 0.23). | [MEMORY.md](eval/runs/MEMORY.md) |
+| Does memory make later edits need less fixing? | With a simulated user over 15 reviews in each of two task orders, typed defaults and rules that need a second video cut total edit cost by 37% against no memory. Measured later against the version before them, with a newer simulated user, pinned reference cuts and cleaner prompts lowered it 9% over three task orders, but it fell in two orders and rose in one, and nearly all of the drop came from a single order, so this is not significant (p = 0.23). | [simusers.py](eval/simusers.py) |
 
 How it is built and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -208,7 +208,7 @@ The agent reads your changes with `feedback` and turns what they show about cont
 
 vidx also learns from its own checks. Every `check_video` run is logged with the kinds of problems it found, and the last check of a video is what was handed over. A kind of problem left unfixed in two videos or more, and in at least half the videos where it came up, becomes a lesson: `check_video` says so when it finds that kind again, `profile` warns the agent before it plans, and `vidx lessons` lists how agents dealt with each kind, so whoever improves vidx can see which hints should become support.
 
-These rules come from a simulated-user evaluation ([`eval/runs/MEMORY.md`](eval/runs/MEMORY.md)): typed defaults stopped repeated settings edits after one review, while rules inferred from single edits piled up, often specific to one talk.
+These rules come from a simulated-user evaluation ([`eval/simusers.py`](eval/simusers.py)): typed defaults stopped repeated settings edits after one review, while rules inferred from single edits piled up, often specific to one talk.
 
 Preferences and the review log stay on your Mac in `~/Library/Application Support/vidx` (set `VIDX_DATA` to move them). The agent sees only what these tools return.
 
@@ -275,7 +275,6 @@ With these set, `index_video` runs a second local transcription with shifted chu
 - Beat tracking is tested on four released tracks and three synthetic ones. Bars are 3/4 or 4/4 and the first beat of the bar is a best guess. Parts and the chorus hint are tested on synthetic songs; on released music they look musical (8-bar parts) but are not checked against annotations.
 - The app adds text, transitions and speed changes; pictures over the video, freeze frames and new files go through the agent.
 - No speaker labels, and no camera moves beyond a push in or out and the crop that follows a subject.
-- Nobody, the developer included, has used vidx for weeks and logged edit cost on real reviews; the memory results come from a simulated user.
 
 ## License
 
