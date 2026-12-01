@@ -13,7 +13,7 @@ jobs:
   test:
     # vidx needs Apple silicon: MLX for speech, Swift and Apple Vision and Speech (macOS 26) for checks, tags and subject tracking
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
@@ -26,6 +26,14 @@ jobs:
           uv pip install -e .
       - name: Lint
         run: uvx ruff check src tests eval
+      - name: Speech model cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface/hub/models--mlx-community--whisper-large-v3-turbo
+          key: whisper-large-v3-turbo
+      - name: Speech model
+        # the checks transcribe with Whisper: fetch it once here (about 1.6 GB) rather than inside a test's request
+        run: .venv/bin/python -c "from vidx.index import ASR_MODEL; from huggingface_hub import snapshot_download; print(snapshot_download(ASR_MODEL))"
       - name: Python tests
         run: .venv/bin/python -m unittest discover -s tests -t . -v
       - name: Editor tests

@@ -12,6 +12,10 @@ from vidx import app, media, render, runs
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 
+# a request may index a video or check one with Whisper, which takes a while on a cold CI runner
+REQUEST = 180
+
+
 class TestAppHTTP(IsolatedTestCase):
 
     def setUp(self):
@@ -76,7 +80,7 @@ class TestAppHTTP(IsolatedTestCase):
             headers={**self.headers, "Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=REQUEST) as r:
             return r.status, json.loads(r.read())
 
     def test_source_sentence_audio_ends_at_the_word_cut(self):
@@ -111,7 +115,7 @@ class TestAppHTTP(IsolatedTestCase):
                 "fixes": [{"source": str(src), "k": 0, "text": "HELLO"}]}
         request = urllib.request.Request(f"{self.base}{path}/preview", data=json.dumps(body).encode(),
                                          headers={**self.headers, "Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=15) as r:
+        with urllib.request.urlopen(request, timeout=REQUEST) as r:
             message = BytesParser(policy=policy.default).parsebytes(
                 f"Content-Type: {r.headers['Content-Type']}\r\n\r\n".encode() + r.read())
         spans, starts, movie = message.iter_parts()
