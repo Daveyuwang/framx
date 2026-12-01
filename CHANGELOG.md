@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Workflow**
+- `export` (also `vidx export` and **Export project** in the editor) writes a clip's edit as an .fcpxml for Final Cut Pro and DaVinci Resolve and an .otio for Premiere Pro and Resolve, with the captions as an .srt. Clips point at the original files; what an editing app cannot take as vidx drew it comes as stills and markers, and the export lists it.
+- The app makes up to five candidate clips from one brief, each from a different part of the video, and the editor switches between them.
+- The editor puts a picture over the video at the playhead, holds the frame at the playhead, and adds a clip or picture from another file. A picture the agent put over the video can be retimed, moved to a preset place or removed.
+- Render records keep each sound track's level against its own file.
+- A frame held at the last frame of its file, and so a blurred end card after a clip that plays to the end of its file, no longer drops out of the render: a held frame is the frame on screen at its time.
+
 **Captions**
 - A new default look, from the agent benchmark's visual reviews: Arial Black in white with an outline and a soft shadow, at most two even rows per caption, and the word being spoken in yellow. Chinese and Japanese captions use PingFang and colour no word. Square and wide frames get larger captions placed higher, clear of a player's controls.
 - Rows break at a comma or a breath rather than after a word such as "the", "and" or "every", or a number that counts the next word ("11 | hours"), never inside a key phrase, and reluctantly between two capitalised words. A row holds as many characters as the font, size and frame width allow, and vidx breaks the rows itself, so a larger size no longer leaves libass to wrap them at random; a single word too wide for the row is drawn smaller instead of running off the frame. Korean counts as wide as Chinese.

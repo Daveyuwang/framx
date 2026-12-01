@@ -38,7 +38,8 @@ Check and hand over:
   joins, subjects cut by the frame), then loudness, silences and cuts against the beats. frames and shots
   also work on the result.
 - review opens the result in the vidx app for the user. After they are done, feedback says what they changed and
-  how to remember it. app opens the app itself.
+  how to remember it. app opens the app itself. export writes the edit as a project for Final Cut Pro, DaVinci
+  Resolve or Premiere Pro, to finish it there.
 Use your own tools too: when the edit needs material nobody gave you (footage, pictures, music, sounds, a voice),
 find or make it, save it next to the output, and read it with media and index_video. Say where each piece came
 from and under what licence. Everything the user can do in the vidx app you can do with these tools.
@@ -449,6 +450,17 @@ def check_video(
     About a minute per minute of video when it has captions."""
     from .capcheck import check_text
     return check_text(video, source, progress(ctx))
+
+
+@tool()
+def export(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
+    """Write the edit of a video vidx rendered as a project the user finishes in their own editing app: an
+    .fcpxml for Final Cut Pro and DaVinci Resolve, an .otio for Premiere Pro and Resolve, and the captions as an
+    .srt, in a folder next to the video. The clips point at the original files. Use it when the user wants to
+    grade, add titles or graphics, or keep editing elsewhere. It says what the project holds differently from
+    the render, such as text on screen as markers; pass that on."""
+    from .export import export_text
+    return export_text(video)
 
 
 APP = None  # the vidx app's server, started on first use

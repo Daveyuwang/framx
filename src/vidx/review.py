@@ -98,7 +98,8 @@ def state(out: str) -> dict:
                          "caption_highlight_default": render.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": [{"i": k, **{key: o[key] for key in ("kind", "start", "end") if key in o},
-                          **({"text": o["text"], "position": o["position"]} if o["kind"] == "text" else {"name": Path(o["path"]).name})}
+                          **({"text": o["text"], "position": o["position"]} if o["kind"] == "text"
+                             else {"name": Path(o["path"]).name, "path": o["path"], "box": o["box"], "still": o["still"]})}
                          for k, o in enumerate(n["overlays"])],
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
@@ -126,7 +127,9 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
     video, used = [], set()
     for c in body["clips"]:
         base = dict(req["video"][int(c["i"])]) if c.get("i") is not None else \
-            {"title": c["title"]} if c.get("title") else {"source": c["source"]}
+            {"title": c["title"]} if c.get("title") else {"image": c["image"]} if c.get("image") else {"source": c["source"]}
+        if c.get("i") is None and c.get("at") is not None:  # a frame of the source, held
+            base["at"] = float(c["at"])
         if c.get("i") in used:
             base.pop("transition", None)  # a clip split in two keeps its transition on the first part
         used.add(c.get("i"))
@@ -205,9 +208,10 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
                 base["duck"] = {**(base["duck"] if isinstance(base.get("duck"), dict) else {}), "by": float(a["duck"])} if a["duck"] else None
             tl["audio"].append(base)
     if body.get("overlays") is not None:
-        tl["overlays"] = [{**req["overlays"][int(o["i"])], **{k: o[k] for k in ("text", "start", "end", "position") if o.get(k) is not None}}
-                          if o.get("i") is not None else {"text": o["text"], "start": o.get("start", 0), "end": o.get("end"),
-                                                          "position": o.get("position", "top")}
+        keys = ("text", "start", "end", "position", "box")
+        tl["overlays"] = [{**req["overlays"][int(o["i"])], **{k: o[k] for k in keys if o.get(k) is not None}} if o.get("i") is not None
+                          else {"image": o["image"], "start": o.get("start", 0), "end": o.get("end"), "box": o.get("box")} if o.get("image")
+                          else {"text": o["text"], "start": o.get("start", 0), "end": o.get("end"), "position": o.get("position", "top")}
                           for o in body["overlays"]]
     return tl
 

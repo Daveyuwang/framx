@@ -193,14 +193,13 @@ def mix(n: dict) -> tuple[np.ndarray, dict]:
     spoken = measure(voice)[0] if any(a["under"] is not None for a in n["audio"]) else None
     stats = {"ducked": 0.0, "voices": spoken, "tracks": []}
     for a, x in zip(n["audio"], tracks):
-        start, note = round(a["start"] * RATE), {"under": None, "ducks": []}
+        start, note, level = round(a["start"] * RATE), {"under": None, "ducks": []}, a["gain"]
         if a["role"] != "voice":
             own = measure(x)[0] if a["under"] is not None and spoken is not None else None
             if own is not None:  # `under` dB below the voices while they play; a ducked track rises between them
-                x *= gain(spoken - a["under"] - own + (a["duck"]["by"] if a["duck"] else 0.0) + a["gain"])
+                level = spoken - a["under"] - own + (a["duck"]["by"] if a["duck"] else 0.0) + a["gain"]
                 note["under"] = a["under"]
-            else:
-                x *= gain(a["gain"])
+            x *= gain(level)
             ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
             if a["duck"]:
                 curve = duck_curve(voice, a["duck"]["by"], a["duck"]["attack"], a["duck"]["release"])[start:start + len(x)]
@@ -210,6 +209,7 @@ def mix(n: dict) -> tuple[np.ndarray, dict]:
                 stats["ducked"] = max(stats["ducked"], round(float(low.sum()) / 100, 1))
             place(other, x, start)
         waves["audio"].append(envelope(x, start, total))
+        note["level"] = round(level, 2)  # dB against its own file, before ducking lowers it: what an export sets
         stats["tracks"].append(note)
     out = voice + other
     ramp(out, round(n["fade_in"] * RATE), round(n["fade_out"] * RATE))

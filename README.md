@@ -90,7 +90,7 @@ To run your own build of vidx, or to give it environment variables such as the c
 vidx app
 ```
 
-This opens vidx in your browser. Choose a video, say what the clip is for and how long it should be, and pick Claude Code or Codex. You can add music and more footage, and say whether the edit goes by what is said or by the pictures. vidx indexes the video on your Mac, then runs the agent's own command line tool on your subscription, headless, with its own tools, skills and MCP servers next to vidx's. When the edit needs material you did not give, such as footage, a picture, music or a voice, the agent may find it or make it with those tools, save it in a `material` folder next to the clip, and say where each piece came from and under what licence. Settings sets what a run may do: everything the agent has, without asking (the default: a run has nobody to approve each step, so this includes the shell, downloads and the accounts your agent is connected to), or only what your own Claude Code or Codex settings allow. The one thing a run may not do is open the vidx app again from inside it. You watch its steps, the passages it picks light up in the transcript, and its clips land on the timeline.
+This opens vidx in your browser. Choose a video, say what the clip is for and how long it should be, and pick Claude Code or Codex. You can add music and more footage, and say whether the edit goes by what is said or by the pictures. vidx indexes the video on your Mac, then runs the agent's own command line tool on your subscription, headless, with its own tools, skills and MCP servers next to vidx's. When the edit needs material you did not give, such as footage, a picture, music or a voice, the agent may find it or make it with those tools, save it in a `material` folder next to the clip, and say where each piece came from and under what licence. Settings sets what a run may do: everything the agent has, without asking (the default: a run has nobody to approve each step, so this includes the shell, downloads and the accounts your agent is connected to), or only what your own Claude Code or Codex settings allow. The one thing a run may not do is open the vidx app again from inside it. You watch its steps, the passages it picks light up in the transcript, and its clips land on the timeline. Ask for up to five clips at once and the agent cuts each from a different part of the video, so you can pick: they open one at a time in the editor, Clip A, Clip B and so on, and each is reviewed, changed and kept like any other.
 
 The editor shows the rendered clip on a timeline with a track for the video, text, captions, the clips' own sound, added voices and each music track, with waveforms as mixed, a line on every beat or bar of the music, and a letter for each part of the song. You can play it, change it, ask the agent for more changes in the same conversation, and see and forget what vidx remembers.
 
@@ -131,6 +131,7 @@ Then ask for an edit, for example: "Make a 40-second vertical clip of the strong
 | `check_video` | Reads the burned-in captions with OCR and compares them with the speech: wrong words, captions that stay past a cut, edges that clip a word. Then measures the sound: loudness, peaks, silent stretches, and how many cuts land on a beat of the music. |
 | `app` | Opens the vidx app in your browser. With `model`, clips started there run on that model. |
 | `review` | Opens a rendered video in the vidx app in your browser. |
+| `export` | Writes the edit as a project for Final Cut Pro, DaVinci Resolve or Premiere Pro, to finish it there (see below). |
 | `feedback` | Tells the agent what you changed in the app (for one rendered video, or unseen reviews across recent clips): passages and clips dropped, added or trimmed, caption words corrected, settings, the music level, proposal instructions and discarded proposals, your note, and the edit cost. |
 | `profile` | Your preferences: setting defaults, rules, approved reference cuts, recent revision examples and spellings, the ones related to the video's purpose first. |
 | `remember`, `forget` | Add a rule, merge rules or replace one, save a finished clip as an approved reference cut (`reference`), keep a setting as a default (`settings`, as the app's review keeps them) or the length the user asked for (`seconds`), or remove a preference by its id. Anything the user can do in the app, the agent can do with the tools. A rule the agent infers from one review stays tentative until a review of another video supports it, or you ask outright to remember it. |
@@ -191,7 +192,7 @@ opencode 2 reads `~/.config/opencode/opencode.json`:
 
 ## Review and preferences
 
-Open a clip in the app, or after a render let the agent call `review`, or run `vidx review clip.mp4`. The editor plays the video and lists its clips. Spoken clips show as text: click a word to start or end the clip there, leave it out, or correct its spelling, and add sentences from the source transcript. Other clips show a picture and their times, which you can change. Drop or reorder clips; choose how each clip comes in (a cut, a fade, a fade through black or white, a wipe, a slide or a circle, and for how long) and how fast it plays; change the shape, fill, crop focus (drawn on a frame of the source), captions, end card and length; set how far the music sits under the voices, whether it comes up between them, and its fade; add text on screen at the playhead, or change, move or remove the text that is there; add a music file; leave a note.
+Open a clip in the app, or after a render let the agent call `review`, or run `vidx review clip.mp4`. The editor plays the video and lists its clips. Spoken clips show as text: click a word to start or end the clip there, leave it out, or correct its spelling, and add sentences from the source transcript. Other clips show a picture and their times, which you can change. Drop or reorder clips; choose how each clip comes in (a cut, a fade, a fade through black or white, a wipe, a slide or a circle, and for how long) and how fast it plays; change the shape, fill, crop focus (drawn on a frame of the source), captions, end card and length; set how far the music sits under the voices, whether it comes up between them, and its fade; add text on screen at the playhead, or change, move or remove the text that is there; put a picture over the video at the playhead, in a top corner, the middle or the whole frame, while the sound plays on, and change when it shows and where; hold the frame at the playhead, which splits its clip there; add a clip or picture from another file after the clip at the playhead; add a music file; leave a note.
 
 In **Source transcript**, click a sentence’s time to hear it in the original recording. Playback stops at the end of the sentence. Click another time to compare, then **+** to add the line you want.
 
@@ -234,6 +235,7 @@ vidx timeline edit.json clip.mp4 --dry-run
 vidx timeline edit.json clip.mp4
 vidx check clip.mp4
 vidx review clip.mp4
+vidx export clip.mp4
 vidx feedback clip.mp4
 vidx profile --purpose "LinkedIn reel"
 vidx reference clip.mp4 --purpose "LinkedIn reel" --note "Direct hook and tight pacing"
@@ -242,6 +244,17 @@ vidx forget r3
 ```
 
 Indexes and render records are kept in `~/.cache/vidx` (set `VIDX_CACHE` to move them). An index belongs to one file path, size and modification time; editing or moving the video makes vidx index it again.
+
+## Finish in another editing app
+
+To grade the clip or add titles and graphics in your own editing app, choose **Export project** under Settings in the editor, ask the agent, or run `vidx export clip.mp4`. vidx writes a folder next to the clip, `clip project`, with:
+
+- `clip.fcpxml` for Final Cut Pro and DaVinci Resolve (FCPXML 1.9),
+- `clip.otio` for Premiere Pro 26 or later and DaVinci Resolve (OpenTimelineIO),
+- `clip.srt`, the captions and subtitles, to import as a caption track,
+- `stills/`, pictures some clips need.
+
+The clips point at the original files, not at the render, so grading starts from the source; keep them where they are. The cut, speed changes, transitions (as cross dissolves centred on the cut), pictures, the music and other sound tracks, and markers come across. The .fcpxml also keeps each clip's crop to the frame and its focus point, where a picture over the video sits and how large, each track's level with its fades and the music's dips under the voices. What an editing app cannot take as vidx drew it comes another way: a title card or a plain colour is a still of the render, a held frame a still of the source, text on screen a marker with its words. A crop that followed the subject comes in centred, and push-ins, colour looks, other transition shapes, overlay fades and the final loudness and limiter are left out. The export lists what differs for each clip.
 
 ## Optional cloud check
 
@@ -276,7 +289,8 @@ With these set, `index_video` runs a second local transcription with shifted chu
 - Apple silicon only. The check's second listen on the Mac needs macOS 26; on earlier macOS only the cloud check settles the caption lines Whisper hears differently.
 - HDR footage is converted to SDR, and the conversion is checked against Apple's on HDR made from SDR clips, not yet on an iPhone's own recordings. There is no HDR output.
 - Beat tracking is tested on four released tracks and three synthetic ones. Bars are 3/4 or 4/4 and the first beat of the bar is a best guess. Parts and the chorus hint are tested on synthetic songs; on released music they look musical (8-bar parts) but are not checked against annotations.
-- The app adds text, transitions and speed changes; pictures over the video, freeze frames and new files go through the agent.
+- In the app a picture goes over the video in a top corner, the middle or the whole frame; another place, a video over the video, or a fade on it goes through the agent.
+- Exported projects pass Apple's FCPXML 1.9 DTD, and OpenTimelineIO reads the .otio back with every clip, transition and speed where the render has them, but neither file has been opened in Final Cut Pro, DaVinci Resolve or Premiere Pro yet, and a source at another frame rate than the clip is the case least checked.
 - No speaker labels, and no camera moves beyond a push in or out and the crop that follows a subject.
 
 ## License

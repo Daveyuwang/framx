@@ -358,8 +358,9 @@ def graph(n: dict) -> tuple[list[str], str]:
         count[0] += 1
         if c["kind"] == "clip":
             ins.extend(["-ss", f"{c['in']:.3f}", "-t", f"{c['out'] - c['in'] + 0.5:.3f}", "-i", c["source"]])
-        elif c["kind"] == "freeze":
-            ins.extend(["-ss", f"{c['at']:.3f}", "-t", "1", "-i", c["source"]])
+        elif c["kind"] == "freeze":  # the half second up to the frame, whose last frame is the one on screen then
+            lead = min(c["at"], 0.5)
+            ins.extend(["-ss", f"{c['at'] - lead:.6f}", "-t", f"{lead + 0.001:.6f}", "-i", c["source"]])
         elif c["kind"] == "image":
             if c["image"].lower().endswith(".gif"):
                 ins.extend(["-stream_loop", "-1", "-t", sec(c["frames"] + 2), "-i", c["image"]])
@@ -405,8 +406,8 @@ def graph(n: dict) -> tuple[list[str], str]:
         if base["kind"] == "clip":
             head = f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}" \
                 + (",reverse" if base["reverse"] else "")
-        elif base["kind"] == "freeze":
-            head = f"fps={rate},trim=end_frame=1,tpad=stop_mode=clone:stop={frames - 1}"
+        elif base["kind"] == "freeze":  # even at the very end of the file, where a seek to the time finds nothing
+            head = f"reverse,trim=end_frame=1,setpts=PTS-STARTPTS,fps={rate},trim=end_frame=1,tpad=stop_mode=clone:stop={frames - 1}"
         elif base["kind"] == "image":
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:

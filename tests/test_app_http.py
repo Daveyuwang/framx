@@ -83,6 +83,18 @@ class TestAppHTTP(IsolatedTestCase):
         with urllib.request.urlopen(req, timeout=REQUEST) as r:
             return r.status, json.loads(r.read())
 
+    def test_export_writes_the_project_and_finder_may_show_it(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="640x360", fps=30)
+        out = self.root / "clip.mp4"
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0.2, "out": 1.6}]}, out)
+        status, r = self.post_json(f"/api/clips/{runs.uid(out)}/export", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(r["fcpxml"].endswith("clip project/clip.fcpxml"))
+        self.assertIsNone(r["srt"])
+        self.assertTrue(app.known_path(r["fcpxml"]) and app.known_path(r["folder"]))
+        self.assertFalse(app.known_path(str(self.root / "elsewhere" / "x.fcpxml")))
+
     def test_source_sentence_audio_ends_at_the_word_cut(self):
         src = make_video(self.media_dir / "speech.mp4")
         make_index(src, sample_words())
@@ -477,3 +489,49 @@ class TestAppHTTP(IsolatedTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCandidateRuns(IsolatedTestCase):
+    """A run asked for several clips names one file for each, and every clip it renders stays linked to it."""
+
+    def test_a_run_for_three_clips_names_them_and_keeps_each_linked(self):
+        from unittest import mock
+        src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="640x360", fps=30)
+        outputs = app.output_for(str(src), "LinkedIn reel", 3)
+        self.assertEqual([o.rsplit("/", 1)[1] for o in outputs],
+                         ["talk-linkedin-reel-a.mp4", "talk-linkedin-reel-b.mp4", "talk-linkedin-reel-c.mp4"])
+        run = runs.new_run("claude", str(src), "the best lines", "LinkedIn reel", 30, None, outputs)
+        prompt = runs.first_prompt(run.meta)
+        self.assertIn("Make 3 candidate clips", prompt)
+        self.assertIn(", ".join(outputs), prompt)
+        self.assertIn("30 seconds each", prompt)
+        self.assertEqual(runs.brief(run.meta), "Make 3 candidate clips of 30 seconds for LinkedIn reel. the best lines")
+        # a second run for the same video and purpose does not reuse the names this one has not written yet
+        self.assertEqual(app.output_for(str(src), "LinkedIn reel", 3)[0].rsplit("/", 1)[1], "talk-linkedin-reel-2-a.mp4")
+
+        # the agent's own stream: it renders the first and the second candidate
+        events = [{"type": "system", "subtype": "init", "session_id": "s-1", "mcp_servers": [{"name": "vidx", "status": "connected"}]}]
+        for k, out in enumerate(outputs[:2]):
+            events += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"t{k}", "name": "mcp__vidx__render",
+                                                                       "input": {"timeline": {"video": []}, "output": out}}]}},
+                       {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{k}",
+                                                                 "content": [{"type": "text", "text": f"wrote {out}: 30.0 s, 1080x1920"}]}]}}]
+        events.append({"type": "result", "subtype": "success", "result": "Two clips."})
+        stream, agent = self.root / "stream.jsonl", self.root / "claude"
+        stream.write_text("".join(json.dumps(e) + "\n" for e in events))
+        agent.write_text(f"#!/bin/sh\ncat '{stream}'\n")
+        agent.chmod(0o755)
+        with mock.patch("vidx.runs.find", lambda a: str(agent)):
+            runs.turn(run, prompt, None)
+        self.assertEqual(run.meta["status"], "done")
+        self.assertEqual([e["output"] for e in run.events if e["kind"] == "clip"], outputs[:2])
+        self.assertEqual(run.meta["outputs"], outputs)
+        for out in outputs[:2]:
+            self.assertEqual([m["id"] for m in runs.for_output(out)], [run.id])
+
+        # asking about the first candidate changes that one, not the last one rendered
+        with mock.patch("vidx.runs.turn") as turn, mock.patch("threading.Thread.start", lambda self: self._target(*self._args)):
+            runs.ask(run, "tighten the opening", outputs[0])
+        prompt = turn.call_args.args[1]
+        self.assertIn(f"about the video {outputs[0]}", prompt)
+        self.assertEqual(turn.call_args.kwargs["before_output"], outputs[0])

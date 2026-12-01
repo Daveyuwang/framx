@@ -142,6 +142,8 @@ def label(tool: str, a: dict) -> tuple[str, str]:
         return ("Rendering a draft", "Rendered a draft") if a.get("draft") else ("Rendering the clip", "Rendered the clip")
     if tool == "check_video":
         return "Checking the video", "Checked the video"
+    if tool == "export":
+        return "Writing a project for an editing app", "Wrote a project for an editing app"
     if tool == "feedback":
         return "Reading your review", "Read your review"
     if tool == "remember":
@@ -279,16 +281,17 @@ class Run:
             return {**self.meta, "video_id": uid(self.meta["video"]), "events": list(self.events)}
 
 
-def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str,
+def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str | list[str],
             base: dict | None = None, model: str | None = None, more: list | None = None, music: str | None = None,
             talk: bool = True, workspace=None) -> Run:
     """A run on one video, with optional more footage and music. talk False: the video is edited by its
-    pictures, so it is not transcribed."""
+    pictures, so it is not transcribed. Several outputs ask for that many candidate clips of the same brief."""
+    outputs = [output] if isinstance(output, str) else list(output)
     if agent not in NAMES:
         raise ValueError(f"unknown agent {agent}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
     run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
-               "size": size, "output": output, "status": "starting", "session": None, "created": time.time(),
+               "size": size, "output": outputs[0], "outputs": outputs, "status": "starting", "session": None, "created": time.time(),
                "turns": 0, "base": base, "model": model or default_model(agent)[0], "more": more or [],
                "music": music, "talk": talk}, workspace=workspace)
     run.folder.mkdir(parents=True, exist_ok=True)
@@ -322,27 +325,31 @@ def recent(n=12) -> list[dict]:
             m = LIVE[p.stem].meta if p.stem in LIVE else json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        metas.append({k: m.get(k) for k in ("id", "agent", "video", "purpose", "output", "status", "created")})
+        metas.append({k: m.get(k) for k in ("id", "agent", "video", "purpose", "output", "outputs", "status", "created")})
     return metas
 
 
 def for_output(output: str) -> list[dict]:
-    return [m for m in recent(200) if m.get("output") == output]
+    return [m for m in recent(200) if m.get("output") == output or output in (m.get("outputs") or [])]
 
 
 def first_prompt(m: dict) -> str:
     shape = {None: "leave size out, so render uses the user's profile, else the source size",
              "source": 'the source size (size "source")'}.get(m["size"], f'size "{m["size"]}"')
-    talk, more, music = m.get("talk", True), m.get("more") or [], m.get("music")
-    lines = [f"Edit a short video from {m['video']}." if more or music or not talk else f"Make a short clip from the video {m['video']}.",
+    talk, more, music, outputs = m.get("talk", True), m.get("more") or [], m.get("music"), m.get("outputs") or [m["output"]]
+    several = len(outputs) > 1
+    lines = [f"Make {len(outputs)} candidate clips from the video {m['video']} for the same brief, so the user can pick: "
+             "each from a different part of the video, or a different take on it, and each a whole clip on its own."
+             if several else
+             f"Edit a short video from {m['video']}." if more or music or not talk else f"Make a short clip from the video {m['video']}.",
              "More material to use: " + ", ".join(more) if more else None,
              f"Music to put under it: {music}" if music else None,
              f"What the user wants: {m['want']}" if m["want"] else None,
              f"Who it is for and where it goes: {m['purpose']} (pass these words as the purpose, unchanged)" if m["purpose"] else None,
-             f"Length: {m['length']:g} seconds in total, end card included if you add one." if m["length"]
+             f"Length: {m['length']:g} seconds {'each' if several else 'in total'}, end card included if you add one." if m["length"]
              else "Length: your choice; keep it short.",
              f"Shape: {shape}.",
-             f"Save it as {m['output']}.",
+             f"Save them as {', '.join(outputs)}, in that order." if several else f"Save it as {m['output']}.",
              "The video is already indexed. Read the profile first, then the transcript and search, plan_cuts, render "
              "with the purpose, and check_video once render has returned." if talk else
              "The video is indexed by its shots, not transcribed: it is edited by its pictures. Read the profile first, "
@@ -355,9 +362,11 @@ def first_prompt(m: dict) -> str:
              "\"snap\": \"beats\" or \"bars\" and vidx puts them exactly on the beat. Say where the music starts, how it ends, and how it sits against the voices."
              if music else None,
              "check_video opens with READY or NOT READY. Hand the video over only when it says READY; otherwise fix the "
-             "problems it lists and render again, and if you leave one, say which and why.",
+             "problems it lists and render again, and if you leave one, say which and why."
+             + (" Check each clip once its render has returned." if several else ""),
              "The user watches your steps in the vidx app and reviews the video there, so do not call review.",
-             "End with two or three sentences on what you chose and why."]
+             "End with one line per clip, by its file name: what it holds and why it could work." if several
+             else "End with two or three sentences on what you chose and why."]
     return "\n".join(x for x in lines if x)
 
 
@@ -367,11 +376,12 @@ MATERIAL = ("Beyond vidx's tools you may use any other tool you have. If the edi
             "material whose licence allows this use, and say where each piece came from and under what licence.")
 
 
-def change_prompt(m: dict, text: str) -> str:
+def change_prompt(m: dict, text: str, output: str | None = None) -> str:
     from .render import record_path
-    saved = record_path(m["output"])
+    output = output or m["output"]
+    saved = record_path(output)
     current = f"Start from the current saved timeline (the request in {saved}). " if saved.is_file() else ""
-    return (f"The user says, about the video {m['output']} (made from {m['video']}"
+    return (f"The user says, about the video {output} (made from {m['video']}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
             + current + "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
             "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
@@ -639,6 +649,8 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
                     if kind == "clip":
                         with run.cond:
                             run.meta["output"] = kw["output"]
+                            if kw["output"] not in run.meta.setdefault("outputs", []):
+                                run.meta["outputs"].append(kw["output"])
                         rendered = True
                     run.emit(kind, **kw)
                 if parser.session and parser.session != run.meta["session"]:
@@ -724,7 +736,9 @@ def start(run: Run):
 
 def brief(m: dict) -> str:
     """The brief as the user would say it, for the conversation."""
-    head = f"Make a {m['length']:g} second clip" if m["length"] else "Make a short clip"
+    count = len(m.get("outputs") or [m["output"]])
+    head = (f"Make {count} candidate clips" + (f" of {m['length']:g} seconds" if m["length"] else "") if count > 1
+            else f"Make a {m['length']:g} second clip" if m["length"] else "Make a short clip")
     head += f" for {m['purpose']}" if m["purpose"] else ""
     with_ = [f"{len(m['more'])} more file{'' if len(m['more']) == 1 else 's'}"] if m.get("more") else []
     with_ += [f"the music {Path(m['music']).name}"] if m.get("music") else []
@@ -732,7 +746,8 @@ def brief(m: dict) -> str:
     return f"{head}. {m['want']}" if m["want"] else f"{head}."
 
 
-def ask(run: Run, text: str):
+def ask(run: Run, text: str, output: str | None = None):
+    """Continue the run's session with a change. `output` is the clip it is about, when the run made several."""
     text = " ".join(text.split())
     if not text:
         raise ValueError("say what to change")
@@ -745,10 +760,12 @@ def ask(run: Run, text: str):
         seq = run.turn_seq
         run.proc = None
         run.set(status="starting")
-        before_out = run.meta.get("output")
+        before_out = output or run.meta.get("output")
+        if output:
+            run.meta["output"] = output  # the clip this turn changes, until it renders another
     before_rec = _snapshot_record(before_out)
     threading.Thread(target=_guard,
-                     args=(run, lambda: turn(run, change_prompt(run.meta, text), text,
+                     args=(run, lambda: turn(run, change_prompt(run.meta, text, before_out), text,
                                              before_rec=before_rec, before_output=before_out,
                                              instruction=text, seq=seq), seq),
                      daemon=True).start()

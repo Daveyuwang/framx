@@ -167,7 +167,7 @@ async function brief(vid, isCurrent = () => true) {
   const d = await api("home");
   if (!isCurrent()) return;
   const f = {
-    video: vid || d.videos[0]?.id || null, want: "", purpose: "", length: 45, size: null, talk: true, music: null, more: [],
+    video: vid || d.videos[0]?.id || null, want: "", purpose: "", length: 45, size: null, talk: true, music: null, more: [], count: 1,
     agent: (d.agents.find((a) => a.id === d.settings.agent && a.ready) || d.agents.find((a) => a.ready) || {}).id || null,
   };
   const purposes = [...new Set(d.clips.map((c) => c.purpose).filter(Boolean))];
@@ -266,6 +266,14 @@ async function brief(vid, isCurrent = () => true) {
     h("input", { type: "radio", name: "agent", value: a.id, checked: a.id === f.agent, disabled: !a.ready, onchange: () => { f.agent = a.id; check(); } }),
     h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.detail)))));
   const start = h("button", { class: "primary", type: "submit" }, "Make the clip");
+  const count = h("div", { class: "seg", role: "group", "aria-label": "How many clips" });
+  const drawCount = () => {
+    count.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h("button", {
+      type: "button", "aria-pressed": String(f.count === n), onclick: () => { f.count = n; drawCount(); },
+    }, String(n))));
+    start.textContent = f.count > 1 ? `Make ${f.count} clips` : "Make the clip";
+  };
+  drawCount();
   const why = h("span", { class: "hint" });
   function check() {
     const missing = !f.video ? "Choose a video." : !f.agent ? "No agent is ready: see Settings." : "";
@@ -285,7 +293,7 @@ async function brief(vid, isCurrent = () => true) {
       try {
         const r = await api("runs", {
           video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
-          talk: f.talk, music: f.music?.path || null, more: f.more.map((m) => m.path),
+          talk: f.talk, music: f.music?.path || null, more: f.more.map((m) => m.path), count: f.count,
         });
         if (isCurrent()) go(`#/run/${r.id}`);
       } catch (err) {
@@ -307,6 +315,8 @@ async function brief(vid, isCurrent = () => true) {
     h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
     h("span", { class: "hint" }, "vidx keeps your preferences by purpose, so similar clips start from what you chose before.")),
   h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Length in seconds"), h("div", { class: "inline" }, lengthInput, chips), lengthHint),
+  h("div", { class: "field" }, h("span", { class: "field-label" }, "How many clips"), count,
+    h("span", { class: "hint" }, "With more than one, the agent cuts each from a different part of the video, so you can pick. Each takes about as long as one clip.")),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Agent"), agents, h("span", { class: "hint" }, ...accessNote)),
   h("div", { class: "go" }, start, why));

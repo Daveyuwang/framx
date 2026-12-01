@@ -111,6 +111,8 @@ def main():
     c.add_argument("video")
     c.add_argument("--source", help="the source video, if vidx did not render this one")
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
+    ex = sub.add_parser("export", help="write a rendered edit as a project for Final Cut Pro, DaVinci Resolve or Premiere Pro")
+    ex.add_argument("video")
     ap = sub.add_parser("app", help="open the vidx app in your browser (serves until Ctrl-C)")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--model", help="the model clips started in the app run on, such as claude-opus-5-5 "
@@ -198,6 +200,9 @@ def main():
         elif a.cmd == "check":
             from .capcheck import check_text
             print(check_text(a.video, a.source, progress, a.cloud))
+        elif a.cmd == "export":
+            from .export import export_text
+            print(export_text(a.video))
         elif a.cmd in ("app", "review"):
             from .app import App, open_page
             page = App()

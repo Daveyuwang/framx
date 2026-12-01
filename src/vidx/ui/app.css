@@ -446,3 +446,6 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
 }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.candidates { margin-right: 4px; }
+.candidates button { height: 24px; padding: 0 8px; font-size: 12px; }

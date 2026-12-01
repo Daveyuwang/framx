@@ -14,6 +14,15 @@ import { createDraftPreview } from "./draft-preview.js";
 import { createProposal } from "./proposal.js";
 
 const REV_BY = { agent: "Agent", user: "Your save", revert: "Revert" };
+// Where a picture goes over the video: [x, y, width, height] as shares of the frame; it fits inside, centred.
+const PLACES = [
+  ["top-right", "Top right", [0.64, 0.04, 0.32, 0.16]],
+  ["top-left", "Top left", [0.04, 0.04, 0.32, 0.16]],
+  ["middle", "Middle", [0.1, 0.25, 0.8, 0.5]],
+  ["full", "Whole frame", [0, 0, 1, 1]],
+];
+const HOLD = 2; // seconds a held frame lasts unless the user changes it
+const round2 = (v) => Math.round(v * 100) / 100;
 
 export async function editor(kind, id, panel, isCurrent = () => true) {
   // Immutable/server-owned state vs user-editable draft history vs lightweight view state.
@@ -21,7 +30,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     run: null, agent: null, model: null, convo: [], steps: {}, progress: null,
     picks: null, stage: null, target: null, plan: null, live: null,
     clip: null, clipId: kind === "clip" ? id : null, sentences: null, source: null, videoId: null,
-    changes: null,
+    changes: null, candidates: [],
   };
   let hist = null; // { past, present, future } when a clip is loaded
   const ui = {
@@ -263,7 +272,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         if (!isCurrent()) { teardown(); return; }
         server.run = run;
         server.agent = run.agent;
-        for (const ev of run.events) if (ev.kind !== "clip") apply(ev, false);
+        for (const ev of run.events) if (ev.kind !== "clip") apply(ev, false); else noteCandidate(ev);
         if (ACTIVE.includes(run.status)) listen(run.events.length);
       }
     }
@@ -342,10 +351,15 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         server.plan = ev;
         server.live = "plan";
         break;
-      case "clip":
+      case "clip": {
+        noteCandidate(ev);
+        // A run that makes several candidates opens the first; the others wait in the switcher.
+        const several = (server.run?.outputs?.length || 0) > 1;
+        if (several && server.clipId && ev.id !== server.clipId) break;
         server.clipId = ev.id;
         if (live) loadClip(ev.id, true);
         break;
+      }
       case "changes":
         server.convo.push({ type: "changes", data: ev });
         server.changes = ev;
@@ -355,10 +369,30 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         server.convo.push({ type: "done", ok: ev.ok, text: ev.text, secs: ev.secs });
         if (ui.es) { ui.es.close(); ui.es = null; }
         if (live && server.clipId) loadClip(server.clipId, true);
-        if (live && ev.ok) toast(server.clipId ? "The clip is ready for review." : "The agent finished.");
+        if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
+          : server.clipId ? "The clip is ready for review." : "The agent finished.");
         break;
     }
     if (live) { drawSide(); drawScript(); drawStage(); drawTimeline(); drawTop(); drawTabs(); }
+  }
+
+  function noteCandidate(ev) {
+    if (!server.candidates.some((x) => x.id === ev.id)) server.candidates.push({ id: ev.id, output: ev.output });
+  }
+
+  function candidateSwitch() {
+    if (server.candidates.length < 2) return null;
+    const outputs = server.run?.outputs || [];
+    const letter = (x, k) => String.fromCharCode(65 + (outputs.includes(x.output) ? outputs.indexOf(x.output) : k));
+    const list = server.candidates.map((x, k) => ({ ...x, letter: letter(x, k) })).sort((a, b) => a.letter.localeCompare(b.letter));
+    return h("div", { class: "seg candidates", role: "group", "aria-label": "Candidate clips" }, list.map((x) => h("button", {
+      type: "button", "aria-pressed": String(x.id === server.clipId), title: x.output.split("/").pop(),
+      onclick: () => {
+        if (x.id === server.clipId) return;
+        if (dirty()) { toast("Save or discard your edits before you open another clip.", true); return; }
+        loadClip(x.id, true);
+      },
+    }, `Clip ${x.letter}`)));
   }
 
   function shownPicks() { return server.picks ? server.picks.slice(0, ui.shown ?? server.picks.length) : null; }
@@ -510,6 +544,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       crumb: [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, title()),
         server.clip ? ` from ${server.clip.source_name}` : server.run ? ` from ${server.run.video.split("/").pop()}` : ""],
       actions: [
+        candidateSwitch(),
         server.clip && canUndo ? h("button", { class: "quiet", title: "Undo (Cmd+Z)", "aria-label": "Undo", disabled: ui.busy, onclick: () => stepHistory(false, true) },
           icon("undo"), h("span", { class: "label" }, "Undo")) : null,
         hist?.future.length ? h("button", { class: "quiet", title: "Redo (Cmd+Shift+Z)", "aria-label": "Redo", disabled: ui.busy, onclick: () => stepHistory(true, true) },
@@ -1102,7 +1137,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       })) : null,
       soundForm(speech),
       textForm(),
+      pictureForm(),
       versionsForm(),
+      exportForm(),
       h("label", { class: "field" }, h("span", { class: "field-label" }, "Note for next time"),
         h("textarea", {
           placeholder: "What should later edits do differently? For example: keep the laughs.",
@@ -1219,6 +1256,103 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     return [h("h3", {}, "Text on screen"), ...rows, h("div", {}, add)];
   }
 
+  // The clip under the playhead in the saved render, and its row in the draft while that row is unchanged.
+  function atPlayhead() {
+    const st = server.clip, t = video.currentTime || 0;
+    const saved = [...st.clips].reverse().find((x) => t >= x.t && t < x.t + x.d);
+    const d = draft();
+    const r = saved ? d.clips.findIndex((x) => x.i === saved.i && !x.removed) : -1;
+    return { t, saved, r, intact: r >= 0 && !clipChanged(st, d.clips[r]) };
+  }
+
+  function holdFrame() {
+    const { t, saved, r, intact } = atPlayhead();
+    if (!saved || saved.kind === "title" || saved.kind === "color") { toast("Move the playhead onto a video clip first.", true); return; }
+    if (saved.kind !== "clip") { toast("That clip is a still already: change how long it lasts instead.", true); return; }
+    if (!intact) { toast("Save the changes to this clip first, then hold a frame in it.", true); return; }
+    const speed = saved.speed || 1;
+    const at = round2(saved.reverse ? saved.out - (t - saved.t) * speed : saved.in + (t - saved.t) * speed);
+    const name = saved.source.split("/").pop();
+    mutate((n) => {
+      const row = n.clips[r];
+      const hold = { i: null, kind: "freeze", source: row.source, at, d: HOLD, newD: HOLD, label: `${name} held at ${at}`,
+        words: [], first: null, last: null, transition: null, removed: false };
+      let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
+      if (said(row)) {
+        const k = row.words.findLast((w) => w.k >= row.first && w.k <= row.last && w.s <= at)?.k;
+        if (k !== undefined && k < row.last) parts = [{ ...row, last: k }, { ...cloneDraft(row), first: k + 1, t: undefined, transition: null }];
+      } else if (!saved.reverse && at - row.in >= 0.1 && row.out - at >= 0.1) {
+        parts = [{ ...row, out: at }, { ...cloneDraft(row), in: at, t: undefined, transition: null }];
+      }
+      if (parts) n.clips.splice(r, 1, parts[0], hold, parts[1]);
+      else n.clips.splice(r + 1, 0, hold);
+    }, { redrawScript: true, redrawSide: true });
+    toast(`Holds the frame at ${clock(t)} for ${HOLD} s. Change how long under Clips.`);
+  }
+
+  async function addFiles() {
+    let files;
+    try { files = (await api("pick", { kind: "more" })).files; } catch (err) { toast(err.message, true); return; }
+    if (!files.length || !shell.isConnected) return;
+    const { r } = atPlayhead();
+    mutate((n) => {
+      const rows = files.filter((f) => f.still || f.video).map((f) => (f.still
+        ? { i: null, kind: "image", source: f.path, d: 3, newD: 3, label: f.name }
+        : { i: null, kind: "clip", source: f.path, in: 0, out: round2(Math.min(f.duration || 5, 5)), speed: 1, label: f.name })
+      ).map((x) => ({ ...x, words: [], first: null, last: null, transition: null, removed: false }));
+      n.clips.splice(r >= 0 ? r + 1 : n.clips.length, 0, ...rows);
+    }, { redrawScript: true });
+    toast(files.length === 1 ? `Added ${files[0].name} after the clip at the playhead.` : `Added ${files.length} files after the clip at the playhead.`);
+  }
+
+  async function addPicture() {
+    let files;
+    try { files = (await api("pick", { kind: "picture" })).files; } catch (err) { toast(err.message, true); return; }
+    if (!files.length || !shell.isConnected) return;
+    const dur = server.clip.duration || 0;
+    const t = round2(Math.max(0, Math.min(video.currentTime || 0, dur - 0.5)));
+    mutate((n) => {
+      n.overlays.push({ i: null, kind: "media", path: files[0].path, name: files[0].name, start: t,
+        end: round2(Math.min(dur, t + 3)), box: [...PLACES[0][2]], still: true, removed: false });
+    }, { redrawSide: true });
+  }
+
+  function pictureForm() {
+    const time = (idx, key, label, val) => h("input", {
+      type: "number", min: 0, step: 0.1, "aria-label": label,
+      ...draftField(+(+val).toFixed(2), (n, v) => { n.overlays[idx][key] = v; }, (text) => Number(text) >= 0 ? numberValue(text) : undefined),
+    });
+    const rows = draft().overlays.map((o, idx) => (o.kind === "text" ? null : h("div", { class: `sound${o.removed ? " removed" : ""}` },
+      h("div", { class: "sound-head" }, h("span", {}, h("b", {}, o.name), h("span", { class: "meta num" }, o.i === null ? " new" : "")),
+        h("button", {
+          class: "quiet small", type: "button",
+          onclick: () => mutate((n) => {
+            if (n.overlays[idx].i === null) n.overlays.splice(idx, 1);
+            else n.overlays[idx].removed = !n.overlays[idx].removed;
+          }, { redrawSide: true }),
+        }, o.removed ? "Restore" : "Remove")),
+      o.removed ? null : h("div", { class: "times" },
+        "From", time(idx, "start", `Start of ${o.name}, seconds`, o.start),
+        "to", time(idx, "end", `End of ${o.name}, seconds`, o.end), "s,",
+        h("select", {
+          "aria-label": `Where ${o.name} sits`,
+          onchange: (e) => { const at = PLACES.find(([v]) => v === e.target.value); if (at) mutate((n) => { n.overlays[idx].box = [...at[2]]; }); },
+        }, [
+          ...(PLACES.some(([, , b]) => JSON.stringify(b) === JSON.stringify(o.box)) ? [] : [h("option", { value: "", disabled: true, selected: true }, "Where the agent put it")]),
+          ...PLACES.map(([v, label, b]) => h("option", { value: v, selected: JSON.stringify(b) === JSON.stringify(o.box) }, label)),
+        ]))))).filter(Boolean);
+    const busy = !!ui.busy;
+    return [
+      h("h3", {}, "Pictures and held frames"),
+      ...rows,
+      h("div", { class: "button-row" },
+        h("button", { type: "button", disabled: busy, onclick: addPicture }, icon("plus"), "Add a picture at the playhead…"),
+        h("button", { type: "button", disabled: busy, onclick: holdFrame }, icon("pause"), "Hold the frame at the playhead"),
+        h("button", { type: "button", disabled: busy, onclick: addFiles }, icon("film"), "Add a clip from another file…")),
+      h("p", { class: "hint" }, "A picture sits over the video while the sound plays on. A held frame splits its clip at the playhead; a clip from another file goes after the clip at the playhead."),
+    ];
+  }
+
   function versionsForm() {
     const list = server.clip?.history || [];
     if (!list.length) return [];
@@ -1232,6 +1366,37 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
           class: "quiet small", type: "button", disabled: ui.busy,
           onclick: () => revertTo(rev.id),
         }, "Revert")))),
+    ];
+  }
+
+  function exportForm() {
+    const done = ui.exported?.clip === server.clipId && ui.exported.version === server.clip.version ? ui.exported.result : null;
+    const unsaved = dirty();
+    const go = h("button", {
+      type: "button", disabled: !!ui.busy || !!ui.exporting || unsaved,
+      onclick: async () => {
+        ui.exporting = true;
+        drawSide();
+        try {
+          const result = await api(`clips/${server.clipId}/export`, {});
+          if (!shell.isConnected) return;
+          ui.exported = { clip: server.clipId, version: server.clip.version, result };
+        } catch (err) { if (shell.isConnected) toast(err.message, true); }
+        ui.exporting = false;
+        if (shell.isConnected) drawSide();
+      },
+    }, ui.exporting ? [h("span", { class: "spin" }), "Exporting"] : [icon("film"), done ? "Export again" : "Export project"]);
+    return [
+      h("h3", {}, "Finish in another app"),
+      h("p", { class: "hint" }, unsaved
+        ? "Save first: the project follows the saved clip."
+        : "Writes a project next to the clip: an .fcpxml for Final Cut Pro and DaVinci Resolve, an .otio for Premiere Pro, and the captions as an .srt. Its clips point at your original files."),
+      h("div", { class: "button-row" }, go, done ? h("button", {
+        class: "quiet", type: "button",
+        onclick: () => api("reveal", { path: done.fcpxml }).catch((err) => toast(err.message, true)),
+      }, icon("folder"), "Show in Finder") : null),
+      done ? h("div", { class: "changes" }, h("p", { class: "hint" }, "What differs from the render"),
+        h("ul", {}, done.notes.map((x) => h("li", {}, x)))) : null,
     ];
   }
 

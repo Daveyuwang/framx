@@ -1,0 +1,114 @@
+"""Exporting a rendered edit as a project for an editing app, from real renders."""
+import json
+import subprocess
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+
+from vidx import media, render
+from vidx.export import export
+from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
+
+
+def seconds(t: str) -> Fraction:
+    return Fraction(t[:-1])
+
+
+class TestExport(IsolatedTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.talk = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(self.talk, sample_words())
+        self.bed = make_music(self.media_dir / "bed.wav", duration=6.0, bpm=120)
+        self.out = self.root / "clip.mp4"
+        self.res = render.render_timeline({
+            "size": "360x640", "fps": 30, "captions": True,
+            "video": [
+                {"source": str(self.talk), "in": 0.20, "out": 1.25, "focus": [0.2, 0.5]},
+                {"source": str(self.talk), "in": 1.5, "out": 2.7, "transition": {"type": "fade", "duration": 0.3}},
+                {"source": str(self.talk), "in": 0.0, "out": 1.0, "speed": 2, "mute": True},
+                {"source": str(self.talk), "at": 2.0, "duration": 0.5},
+                {"title": ["Ada Lovelace"], "duration": 1.0},
+            ],
+            "overlays": [{"text": "Opening note", "start": 0.1, "end": 1.0, "position": "top"}],
+            "audio": [{"source": str(self.bed), "in": 0.5, "under": 18, "duck": True, "fade_out": 0.5}],
+        }, self.out)
+        self.n = self.res["timeline"]
+
+    def test_both_projects_place_every_clip_where_the_render_has_it(self):
+        r = export(self.out)
+        total = Fraction(self.n["frames"], 30)
+
+        seq = ET.parse(r["fcpxml"]).getroot().find("library/event/project/sequence")
+        self.assertEqual(seconds(seq.get("duration")), total)
+        spine = list(seq.find("spine"))
+        clips = [e for e in spine if e.tag != "transition"]
+        self.assertEqual([e.tag for e in clips], ["asset-clip", "asset-clip", "asset-clip", "clip", "clip"])
+        # back to back, and together exactly as long as the render
+        ends = [seconds(e.get("offset")) + seconds(e.get("duration")) for e in clips]
+        self.assertEqual([seconds(e.get("offset")) for e in clips[1:]], ends[:-1])
+        self.assertEqual(ends[-1], total)
+        # the 9-frame fade is centred on the cut: 4 frames either side, and the second clip starts 4 frames in
+        fade = next(e for e in spine if e.tag == "transition")
+        self.assertEqual(seconds(fade.get("duration")), Fraction(8, 30))
+        self.assertEqual(seconds(clips[1].get("start")), Fraction(3, 2) + Fraction(4, 30))
+        self.assertEqual(seconds(fade.get("offset")) + Fraction(4, 30), seconds(clips[1].get("offset")))
+        # framing kept: filled to the tall frame and moved right to keep the left of the picture
+        self.assertEqual(clips[0].find("adjust-conform").get("type"), "fill")
+        self.assertGreater(float(clips[0].find("adjust-transform").get("position").split()[0]), 0)
+        # the fast clip is retimed and plays no sound; the music sits under the first clip on its own lane
+        self.assertEqual(clips[2].get("srcEnable"), "video")
+        self.assertIsNotNone(clips[2].find("timeMap"))
+        music = clips[0].find("asset-clip[@lane='-1']")
+        self.assertEqual(music.get("audioRole"), "music")
+        self.assertEqual(seconds(music.get("duration")), total)
+        self.assertIsNotNone(music.find("adjust-volume/param/keyframeAnimation"))
+        self.assertEqual(clips[0].find("marker").get("value"), "Opening note")
+        self.assertEqual(clips[4].find("marker").get("value"), "Ada Lovelace")
+
+        tl = json.loads(open(r["otio"]).read())
+        tracks = tl["tracks"]["children"]
+        self.assertEqual([t["kind"] for t in tracks], ["Video", "Audio", "Audio"])
+        frames = lambda track: sum(Fraction(c["source_range"]["duration"]["value"]).limit_denominator(1000)
+                                   / Fraction(c["source_range"]["duration"]["rate"]).limit_denominator(1001)
+                                   for c in track["children"] if c["OTIO_SCHEMA"] != "Transition.1")
+        self.assertEqual(frames(tracks[0]), total)
+        self.assertEqual(frames(tracks[1]), total)
+        fast = [c for c in tracks[0]["children"] if c["OTIO_SCHEMA"] == "Clip.1"][2]
+        self.assertEqual(fast["effects"][0]["time_scalar"], 2.0)
+        self.assertEqual({m["name"] for m in tl["tracks"]["markers"]}, {"Opening note", "Ada Lovelace"})
+
+        self.assertTrue(open(r["srt"]).read().startswith("1\n00:00:00"))
+        self.assertEqual(r["stills"], 2)  # the held frame and the title card
+        self.assertTrue(any("marker" in x for x in r["notes"]))
+        self.assertTrue(any("18 dB under the voices" in x for x in r["notes"]))
+
+    def test_an_older_render_without_track_levels_gets_them_again(self):
+        rec_path = render.record_path(self.out)
+        rec = json.loads(rec_path.read_text())
+        kept = rec["sound"]["tracks"][0]["level"]
+        for t in rec["sound"]["tracks"]:
+            t.pop("level")
+        rec_path.write_text(json.dumps(rec))
+        seq = ET.parse(export(self.out)["fcpxml"]).getroot()
+        volume = seq.find(".//asset-clip[@lane='-1']/adjust-volume")
+        self.assertEqual(volume.get("amount"), f"{kept:.2f}dB")
+
+    def test_a_frame_held_from_hdr_footage_exports_in_sdr(self):
+        # red in HLG, as an iPhone films it; the export's still must show it as the render does, not washed out
+        src = self.media_dir / "hlg.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0xC03020:s=160x120:r=15:d=1",
+                        "-vf", "zscale=tin=bt709:min=bt709:pin=bt709:rin=tv:npl=203:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv,"
+                        "format=yuv420p10le", "-c:v", "libx265", "-x265-params",
+                        "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", str(src)], check=True)
+        out = self.root / "held.mp4"
+        render.render_timeline({"size": "160x120", "fps": 15, "captions": False,
+                                "video": [{"source": str(src), "at": 1.0, "duration": 1.0}]}, out)
+        still = next((self.root / "held project" / "stills").glob("*.png")) if export(out)["stills"] else None
+
+        def rgb(path):
+            return subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(path), "-frames:v", "1",
+                                   "-vf", "scale=1:1,format=rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+        self.assertIsNotNone(still)
+        for a, b in zip(rgb(still), rgb(out)):
+            self.assertLess(abs(a - b), 12)

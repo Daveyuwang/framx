@@ -147,15 +147,18 @@ def clip_state(cid: str) -> dict:
 NAMING = threading.Lock()
 
 
-def output_for(video: str, purpose: str | None) -> str:
+def output_for(video: str, purpose: str | None, count: int = 1) -> list[str]:
+    """Where a run's clips go: one name, or for several candidates the same name with -a, -b and so on."""
     folder = Path(settings()["clips"]).expanduser()
     stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80]
-    path = folder / f"{stem}.mp4"
-    taken = {m.get("output") for m in runs.recent(200)}  # a run started a moment ago has not written its file yet
-    n = 2
-    while path.exists() or str(path) in taken:
-        path, n = folder / f"{stem}-{n}.mp4", n + 1
-    return str(path)
+    taken = {o for m in runs.recent(200) for o in [m.get("output"), *(m.get("outputs") or [])]}  # not written yet
+    tags = [""] if count == 1 else [f"-{chr(ord('a') + k)}" for k in range(count)]
+    n = 1
+    while True:
+        paths = [folder / f"{stem}{'' if n == 1 else f'-{n}'}{t}.mp4" for t in tags]
+        if not any(p.exists() or str(p) in taken for p in paths):
+            return [str(p) for p in paths]
+        n += 1
 
 
 def find_video(vid: str) -> dict:
@@ -279,7 +282,8 @@ def about() -> dict:
 PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
         "reference": ("Choose a finished video as a reference", '{"public.movie"}'),
         "music": ("Choose music or other sound", '{"public.audio"}'),
-        "more": ("Choose more videos and pictures to use", '{"public.movie", "public.image"}')}
+        "more": ("Choose more videos and pictures to use", '{"public.movie", "public.image"}'),
+        "picture": ("Choose a picture to put over the video", '{"public.image"}')}
 
 
 def pick(kind="video") -> list[str]:
@@ -297,13 +301,25 @@ def pick(kind="video") -> list[str]:
     return [line for line in r.stdout.splitlines() if line.strip()]
 
 
+def picked(path: str) -> dict:
+    """What a chosen file is, for the page to place it: its length, or that it is a still picture."""
+    from .media import probe
+    from .timeline import IMAGES
+    try:
+        info = probe(path)
+    except ValueError:
+        return {}
+    return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"])}
+
+
 def known_path(path: str) -> bool:
     p = Path(path).expanduser().resolve()
     ps = str(p)
     data_root = feedback.data_dir().expanduser().resolve()
     clips_root = Path(settings()["clips"]).expanduser().resolve()
+    outputs = [Path(c["output"]).expanduser().resolve() for c in clips()]
     return (any(ps == str(Path(v["path"]).expanduser().resolve()) for v in videos())
-            or any(ps == str(Path(c["output"]).expanduser().resolve()) for c in clips())
+            or any(p == o or p.is_relative_to(o.with_name(f"{o.stem} project")) for o in outputs)
             or p.is_relative_to(data_root)
             or p == clips_root)
 
@@ -411,7 +427,7 @@ def handler(app: App):
                 chosen = pick(kind if kind in PICK else "video")
                 if kind == "video":
                     return self.send_json({"video": add_video(chosen[0]) if chosen else None})
-                return self.send_json({"files": [{"path": f, "name": Path(f).name} for f in chosen]})
+                return self.send_json({"files": [{"path": f, "name": Path(f).name, **picked(f)} for f in chosen]})
             if what == "videos" and post and not rid:
                 return self.send_json({"video": add_video(self.body()["path"])})
             if what == "videos" and rid:
@@ -498,6 +514,10 @@ def handler(app: App):
                             r["check_error"] = str(err)
                     r["state"] = clip_state(rid)
                     return self.send_json(r)
+                if sub == "export" and post:
+                    from .export import export
+                    with app.lock:  # not while a save renders this clip again
+                        return self.send_json(export(c["output"]))
                 if sub == "revert" and post:
                     r = review.revert(c["output"], str(self.body().get("id") or ""), app.lock)
                     r["state"] = clip_state(rid)
@@ -573,8 +593,11 @@ def handler(app: App):
                 raise ValueError("give a length between 5 and 600 seconds")
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
             want = " ".join(str(b.get("want") or "").split())
+            count = int(b.get("count") or 1)
+            if not 1 <= count <= 5:
+                raise ValueError("ask for 1 to 5 clips")
             with NAMING:  # two runs started together get two files
-                run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose),
+                run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose, count),
                                    model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False)
             runs.start(run)
             return {"id": run.id}
@@ -598,7 +621,7 @@ def handler(app: App):
             same_agent = not b.get("agent") or b["agent"] == (last or {}).get("agent")
             if last and runs.get(last["id"]).meta.get("session") and same_agent:
                 run = runs.get(last["id"])
-                runs.ask(run, text)
+                runs.ask(run, text, c["output"])
                 return {"id": run.id}
             st = review.record(c["output"])["settings"]
             agent = b.get("agent") or settings()["agent"]

@@ -30,7 +30,7 @@ flowchart LR
 | Index, plan, render, check, memory (`src/vidx/*.py`, about 8,900 lines) | Python 3.12, numpy, the static ffmpeg from imageio-ffmpeg, PySceneDetect | the Mac's CPU |
 | Speech recognition (`index.py`) | Whisper large-v3-turbo at 8 bit on MLX | the Mac's GPU |
 | Helpers in Swift (`*.swift`) | OCR, shot tags, subject tracking, a second listener (Apple's SpeechTranscriber) and word breaks for Chinese and Japanese captions, compiled on first use | Apple Vision, Speech and NaturalLanguage frameworks, macOS 26 |
-| MCP server (`server.py`) and CLI (`cli.py`) | the same 19 tools, over stdio or as commands | local |
+| MCP server (`server.py`) and CLI (`cli.py`) | the same 20 tools, over stdio or as commands | local |
 | The app (`app.py`, `runs.py`, `review.py`, `ui/`) | a web server on 127.0.0.1 and static pages with no build step; it runs the user's own Claude Code or Codex headless and streams its steps | local, in the browser |
 | Plugins (`plugins/`) | a `/vidx` skill and the MCP server for Claude Code and Codex | the agent |
 | Optional cloud listener (`cloud.py`) | any OpenAI-compatible endpoint with audio input, sent only short clips: where two local transcriptions disagree, unsure words not in the dictionary, and captions the check flags, with the names given to `index_video` | off by default |
@@ -74,6 +74,7 @@ Nothing in the bench picks a passage; the skill and the tool descriptions tell t
 | `index.py` | 992 | transcription, sound edges, shots, other languages |
 | `edit.py` | 547 | sentences, search, `plan_cuts`, caption lines |
 | `capcheck.py` | 659 | the release check |
+| `export.py` | 460 | the edit as a Final Cut Pro, Resolve or Premiere project |
 | `feedback.py` | 1446 | edit cost, preferences, rules, references |
 | `runs.py`, `app.py`, `review.py` | 1784 | the app: agent runs, HTTP, review saves |
 | `ui/` | about 3,700 with CSS and HTML | the editor, no build step |

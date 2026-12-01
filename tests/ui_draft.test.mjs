@@ -283,3 +283,32 @@ test("the highlight box shows what vidx draws and turns it on and off without lo
   setHighlight(st, plain.set, true);
   assert.equal(buildSaveBody(st, plain).settings.caption_style, null);
 });
+
+test("held frames, pictures, clips from other files and picture overlays save as the timeline takes them", () => {
+  const st = sampleClip();
+  st.overlays.push({ i: 1, kind: "media", name: "logo.png", path: "/tmp/logo.png", start: 0, end: 4, box: [0.7, 0.05, 0.25, 0.1], still: true });
+  const d = createDraft(st);
+  assert.equal(isDirty(st, d), false, "an agent's picture overlay left as it is changes nothing");
+  // the first clip split after "Hello" with a held frame between, as Hold the frame at the playhead does
+  d.clips.splice(0, 1, { ...d.clips[0], last: 0 },
+    { i: null, kind: "freeze", source: "/tmp/talk.mp4", at: 1.55, d: 2, newD: 2, words: [], first: null, last: null, transition: null, removed: false },
+    { ...structuredClone(d.clips[0]), first: 1, t: undefined, transition: null });
+  d.clips.push({ i: null, kind: "image", source: "/tmp/chart.png", d: 3, newD: 3, words: [], first: null, last: null, transition: null, removed: false });
+  d.clips.push({ i: null, kind: "clip", source: "/tmp/broll.mov", in: 0, out: 4.5, speed: 1, words: [], first: null, last: null, transition: null, removed: false });
+  d.overlays[1].box = [0, 0, 1, 1];
+  d.overlays.push({ i: null, kind: "media", path: "/tmp/badge.png", name: "badge.png", start: 1, end: 3, box: [0.04, 0.04, 0.32, 0.16], removed: false });
+  const body = buildSaveBody(st, d);
+  assert.deepEqual(body.clips, [
+    { i: 0, first: 0, last: 0 },
+    { source: "/tmp/talk.mp4", at: 1.55, duration: 2 },
+    { i: 0, first: 1, last: 1 },
+    { i: 1 },
+    { image: "/tmp/chart.png", duration: 3 },
+    { source: "/tmp/broll.mov", in: 0, out: 4.5 },
+  ]);
+  assert.deepEqual(body.overlays.slice(1), [
+    { i: 1, start: 0, end: 4, box: [0, 0, 1, 1] },
+    { start: 1, end: 3, box: [0.04, 0.04, 0.32, 0.16], image: "/tmp/badge.png" },
+  ]);
+  assert.equal(isDirty(st, d), true);
+});

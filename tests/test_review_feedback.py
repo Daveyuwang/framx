@@ -1,6 +1,7 @@
 """Tests for review round-trips, preference storage/formatting, and rule promotion."""
 import json
 from pathlib import Path
+import subprocess
 import threading
 import unittest
 
@@ -34,6 +35,39 @@ class TestReviewAndFeedback(IsolatedTestCase):
         res = review.save(str(out), body, threading.Lock())
         self.assertEqual(res["state"]["overlays"][0]["position"], "bottom")
         self.assertEqual(review.record(str(out))["timeline"]["overlays"][0]["position"], "bottom")
+
+    def test_review_save_adds_held_frames_pictures_other_files_and_picture_overlays(self):
+        """What the editor's Pictures and held frames section sends renders as the timeline asks."""
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        broll = make_video(self.media_dir / "broll.mp4", duration=2.0, size="640x360", fps=30, tone_hz=660)
+        make_index(src, sample_words())
+        logo = self.media_dir / "logo.png"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=200x100", "-frames:v", "1",
+                        str(logo)], check=True)
+        out = self.root / "clip.mp4"
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0.2, "out": 2.0}],
+                                "overlays": [{"image": str(logo), "start": 0, "end": 1, "box": [0.7, 0.05, 0.25, 0.1]}]}, out)
+        st = review.state(str(out))
+        self.assertEqual(st["overlays"][0]["box"], [0.7, 0.05, 0.25, 0.1])
+        self.assertEqual(st["overlays"][0]["path"], str(logo.resolve()))
+        body = {
+            "clips": [{"i": 0, "in": 0.2, "out": 1.0}, {"source": str(src), "at": 1.0, "duration": 1.5},
+                      {"i": 0, "in": 1.0, "out": 2.0}, {"image": str(logo), "duration": 1.0},
+                      {"source": str(broll), "in": 0.5, "out": 1.5}],
+            "overlays": [{"i": 0, "start": 0.5, "end": 2.0, "box": [0, 0, 1, 1]},
+                         {"image": str(logo), "start": 3.0, "end": 4.0, "box": [0.04, 0.04, 0.32, 0.16]}],
+            "settings": {"size": "source", "fit": "crop", "focus": [0.5, 0.5], "captions": False, "length": None},
+        }
+        res = review.save(str(out), body, threading.Lock())
+        n = review.record(str(out))["timeline"]
+        self.assertEqual([c["kind"] for c in n["video"]], ["clip", "freeze", "clip", "image", "clip"])
+        self.assertEqual(n["video"][1]["at"], 1.0)
+        self.assertEqual(n["video"][4]["source"], str(broll.resolve()))
+        self.assertEqual([(o["start"], o["end"], o["box"]) for o in n["overlays"]],
+                         [(0.5, 2.0, [0, 0, 1, 1]), (3.0, 4.0, [0.04, 0.04, 0.32, 0.16])])
+        self.assertAlmostEqual(res["state"]["duration"], 0.8 + 1.5 + 1.0 + 1.0 + 1.0, delta=0.04)
+        self.assertAlmostEqual(media.probe(out)["duration"], 5.3, delta=0.08)
 
     def test_review_save_lets_the_clip_follow_words_left_out(self):
         """A length that came with the clip yields when the user leaves out words; a length asked for now holds."""

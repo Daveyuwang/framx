@@ -206,7 +206,10 @@ export function overlayChanged(st, o) {
   if (o.i === null || o.i === undefined) return true;
   const orig = st.overlays[o.i];
   if (!orig || o.removed) return true;
-  if (o.kind !== "text") return false;
+  if (o.kind !== "text") {
+    return Math.abs(o.start - orig.start) > 1e-4 || Math.abs(o.end - orig.end) > 1e-4
+      || JSON.stringify(o.box) !== JSON.stringify(orig.box);
+  }
   return (o.text || "").trim() !== (orig.text || "").trim()
     || Math.abs(o.start - orig.start) > 1e-4
     || Math.abs(o.end - orig.end) > 1e-4
@@ -229,7 +232,7 @@ export function buildSaveBody(st, draft) {
     const effTr = pos === 0 ? null : (c.transition || null);
     const origTr = orig ? (orig.transition || null) : null;
     const o = {
-      ...(c.i === null || c.i === undefined ? { source: c.source } : { i: c.i }),
+      ...(orig ? { i: c.i } : c.kind === "image" ? { image: c.source } : { source: c.source }),
       ...(!sameTransition(effTr, origTr) ? { transition: effTr } : {}),
       ...(c.kind === "clip" && (c.speed || 1) !== ((orig && orig.speed) || 1) ? { speed: c.speed } : {}),
     };
@@ -237,7 +240,8 @@ export function buildSaveBody(st, draft) {
     if (c.kind === "clip") {
       return orig && Math.abs(orig.in - c.in) < 1e-4 && Math.abs(orig.out - c.out) < 1e-4 ? o : { ...o, in: c.in, out: c.out };
     }
-    return c.newD === undefined || (orig && Math.abs(orig.d - c.newD) < 1e-4) ? o : { ...o, duration: c.newD };
+    if (!orig) return { ...o, ...(c.kind === "freeze" ? { at: c.at } : {}), duration: c.newD ?? c.d };
+    return c.newD === undefined || Math.abs(orig.d - c.newD) < 1e-4 ? o : { ...o, duration: c.newD };
   });
   const card = draft.card.map((x) => x.trim()).filter(Boolean);
   if (card.length) clips.push(draft.cardI === null ? { title: card } : { i: draft.cardI, title: card });
@@ -260,7 +264,8 @@ export function buildSaveBody(st, draft) {
     })),
     overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
-      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position } : {}),
+      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position }
+        : { start: o.start, end: o.end, box: o.box, ...(o.i === null || o.i === undefined ? { image: o.path } : {}) }),
     })),
     settings: {
       size: set.size,

@@ -48,6 +48,18 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertIsNotNone(res["sound"]["loudness"])
         self.assertLessEqual(res["sound"]["peak"], -0.9)
 
+    def test_a_frame_held_at_the_end_of_its_file_still_plays(self):
+        """A blurred end card after a clip that plays to its file's last frame, and a frame held there, keep their length."""
+        src = make_video(self.media_dir / "short.mp4", duration=2.0, size="640x360", fps=30)
+        out = self.root / "end.mp4"
+        res = render.render_timeline({"size": "640x360", "fps": 30, "captions": False, "video": [
+            {"source": str(src), "in": 1.0, "out": 2.0},
+            {"source": str(src), "at": 2.0, "duration": 0.5},
+            {"title": ["The end"], "duration": 1.0, "background": "blur"},
+        ]}, out)
+        self.assertAlmostEqual(res["duration"], 2.5, delta=0.01)
+        self.assertAlmostEqual(media.probe(out)["duration"], 2.5, delta=0.05)
+
     def test_render_fit_blur_sets_dimensions_and_record(self):
         src = make_video(self.media_dir / "wide.mp4", duration=2.0, size="640x360", fps=30)
         out = self.root / "blur.mp4"
