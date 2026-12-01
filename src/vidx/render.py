@@ -547,9 +547,11 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
         if o["kind"] == "waveform":
             bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
             dur = o["end"] - o["start"]
+            # showwaves draws at the timeline's rate itself; an fps filter after it made ffmpeg 9 repeat the last
+            # picture for over half an hour of frames, which used up the Mac's memory on a 1080x1920 render
             f = [f"atrim=start={o['start']:.3f}:end={o['end']:.3f}", "asetpts=PTS-STARTPTS", "aformat=channel_layouts=mono",
                  f"showwaves=s={bw}x{bh}:mode=cline:rate={rate}:scale=sqrt:draw=full:colors=0x{o['color'].lstrip('#')}",
-                 f"fps={rate}", "format=rgba"]
+                 "format=rgba"]
             if o["opacity"] < 1:
                 f.append(f"colorchannelmixer=aa={o['opacity']:g}")
             if o["fade"]:
