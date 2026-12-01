@@ -306,12 +306,19 @@ def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT) -> dict:
         raise ValueError(f"task {task_id} was not started for {folder}: give the folder it was started for")
     if mine.get("status") == "saved":
         return {"path": mine["path"], "kind": "video", "task": task_id, "saved_before": True}
+    if mine.get("status") in DONE:  # failed before: its seconds were given back then, not again
+        raise GenError(f"task {task_id} was not made ({mine['status']}); its {mine['seconds']} s were given back")
+    again = (f"; the shot may still be made: call generate with folder and task={task_id} to fetch it, which never makes "
+             "or counts it again")
     t0 = time.time()
-    while True:
-        j = _call(cfg, "GET", f"/contents/generations/tasks/{task_id}")
-        if j.get("status") in DONE or time.time() - t0 >= wait:
-            break
-        time.sleep(POLL)
+    try:
+        while True:
+            j = _call(cfg, "GET", f"/contents/generations/tasks/{task_id}")
+            if j.get("status") in DONE or time.time() - t0 >= wait:
+                break
+            time.sleep(POLL)
+    except GenError as e:
+        raise GenError(f"{e}{again}") from None
     status = j.get("status")
     if status not in DONE:
         return {"task": task_id, "status": status, "waited": round(time.time() - t0)}
@@ -320,7 +327,10 @@ def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT) -> dict:
         err = j.get("error") or {}
         raise GenError(f"the shot was not made ({status}): {err.get('message') or err or 'no reason given'}; its "
                        f"{mine['seconds']} s were given back")
-    data = _download(j["content"]["video_url"])
+    try:
+        data = _download(j["content"]["video_url"])
+    except GenError as e:
+        raise GenError(f"{e}{again}") from None
     path = _target(folder, mine.get("name"), mine.get("prompt") or "shot", "mp4")
     path.write_bytes(data)
     secs = round(time.time() - mine["submitted"], 1)

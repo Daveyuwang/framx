@@ -1,7 +1,8 @@
-"""The same agent on the same briefs, with vidx and without it.
+"""The same agent on the same briefs, with vidx and without it, or with vidx and its optional generator.
 
-Each brief runs twice on Claude Code (`claude -p`, the subscription login): once with vidx's MCP server and the
-vidx skill, once without them. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a Python
+Each brief runs on Claude Code (`claude -p`, the subscription login) once per arm: "vidx" has vidx's MCP server and
+the vidx skill, "bare" has neither, and "vidx-gen" is "vidx" with the generator (generate) set up from the VIDX_GEN_*
+variables of the environment the benchmark runs in, never from its command line or prompt. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a Python
 with mlx-whisper (the same Whisper model vidx uses, already downloaded) and numpy, the web, and full permission,
 as a run from the vidx app has. Neither run starts with an index or a profile. The two runs of a brief go at the
 same time, so they share the machine's load.
@@ -18,9 +19,9 @@ keynote, a panel, boxing and skateboarding footage) and a Mandarin reading from 
 the names TASKS uses, in the folder VIDX_BENCH_SOURCES names.
 
 Usage (vidx's environment):
-  agent_bench.py run OUT [--only TASK ...] [--arms vidx bare] [--parallel 4]
+  agent_bench.py run OUT [--only TASK ...] [--arms vidx bare vidx-gen] [--parallel 4]
   agent_bench.py score OUT     measures every output, writes OUT/scores.json
-  agent_bench.py judge OUT     the pairwise editorial judge, writes OUT/judge.json
+  agent_bench.py judge OUT     the pairwise editorial judge of the first two --arms, writes OUT/judge.json
   agent_bench.py report OUT    writes OUT/results.json and prints the tables
 OUT holds the runs; keep it outside any repository, since Claude Code reads CLAUDE.md files above its folder.
 """
@@ -75,8 +76,20 @@ TASKS = {
                         "size": (1080, 1920), "length": 45,
                         "brief": "Make a 45-second vertical (1080x1920) YouTube Short from this talk with this track "
                                  "under the voice, captions burned in, and an end card naming the speaker, Tim Urban."},
+    "tim-cards": {"sources": ["talk-tim-urban-procrastinator-ted.mp4"], "size": (1080, 1920), "length": 45,
+                  "brief": "Make a 45-second vertical (1080x1920) clip from this talk: the story of his college thesis, "
+                           "with its numbers, and captions burned in. Cards or pictures that show the numbers are welcome."},
+    "ted-broll": {"sources": ["ted.mp4"], "size": (1080, 1920), "length": 45,
+                  "brief": "Make a 45-second vertical (1080x1920) clip from this TED talk: the story of Gillian Lynne, the "
+                           "girl who could not sit still at school, with captions burned in. Shots of the places and moments "
+                           "the story describes, between the speaker's shots, are welcome."},
 }
-ARMS = ("vidx", "bare")
+ARMS = ("vidx", "bare")  # the default pair
+GEN = ("With this session you also have vidx's generate tool, which makes pictures and short video shots with an API. "
+       "It counts against a limit for this video's material folder: {limit}, drafts included. Make a 480p draft of a shot "
+       "and look at it with shots before you make the finished shot from it (from_draft, 1080p on this API). The video API "
+       "takes no picture with a real person's face, so never start a shot from a frame of the speaker. Shots come at 24 "
+       "fps; render brings them to the timeline's rate.")
 
 
 def material(out: Path, name: str) -> Path:
@@ -105,15 +118,17 @@ def skill(brief: str) -> str:
                    "over when check_video says READY or you have said which problem you leave and why.")
 
 
-def env_for(run: Path, tools: Path) -> dict:
+def env_for(run: Path, tools: Path, arm: str = "vidx") -> dict:
     keep = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME") if k in os.environ}
+    if arm == "vidx-gen":  # inherited by name, so the key never shows in a command line, prompt or log
+        keep |= {k: v for k, v in os.environ.items() if k.startswith("VIDX_GEN_")}
     path = f"{tools / 'bin'}:{tools / 'venv' / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb",
                    "VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache")}
 
 
 def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
-    if arm == "vidx":
+    if arm in ("vidx", "vidx-gen"):
         server = {"type": "stdio", "command": str(VIDX_PY), "args": ["-m", "vidx", "mcp"],
                   "env": {"VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache")}}
         mcp = {"mcpServers": {"vidx": server}}
@@ -122,9 +137,16 @@ def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
     cmd = ["claude", "-p", text, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
            "--permission-mode", "bypassPermissions", "--setting-sources", "project", "--disable-slash-commands",
            "--no-session-persistence", "--strict-mcp-config", "--mcp-config", json.dumps(mcp)]
-    if arm == "vidx":
-        cmd += ["--append-system-prompt", skill(brief), "--disallowedTools", "mcp__vidx__review", "mcp__vidx__app"]
+    if arm in ("vidx", "vidx-gen"):
+        system = skill(brief) + ("\n\n" + GEN.format(limit=limit_text()) if arm == "vidx-gen" else "")
+        cmd += ["--append-system-prompt", system, "--disallowedTools", "mcp__vidx__review", "mcp__vidx__app"]
     return cmd
+
+
+def limit_text() -> str:
+    from vidx import generate
+    lim = generate.config()["limits"]
+    return f"{lim['images']:g} pictures and {lim['video_seconds']:g} seconds of video"
 
 
 def setup(out: Path) -> Path:
@@ -170,18 +192,20 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
     t0 = time.time()
     with open(run / "log.jsonl", "w") as log:
         try:
-            p = subprocess.run(command(arm, text, run, task["brief"]), cwd=run, env=env_for(run, tools),
+            p = subprocess.run(command(arm, text, run, task["brief"]), cwd=run, env=env_for(run, tools, arm),
                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=45 * 60)
             code = p.returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
     seconds = round(time.time() - t0, 1)
-    result, tools_used = {}, {}
+    result, tools_used, offered = {}, {}, None
     for line in (run / "log.jsonl").read_text().splitlines():
         try:
             ev = json.loads(line)
         except ValueError:
             continue
+        if ev.get("type") == "system" and ev.get("subtype") == "init" and offered is None:
+            offered = ev.get("tools") or []  # whether the vidx server reached the session, and with generate
         if ev.get("type") == "result":
             result = ev
         for block in (ev.get("message") or {}).get("content") or [] if ev.get("type") == "assistant" else []:
@@ -196,7 +220,11 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
          "notional_usd": result.get("total_cost_usd"), "tool_calls": sum(tools_used.values()), "tools": tools_used,
          "tokens_in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
          "tokens_out": u.get("output_tokens"), "summary": (result.get("result") or "")[-1500:],
-         "output": str(output) if output.exists() else None}
+         "output": str(output) if output.exists() else None,
+         "vidx_tools": sum(t.startswith("mcp__vidx__") for t in offered or []),
+         "generate_offered": "mcp__vidx__generate" in (offered or []),
+         "generated": [{k: v for k, v in json.loads(f.read_text()).items() if k in ("images", "video_seconds")}
+                       | {"tasks": len(json.loads(f.read_text()).get("tasks", {}))} for f in run.rglob(".gen-usage.json")]}
     done.write_text(json.dumps(r, indent=1))
     print(f"{name} {arm}: {seconds:.0f} s, exit {code}, output {'yes' if output.exists() else 'NO'}", flush=True)
     return r
@@ -320,13 +348,17 @@ def main():
     ap.add_argument("step", choices=["run", "score", "judge", "report"])
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", nargs="*")
-    ap.add_argument("--arms", nargs="*", default=list(ARMS))
+    ap.add_argument("--arms", nargs="*", default=list(ARMS), choices=["vidx", "bare", "vidx-gen"])
     ap.add_argument("--parallel", type=int, default=4)
     a = ap.parse_args()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     names = [n for n in TASKS if not a.only or n in a.only]
     if a.step == "run":
+        if "vidx-gen" in a.arms:
+            from vidx import generate
+            if not generate.config():
+                sys.exit("the vidx-gen arm needs VIDX_GEN_API_KEY (and VIDX_GEN_LIMIT) in this environment")
         tools = setup(out)
         zh = out / "material" / "zh-reading.mp4"
         if not zh.exists() and not (SOURCES / "zh-reading.mp4").exists():
@@ -357,11 +389,12 @@ def main():
         for n in names:
             if n in got or not TASKS[n].get("speech", True):
                 continue
-            clips = {arm: out / "runs" / f"{n}-{arm}" / "clip.mp4" for arm in ARMS}
+            pair = a.arms[:2]
+            clips = {arm: out / "runs" / f"{n}-{arm}" / "clip.mp4" for arm in pair}
             if not all(c.exists() for c in clips.values()):
                 continue
             said = {arm: transcript(c) for arm, c in clips.items()}
-            order = ["vidx", "bare"]
+            order = list(pair)
             rng.shuffle(order)
             votes = []
             for first, second in (order, order[::-1]):  # both orders: a position preference cancels out
@@ -374,16 +407,16 @@ def main():
             path.write_text(json.dumps(got, indent=1, ensure_ascii=False))
             print(n, got[n]["winner"], flush=True)
     else:
-        report(out)
+        report(out, a.arms)
 
 
-def report(out: Path):
+def report(out: Path, arms=ARMS):
     runs = {p.parent.name: json.loads(p.read_text()) for p in (out / "runs").glob("*/run.json")}
     scores = json.loads((out / "scores.json").read_text()) if (out / "scores.json").exists() else {}
     judged = json.loads((out / "judge.json").read_text()) if (out / "judge.json").exists() else {}
     rows = []
     for n in TASKS:
-        for arm in ARMS:
+        for arm in arms:
             key = f"{n}-{arm}"
             if key in runs:
                 rows.append(runs[key] | {"score": scores.get(key, {})})
@@ -391,14 +424,14 @@ def report(out: Path):
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         s = r["score"]
-        renders = r["tools"].get("mcp__vidx__render", 0) if r["arm"] == "vidx" else ""  # the shell's ffmpeg calls mix renders and probes
+        renders = r["tools"].get("mcp__vidx__render", 0) if r["arm"] != "bare" else ""  # the shell's ffmpeg calls mix renders and probes
         j = judged.get(r["task"], {}).get("winner", "")
         print(f"| {r['task']} | {r['arm']} | {r['seconds'] / 60:.1f} | {r['tool_calls']} | {renders} | "
               f"{'yes' if s.get('delivered') else 'no'} | {'ok' if s.get('size_ok') else s.get('size')} | "
               f"{s.get('seconds')} | {s.get('caption_lines')} | {len(s.get('findings') or [])} | "
               f"{s.get('face_cut_s', '')} | {s.get('lufs')} | {'win' if j == r['arm'] else j if j in ('split', 'same') else ''} |")
     summary = {}
-    for arm in ARMS:
+    for arm in arms:
         mine = [r for r in rows if r["arm"] == arm]
         sc = [r["score"] for r in mine if r["score"].get("delivered")]
         summary[arm] = {

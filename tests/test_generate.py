@@ -196,6 +196,30 @@ class TestGenerate(IsolatedTestCase):
             gen.video(cfg, self.folder, "a crowd", seconds=5)
         self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 0)
         self.assertEqual(gen.usage(self.folder, cfg)["daily_video_seconds"], 0)
+        gen.picture(cfg, self.folder, "a card")
+        gen.video(cfg, self.folder, "a quiet sea", seconds=5, wait=0)  # still running: 5 s counted
+        with self.assertRaisesRegex(gen.GenError, "was not made"):
+            gen.fetch(cfg, self.folder, "cgt-2")
+        with self.assertRaisesRegex(gen.GenError, "were given back"):  # fetched again: not given back twice
+            gen.fetch(cfg, self.folder, "cgt-2")
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 0)
+
+    def test_a_shot_whose_wait_breaks_off_names_its_task(self):
+        fake = self.ark(polls_running=1)
+        cfg = gen.config()
+        real = fake.request
+
+        def flaky(method, url, **kw):
+            if method == "GET":
+                return Resp(503, {"error": {"code": "ServiceUnavailable", "message": "busy"}})
+            return real(method, url, **kw)
+        gen.httpx.request = flaky
+        with self.assertRaisesRegex(gen.GenError, "HTTP 503 .* busy; the shot may still be made: call generate with folder "
+                                                  "and task=cgt-1 to fetch it"):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        gen.httpx.request = real
+        self.assertTrue(Path(gen.fetch(cfg, self.folder, "cgt-1")["path"]).exists())
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
 
     def test_where_material_came_from_is_measured_with_or_without_a_record(self):
         self.ark()
