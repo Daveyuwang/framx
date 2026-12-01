@@ -43,7 +43,9 @@ The thresholds were set on these same cases, so the real-recording test below is
 | **all defects** | | **32** | **32** |
 | clean clips said READY (one with a waveform over the card) | | 11 | 11 |
 
-Mean check time 8.8 s. Its thresholds were set on clips from the agent benchmark, below.
+Mean check time 8.8 s.
+
+How it decides, and where its thresholds came from: the picture is compared twice a second at 160 pixels across, leaving out the captions (the band a vidx render drew them in, or every place OCR read a caption line in the agent's own captions or in a file vidx did not render). A stretch stands still where no 4x4 block of the frame changes by a grey level on average, or where only a small part of it changes (under a tenth of the frame) for under 2 s, such as a label swapped on a card. A still stretch of 10 s that is over half the video is a problem; 3 s or more is measured. These numbers were set on 40 clips from four rounds of the agent benchmark ([`AGENTS.md`](AGENTS.md)): the four Mandarin readings an agent delivered as one card with changing captions stood still for 39 to 39.5 s of 40, one of them with a small chapter label swapped three times; a keynote with a small inset of its speaker, an audiogram with a thin waveform, talks, a panel and a montage never stood still for 3 s; end cards measured 2 to 8 s.
 
 ## Real recordings
 
