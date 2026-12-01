@@ -386,7 +386,8 @@ def render(
     zoomin, pixelize), "fit", "focus" ([x, y], or "follow": the crop window then tracks the subject through
     the clip, which is how to fill a tall frame from wide footage of people moving, in place of bars or a blurred
     fill), "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
-    "contrast": 1, "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip).
+    "contrast": 1, "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip, on its own picture
+    before it is fitted to the frame, so a crop is in the source's pixels).
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
       "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
       "end": s, "box": [x, y, width, height], "opacity": 1, "fade": 0.2, "mute": true}.

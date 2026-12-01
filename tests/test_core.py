@@ -261,6 +261,17 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual("".join(lines), ja)
         self.assertFalse(any(line[0] in "はがをにでとのもへや" for line in lines[1:]), lines)
 
+    def test_clip_filters_apply_to_the_clip_before_it_is_fitted(self):
+        src = make_video(self.media_dir / "wide.mp4", duration=2.0, size="640x480", fps=30)
+        out = self.root / "cropped.mp4"
+        # a crop in the source's own pixels (trimming a border), next to a clip without one: both fill 1920x1080
+        render.render_timeline({"size": "1920x1080", "fps": 30, "captions": False, "video": [
+            {"source": str(src), "in": 0.0, "out": 1.0, "filters": "crop=608:456:16:12"},
+            {"source": str(src), "in": 1.0, "out": 2.0}]}, out)
+        info = media.probe(out)
+        self.assertEqual((info["width"], info["height"]), (1920, 1080))
+        self.assertAlmostEqual(info["duration"], 2.0, delta=0.05)
+
     def test_split_passage_is_not_a_cut_inside_a_word(self):
         from vidx import timeline
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

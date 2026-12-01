@@ -265,7 +265,8 @@ def graph(n: dict) -> tuple[list[str], str]:
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:
             head = f"fps={rate},trim=end_frame={frames}"
-        parts.append(f"{label}{head},setpts=PTS-STARTPTS[{tag}h]")
+        own = f",{c['filters']}" if c["filters"] and base["kind"] != "color" else ""  # on the clip's own picture, before it is fitted
+        parts.append(f"{label}{head},setpts=PTS-STARTPTS{own}[{tag}h]")
         label = fitted(f"[{tag}h]", base, tag) if base["kind"] != "color" else f"[{tag}h]"
         tail = []
         if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
@@ -277,8 +278,6 @@ def graph(n: dict) -> tuple[list[str], str]:
                                                 f":y='(ih-ih/zoom)*{fy}':d=1:s={w}x{h}:fps={rate}"]
         if c["look"]:
             tail.append("eq=" + ":".join(f"{key}={float(v):g}" for key, v in c["look"].items()))
-        if c["filters"]:
-            tail.append(str(c["filters"]))
         parts.append(f"{label}{','.join(tail + ['setsar=1', 'format=yuv420p', 'settb=AVTB'])}[{tag}]")
         labels.append(tag)
 
