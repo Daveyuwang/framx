@@ -162,9 +162,19 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
         idx = index(speech[0]["source"])
         edges = [[c.get("in", 0), c.get("out", idx.meta["duration"])] for c in speech]
         cuts = edit.fit(idx, edges, length - 2.0 if card else length)
+        try:
+            left = timeline.card_room(cuts, idx.meta.get("fps") or 30.0, length, bool(card))
+        except ValueError:
+            spoken = sum(e - s for s, e in edges)
+            if before.get("length") is None or float(before["length"]) != length:  # the user asked for this length now
+                raise ValueError(f"the kept words run {spoken:.1f} s, which does not fit {length:g} s"
+                                 + (" with an end card of 1 to 3 s" if card else "")
+                                 + ": change the length, or keep more or fewer words") from None
+            # the length came with the clip, and the words the user kept no longer fill it: the clip follows the edit
+            length, cuts = None, edges
+            left = min(3.0, max(1.0, float(card.get("duration") or 2.0))) if card else 0.0
         for c, (s, e) in zip(speech, cuts):
             c["in"], c["out"] = s, e
-        left = timeline.card_room(cuts, idx.meta.get("fps") or 30.0, length, bool(card))
         if card:
             card["duration"] = left
     tl["length"] = length if simple else None

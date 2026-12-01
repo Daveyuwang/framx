@@ -4,7 +4,7 @@ from pathlib import Path
 import threading
 import unittest
 
-from vidx import app, edit, feedback, proposals, render, review, runs
+from vidx import app, edit, feedback, media, proposals, render, review, runs
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -34,6 +34,31 @@ class TestReviewAndFeedback(IsolatedTestCase):
         res = review.save(str(out), body, threading.Lock())
         self.assertEqual(res["state"]["overlays"][0]["position"], "bottom")
         self.assertEqual(review.record(str(out))["timeline"]["overlays"][0]["position"], "bottom")
+
+    def test_review_save_lets_the_clip_follow_words_left_out(self):
+        """A length that came with the clip yields when the user leaves out words; a length asked for now holds."""
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False, "length": 5.0,
+                                "video": [{"source": str(src), "in": 0.2, "out": 2.75},
+                                          {"title": ["End"], "duration": 2.45}]}, out)
+        st = review.state(str(out))
+        first, last = st["clips"][0]["first"], st["clips"][0]["last"]
+        settings = {"size": "source", "fit": "crop", "focus": [0.5, 0.5], "captions": False, "length": 5.0}
+        end_card = {"title": ["End"]}
+        # leave out "Build fast.": what is left cannot fill 5 s with a card of at most 3 s
+        res = review.save(str(out), {"clips": [{"i": 0, "first": first, "last": first + 1}, end_card],
+                                     "settings": settings}, threading.Lock())
+        tl = review.record(str(out))["timeline"]
+        self.assertLess(media.probe(out)["duration"], 4.5)
+        self.assertTrue(1.0 <= tl["video"][-1]["frames"] / 30 <= 3.0)
+        self.assertIsNotNone(res["state"])
+        # asking for a length the kept words cannot reach is refused, in the editor's terms
+        with self.assertRaises(ValueError) as err:
+            review.save(str(out), {"clips": [{"i": 0, "first": first, "last": last}, end_card],
+                                   "settings": {**settings, "length": 9.0}}, threading.Lock())
+        self.assertIn("change the length", str(err.exception))
 
     def test_review_save_preserves_per_clip_focus_on_unrelated_edit(self):
         """An unrelated review save does not wipe clip-level focus overrides."""
