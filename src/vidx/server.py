@@ -83,7 +83,9 @@ def index_video(
     video: Video,
     ctx: Context,
     names: Annotated[list[str] | None, Field(description="names and terms that may be spoken, spelled as they "
-                                                          "should appear in captions; replaces the earlier list")] = None,
+                                                          "should appear in captions; replaces the earlier list. "
+                                                          "check_video does not take a caption word as right for being "
+                                                          "a name: it listens to it again")] = None,
     cloud: Annotated[bool | None, Field(description="send the short stretches the two local transcriptions disagree "
                                                     "on to the cloud listener the user set up (VIDX_CLOUD_* settings); "
                                                     "default: on when set up; false keeps everything on this Mac")] = None,

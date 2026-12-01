@@ -1447,6 +1447,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       const n = check.findings.length;
       form.append(h("h2", { class: "status-line" }, h("span", { class: `dot ${n ? "warn" : "ok"}` }),
         n ? `${plural(n, "issue")} to review` : "Checks passed"));
+      if (check.notice) form.append(h("p", { class: "notice" }, check.notice));
       const ordered = [...check.findings].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
       for (const issue of ordered) {
         const key = JSON.stringify([issue.detail, issue.at, issue.end]);

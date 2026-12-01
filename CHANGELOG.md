@@ -14,8 +14,14 @@
 - The word colour leaves Hindi and Thai vowel signs with their letters, and the letter spacing that keeps heavy Latin type apart is left out for Arabic, Hebrew, Hindi, Thai and other scripts whose letters join, so they draw as before. A key word matches whole words only ("well" no longer colours "we'll"; in Chinese captions, a whole word).
 - A kept caption look leaves out key words and the caption area, which belong to one video, and an app proposal that changes one caption key keeps the others.
 
+**Check**
+- A caption word given to `index_video` as a name is no longer accepted without listening: it gets the second listen like any flagged word, and is set apart as a name only when it looks like one (CamelCase, or not a dictionary word) and that listen hears something close. In the agent benchmark, an agent had passed the wrong caption words as names to turn NOT READY into READY without a new render; on a clip of a real talk with "streams" captioned for "dreams" and "streams" passed as a name, the check now reports the wrong word, where before it reported nothing.
+- When flagged caption lines get no second listen, because the Mac runs macOS before 26 (Apple's speech model needs 26), the language's model is not installed or the helper fails, and no cloud listener is set up, `check_video`, `vidx check` and the app say so and why, where before those lines were left flagged with no reason given.
+
 **Framing**
 - The framing check tells a clip with a fixed focus to move it toward the cut side first, then to follow the subject, and a clip that already follows to be split where the subject moves with each part framed on its own; a blurred fill is last. The render note on a follow crop that had to widen no longer suggests a fixed focus for the whole clip. A part of a split clip that still cuts its subject can still be told to follow, which widens again.
+- A crop wider than its source, such as 4:3 footage filled to 16:9, is checked for a face cut off at the top or bottom, and told to move its focus up or down. The faces are found in the source, where they are whole, and the crop's rows say how much of each the frame keeps; on the rendered frame Vision boxes a face whose eyes are cut off as if it were whole. On a 4:3 TED talk filled to 16:9, a fifth of the face separated the framings with the eyes cut off (0.27 of the face or more) from close-ups that only trim the forehead (0.12 or less).
+- In a clip shorter than two seconds the framing check looks four times over the clip and reports a cut seen in two looks in a row, which is half the clip. Before, a cut had to last a full second inside one clip, so a face cut in a clip under a second never counted, and one in a clip of one to two seconds counted only when it lasted most of the clip.
 
 ## 0.2.0 (2026-11-30)
 

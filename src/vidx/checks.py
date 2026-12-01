@@ -31,6 +31,8 @@ def as_text(result: dict) -> str:
             lines.append(result["note"])
     else:
         lines = ["READY: no problems found"]
+    if result.get("notice"):
+        lines += ["", result["notice"]]
     return "\n".join([*lines, "", "measurements:", *result["measurements"]])
 
 

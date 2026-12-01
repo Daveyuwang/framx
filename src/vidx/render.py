@@ -332,6 +332,20 @@ def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> tuple[str, float,
     return follow.expr(keys), native, window
 
 
+def crop_rows(c: dict, size, src_size, k: int) -> tuple[float, float]:
+    """The rows of the source picture (top, bottom, as shares of its height) that a cropped clip shows at its
+    k-th frame: what graph's crop window, centred on the focus, and its zoom keep."""
+    (w, h), (sw, sh) = size, src_size
+    tall = sh * max(w / sw, h / sh)  # the source's height once scaled to cover the frame
+    fy = 0.5 if c["focus"] == "follow" else c["focus"][1]
+    top, span = max(0.0, min(tall - h, fy * tall - h / 2)) / tall, h / tall
+    if c["zoom"]:
+        z0, z1 = c["zoom"]
+        z = z0 + (z1 - z0) * min(k, c["frames"] - 1) / max(1, c["frames"] - 1)
+        top, span = top + span * (1 - 1 / z) * fy, span / z
+    return top, top + span
+
+
 def graph(n: dict) -> tuple[list[str], str]:
     """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text."""
     w, h = n["size"]

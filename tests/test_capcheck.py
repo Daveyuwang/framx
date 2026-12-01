@@ -3,8 +3,10 @@ import json
 import subprocess
 import unittest
 
-from vidx import capcheck, lessons, media, render
-from vidx.capcheck import FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens, unread
+from vidx import capcheck, checks, lessons, media, render
+from vidx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
+                            unread, verdict)
+from vidx.index import dictionary, name_targets
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 line = lambda text, y: {"text": text, "conf": 0.9, "y": y}
@@ -15,7 +17,7 @@ spoken = lambda text, start, step=0.3: [{"w": w, "s": start + k * step, "e": sta
 def checked(**r) -> dict:
     """What capcheck.run returns for a check that found nothing, with `r` in place."""
     return {"captions": 0, "words": 0, "cuts": [], "text": [], "carryover": [], "lag": None, "lags": 0, "clipped": [],
-            "cloud_seconds": 0.0, "band": capcheck.BAND, "unread": [], **r}
+            "cloud_seconds": 0.0, "band": capcheck.BAND, "unread": [], "unheard": None, **r}
 
 
 class TestCaptionCheck(IsolatedTestCase):
@@ -68,7 +70,7 @@ class TestCaptionCheck(IsolatedTestCase):
         frames = [[line("we built it", 0.1), line("that is why", 0.4)] for _ in range(int(1.5 * FPS))]
         events = ocr_events(frames)
         self.assertEqual([e["text"] for e in events], ["that is why we built it"])
-        r = find(events, spoken("that is why we built it", 0.05), [], set())
+        r = find(events, spoken("that is why we built it", 0.05), [])
         self.assertEqual((r["captions"], r["text"], r["lag"]), (1, [], None))
         # the cue as the render stored it, with its line break, counts as read
         cues = [[0.0, 1.5, "that is why\nwe built it"], [1.5, 3.0, "and it\nworks"], [3.0, 4.5, "every single\nday"]]
@@ -109,6 +111,60 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertNotIn('"focus": "follow"', following["detail"])
         self.assertLess(following["detail"].index("split it where the subject moves"), following["detail"].index('"fit": "blur"'))
         self.assertEqual(cut_findings(1, [(1.0, "right"), (1.5, None)], 2.0, follows=False), [])  # half a second is brief
+
+    def test_framing_checks_the_rows_a_wider_crop_keeps_and_quick_cuts(self):
+        # the rows of a 4:3 picture a 16:9 crop keeps, as graph crops and zooms it
+        clip = lambda focus, zoom=None: {"focus": focus, "zoom": zoom, "frames": 30}
+        rows = lambda c, k=0: tuple(round(v, 3) for v in render.crop_rows(c, (1280, 720), (960, 720), k))
+        self.assertEqual(rows(clip([0.5, 0.5])), (0.125, 0.875))
+        self.assertEqual(rows(clip("follow")), (0.125, 0.875))  # following moves the window only from side to side
+        self.assertEqual(rows(clip([0.5, 1.0])), (0.25, 1.0))
+        self.assertEqual(rows(clip([0.5, 1.0], [1.4, 1.4])), (0.464, 1.0))
+        self.assertEqual(rows(clip([0.5, 0.0], [1.0, 2.0]), 29), (0.0, 0.375))  # the zoom's last frame
+        top, = cut_findings(3, [(4.0, "top"), (4.5, "top"), (5.0, None)], 6.0, follows=True)
+        self.assertEqual(top["title"], "Subject is cut off at the top")
+        self.assertIn('"focus" [x, y] with y toward the top', top["detail"])
+        self.assertNotIn('"follow"', top["detail"])  # following moves the window only from side to side
+        self.assertEqual(lessons.kind(top["detail"]), "subject_cut")
+        # a one-second clip looked at four times: two looks in a row are half the clip
+        quick = [(10.0, "left"), (10.25, "left"), (10.5, None), (10.75, None)]
+        self.assertEqual(len(cut_findings(1, quick, 11.0, follows=False, least=0.5)), 1)
+        self.assertEqual(cut_findings(1, quick[1:], 11.0, follows=False, least=0.5), [])  # one look is not enough
+
+    def test_a_name_is_listened_to_not_taken_as_written(self):
+        flag = {"t0": 1.0, "t1": 2.0, "text": "the build is sabre now", "shown": "sabre", "said": "stable", "p": [0.9]}
+        # the check's Whisper heard "stable" where the caption shows "sabre": a name does not hide the flag
+        r = find([{"t0": 1.0, "t1": 2.4, "text": flag["text"]}], spoken("the build is stable now", 1.0), [])
+        self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("sabre", "stable")])
+        # only names that look like names count, so a misheard word passed as one does not
+        names = set(name_targets(["streams", "LlamaIndex"], dictionary()))
+        self.assertEqual(names, {"llamaindex"})
+        # the second listen decides: a wrong word that sounds close is still wrong
+        streams = {**flag, "text": "you have stolen my streams", "shown": "streams", "said": "dreams"}
+        self.assertEqual(verdict(streams, "you have stolen my dreams", {"streams"}, names), "caption wrong")
+        # a word outside the dictionary passes as a name, and is still wrong when the second listen hears another word
+        self.assertEqual(verdict(flag, "the build is stable now", {"sabre"}, names | {"sabre"}), "caption wrong")
+        name = {**flag, "text": "LlamaIndex makes it easy", "shown": "llamaindex", "said": "a lot my index"}
+        self.assertEqual(verdict(name, "llama index makes it easy", {"llamaindex"}), "caption wrong")  # first word: not a capital
+        self.assertEqual(verdict(name, "llama index makes it easy", {"llamaindex"}, names), "name")
+
+    def test_flags_without_a_second_listen_say_why(self):
+        self.assertIn("needs macOS 26, and this Mac runs macOS 15.5", capcheck.apple_unavailable("en", "15.5"))
+        self.assertIsNone(capcheck.apple_unavailable("en", "26.1"))
+        with self.assertRaisesRegex(RuntimeError, "not used for this language"):
+            capcheck.apple_listen(capcheck.np.zeros(16000, dtype="float32"), [(0.0, 1.0)], "hi")
+        flag = {"t0": 1.0, "t1": 2.0, "text": "the build is sabre now", "shown": "sabre", "said": "stable", "p": [0.9],
+                "verdict": "not checked"}
+        r = checked(text=[flag], unheard="Apple's speech model needs macOS 26, and this Mac runs macOS 15.5")
+        notice = capcheck.unheard_notice(r)
+        self.assertIn("No second listen: Apple's speech model needs macOS 26", notice)
+        self.assertIn("1 caption line that Whisper heard differently stays flagged", notice)
+        self.assertIsNone(capcheck.unheard_notice({**r, "unheard": None}))
+        self.assertIsNone(capcheck.unheard_notice({**r, "text": [{**flag, "verdict": "caption ok"}]}))
+        problems, details = caption_findings(r)
+        text = checks.as_text({"findings": problems, "note": None, "notice": notice, "measurements": details})
+        self.assertTrue(text.startswith("NOT READY: 1 problem"))
+        self.assertIn("\n\n" + notice + "\n\nmeasurements:", text)
 
     def test_the_unread_guard_holds_back_where_ocr_cannot_help(self):
         cues = [[0.0, 1.0, "we spent the summer"], [1.0, 2.0, "building a better way"], [2.0, 3.0, "and it worked"]]
