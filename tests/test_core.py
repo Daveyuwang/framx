@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 from vidx import edit, media, render, sound, timeline
-from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
+from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
 class TestCorePipeline(IsolatedTestCase):
@@ -297,7 +297,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(timeline.caption_style({"size": 0.065}), {"size": 0.065})
         self.assertAlmostEqual(timeline.caption_style({"size": 0.065}, (1080, 1920))["size"], 0.065 * 288 / 12, places=2)
         self.assertEqual(timeline.caption_style({"size": 0.02}, (1920, 1080))["size"], 0.5)
-        for bad in ({"size": 0.3}, {"font": "Comic Sans"}, {"area": [0.6, 0.7]}, {"keywords": [1]}, {"shadow": 2}):
+        for bad in ({"size": 0.3}, {"font": " "}, {"font": "Arial, Bold"}, {"area": [0.6, 0.7]}, {"keywords": [1]}, {"shadow": 2}):
             with self.assertRaises(ValueError):
                 timeline.caption_style(bad)
 
@@ -473,6 +473,28 @@ class TestCorePipeline(IsolatedTestCase):
         for picture in (out, jpeg):  # Apple's own conversion gives (139, 46, 22): saturation 0.84
             self.assertAlmostEqual(saturation(picture), 0.84, delta=0.04)
 
+        # the agent's background keeps its colour around an HDR picture, and around a graded one
+        def corner(path):
+            return list(subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(path), "-frames:v", "1", "-vf",
+                                        "crop=8:8:0:0,scale=1:1,format=rgb24", "-f", "rawvideo", "-"],
+                                       capture_output=True, check=True).stdout)
+        sdr = make_video(self.media_dir / "sdr.mp4", duration=1.0, size="160x120", fps=15)
+        for name, clip in (("hdr-pad.mp4", {"source": str(src)}), ("graded-pad.mp4", {"source": str(sdr), "look": {"brightness": 0.1, "saturation": 1.4}})):
+            render.render_timeline({"size": "120x160", "fps": 15, "captions": False, "video": [
+                {**clip, "fit": "pad", "background": "#2060C0"}]}, self.root / name)
+            for got, want in zip(corner(self.root / name), (32, 96, 192)):
+                self.assertLess(abs(got - want), 8, (name, corner(self.root / name)))
+        # and through the transparent part of a picture, such as a logo's margin
+        logo = self.media_dir / "logo.png"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=40x40,format=rgba,geq=r='255':g='0':"
+                        "b='0':a='if(between(X,10,30)*between(Y,10,30),255,0)'", "-frames:v", "1", str(logo)], check=True)
+        render.render_timeline({"size": "120x160", "fps": 15, "captions": False, "video": [
+            {"image": str(logo), "duration": 1, "fit": "pad", "background": "#2060C0"}]}, self.root / "logo.mp4")
+        margin = list(subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(self.root / "logo.mp4"), "-frames:v", "1", "-vf",
+                                      "crop=4:4:58:24,scale=1:1,format=rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout)
+        for got, want in zip(margin, (32, 96, 192)):
+            self.assertLess(abs(got - want), 8, margin)
+
     def test_split_passage_is_not_a_cut_inside_a_word(self):
         from vidx import timeline
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
@@ -509,6 +531,243 @@ class TestCorePipeline(IsolatedTestCase):
         kept = without_text_on_screen(frames, rec)
         self.assertEqual([x["text"] for x in kept[0]], ["we shipped it last week"])  # the tag goes, the caption stays
         self.assertEqual(kept[-1], [])  # nothing is read under the card
+
+    def test_caption_fonts_outside_the_table_are_measured_and_missing_ones_refused(self):
+        from vidx import feedback
+        self.assertEqual(timeline.caption_style({"font": "Menlo"}), {"font": "Menlo"})  # kept as given
+        self.assertEqual(timeline.caption_style({"font": "arial black"}), {"font": "Arial Black"})
+        # the probe measures the table's fonts as the table has them, so other fonts break into rows the same way
+        for name, (face, latin, han) in timeline.CAPTION_FONTS.items():
+            got = media.font(face)
+            self.assertLess(abs(got[0] - latin) / latin, 0.05, (name, got))
+            self.assertLess(abs(got[1] - han) / han, 0.05, (name, got))
+        for missing in ("Comic Sans", "Helvetica Rounded", "NoSuchFontXYZ", "Helvetica Light", "Menlo Bold", "微软雅黑"):
+            self.assertIsNone(media.font(missing), missing)  # libass draws a fallback face for each
+        for face in ("Helvetica", "Helvetica Neue Bold", "Helvetica Bold", "Helvetica Neue Light", "Menlo", "Monaco", "苹方-简"):
+            self.assertIsNotNone(media.font(face), face)  # libass draws each as itself
+        n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]})
+        look = lambda font: render.caption_look({**n, "caption_style": {"font": font}})
+        self.assertEqual(look("Impact")["face"], "Impact")
+        self.assertGreater(look("Impact")["max_chars"], look("Arial Black")["max_chars"])  # narrow type fits more
+        # a font that left the Mac after a render: its record still reads, as wide as Arial Black
+        self.assertEqual(look("Comic Sans")["max_chars"], look("Arial Black")["max_chars"])
+        tl = {"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]}
+        with self.assertRaises(ValueError) as e:
+            render.render_timeline({**tl, "caption_style": {"font": "Comic Sans"}}, self.root / "x.mp4", dry_run=True)
+        self.assertIn("not a font libass finds on this Mac", str(e.exception))
+        self.assertIn("~/Library/Fonts", str(e.exception))
+        self.assertIn('"font": null', str(e.exception))
+        with self.assertRaises(ValueError):
+            feedback.set_defaults("reel", {"caption_style": {"font": "Comic Sans"}})
+        feedback.set_defaults("reel", {"caption_style": {"font": "Impact"}})
+
+    def test_captions_in_a_measured_font_stay_inside_their_area(self):
+        """Menlo draws wider than Arial Black: rows broken by its measured width stay inside the caption area of a
+        9:16 frame. With Arial Black's width, "Every extraordinary" would be one row 960 px wide."""
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        said = ["Every", "extraordinary", "deed", "starts", "small."]
+        make_index(src, [{"w": w, "s": 0.2 + 0.4 * k, "e": 0.55 + 0.4 * k, "on": 0.2 + 0.4 * k, "off": 0.55 + 0.4 * k}
+                         for k, w in enumerate(said)])
+        out = self.root / "menlo.mp4"
+        render.render_timeline({"size": "1080x1920", "fps": 30, "fit": "pad", "caption_style": {"font": "Menlo"},
+                                "video": [{"source": str(src)}]}, out, draft=True)
+        cues = json.loads(render.record_path(out).read_text())["cues"]
+        self.assertTrue(cues)
+        self.assertEqual([t for _, _, t in cues], ["Every\nextraordinary", "deed starts\nsmall."])
+        for s, e, text in cues:
+            raw = subprocess.run([media.ffmpeg(), "-v", "error", "-ss", f"{(s + e) / 2:.2f}", "-i", str(out), "-frames:v", "1",
+                                  "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+            band = np.frombuffer(raw, np.uint8).reshape(1920, 1080)[int(0.56 * 1920):int(0.76 * 1920)]  # below the picture
+            lit = np.flatnonzero(band.max(axis=0) > 200)
+            self.assertTrue(len(lit), text)
+            self.assertGreaterEqual(lit[0], 0.1 * 1080, text)  # the area is 0.12 to 0.88 of the width
+            self.assertLessEqual(lit[-1], 0.9 * 1080, text)
+
+    def test_a_caption_file_is_read_as_libass_draws_it(self):
+        own = self.root / "own.ass"
+        own.write_text(ass(640, 360, [
+            "Dialogue: 0,0:00:00.30,0:00:00.68,Caption,,0,0,0,,{\\c&H00FFFF&}Hello{\\c&HFFFFFF&} world.",  # karaoke,
+            "Dialogue: 0,0:00:00.68,0:00:01.10,Caption,,0,0,0,,Hello {\\c&H00FFFF&\\fnImpact}world.",       # word by word
+            "Dialogue: 1,0:00:00.30,0:00:01.10,Glow,,0,0,0,,{\\blur4}Hello world.",  # a layer under the caption
+            "Dialogue: 0,0:00:00.30,0:00:01.10,Translation,,0,0,0,,Bonjour\\hle\\Nmonde.",
+            "Dialogue: 0,0:00:01.20,0:00:01.50,Caption,,0,0,0,,{\\p1}m 0 0 l 100 0 100 100{\\p0}",  # a drawing, no text
+            "Comment: 0,0:00:01.70,0:00:02.60,Caption,,0,0,0,,not drawn",
+            "Dialogue: 0,0:00:01.70,0:00:09.00,Caption,,0,0,0,,Build fast.",
+            "Dialogue: 0,0:00:05.00,0:00:06.00,Caption,,0,0,0,,after the end"]))
+        got = timeline.caption_file(str(own), (640, 360), 3.0)
+        self.assertEqual(got, {"path": str(own.resolve()), "captions": [[0.3, 1.1, "Hello world."], [1.7, 3.0, "Build fast."]],
+                               "other": [[0.3, 1.1, "Bonjour le\nmonde."]]})
+        self.assertEqual(timeline.caption_file_fonts(str(own)),
+                         [('style "Caption"', "Arial"), ('style "Glow"', "Arial"), ('style "Translation"', "Georgia"),
+                          ("line 15 (\\fn)", "Impact")])
+        for v, says in ((None, None), ("own.ass", "give an absolute path"), (str(self.root / "own.srt"), "give an .ass script"),
+                        (str(self.root / "gone.ass"), "no such file")):
+            if says is None:
+                self.assertIsNone(timeline.caption_file(v, (640, 360), 3.0))
+                continue
+            with self.assertRaises(ValueError) as e:
+                timeline.caption_file(v, (640, 360), 3.0)
+            self.assertIn(says, str(e.exception))
+        for lines, size, says in (([], (640, 360), "no Dialogue lines"),
+                                  (["Dialogue: 0,0:00:00.30,Caption,,0,0,0,,Hello"], (640, 360), "line 14: give Dialogue"),
+                                  (["Dialogue: 0,0:00:00.30,0:00:01.00,Caption,,0,0,0,,Hello"], (1080, 1920),
+                                   "PlayResX x PlayResY is 640x360, the output is 1080x1920")):
+            own.write_text(ass(640, 360, lines))
+            with self.assertRaises(ValueError) as e:
+                timeline.caption_file(str(own), size, 3.0)
+            self.assertIn(says, str(e.exception))
+
+    def test_a_caption_file_is_burned_in_recorded_and_checked(self):
+        from vidx import feedback
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        feedback.set_defaults("reel", {"captions": True, "caption_style": {"size": 1.25}})
+        own = self.root / "own.ass"
+        lines = ["Dialogue: 0,0:00:00.30,0:00:01.10,Caption,,0,0,0,,Hello world.",
+                 "Dialogue: 0,0:00:00.30,0:00:01.10,Translation,,0,0,0,,Bonjour le monde.",
+                 "Dialogue: 0,0:00:01.70,0:00:02.60,Caption,,0,0,0,,Build fast."]
+        own.write_text(ass(640, 360, lines))
+        tl = {"size": "640x360", "fps": 30, "purpose": "reel", "video": [{"source": str(src)}]}
+        out, bare = self.root / "own.mp4", self.root / "bare.mp4"
+        r = render.render_timeline({**tl, "caption_file": str(own)}, out, draft=True)
+        render.render_timeline({**tl, "captions": False}, bare, draft=True)
+        self.assertIn("own.ass: Caption lines 2, compared with the speech; lines in other styles 1, drawn only", r["described"])
+        self.assertNotIn("captions", r["applied"])  # the profile's captions and look give way to the agent's file
+        self.assertNotIn("caption_style", r["applied"])
+        self.assertEqual(r["clipped"], [])
+        rec = json.loads(render.record_path(out).read_text())
+        self.assertEqual(rec["cues"], [[0.3, 1.1, "Hello world."], [1.7, 2.6, "Build fast."]])
+        self.assertEqual(out.with_suffix(".srt").read_text(), edit.srt(rec["cues"]))
+        self.assertEqual(rec["caption_box"], [0.0, 1.0])  # the check reads the whole frame
+        self.assertEqual(rec["timeline"]["caption_file"]["other"], [[0.3, 1.1, "Bonjour le monde."]])
+        self.assertEqual((rec["settings"]["captions"], rec["settings"]["caption_file"]), (False, "own.ass"))
+        frame = lambda video: np.frombuffer(subprocess.run(
+            [media.ffmpeg(), "-v", "error", "-ss", "0.7", "-i", str(video), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt",
+             "gray", "-"], capture_output=True, check=True).stdout, np.uint8).reshape(360, 640).astype(int)
+        self.assertGreater(np.abs(frame(out) - frame(bare))[260:].max(), 100)  # the lines are drawn low in the frame
+        # a line written for other words is found without watching the video
+        own.write_text(ass(640, 360, [lines[0], "Dialogue: 0,0:00:01.70,0:00:02.60,Caption,,0,0,0,,Goodbye moon."]))
+        found = render.render_timeline({**tl, "caption_file": str(own)}, out, dry_run=True)["clipped"]
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('wrong caption words: own.ass has the Caption line "Goodbye moon." at 1.70-2.60 s', found[0])
+        self.assertIn(".words.json", found[0])
+        # over a clip without a transcript there is nothing to judge a line by here; check_video listens instead
+        other = make_video(self.media_dir / "other.mp4", duration=2.0, size="640x360", fps=30)
+        own.write_text(ass(640, 360, [lines[0], "Dialogue: 0,0:00:03.30,0:00:04.10,Caption,,0,0,0,,Second speaker here."]))
+        found = render.render_timeline({**tl, "caption_file": str(own), "video": [{"source": str(src)}, {"source": str(other)}]},
+                                       out, dry_run=True)["clipped"]
+        self.assertEqual([x for x in found if "Second speaker" in x], [])
+        make_index(other, [])  # b-roll indexed without speech: its sound plays, but nothing is known to be said there
+        found = render.render_timeline({**tl, "caption_file": str(own), "video": [{"source": str(src)}, {"source": str(other)}]},
+                                       out, dry_run=True)["clipped"]
+        self.assertEqual([x for x in found if "Second speaker" in x], [])
+        # vidx's own captions as well: refused where both caption the same speech, drawn where the file only translates
+        with self.assertRaises(ValueError) as e:
+            render.render_timeline({**tl, "caption_file": str(own), "captions": True}, out, dry_run=True)
+        self.assertIn("captions is true and caption_file has Caption lines at 0.30-1.10 s", str(e.exception))
+        own.write_text(ass(640, 360, [lines[1]]))
+        r = render.render_timeline({**tl, "caption_file": str(own), "captions": True}, out, draft=True)
+        rec = json.loads(render.record_path(out).read_text())
+        self.assertEqual([t for _, _, t in rec["cues"]], ["Hello world.", "Build fast."])  # vidx's, as before
+        self.assertEqual(rec["timeline"]["caption_file"]["captions"], [])
+        self.assertTrue(rec["settings"]["captions"])
+        # a file with no Caption lines over speech gets a note: nothing in it is compared with the speech
+        r = render.render_timeline({**tl, "caption_file": str(own)}, out, dry_run=True)
+        self.assertIn("none of its lines use the style Caption", render.report(r))
+        # fonts libass would replace with Helvetica are refused before anything is drawn
+        for style, line, says in (("Comic Sans", lines[0], 'style "Caption" asks for the font "Comic Sans"'),
+                                  ("Arial", lines[0].replace("Hello", "{\\fnNoSuchFontXYZ}Hello"),
+                                   'line 14 (\\fn) asks for the font "NoSuchFontXYZ"')):
+            own.write_text(ass(640, 360, [line], font=style))
+            with self.assertRaises(ValueError) as e:
+                render.render_timeline({**tl, "caption_file": str(own)}, out, dry_run=True)
+            self.assertIn(says, str(e.exception))
+            self.assertIn("~/Library/Fonts", str(e.exception))
+        # a record from before caption_file still checks
+        n = rec["timeline"]
+        n.pop("caption_file")
+        self.assertEqual(render.timeline_findings(n), [])
+
+    def test_the_words_file_says_when_each_word_plays(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        words = sample_words()
+        words[2] = {**words[2], "lang": "fr"}  # "Build", in another language: in the words, in no caption
+        make_index(src, words)
+        out = (self.root / "fast.mp4").resolve()
+        tl = {"size": "640x360", "fps": 30, "video": [
+            {"title": ["Fast"], "duration": 1.0},
+            {"source": str(src), "in": 0.2, "out": 2.8, "speed": 2, "transition": {"type": "fade", "duration": 0.3}}]}
+        r = render.render_timeline(tl, out, dry_run=True)
+        path = out.with_name("fast.words.json")
+        self.assertEqual(r["words"], {"path": str(path), "words": 4, "captions": 2})
+        self.assertIn(f"words as they play, in output seconds: {path} (4 words", render.report(r))
+        got = json.loads(path.read_text())
+        self.assertEqual((got["output"], got["size"], got["sources"]), (str(out), [640, 360], [str(src.resolve())]))
+        start = render.timeline.times(r["timeline"])[1][0]  # the clip starts in the fade, 0.7 s in
+        for w in got["words"]:
+            self.assertAlmostEqual(w["s"], start + (w["at"] - 0.2) / 2, delta=0.002)
+        self.assertEqual([w.get("lang") for w in got["words"]], [None, None, "fr", None])
+        timed = {(w["w"], w["s"], w["e"]) for w in got["words"]}
+        rows = [x for c in got["cues"] for row in c["rows"] for x in row]
+        self.assertEqual([x["w"] for x in rows], ["Hello", "world.", "fast."])
+        self.assertTrue(all((x["w"], x["s"], x["e"]) in timed for x in rows))
+        # with vidx's captions off the grouping is the same; a real render writes it too
+        render.render_timeline({**tl, "captions": False}, out, draft=True)
+        self.assertEqual(json.loads(path.read_text())["cues"], got["cues"])
+        # with nothing indexed playing, the file says so rather than keeping the words of an earlier timeline
+        render.render_timeline({**tl, "video": tl["video"][:1]}, out, dry_run=True)
+        self.assertEqual({k: json.loads(path.read_text())[k] for k in ("words", "cues", "sources")},
+                         {"words": [], "cues": [], "sources": []})
+
+    def test_a_render_changed_in_place_is_adopted_and_a_new_render_says_it_left_the_change_out(self):
+        from vidx import review
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        out = (self.root / "clip.mp4").resolve()
+        tl = {"size": "640x360", "fps": 30, "captions": False, "video": [{"source": str(src), "in": 0.0, "out": 2.0}]}
+        render.render_timeline(tl, out)
+        rework(out)  # a grey grade written over the render
+        self.assertEqual(render.changed_after(out)["output"], str(out))
+        with self.assertRaisesRegex(ValueError, "changed after vidx rendered it.*call adopt"):
+            render.render_timeline(tl, out)
+        with self.assertRaisesRegex(ValueError, "say what you changed"):
+            review.adopt(out, "  ")
+        self.assertIn(f"adopted {out}: grey grade.", review.adopt(out, " grey\n grade "))
+        rec = json.loads(render.record_path(out).read_text())
+        self.assertTrue(render.rendered_here(out))
+        self.assertEqual((rec["outside"], rec["history"]), (["grey grade"], []))  # not a new version
+        self.assertIsNone(render.changed_after(out))
+        with self.assertRaisesRegex(ValueError, "nothing to adopt"):
+            review.adopt(out, "grey grade")
+        r = render.render_timeline(tl, out)
+        self.assertIn("this replaced a version with changes made outside vidx (grey grade), which are not in this render",
+                      render.report(r))
+        rec = json.loads(render.record_path(out).read_text())
+        self.assertNotIn("outside", rec)
+        self.assertEqual([h["outside"] for h in rec["history"]], [["grey grade"]])
+
+    def test_adopt_refuses_a_file_that_is_no_longer_the_edit(self):
+        from vidx import review
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        out = (self.root / "clip.mp4").resolve()
+        tl = {"size": "640x360", "fps": 30, "captions": False, "video": [{"source": str(src), "in": 0.0, "out": 2.0}]}
+        for args, refusal in ((("-t", "1.5", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy"), "moved the timing"),
+                              (("-vf", "scale=320:180", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy"), "another size")):
+            out.unlink(missing_ok=True)
+            render.render_timeline(tl, out)
+            rework(out, *args)
+            with self.assertRaisesRegex(ValueError, refusal):
+                review.adopt(out, "my cut")
+            self.assertIsNone(render.changed_after(out))  # treated as a file vidx did not render
+            with self.assertRaisesRegex(ValueError, "already exists and vidx did not render it"):
+                render.render_timeline(tl, out)
+        # sound a tenth of a second longer, as ffmpeg's loudnorm can leave it, is still the edit
+        out.unlink()
+        render.render_timeline(tl, out)
+        rework(out, "-c:v", "copy", "-af", "apad=pad_dur=0.12", "-c:a", "aac")
+        self.assertAlmostEqual(media.probe(out)["duration"], 2.12, delta=0.02)
+        self.assertIn("adopted", review.adopt(out, "loudness evened out"))
+        with self.assertRaisesRegex(LookupError, "not rendered by vidx"):
+            review.adopt(src, "a grade")
 
     def test_framing_counts_cut_faces_not_cropped_shoulders(self):
         from vidx.capcheck import cut_side
@@ -732,6 +991,119 @@ class TestCorePipeline(IsolatedTestCase):
             self.assertEqual(len(called_detect), 1)
             self.assertEqual(meta["language"], "fr")
             self.assertTrue(meta["language_detected"])
+
+    def test_layout_fields_are_checked_and_described(self):
+        src = make_video(self.media_dir / "wide.mp4", duration=2.0)
+        card = picture(self.media_dir / "card.png", 400, 800, "0x204060")
+        clip = lambda **k: {"source": str(src), "in": 0.0, "out": 1.0, **k}
+        norm = lambda video, **tl: timeline.normalize({"size": "360x640", "fps": 30, "video": video, **tl})
+        n = norm([clip(fit="pad"), clip(background="blur"), clip(background=str(card)), {"title": ["End"], "duration": 1}],
+                 background="#112233")
+        self.assertEqual([c.get("background") for c in n["video"]], ["#112233", "blur", str(card.resolve()), "blur"])
+        self.assertIn("the whole picture on #112233", timeline.describe(n))
+        self.assertEqual(norm([clip()])["video"][0]["background"], "#000000")
+        for bad, says in (({"background": "navy"}, 'video clip 1 background: give a colour as "#RRGGBB", "blur", or the '
+                                                   "absolute path of a picture, not 'navy'"),
+                          ({"background": str(src)}, "absolute path of a picture"),  # a video is no background
+                          ({"background": "#12345"}, 'give a colour as "#RRGGBB"'),
+                          ({"focus": ["follow", [0.5, 0.5]]}, r"two points \[\[x, y\], \[x, y\]\] to show two crops"),
+                          ({"focus": [[0.3, 0.4], [0.7, 1.4]]}, "each from 0 to 1")):
+            with self.assertRaisesRegex(ValueError, says):
+                norm([clip(**bad)])
+        with self.assertRaisesRegex(ValueError, "two points split one clip into two crops; give them on that clip"):
+            norm([clip()], focus=[[0.3, 0.4], [0.7, 0.4]])
+        two = norm([clip(focus=[[0.3, 0.4], [0.72, 0.4]])])
+        self.assertTrue(timeline.split(two["video"][0]))
+        self.assertIn("split: top around [0.30, 0.40], bottom around [0.72, 0.40]", timeline.describe(two))
+        wide = timeline.normalize({"size": "640x360", "video": [clip(focus=[[0.3, 0.4], [0.72, 0.4]])]})
+        self.assertIn("split: left around [0.30, 0.40], right around [0.72, 0.40]", timeline.describe(wide))
+        # the same picture on another background is a cut the eye sees
+        seen = norm([clip(fit="pad"), {**clip(fit="pad", background="#FFFFFF"), "in": 1.0, "out": 2.0}])
+        self.assertEqual(timeline.seamless(seen), set())
+
+    def test_a_picture_that_leaves_room_moves_clear_of_the_captions(self):
+        """Real renders in 9:16, 4:5, 1:1 and 16:9 frames of pictures from 1:1 to 2.39:1 shown whole on a colour: a
+        picture whose centred bottom edge would fall in the caption block moves up above it when 0.06 of the frame
+        stays above, otherwise down so the captions sit on it; no picture's edge crosses the captions."""
+        pics = [picture(self.media_dir / f"p{k}.png", pw, ph, "white") for k, (pw, ph) in
+                enumerate([(400, 400), (400, 300), (640, 360), (478, 200)])]
+        for size in ("180x320", "192x240", "200x200", "320x180"):
+            out = self.root / f"pad-{size}.mp4"
+            video = [{"image": str(p), "duration": 0.2, "fit": "pad", "background": "#204060"} for p in pics]
+            render.render_timeline({"size": size, "fps": 30, "video": video,
+                                    "subtitles": [{"start": 0, "end": 0.8, "text": "."}]}, out)
+            w, h = map(int, size.split("x"))
+            top, bottom = json.loads(render.record_path(out).read_text())["caption_box"]
+            for k, (pw, ph) in enumerate([(400, 400), (400, 300), (640, 360), (478, 200)]):
+                rows = np.flatnonzero(frame_rgb(out, 6 * k + 3, w, h)[:, int(0.6 * w)].min(axis=1) > 240)
+                got = (rows[0] / h, (rows[-1] + 1) / h)
+                tall = min(1.0, (w / h) / (pw / ph))
+                low = 0.5 + tall / 2  # its bottom edge, centred
+                if top - 0.02 <= low <= bottom + 0.02:
+                    low = top - 0.02 if top - 0.02 - tall >= 0.06 else min(1.0, bottom + 0.02)
+                self.assertAlmostEqual(got[1], low, delta=2.5 / h, msg=f"{pw}x{ph} picture in {size}")
+                self.assertAlmostEqual(got[0], low - tall, delta=2.5 / h, msg=f"{pw}x{ph} picture in {size}")
+                self.assertFalse(top + 1 / h < got[1] < bottom - 1 / h, f"{pw}x{ph} picture in {size} crosses the captions")
+                if got[0] > 2 / h:
+                    self.assertTrue(np.allclose(frame_rgb(out, 6 * k + 3, w, h)[1, 1], (32, 64, 96), atol=12))  # the colour
+        # 4:3 into 9:16, the TED case: the picture goes from 0.17 to 0.59 of the height, the captions below it
+        rows = np.flatnonzero(frame_rgb(self.root / "pad-180x320.mp4", 9, 180, 320)[:, 108].min(axis=1) > 240)
+        self.assertEqual((round(rows[0] / 320, 2), round((rows[-1] + 1) / 320, 2)), (0.17, 0.59))
+        # a blurred copy and a picture of the agent's behind it place it the same way; with no captions it is centred
+        for name, extra in (("blur", {"fit": "blur"}), ("card", {"fit": "pad", "background": str(pics[2])}), ("none", None)):
+            out = self.root / f"{name}.mp4"
+            render.render_timeline({"size": "180x320", "fps": 30, "video": [{"image": str(pics[1]), "duration": 0.2,
+                                                                             **(extra or {"fit": "pad"})}],
+                                    "subtitles": [{"start": 0, "end": 0.2, "text": "."}] if extra else []}, out)
+            col = frame_rgb(out, 3, 180, 320)[:, 108]
+            if name == "card":  # white all over: the card fills the frame around the picture
+                self.assertTrue((col.min(axis=1) > 240).all())
+                continue
+            rows = np.flatnonzero(col.min(axis=1) > 240)  # the blurred copy is darkened
+            self.assertEqual((round(rows[0] / 320, 2), round((rows[-1] + 1) / 320, 2)), (0.17, 0.59) if extra else (0.29, 0.71))
+
+    def test_a_split_shows_two_crops_with_captions_on_the_seam(self):
+        two = picture(self.media_dir / "two.png", 640, 360, "red", "drawbox=x=320:y=0:w=320:h=360:color=blue:t=fill")
+        for size, zoom in (("360x640", None), ("640x360", None), ("360x640", [1.5, 1.5])):
+            out = self.root / f"split-{size}-{bool(zoom)}.mp4"
+            render.render_timeline({"size": size, "fps": 30, "video": [{"image": str(two), "duration": 0.3, "zoom": zoom,
+                                                                        "focus": [[0.1, 0.5], [0.9, 0.5]]}]}, out)
+            w, h = map(int, size.split("x"))
+            self.assertEqual((media.probe(out)["width"], media.probe(out)["height"]), (w, h))
+            f = frame_rgb(out, 4, w, h)
+            first, second = (f[h // 4, w // 2], f[3 * h // 4, w // 2]) if h > w else (f[h // 2, w // 4], f[h // 2, 3 * w // 4])
+            self.assertGreater(first[0], 180)  # the first point's crop, from the red left of the picture, first
+            self.assertGreater(second[2], 180)  # the second, from the blue right
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0)
+        make_index(src, sample_words())
+        out = self.root / "split-talk.mp4"
+        res = render.render_timeline({"size": "360x640", "fps": 30, "video": [
+            {"source": str(src), "in": 0.2, "out": 2.8, "focus": [[0.3, 0.4], [0.7, 0.4]]}]}, out)
+        top, bottom = json.loads(render.record_path(out).read_text())["caption_box"]
+        self.assertLess(top, 0.5)  # on the seam: two rows centred on it, one row just under it
+        self.assertEqual(bottom, 0.559)
+        self.assertEqual(res["notes"], [])
+        # with a clip that fills the frame, the captions keep their place and the render says how to move them
+        res = render.render_timeline({"size": "360x640", "fps": 30, "video": [
+            {"source": str(src), "in": 0.2, "out": 1.3, "focus": [[0.3, 0.4], [0.7, 0.4]]},
+            {"source": str(src), "in": 1.6, "out": 2.8}]}, self.root / "split-and-one.mp4")
+        self.assertEqual(json.loads(render.record_path(self.root / "split-and-one.mp4").read_text())["caption_box"][1], 0.73)
+        self.assertIn('video clip 1 stacks two crops and other clips show one picture, so the captions keep their usual place, '
+                      'over the lower crop: give caption_style "position": 0.559', res["notes"][0])
+
+
+def picture(path, w: int, h: int, colour: str, draw: str = ""):
+    """A still of one colour, with ffmpeg drawing on it."""
+    subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s={w}x{h}" + (f",{draw}" if draw else ""),
+                    "-frames:v", "1", str(path)], check=True)
+    return path
+
+
+def frame_rgb(video, k: int, w: int, h: int) -> np.ndarray:
+    """Frame k of a video, as rows of RGB pixels."""
+    raw = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(video), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)[k]
 
 
 if __name__ == "__main__":

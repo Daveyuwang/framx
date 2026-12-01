@@ -3,6 +3,7 @@ import functools
 import math
 import re
 import subprocess
+import traceback
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -31,18 +32,24 @@ Plan exactly:
 Render:
 - render: parts of one video back to back (video and cuts), or any edit as a timeline: clips from several
   files, stills, title cards, speed, transitions, overlays, text, music and other sound with ducking under
-  voices, captions, loudness. dry_run says what would play; draft renders fast for a look.
+  voices, captions, loudness. dry_run says what would play; draft renders fast for a look. render and dry_run
+  write a .words.json next to the video (clip.words.json for clip.mp4): every word at its time in the output, to
+  write your own captions from.
 - profile first: the user's preferences for this purpose (size, fit, captions, end card, length, rules). Follow them.
 Check and hand over:
 - check_video: READY or NOT READY with the problems to fix (captions, clipped words, missing subtitles, music
-  joins, subjects cut by the frame), then loudness, silences and cuts against the beats. frames and shots
-  also work on the result.
+  joins, subjects cut by the frame), then loudness, silences and cuts against the beats. It reads the captions
+  on screen whoever drew them. frames and shots also work on the result.
 - review opens the result in the vidx app for the user. After they are done, feedback says what they changed and
   how to remember it. app opens the app itself. export writes the edit as a project for Final Cut Pro, DaVinci
   Resolve or Premiere Pro, to finish it there.
 Use your own tools too: when the edit needs material nobody gave you (footage, pictures, music, sounds, a voice),
 find or make it, save it next to the output, and read it with media and index_video. Say where each piece came
-from and under what licence. Everything the user can do in the vidx app you can do with these tools.
+from and under what licence. Put what you make into the timeline, where render, check_video and the app keep it:
+a card as an image clip or a clip's background, a grade as a clip's look or filters, graphics as overlays, your
+own captions as a caption_file (an .ass script whose speech lines have the style Caption). Change a rendered file
+in place only as a last resort, then call adopt with what you changed. Everything the user can do in the vidx
+app you can do with these tools.
 Always pass absolute paths."""
 
 def tools_line() -> str:
@@ -66,7 +73,8 @@ def progress(ctx: Context):
 
 def tool(**kw):
     """mcp.tool, with expected failures (a missing file, a video not indexed yet, bad input, ffmpeg
-    errors) passed to the model as messages; the SDK shows other exceptions only as a bare error.
+    errors) passed to the model as messages, and any other exception as its type and message, which the SDK
+    would show only as a bare error.
     Results go out as plain text: as structured output, a str came to the model JSON-escaped."""
     def deco(fn):
         @functools.wraps(fn)
@@ -75,6 +83,9 @@ def tool(**kw):
                 return fn(*args, **kwargs)
             except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
                 raise ToolError(str(e)) from None
+            except Exception as e:  # noqa: BLE001  a fault in vidx: its type and message tell the agent what broke
+                traceback.print_exc()  # and where, in the server's log (stderr; stdout carries the protocol)
+                raise ToolError(f"{type(e).__name__} in vidx: {e}") from e
         return mcp.tool(structured_output=False, **kw)(wrapper)
     return deco
 
@@ -354,9 +365,11 @@ def render(
                                                        "profile, else on where there is speech")] = None,
     size: Annotated[str | None, Field(description='output size such as "1080x1920", or "source"; default: the user\'s '
                                                   "profile, else the first video's size")] = None,
-    fit: Annotated[Literal["crop", "pad", "blur"] | None, Field(description="fill a new shape by cropping, adding bars, "
-                                                                            "or a blurred copy behind; default: the "
-                                                                            "user's profile, else crop")] = None,
+    fit: Annotated[Literal["crop", "pad", "blur"] | None, Field(description="fill a new shape by cropping, by showing "
+                                                                            "the whole picture on the clips' background "
+                                                                            "(pad; black unless a timeline says), or over "
+                                                                            "a blurred copy of itself (blur); default: "
+                                                                            "the user's profile, else crop")] = None,
     focus: Annotated[list[float] | Literal["follow"] | None, Field(description=
         'with fit crop: the point to keep in frame, as [x, y] fractions of the picture, [0, 0] top left; or "follow", '
         "and the crop follows the people or whatever draws the eye, shot by shot")] = None,
@@ -369,6 +382,9 @@ def render(
                                                           "timeline's audio list")] = None,
     caption_style: Annotated[dict | None, Field(description="how the captions look, as a timeline's caption_style "
                                                             "below; default: the user's profile, else vidx's look")] = None,
+    caption_file: Annotated[str | None, Field(description="absolute path of your own .ass subtitle script, in output "
+                                                          "seconds, burned in over the picture, as a timeline's "
+                                                          "caption_file below")] = None,
     purpose: Annotated[str | None, Field(description="who the video is for and where it goes, such as 'LinkedIn reel "
                                                      "for managers'; picks the user's preferences and is kept for review")] = None,
     draft: Annotated[bool, Field(description="render fast at low quality, to look at with frames or shots")] = False,
@@ -389,8 +405,13 @@ def render(
     and may add "transition": {"type": "fade", "duration": 0.5} from the clip before (fade, fadeblack, fadewhite,
     dissolve (the same cross-fade), wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen, circleclose, radial, grain,
     zoomin, pixelize), "fit", "focus" ([x, y], or "follow": the crop window then tracks the subject through
-    the clip, which is how to fill a tall frame from wide footage of people moving, in place of bars or a blurred
-    fill), "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
+    the clip, which is how to fill a tall frame from wide footage of people moving; or two points [[x, y], [x, y]]:
+    two crops of the picture, stacked in a tall or square frame with the first on top (the captions on the seam
+    when every picture clip is split), side by side in a wide one, "zoom" tightening each), "background"
+    ("#RRGGBB", "blur", or a picture file such as a card you made: what fills the frame around a picture that does
+    not fill it, with fit "pad" or where a follow crop widens; black by default; a timeline-level "background" sets
+    it for every clip but title cards; such a picture is placed so its bottom edge does not run through vidx's captions),
+    "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
     "contrast": 1, "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip, on its own picture
     before it is fitted to the frame, so a crop is in the source's pixels).
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
@@ -414,7 +435,8 @@ def render(
     the picture. "caption_style" changes the look: "keywords" (["mass extinction", "start today"]: a few one- to
     three-word phrases that carry the point, about one caption in four, coloured in place of the spoken word; the
     look most worth setting), "highlight" (the colour that marks them, or false for none), "color" (the text),
-    "font" (Arial Black, Arial, Helvetica Neue, Avenir Next, Futura, Georgia, PingFang SC, Hiragino Sans GB),
+    "font" (any font installed on this Mac; vidx has checked Arial Black, Arial, Helvetica Neue, Avenir Next, Futura,
+    Georgia, PingFang SC and Hiragino Sans GB),
     "size" (against the default: 1.2 is a fifth larger), "position" (where the bottom edge sits, 0 at the top to 1
     at the bottom; in 9:16 keep it at 0.73 or less), "area" ([left, right] fractions of the width to
     centre them in, beside an inset picture) and "background" (a box behind them, which reads as TV subtitles on a
@@ -423,17 +445,26 @@ def render(
     under a phone app's buttons, are reported as problems. To change a caption's
     words, correct the transcript with fix_words and render again. For speech vidx does not transcribe (another
     language, a song), write the lines yourself: "subtitles": [{"start": s, "end": s, "text": "..."}], in output
-    seconds, drawn like captions. A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
-    file only if vidx rendered it."""
+    seconds, drawn like captions. For a look caption_style cannot give (word-by-word karaoke, two languages,
+    effects), write your own .ass script with PlayResX and PlayResY set to the output size, and pass it as
+    "caption_file". Give the lines that caption the speech the style Caption: check_video compares them with what
+    is said, and a wrong word in them is corrected in your file, not with fix_words. Lines in other styles are drawn
+    but not compared. Its fonts must be installed on this Mac. A caption_file turns vidx's captions off unless
+    captions is true. render and dry_run write a .words.json next to the video (clip.words.json for clip.mp4): every word as it plays, in output seconds, with
+    its file and its time there, and how vidx groups the words into captions.
+    A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
+    file only if vidx rendered it, or adopt kept your change to it."""
     from .render import render as simple, render_timeline, report
     if timeline:
         tl = {**timeline, **{k: v for k, v in (("captions", captions), ("size", size), ("fit", fit), ("focus", focus),
-                                                ("purpose", purpose), ("caption_style", caption_style)) if v is not None}}
+                                                ("purpose", purpose), ("caption_style", caption_style),
+                                                ("caption_file", caption_file)) if v is not None}}
         return report(render_timeline(tl, output, draft, dry_run))
     if not video or not cuts:
         raise ValueError("give video and cuts, or a timeline")
     return report(simple(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
-                         purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style))
+                         purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style,
+                         caption_file=caption_file))
 
 
 @tool(annotations=READ)
@@ -445,9 +476,9 @@ def check_video(
     """Check a video before you hand it over. It opens with READY, or NOT READY and a numbered list of
     problems: caption words that differ from the speech, captions that stay past a cut, cut edges that clip a
     word, lines in another language without subtitles, music joined between bar lines or inside a sung line,
-    and a subject cut by the frame's edge in a cropped clip. Fix each and render again, or tell the user which
-    one you leave and why. Then the measurements: loudness, peaks, silent stretches and cuts against the beat.
-    About a minute per minute of video when it has captions."""
+    a subject cut by the frame's edge in a cropped clip, and a render you changed in place without adopt. Fix
+    each and render again, or tell the user which one you leave and why. Then the measurements: loudness, peaks, silent stretches and cuts against the beat.
+    It reads the captions on screen whoever drew them, vidx or you, so it takes about a minute per minute of video."""
     from .capcheck import check_text
     return check_text(video, source, progress(ctx))
 
@@ -461,6 +492,20 @@ def export(video: Annotated[str, Field(description="absolute path of a video vid
     the render, such as text on screen as markers; pass that on."""
     from .export import export_text
     return export_text(video)
+
+
+@tool()
+def adopt(
+    video: Annotated[str, Field(description="absolute path of a video vidx rendered, which you then changed in place")],
+    change: Annotated[str, Field(description="what you changed, in a few words, such as 'colour grade with a LUT'")],
+) -> str:
+    """Keep a change you made with your own tools to a video vidx rendered (a grade, an effect, its sound), written
+    over the same file, so vidx still treats it as its render: check_video checks it with its timeline, the app
+    opens, checks and saves it, and a later render may replace it. Its length and size must stay as rendered. A
+    later render, yours or the user's in the app, starts again from the timeline without your change, so put a
+    change in the timeline when it can go there (a clip's look or filters, overlays)."""
+    from .review import adopt as keep
+    return keep(video, change)
 
 
 APP = None  # the vidx app's server, started on first use

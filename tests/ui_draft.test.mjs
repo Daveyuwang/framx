@@ -312,3 +312,14 @@ test("held frames, pictures, clips from other files and picture overlays save as
   ]);
   assert.equal(isDirty(st, d), true);
 });
+
+test("the agent's own captions show on the timeline while vidx's are off, until the speech is re-cut", () => {
+  const st = sampleClip();
+  st.settings.captions = false;
+  assert.equal(deriveTimeline(st, createDraft(st)).cues.length, 0);
+  st.caption_file = { name: "own.ass", captions: 2 };
+  assert.equal(deriveTimeline(st, createDraft(st)).cues.length, 2);
+  const d = createDraft(st);
+  d.clips[0].removed = true;
+  assert.equal(deriveTimeline(st, d).cues.length, 0); // its lines stay at their output times, so a re-cut hides them
+});

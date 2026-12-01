@@ -7,6 +7,7 @@ from functools import cache
 from pathlib import Path
 
 from . import edit, feedback, render, timeline
+from .media import probe
 from .render import index_of, record_path, render_preview, render_timeline
 
 CONTEXT = 12  # words shown around each spoken clip, so its edges can move out by a few words
@@ -21,6 +22,32 @@ def record(output) -> dict:
     if "timeline" not in rec:
         raise LookupError(f"{output} was rendered by an older vidx: render it again to review it")
     return rec
+
+
+def adopt(output, change: str) -> str:
+    """Keep a change made with other tools to a video vidx rendered, written over the same file, as part of that
+    render: its record takes the file's new mtime and notes the change under "outside". The file must keep the size
+    and length its timeline makes (render.unlike). Not a new version: the timeline did not change."""
+    out = Path(output).expanduser().resolve()
+    change = " ".join(str(change or "").split())
+    if not change:
+        raise ValueError('change: say what you changed, in a few words, such as "colour grade with a LUT"')
+    rec = record(out)
+    mtime = out.stat().st_mtime_ns
+    if rec["mtime"] == mtime:
+        raise ValueError(f"{out.name} has not changed since vidx rendered it or you last adopted it: there is nothing to adopt")
+    why = render.unlike(probe(out), rec["timeline"], out.name)
+    if why:
+        raise ValueError(why)
+    with feedback.locked():
+        now = record(out)
+        if now["mtime"] != rec["mtime"] or out.stat().st_mtime_ns != mtime:
+            raise ValueError(f"{out.name} changed again while adopting it, or vidx rendered it again: check it with "
+                             "check_video, then adopt it again if it still has your change")
+        feedback._write(record_path(out), {**now, "mtime": mtime, "outside": (now.get("outside") or []) + [change]})
+    return (f"adopted {out}: {change}. check_video checks it with its timeline again and reads its captions and picture "
+            "from the file; the app opens, checks and saves it. A new render of this file, yours or the user's in the "
+            "app, starts from the timeline without this change.")
 
 
 def parts_in(m: dict, a: dict) -> list:
@@ -64,7 +91,8 @@ def state(out: str) -> dict:
                 "source": c.get("source") or c.get("image"), "words": [], "first": None, "last": None,
                 "transition": c["transition"] and {"type": c["transition"]["type"],
                                                    "d": round(c["transition"]["frames"] / float(timeline.rate(n)), 3)}}
-        clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "at", "title") if key in c})
+        clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "at", "title") if key in c},
+                    split=timeline.split(c))  # two crops the agent placed, which the app's crop controls would replace
         if c["kind"] == "clip" and c["speed"] == 1 and not c["reverse"]:
             idx = index(c["source"])
             span = idx and edit.edges(idx.words, c["in"], c["out"])
@@ -89,7 +117,12 @@ def state(out: str) -> dict:
     info = index(first["source"]) if first else None
     names = list(dict.fromkeys(Path(c["source"]).name for c in clips if c["source"]))
     logged = feedback.edits(out, include_rejected=True)
+    own = n.get("caption_file")  # the agent's own subtitle script, which the app cannot change
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
+            "caption_file": own and {"name": Path(own["path"]).name, "captions": len(own["captions"])},
+            # changes made outside vidx and adopted, which a render here leaves out; or one not adopted yet
+            "outside": rec.get("outside") or [], "changed": bool(changed := render.changed_after(Path(out).expanduser().resolve())),
+            "replaced": not changed and Path(out).expanduser().resolve().stat().st_mtime_ns != rec["mtime"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
             "source_size": f"{info.meta['width']}x{info.meta['height']}" if info else None, "size": st["size"],
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
@@ -103,7 +136,8 @@ def state(out: str) -> dict:
                          for k, o in enumerate(n["overlays"])],
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
-                         "size": h["size"], "clips": h["clips"]} for h in reversed(rec.get("history") or [])],
+                         "size": h["size"], "clips": h["clips"], "outside": h.get("outside") or []}
+                        for h in reversed(rec.get("history") or [])],
             "reference_id": (ref := feedback.reference_for(out)) and ref["id"],
             "reviews": sum(e.get("kind", "review") != "proposal_rejected" for e in logged),
             "asks": [asked(e) for e in logged if e.get("kind") == "proposal_rejected" or e.get("outcome") == "accepted"],
@@ -115,10 +149,21 @@ def save(out: str, body: dict, lock: threading.Lock) -> dict:
         return _save(out, body)
 
 
+CHANGED = ("This video changed outside vidx after it was rendered, and rendering it here would replace that change. "
+           "Ask the agent that changed it to adopt the change or to render the video again.")
+REPLACED = ("This video was changed outside vidx to another length or size, so it is no longer the edit shown here. "
+            "Ask the agent to make that change in the timeline and render it again, or to keep its version in another file.")
+
+
 def _current_render(out: str, body: dict) -> dict:
+    """The record of the render the page shows, which the app may render over: refused when a newer render replaced
+    it, or when the file changed outside vidx since it was rendered."""
     rec = record(out)
     if body.get("version") is not None and str(rec["mtime"]) != str(body["version"]):
         raise ValueError("A newer render is available. Reopen the clip to edit that version.")
+    p = Path(out).expanduser().resolve()
+    if p.stat().st_mtime_ns != rec["mtime"]:
+        raise ValueError(CHANGED if render.changed_after(p) else REPLACED)
     return rec
 
 
@@ -156,10 +201,20 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
     if not video:
         raise ValueError("the clip would be empty: keep at least one clip")
     video[0].pop("transition", None)  # nothing comes before the first clip to fade from
-    if video[0].get("background") == "blur":
+    if "title" in video[0] and video[0].get("background") == "blur":  # a blurred card shows the frame before it
         video[0].pop("background")
     st = body.get("settings") or {}
-    tl = {**req, "video": video, "captions": bool(st.get("captions")), "size": st.get("size") or "source"}
+    size = st.get("size") or "source"
+    if req.get("caption_file"):  # drawn in the frame's pixels, so the shape stays
+        first = next((c for c in rec["timeline"]["video"] if c.get("source")), None)
+        if size == "source" and first:  # the editor's name for the shape of the first clip's footage (state's source_size)
+            info = index(first["source"])
+            meta = info.meta if info else probe(first["source"])
+            size = f"{meta['width']}x{meta['height']}"
+        if size != before.get("size"):
+            raise ValueError(f"The captions come from {Path(req['caption_file']).name}, which the agent wrote for this "
+                             "shape. Ask the agent to change the shape.")
+    tl = {**req, "video": video, "captions": bool(st.get("captions")), "size": size}
     if "caption_style" in st:
         tl["caption_style"] = st["caption_style"] or None
     for field in ("fit", "focus"):  # a change here is meant for the whole video: it replaces the clips' own
@@ -257,7 +312,8 @@ def _save(out: str, body: dict) -> dict:
     sent, had = (body.get("settings") or {}).get("length"), rec["settings"].get("length")
     if after.get("length") is None and had is not None and sent not in (None, "") and float(sent) == float(had):
         after = {**after, "length": had}  # the length yielded to the words the user left out; they did not change it
-    logged = log_review(out, rec, after, r["duration"], body, fixes, final_rec=saved_rec)
+    # the changes made outside vidx that this save replaced, as the record it replaced had them (read under its lock)
+    logged = log_review(out, {**rec, "outside": r.get("replaced")}, after, r["duration"], body, fixes, final_rec=saved_rec)
     cuts = timeline.cuts_of(r["timeline"])
     idx = index_of(cuts[0]) if cuts else None
     problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p] if cuts and idx else r["clipped"]
@@ -306,6 +362,8 @@ def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instru
         payload["proposal_ops"] = proposal_ops
     if final_seconds:
         payload["final_seconds"] = final_seconds
+    if rec.get("outside"):  # the version this save replaced had changes made outside vidx, which it leaves out
+        payload["outside"] = rec["outside"]
     entry = feedback.log(payload)
     for p in props:
         p["edit"] = entry["id"]
@@ -315,7 +373,7 @@ def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instru
 def revert(out: str, rev_id: str, lock: threading.Lock) -> dict:
     """Restore an earlier timeline snapshot of `out` by re-rendering it, keeping the displaced version in history."""
     with lock:
-        rec = record(out)
+        rec = _current_render(out, {})
         hit = next((h for h in rec.get("history") or [] if h["id"] == rev_id), None)
         if not hit:
             raise LookupError(f"no saved version {rev_id}")

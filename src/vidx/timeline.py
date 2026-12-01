@@ -5,7 +5,8 @@ choice here. It checks the timeline, works every time out to the frame, and says
      "video": [clips, played in order],
      "overlays": [pictures, videos and text drawn over the video],
      "audio": [music, voice-over and effects],
-     "captions": true, "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters"}
+     "captions": true, "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters",
+     "caption_file": "the agent's own .ass script, burned in over the picture"}
 
 A video clip is one of
     {"source": video, "in": s, "out": s}        part of a video; also speed, reverse, gain, mute
@@ -13,16 +14,19 @@ A video clip is one of
     {"image": file, "duration": s}              a still
     {"color": "#101014", "duration": s}         a plain colour
     {"title": [lines], "duration": s}           a title card; background "blur" (the frame before it) or a colour
-and may carry fit ("crop", "pad", "blur"), focus [x, y], zoom [from, to], look {brightness, contrast,
-saturation, gamma}, filters (ffmpeg video filters for this clip) and transition {"type", "duration"} from the
-clip before it. Times in clips are seconds of the source; overlays and audio use seconds of the output.
+and may carry fit ("crop", "pad", "blur"), focus [x, y] (or two points [[x, y], [x, y]]: two crops of the
+picture, stacked in a tall or square frame and side by side in a wide one), background ("#RRGGBB", "blur" or
+a picture file: what fills the frame around a picture that does not fill it), zoom [from, to], look
+{brightness, contrast, saturation, gamma}, filters (ffmpeg video filters for this clip) and transition
+{"type", "duration"} from the clip before it. fit, focus and background also take a timeline-level default.
+Times in clips are seconds of the source; overlays and audio use seconds of the output.
 """
 import math
 import re
 from fractions import Fraction
 from pathlib import Path
 
-from .media import probe
+from .media import font as measured_font, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
@@ -57,7 +61,7 @@ def colour(v, what: str) -> str:
 
 
 # Caption fonts checked on vidx's ffmpeg (libass through CoreText): the name libass asks for, and how wide a Latin
-# character and a Chinese one draw, as shares of the font size. Another name would silently become Helvetica.
+# character and a Chinese one draw, as shares of the font size. Another font is measured on this Mac (media.font).
 CAPTION_FONTS = {"Arial Black": ("Arial Black", 0.43, 0.71), "Arial": ("Arial", 0.475, 0.71),
                  "Helvetica Neue": ("Helvetica Neue", 0.445, 0.71), "Avenir Next": ("Avenir Next Bold", 0.39, 0.71),
                  "Futura": ("Futura", 0.46, 0.71), "Georgia": ("Georgia", 0.5, 1.0),
@@ -109,10 +113,11 @@ def caption_style(v, frame: tuple[int, int] | None = None) -> dict | None:
             raise ValueError("caption_style keywords: give 1 to 30 words or phrases of at most 60 characters")
         out["keywords"] = words
     if v.get("font") is not None:
-        font = next((f for f in CAPTION_FONTS if f.lower() == str(v["font"]).strip().lower()), None)
-        if not font:
-            raise ValueError(f"caption_style font: {v['font']!r} is not one of {', '.join(CAPTION_FONTS)}")
-        out["font"] = font
+        name = " ".join(str(v["font"]).split())
+        if not 0 < len(name) <= 60 or re.search(r"[,{}\\]", name):
+            raise ValueError(f"caption_style font: give the family name of a font installed on this Mac, such as \"Impact\", "
+                             f"not {v['font']!r}")
+        out["font"] = next((f for f in CAPTION_FONTS if f.lower() == name.lower()), name)
     if v.get("area") is not None:
         a = v["area"]
         if not isinstance(a, (list, tuple)) or len(a) != 2:
@@ -137,6 +142,141 @@ def subtitles(v, duration: float) -> list:
         if a < duration:
             out.append([round(a, 3), round(min(b, duration), 3), " ".join(str(x["text"]).split())])
     return sorted(out)
+
+
+STYLE_FIELDS = ["name", "fontname", "fontsize", "primarycolour", "secondarycolour", "outlinecolour", "backcolour", "bold",
+                "italic", "underline", "strikeout", "scalex", "scaley", "spacing", "angle", "borderstyle", "outline", "shadow",
+                "alignment", "marginl", "marginr", "marginv", "encoding"]
+EVENT_FIELDS = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
+
+
+def read_ass(path: str) -> tuple[dict, dict, list]:
+    """An .ass script's [Script Info] keys (lower case), the font of each style, and its Dialogue lines as (line
+    number, start, end, style, text with its override blocks), read by the Format lines. Comment lines are left out."""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(f"caption_file: {path}: save it as UTF-8 text") from None
+    info, fonts, lines, section, formats = {}, {}, [], "", {}
+    for k, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line.lower()
+            continue
+        key, sep, value = line.partition(":")
+        key = key.strip().lower()
+        if not sep:
+            continue
+        if section == "[script info]":
+            info[key] = value.strip()
+        elif key == "format":
+            formats[section] = [x.strip().lower() for x in value.split(",")]
+        elif key == "style" and section in ("[v4+ styles]", "[v4 styles]"):
+            style = dict(zip(formats.get(section, STYLE_FIELDS), (x.strip() for x in value.split(","))))
+            fonts[style.get("name", "")] = style.get("fontname", "")
+        elif key == "dialogue" and section == "[events]":
+            fields = formats.get(section, EVENT_FIELDS)
+            event = dict(zip(fields, value.split(",", len(fields) - 1)))
+            s, e = ass_seconds(event.get("start")), ass_seconds(event.get("end"))
+            if fields[-1] != "text" or s is None or e is None or "style" not in event:
+                raise ValueError(f"caption_file line {k}: give Dialogue: Layer, Start, End, Style, Name, MarginL, MarginR, "
+                                 "MarginV, Effect, Text, with times as H:MM:SS.cc")
+            lines.append((k, s, e, event["style"].strip(), event.get("text", "")))
+    return info, fonts, lines
+
+
+def ass_seconds(v) -> float | None:
+    m = re.fullmatch(r"\s*(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*", v or "")
+    return round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m else None
+
+
+def ass_shown(text: str) -> tuple[str, list[str], list[str]]:
+    """A Dialogue line's text as it reads on screen, without override blocks and drawings, its rows on lines of their
+    own; with the fonts its \\fn tags ask for and the styles its \\r tags switch to."""
+    out, fonts, styles, drawing = "", [], [], False
+    for part in re.split(r"(\{[^}]*\})", text):
+        if part.startswith("{") and part.endswith("}"):
+            for tag, value in re.findall(r"\\(fn|r|p)([^\\}]*)", part):
+                value = value.strip()
+                if tag == "fn" and value:
+                    fonts.append(value)
+                elif tag == "r" and value:
+                    styles.append(value)
+                elif tag == "p" and value.isdigit():
+                    drawing = int(value) > 0
+        elif not drawing:
+            out += part
+    rows = out.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ").split("\n")
+    return "\n".join(" ".join(r.split()) for r in rows if r.strip()), fonts, styles
+
+
+def caption_file(v, frame: tuple[int, int], duration: float) -> dict | None:
+    """The agent's own subtitle script, burned in over the picture, as {"path", "captions", "other"}: its lines as
+    [start, end, text] in output seconds, ends clipped to the video. Lines in the style Caption caption the speech:
+    they are checked against it, and lines of the same text that touch or overlap are one caption (a karaoke line
+    drawn word by word). Lines in other styles are drawn and not checked; one that repeats a Caption line shown
+    with it (a glow or shadow layer) is left out of them."""
+    if v in (None, ""):
+        return None
+    raw = Path(v).expanduser() if isinstance(v, str) else None
+    if not raw or not raw.is_absolute():
+        raise ValueError(f"caption_file: give an absolute path to an .ass subtitle script, not {v!r}")
+    p = str(raw.resolve())
+    if raw.suffix.lower() != ".ass":
+        raise ValueError(f'caption_file: {p}: give an .ass script (Advanced SubStation Alpha); for plain lines in output '
+                         'seconds use "subtitles"')
+    if not Path(p).is_file():
+        raise ValueError(f"caption_file: {p}: no such file")
+    info, _, lines = read_ass(p)
+    w, h = frame
+    x, y = info.get("playresx") or "(not set)", info.get("playresy") or "(not set)"
+    if (x, y) != (str(w), str(h)):
+        raise ValueError(f"caption_file: PlayResX x PlayResY is {x}x{y}, the output is {w}x{h}: set [Script Info] "
+                         f"PlayResX: {w} and PlayResY: {h}, so positions and sizes are in the frame's pixels")
+    if not lines:
+        raise ValueError("caption_file: no Dialogue lines in [Events]")
+    captions, other = [], []
+    for _, s, e, style, text in sorted(lines, key=lambda x: (x[1], x[2])):
+        text = ass_shown(text)[0]
+        if text and s < duration and e > s:
+            (captions if style == "Caption" else other).append([s, round(min(e, duration), 3), text])
+    merged = []
+    for s, e, text in captions:
+        prev = next((m for m in reversed(merged) if m[2] == text and s <= m[1] + 0.01), None)
+        if prev:
+            prev[1] = max(prev[1], e)
+        else:
+            merged.append([s, e, text])
+    flat = lambda t: " ".join(t.split())
+    other = [o for o in other if not any(c[0] < o[1] and c[1] > o[0] and flat(o[2]) in flat(c[2]) for c in merged)]
+    return {"path": p, "captions": merged, "other": other}
+
+
+def caption_file_fonts(path: str) -> list[tuple[str, str]]:
+    """The fonts an .ass script asks for, each with where it does: the styles its lines use and its \\fn tags."""
+    _, fonts, lines = read_ass(path)
+    used, out = {}, []
+    for k, _, _, style, text in lines:
+        _, asked, styles = ass_shown(text)
+        used.update(dict.fromkeys([style, *styles]))
+        out += [(f"line {k} (\\fn)", f) for f in asked]
+    return [(f'style "{s}"', fonts[s]) for s in used if fonts.get(s)] + out
+
+
+def check_fonts(n: dict):
+    """Refuse fonts libass would replace with Helvetica on this Mac (media.font): caption_style's, unless it is one
+    vidx has checked (CAPTION_FONTS), and every font the caption_file asks for."""
+    font = (n.get("caption_style") or {}).get("font")
+    if font and font not in CAPTION_FONTS and not measured_font(font):
+        raise ValueError(f"caption_style font {font!r} is not a font libass finds on this Mac, so it would draw another "
+                         f"face (such as Helvetica or Monaco) in its place: give a font installed here (vidx has checked {', '.join(CAPTION_FONTS)}; others such as "
+                         "Impact, DIN Condensed or Menlo work too), install the font file first (copy it into "
+                         "~/Library/Fonts), or give \"font\": null for vidx's default")
+    for where, name in caption_file_fonts(n["caption_file"]["path"]) if n.get("caption_file") else []:
+        if not measured_font(name):
+            raise ValueError(f'caption_file: {where} asks for the font "{name}", which libass does not find on this Mac, so '
+                             "it would draw another face (such as Helvetica or Monaco) in its place: use a font installed here, or install the font "
+                             "file first (copy it into ~/Library/Fonts)")
 
 
 def card_room(cuts: list, fps: float, length: float, card: bool) -> float:
@@ -224,6 +364,8 @@ def normalize(tl: dict) -> dict:
     frames = lambda seconds: max(1, round(Fraction(str(seconds)) * fps))
     exact = lambda seconds: Fraction(str(seconds))
 
+    if split(tl):
+        raise ValueError("focus: two points split one clip into two crops; give them on that clip")
     video = []
     for n, c in enumerate(tl["video"], 1):
         what = f"video clip {n}"
@@ -234,11 +376,17 @@ def normalize(tl: dict) -> dict:
         if out["fit"] not in FITS:
             raise ValueError(f"{what}: fit {out['fit']!r}: give one of {', '.join(FITS)}")
         if out["focus"] not in ("follow", "auto"):
-            if not isinstance(out["focus"], (list, tuple)) or len(out["focus"]) != 2 \
-                    or not all(0 <= num(f, f"{what} focus") <= 1 for f in out["focus"]):
-                raise ValueError(f"{what}: focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the picture, "
-                                 'or "follow" to keep the subject in the crop')
-            out["focus"] = [float(out["focus"][0]), float(out["focus"][1])]
+            def point(p) -> bool:
+                try:
+                    return isinstance(p, (list, tuple)) and len(p) == 2 and all(0 <= num(f, f"{what} focus") <= 1 for f in p)
+                except ValueError:
+                    return False
+            two = split(out)
+            if not (all(point(p) for p in out["focus"]) if two else point(out["focus"])):
+                raise ValueError(f"{what}: focus: give [x, y], each from 0 to 1, where [0, 0] is the top left of the picture; "
+                                 'two points [[x, y], [x, y]] to show two crops of the picture; or "follow" to keep the '
+                                 "subject in the crop")
+            out["focus"] = [[num(x, what), num(y, what)] for x, y in out["focus"]] if two else [num(f, what) for f in out["focus"]]
         if out["zoom"] is not None:
             if not isinstance(out["zoom"], (list, tuple)) or len(out["zoom"]) != 2 \
                     or not all(1 <= num(z, f"{what} zoom") <= 4 for z in out["zoom"]):
@@ -290,6 +438,17 @@ def normalize(tl: dict) -> dict:
                        exact=exact(num(c.get("duration", 1), f"{what} duration", 0.04, 600)))
         else:
             raise ValueError(f"{what}: give \"source\" with \"in\" and \"out\", or \"image\", \"title\" or \"color\" with \"duration\"")
+        if out["kind"] != "title":  # a title card has its own background
+            bg = c.get("background") or tl.get("background") or "#000000"
+            if isinstance(bg, str) and bg.startswith("#"):
+                bg = colour(bg, f"{what} background")
+            elif bg != "blur":
+                pic = info(bg, f"{what} background") if isinstance(bg, str) and Path(bg).expanduser().is_absolute() else None
+                if not pic or not pic["still"]:
+                    raise ValueError(f'{what} background: give a colour as "#RRGGBB", "blur", or the absolute path of a '
+                                     f"picture, not {bg!r}")
+                bg = pic["path"]
+            out["background"] = bg
         tr = c.get("transition")
         out["transition"] = None
         if tr:
@@ -481,7 +640,8 @@ def normalize(tl: dict) -> dict:
     return {"size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
             "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
-            "subtitles": subtitles(tl.get("subtitles"), duration), "purpose": tl.get("purpose"),
+            "subtitles": subtitles(tl.get("subtitles"), duration),
+            "caption_file": caption_file(tl.get("caption_file"), (w, h), duration), "purpose": tl.get("purpose"),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}
@@ -514,11 +674,35 @@ def sound_runs(n: dict) -> list[list[int]]:
     return runs
 
 
+def split(c: dict) -> bool:
+    """Whether a clip gives two focus points, [[x, y], [x, y]]: two crops of its picture."""
+    f = c.get("focus")
+    return isinstance(f, (list, tuple)) and len(f) == 2 and all(isinstance(p, (list, tuple)) for p in f)
+
+
+def halves(size) -> tuple[str, str]:
+    """Where a split's two crops go, the first point's first: stacked in a tall or square frame, side by side in a
+    wide one."""
+    return ("top", "bottom") if size[1] >= size[0] else ("left", "right")
+
+
+def layout(c: dict, size) -> str:
+    """How a picture clip fills the frame when it is not one crop that fills it: two crops, or the whole picture on
+    its background."""
+    if c["kind"] not in ("clip", "freeze", "image"):
+        return ""
+    if split(c):
+        return ", split: " + ", ".join(f"{part} around [{x:.2f}, {y:.2f}]" for part, (x, y) in zip(halves(size), c["focus"]))
+    bg = c.get("background") or "#000000"
+    on = "a blurred copy of itself" if c["fit"] == "blur" or bg == "blur" else bg if bg.startswith("#") else Path(bg).name
+    return f", the whole picture on {on}" if c["fit"] in ("pad", "blur") else ""
+
+
 def seamless(n: dict) -> set[int]:
     """The clips that play on from the clip before without a visible change: the same file, picked up where
     it stopped, at the same speed and framing, with no transition. The cut before such a clip is not seen."""
     f, out = float(rate(n)), set()
-    same = ("source", "speed", "reverse", "fit", "focus", "zoom", "look", "filters")
+    same = ("source", "speed", "reverse", "fit", "focus", "background", "zoom", "look", "filters")
     for k in range(1, len(n["video"])):
         a, b = n["video"][k - 1], n["video"][k]
         if a["kind"] == b["kind"] == "clip" and not b["transition"] and all(a.get(x) == b.get(x) for x in same) \
@@ -557,12 +741,17 @@ def describe(n: dict) -> str:
     lines = [f"{n['duration']:.2f} s, {n['size'][0]}x{n['size'][1]} at {float(rate(n)):g} fps: {len(n['video'])} video clips, "
              f"{len(n['overlays'])} overlays, {len(n['audio'])} audio tracks"]
     for k, (c, (s, e)) in enumerate(zip(n["video"], times(n)), 1):
-        what = name_of(c) + ((", muted" if c["mute"] else f", {c['gain']:+g} dB" if c["gain"] else "") if c["kind"] == "clip" else "")
+        what = name_of(c) + ((", muted" if c["mute"] else f", {c['gain']:+g} dB" if c["gain"] else "") if c["kind"] == "clip" else "") \
+            + layout(c, n["size"])
         tr = f", {c['transition']['type']} {c['transition']['frames'] / float(rate(n)):.2f} s from clip {k - 1}" if c["transition"] else ""
         lines.append(f"  {k}. {s:.2f}-{e:.2f} {what}{tr}")
     for k, o in enumerate(n["overlays"], 1):
         what = f'text "{o["text"]}"' if o["kind"] == "text" else f"{name(o['path'])} in box {o['box']}"
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
+    own = n.get("caption_file")
+    if own:
+        lines.append(f"  {name(own['path'])}: Caption lines {len(own['captions'])}, compared with the speech; lines in "
+                     f"other styles {len(own['other'])}, drawn only")
     for k, a in enumerate(n["audio"], 1):
         extra = ([f"{a['under']:g} dB under the voices"] if a["under"] is not None else []) \
             + ([f"{a['gain']:+g} dB"] if a["gain"] or a["under"] is None else []) + ([f"fade in {a['fade_in']:g} s"] if a["fade_in"] else []) \

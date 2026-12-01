@@ -144,6 +144,8 @@ def label(tool: str, a: dict) -> tuple[str, str]:
         return "Checking the video", "Checked the video"
     if tool == "export":
         return "Writing a project for an editing app", "Wrote a project for an editing app"
+    if tool == "adopt":
+        return "Keeping a change made outside vidx", "Kept a change made outside vidx"
     if tool == "feedback":
         return "Reading your review", "Read your review"
     if tool == "remember":
@@ -195,6 +197,10 @@ def outcome(tool: str, text: str) -> tuple[str, list]:
         if m:
             return f"{float(m[2]):.1f} s, {m[3]}", [("clip", {"output": m[1], "id": uid(m[1]),
                                                                "cuts": json.loads(c[1]) if c else None})]
+    if tool == "adopt":  # the page plays the changed file
+        m = re.match(r"adopted (.+?): (.+?)\. check_video", first)
+        if m:
+            return m[2], [("clip", {"output": m[1], "id": uid(m[1]), "cuts": None})]
     if tool == "profile":
         n = len(re.findall(r"^- \[", text, re.M)) + len(re.findall(r"\[g\d+\]", text))
         return (f"{n} preference{'' if n == 1 else 's'}" if n else "nothing kept yet"), []
@@ -410,7 +416,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     and settings. With access "full" the agent may use all of them without asking, since a run has nobody to
     approve a step; with "own" the user's own permission settings decide."""
     server = [sys.executable, "-m", "vidx", "mcp"]
-    disabled = (*LOOP, "render", "fix_words", "feedback", "remember", "forget") if proposal else LOOP
+    disabled = (*LOOP, "render", "adopt", "fix_words", "feedback", "remember", "forget") if proposal else LOOP
     if agent == "claude":
         cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
         # The vidx plugin, when the user has it, would start a second vidx from the user's own setup (its own

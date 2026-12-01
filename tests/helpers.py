@@ -159,3 +159,26 @@ def sample_words() -> list[dict]:
         {"w": "Build", "s": 1.70, "e": 1.95, "on": 1.68, "off": 2.00, "cut_after": 2.04, "cut_db": -60.0, "p": 0.92},
         {"w": "fast.", "s": 2.10, "e": 2.50, "on": 2.08, "off": 2.60, "cut_after": 2.85, "cut_db": -65.0, "p": 0.94},
     ]
+
+
+def ass(w: int, h: int, events: list[str], font: str = "Arial") -> str:
+    """An .ass script at w x h with a Caption, a Glow and a Translation style, and these event lines (line 14 on)."""
+    style = "&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,40,1"
+    return "\n".join(["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "", "[V4+ Styles]",
+                      "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+                      "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+                      "Alignment, MarginL, MarginR, MarginV, Encoding",
+                      f"Style: Caption,{font},32,{style}", f"Style: Glow,{font},32,{style}", f"Style: Translation,Georgia,22,{style}",
+                      "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+                      *events, ""])
+
+
+def rework(video: Path, *args: str) -> Path:
+    """Re-encode a video in place with ffmpeg `args` (by default a grey grade, the sound copied), written to a temporary
+    file first and moved over it, as an agent's own pass over a render does."""
+    tmp = video.with_name(f".{video.stem}.rework{video.suffix}")
+    subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-i", str(video),
+                    *(args or ("-vf", "eq=saturation=0", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")),
+                    str(tmp)], check=True)
+    tmp.replace(video)
+    return video

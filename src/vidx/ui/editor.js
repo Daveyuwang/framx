@@ -517,6 +517,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       disabled: !isDirtyNow || !!ui.busy || !server.clip, onclick: () => saveEdit() },
       ui.busy ? [h("span", { class: "spin" }), h("span", { class: "save-detail" }, ui.busy)]
         : h("span", {}, "Save", h("span", { class: "save-detail" }, " and render")));
+    // the file changed outside vidx after it was rendered: Save renders the edit again without that change
+    const outside = server.clip?.outside?.length ? server.clip.outside.join("; ") : "";
+    const changedNote = server.clip?.changed
+      ? "Changed outside vidx after rendering. Ask the agent to adopt that change before you save here."
+      : server.clip?.replaced ? "Changed outside vidx to another length or size. Ask the agent to render it again."
+      : outside ? `Changed outside vidx after rendering (${outside}). Save and Revert render it without that change.` : "";
     const refPinned = !!server.clip?.reference_id;
     const refBtn = server.clip ? h("button", {
       class: refPinned ? "ref-btn pinned" : "quiet ref-btn",
@@ -553,6 +559,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         refBtn,
         server.clip ? h("button", { "aria-label": "Show in Finder", onclick: () => api("reveal", { path: server.clip.output }).catch((err) => toast(err.message, true)) },
           icon("folder"), h("span", { class: "label" }, "Show in Finder")) : null,
+        changedNote ? h("p", { class: "changed-note", role: "note", title: changedNote }, changedNote) : null,
         server.clip ? save : null,
       ],
     });
@@ -1048,7 +1055,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const music = server.clip.audio.find((a) => a.role === "music");
     return h("div", { class: "pane-foot ask" }, text, askNote,
       h("div", { class: "ask-row" }, agentSel || h("span", { class: "hint" }, `${AGENTS[server.agent]}`), btn),
-      h("div", { class: "grid2" }, prop("Shape", shape(st.size)), prop("Captions", st.captions ? "On" : "Off"),
+      h("div", { class: "grid2" }, prop("Shape", shape(st.size)),
+        prop("Captions", server.clip.caption_file?.captions ? server.clip.caption_file.name : st.captions ? "On" : "Off"),
         prop("Length", secs(server.clip.duration)), music ? prop("Music", music.under !== null ? `${music.under} dB under` : music.name)
           : prop("End card", draft().card[0] || "None")));
   }
@@ -1059,7 +1067,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const set = d.set;
     const st = server.clip;
     const speech = st.clips.some((c) => c.words.length);
+    const ownCaptions = st.caption_file?.captions > 0;
     const pictured = st.clips.find((c) => ["clip", "freeze", "image"].includes(c.kind));
+    // two crops of one picture that the agent placed: Follow and Keep in frame would replace them with one crop
+    const split = st.clips.find((c) => c.split);
     const shapeOpts = SHAPES.filter(([v]) => (v === "source" ? st.source_size : v !== st.source_size));
     if (set.size && !shapeOpts.some(([v]) => v === set.size)) shapeOpts.push([set.size, set.size]);
     const shapeSel = h("select", {
@@ -1105,18 +1116,25 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     pane.append(h("div", { class: "form" },
       h("p", { class: "hint" }, st.reviews ? `${plural(st.reviews, "saved review")} so far.` : "Not reviewed yet. Changes here render to the same file."),
       h("h3", {}, "Picture"),
-      h("label", { class: "row2" }, h("span", {}, "Shape"), shapeSel),
+      st.caption_file ? h("div", { class: "row2" }, h("span", {}, "Shape"), h("p", { class: "hint" },
+        `${st.caption_file.name}, which the agent wrote, is drawn for this shape. Ask the agent to change the shape.`))
+        : h("label", { class: "row2" }, h("span", {}, "Shape"), shapeSel),
       reshaped ? h("div", { class: "row2" }, h("span", {}, "Fill"), fit) : null,
-      reshaped && set.fit === "crop" ? h("label", { class: "row2" }, h("span", {}, "Follow"), h("span", {}, h("input", {
+      reshaped && split ? h("div", { class: "row2" }, h("span", {}, "Crop"), h("p", { class: "hint" },
+        `Clip ${split.i + 1} shows two crops of its picture, which the agent placed. Ask the agent to change them.`)) : null,
+      reshaped && set.fit === "crop" && !split ? h("label", { class: "row2" }, h("span", {}, "Follow"), h("span", {}, h("input", {
         type: "checkbox", checked: set.focus === "follow",
         onchange: (e) => mutate((n) => { n.set.focus = e.target.checked ? "follow" : [0.5, 0.5]; }, { redrawSide: true }),
       }), " Move the crop with the people in the picture")) : null,
-      reshaped && set.fit === "crop" && frame && set.focus !== "follow" ? h("div", { class: "row2" }, h("span", {}, "Keep in frame"), frame) : null,
-      speech ? h("label", { class: "row2" }, h("span", {}, "Captions"), h("span", {}, h("input", {
+      reshaped && set.fit === "crop" && !split && frame && set.focus !== "follow" ? h("div", { class: "row2" }, h("span", {}, "Keep in frame"), frame) : null,
+      // captions from the agent's own script: the app cannot change them, and word fixes do not reach them
+      ownCaptions ? h("div", { class: "row2" }, h("span", {}, "Captions"), h("p", { class: "hint" },
+        `Captions come from ${st.caption_file.name}, which the agent wrote. Ask the agent to change them.`)) : null,
+      speech && !ownCaptions ? h("label", { class: "row2" }, h("span", {}, "Captions"), h("span", {}, h("input", {
         type: "checkbox", checked: !!set.captions,
         onchange: (e) => mutate((n) => { n.set.captions = e.target.checked; }, { redrawSide: true }),
       }), " Burn in captions")) : null,
-      speech && set.captions ? h("div", { class: "row2" }, h("span", {}, "Caption look"), h("div", { class: "form", style: { gap: "6px" } },
+      speech && set.captions && !ownCaptions ? h("div", { class: "row2" }, h("span", {}, "Caption look"), h("div", { class: "form", style: { gap: "6px" } },
         h("div", { class: "seg", role: "group", "aria-label": "Caption size" },
           [["small", 0.8], ["medium", null], ["large", 1.25]].map(([t, v]) => h("button", {
             type: "button", "aria-pressed": String((set.caption_style?.size ?? 1) === (v ?? 1)),
@@ -1361,7 +1379,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       h("div", { class: "items" }, list.map((rev) => h("div", { class: "ver-row" },
         h("span", { class: "k" }, rev.id),
         h("span", {}, h("b", {}, REV_BY[rev.by] || rev.by),
-          h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, "clip")}, ${when(rev.time)}`)),
+          h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, "clip")}, ${when(rev.time)}`),
+          rev.outside?.length ? h("span", { class: "meta" }, `Had changes made outside vidx (${rev.outside.join("; ")}); Revert renders it without them`) : null),
         h("button", {
           class: "quiet small", type: "button", disabled: ui.busy,
           onclick: () => revertTo(rev.id),

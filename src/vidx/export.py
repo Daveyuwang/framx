@@ -76,7 +76,7 @@ def crop_shift(c: dict, src: dict, size) -> tuple[float, float]:
     """How far a clip filled to the frame moves from centred to keep its focus point in view, as Final Cut Pro
     measures it: percent of the frame's height, right and up."""
     W, H = size
-    if c["fit"] != "crop" or not isinstance(c["focus"], list) or not src["width"]:
+    if c["fit"] != "crop" or not isinstance(c["focus"], list) or timeline.split(c) or not src["width"]:
         return 0.0, 0.0
     sw, sh = src["width"], src["height"]
     s = max(W / sw, H / sh)
@@ -96,15 +96,23 @@ def box_place(o: dict, src: dict, size) -> tuple[float, float, float]:
     return inside / fit, (x + bw / 2 - 0.5) * W / H * 100, -(y + bh / 2 - 0.5) * 100
 
 
-def notes_for(n: dict, srt: Path | None, levels: list) -> list[str]:
+def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = None) -> list[str]:
     """What the project holds differently from the render, for the person finishing it."""
     video, out = n["video"], []
 
     def clips(test) -> str:
         k = [str(i + 1) for i, c in enumerate(video) if test(c)]
         return f"clip {k[0]}" if len(k) == 1 else f"clips {', '.join(k[:-1])} and {k[-1]}"
+    if outside:
+        out.append(f"Changes made to the video after vidx rendered it are not here ({'; '.join(outside)}).")
     if srt:
         out.append(f"Captions are in {srt.name}, not burned in: import it as captions or subtitles.")
+    own = n.get("caption_file")
+    if own:
+        k = len(own.get("other") or [])
+        rest = "its line in another style is not here" if k == 1 else f"its {k} lines in other styles are not here" if k else ""
+        kept = "its Caption lines are in the .srt as plain text, without their look" if own["captions"] else ""
+        out.append(f"{Path(own['path']).name} is left out: " + (", and ".join(x for x in (kept, rest) if x) or "none of its lines are here") + ".")
     if any(c["kind"] in ("title", "color") for c in video):
         out.append(f"Title cards and plain colours are stills of the render ({clips(lambda c: c['kind'] in ('title', 'color'))}); "
                    "a title's words are also in a marker.")
@@ -121,8 +129,13 @@ def notes_for(n: dict, srt: Path | None, levels: list) -> list[str]:
         out.append("Colour looks and ffmpeg filters are left out: grade in the editor.")
     if any(c["kind"] == "clip" and c["reverse"] for c in video):
         out.append(f"{clips(lambda c: c['kind'] == 'clip' and c['reverse']).capitalize()} play forward here; vidx played them reversed.")
-    if any(c["fit"] == "blur" for c in video):
+    if any(timeline.split(c) for c in video):
+        out.append(f"The render shows two crops of one picture in {clips(timeline.split)}; here each is the whole picture "
+                   "filled to the frame: put a second copy above it and crop the two.")
+    if any(c["kind"] != "title" and (c["fit"] == "blur" or c["fit"] == "pad" and c.get("background") == "blur") for c in video):
         out.append("A blurred fill behind a picture becomes plain bars.")
+    if any(c["kind"] != "title" and c.get("background") not in (None, "blur", "#000000") and c["fit"] == "pad" for c in video):
+        out.append("A colour or picture behind a picture becomes black bars: put it on a track below.")
     other = sorted({c["transition"]["type"] for c in video if c["transition"] and c["transition"]["type"] not in ("fade", "dissolve")})
     if other:
         out.append(f"Every transition is a cross dissolve here ({', '.join(other)} in the render).")
@@ -178,7 +191,7 @@ def export(output) -> dict:
     paths["fcpxml"].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files))
     paths["otio"].write_text(json.dumps(otio(n, items, stills, levels, out.stem, files), indent=1))
     return {"folder": str(folder), "fcpxml": str(paths["fcpxml"]), "otio": str(paths["otio"]),
-            "srt": str(srt) if srt else None, "stills": len(stills), "notes": notes_for(n, srt, levels)}
+            "srt": str(srt) if srt else None, "stills": len(stills), "notes": notes_for(n, srt, levels, rec.get("outside"))}
 
 
 def export_text(output) -> str:

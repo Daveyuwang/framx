@@ -4,7 +4,7 @@ An agent such as Claude Code can already write ffmpeg commands and run Whisper. 
 
 ## Claude Code with and without vidx
 
-2026-11-30, Apple M5. The first round ran vidx 0.2 before its release, without the fixes listed below; the second round ran it with the first four. Script: [`eval/agent_bench.py`](../agent_bench.py). Numbers: [`agents/results.json`](agents/results.json).
+2026-11-30, Apple M5. The first round ran vidx 0.2 before its release, without the fixes listed below; the second round ran it with the first four, and a third round on 2026-12-01 ran it with the caption look that came from the second. Script: [`eval/agent_bench.py`](../agent_bench.py). Numbers: [`agents/results.json`](agents/results.json).
 
 **Briefs.** Eight, written as a user would. Each names a shape and a length, and five also name the platform and what the clip is for:
 
@@ -75,6 +75,27 @@ Then the vidx arm ran all eight briefs again; the bare clips are the same ones.
 - **Chinese captions came back to the check.** In the first round the agent wrote the Mandarin captions by hand, because vidx's split words in half, so the check had nothing to read; in the second it used vidx's captions, and the check read all 16 lines.
 - **Editorial verdicts moved with the run, not the fixes.** None of the fixes touches which passage an agent picks, yet the transcript judge went from 2 : 5 to 3 : 1 with 3 ties; in two briefs both agents picked the same passage. One rerun of the vidx arm moved the verdicts about as much as the gap between the arms, so one run per brief cannot tell the arms apart on content.
 - **The picture is still the gap.** The visual reviewers still preferred the bare clips: 7 of their 12 picks came down to the bare captions and layout (larger bold type in two balanced lines, key words in colour, the audiogram), and 5 to framing, among them the blurred fill in the TED clip, where vidx's captions were the larger ones. vidx's default caption is bold white text with a thin black outline, one style for every word. The bare agent also placed the keynote's captions beside the speaker's inset, which `caption_style` cannot do.
+
+### Third round, with the new caption look
+
+On 2026-12-01 the vidx arm ran the eight briefs again at commit 66d63b6, which draws captions the way the second round's reviewers preferred: Arial Black with an outline and a soft shadow, at most two even rows, key words in colour, above the platforms' buttons in a tall frame. The bare clips are the same ones, and two blind reviewers again compared contact sheets of each pair, one as an editor and one as QA. The transcript judge was not run again.
+
+| | vidx, second round | vidx, third round |
+|---|---|---|
+| Handed over READY | 8 of 8 | 6 of 8 |
+| Checks that failed only on framing or seam flags | 4 of 19 | 10 of 25 |
+| Framing flags / seam flags | 25 / 0 | 41 / 0 |
+| Full render calls | 22 | 27 |
+| Minutes, median | 10.5 | 12.1 |
+| Input tokens | 9.2 M | 14.6 M |
+| Clips with no finding on the file | 6 of 8 | 4 of 8 |
+| Visual reviewers against the bare clips (vidx : bare) | 4 : 12 | 9 : 7 |
+
+- **Captions drew level.** Summed over the 16 reviews, the reviewers scored the captions 61 for vidx and 60 for the bare clips. Framing still trailed, 48 against 51.
+- **Where vidx lost.** It won the TikTok, the keynote and the music-bed Short 2 : 0, split the greta clip, the panel and the montage 1 : 1, and lost the TED talk and the Mandarin reading 0 : 2. In the TED talk the bare clip showed the whole 4:3 picture on black; the vidx agent, avoiding the blurred fill, moved its own crop with ffmpeg expressions in the clip's `filters`, which cut the speaker's head at times. The framing check looked at those clips and passed them: the face Apple Vision found never touched a side, and in a frame narrower than its source the check does not look at the top, where the reviewers saw the hair cut. In the Mandarin reading the bare audiogram beat vidx's still card again, and the reviewers faulted vidx's Chinese captions for running across sentences and splitting a word between two captions: the transcript has no punctuation to break at. In the montage both reviewers saw heads cut by the 4:3 crop.
+- **Two clips were not READY.** In the greta clip `check_video` returned a bare error four times, and the agent handed the clip over without a check; the same file checks READY when run again, and the cause was not found. The TikTok left one framing flag.
+- **The agents also chose differently.** The TikTok and Short agents cropped every clip rather than leaving bars, and spent more renders on framing flags than in the second round, so not all of the change comes from the captions. One run per brief, as before.
+- Another change to the check was being written in the same checkout while this round ran; none of its messages appear in the agents' logs.
 
 ### Limits
 

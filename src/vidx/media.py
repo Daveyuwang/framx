@@ -3,6 +3,7 @@ installing and every machine has the same filters (libass for captions) and enco
 import os
 import re
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 
@@ -40,6 +41,48 @@ def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, .
 def ffmpeg() -> str:
     import imageio_ffmpeg
     return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+MEASURED: dict[str, tuple[float, float]] = {}  # fonts found installed, by name: a font installed later is still found
+
+
+FALLBACKS = ("Helvetica", "LucidaGrande", "Monaco", "Apple-Chancery")  # faces libass draws on a Mac for a name it lacks
+
+
+def font(name: str) -> tuple[float, float] | None:
+    """How wide a font draws in captions, as libass on this Mac draws it in bold: a Latin letter and a Chinese
+    character, as shares of the font size (measured on the lowercase alphabet, as timeline.CAPTION_FONTS is). None
+    when libass cannot find it on this Mac and would draw one of its fallback faces (FALLBACKS) instead."""
+    if name in MEASURED:
+        return MEASURED[name]
+    latin, han, w, h = "abcdefghijklmnopqrstuvwxyz", "我们每年花更多时间看屏幕", 4000, 200
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "font.ass").write_text("\n".join([
+            "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "", "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+            "MarginV, Encoding",
+            f"Style: P,{name},100,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1", "",
+            "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            f"Dialogue: 0,0:00:00.00,0:00:00.10,P,,0,0,0,,{{\\pos(10,40)}}{latin}",
+            f"Dialogue: 0,0:00:00.10,0:00:00.20,P,,0,0,0,,{{\\pos(10,40)}}{han}", ""]))
+        r = subprocess.run([ffmpeg(), "-hide_banner", "-v", "verbose", "-f", "lavfi", "-i", f"color=c=black:s={w}x{h}:r=10:d=0.2",
+                            "-vf", "subtitles=filename=font.ass,format=gray", "-frames:v", "2", "-f", "rawvideo", "-"],
+                           capture_output=True, cwd=tmp)
+    # the first face libass picks is the font's own; later ones are fallbacks for characters it lacks
+    face = re.search(r"fontselect: \(.*?\) -> .*?, -?\d+, (\S+)", r.stderr.decode("utf-8", errors="replace"))
+    bare = lambda s: re.sub(r"[^0-9a-z]", "", s.lower())  # "Helvetica Neue Bold" is the face HelveticaNeue-Bold
+    asked = bare(name)  # empty for a name in Chinese or Japanese, which no fallback face's name holds
+    if r.returncode or not face or (face[1].startswith(FALLBACKS) and not (asked and bare(face[1]).startswith(asked))):
+        return None
+    wide = []
+    for frame in np.frombuffer(r.stdout, np.uint8)[:2 * w * h].reshape(-1, h, w):
+        lit = np.flatnonzero(frame.max(axis=0) > 128)
+        wide.append(int(lit[-1] - lit[0] + 1) if len(lit) else 0)
+    if len(wide) < 2 or not all(wide):
+        return None
+    MEASURED[name] = (round(wide[0] / len(latin) / 100, 3), round(wide[1] / len(han) / 100, 3))
+    return MEASURED[name]
 
 
 def probe(path) -> dict:

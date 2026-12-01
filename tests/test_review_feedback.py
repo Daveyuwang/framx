@@ -6,7 +6,7 @@ import threading
 import unittest
 
 from vidx import app, edit, feedback, media, proposals, render, review, runs, timeline
-from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
+from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
 class TestReviewAndFeedback(IsolatedTestCase):
@@ -195,6 +195,52 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertEqual([r["id"] for r in active], [r2["id"]])
         self.assertEqual(tentative, [])
 
+    def test_the_app_and_feedback_with_a_render_changed_outside_vidx(self):
+        """Before adopt the app says the file changed and will not render over it, in words for the user; after it,
+        a save renders from the timeline, and the review tells the agent the change is gone."""
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0)
+        make_index(src, sample_words())
+        out = (self.root / "clip.mp4").resolve()
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": True,
+                                "video": [{"source": str(src), "in": 0.1, "out": 2.8}]}, out)
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0.1, "out": 2.8}]}, out)
+        rework(out)
+        st = review.state(str(out))
+        self.assertEqual((st["changed"], st["outside"]), (True, []))
+        body = {"version": str(st["version"]), "settings": {**st["settings"], "captions": True},
+                "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"]}]}
+        for attempt in (lambda: review.save(str(out), body, threading.Lock()),
+                        lambda: review.revert(str(out), st["history"][0]["id"], threading.Lock()),
+                        lambda: proposals.Proposal(str(out), body, "Shorter", "codex", None)):
+            with self.assertRaisesRegex(ValueError, "^This video changed outside vidx after it was rendered.*Ask the agent"):
+                attempt()
+
+        review.adopt(out, "grey grade")
+        st = review.state(str(out))
+        self.assertEqual((st["changed"], st["outside"], st["version"]), (False, ["grey grade"], out.stat().st_mtime_ns))
+        self.assertEqual(len(st["history"]), 1)
+        with self.assertRaisesRegex(ValueError, "newer render"):  # the page opened before adopt reloads first
+            review.save(str(out), body, threading.Lock())
+        review.save(str(out), {**body, "version": str(st["version"])}, threading.Lock())
+        rec = review.record(str(out))
+        self.assertNotIn("outside", rec)
+        self.assertEqual(review.state(str(out))["history"][0]["outside"], ["grey grade"])
+        self.assertEqual(feedback.edits(out)[-1]["outside"], ["grey grade"])
+        self.assertIn("this save replaced the changes made outside vidx (grey grade), which are not in the new render: "
+                      "make them again and adopt it", feedback.feedback_text(out))
+        # an Ask proposal's agent may not adopt, as it may not render; a run's agent may
+        self.assertIn("mcp__vidx__adopt", runs.command("claude", "claude", "x", None, self.root, proposal=True))
+        self.assertNotIn("mcp__vidx__adopt", runs.command("claude", "claude", "x", None, self.root))
+        self.assertEqual(runs.outcome("adopt", f"adopted {out}: grey grade. check_video checks it with its timeline"),
+                         ("grey grade", [("clip", {"output": str(out), "id": runs.uid(out), "cuts": None})]))
+        # trimmed in place, it is no longer the edit: no adopt can keep it, and the user is told to ask for a new render
+        rework(out, "-t", "1.0", "-c", "copy")
+        st = review.state(str(out))
+        self.assertEqual((st["changed"], st["replaced"]), (False, True))
+        with self.assertRaisesRegex(ValueError, "^This video was changed outside vidx to another length or size"):
+            review.save(str(out), {**body, "version": str(st["version"])}, threading.Lock())
+
 
 class TestDraftProposal(IsolatedTestCase):
     def test_proposal_keeps_movie_words_and_review_private_until_acceptance(self):
@@ -204,6 +250,8 @@ class TestDraftProposal(IsolatedTestCase):
         video = [{"source": str(src), "in": 0.1, "out": 1.3}, {"source": str(src), "in": 1.5, "out": 2.8}]
         render.render_timeline({"video": video, "captions": True}, out)
         original = out.read_bytes()
+        words = out.with_name("clip.words.json")
+        before_words = words.read_text()
         body = {"version": str(review.record(out)["mtime"]), "clips": [{"i": 1}, {"i": 0}],
                 "settings": {"captions": True}, "note": "Keep this opening.",
                 "fixes": [{"source": str(src), "k": 0, "text": "HELLO"}]}
@@ -223,6 +271,7 @@ class TestDraftProposal(IsolatedTestCase):
             p.run.set(status="done")
         self.assertEqual([row["output"] for row in app.clips()], [str(out)])
         self.assertEqual(out.read_bytes(), original)
+        self.assertEqual(words.read_text(), before_words)  # the proposal's words wait beside its own movie
         self.assertEqual(edit.Index(src).fixes(), {})
         self.assertEqual(feedback.edits(out), [])
 
@@ -230,6 +279,9 @@ class TestDraftProposal(IsolatedTestCase):
         result = accepted.accept()
         self.assertEqual(accepted.accept(), result)
         self.assertEqual(out.read_bytes(), preview)
+        published = json.loads(words.read_text())  # the words file now describes the accepted edit
+        self.assertEqual((published["output"], published["duration"]), (str(out), review.record(out)["timeline"]["duration"]))
+        self.assertGreaterEqual(published["words"][0]["at"], video[1]["in"])  # it opens on the second passage now
         with self.assertRaisesRegex(ValueError, "newer render"):
             stale.accept()
         self.assertEqual(out.read_bytes(), preview)
@@ -991,6 +1043,63 @@ class TestCaptionLook(IsolatedTestCase):
         self.assertEqual(kept[0]["value"], {"font": "Futura"})
         with self.assertRaisesRegex(ValueError, "color, highlight, font"):  # names the keys a default takes
             feedback.set_defaults("TikTok post", {"caption_style": {"colour": "#FFFFFF"}})
+        with self.assertRaisesRegex(Exception, "not a font libass finds on this Mac"):  # it would draw a fallback
+            server.remember(settings={"caption_style": {"font": "Comic Sans"}}, purpose="TikTok post")
+
+    def test_an_app_save_keeps_the_clips_layout(self):
+        """A split and a background survive a save from the app, a blurred background on the first clip included,
+        and the app knows which clip is a split, so it does not offer one crop in its place."""
+        src = make_video(self.media_dir / "wide.mp4", duration=3.0)
+        make_index(src, sample_words())
+        out = self.root / "layout.mp4"
+        render.render_timeline({"size": "360x640", "fps": 30, "video": [
+            {"source": str(src), "in": 0.13, "out": 1.27, "fit": "pad", "background": "blur"},
+            {"source": str(src), "in": 1.53, "out": 2.75, "focus": [[0.3, 0.4], [0.7, 0.4]], "zoom": [1.2, 1.2]}]}, out)
+        st = review.state(str(out))
+        self.assertEqual([c["split"] for c in st["clips"]], [False, True])
+        review.save(str(out), {"version": str(st["version"]), "settings": {**st["settings"], "captions": False},
+                               "clips": [{"i": k, "first": c["first"], "last": c["last"]} for k, c in enumerate(st["clips"])]},
+                    threading.Lock())
+        video = review.record(str(out))["timeline"]["video"]
+        self.assertEqual([(c["background"], c["focus"], c["zoom"]) for c in video],
+                         [("blur", [0.5, 0.5], None), ("#000000", [[0.3, 0.4], [0.7, 0.4]], [1.2, 1.2])])
+
+    def test_an_app_save_keeps_the_agents_caption_file(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0)
+        make_index(src, sample_words())
+        own = self.root / "own.ass"
+        own.write_text(ass(640, 360, ["Dialogue: 0,0:00:00.30,0:00:01.10,Caption,,0,0,0,,Hello world.",
+                                      "Dialogue: 0,0:00:01.70,0:00:02.60,Caption,,0,0,0,,Build fast."]))
+        out = self.root / "own.mp4"
+        render.render_timeline({"size": "640x360", "fps": 30, "video": [{"source": str(src)}], "caption_file": str(own)}, out)
+        st = review.state(str(out))
+        self.assertEqual(st["caption_file"], {"name": "own.ass", "captions": 2})
+        self.assertFalse(st["settings"]["captions"])  # vidx's own are off; the app shows the file's lines as cues
+        self.assertEqual([t for _, _, t in st["cues"]], ["Hello world.", "Build fast."])
+        saved = review.save(str(out), {"version": str(st["version"]), "settings": st["settings"],
+                                       "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"]}]},
+                            threading.Lock())
+        rec = review.record(str(out))
+        self.assertEqual(rec["timeline"]["caption_file"]["path"], str(own.resolve()))
+        self.assertEqual((rec["settings"]["captions"], rec["settings"]["caption_file"]), (False, "own.ass"))
+        self.assertEqual(saved["state"]["caption_file"], {"name": "own.ass", "captions": 2})
+        st = saved["state"]  # the file is drawn in the frame's pixels, so the app keeps its shape
+        self.assertEqual(st["settings"]["size"], st["source_size"])  # which the editor sends as "source": it saves
+        review.save(str(out), {"version": str(st["version"]), "settings": {**st["settings"], "size": "source"},
+                               "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"] - 1}]},
+                    threading.Lock())
+        st = review.state(str(out))
+        with self.assertRaises(ValueError) as e:
+            review.save(str(out), {"version": str(st["version"]), "settings": {**st["settings"], "size": "360x640"},
+                                   "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"]}]},
+                        threading.Lock())
+        self.assertIn("Ask the agent to change the shape", str(e.exception))
+        feedback.add_reference(out, purpose="LinkedIn reel")  # a reference cut says where its captions came from
+        self.assertIn("captions from own.ass", feedback.profile_text("LinkedIn reel"))
+        plain = self.root / "plain.mp4"
+        render.render_timeline({"size": "640x360", "fps": 30, "video": [{"source": str(src)}]}, plain)
+        self.assertIsNone(review.state(str(plain))["caption_file"])
+        self.assertIn("caption_file is the agent's own subtitle script", proposals.CAPTION_LOOK)
 
 
 if __name__ == "__main__":

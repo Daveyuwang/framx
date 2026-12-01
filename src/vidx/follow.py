@@ -26,13 +26,15 @@ def tool() -> str:
     return compile_swift("look.swift", "look", 'focus "follow"')
 
 
-def subjects(video, start: float, end: float, every: float | None = None) -> list[dict]:
+def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None) -> list[dict]:
     """What Vision sees in video[start:end], FPS frames a second (or one every `every` seconds), cached per
-    file and span."""
+    file and span. With `region` (x, y, width, height as shares of the picture), only that part is looked at, and
+    the boxes are shares of it."""
     rate = 1 / every if every else FPS
     p = Path(video).expanduser().resolve()
     st = p.stat()
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|2".encode()).hexdigest()[:16]
+    part = "|" + ",".join(f"{v:.4f}" for v in region) if region else ""  # the whole picture keeps its earlier key
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|2{part}".encode()).hexdigest()[:16]
     cache = cache_dir() / "follow" / f"{key}.json"
     if cache.exists():
         try:
@@ -41,7 +43,9 @@ def subjects(video, start: float, end: float, every: float | None = None) -> lis
             pass
     with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
-                            "-vf", f"fps={rate:g},scale=480:-2{sdr(probe(p)['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
+                            "-vf", f"fps={rate:g},"
+                            + ("crop=iw*{2}:ih*{3}:iw*{0}:ih*{1},".format(*region) if region else "")
+                            + f"scale=480:-2{sdr(probe(p)['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
                            capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"ffmpeg could not read frames for subject tracking: {r.stderr[-300:]}")

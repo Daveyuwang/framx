@@ -1,13 +1,14 @@
-"""Tests for the caption check: where it reads, two-line captions, captions it cannot read, and framing hints."""
+"""Tests for the caption check: where it reads, two-line captions, captions it cannot read, captions the agent drew
+itself, and framing hints."""
 import json
 import subprocess
 import unittest
 
-from vidx import capcheck, checks, lessons, media, render
+from vidx import capcheck, checks, lessons, media, render, voice
 from vidx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
                             unread, verdict)
 from vidx.index import dictionary, name_targets
-from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
+from tests.helpers import IsolatedTestCase, make_index, make_video, rework, sample_words
 
 line = lambda text, y: {"text": text, "conf": 0.9, "y": y}
 spoken = lambda text, start, step=0.3: [{"w": w, "s": start + k * step, "e": start + k * step + 0.25, "p": 0.9}
@@ -17,7 +18,7 @@ spoken = lambda text, start, step=0.3: [{"w": w, "s": start + k * step, "e": sta
 def checked(**r) -> dict:
     """What capcheck.run returns for a check that found nothing, with `r` in place."""
     return {"captions": 0, "words": 0, "cuts": [], "text": [], "carryover": [], "lag": None, "lags": 0, "clipped": [],
-            "cloud_seconds": 0.0, "band": capcheck.BAND, "unread": [], "unheard": None, **r}
+            "cloud_seconds": 0.0, "band": capcheck.BAND, "unread": [], "unheard": None, "subtitles": False, **r}
 
 
 class TestCaptionCheck(IsolatedTestCase):
@@ -99,18 +100,163 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertEqual(unread([], cues[:2]), [])
         self.assertEqual(caption_findings(checked(captions=2))[0], [])
 
-    def test_framing_hint_offers_follow_first_and_a_blurred_fill_last(self):
+    def test_a_check_that_read_no_captions_says_so_without_a_problem(self):
+        problems, details = caption_findings(checked(words=12, band=0.37))
+        self.assertEqual(problems, [])
+        self.assertIn("no text on screen read as captions of the speech; the check reads the frame from 37% of its height down",
+                      details)
+        for r in (checked(), checked(captions=3, words=12), checked(words=12, unread=[[0.0, 1.0]]),
+                  checked(words=12, subtitles=True)):  # no speech, captions read, unread found, subtitles blanked on purpose
+            self.assertFalse(any("no text on screen" in d for d in caption_findings(r)[1]))
+
+    def test_a_wrong_line_vidx_did_not_draw_is_not_sent_to_fix_words(self):
+        flag = {"t0": 1.0, "t1": 2.5, "text": "we spent the winter", "shown": "winter", "said": "summer", "p": [0.9],
+                "verdict": "caption wrong"}
+        for x, fix in ((flag, "correct them with fix_words"),
+                       ({**flag, "where": "in own.ass"}, "correct it in own.ass and render again, or tell the user if it "
+                                                         "is part of the source footage"),
+                       ({**flag, "verdict": "not checked", "where": "in your own captions"},
+                        "listen with a second check; if it is wrong, correct it in your own captions and render again")):
+            problem, = caption_findings(checked(captions=1, words=4, text=[x]))[0]
+            self.assertIn(fix, problem["detail"])
+            self.assertEqual(lessons.kind(problem["detail"]), "caption_words")
+            self.assertEqual("fix_words" in problem["detail"], "where" not in x)
+
+    def test_captions_the_agent_burned_in_itself_are_checked(self):
+        """A render with vidx's captions off, the agent's own lines burned in through "filters": a wrong word is found
+        and sent back to the agent's captions, not to fix_words. Without lines drawn, the same render is READY."""
+        if not voice.voices("en"):
+            self.skipTest("no English voice installed on this Mac")
+        lines = voice.narrate("We spent the whole summer building this tool. It reads every caption on the screen. "
+                              "Then it listens to the speech once more.", self.media_dir / "talk.wav")["lines"]
+        talk = self.media_dir / "talk.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x22313f:s=640x360:r=30",
+                        "-i", str(self.media_dir / "talk.wav"), "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", str(talk)], check=True)
+        ts = lambda t: f"{int(t // 3600)}:{int(t // 60 % 60):02d}:{t % 60:05.2f}"
+        own = self.root / "own.ass"
+        own.write_text("\n".join([
+            "[Script Info]", "ScriptType: v4.00+", "PlayResX: 640", "PlayResY: 360", "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+            "MarginV, Encoding",
+            "Style: Caption,Arial,24,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,2,20,20,24,1", "",
+            "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            *[f"Dialogue: 0,{ts(x['s'])},{ts(x['e'])},Caption,,0,0,0,,{x['text'].replace('summer', 'winter')}" for x in lines],
+            ""]))
+        tl = {"size": "640x360", "captions": False, "video": [{"source": str(talk)}]}
+        drawn, bare = self.root / "drawn.mp4", self.root / "bare.mp4"
+        render.render_timeline({**tl, "filters": f"subtitles=filename={own}"}, drawn)
+        render.render_timeline(tl, bare)
+
+        r = capcheck.check_video(drawn, use_cloud=False)
+        words = [p for p in r["findings"] if lessons.kind(p["detail"]) == "caption_words"]
+        self.assertEqual(len(words), 1, r["findings"])
+        self.assertIn('shows "winter"', words[0]["detail"])
+        self.assertIn("correct it in your own captions", words[0]["detail"])
+        self.assertFalse(any("fix_words" in p["detail"] for p in r["findings"]))
+        self.assertGreaterEqual(int(r["measurements"][0].split()[1]), 2, r["measurements"])  # "checked N caption lines"
+
+        r = capcheck.check_video(bare, use_cloud=False)
+        self.assertEqual(r["findings"], [])
+        self.assertIn("no text on screen read as captions of the speech", " ".join(r["measurements"]))
+
+    def test_a_caption_file_is_checked_and_its_fixes_name_the_file(self):
+        """The agent's own .ass, passed as caption_file: its Caption lines are read over the whole frame, a wrong word
+        is sent back to the file by name, and its translation line in another style is not read as a caption."""
+        if not voice.voices("en"):
+            self.skipTest("no English voice installed on this Mac")
+        lines = voice.narrate("We spent the whole summer building this tool. It reads every caption on the screen. "
+                              "Then it listens to the speech once more.", self.media_dir / "talk.wav")["lines"]
+        talk = self.media_dir / "talk.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x22313f:s=640x360:r=30",
+                        "-i", str(self.media_dir / "talk.wav"), "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", str(talk)], check=True)
+        ts = lambda t: f"{int(t // 3600)}:{int(t // 60 % 60):02d}:{t % 60:05.2f}"
+        own = self.root / "own.ass"
+        own.write_text("\n".join([
+            "[Script Info]", "ScriptType: v4.00+", "PlayResX: 640", "PlayResY: 360", "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+            "MarginV, Encoding",
+            "Style: Caption,Impact,30,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,8,20,20,30,1",
+            "Style: Translation,Georgia,20,&H0000FFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,20,20,24,1",
+            "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            *[f"Dialogue: 0,{ts(x['s'])},{ts(x['e'])},Caption,,0,0,0,,{x['text'].replace('summer', 'winter')}" for x in lines],
+            f"Dialogue: 0,{ts(lines[0]['s'])},{ts(lines[0]['e'])},Translation,,0,0,0,,Nous avons passé l'été à construire",
+            ""]))
+        out = self.root / "own.mp4"
+        render.render_timeline({"size": "640x360", "video": [{"source": str(talk)}], "caption_file": str(own)}, out)
+        r = capcheck.check_video(out, use_cloud=False)
+        words = [p for p in r["findings"] if lessons.kind(p["detail"]) == "caption_words"]
+        self.assertEqual(len(words), 1, r["findings"])
+        self.assertIn('shows "winter"', words[0]["detail"])
+        self.assertIn("correct it in own.ass", words[0]["detail"])
+        self.assertFalse(any("fix_words" in p["detail"] for p in r["findings"]))
+        self.assertEqual(int(r["measurements"][0].split()[1]), 3, r["measurements"])  # "checked 3 caption lines", at the top
+
+    def test_lines_of_a_caption_file_in_other_styles_are_not_read_as_captions(self):
+        line = lambda text, y=0.2: {"text": text, "conf": 0.9, "y": y}
+        frames = [[line("Nous avons passé l'été ici", 0.1), line("we spent the summer here")] for _ in range(int(2 * FPS))]
+        rec = {"timeline": {"caption_file": {"path": "/x/own.ass", "captions": [[0.0, 2.0, "we spent the summer here"]],
+                                             "other": [[0.0, 2.0, "Nous avons passé l’été ici"]]}}}
+        kept = capcheck.without_text_on_screen(frames, rec)
+        self.assertEqual([x["text"] for x in kept[0]], ["we spent the summer here"])  # the translation goes, the caption stays
+        self.assertEqual(capcheck.without_text_on_screen(frames, {"timeline": {}}), frames)  # a record from before
+
+    def test_framing_hint_offers_follow_first_and_the_whole_picture_last(self):
         hits = [(1.0, "left"), (1.5, "left"), (2.0, "left"), (2.5, None)]
         fixed, = cut_findings(2, hits, 3.0, follows=False)
         detail = fixed["detail"]
         self.assertTrue(detail.startswith("video clip 2: the subject is cut by the frame's left edge at 1.0-2.5 s"))
         self.assertLess(detail.index('"focus": "follow"'), detail.index("split it where the subject moves"))
-        self.assertLess(detail.index("split it"), detail.index('"fit": "blur"'))
+        self.assertLess(detail.index("split it"), detail.index('the whole picture on the clip\'s "background" ("fit": "pad")'))
         self.assertEqual(lessons.kind(detail), "subject_cut")
         following, = cut_findings(2, hits, 3.0, follows=True)
         self.assertNotIn('"focus": "follow"', following["detail"])
-        self.assertLess(following["detail"].index("split it where the subject moves"), following["detail"].index('"fit": "blur"'))
+        self.assertLess(following["detail"].index("split it where the subject moves"), following["detail"].index('"fit": "pad"'))
         self.assertEqual(cut_findings(1, [(1.0, "right"), (1.5, None)], 2.0, follows=False), [])  # half a second is brief
+        # each crop of a split is a picture of its own: the fix names its point, and the seam between side-by-side crops
+        bottom, = cut_findings(3, hits, 3.0, follows=False, half="bottom")
+        self.assertIn("video clip 3: the subject in the bottom half is cut by the frame's left edge at 1.0-2.5 s: move the "
+                      "second focus point toward the left", bottom["detail"])
+        seam, = cut_findings(3, [(t, "right" if s else None) for t, s in hits], 3.0, follows=False, half="left")
+        self.assertEqual(seam["title"], "Subject is cut off on the right of the left half")
+        self.assertIn("in the left half is cut by the frame's seam at 1.0-2.5 s: move the first focus point toward the right",
+                      seam["detail"])
+        self.assertEqual([lessons.kind(x["detail"]) for x in (bottom, seam)], ["subject_cut", "subject_cut"])
+
+    def test_each_crop_of_a_split_is_checked_where_it_trims_the_source(self):
+        from vidx.capcheck import half_window
+        shown = lambda c, point, size: tuple(round(v, 3) for v in half_window(c, point, size, (1920, 1080)))
+        # a square frame's 2:1 crop of 16:9 footage keeps the whole width and trims rows: checked at the top and bottom
+        self.assertEqual(shown({"zoom": None}, [0.5, 0.5], (1080, 540)), (0.0, 0.056, 1.0, 0.944))
+        # zoomed, as a panel split is: a window around the point, trimming both ways
+        left, top, right, bottom = shown({"zoom": [2.5, 2.5]}, [0.11, 0.42], (1080, 960))
+        self.assertEqual(left, 0.0)  # kept inside the picture
+        self.assertLess(right - left, 0.9)
+        self.assertLess(bottom - top, 0.9)
+        # a push in starts on the whole crop and tightens toward the point frame by frame, as render's zoompan does
+        push = {"zoom": [1.0, 1.6], "frames": 60}
+        first, last, tightest = (tuple(round(v, 3) for v in half_window(push, [0.25, 0.4], (360, 320), (1280, 720), k))
+                                 for k in (0, 59, None))
+        self.assertEqual((first[1], first[3]), (0.0, 1.0))  # every row at the start
+        self.assertEqual((last[1], last[3]), (0.15, 0.775))
+        self.assertEqual(tightest, last)  # what decides whether the crop is checked at all
+        # a crop's edge against the other crop is the seam, stacked or side by side
+        seam, = cut_findings(2, [(1.0, "bottom"), (1.5, "bottom"), (2.0, None)], 3.0, follows=False, half="top")
+        self.assertIn("in the top half is cut by the frame's seam at 1.0-2.0 s: move the first focus point toward the bottom",
+                      seam["detail"])
+
+    def test_vision_looks_at_one_crop_of_a_split_on_its_own(self):
+        from vidx import follow
+        src = make_video(self.media_dir / "wide.mp4", duration=1.5)
+        whole = follow.subjects(src, 0.0, 1.0, every=0.5)
+        top = follow.subjects(src, 0.0, 1.0, every=0.5, region=(0, 0, 1, 0.5))
+        self.assertEqual(len(top), len(whole))
+        self.assertEqual(len(list((self.cache_dir / "follow").glob("*.json"))), 2)  # kept apart from the whole frame
 
     def test_framing_checks_the_rows_a_wider_crop_keeps_and_quick_cuts(self):
         # the rows of a 4:3 picture a 16:9 crop keeps, as graph crops and zooms it
@@ -178,6 +324,36 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertEqual(capcheck.hidden_spans(rec), [[0.0, 2.5]])
         self.assertEqual(unread([], cues, capcheck.hidden_spans(rec)), [])
         self.assertEqual(len(unread([], cues, [])), 3)
+
+    def test_a_render_changed_in_place_is_not_ready_until_adopted(self):
+        """A grade written over a render: the check says so and keeps nothing for the app; the app's own check asks for
+        the agent. Once adopted, the check uses the timeline again, says what changed and keeps its result."""
+        from vidx import checks, review
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0)
+        out = (self.root / "clip.mp4").resolve()
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0.0, "out": 2.0}]}, out)
+        rendered = review.record(out)["mtime"]
+        rework(out)
+        r = capcheck.check_video(out, use_cloud=False)
+        self.assertEqual(r["findings"][0]["title"], "Changed after vidx rendered it")
+        self.assertIn("call adopt with what you changed and check again; otherwise remove the file and render it again",
+                      checks.as_text(r))
+        self.assertIsNone(checks.latest(render.record_path(out), r["version"]))
+        with self.assertRaisesRegex(ValueError, "changed outside vidx after it was rendered. Ask the agent"):
+            capcheck.check_video(out, use_cloud=False, expected_version=str(rendered))
+
+        review.adopt(out, "grey grade")
+        r = capcheck.check_video(out, use_cloud=False)
+        self.assertEqual(r["findings"], [])
+        self.assertIn("changed outside vidx after the render: grey grade. Cut edges, sound timing and caption placement "
+                      "are checked from the render's timeline", " ".join(r["measurements"]))
+        self.assertEqual(checks.latest(render.record_path(out), str(out.stat().st_mtime_ns)), r)  # the app shows it
+
+        # a file at that path that is no longer the edit is checked as one vidx did not render
+        rework(out, "-t", "1.0", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")
+        r = capcheck.check_video(out, use_cloud=False)
+        self.assertFalse(any(p["title"] == "Changed after vidx rendered it" for p in r["findings"]))
 
 
 if __name__ == "__main__":

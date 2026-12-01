@@ -481,7 +481,7 @@ def keep(items: list[dict]) -> list[dict]:
                                                      "confirmed": True}))  # the user's own note
             elif it["kind"] == "examples":
                 ekind = it.get("example_kind") or "cut"
-                payload = {k: it[k] for k in ("source", "output", "name", "duration", "size", "captions", "end_card",
+                payload = {k: it[k] for k in ("source", "output", "name", "duration", "size", "captions", "caption_file", "end_card",
                                               "pinned", "imported", "note", "digest", "instruction", "seconds",
                                               "highlights") if k in it and it[k] is not None}
                 if payload.get("output"):
@@ -491,6 +491,8 @@ def keep(items: list[dict]) -> list[dict]:
                     existing = next((x for x in prof["examples"]
                                      if x.get("example_kind") == "cut" and x.get("output") == payload["output"]), None)
                     if existing:
+                        if "caption_file" not in payload:  # pinned again from a render without the agent's own captions
+                            existing.pop("caption_file", None)
                         existing.update({**base, **payload, "time": time.strftime("%Y-%m-%d %H:%M")})
                         kept.append(existing)
                         continue
@@ -654,6 +656,7 @@ def set_defaults(purpose: str | None, settings: dict, review: str | None = None)
     norm = dict(settings)
     if settings.get("caption_style") is not None:
         look = timeline.caption_style(settings["caption_style"])
+        timeline.check_fonts({"caption_style": look})
         norm["caption_style"] = kept_look(look)
         if look and not norm["caption_style"]:
             raise ValueError(f"caption_style: {' and '.join(timeline.PER_VIDEO)} belong to one video, so they are not "
@@ -729,7 +732,7 @@ def add_reference(video, purpose: str | None = None, note: str = "", pinned: boo
         item = {"kind": "examples", "example_kind": "cut", "purpose": use_purpose,
                 "source": rec.get("source") or str(v), "output": str(v), "name": v.name,
                 "duration": round(rec["timeline"]["duration"], 1), "size": st.get("size"),
-                "captions": st.get("captions"), "end_card": st.get("end_card") or [],
+                "captions": st.get("captions"), "caption_file": st.get("caption_file"), "end_card": st.get("end_card") or [],
                 "pinned": pinned, "imported": False, "note": clean_note, "digest": dig}
     else:
         info = media.probe(v)
@@ -878,7 +881,8 @@ def _format_example(x: dict) -> str:
     if x.get("example_kind") == "cut":
         bits = ([f"{x['duration']:g} s"] if x.get("duration") else []) \
             + ([x["size"]] if x.get("size") else []) \
-            + ([f"captions {'on' if x['captions'] else 'off'}"] if x.get("captions") is not None else []) \
+            + ([f"captions from {x['caption_file']}"] if x.get("caption_file")
+               else [f"captions {'on' if x['captions'] else 'off'}"] if x.get("captions") is not None else []) \
             + (["end card"] if x.get("end_card") else []) \
             + ([src_note] if src_note else [])
         dig = x.get("digest") or {}
@@ -1203,8 +1207,8 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
             dur = round(kept, 1) if kept else (round(after["timeline"]["duration"], 1) if after.get("timeline") else None)
             out.append({"kind": "examples", "example_kind": "cut", "purpose": purpose, "source": source,
                         "output": output, "name": Path(output).name if output else None, "duration": dur,
-                        "size": st.get("size"), "captions": st.get("captions"), "end_card": st.get("end_card") or [],
-                        "pinned": True, "note": note or "", "digest": dig, "default_checked": False,
+                        "size": st.get("size"), "captions": st.get("captions"), "caption_file": st.get("caption_file"),
+                        "end_card": st.get("end_card") or [], "pinned": True, "note": note or "", "digest": dig, "default_checked": False,
                         "label": f"Use this clip as a reference cut for {at}"})
     q = None if (note or instruction) else ask(purpose, ops)
     return out + ([q] if q else [])
@@ -1459,6 +1463,9 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
                          + (f" ({e['outcome']})" if e.get("outcome") else ""))
         if e.get("proposal_summary"):
             lines.append(f'- accepted proposal: "{e["proposal_summary"]}"')
+        if e.get("outside"):
+            lines.append(f"- this save replaced the changes made outside vidx ({'; '.join(e['outside'])}), which are not in "
+                         "the new render: make them again and adopt it, or put them in the timeline")
         sec = e.get("final_seconds") or e.get("seconds")
         if sec and sec.get("before") is not None and sec.get("after") is not None:
             lines.append(f"- the clip played {sec['before']:g} s of speech; the user's version plays "

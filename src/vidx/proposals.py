@@ -17,8 +17,10 @@ CAPTION_LOOK = (
     "(0 top, 1 bottom). background: a box behind them, \"#RRGGBB\" or \"#RRGGBBAA\". color: the text, \"#RRGGBB\", "
     "white by default. highlight: the colour of the spoken word, or of the key words when keywords are given, "
     "\"#RRGGBB\", yellow by default (off for Chinese or Japanese speech); false for none. keywords: 1 to 30 words or short phrases to colour instead of "
-    f"the spoken word. font: one of {', '.join(timeline.CAPTION_FONTS)}. area: [left, right], the span of the "
-    "width the captions are centred in, as fractions at least 0.3 apart, such as beside a picture-in-picture."
+    f"the spoken word. font: a font installed on this Mac, such as {', '.join(timeline.CAPTION_FONTS)}. area: [left, "
+    "right], the span of the width the captions are centred in, as fractions at least 0.3 apart, such as beside a "
+    "picture-in-picture. caption_file is the agent's own subtitle script: you cannot change it here, its lines "
+    "stay at their output times, and the size cannot change while it is set."
 )
 
 
@@ -141,9 +143,7 @@ class Proposal:
         if self.run.meta["status"] != "done" or not self.record.is_file():
             raise ValueError("The proposed edit is not ready.")
         self.accept_attempted = True
-        old = review._current_render(str(self.output), self.body)
-        if self.output.stat().st_mtime_ns != old["mtime"]:
-            raise ValueError("The saved file changed. Reopen it before accepting a proposal.")
+        old = review._current_render(str(self.output), self.body)  # refused if the saved file changed since
         rec = json.loads(self.record.read_text())
         # Both movies share a filesystem. Publish the actual preview bytes, including its exact timestamp.
         rec.update(output=str(self.output), mtime=self.movie.stat().st_mtime_ns)
@@ -156,10 +156,17 @@ class Proposal:
         if candidate_srt.exists() or old.get("cues"):
             paths.append((candidate_srt if candidate_srt.exists() else None, srt))
         paths.append((staged_record, saved_record))
+        words = self.output.with_name(self.output.stem + ".words.json")  # every word as it plays in the accepted edit
+        candidate_words = self.movie.with_name(self.movie.stem + ".words.json")
+        staged_words = words.with_name(f".{words.name}.{self.run.id}.stage")
+        if candidate_words.exists() or words.exists():
+            paths.append((staged_words if candidate_words.exists() else None, words))
         backups = []
         try:
             staged_record.write_bytes(saved_record.read_bytes())
             save_record(staged_record, rec)
+            if candidate_words.exists():
+                feedback._write(staged_words, {**json.loads(candidate_words.read_text()), "output": str(self.output)})
             for source, target in paths:
                 backup = target.with_name(f".{target.name}.{self.run.id}.bak")
                 existed = target.exists()
@@ -182,6 +189,7 @@ class Proposal:
             raise
         finally:
             staged_record.unlink(missing_ok=True)
+            staged_words.unlink(missing_ok=True)
             for _, _, backup in backups:
                 if backup:
                     backup.unlink(missing_ok=True)

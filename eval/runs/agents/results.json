@@ -3,7 +3,8 @@
   "date": "2026-11-30",
   "agent": "Claude Code 2.1, claude-sonnet-5-5, effort xhigh",
   "judge": "gpt-6.2-sol via Codex, transcripts, both orders",
-  "visual": "two Claude reviewers per pair (editor, QA), blind contact sheets"
+  "visual": "two Claude reviewers per pair (editor, QA), blind contact sheets",
+  "third_round": "2026-12-01, vidx at 66d63b6 (the new caption look), the same bare clips; transcript judge not run"
  },
  "runs": [
   {
@@ -1506,6 +1507,549 @@
     "edge_cut_s": 13.5,
     "face_cut_s": 0.0
    }
+  },
+  {
+   "task": "greta-square",
+   "arm": "vidx-new-captions",
+   "minutes": 6.6,
+   "exit": 0,
+   "turns": 28,
+   "tool_calls": 27,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 3,
+    "mcp__vidx__shots": 1,
+    "mcp__vidx__plan_cuts": 1,
+    "mcp__vidx__frames": 4,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 4,
+    "Bash:ffmpeg": 7
+   },
+   "tokens_in": 884239,
+   "tokens_out": 13364,
+   "notional_usd": 0.40124740000000003,
+   "cycles": {
+    "full_renders": 3,
+    "checks": 4,
+    "checks_failed_only_on_framing": 0,
+    "flags": {
+     "frame": 0,
+     "word-edge": 0,
+     "caption": 0,
+     "other": 0
+    },
+    "handed_over": "NOT READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 40.24,
+    "length_off": 0.24,
+    "length_ok": true,
+    "check_s": 33.6,
+    "findings": [],
+    "caption_lines": 17,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.5,
+    "peak": -1.1,
+    "edge_cut_s": 3.5,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "task": "keynote-exact",
+   "arm": "vidx-new-captions",
+   "minutes": 11.2,
+   "exit": 0,
+   "turns": 26,
+   "tool_calls": 25,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 5,
+    "mcp__vidx__frames": 3,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__fix_words": 2,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__check_video": 2,
+    "Bash": 1,
+    "Bash:ffmpeg": 2
+   },
+   "tokens_in": 1328280,
+   "tokens_out": 16561,
+   "notional_usd": 0.5705739,
+   "cycles": {
+    "full_renders": 2,
+    "checks": 2,
+    "checks_failed_only_on_framing": 0,
+    "flags": {
+     "frame": 0,
+     "word-edge": 0,
+     "caption": 1,
+     "other": 0
+    },
+    "handed_over": "READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 60.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 51.4,
+    "findings": [
+     "speech stops abruptly at 57.53 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "caption_lines": 23,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -4.3
+   }
+  },
+  {
+   "task": "mandarin-vertical",
+   "arm": "vidx-new-captions",
+   "minutes": 5.6,
+   "exit": 0,
+   "turns": 19,
+   "tool_calls": 18,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 3,
+    "mcp__vidx__shots": 1,
+    "mcp__vidx__frames": 3,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 2
+   },
+   "tokens_in": 529865,
+   "tokens_out": 10516,
+   "notional_usd": 0.30261280000000007,
+   "cycles": {
+    "full_renders": 2,
+    "checks": 2,
+    "checks_failed_only_on_framing": 0,
+    "flags": {
+     "frame": 0,
+     "word-edge": 0,
+     "caption": 0,
+     "other": 0
+    },
+    "handed_over": "READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 40.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 31.3,
+    "findings": [
+     "speech stops abruptly at 6.46 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "caption_lines": 10,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.1,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "task": "panel-exchange",
+   "arm": "vidx-new-captions",
+   "minutes": 19.6,
+   "exit": 0,
+   "turns": 51,
+   "tool_calls": 50,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 8,
+    "mcp__vidx__shots": 2,
+    "mcp__vidx__frames": 13,
+    "mcp__vidx__plan_cuts": 6,
+    "mcp__vidx__fix_words": 3,
+    "mcp__vidx__render": 7,
+    "mcp__vidx__check_video": 5,
+    "Read": 1,
+    "Bash": 1
+   },
+   "tokens_in": 3831680,
+   "tokens_out": 64539,
+   "notional_usd": 1.5945376999999998,
+   "cycles": {
+    "full_renders": 6,
+    "checks": 5,
+    "checks_failed_only_on_framing": 2,
+    "flags": {
+     "frame": 13,
+     "word-edge": 0,
+     "caption": 2,
+     "other": 0
+    },
+    "handed_over": "READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 45.4,
+    "findings": [],
+    "caption_lines": 32,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.1,
+    "peak": -1.3,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "task": "sports-montage",
+   "arm": "vidx-new-captions",
+   "minutes": 3.2,
+   "exit": 0,
+   "turns": 25,
+   "tool_calls": 24,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 3,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__index_video": 2,
+    "mcp__vidx__shots": 13,
+    "mcp__vidx__render": 2,
+    "mcp__vidx__check_video": 1
+   },
+   "tokens_in": 685721,
+   "tokens_out": 13767,
+   "notional_usd": 0.48363999999999996,
+   "cycles": {
+    "full_renders": 1,
+    "checks": 1,
+    "checks_failed_only_on_framing": 0,
+    "flags": {
+     "frame": 0,
+     "word-edge": 0,
+     "caption": 0,
+     "other": 0
+    },
+    "handed_over": "READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 12.3,
+    "findings": [],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -17.4,
+    "peak": -2.2,
+    "cuts": 22,
+    "beat_offsets": [
+     0.0,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.002
+    ],
+    "on_beat": 22
+   }
+  },
+  {
+   "task": "ted-linkedin",
+   "arm": "vidx-new-captions",
+   "minutes": 14.8,
+   "exit": 0,
+   "turns": 35,
+   "tool_calls": 34,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 3,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__frames": 9,
+    "mcp__vidx__render": 5,
+    "mcp__vidx__check_video": 2,
+    "Bash:python": 8,
+    "Bash:ffmpeg": 1
+   },
+   "tokens_in": 2019026,
+   "tokens_out": 33995,
+   "notional_usd": 0.9197675,
+   "cycles": {
+    "full_renders": 3,
+    "checks": 2,
+    "checks_failed_only_on_framing": 1,
+    "flags": {
+     "frame": 9,
+     "word-edge": 0,
+     "caption": 0,
+     "other": 0
+    },
+    "handed_over": "READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 42.0,
+    "findings": [
+     "speech stops abruptly at 2.65 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "caption_lines": 34,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.4,
+    "peak": -0.9,
+    "edge_cut_s": 14.5,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "task": "tim-short-music",
+   "arm": "vidx-new-captions",
+   "minutes": 12.9,
+   "exit": 0,
+   "turns": 44,
+   "tool_calls": 43,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 2,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__transcript": 4,
+    "mcp__vidx__frames": 7,
+    "mcp__vidx__plan_cuts": 1,
+    "mcp__vidx__render": 6,
+    "mcp__vidx__shots": 4,
+    "Bash:ffmpeg": 1,
+    "Bash:python": 7,
+    "mcp__vidx__check_video": 3,
+    "Bash": 4
+   },
+   "tokens_in": 3429025,
+   "tokens_out": 72415,
+   "notional_usd": 1.6110209000000004,
+   "cycles": {
+    "full_renders": 3,
+    "checks": 3,
+    "checks_failed_only_on_framing": 2,
+    "flags": {
+     "frame": 5,
+     "word-edge": 0,
+     "caption": 0,
+     "other": 0
+    },
+    "handed_over": "READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 31.7,
+    "findings": [],
+    "caption_lines": 26,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.0,
+    "edge_cut_s": 18.5,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "task": "tim-tiktok",
+   "arm": "vidx-new-captions",
+   "minutes": 17.3,
+   "exit": 0,
+   "turns": 31,
+   "tool_calls": 30,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 2,
+    "mcp__vidx__shots": 1,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__frames": 8,
+    "mcp__vidx__render": 7,
+    "mcp__vidx__check_video": 6
+   },
+   "tokens_in": 1865479,
+   "tokens_out": 43137,
+   "notional_usd": 0.9858491000000001,
+   "cycles": {
+    "full_renders": 7,
+    "checks": 6,
+    "checks_failed_only_on_framing": 5,
+    "flags": {
+     "frame": 14,
+     "word-edge": 0,
+     "caption": 1,
+     "other": 0
+    },
+    "handed_over": "NOT READY"
+   },
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 29.83,
+    "length_off": -0.17,
+    "length_ok": true,
+    "check_s": 24.0,
+    "findings": [
+     "a caption stays on screen past a cut: 25.80-28.30 \"today I'm a writer, blogger, guy-\" stays 0.10 s past the cut at 28.20"
+    ],
+    "caption_lines": 16,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 1,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.2,
+    "peak": -0.9,
+    "edge_cut_s": 15.0,
+    "face_cut_s": 0.0
+   }
   }
  ],
  "transcript_judge": {
@@ -2820,6 +3364,548 @@
      "overall": 2
     },
     "why": "Both clips have real framing defects, but B's problem runs through the whole clip. Every speech frame in B is a letterboxed 16:9 band with blurred bars over about two thirds of the screen, and the speaker is a small figure in most of it, so it reads as a horizontal talk pasted into a phone frame. A fills the 9:16 frame with close and medium shots for most of its length. Its defects are local: the speaker's face is cut by the frame edge in about 4 of 18 frames (2.5s, 15s, 37.5s, 42.5s), and the end card is weak, at about 1.5s of dim grey text. B is stronger on captions (bold, stroked, word-highlighted and always clear of faces) and has a proper end card of about 5s. Those strengths do not make up for a letterboxed Short. A's face crops and end card would need a fix before posting, but A is the better base to post."
+   }
+  ],
+  "vidx_new_captions_vs_bare": [
+   {
+    "task": "ted-linkedin",
+    "lens": "editor",
+    "better": "bare",
+    "vidx": {
+     "defects": [
+      "The top of the head is cut by the frame edge at t=5 (row 1 frame 3), t=15 (frame 7), t=17.5 (frame 8), t=35 (row 2 frame 7) and on the frame just after the 4.57 s cut.",
+      "The crop doesn't follow the speaker. At t=17.5 the face is jammed against the right edge with the ear and hair clipped. At t=32.5 and t=35 the face sits in the right half with dead dark space on the left, and at t=0 it is pushed to the left edge.",
+      "A very tight blow-up (roughly 3x) of the 16:9 source leaves the face and hair soft and smeary, with compression visible in every frame.",
+      "Captions are white with a thin black outline laid over the light blue-gray shirt, so contrast is weaker than on a dark backing. The yellow-highlighted words wash out against the shirt: 'of being wrong' at t=2.5, 'to be wrong' at t=10 and 'people out' at t=27.5.",
+      "Choppy caption chunks: a single word 'not' at t=5, 'people out' at t=27.5 and 'They have become' at t=15, with 1-3 words flashing at a time.",
+      "Caption block sits right under the chin and touches the jawline at t=0 and t=17.5.",
+      "Jump cut at 4.57 s with a punch-in, and the picture scale also shifts between t=5 and t=7.5, so the framing feels unsteady.",
+      "In its favour, the captions are bold, a bit larger, and placed at about 66-70% height, clear of the bottom UI and the right-side buttons."
+     ],
+     "framing": 2,
+     "captions": 3,
+     "overall": 2
+    },
+    "bare": {
+     "defects": [
+      "Captions sit low in every captioned frame, at about 79-83% of frame height (y about 1525-1590 of 1920), e.g. t=0 'What we do know is,' and t=12.5 'They have become frightened of being wrong.'. That is inside the bottom zone where TikTok, Reels, Shorts and LinkedIn's full-screen viewer draw description text and controls. The empty black band just under the picture (y about 1350-1500) was free and would have been safer.",
+      "The speaker picture fills only the middle ~55% of the frame (about y 300-1350). The top ~15% and the bottom ~30% are flat black, so the face is small on a phone (head is about one third of the width).",
+      "Top subtitle line 'Do schools kill creativity? · TED' is about 25 px tall, too small to read on a phone. The title band at y about 150 also sits under the top app UI on TikTok and Reels.",
+      "No caption at t=17.5, t=22.5 and t=32.5 (row 1 frame 8, row 2 frames 2 and 6), so the lower third is an empty black box in those moments.",
+      "Caption type is regular weight and fairly small (about 50-55 px font) for a vertical clip. It is legible on black, but it doesn't stand out.",
+      "Picture is soft from upscaling, and the gradient at its bottom edge cuts off the gesturing hand at t=5 and t=12.5."
+     ],
+     "framing": 4,
+     "captions": 3,
+     "overall": 3
+    },
+    "why": "A looks like a finished, deliberate LinkedIn layout. A name card sits at the top, the speaker is framed steadily with clean headroom and no clipped head, and the captions are high-contrast on solid black with good two-line breaks. Its main problem is caption height: at about 80% of frame height they run into the platforms' bottom overlay zone. Moving them up into the empty black band under the picture would fix that, and the template also leaves a lot of dead black space. B fills the frame and keeps its bold captions in the safe zone, but its framing is not postable as is. The head is cropped at the top in several frames, the face hits the left or right edge at t=0, 17.5, 32.5 and 35, and the 3x blow-up is visibly soft. Its outlined captions over the light shirt are less legible, and they flash in 1-3 word fragments. A needs one caption nudge, while B needs reframing, so A is the better one to post."
+   },
+   {
+    "task": "ted-linkedin",
+    "lens": "qa",
+    "better": "bare",
+    "vidx": {
+     "defects": [
+      "The punch-in is too tight. The head touches or is clipped by the side frame edge at frame 1 (0s, left), frame 8 (17.5s, right side of head and ear cut), frame 13 (30s, left), frame 14 (32.5s, right), frame 15 (35s, right) and frame 17 (40s, left).",
+      "Almost no headroom: the top of the hair touches the top edge at frame 3 (5s), frame 7 (15s) and frame 15 (35s), and in the cut frame at 4.57s.",
+      "The picture is visibly soft and blurry throughout from the heavy upscale of a small crop. Hair, skin and glasses edges are smeared, much softer than A.",
+      "Jump cut at 4.57s: the head jumps from centered and smaller (2.5s) to larger and shifted right (cuts-B frame). The scale change is noticeable.",
+      "Hands are cut by the bottom edge at frames 3, 7, 9, 11 and 12. This is minor.",
+      "Captions sit over the light blue-grey shirt and neck at about 66-70% of the height, close under the chin at frame 7 (15s) and frame 14 (32.5s). White text on a light shirt depends entirely on the outline.",
+      "Caption chunks are very short and fragmentary, for example the single word 'not' at 5s and 'people out' at 27.5s. The yellow highlight is inconsistent: the whole chunk is yellow at 2.5s, 10s and 27.5s, but only some words elsewhere.",
+      "No speaker name or title card at any point. This is a context gap rather than a hard defect."
+     ],
+     "framing": 2,
+     "captions": 3,
+     "overall": 2
+    },
+    "bare": {
+     "defects": [
+      "Black zones: the picture fills only a band from about 16% to 70% of the height and fades to black. The top ~16% (name/title) and bottom ~30% (captions) are flat black in every frame, so about 45% of the 9:16 frame is unused picture.",
+      "The title subline 'Do schools kill creativity? · TED' is tiny, about 2% of frame width in cap height. It is hard to read on a phone in all 18 frames.",
+      "No caption on screen at frame 8 (17.5s), frame 10 (22.5s) and frame 14 (32.5s). The speaker's mouth looks closed at 22.5s and 32.5s, so these are probably pauses, but 3 of 18 sampled frames are caption-less.",
+      "The speaker's gesturing hand is cut off by the bottom fade at frame 3 (5s) and frame 6 (12.5s). This is minor.",
+      "Shoulders are cut by the side edges throughout. This is normal for a medium shot and not serious.",
+      "Minor: one-line captions (frames 1, 16, 17) sit at a slightly different height from two-line captions, so the caption block shifts a little between lines."
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "why": "A keeps the speaker cleanly framed, with good headroom and the head never touching an edge. The picture is sharper, and the captions are large, high-contrast and sit in their own black zone, so they never come near the face. Its main weakness is the black zones top and bottom (about 45% of the frame), plus a tiny subline and three sampled frames with no caption, probably pauses. B fills the vertical frame but does it with an over-tight, upscaled punch-in. The image is soft and blurry, the head is clipped at the side or top edges in about a third of the sampled frames, there is a noticeable scale jump at the 4.57s cut, and the captions are fragmentary and sit on the shirt just below the chin. A is the safer clip to post."
+   },
+   {
+    "task": "tim-tiktok",
+    "lens": "editor",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Frame 4 (7.5s): the 9:16 crop misses the face. The speaker is jammed against the right edge, the side of his head is cut off, and about 60% of the frame is empty red wall on the left.",
+      "Frame 2 (2.5s): in this wide stage shot the speaker is a tiny figure, the top ~35% of the frame is a dark stage screen, and a truncated 'Tim' lower-third fragment from that screen shows at the top-right edge.",
+      "Frame 12 (27.5s) and the cut at 28.2s: in the wide shot the subject is small and the caption 'I write the blog Wait But Why.' sits over his torso. The 28.2s cut stays on almost the same wide angle with the same caption on screen, so it plays as a visible jump cut 1.6s before the end.",
+      "Across the clip the picture is soft from upscaling a narrow crop of 16:9 footage. This shows most in frames 2, 10 and 12 and in the post-cut frames.",
+      "Frame 1 (0s): the top of the head is trimmed by the frame edge. This is acceptable for a close-up but tight.",
+      "Frame 1 caption breaks unevenly: the first line is only 'That', followed by 'did not happen.'",
+      "Captions are small but readable (roughly 55px cap height on 1920). They sit at about 64-72% of the frame height, clear of the TikTok bottom description area and the right-side button rail, and on the chest rather than the face. The white text with a black outline and yellow keyword highlights holds up over the red stage (frame 2) and the busy audience shot (frame 10)."
+     ],
+     "framing": 3,
+     "captions": 4,
+     "overall": 4
+    },
+    "bare": {
+     "defects": [
+      "Every frame: the 16:9 source sits in a band covering only about 32% of the frame height (roughly y 23-55%). Above and below is a near-black blurred fill, so about two-thirds of the vertical screen is dead space. It does not read as native vertical.",
+      "The speaker is small throughout. In the close shots (frames 1, 2, 6, 7) his face is only about a tenth of the frame width, and in the wide shots (frames 4 and 5, 7.5-10s) he is a few pixels tall and illegible on a phone.",
+      "Frames 11 and 12 (25-27.5s): in the wide slide shot the speaker is a small figure at the right side of the band, and the large blank slide dominates.",
+      "Frames 3, 5, 8 and 9 (5s, 10s, 17.5s, 20s): no caption on screen, so a third of the sampled frames are a small cutaway band floating in darkness with nothing in the lower half.",
+      "No edits at all (cuts_at is empty). It is a straight 30s lift with no tightening, so audience cutaways and pauses (frames 3, 5, 8) stay in and the pace drags visually.",
+      "Captions themselves are clean: bold all-caps white text, yellow on the active line, with very high contrast on the dark fill. They are well sized (about 58px), have balanced two-line breaks, sit at about 59-68% height clear of the platform UI, and never cover a face."
+     ],
+     "framing": 2,
+     "captions": 4,
+     "overall": 2
+    },
+    "why": "A is a proper full-bleed 9:16 crop with the speaker's face large and centered in most frames (1, 3, 5-9, 11), which is what performs on TikTok. Its problems are local: one bad crop at 7.5s, small subjects in the two wide shots, general softness from the upscale, and a likely jump cut at 28.2s. B uses a letterboxed band with a dark blurred fill. The speaker is tiny, roughly two-thirds of the screen is dead dark space, a third of the sampled frames have no caption, and there are no cuts to tighten it. Captions are roughly equal in quality: both are legible, high contrast and clear of the platform buttons and faces, with B's slightly cleaner on its dark background. That does not offset B's much weaker framing. A is close to postable after fixing the 7.5s crop. B would need re-framing."
+   },
+   {
+    "task": "tim-tiktok",
+    "lens": "qa",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Every frame is soft and slightly blurry. A 16:9 source was cropped hard and scaled up to fill 1080x1920, and it shows most on the close-ups at 0s and 10s and on the audience shot at 22.5s.",
+      "2.5s: the speaker is a tiny figure in a wide shot of the hall. The top third of the frame is the venue screen, where a torso is cut by the right edge and the 'Tim' name text is cut off at the right edge.",
+      "7.5s: the speaker's head is pushed against the right edge, so the back of his head and his ear are cut off, with a large empty red area on the left.",
+      "22.5s: in the audience reaction shot, the woman with glasses at the left edge has half her face cut off by the frame. The caption sits over the laps of the audience.",
+      "Cut at 28.2s: the 27.5s frame and the frame just after the cut are the same wide angle with the slide. The speaker jumps from mid-stage with his arm out to walking by the slide, which reads as a jump cut. The same caption, 'I write the blog Wait But Why.', shows on both sides of the cut, so the line may repeat. The last piece is only about 1.6s long.",
+      "15s: no caption is visible (the speaker is smiling and looking down, so this may be a pause).",
+      "0s and 10s: the top of the head is trimmed by the top edge (minor, normal for a tight close-up).",
+      "Captions are fairly small for TikTok (about 50px tall at 1080 wide). They sit at about 66 to 70% of the frame height over the speaker's chest. They are readable thanks to the outline, and none covers a face."
+     ],
+     "framing": 3,
+     "captions": 4,
+     "overall": 3
+    },
+    "bare": {
+     "defects": [
+      "Wrong aspect ratio for the content: the 16:9 source is letterboxed inside 1080x1920, so the picture fills only about 31% of the height (a band from roughly 23% to 54%). Dark blurred bars fill the rest of the frame in every one of the 12 sampled frames.",
+      "The speaker is very small throughout. In the wide shots at 10s, 12.5s, 25s and 27.5s he is a figure only a few percent of the frame tall, which is close to unwatchable on a phone.",
+      "No caption is visible at 5s (audience), 10s (wide hall), 17.5s (audience) or 20s (speaker bent over laughing), 4 of 12 sampled frames. These may be laughter pauses, but the clip shows long stretches with no text.",
+      "There are no edits in the clip (cuts_at is empty), so it is one 30s take with nothing reframed for vertical.",
+      "Captions themselves are good: bold uppercase, large, with yellow emphasis, placed in the lower blurred bar, clear of every face and easy to read.",
+      "5s and 17.5s: audience members are cut by the edges of the 16:9 picture (source framing, minor)."
+     ],
+     "framing": 2,
+     "captions": 3,
+     "overall": 2
+    },
+    "why": "A is a true vertical reframe. It keeps the speaker large and mostly centered and has a caption in 11 of 12 sampled frames. Its defects are local: a soft upscaled image, a tiny speaker in the 2.5s wide shot, a head cut off at the right edge at 7.5s, a half face at the left edge at 22.5s, and a jump cut at 28.2s. B is a letterboxed 16:9 picture with blurred bars filling about two thirds of the frame and a tiny speaker throughout, and 4 of 12 sampled frames have no caption. B's captions are bigger and better placed, but its framing fails the 9:16 brief, so A is the better clip to post."
+   },
+   {
+    "task": "greta-square",
+    "lens": "editor",
+    "better": "bare",
+    "vidx": {
+     "defects": [
+      "Frame 3 (5.0s): unbalanced line break, 'Yet,' sits alone on the top line over a much longer 'you all come to us'; 'us' also runs over the mic stem",
+      "Frames 15-16 (35.0-37.5s): one phrase is split across two caption cards ('and fairytales / of eternal' then 'economic growth.'), so 'of eternal' hangs on screen on its own for a beat",
+      "Frames 9-10 (20-22.5s) and 11-12 (25-27.5s): the same caption stays on through 2.5s+ of pause and expression changes. That is acceptable but feels static, and frame 10 looks like mid-speech under a held card",
+      "Frame 6 (12.5s): 'dreams' and frame 7 'words.' run over the mic stem and braid; it stays readable thanks to the dark outline, but it adds clutter",
+      "Frame 3: her hand and a sheet of paper intrude at the bottom-left corner (a side-effect of the source crop)",
+      "All frames: the source is soft and upscaled, with visible compression blur on the face (shared with B, can't be fixed)",
+      "No source or speaker credit anywhere for third-party news footage"
+     ],
+     "framing": 4,
+     "captions": 3,
+     "overall": 4
+    },
+    "bare": {
+     "defects": [
+      "Frames 2, 5, 9, 12, 16 (2.5, 10, 20, 27.5, 37.5s) show no caption. Most look like dramatic pauses (eyes down, lips pressed), but in frame 16 her mouth is open as if speaking near the end with nothing on screen. That needs a check with audio",
+      "Bottom credit line ('Greta Thunberg · UN Climate Action Summit 2019 · PBS NewsHour') is very small (about 2% of frame height, roughly 8-9pt on a phone) and sits only about 4% from the bottom edge",
+      "Frame 1 (0s): the credit text 'UN Climate Action' runs over the white sheet of paper at bottom-left, which lowers its contrast",
+      "Frame 3 (5.0s): a partly cropped fist intrudes at the left edge mid-frame and distracts",
+      "Frame 14 (32.5s): weak break 'And all you can talk / about is money' splits the verb phrase; frame 15 top line ends on 'of'",
+      "Frame 4 and frame 13: caption ends run into the mic stem (minor, still readable)",
+      "All frames: the source is soft and upscaled, with compression blur (shared with A)"
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "why": "Both clips use the same static centre crop of the 16:9 source: eyes near the upper third, comfortable headroom and the face always clear of captions. On framing they are effectively tied, and both carry the same soft, upscaled source and a stray hand in frame 3. They also share the same caption style: bold white rounded sans with a dark outline, about 5% of frame height, yellow keyword emphasis, two lines in the lower quarter over the torso. Both stay legible over the pink shirt, and nothing in a square feed post covers them. The difference is in how the captions are chunked. B keeps phrases whole ('Yet, you all / come to us', 'We are in the beginning / of a mass extinction.', 'and fairy tales of / eternal economic growth.'). A leaves 'Yet,' alone on a line and splits 'of eternal | economic growth.' across two cards, and an editor would fix both before posting. B also credits the footage source, which is good practice for news material, though the credit line is tiny and tight to the bottom edge. B's risk is several caption-less frames. Most look like the speaker's deliberate pauses, but the final sampled frame may be uncaptioned speech and should be checked with audio. On balance B is slightly more polished and closer to ready to post. The margin is modest."
+   },
+   {
+    "task": "greta-square",
+    "lens": "qa",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Frame 3 (5.0s): the caption line break is uneven. 'Yet,' sits alone on line 1 and 'you all come to us' fills line 2.",
+      "Frames 15-16 (35.0-37.5s): one phrase is split across two caption cards. 'and fairytales / of eternal' ends on a dangling word, and 'economic growth.' finishes it on the next card.",
+      "Frame 9 (20.0s): very little headroom. The top of her hair nearly touches the top edge, though the head is not cut.",
+      "Frame 3 (5.0s): a fragment of her hand or paper pokes in at the bottom-left edge (minor).",
+      "All frames: the picture is soft and looks upscaled, with mushy facial detail. B has the same source softness."
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "bare": {
+     "defects": [
+      "No caption on screen in 5 of 16 samples: frames 2 (2.5s), 5 (10.0s), 9 (20.0s), 12 (27.5s) and 16 (37.5s). In frame 16 her mouth is wide open mid-speech, so at least the ending looks uncaptioned. Frames 2 and 5 may be pauses, but the brief asks for burned-in captions and B leaves long uncaptioned stretches.",
+      "All frames: a lower credit line ('Greta Thunberg · UN Climate Action Summit 2019 · PBS NewsHour') is burned in very small, about 25-30 px at 1080. It is hard to read on a phone and stacks extra text under the captions.",
+      "Frame 1 (0s): the credit line runs over a white sheet of paper at bottom left, and 'UN Climate' loses contrast there.",
+      "Frame 3 (5.0s): her gesturing hand is cut off by the left frame edge.",
+      "Frame 9 (20.0s): tight headroom, with her hair close to the top edge.",
+      "All frames: the picture is soft and looks upscaled, the same as A."
+     ],
+     "framing": 4,
+     "captions": 3,
+     "overall": 3
+    },
+    "why": "Both clips are correct 1080x1080 squares about 40 s long with no cuts, no bars and no frozen frames. Both frame her well in a medium close-up with the face clear of the captions. The difference is in the captions. A has a readable caption in every sampled frame, with consistent keyword highlights; its only issues are two awkward line or card breaks. B has no caption in 5 of 16 samples, including the final frame where she is visibly speaking, and it adds a tiny credit bar on every frame that is hard to read on a phone and clutters the bottom. B's line breaks are cleaner, but for a brief that asks for burned-in captions, A's full coverage makes it the better clip to post."
+   },
+   {
+    "task": "keynote-exact",
+    "lens": "editor",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Framing (all 24 frames, same as A): the source wide layout is unchanged. The speaker is a tiny box in the lower left, his face around 50 px tall, with no cuts or reframing on the key moment.",
+      "t=0, 2.5 and 5.0: the slide is empty black for about the first 6 to 7 seconds, and the React Foundation logo only appears by t=7.5. That is a weak visual hook for a highlight, where A reveals the logo by t=2.5.",
+      "Captions sit low. The lower line ends at y of about 1025, a bottom margin of about 50 px (4.6%), well inside the area where the YouTube progress bar and controls appear (e.g. t=0, 10, 57.5).",
+      "t=20: a single caption line about 1,135 px wide starts at x of about 675, only about 85 px right of the speaker inset's edge. It is clear of the box, but tight.",
+      "The text has wide letter-spacing, which uses up width. Most blocks still fit in two short lines.",
+      "Strengths: bold captions about 55 to 60 px tall with a dark edge, a consistent two-line block of about 30 characters or fewer per line, yellow and cyan keyword highlights (t=20, 22.5, 47.5, 52.5), and placement centred at x of about 1245, clear of the speaker's face. They are clearly more legible than A's."
+     ],
+     "framing": 3,
+     "captions": 4,
+     "overall": 3
+    },
+    "bare": {
+     "defects": [
+      "Framing (all 24 frames, and the same in B): this is the untouched program feed. The speaker is a small picture-in-picture box in the lower left, about 1/4 of the frame wide, with his face around 50 px tall. Most of the frame is the dark slide. There are no cuts and no punch-in on the announcement, so the person is hard to read on a phone.",
+      "Captions in every frame are small and thin: a regular weight about 40 px tall on 1080 (about 3.7% of height), with no outline or box. That reads fine on desktop but too small when a landscape video plays on a phone.",
+      "Lines run long, up to about 50 characters and about 1,185 px wide (62% of the frame), e.g. t=2.5/5.0 'that we have officially formed the React Foundation.' and t=55/57.5. That is long to read in one glance.",
+      "t=7.5: no caption on screen mid-clip, so the captioning has a visible gap.",
+      "t=27.5: the caption is drawn dim grey instead of white, apparently caught mid-fade, so its contrast drops.",
+      "t=0: the slide is empty black, so the opening frame is about 85% dark with only the small speaker inset. The logo reveal arrives by t=2.5.",
+      "Bottom margin is about 70 px (6.5%), under the usual 10% safe line, so it may touch the YouTube progress bar when the player controls show. Captions do stay clear of the speaker's box: they are centred at x of about 1260."
+     ],
+     "framing": 3,
+     "captions": 3,
+     "overall": 3
+    },
+    "why": "Both clips are 60.0 s long, 1920x1080, a single uncut take of the same program feed, so the framing is identical. A small speaker sits in a lower-left box in both, and neither reframes. The visible difference is the caption design. B's captions are bold, about 50% larger, edged, and kept to short two-line blocks with keyword highlights, so they stay legible even on a phone. A's are thin, about 40 px tall, and run up to about 50 characters per line. A also has a caption gap at 7.5 s and a dim, mid-fade caption at 27.5 s. A's real advantage is a faster visual hook: the logo appears by 2.5 s, while B shows a black slide for about 6 to 7 s. A also has a slightly safer bottom margin, about 70 px against B's 50 px. Caption legibility affects every frame, so B is the better one to post. Before posting, B should lift its captions about 50 to 60 px, and ideally trim or cover the blank-slide opening."
+   },
+   {
+    "task": "keynote-exact",
+    "lens": "qa",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Frames 1-3 (t=0-5s): the slide panel is empty black, so about half the frame is blank for the first ~7s. This makes a slow opening for a highlight.",
+      "All frames: the speaker appears only as a small inset at bottom-left (face about 60 px tall), the same as A. Nothing was reframed for a highlight.",
+      "Some caption line breaks are uneven and leave short lines: frame 6 'technologies / in software history,', frame 13 'So here / is my invitation to you.', frame 22 'it will always belong to you, / crazy,'.",
+      "Captions sit low: the bottom line is about 6% (~60 px) above the frame bottom, so the YouTube control bar may cover it when visible. Minor.",
+      "Frame 13 (t=30s): the slide goes from logo-only (frame 12) straight to a sponsor slide caught mid-build ('Expo' half faded in). This is probably a join within the static wide shot. No cut was detected, and a jump in the speaker's pose cannot be confirmed from stills.",
+      "The yellow keyword highlight lands on arbitrary words ('independent', 'community-driven', 'belong to you'). Style nit.",
+      "No black bars, wrong aspect ratio or frozen frames. The clip is 60.0s at 1920x1080 as the brief asks."
+     ],
+     "framing": 3,
+     "captions": 4,
+     "overall": 4
+    },
+    "bare": {
+     "defects": [
+      "All frames: the captions are small and thin. Cap height is about 30 px at 1080p (around 3% of frame height), in a regular weight with only a soft shadow. They read fine on a desktop but will be hard to read on a phone.",
+      "Frame 4 (t=7.5s): no caption on screen.",
+      "Frame 12 (t=27.5s): the caption is caught mid-fade, so it renders dim grey with low contrast.",
+      "Frame 2 (t=2.5s): the slide title is caught mid-reveal, with a white smeared streak across 'FOUNDATION'. This is the source animation, but in a still it looks like a glitch.",
+      "All frames: the speaker appears only as a small inset at bottom-left (face about 60 px tall). The slide panel takes up most of the frame and nothing was reframed for a highlight.",
+      "Frame 1 (t=0s): the slide panel is empty black.",
+      "Frames 23-24 (t=55-57.5s): the speaker drifts to the left edge of the inset. The speaker is close to that edge but not cut off.",
+      "No black bars, wrong aspect ratio or frozen frames. The clip is 60.0s at 1920x1080 as the brief asks, with no picture cuts."
+     ],
+     "framing": 3,
+     "captions": 3,
+     "overall": 3
+    },
+    "why": "Both clips meet the spec exactly (60.0s, 1920x1080, no bars, no detected picture cuts). Both use the same full-stage layout: a large slide panel with the speaker as a small, uncut inset at bottom-left. Their framing is the same and neither reframes the speaker for a highlight. The captions decide it. B's are bold, outlined, about 1.5x larger, in short two-line chunks, and stay readable at phone size in every frame. A's are thin and small (~30 px cap height), missing at 7.5s and dimmed mid-fade at 27.5s. B's weaker points are minor: about 7s of blank slide at the start, a few uneven line breaks, and captions sitting slightly low. B is the better one to post."
+   },
+   {
+    "task": "panel-exchange",
+    "lens": "editor",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Name labels in frames 1-9 ('Jerry Liu - LlamaIndex', 'Tuhin Srivastava - Baseten') are tiny, about 20px cap height at 1080 wide. They are white with a heavy outline on a pale wall, and the outline fills the letter counters, so they will not read on a phone and look unfinished.",
+      "Wide shot in every frame. About the top 25% of the frame is blank wall above the speaker's head, and faces fill only about 10% of the frame height, small for vertical video.",
+      "The cut at 20.6s (frame 8 to frame 9) is a jump cut on Tuhin with almost the same framing. His body pops in place with no punch-in to hide it, and his name label shows again (frame 9, cuts-A right image) even though it was shown at 13.27s, which looks like a mistake.",
+      "Neighbouring panelists show at the edges: the purple cushion and chair on the left in frames 1-5, and a dark trouser leg and white shoe on the right in frames 6-18.",
+      "Frames 6-18: the captions sit over Tuhin's white trousers, for example frames 6, 11 and 13. They stay readable only because of the thick black outline.",
+      "Only one speaker change (Jerry about 13s, then Tuhin about 32s) and no cut back or reaction shot, so on screen it plays as two monologues rather than an exchange."
+     ],
+     "framing": 3,
+     "captions": 4,
+     "overall": 3
+    },
+    "bare": {
+     "defects": [
+      "Captions are about 30% smaller than A's and the lines are longer. Several lines span about 10-90% of the width, for example frame 5 'I've been wrong twice already', frame 3 'constrained agent use cases.' and frame 10 'We launched an AI chatbot'. At 72-76% of the frame height their right ends run into the TikTok and Reels right-side buttons.",
+      "The caption block sits low, ending at about 76% of the height, so it is close to the platform's username and description overlay at the bottom.",
+      "Frames 1-3: the second caption line ('that we're talking to', 'into these agents') sits on Jerry's raised white sneaker, which lowers contrast. Only a thin outline separates text from shoe.",
+      "Mike's gesturing hand is cut off by the right edge in frames 13, 16, 17 and 18.",
+      "A neighbouring panelist's grey sleeve and chair show along the left edge in every Mike frame (5-18). Mike sits right of centre, with his head at about 62% of the width.",
+      "Wide shot like A, with faces filling only about 10% of the frame height. Mike's shoes touch the bottom edge in frames 5-8, and the punched-in Mike frames look soft (frames 17-18).",
+      "Jerry is on screen for only about 9s, then one unbroken 36s Mike shot with no cut back, so it reads as a monologue more than an exchange."
+     ],
+     "framing": 3,
+     "captions": 3,
+     "overall": 3
+    },
+    "why": "The framing is a tie. Both are wide, soft, seated shots at almost the same scale, with neighbours showing at the edges. B's Mike shot has a better backdrop but cuts off his gesturing hand. Captions decide it. A's captions are larger and bolder, use short two-line blocks within about 20-80% of the width, and sit at about 67-71% of the height. That keeps them clear of faces, the right-side buttons and the bottom overlay on every platform. B's captions are smaller and some lines run to about 90% of the width at 72-76% height, where they clash with the TikTok and Reels buttons. B is more polished elsewhere: a clean name tag on a dark pill that fades out, karaoke-style word highlighting, and no jump cut. A has a clogged, unreadable name label and a visible same-shot jump cut at 20.6s that shows the label again. On balance A is safer to post as is: replacing or removing its tiny label is a small fix. B needs its captions re-wrapped and enlarged."
+   },
+   {
+    "task": "panel-exchange",
+    "lens": "qa",
+    "better": "bare",
+    "vidx": {
+     "defects": [
+      "Jump cut at 20.6 s (frame 8 at about 18.75 s to frame 9 at about 21.25 s, and cuts-A right): Tuhin to Tuhin from the same angle and framing, so his pose visibly jumps. The name label fading back in on frame 9 makes the jump more obvious.",
+      "Loose wide framing in all 18 frames: full-body shots with the head starting about 21-25% down the frame, leaving the top quarter as empty wall. Faces are small for a vertical clip (roughly 130 px wide at 1080).",
+      "Tuhin segment (frames 6-18, about 13-45 s): another panelist's black trouser leg and white sneaker are cut by the right frame edge (clearest in frames 7-12).",
+      "Jerry segment (frames 1-5): the neighbouring chair and purple cushion are cut by the left edge. This is clutter, not a person.",
+      "Name labels ('Jerry Liu · LlamaIndex' in frames 1-4, 'Tuhin Srivastava · Baseten' in frames 6-9) are small, about 27 px cap height. Their heavy black outline makes the letters run together, so the text looks smudged and is hard to read.",
+      "Captions are white text over Tuhin's white trousers (frames 6-18) and just above Jerry's white sneakers (frames 1-5). They stay legible only because of the black outline.",
+      "Lopsided exchange in picture: Jerry is on screen for 13 s, then a single static Tuhin shot holds for 32 s with no cutaway back to Jerry."
+     ],
+     "framing": 3,
+     "captions": 4,
+     "overall": 3
+    },
+    "bare": {
+     "defects": [
+      "Mike segment (frames 5-18, about 8.8-45 s): a sliver of the neighbouring panelist (grey-green sleeve and a hand) is cut by the left frame edge for the whole 36 s.",
+      "Mike's gesturing hand or arm touches or is cut by the right edge in frame 13 (about 31 s), frame 16 (about 38.75 s), frame 17 (about 41.25 s) and frame 18 (about 43.75 s), where his left arm is sliced at the edge.",
+      "Mike's sneakers sit right at the bottom edge in several frames (frames 5, 9-18), with almost no foot room.",
+      "Lopsided exchange in picture: Jerry gets only 8.8 s (frames 1-4), then Mike holds a single shot for 36 s with no return to Jerry.",
+      "Captions are slightly small for a 1080x1920 vertical, about 40 px cap height. Some lines sit over white sneakers or the white T-shirt area (frames 1-2 'that we're talking to' over Jerry's shoe) and rely on the outline for legibility.",
+      "Name pill is caught mid-fade in frame 4 (about 8.75 s) and looks washed out. This is a transition right before the cut, not a lasting fault.",
+      "Name labels are small (about 30 px text) but clean and high-contrast on a dark pill."
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "why": "Both clips are 45 s, fill 1080x1920 with no bars, have no frozen or broken frames, and burn in captions on every sampled frame without covering a face. B frames its main speaker tighter, so faces are larger and less empty wall shows. Its single cut (8.8 s) changes both speaker and angle cleanly, and its name pills are crisp. A is looser and wider throughout, its outlined name labels are small and smudged, and it has a same-angle jump cut of Tuhin at 20.6 s. B's faults are a neighbour's sliver at the left edge, Mike's gesturing arm cut at the right edge late in the clip, slightly smaller captions, and Jerry's short 8.8 s share. Those are milder than A's jump cut and loose framing, so B is the better one to post."
+   },
+   {
+    "task": "mandarin-vertical",
+    "lens": "editor",
+    "better": "bare",
+    "vidx": {
+     "defects": [
+      "No people and no moving element: all 16 frames are the same static slate (title, small grey section label, caption), with an empty band from about 15% to 48% of the height and another across the bottom 30%. It reads as a placeholder, not a designed frame.",
+      "Frame 11 (t=25 s) is a dead frame with only the title on screen: no caption and no section label.",
+      "Captions are cut by character count, not by phrase, and often span two sentences. Frames 4-5 (t=7.5-10 s): '兔子不会发出笑声 / 如果您在参观兔子'. Frame 6 (12.5 s): '园区时听见明显 / 不来自游客方向的'. Frames 7-8 (15-17.5 s): '笑声离开园区前请 / 把地图上的虚线撕', which splits 撕下来. Frames 9-10 (20-22.5 s): '下来握住在彻底离开'. Frame 12 (27.5 s): '矛盾意味着没有'. Frame 14 (32.5 s): the break after 并 splits 并没有.",
+      "Punctuation is inconsistent: only frame 14 has a comma, and every other caption has none.",
+      "The section label flickers. '什么是规则怪谈?' shows in frames 1-2 and is gone in frame 3 (t=5 s) while the same caption '是一种网络 / 恐怖文学形式' is still up.",
+      "The section labels ('《动物园规则怪谈》游客守则', '规则互相矛盾', '没有真相') are tiny and low contrast, roughly 38 px tall on a 1080-wide frame, so they read weakly on a phone.",
+      "The top title '规则怪谈' sits about 12% from the top (about y 190-260 of 1920), close to the TikTok/Reels top tab bar."
+     ],
+     "framing": 2,
+     "captions": 3,
+     "overall": 2
+    },
+    "bare": {
+     "defects": [
+      "No people. It is an audiogram (waveform, title block, attribution) with nothing else moving besides the waveform. That fits LinkedIn and IG, but it is still thin for TikTok.",
+      "Frame 14 (t=32.5 s) has no caption and a nearly flat waveform, a short dead beat, though the waveform keeps the frame from looking empty.",
+      "The waveform ends are cut flat at the edges of its box. Frame 9 (t=20 s) has a large blob sliced off at the right end, and frames 6, 11 and 12 also look cropped at the edges. The waveform spans about x 90-990, so its right end runs under the TikTok/Reels right-hand button rail at around y 900.",
+      "Captions are plain white with no outline and no keyword emphasis, at about 56 px per character. That is legible on the solid dark background but smaller and less punchy than typical short-form captions.",
+      "The attribution footer 'CC BY-SA 4.0' is tiny (about 20 px) and sits at about 80% of the height (y≈1525), inside the zone covered by the bottom username and description overlay on every platform. It will be unreadable or hidden, so the credit should also go in the post text."
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "why": "Neither clip shows a person; both are 40 s at 1080x1920 with no picture cuts, so the choice comes down to layout and captions. B is the one I would post. It is a finished audiogram: a strong title block with subtitle and divider kept clear of the top UI, a waveform that gives motion, attribution, and short captions broken at phrase boundaries ('听见明显不来自 / 游客方向的笑声', '请把地图上的虚线 / 撕下来握住') at about 66% height, clear of the bottom UI and the right-hand buttons. A's captions are styled better for social use, with larger text, a black outline and yellow keywords. But they are cut by character count and run across sentences ('笑声离开园区前请 / 把地图上的虚线撕'). A also leaves most of the frame empty and static, has a fully blank frame at 25 s, and its section label flickers. B's flaws are smaller: plainer and smaller captions, waveform ends cut flat, a footer hidden by the platform UI, and one caption gap at 32.5 s."
+   },
+   {
+    "task": "mandarin-vertical",
+    "lens": "qa",
+    "better": "bare",
+    "vidx": {
+     "defects": [
+      "Static picture across the whole clip: a flat dark slate with text only and nothing moving in any of the 16 frames (0 to 37.5s). It reads as a frozen slide, not video.",
+      "About half the frame is unused in every frame. The bands between the title and the section label (about 15% to 48% of the height) and below the caption (about 70% to 100%) are empty.",
+      "Frame 11 (25.0s) shows nothing but the title: no caption and no section label. Because the clip has no waveform, there is no sign of whether this is a pause or a caption gap.",
+      "Frame 3 (5.0s): the grey section label '什么是规则怪谈?' disappears while the caption from frame 2 ('是一种网络 / 恐怖文学形式') stays on screen, so the label drops out inconsistently.",
+      "The caption pages ignore sentence and word boundaries. Frames 4-5 (7.5-10s) show '兔子不会发出笑声 / 如果您在参观兔子', where the end of one sentence and the start of the next share a page. Frame 6 (12.5s) shows '园区时听见明显 / 不来自游客方向的'. In frames 7-8 the word '撕下来' is split across pages ('…虚线撕' then '下来握住…' in frame 9). Frame 12 (27.5s) breaks after '没有'. With almost no punctuation, the captions are hard to follow.",
+      "The yellow keyword highlight lands on fragments taken from a neighbouring sentence. In frames 4-5 the '笑声' at the end of line 1 belongs to the next sentence, and in frames 7-8 the '笑声' at the start of the page belongs to the previous one.",
+      "The grey section labels ('《动物园规则怪谈》游客守则', '规则互相矛盾', '没有真相') are small (about 40px tall at full resolution) and low in contrast, so they are marginal on a phone. The title '规则怪谈' is also small for a header (about 60px)."
+     ],
+     "framing": 3,
+     "captions": 3,
+     "overall": 3
+    },
+    "bare": {
+     "defects": [
+      "Frame 14 (32.5s) has no caption. The waveform there is nearly flat, so this is probably a pause, but the caption area is blank for that moment.",
+      "The captions are plain white with no outline or shadow and fairly small (about 55px tall at full resolution). They read fine on the flat dark background but are smaller than typical vertical-video captions.",
+      "The credit line at the bottom ('文字与音频：维基百科 · CC BY-SA 4.0') and the subtitle under the title ('维基百科 · 中文朗读') are tiny (about 25-30px), low-contrast grey or blue text that is close to unreadable on a phone.",
+      "The lower third (below the caption at about 72% of the height) holds only the faint credit line, so the composition is a little top-heavy.",
+      "The background is static apart from the waveform. The layout is the same in all 16 frames, so the only motion is the waveform."
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "why": "Both clips are 40.0s at 1080x1920 with no cuts, no faces and no bars, so the difference comes down to layout and captions. B looks like a finished audiogram. Its animated waveform gives the picture motion, it has a clear title block, and its captions are split into short phrases that are easy to read. Its one blank caption (32.5s) falls where the waveform shows a pause. A is a static, mostly empty slate. Its caption pages run sentences together and split a word across pages ('撕|下来' in frames 8-9). It also has an unexplained blank frame at 25.0s and a section label that drops out at 5.0s. A's caption text is bigger and outlined, but that does not make up for the broken chunking and the frozen-slide look."
+   },
+   {
+    "task": "sports-montage",
+    "lens": "editor",
+    "better": "bare",
+    "vidx": {
+     "defects": [
+      "Skate shots are cropped to fill 16:9 from low-res 4:3 footage: heavy upscale softness and blockiness, worst at 10s and the 11.0s cut (smeared, blocky skater)",
+      "Thin black vertical bars stay on the frame edges of the skate shots: right edge at 5s, both edges at 7.5s, left edge at 10s and at the 12.0s cut",
+      "Cut at 4.0s: the skater's head is cut off by the top edge, with a ghosted double image of the skater from a source blend",
+      "Cut at 6.0s: the skater's feet and board run off the bottom-left corner",
+      "15s: extreme close-up of hands lifting someone, soft and unreadable with no clear subject",
+      "12.5s: the boxer's back fills the left half, partly hidden behind the ring corner post, and his opponent is hidden",
+      "0s opening frame: the skater stands at the left edge, beside a dark black block in the left foreground",
+      "Thing done well: it ends on the boxing winner with his arm raised at 17.5s, a strong closing image",
+      "No captions or text (fine for a music-only montage)"
+     ],
+     "framing": 2,
+     "captions": 5,
+     "overall": 3
+    },
+    "bare": {
+     "defects": [
+      "Every skate shot (0s, 2.5s, 7.5s, 12.5s, 15s, 17.5s and the cuts at 1.0, 5.0, 7.0, 8.5, 9.5, 10.5) is 4:3 footage pillarboxed inside blurred side panels, so about a quarter of the 16:9 frame is soft filler on roughly half the montage",
+      "17.5s frame is a motion-blurred whip-pan across the crowd with the subject indistinct, a weak late frame",
+      "Cut at 2.0s boxing shot: a spectator's bald head intrudes in the bottom-right corner and a ring post splits the frame",
+      "0s opening skate frame: the skater sits against the left edge of the 4:3 area, with the board running out of the bottom of the frame",
+      "Skate source is soft SD next to the sharp HD boxing footage, so the quality jumps at every cut (inherent to the material)",
+      "No captions or text (fine for a music-only montage, so not counted against it)"
+     ],
+     "framing": 4,
+     "captions": 5,
+     "overall": 4
+    },
+    "why": "Neither clip has captions, which suits a montage where the track is the only sound, so the call comes down to the picture. A pillarboxes the SD skate footage over blurred side panels. That is a standard, clean fix: the subjects stay whole, and the skate shots stay only as soft as the source. B crops the same footage to fill 16:9. The upscale is visibly blocky, and black edge bars are left on several skate shots (5s, 7.5s, 10s, 12.0s). The crop cuts off a head at 4.0s and feet at 6.0s, and the 15s shot is an unreadable close-up. B has the better ending, the winner's raised arm at 17.5s, but its framing defects show more often than that one strong frame can make up for. A is the one to post."
+   },
+   {
+    "task": "sports-montage",
+    "lens": "qa",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Frames 3, 4, 5 and 7 on the sheet and the cut frames after 4.0, 6.0, 8.0, 10.0, 11.0 and 12.0 s: the skate shots are cropped to fill 16:9 but keep the source's black border. That leaves a hard black strip about 25 px wide on the left edge and a dark strip about 15 px wide on the right edge.",
+      "Cropping and upscaling the low-res 4:3 skate footage makes it soft and blocky. Frame 5 (about 10 s) is a heavy motion smear of the skater on the ramp. The cut frame after 11.0 s is a blocky smear, and the cut frame after 4.0 s shows visible macroblocking.",
+      "Frame 7 (about 15 s): an extreme close-up of the crowd lifting the skater. The heads are cut by the top and right edges, no face is readable and the picture is heavily pixelated.",
+      "Frame 3 (about 5 s): the skateboard and feet are cut by the bottom edge because the crop pushes the skater into the lower left.",
+      "Frame 6 (about 12.5 s): the blue boxer's back fills the foreground and hides the red boxer's face, so neither fighter's face shows (minor).",
+      "Frame 8 (about 17.5 s): a person at the far right is cut by the right edge beside the red corner post (minor).",
+      "Every boxing-to-skate cut jumps from sharp HD to soft, low-res analog footage (quality mismatch across cuts). This is worse than in A because the crop enlarges the skate footage more."
+     ],
+     "framing": 3,
+     "captions": 5,
+     "overall": 3
+    },
+    "bare": {
+     "defects": [
+      "Frames 1, 2, 4, 6, 7 and 8 on the sheet (every skateboard shot, about half the runtime) and the cut frames after 1.0, 5.0, 7.0, 8.5, 9.5 and 10.5 s: the 4:3 skate footage sits pillarboxed inside the 16:9 frame with wide blurred side bars (about 12.5% of the width on each side, roughly 240 px). Half the montage is not full-frame landscape.",
+      "Frame 8 (last on the sheet, about 17.5 s): a badly motion-smeared, low-res crowd pan. The figure with a raised arm is barely readable, so the clip appears to end on a blurred, unreadable picture.",
+      "Cut at 4.0 s (cut frames after 2.0 and 4.0 s): boxing cuts straight to boxing from the opposite side. The blue-headgear boxer jumps from screen left to screen right and red from right to left, so screen direction flips across a direct cut.",
+      "Frame 4 (about 7.5 s): the skaters standing at the left are cut by the pillarbox edge, and the blurred bars show dark brown smudges beside the picture.",
+      "Cut frame after 2.0 s: an official's head in the bottom-right corner is cut by the bottom and right frame edges.",
+      "Frame 1 (about 0 s) and cut frame after 1.0 s: the skateboard runs off the bottom edge (minor).",
+      "Every boxing-to-skate cut jumps from sharp HD to soft, low-res analog footage (quality mismatch across cuts). The source causes this, but it is visible."
+     ],
+     "framing": 2,
+     "captions": 5,
+     "overall": 2
+    },
+    "why": "Both clips are 1920x1080, 20 s long, and alternate boxing with old 4:3 skateboarding footage. Neither has captions or on-screen text, and the brief makes the track the only sound, so no captions are needed and neither loses points there. The difference is how each handles the 4:3 skate footage, which is about half of each montage. A pillarboxes every skate shot with wide blurred side bars, about a quarter of the frame width in total. The last sampled frame is an unreadable smeared crowd pan, and the boxing-to-boxing cut at 4.0 s flips which side each fighter is on. B fills the frame on every shot and ends on a clean, well-framed winner shot. Its faults are smaller in area: thin black slivers on the left and right edges of the skate shots, softer and blockier skate footage from the crop, and one chaotic close-up at about 15 s with heads cut by the frame edge. B is better to post, by a modest margin. Its edge slivers should still be cropped out before it goes up. One caveat: A's cut-frame strip does not line up in order with A's contact sheet, so A's exact cut timing could not be checked against the sheet."
+   },
+   {
+    "task": "tim-short-music",
+    "lens": "editor",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Frame 10 (row 2, col 2, 'pulling not one but two'): the head is pushed into the upper-right corner, and the top and right of the hair are clipped. The crop is off balance.",
+      "Frame 14 (row 2, col 6, 'are procrastinators.'): profile facing left with the nose about 10% from the left edge, so there is no room in front of the face.",
+      "Frames 15-16 (row 2, cols 7-8): extreme close-ups with the forehead cut by the top edge. The caption sits right under the lips and chin, close to the face.",
+      "Frames 9-17 (row 2 and row 3, col 1): punching a close camera shot in to 9:16 leaves the picture visibly soft and upscaled, with smeared skin and hair detail.",
+      "Frames 4-7 (row 1, cols 4-7, slide section): captions switch to a heavy black-outline style that looks crude on white and sits on top of the blue bars ('turned into one month,', 'And one day I woke up'). In frames 6-7 the slide is zoomed out, so 'Thesis Due' is small and the thin blue bar runs through the caption text.",
+      "Frame 3 (row 1, col 3): about 2.5 s of a plain white slide with a bar and no caption or person on screen.",
+      "Cut list: a 0.3 s fragment at the very start (the pose jumps between the cut frame and frame 1) and a one-frame segment at 6.17-6.2 s, a likely flash or jump at the start.",
+      "Frame 18 (row 3, col 2) end card: plain and understated. A dim, blurred ghost of the speaker sits behind the text, the name is mid-sized, and the talk-title subtitle is thin and small (about 40 px). It names the speaker but has no role line and looks unfinished next to the rest."
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "bare": {
+     "defects": [
+      "All talk frames (1, 5-16): the 16:9 source sits letterboxed in the middle third with blurred fill above and below. Two-thirds of the vertical screen is blur, so it reads as a repurposed landscape video, not a native Short.",
+      "Frames 5-6 (row 1, cols 5-6) and 9-11 (row 2, cols 1-3): wide stage shots where the speaker is a tiny figure about 5-8% of the screen height. A flat light-grey band of blurred projection screen fills the top.",
+      "Frames 12-13 (row 2, cols 4-5, 'that many boxes on there,' / 'probably start today.'): audience-wide shot with the speaker a speck at the left edge of the band, not identifiable on a phone.",
+      "Frames 2-4 (row 1, cols 2-4): the life-calendar slide shows as a small grid inside a sea of flat grey blur. The boxes are unreadable at this size, so about 7.5 s of near-empty grey screen.",
+      "Frames 7-8 and 14-16 (closer shots): even in the medium shots the face is only about 5% of the frame height, because of the letterbox.",
+      "Frames 2-4: captions switch to the clunkier black-outline style on the light-grey fill.",
+      "cuts-B frame at 20.38 s: the caption 'at that calendar.' is caught mid-fade, washed out and low contrast over the stage shot.",
+      "Frame 15 (row 2, col 7): no caption and no clear subject, with the speaker small at the right of the band."
+     ],
+     "framing": 2,
+     "captions": 4,
+     "overall": 3
+    },
+    "why": "A is the Short to post. It uses the full 1080x1920 frame, so the speaker's face is large and full-bleed for most of the clip. The cropped thesis-deadline chart also reads well vertically. Its problems are smaller: a few tight or off-balance crops (frames 10, 14, 15), soft upscaled close-ups, crude outline captions over the white slide, a 0.3 s fragment at the start, and a plain end card. B has the better end card and equally good caption type and placement. But it is a letterboxed landscape video with two-thirds blur fill, and in many frames the speaker is a tiny figure on a wide stage or in a crowd shot. The life-calendar slide is unreadable inside grey blur for about 7.5 s. On a phone, B looks repurposed and loses the person, which is the main thing a talk Short has to show. In both clips the captions are legible, two lines of about 3-4 words, and sit about 65-70% down the frame, clear of the Shorts bottom UI and right-hand buttons. So the decision comes down to framing."
+   },
+   {
+    "task": "tim-short-music",
+    "lens": "qa",
+    "better": "vidx",
+    "vidx": {
+     "defects": [
+      "Frame 1 (0.0s) vs cut at 0.3s: the opening shot lasts only 0.3s, then a jump to a different pose of the same angle (cuts-A panel 1). This reads as a flicker or jump right at the start.",
+      "Cut at 18.2s: a speaker-to-speaker jump cut on the same angle, with the same caption ('and so I did the only thing I could.') running across the join. Compare frame 8 (17.5s) with cuts-A panel 4.",
+      "Cuts at 6.17s and 6.2s form a one-frame (0.03s) segment. Both sides show the same chart, so it is not visibly wrong, but it is a stray micro-segment.",
+      "Frames 3-7 (5-15s): the 16:9 slide is center-cropped. In frame 3 the wide blue bar runs off the left edge. The rest of the slide outside the crop is lost.",
+      "Frames 4-7: the captions sit right on the blue bar and baseline graphic ('turned into one month,', 'with three days until the deadline,', 'still not having written a word,'). The outline keeps them readable, but they collide with the chart.",
+      "Frame 3 (5.0s): no caption on screen (probably a pause).",
+      "Frame 10 (22.5s): the back of the speaker's head is cut by the right edge.",
+      "Frames 15-16 (35-37.5s): extreme punch-in close-ups. The top of the head is cut by the top edge, and the picture is visibly soft from upscaling. Frames 10-11 are also soft.",
+      "Frame 18 (42.5s): the end card is a dark blurred still with 'Tim Urban' in fairly small type and a very small subtitle. It is legible but understated, and it is on screen for only about the last 2.5s."
+     ],
+     "framing": 4,
+     "captions": 4,
+     "overall": 4
+    },
+    "bare": {
+     "defects": [
+      "Every content frame (frames 1-16): the 16:9 source is letterboxed into a band at about 25-57% of the height, with a blurred, zoomed copy filling the top and bottom. These are blurred bars throughout, not a true vertical reframe.",
+      "Frames 5-6 (10-12.5s) and 9-13 (20-30s): wide stage and audience shots in which the speaker is a tiny figure (under about 10% of the frame height). He would be unreadable on a phone.",
+      "Frames 2-4 (2.5-7.5s): the 'life calendar' slide is a tiny grey grid inside the band, illegible at Short size, and the blurred fill around it is washed-out light grey.",
+      "Frames 2-4: white captions over the light-grey blur have weak contrast, and only the dark outline keeps them readable.",
+      "Cut at 20.38s (cuts-B panel 4): the caption 'at that calendar.' is dim and low-contrast at the join, as if mid-fade.",
+      "Frame 15 (35.0s): no caption on screen during a speaker shot (possibly a pause).",
+      "Frame 17 (40.0s): the end card is still fading in. The subtitle line is barely visible, and the small 'TED Talk' and title lines on frame 18 are tiny."
+     ],
+     "framing": 2,
+     "captions": 4,
+     "overall": 2
+    },
+    "why": "A is post-ready apart from small things. It fills the 1080x1920 frame, keeps the speaker large and mostly well framed, places the captions on his chest clear of his face, and ends on a card naming Tim Urban. Its defects are minor: a 0.3s jump at the start, a jump cut at 18.2s, captions colliding with the chart, a few soft or head-cropped close-ups, and a small end card. B has a clean, well-designed end card and readable captions, but every frame is a letterboxed 16:9 band with blurred bars. About half its frames are wide shots where the speaker is a speck, and the life-calendar slide is illegible, so as a vertical Short it fails on framing."
    }
   ]
  }

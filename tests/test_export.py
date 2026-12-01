@@ -83,6 +83,31 @@ class TestExport(IsolatedTestCase):
         self.assertTrue(any("marker" in x for x in r["notes"]))
         self.assertTrue(any("18 dB under the voices" in x for x in r["notes"]))
 
+    def test_the_notes_name_a_split_a_background_a_caption_file_and_an_adopted_change(self):
+        ass = self.root / "own.ass"
+        ass.write_text("[Script Info]\nPlayResX: 360\nPlayResY: 640\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\n"
+                       "Style: Caption,Arial,30\nStyle: Note,Arial,20\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n"
+                       "Dialogue: 0,0:00:00.00,0:00:00.90,Caption,Hello there\nDialogue: 0,0:00:00.00,0:00:00.90,Note,Bonjour\n")
+        out = self.root / "laid.mp4"
+        render.render_timeline({
+            "size": "360x640", "fps": 30, "captions": False, "caption_file": str(ass),
+            "video": [{"source": str(self.talk), "in": 0.2, "out": 1.2, "focus": [[0.25, 0.5], [0.75, 0.5]]},
+                      {"source": str(self.talk), "in": 1.5, "out": 2.5, "fit": "pad", "background": "#204060"},
+                      {"title": ["End"], "duration": 0.5, "background": "blur"}],
+        }, out)
+        from vidx import review
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-i", str(out), "-vf", "hue=s=0", "-c:a", "copy",
+                        str(self.root / "grey.mp4")], check=True)
+        out.write_bytes((self.root / "grey.mp4").read_bytes())
+        review.adopt(out, "black and white")
+        notes = "\n".join(export(out)["notes"])
+        self.assertIn("two crops of one picture in clip 1", notes)
+        self.assertIn("A colour or picture behind a picture becomes black bars", notes)
+        self.assertNotIn("blurred fill", notes)  # the blurred card is a still of the render
+        self.assertIn("own.ass is left out", notes)
+        self.assertIn("its line in another style is not here", notes)
+        self.assertIn("not here (black and white)", notes)
+
     def test_an_older_render_without_track_levels_gets_them_again(self):
         rec_path = render.record_path(self.out)
         rec = json.loads(rec_path.read_text())

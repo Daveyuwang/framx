@@ -113,6 +113,9 @@ def main():
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
     ex = sub.add_parser("export", help="write a rendered edit as a project for Final Cut Pro, DaVinci Resolve or Premiere Pro")
     ex.add_argument("video")
+    ad = sub.add_parser("adopt", help="keep a change made with other tools to a video vidx rendered, as that render")
+    ad.add_argument("video")
+    ad.add_argument("change", help="what you changed, in a few words, such as 'colour grade with a LUT'")
     ap = sub.add_parser("app", help="open the vidx app in your browser (serves until Ctrl-C)")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--model", help="the model clips started in the app run on, such as claude-opus-5-5 "
@@ -203,6 +206,9 @@ def main():
         elif a.cmd == "export":
             from .export import export_text
             print(export_text(a.video))
+        elif a.cmd == "adopt":
+            from .review import adopt
+            print(adopt(a.video, a.change))
         elif a.cmd in ("app", "review"):
             from .app import App, open_page
             page = App()

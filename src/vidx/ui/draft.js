@@ -369,7 +369,7 @@ export function deriveTimeline(st, draft) {
     });
 
   const speechIntact = speechClipsUnchanged(st, draft) && !speechFitChanged;
-  const cues = draft.set.captions && speechIntact ? st.cues : [];
+  const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact ? st.cues : [];
   const timingIntact = speechIntact && cardTimingUnchanged;
   return { segs, overlays, audio, cues, total, dirty, timingIntact };
 }

@@ -103,6 +103,7 @@ label.field { display: grid; gap: 6px; }
 .crumb { color: var(--muted); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb b { color: var(--ink); font-weight: 600; }
 .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.changed-note { max-width: 44ch; font-size: 12px; line-height: 1.3; color: var(--amber); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* pages */
 .page { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; display: grid; gap: 32px; }
@@ -435,7 +436,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
   .row .thumb { width: 72px; }
   .row > :last-child { grid-column: 1 / -1; justify-self: start; }
   .kv { grid-template-columns: 1fr; }
-  .nav .long, .actions .label { display: none; }
+  .nav .long, .actions .label, .changed-note { display: none; }
   .nav .short { display: inline; }
   .actions { gap: 4px; }
   .actions button { padding: 0 8px; }

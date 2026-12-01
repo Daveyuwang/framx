@@ -541,30 +541,41 @@ def glue(phrase: list, bounds: set[int] | None) -> list[int]:
     return out
 
 
+def placed(segments: list) -> list[tuple[int, float, float, dict]]:
+    """The words that play, as (segment number, start, end, word) in output time. A segment is (words, start, end,
+    at, speed): a source's words between start and end, playing from `at` in the output at that speed. A word is in
+    the segment when its sound is: Whisper's own times can start a little before a cut that leaves the whole word
+    audible ("这" at 25.50 when its sound starts at the cut, 25.57). Its times are clamped to the segment."""
+    out = []
+    for k, (words, s, e, at, speed) in enumerate(segments):
+        stop = at + (e - s) / speed
+        for w in (w for w in words if w["w"] and w.get("on", w["s"]) >= s - 0.05 and w.get("off", w["e"]) <= e + 0.05):
+            ws = min(stop, at + max(0.0, w["s"] - s) / speed)
+            if ws < stop:
+                out.append((k, ws, min(stop, max(ws, at + max(0.0, min(w["e"], e) - s) / speed)), w))
+    return out
+
+
 def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tuple[float, float, list]]:
     """Caption cues in output time, each as (start, end, rows): a row is its words as (start, end, text, key) in
-    output time, key when the word is one of `keywords`. A segment is (words, start, end, at, speed): a source's
-    words between start and end, playing from `at` in the output at that speed. Cues break at sentence ends and
-    pauses over 0.6 s; what lies between is split into captions of up to `rows` even rows of at most max_chars
-    (cues_of). A cue stays up through a short pause until the next cue of its segment, so a slow speaker's lines
-    do not blink off between phrases, and it never runs past its segment."""
-    phrases = []  # (words, end of their segment in output time, segment number)
-    for k, (words, s, e, at, speed) in enumerate(segments):
+    output time, key when the word is one of `keywords`. A segment is (words, start, end, at, speed), as placed()
+    takes; words in another language are left out. Cues break at sentence ends and pauses over 0.6 s; what lies
+    between is split into captions of up to `rows` even rows of at most max_chars (cues_of). A cue stays up through
+    a short pause until the next cue of its segment, so a slow speaker's lines do not blink off between phrases,
+    and it never runs past its segment."""
+    phrases, by = [], {}  # (words, end of their segment in output time, segment number)
+    for k, ws, we, w in placed(segments):
+        if not w.get("lang"):
+            by.setdefault(k, []).append((ws, we, w["w"]))
+    for k, (_, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
         close = lambda: phrases.append((cur, stop, k))
-        # a word is in the segment when its sound is: Whisper's own times can start a little before a cut that
-        # leaves the whole word audible ("这" at 25.50 when its sound starts at the cut, 25.57)
-        for w in (w for w in words if w["w"] and not w.get("lang") and w.get("on", w["s"]) >= s - 0.05
-                  and w.get("off", w["e"]) <= e + 0.05):
-            ws = min(stop, at + max(0.0, w["s"] - s) / speed)
-            if ws >= stop:
-                continue
-            we = min(stop, max(ws, at + max(0.0, min(w["e"], e) - s) / speed))
+        for ws, we, text in by.get(k, []):
             if cur and ws - cur[-1][1] > 0.6:
                 close()
                 cur = []
-            cur.append((ws, we, w["w"]))
-            if re.search(r"[.?!。？！][\"')\]」”]*$", w["w"]):
+            cur.append((ws, we, text))
+            if re.search(r"[.?!。？！][\"')\]」”]*$", text):
                 close()
                 cur = []
         if cur:
