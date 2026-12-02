@@ -4,7 +4,6 @@ part of it will not (the second listen on an older macOS) or a harness is not se
 import asyncio
 import os
 import platform
-import shutil
 import subprocess
 import sys
 import time
@@ -42,8 +41,11 @@ def machine() -> list[dict]:
         out.append(check("ffmpeg", False, str(e)[:200], "reinstall vidx (its ffmpeg comes with imageio-ffmpeg)"))
     from .edit import cache_dir
     built = all((cache_dir() / "bin" / b).exists() for b in ("ocr", "tags"))
-    swiftc = shutil.which("swiftc") or (subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True, text=True).stdout.strip()
-                                        if shutil.which("xcrun") else "")
+    try:  # /usr/bin/swiftc is a shim that exists without developer tools: ask xcrun for a real compiler
+        r = subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True, text=True, timeout=60)
+        swiftc = r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        swiftc = ""
     out.append(check("swift", bool(swiftc or built), swiftc or ("helpers already built" if built else "no Swift compiler"),
                      "" if swiftc or built else "run xcode-select --install: the caption check and shot tags use Apple Vision "
                                                 "through small Swift helpers built on first use"))
@@ -93,11 +95,16 @@ def handshake(cmd: list[str]) -> dict:
     JSON-RPC, and it must answer within a few seconds."""
     from mcp import Client
     from mcp.client.stdio import StdioServerParameters
+    junk = []
+
+    async def note(message):  # a line on stdout that is not JSON-RPC, which some harnesses drop the server for
+        if isinstance(message, Exception):
+            junk.append(message)
 
     async def go():
         t0 = time.time()
         params = StdioServerParameters(command=cmd[0], args=cmd[1:], env=dict(os.environ))
-        async with Client(params, mode="legacy", read_timeout_seconds=30) as c:
+        async with Client(params, mode="legacy", read_timeout_seconds=30, message_handler=note) as c:
             tools = (await c.list_tools()).tools
         return time.time() - t0, [t.name for t in tools]
     try:
@@ -105,6 +112,11 @@ def handshake(cmd: list[str]) -> dict:
     except Exception as e:  # noqa: BLE001  a server that does not start or answer is the finding
         return check("MCP server", False, f"`{' '.join(cmd)}` did not answer over MCP: {type(e).__name__}: {str(e)[:200]}",
                      "run the command by hand to see its error; reinstall vidx or fix ~/.config/vidx/launch")
+    if junk:
+        return check("MCP server", False, f"`{' '.join(cmd)}` wrote something other than JSON-RPC on stdout "
+                     f"({str(junk[0])[:150]}); Codex and others close such a server",
+                     "make the command (or ~/.config/vidx/launch and what it sources) print nothing on stdout; send "
+                     "messages to stderr")
     ok = len(names) >= MIN_TOOLS and secs < 15
     return check("MCP server", ok, f"`{' '.join(cmd)}` answered with {len(names)} tools in {secs:.1f} s"
                  + (" (generate included)" if "generate" in names else ""),
@@ -117,9 +129,11 @@ def harnesses() -> list[dict]:
     out = []
     for h in plan["harnesses"]:
         name = h["harness"]
-        if h["status"] in ("would add", "would update"):
+        if h["status"] == "would add":
             out.append(check(f"harness {name}", None, "installed, vidx not registered", f"vidx init --harness {name}"))
-        elif h["status"] in ("manual", "failed"):
+        elif h["status"] == "would update":
+            out.append(check(f"harness {name}", None, "; ".join(h["notes"])[:300], f"vidx init --harness {name}"))
+        elif h["status"] in ("manual", "failed", "stale"):
             out.append(check(f"harness {name}", None, "; ".join(h["notes"])[:300], "see the note"))
         else:
             out.append(check(f"harness {name}", True, "; ".join(h["notes"])[:300]))

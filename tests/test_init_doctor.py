@@ -127,6 +127,81 @@ class TestInit(IsolatedTestCase):
         self.assertIn("- insert:", r["dsh"]["notes"][0])
         self.assertEqual(self.files(), before)
 
+    def test_configs_kept_safe_inline_tables_symlinks_permissions_and_config_homes(self):
+        h = self.home
+        (h / ".codex").mkdir()
+        inline = 'mcp_servers = { other = { command = "other" } }\n'
+        (h / ".codex" / "config.toml").write_text(inline)
+        r = init.run(["codex"])["harnesses"][0]
+        self.assertEqual(r["status"], "manual")  # a table header cannot extend an inline table: Codex would not start
+        self.assertEqual((h / ".codex" / "config.toml").read_text(), inline)
+
+        dots = h / "dots"
+        dots.mkdir()
+        (dots / "config.toml").write_text('[mcp_servers.github.env]\nGITHUB_TOKEN = "x"\n')
+        (dots / "config.toml").chmod(0o600)
+        (h / ".codex" / "config.toml").unlink()
+        (h / ".codex" / "config.toml").symlink_to(dots / "config.toml")
+        self.assertEqual(init.run(["codex"])["harnesses"][0]["status"], "added")
+        self.assertTrue((h / ".codex" / "config.toml").is_symlink())  # the dotfile itself gets the entry
+        self.assertIn("[mcp_servers.vidx]", (dots / "config.toml").read_text())
+        self.assertEqual(stat.S_IMODE((dots / "config.toml").stat().st_mode), 0o600)
+
+        cc, xdg = h / "cc", h / "xdg"
+        (cc).mkdir()
+        (cc / "settings.json").write_text(json.dumps({"enabledPlugins": {"vidx@vidx": True}}))
+        (xdg / "opencode").mkdir(parents=True)
+        (xdg / "opencode" / "opencode.json").write_text("{}")
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(cc), "XDG_CONFIG_HOME": str(xdg)}):
+            r = {x["harness"]: x for x in init.run(["claude", "opencode"])["harnesses"]}
+        self.assertEqual((r["claude"]["status"], r["opencode"]["status"]), ("already", "added"))
+        self.assertIn("vidx", json.loads((xdg / "opencode" / "opencode.json").read_text())["mcp"]["servers"])
+        self.assertFalse((h / ".config" / "opencode").exists())
+
+    def test_an_entry_init_wrote_follows_vidx_and_a_users_own_one_is_reported(self):
+        h = self.home
+        (h / ".codex").mkdir()
+        (h / ".codex" / "config.toml").write_text('[mcp_servers.vidx]\ncommand = "/gone/.venv/bin/vidx"\nargs = ["mcp"]\n'
+                                                  'tool_timeout_sec = 1800\n\n[other]\nx = 1\n')
+        (h / ".dsh").mkdir()
+        (h / ".dsh" / "cordis.patch.yml").write_text(init.DSH_ENTRY.format(command='"/gone/vidx"', args='["mcp"]', ms=1800000))
+        (h / ".config" / "opencode").mkdir(parents=True)
+        (h / ".config" / "opencode" / "opencode.json").write_text(json.dumps(
+            {"mcp": {"servers": {"vidx": {"type": "local", "command": ["/bin/bash", "/gone/with-cloud.sh", "vidx", "mcp"]}}}}))
+        plugin = h / ".gemini" / "config" / "plugins" / "vidx"
+        plugin.mkdir(parents=True)
+        (plugin / "plugin.json").write_text('{"name": "vidx"}')
+        mine = {"mcpServers": {"vidx": {"command": "/gone/vidx", "args": ["mcp"], "env": {"VIDX_DATA": "/data"}}}}
+        (plugin / "mcp_config.json").write_text(json.dumps(mine))
+        cmd = init.server_command()
+        r = {x["harness"]: x for x in init.run(["codex", "dsh", "opencode", "antigravity"])["harnesses"]}
+        self.assertEqual({k: v["status"] for k, v in r.items()},
+                         {"codex": "updated", "dsh": "updated", "opencode": "stale", "antigravity": "updated"})
+        codex = tomllib.loads((h / ".codex" / "config.toml").read_text())
+        self.assertEqual((codex["mcp_servers"]["vidx"]["command"], codex["other"]["x"]), (cmd[0], 1))
+        self.assertIn(f"command: {json.dumps(cmd[0])}", (h / ".dsh" / "cordis.patch.yml").read_text())
+        self.assertIn("/gone/with-cloud.sh", (h / ".config" / "opencode" / "opencode.json").read_text())  # the user's wrapper
+        self.assertIn("does not exist", " ".join(r["opencode"]["notes"]))
+        got = json.loads((plugin / "mcp_config.json").read_text())["mcpServers"]["vidx"]
+        self.assertEqual((got["command"], got["env"]), (cmd[0], {"VIDX_DATA": "/data"}))  # the user's env block stays
+        self.assertEqual({c["name"]: c["ok"] for c in doctor.harnesses()}.get("harness opencode"), None)
+
+        launch = h / ".config" / "vidx" / "launch"  # made after the first init, as the docs tell dsh users to
+        launch.parent.mkdir(parents=True, exist_ok=True)
+        launch.write_text('#!/bin/sh\nexec vidx "$@"\n')
+        launch.chmod(0o755)
+        r = {x["harness"]: x["status"] for x in init.run(["codex", "dsh"])["harnesses"]}
+        self.assertEqual(r, {"codex": "updated", "dsh": "updated"})
+        self.assertIn(str(launch), (h / ".dsh" / "cordis.patch.yml").read_text())
+
+    def test_a_server_that_writes_to_stdout_fails_doctor(self):
+        noisy = self.home / "noisy"
+        noisy.write_text(f'#!/bin/sh\necho "loading vidx settings"\nexec "{sys.executable}" -m vidx "$@"\n')
+        noisy.chmod(0o755)
+        r = doctor.handshake([str(noisy), "mcp"])
+        self.assertFalse(r["ok"], r)
+        self.assertIn("other than JSON-RPC", r["detail"])
+
     def test_a_dry_run_writes_nothing(self):
         (self.home / ".dsh").mkdir()
         r = init.run(["claude", "dsh", "generic"], dry_run=True)
@@ -170,7 +245,7 @@ class TestSkill(IsolatedTestCase):
         app = App()
         for model in ("deepseek-v4-pro", "gemini-3-pro", "anthropic/claude-opus-5-5", "gpt-6.2-sol"):
             app.use_model(model)
-        self.assertEqual(app.models, {"claude": "anthropic/claude-opus-5-5", "codex": "gpt-6.2-sol"})
+        self.assertEqual(app.models, {"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"})
 
     def test_whisper_waits_for_whisper_in_any_cache_folder(self):
         from vidx import index
