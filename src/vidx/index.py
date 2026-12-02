@@ -775,6 +775,13 @@ def _write(path: Path, obj):
     tmp.replace(path)
 
 
+def asr_lock() -> Path:
+    """The lock every Whisper run on this Mac takes, whatever VIDX_CACHE each process has (a benchmark gives each run its
+    own): the model takes much of the GPU's memory, and several at once can run the Mac out of it. Per user, in /tmp, as macOS's
+    per-user TMPDIR is missing from the stripped environments agents and apps start servers with."""
+    return Path(f"/tmp/vidx-asr-{os.getuid()}.lock")
+
+
 @contextmanager
 def lock(path: Path, on_wait=lambda: None):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -845,7 +852,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                     db = energy_db(audio)
                     duration = len(audio) / SR
                     # One Whisper at a time on this machine.
-                    with lock(cache_dir() / "asr.lock", lambda: report(0.01, "waiting for another video's transcription")):
+                    with lock(asr_lock(), lambda: report(0.01, "waiting for another video's transcription")):
                         if language is None:
                             if old and old.get("speech", True) and "language_detected" in old and old.get("language"):
                                 language, detected = old["language"], bool(old["language_detected"])
@@ -881,7 +888,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             if other:
                 words = sorted(words + other, key=lambda w: w["s"])
             if words and want_speech and (language or "en") == "en" and vocab and len(audio) >= 400:
-                with lock(cache_dir() / "asr.lock", lambda: report(0.95, "waiting for another video's transcription")):
+                with lock(asr_lock(), lambda: report(0.95, "waiting for another video's transcription")):
                     for k, v in foreign_sentences(words, audio, language or "en", vocab).items():
                         languages[k] = round(languages.get(k, 0.0) + v, 1)
             dur = info["duration"] or duration

@@ -41,6 +41,28 @@ You review the result in the vidx app, change words, clips, music and text, and 
 
 vidx downloads its speech model, `mlx-community/whisper-large-v3-turbo` (about 1.6 GB), the first time it indexes a video, and works offline after that. ffmpeg comes with the `imageio-ffmpeg` package, so nothing else needs installing.
 
+## Set up with your agent
+
+Tell any agent harness on your Mac (Claude Code, Codex, OpenCode, Antigravity, DeepSeek Harness or another that speaks MCP):
+
+> Set up vidx by following https://github.com/Daveyuwang/vidx/blob/main/AGENT_SETUP.md
+
+The agent installs vidx, registers it with the harnesses it finds (`vidx init`), checks the setup (`vidx doctor`), and can start on a video in the same session through vidx's commands while the tools load. To do it yourself:
+
+```bash
+uv tool install git+https://github.com/Daveyuwang/vidx
+```
+
+```bash
+vidx init
+```
+
+```bash
+vidx doctor
+```
+
+`vidx init` writes each harness's own config: `claude mcp add` for Claude Code, `[mcp_servers.vidx]` in `~/.codex/config.toml`, `mcp.servers.vidx` in OpenCode's config, a plugin in `~/.gemini/config/plugins/vidx` for Antigravity, and an entry in `~/.dsh/cordis.patch.yml` for DeepSeek Harness, with tool calls allowed 30 minutes where the harness limits them (DeepSeek Harness allows 60 s by default), and the vidx skill where the harness reads skills. It starts the server by its absolute path, or through `~/.config/vidx/launch` when you have one, so an app that starts servers with a short PATH still finds it. It leaves a registration already there, copies a file before changing it, and never writes an API key into a config file. `vidx skill` prints the skill, and `vidx skill --install DIR` writes it for another harness.
+
 ## Install
 
 From a clone of this repository:
@@ -247,6 +269,9 @@ vidx profile --purpose "LinkedIn reel"
 vidx reference clip.mp4 --purpose "LinkedIn reel" --note "Direct hook and tight pacing"
 vidx remember "Keep the audience's laughter after a punchline" --purpose "LinkedIn reel"
 vidx forget r3
+vidx init --dry-run
+vidx doctor --json
+vidx skill --install ~/.agents/skills
 ```
 
 Indexes and render records are kept in `~/.cache/vidx` (set `VIDX_CACHE` to move them). An index belongs to one file path, size and modification time; editing or moving the video makes vidx index it again.

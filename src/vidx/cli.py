@@ -154,6 +154,17 @@ def main():
     rm.add_argument("--replaces", nargs="+", default=(), metavar="ID", help="rules it merges or replaces")
     fo = sub.add_parser("forget", help="remove a preference by the id profile shows")
     fo.add_argument("item")
+    it = sub.add_parser("init", help="register vidx's MCP server and skill with the agent harnesses on this Mac")
+    it.add_argument("--harness", nargs="+", choices=["claude", "codex", "opencode", "antigravity", "dsh", "generic"],
+                    help="which ones (default: every one installed)")
+    it.add_argument("--dry-run", action="store_true", help="say what would change, change nothing")
+    it.add_argument("--json", action="store_true")
+    dr = sub.add_parser("doctor", help="check that vidx works here and is set up in your agent harnesses")
+    dr.add_argument("--json", action="store_true")
+    dr.add_argument("--no-live", action="store_true", help="skip starting the MCP server")
+    sk = sub.add_parser("skill", help="print the vidx skill (how an agent edits with vidx), or install it")
+    sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
+    sk.add_argument("--install", metavar="DIR", help="write it as DIR/vidx/SKILL.md, such as ~/.agents/skills")
     sub.add_parser("mcp", help="serve the tools over MCP on stdio")
     a = p.parse_args()
 
@@ -236,6 +247,21 @@ def main():
             else:
                 r = gen.picture(cfg, a.folder, a.prompt, a.size, a.transparent, a.name)
             print(gen.report(r, a.folder, cfg))
+        elif a.cmd == "init":
+            from . import init
+            r = init.run(a.harness, a.dry_run)
+            print(json.dumps(r, indent=1) if a.json else init.report(r))
+            if any(h["status"] == "failed" for h in r["harnesses"]):
+                sys.exit(1)
+        elif a.cmd == "doctor":
+            from . import doctor
+            r = doctor.run(live=not a.no_live)
+            print(json.dumps(r, indent=1) if a.json else doctor.report(r))
+            if not r["ok"]:
+                sys.exit(1)
+        elif a.cmd == "skill":
+            from . import skill
+            print(f"wrote {skill.install(a.install, a.harness)}" if a.install else skill.text(a.harness), end="" if not a.install else "\n")
         elif a.cmd == "adopt":
             from .review import adopt
             print(adopt(a.video, a.change))

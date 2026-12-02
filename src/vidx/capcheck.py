@@ -27,8 +27,7 @@ import numpy as np
 
 from . import checks, cloud, edit
 from .checks import finding
-from .edit import cache_dir
-from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT, asr_model, lock
+from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT, asr_lock, asr_model, lock
 from .media import SR, compile_swift, ffmpeg, load_audio, probe
 from .render import record_path
 from .timeline import halves, split
@@ -180,7 +179,7 @@ def caption_boxes(events: list[dict], top: float) -> list[list[float]]:
 
 def asr_words(audio, report, lang: str = "en") -> list[dict]:
     import mlx_whisper
-    with lock(cache_dir() / "asr.lock", lambda: report(0.5, "waiting for another video's transcription")):
+    with lock(asr_lock(), lambda: report(0.5, "waiting for another video's transcription")):
         r = mlx_whisper.transcribe(audio, path_or_hf_repo=asr_model(report), word_timestamps=True, language=lang,
                                    initial_prompt=PROMPTS.get(lang), **DECODE)
     fix = (lambda t: t.translate(FULL_WIDTH)) if lang in TIGHT else (lambda t: t)
@@ -413,7 +412,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
         from .index import detect_language
         report(0.0, "telling the language")
         if len(audio) >= SR:
-            with lock(cache_dir() / "asr.lock", lambda: report(0.0, "waiting for another video's transcription")):
+            with lock(asr_lock(), lambda: report(0.0, "waiting for another video's transcription")):
                 lang = detect_language(audio, report)
         else:
             lang = "en"

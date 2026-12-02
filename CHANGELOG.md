@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Setup with any agent**
+- `AGENT_SETUP.md`: the steps an agent follows to install vidx, register it and check it, and to start editing through vidx's commands while its tools load.
+- `vidx init` registers vidx's MCP server and skill with Claude Code, Codex, OpenCode, Antigravity and DeepSeek Harness in each one's own config (and prints the entry for any other harness), with tool calls allowed 30 minutes where a harness limits them. It starts the server by its absolute path or through `~/.config/vidx/launch`, leaves existing registrations alone, copies a file before changing it, never writes an API key, and `--dry-run` shows the changes.
+- `vidx doctor` (`--json` for agents) checks the Mac, ffmpeg, Swift, the data and cache folders, the speech model, the cloud and generator settings, starts the server as a harness would and lists its tools over MCP, and says for each installed harness whether vidx is registered and may run long enough, each failure with its fix.
+- The vidx skill is kept once in the package (`vidx skill` prints it, `--install` writes it); the Claude Code and Codex plugins' copies are made from it.
+- The plugins' launcher also finds vidx in `~/.local/bin` when an app starts it with a short PATH, and the Codex plugin passes the generator's settings on.
+- One Whisper run at a time on the whole Mac, whatever cache folder each process uses.
+- The app keeps the model of the session that opened it only when Claude Code or Codex can run it (a Claude or OpenAI model), instead of handing any other model id to Codex.
+
 **Workflow**
 - Optional generator: with `VIDX_GEN_API_KEY` set, the `generate` tool (and `vidx generate`) makes a picture or a short video shot with a generation API, tested on Volcengine Ark (Seedream 5.5 pictures, transparent ones included; Seedance 2.5 shots without sound, from a prompt or a first-frame picture, with 480p drafts). Results go into the clip's material folder with a `.made.json` record beside each; `VIDX_GEN_LIMIT` caps pictures and seconds of video per folder and per day, a failed request gives its share back, and a shot still being made is fetched later by its task id without making it again. The app's proposals never get the tool, and Settings shows the generator without its key.
 - Where material came from: a `<file>.made.json` beside a file (written by `generate`, or by the agent for material it made with code or downloaded) shows in `media`, under the clip in the editor and in an export's notes, and `check_video` measures the AI-generated files in a render and names material in a `material` folder with no record.

@@ -6,8 +6,9 @@
       "default_tools_approval_mode": "approve",
       "startup_timeout_sec": 60,
       "tool_timeout_sec": 1800,
-      "env_vars": ["HOME", "PATH", "VIDX_DATA", "VIDX_CACHE", "VIDX_CLOUD_BASE_URL", "VIDX_CLOUD_API_KEY",
-                   "VIDX_CLOUD_MODEL", "VIDX_CLOUD_EXTRA"]
+      "env_vars": ["HOME", "PATH", "VIDX_DATA", "VIDX_CACHE", "VIDX_NO_BROWSER", "VIDX_CLOUD_BASE_URL", "VIDX_CLOUD_API_KEY",
+                   "VIDX_CLOUD_MODEL", "VIDX_CLOUD_EXTRA", "VIDX_GEN_API_KEY", "VIDX_GEN_BASE_URL", "VIDX_GEN_IMAGE_MODEL",
+                   "VIDX_GEN_VIDEO_MODEL", "VIDX_GEN_LIMIT", "VIDX_GEN_EXTRA"]
     }
   }
 }

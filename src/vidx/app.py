@@ -339,9 +339,14 @@ class App:
         self.models = {}  # the model of the harness session that opened the app, per agent
 
     def use_model(self, model: str):
-        """Runs this app starts with that agent use the model of the session that opened it."""
-        m = model.lower()
-        self.models["claude" if m.startswith(("claude", "sonnet", "opus", "haiku")) else "codex"] = model
+        """Runs this app starts with that agent use the model of the session that opened it: a Claude model for Claude
+        Code, an OpenAI one for Codex. Another harness's model (Gemini, DeepSeek) runs on neither, so it is not kept and
+        the app's runs keep each agent's own default."""
+        m = model.lower().split("/")[-1]
+        agent = "claude" if m.startswith(("claude", "sonnet", "opus", "haiku", "fable")) else \
+            "codex" if m.startswith(("gpt", "codex", "o1", "o3", "o4", "o5")) else None
+        if agent:
+            self.models[agent] = model
 
     def start(self, port=0) -> int:
         if not self.server:
