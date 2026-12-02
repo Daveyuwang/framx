@@ -238,6 +238,12 @@ class TestGenerate(IsolatedTestCase):
                       line)
         self.assertNotIn("chart.png", line)
         self.assertEqual(gen.made_note(drawn), "made with a Python script")
+        stock = self.folder / "stock.png"  # an agent's own record, its flag written as a string
+        stock.write_bytes(PNG)
+        gen.made_path(stock).write_text(json.dumps({"how": "download", "ai_generated": "False", "source": "https://example.com/x",
+                                                    "license": "free licence"}))
+        self.assertEqual(gen.made_note(stock), "downloaded from https://example.com/x, free licence")
+        self.assertTrue(gen.ai({"ai_generated": "True"}) and not gen.ai({"ai_generated": "False"}) and not gen.ai(None))
         self.assertIsNone(gen.provenance(timeline.normalize({"size": "320x568", "video": [{"color": "#000000", "duration": 1}]})))
 
         # a render of them: the app, the export, the check and media all say where each came from

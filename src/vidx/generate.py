@@ -85,12 +85,18 @@ def made(file) -> dict | None:
         return None
 
 
+def ai(rec: dict | None) -> bool:
+    """Whether a record says its file is AI-generated: true, or "true" or "yes" as an agent may write it ("False" is not)."""
+    v = (rec or {}).get("ai_generated")
+    return v is True or (isinstance(v, str) and v.strip().lower() in ("true", "yes"))
+
+
 def made_note(file) -> str | None:
     """A few words on where a file came from, from its record."""
     rec = made(file)
     if not rec:
         return None
-    if rec.get("ai_generated"):
+    if ai(rec):
         return f"AI-generated with {rec.get('model') or rec.get('tool') or 'a generator'}"
     how = rec.get("how")
     if how == "download":
@@ -105,20 +111,20 @@ def provenance(n: dict) -> str | None:
     record of how they were made."""
     files = [c.get("source") or c.get("image") for c in n["video"]] + [o.get("path") for o in n["overlays"]] \
         + [a["source"] for a in n["audio"]] + [c.get("background") for c in n["video"]]
-    seen, ai, bare = set(), [], []
+    seen, found, bare = set(), [], []
     for f in files:
         if not f or not isinstance(f, str) or f.startswith("#") or f == "blur" or f in seen:
             continue
         seen.add(f)
         rec = made(f)
-        if rec and rec.get("ai_generated"):
-            ai.append(f"{Path(f).name} ({rec.get('model') or 'a generator'})")
+        if ai(rec):
+            found.append(f"{Path(f).name} ({rec.get('model') or 'a generator'})")
         elif not rec and "material" in Path(f).parent.parts:
             bare.append(Path(f).name)
-    if not ai and not bare:
+    if not found and not bare:
         return None
     return "material: " + "; ".join(x for x in (
-        f"AI-generated: {', '.join(ai)}" if ai else "",
+        f"AI-generated: {', '.join(found)}" if found else "",
         f"no record of how they were made or where they came from (write <file>.made.json beside each): {', '.join(bare)}"
         if bare else "") if x)
 

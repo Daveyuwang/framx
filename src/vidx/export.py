@@ -147,10 +147,10 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         out.append(f"Every transition is a cross dissolve here ({', '.join(other)} in the render).")
     if n["fade_in"] or n["fade_out"] or any(o["fade"] for o in n["overlays"] if o["kind"] == "media"):
         out.append("Fades of the whole picture and of overlays are left out.")
-    from .generate import made
+    from .generate import ai as is_ai, made
     ai = sorted({f"{Path(f).name} ({rec.get('model') or 'a generator'})" for f in
                  [c.get("source") or c.get("image") for c in video] + [o.get("path") for o in n["overlays"]]
-                 if f and (rec := made(f)) and rec.get("ai_generated")})
+                 if f and is_ai(rec := made(f))})
     if ai:
         out.append(f"AI-generated material, with how each was made in the .made.json beside it: {', '.join(ai)}.")
     if n["audio"]:
