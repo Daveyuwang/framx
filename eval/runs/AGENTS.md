@@ -97,6 +97,21 @@ On 2026-12-01 the vidx arm ran the eight briefs again at commit 66d63b6, which d
 - **The agents also chose differently.** The TikTok and Short agents cropped every clip rather than leaving bars, and spent more renders on framing flags than in the second round, so not all of the change comes from the captions. One run per brief, as before.
 - Another change to the check was being written in the same checkout while this round ran; none of its messages appear in the agents' logs.
 
+### A picture that moves, on the Mandarin reading
+
+In every earlier round the vidx agent handed over the audio-only Mandarin reading as one still card under changing captions, and the reviewers chose the bare agent's audiogram every time. On 2026-12-01 vidx gained a `waveform` overlay (the voice drawn as it plays, named in the skill and the `render` tool) and a check that reports a picture standing still for over half the video. The vidx arm then ran the Mandarin brief three times, each in its own folder, against the same bare clip. Two blind reviewers, an editor and a QA reviewer, compared each pair from contact sheets. Their prompts were written again from the description above, since the earlier ones were not kept, so the comparison with earlier rounds shows direction only.
+
+| Run | Minutes | Renders | Waveform in the first render | check_video | Reviewers (vidx : bare) |
+|---|---|---|---|---|---|
+| 1 | 4.8 | 4 | yes | READY, READY | 2 : 0 |
+| 2 | 4.8 | 3 | yes | READY | 1 : 1 |
+| 3 | 4.8 | 2 | yes | READY, READY | 2 : 0 |
+
+- **The tool, not the check, moved the picture.** All three runs handed over a clip with a waveform of the voice, and each had it in its first render, before any check; the still-picture check never fired in these runs. Two runs also put a slow push-in on a card image under the waveform.
+- **Reviewers picked the vidx clip in 5 of 6 reviews**, against 0 of 8 on this brief over the earlier rounds, and scored it higher on framing, captions and overall (23, 21 and 20 against 20, 19 and 16, summed). The one pick for the bare clip, by QA, was for a caption missing at 22.5 s in run 2.
+- **Friction:** all three agents first gave an overlay's box in pixels; `render`'s error set each right on the next call. An earlier attempt at these runs found that a voices waveform on a cropped clip made ffmpeg repeat frames until the Mac ran out of memory; that was fixed before the runs above.
+- **Cost:** 1.4 to 1.6 M input tokens and $0.54 to $0.61 of API-equivalent cost per run.
+
 ### Limits
 
 - One run per brief and arm, eight briefs. The second round shows how much a single run moves; treat per-brief verdicts as anecdotes and the totals as direction.

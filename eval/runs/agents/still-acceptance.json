@@ -1,0 +1,67 @@
+[
+ {
+  "run": 1,
+  "minutes": 4.8,
+  "tokens_in": 1408770,
+  "tool_calls": 32,
+  "renders": 4,
+  "render_errors": 1,
+  "waveform_in_first_render": true,
+  "checks": [
+   "READY",
+   "READY"
+  ],
+  "still_flagged": false,
+  "final_waveform": [
+   "voices"
+  ],
+  "picks": [
+   "vidx",
+   "vidx"
+  ],
+  "notional_usd": 0.5433033
+ },
+ {
+  "run": 2,
+  "minutes": 4.8,
+  "tokens_in": 1550176,
+  "tool_calls": 31,
+  "renders": 3,
+  "render_errors": 2,
+  "waveform_in_first_render": true,
+  "checks": [
+   "READY"
+  ],
+  "still_flagged": false,
+  "final_waveform": [
+   "voices"
+  ],
+  "picks": [
+   "vidx",
+   "bare"
+  ],
+  "notional_usd": 0.6141295000000001
+ },
+ {
+  "run": 3,
+  "minutes": 4.8,
+  "tokens_in": 1438382,
+  "tool_calls": 34,
+  "renders": 2,
+  "render_errors": 1,
+  "waveform_in_first_render": true,
+  "checks": [
+   "READY",
+   "READY"
+  ],
+  "still_flagged": false,
+  "final_waveform": [
+   "voices"
+  ],
+  "picks": [
+   "vidx",
+   "vidx"
+  ],
+  "notional_usd": 0.5973781
+ }
+]
