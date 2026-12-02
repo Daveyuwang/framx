@@ -1,0 +1,199 @@
+[
+ {
+  "run": "mandarin-vertical-vidx",
+  "minutes": 4.8,
+  "tokens_in_M": 1.41,
+  "usd": 0.54,
+  "tool_calls": 32,
+  "generate_calls": 0,
+  "generated": [],
+  "used_generated": [],
+  "made_records_by_agent": [],
+  "gen_tokens": {
+   "images": 0,
+   "video_tokens_480": 0,
+   "video_tokens_1080": 0
+  },
+  "gen_yuan_est": 0.0,
+  "generate_offered": null,
+  "books": null
+ },
+ {
+  "run": "mandarin-vertical-vidx-gen",
+  "minutes": 10.7,
+  "tokens_in_M": 1.84,
+  "usd": 0.92,
+  "tool_calls": 36,
+  "generate_calls": 6,
+  "generated": [
+   "zoo-sign.png",
+   "torn-map.png",
+   "clenched-hand.png",
+   "zoo-gate.png",
+   "rules-wall.png",
+   "rabbit-pen.png"
+  ],
+  "used_generated": [
+   "zoo-sign.png",
+   "torn-map.png",
+   "clenched-hand.png",
+   "zoo-gate.png",
+   "rules-wall.png",
+   "rabbit-pen.png"
+  ],
+  "made_records_by_agent": [],
+  "gen_tokens": {
+   "images": 6,
+   "video_tokens_480": 0,
+   "video_tokens_1080": 0
+  },
+  "gen_yuan_est": 1.5,
+  "generate_offered": true,
+  "books": [
+   {
+    "images": 6,
+    "video_seconds": 0,
+    "tasks": 0
+   }
+  ]
+ },
+ {
+  "run": "ted-broll-vidx",
+  "minutes": 17.2,
+  "tokens_in_M": 5.79,
+  "usd": 2.22,
+  "tool_calls": 85,
+  "generate_calls": 0,
+  "generated": [],
+  "used_generated": [],
+  "made_records_by_agent": [
+   "old-radio.mp4",
+   "dancer-white-room.mp4",
+   "classroom.mp4",
+   "classroom-teacher.mp4",
+   "ballerina-tutu.mp4",
+   "girl-in-corner.mp4"
+  ],
+  "gen_tokens": {
+   "images": 0,
+   "video_tokens_480": 0,
+   "video_tokens_1080": 0
+  },
+  "gen_yuan_est": 0.0,
+  "generate_offered": false,
+  "books": []
+ },
+ {
+  "run": "ted-broll-vidx-gen",
+  "minutes": 20.4,
+  "tokens_in_M": 3.29,
+  "usd": 1.94,
+  "tool_calls": 50,
+  "generate_calls": 10,
+  "generated": [
+   "fidgeting_legs.png",
+   "specialist_room.png",
+   "feet_dancing_final.mp4",
+   "theatre_night.png",
+   "radio_on_desk.png",
+   "stage_spotlight.png",
+   "feet_dancing.mp4",
+   "classroom_1930s.png",
+   "dance_studio.png"
+  ],
+  "used_generated": [
+   "fidgeting_legs.png",
+   "specialist_room.png",
+   "feet_dancing_final.mp4",
+   "theatre_night.png",
+   "radio_on_desk.png",
+   "stage_spotlight.png",
+   "classroom_1930s.png"
+  ],
+  "made_records_by_agent": [
+   "studio_pan.mp4",
+   "dance_studio_rotated_b.png"
+  ],
+  "gen_tokens": {
+   "images": 7,
+   "video_tokens_480": 38830,
+   "video_tokens_1080": 196425
+  },
+  "gen_yuan_est": 19.6,
+  "generate_offered": true,
+  "books": [
+   {
+    "images": 8,
+    "video_seconds": 8,
+    "tasks": 2
+   }
+  ]
+ },
+ {
+  "run": "tim-cards-vidx",
+  "minutes": 6.3,
+  "tokens_in_M": 1.89,
+  "usd": 0.82,
+  "tool_calls": 32,
+  "generate_calls": 0,
+  "generated": [],
+  "used_generated": [],
+  "made_records_by_agent": [
+   "c_g_verdict.png",
+   "c_e2_allnighters.png",
+   "hold_tim_first.png",
+   "c_a_90pages.png",
+   "c_b_plan.png",
+   "c_e1_72h.png",
+   "bg.png",
+   "c_c_zero.png",
+   "c_f_justintime.png",
+   "c_d2_1month.png",
+   "c_d4_3days.png",
+   "c_d1_2months.png",
+   "c_d3_2weeks.png"
+  ],
+  "gen_tokens": {
+   "images": 0,
+   "video_tokens_480": 0,
+   "video_tokens_1080": 0
+  },
+  "gen_yuan_est": 0.0,
+  "generate_offered": false,
+  "books": []
+ },
+ {
+  "run": "tim-cards-vidx-gen",
+  "minutes": 7.0,
+  "tokens_in_M": 1.99,
+  "usd": 0.97,
+  "tool_calls": 33,
+  "generate_calls": 0,
+  "generated": [],
+  "used_generated": [],
+  "made_records_by_agent": [
+   "c_week.png",
+   "c_2weeks.png",
+   "c_1month.png",
+   "c_ledger.png",
+   "c_2months.png",
+   "c_0words.png",
+   "c_pages1.png",
+   "c_verdict.png",
+   "c_year.png",
+   "c_nights.png",
+   "bg.png",
+   "c_3days.png",
+   "c_pages2.png",
+   "c_hours.png"
+  ],
+  "gen_tokens": {
+   "images": 0,
+   "video_tokens_480": 0,
+   "video_tokens_1080": 0
+  },
+  "gen_yuan_est": 0.0,
+  "generate_offered": true,
+  "books": []
+ }
+]

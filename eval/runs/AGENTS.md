@@ -112,6 +112,22 @@ In every earlier round the vidx agent handed over the audio-only Mandarin readin
 - **Friction:** all three agents first gave an overlay's box in pixels; `render`'s error set each right on the next call. An earlier attempt at these runs found that a voices waveform on a cropped clip made ffmpeg repeat frames until the Mac ran out of memory; that was fixed before the runs above.
 - **Cost:** 1.4 to 1.6 M input tokens and $0.54 to $0.61 of API-equivalent cost per run.
 
+### With a generator for pictures and shots
+
+Also on 2026-12-01, vidx's optional `generate` tool (Volcengine Ark: Seedream 5.5 pictures, Seedance 2.5 shots) was set against the same vidx without it, on three briefs where the clip needs pictures the recording does not have: the Mandarin reading, Tim Urban's story of his college thesis "with its numbers" (cards or pictures welcome), and Ken Robinson's story of Gillian Lynne (shots of the places it describes welcome). Each arm ran each brief once; the vidx side of the Mandarin brief is the first run above. The generator arm had a limit of 8 pictures and 15 s of video per clip, drafts included, and two sentences in its prompt on that limit, on drafts and on never starting a shot from the speaker's face. Its key came from the environment, never a command line or prompt, and a scan found it in none of the runs' logs, prompts or files. The same two blind reviewers saw each pair twice, once in each order.
+
+| Brief | Minutes, vidx / with generate | What the generator arm made | Reviewers' picks (vidx : with generate) |
+|---|---|---|---|
+| Mandarin reading | 4.8 / 10.7 | 6 pictures, all used, cut to the lines they show, under the voice's waveform | 0 : 4 |
+| Tim Urban, thesis numbers | 6.3 / 7.0 | nothing: it drew its number cards with code, as the vidx arm did | 0 : 4 |
+| Ken Robinson, Gillian Lynne | 17.2 / 20.4 | 7 pictures and a 4 s shot (a 480p draft, then 1080p from it), 7 of 9 files used | 0 : 4 |
+
+- **The arm with the generator won every pick, 12 of 12.** Where it generated, the reviewers named the pictures: a 1930s classroom, the oak-panelled room, the radio, the stage; the torn map and the hand holding the strip of paper. In the Tim Urban brief it generated nothing, so that win is a difference between two runs of the same approach, not the generator's.
+- **Without the generator the agent found material too.** For the Gillian Lynne story the vidx arm downloaded six stock clips from Mixkit and recorded each one's licence; the reviewers still preferred period pictures made for the story.
+- **Where material came from was recorded in both arms.** Every file an agent made or downloaded got a `.made.json` beside it, from the skill's instructions, with its source and licence. One agent wrote "False" as a string for `ai_generated`, which vidx then read as true; it reads it as false now.
+- **Both arms handed over READY.** The generator arm's three runs took 1.84 to 3.29 M input tokens and $0.92 to $1.94, against 1.41 to 5.79 M and $0.54 to $2.22 for vidx alone. Generation cost about 21 yuan in all on Ark: 13 pictures, and the shot's 38,830 and 196,425 tokens.
+- **Limits:** one run per brief and arm, so the per-brief verdicts show direction; the reviewers are Claude, like the agents; the generator arm also had two extra prompt sentences.
+
 ### Limits
 
 - One run per brief and arm, eight briefs. The second round shows how much a single run moves; treat per-brief verdicts as anecdotes and the totals as direction.
