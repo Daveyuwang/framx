@@ -128,6 +128,15 @@ Also on 2026-12-01, vidx's optional `generate` tool (Volcengine Ark: Seedream 5.
 - **Both arms handed over READY.** The generator arm's three runs took 1.84 to 3.29 M input tokens and $0.92 to $1.94, against 1.41 to 5.79 M and $0.54 to $2.22 for vidx alone. Generation cost about 21 yuan in all on Ark: 13 pictures, and the shot's 38,830 and 196,425 tokens.
 - **Limits:** one run per brief and arm, so the per-brief verdicts show direction; the reviewers are Claude, like the agents; the generator arm also had two extra prompt sentences.
 
+### Set up by another agent
+
+On 2026-12-01 a non-Claude agent set vidx up from `AGENT_SETUP.md` alone: DeepSeek Harness 0.2.2 (`dsh headless`, a DeepSeek model, full access, no approvals), in an empty home folder, told to follow the document (installing from the local checkout rather than GitHub, since `vidx init` was not yet pushed) and then make a 20-second vertical clip with captions from a 42-second talk read by a system voice. The model and package caches were shared, so nothing large was downloaded.
+
+- **It set itself up.** It installed vidx, found `vidx` missing from PATH and used `~/.local/bin/vidx` as the document says, ran `vidx init` (which registered vidx with all five harnesses it found) and `vidx doctor` (ok, 21 tools over MCP).
+- **It edited in the same session.** vidx's MCP tools were not in its session yet, so it read `vidx skill` and worked through the commands: `media`, `index`, `transcript`, `plan`, `render`, `timeline` and `check`. It delivered a 20.03 s 1080x1920 clip with 13 caption lines that `vidx check` called READY, in about 6 minutes (45 steps, 1.2 M input tokens, mostly cached, and 22 k output).
+- **The next session had the tools.** A second session in the same home loaded vidx's 21 tools from the entry `vidx init` wrote in `~/.dsh/cordis.patch.yml`, with tool calls allowed 30 minutes, and its `check_video` call over MCP returned READY on the same clip.
+- **Limits:** one run, one harness, a made talk. Neither key appeared in any file the runs wrote.
+
 ### Limits
 
 - One run per brief and arm, eight briefs. The second round shows how much a single run moves; treat per-brief verdicts as anecdotes and the totals as direction.
