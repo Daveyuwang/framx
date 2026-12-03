@@ -262,7 +262,7 @@ class TestCaptionCheck(IsolatedTestCase):
     def test_framing_checks_the_rows_a_wider_crop_keeps_and_quick_cuts(self):
         # the rows of a 4:3 picture a 16:9 crop keeps, as graph crops and zooms it
         clip = lambda focus, zoom=None: {"focus": focus, "zoom": zoom, "frames": 30}
-        rows = lambda c, k=0: tuple(round(v, 3) for v in render.crop_rows(c, (1280, 720), (960, 720), k))
+        rows = lambda c, k=0: tuple(round(v, 3) for v in render.crop_window(c, (1280, 720), (960, 720), k, 30.0)[1::2])
         self.assertEqual(rows(clip([0.5, 0.5])), (0.125, 0.875))
         self.assertEqual(rows(clip("follow")), (0.125, 0.875))  # following moves the window only from side to side
         self.assertEqual(rows(clip([0.5, 1.0])), (0.25, 1.0))
@@ -277,6 +277,55 @@ class TestCaptionCheck(IsolatedTestCase):
         quick = [(10.0, "left"), (10.25, "left"), (10.5, None), (10.75, None)]
         self.assertEqual(len(cut_findings(1, quick, 11.0, follows=False, least=0.5)), 1)
         self.assertEqual(cut_findings(1, quick[1:], 11.0, follows=False, least=0.5), [])  # one look is not enough
+
+    def test_a_zoomed_tall_crop_is_checked_at_the_top_within_its_columns(self):
+        # a 9:16 crop of a 4:3 talk keeps every row: only its sides can cut the speaker
+        clip = lambda focus, zoom=None: {"focus": focus, "zoom": zoom, "frames": 60}
+        view = lambda c, k=0: tuple(round(v, 3) for v in render.crop_window(c, (1080, 1920), (960, 720), k, 30.0))
+        self.assertEqual(view(clip([0.5, 0.5])), (0.289, 0.0, 0.711, 1.0))
+        # a zoom trims rows and columns toward the focus, as render's zoompan does
+        self.assertEqual(view(clip([0.5, 0.3], [1.5, 1.5])), (0.359, 0.1, 0.641, 0.767))
+        self.assertEqual(view(clip([0.5, 0.5], [1.0, 2.0])), (0.289, 0.0, 0.711, 1.0))  # a push in starts whole
+        self.assertEqual(view(clip([0.5, 0.5], [1.0, 2.0]), 59), (0.395, 0.25, 0.605, 0.75))
+        # the speaker's face in the source, whole there, as Apple Vision boxes it: from about the brows down
+        face = [0.42, 0.12, 0.16, 0.24]
+        side = lambda focus, zoom, k=0: capcheck.rows_side([face], render.crop_window(clip(focus, zoom), (1080, 1920),
+                                                                                     (960, 720), k, 30.0))
+        self.assertIsNone(side([0.5, 0.5], None))
+        self.assertEqual(side([0.5, 0.7], [1.5, 1.5]), "top")  # the zoom toward a low point cuts off half the face
+        self.assertIsNone(side([0.5, 0.5], [1.5, 1.5]))  # a close-up that trims the brows, under a fifth of the face
+        self.assertIsNone(side([0.5, 0.2], [1.5, 1.5]))  # the same zoom toward a high point keeps the face
+        self.assertEqual(side([0.5, 0.5], [1.0, 2.0], 59), "top")  # the push in's last frame
+        # a face beside the crop is not in the frame, whatever the rows
+        low = render.crop_window(clip([0.5, 0.7], [1.5, 1.5]), (1080, 1920), (960, 720), 0, 30.0)
+        self.assertIsNone(capcheck.rows_side([[0.05, 0.0, 0.15, 0.24]], low))
+        # a cut caused by the zoom may also be fixed by zooming less
+        zoomed, = cut_findings(2, [(1.0, "top"), (1.5, "top"), (2.0, None)], 3.0, follows=False, zooms=True)
+        self.assertIn('"focus" [x, y] with y toward the top (y = 0 is the top) or a smaller "zoom", or split', zoomed["detail"])
+        self.assertEqual(lessons.kind(zoomed["detail"]), "subject_cut")
+
+    def test_a_crop_in_a_clips_own_filters_is_what_vidx_frames_and_checks(self):
+        # a 4:3 talk the agent cropped to 9:16 itself, panning, in the clip's "filters", with no focus
+        from vidx import timeline
+        src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="960x720")
+        tall = lambda **c: {"size": "360x640", "fps": 30, "captions": False,
+                            "video": [{"source": str(src), "in": 0.0, "out": 1.5, **c}]}
+        self.assertEqual(timeline.normalize(tall())["video"][0]["focus"], "follow")  # the whole 4:3 picture is followed
+        out = self.root / "cropped.mp4"
+        res = render.render_timeline(tall(filters="crop=w=405:h=720:x='100+40*t':y=0"), out)
+        self.assertEqual(res["widened"], [])  # nothing is left to follow, so no view widens on black
+        rec = json.loads(render.record_path(out).read_text())
+        c = rec["timeline"]["video"][0]
+        self.assertEqual(c["focus"], [0.5, 0.5])
+        # the agent's crop is a crop too: Vision looks at the sides of the rendered clip
+        self.assertEqual(capcheck.framing(out, rec), [])  # no faces in this picture
+        self.assertEqual(len(list((self.cache_dir / "follow").glob("*.json"))), 1)
+        # asked to follow, it follows in the picture the filters make, which already has the frame's shape
+        self.assertEqual(render.follow_plan({**c, "focus": "follow"}, (360, 640))[1], 1.0)
+        cut, = cut_findings(1, [(1.0, "left"), (1.5, "left"), (2.0, None)], 3.0, follows=False, cropped=True)
+        self.assertIn('that clip\'s own "filters" crop its picture: move their crop toward the left, or take the crop out '
+                      'of "filters" and give the clip "focus": "follow"', cut["detail"])
+        self.assertEqual(lessons.kind(cut["detail"]), "subject_cut")
 
     def test_a_name_is_listened_to_not_taken_as_written(self):
         flag = {"t0": 1.0, "t1": 2.0, "text": "the build is sabre now", "shown": "sabre", "said": "stable", "p": [0.9]}
@@ -420,6 +469,40 @@ class TestStillPicture(IsolatedTestCase):
         self.assertEqual(capcheck.still_spans(change, area), [(0.0, 21.5), (22.0, 25.0), (27.0, 29.5)])
         self.assertEqual(capcheck.still_spans([0.4] * 6, [0.0] * 6), [(0.0, 3.0)])  # under MOVES: noise, not movement
         self.assertEqual(capcheck.still_spans([], []), [])
+
+    def test_subprocess_stderr_and_vertical_face_cuts_on_filtered_crops(self):
+        from unittest import mock
+
+        # 1. Subprocess failures surface stderr instead of bare exit codes
+        bad_helper = self.root / "fail-ocr"
+        bad_helper.write_text("#!/bin/sh\necho 'Vision framework boom' >&2\nexit 2\n")
+        bad_helper.chmod(0o755)
+        src = make_video(self.media_dir / "tiny.mp4", duration=0.6)
+        with mock.patch("vidx.capcheck.ocr_tool", return_value=str(bad_helper)):
+            with self.assertRaisesRegex(RuntimeError, "Apple Vision OCR helper failed.*Vision framework boom"):
+                capcheck.ocr_lines(src)
+
+        # 2. cut_side detects top/bottom face cuts when check_vertical=True (e.g., custom crop filters)
+        row_top_cut = {"faces": [[0.35, 0.0, 0.25, 0.22]], "people": []}
+        row_bottom_cut = {"faces": [[0.35, 0.80, 0.25, 0.20]], "people": []}
+        self.assertIsNone(capcheck.cut_side(row_top_cut))
+        self.assertEqual(capcheck.cut_side(row_top_cut, check_vertical=True), "top")
+        self.assertEqual(capcheck.cut_side(row_bottom_cut, check_vertical=True), "bottom")
+
+        # 3. framing checks vertical face cuts on narrow crops with custom filters
+        out = self.root / "narrow.mp4"
+        render.render_timeline({
+            "size": "360x640",
+            "fps": 30,
+            "captions": False,
+            "video": [{"source": str(src), "filters": "crop=iw:ih:0:0"}],
+        }, out)
+        rec = json.loads(render.record_path(out).read_text())
+        fake_rows = [row_top_cut] * 4
+        with mock.patch("vidx.follow.subjects", return_value=fake_rows):
+            found = capcheck.framing(out, rec)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["title"], "Subject is cut off at the top")
 
 
 if __name__ == "__main__":

@@ -91,8 +91,8 @@ def folders() -> list[dict]:
 
 
 def handshake(cmd: list[str]) -> dict:
-    """Start the server the way a harness does and list its tools over MCP: the first bytes on its stdout must be
-    JSON-RPC, and it must answer within a few seconds."""
+    """Start the server the way a harness does and list its tools over MCP in both legacy (2025-11-25) and modern
+    (2026-07-28) modes: the first bytes on its stdout must be JSON-RPC, and it must answer within a few seconds."""
     from mcp import Client
     from mcp.client.stdio import StdioServerParameters
     junk = []
@@ -101,14 +101,21 @@ def handshake(cmd: list[str]) -> dict:
         if isinstance(message, Exception):
             junk.append(message)
 
-    async def go():
+    async def probe(mode: str):
         t0 = time.time()
         params = StdioServerParameters(command=cmd[0], args=cmd[1:], env=dict(os.environ))
-        async with Client(params, mode="legacy", read_timeout_seconds=30, message_handler=note) as c:
+        async with Client(params, mode=mode, read_timeout_seconds=30, message_handler=note) as c:
             tools = (await c.list_tools()).tools
-        return time.time() - t0, [t.name for t in tools]
+            ver = c.protocol_version
+        return time.time() - t0, ver, [t.name for t in tools]
+
+    async def go():
+        t_leg, v_leg, names_leg = await probe("legacy")
+        t_mod, v_mod, names_mod = await probe("2026-07-28")
+        return t_leg, v_leg, names_leg, t_mod, v_mod, names_mod
+
     try:
-        secs, names = asyncio.run(asyncio.wait_for(go(), 60))
+        t_leg, v_leg, names_leg, t_mod, v_mod, names_mod = asyncio.run(asyncio.wait_for(go(), 60))
     except Exception as e:  # noqa: BLE001  a server that does not start or answer is the finding
         return check("MCP server", False, f"`{' '.join(cmd)}` did not answer over MCP: {type(e).__name__}: {str(e)[:200]}",
                      "run the command by hand to see its error; reinstall vidx or fix ~/.config/vidx/launch")
@@ -117,9 +124,10 @@ def handshake(cmd: list[str]) -> dict:
                      f"({str(junk[0])[:150]}); Codex and others close such a server",
                      "make the command (or ~/.config/vidx/launch and what it sources) print nothing on stdout; send "
                      "messages to stderr")
-    ok = len(names) >= MIN_TOOLS and secs < 15
-    return check("MCP server", ok, f"`{' '.join(cmd)}` answered with {len(names)} tools in {secs:.1f} s"
-                 + (" (generate included)" if "generate" in names else ""),
+    ok = len(names_leg) >= MIN_TOOLS and len(names_mod) >= MIN_TOOLS and max(t_leg, t_mod) < 15
+    return check("MCP server", ok, f"`{' '.join(cmd)}` answered with {len(names_mod)} tools "
+                 f"({v_leg} in {t_leg:.1f} s, {v_mod} in {t_mod:.1f} s)"
+                 + (" (generate included)" if "generate" in names_mod else ""),
                  "" if ok else "the server answered but with too few tools or too slowly: reinstall vidx")
 
 
@@ -141,15 +149,49 @@ def harnesses() -> list[dict]:
     if codex.exists():
         try:
             server = (tomllib.loads(codex.read_text()).get("mcp_servers") or {}).get("vidx")
-        except tomllib.TOMLDecodeError:
+        except (tomllib.TOMLDecodeError, AttributeError):  # not TOML, or mcp_servers that is not a table
             server = None
-        if server and (server.get("tool_timeout_sec") or 60) < 600:
-            out.append(check("codex timeout", None, f"tool_timeout_sec is {server.get('tool_timeout_sec') or 60} s",
+        if isinstance(server, dict) and (t := init.short_timeout(server)) is not None:
+            out.append(check("codex timeout", None, f"tool_timeout_sec is {t}",
                              f"set tool_timeout_sec = {init.TIMEOUT} under [mcp_servers.vidx] in {codex}"))
+    for oc_path in (init.opencode_home() / "opencode.jsonc", init.opencode_home() / "opencode.json"):
+        if not oc_path.exists():
+            continue
+        cfg = init._jsonc(oc_path.read_text(errors="replace")) if oc_path.suffix == ".jsonc" else init._json(oc_path)
+        srv = init._opencode_vidx(cfg) if isinstance(cfg, dict) else None
+        if srv is not None:
+            t_ms = init.opencode_timeout_ms(cfg, srv)
+            if t_ms is None or t_ms < init.MIN_TIMEOUT * 1000:
+                cur = f"{t_ms // 1000} s" if t_ms is not None else "not set"
+                out.append(check("opencode timeout", None, f"execution timeout is {cur}",
+                                 f"set timeout.execution to {init.TIMEOUT * 1000} for vidx in {oc_path}"))
+            break
+    ag_cfg_path = init.home() / ".gemini" / "config" / "plugins" / "vidx" / "mcp_config.json"
+    if ag_cfg_path.exists():
+        ag_cfg = init._json(ag_cfg_path) or {}
+        ag_srv = (ag_cfg.get("mcpServers") or {}).get("vidx")
+        if isinstance(ag_srv, dict):
+            t_sec = ag_srv.get("timeoutSeconds")
+            if not isinstance(t_sec, (int, float)) or isinstance(t_sec, bool) or t_sec < init.MIN_TIMEOUT:
+                cur = f"{t_sec:g} s" if isinstance(t_sec, (int, float)) and not isinstance(t_sec, bool) else "default 180 s"
+                out.append(check("antigravity timeout", None, f"timeoutSeconds is {cur}",
+                                 f"set timeoutSeconds to {init.TIMEOUT} in {ag_cfg_path}"))
     patch = init.dsh_home() / "cordis.patch.yml"
-    if patch.exists() and "id: mcp-vidx" in (text := patch.read_text()) and "toolCallTimeoutMs" not in text.split("id: mcp-vidx", 1)[1][:600]:
-        out.append(check("dsh timeout", None, "vidx's entry keeps dsh's 60 s tool timeout",
-                         f"add toolCallTimeoutMs: {init.TIMEOUT * 1000} to its config in {patch}"))
+    try:
+        row = init._dsh_row(patch.read_text()) if patch.exists() else None
+    except Exception:  # noqa: BLE001  not YAML, or nested past what it reads: init's own check says what to do
+        row = None
+    if row and row["plain"]:
+        t_ms = row["timeout_ms"]
+        if not row["timeout"] or t_ms is None or t_ms < init.MIN_TIMEOUT * 1000:
+            cur = f"{t_ms // 1000} s" if t_ms is not None else ("dsh's 60 s default" if not row["timeout"] else "not a number")
+            out.append(check("dsh timeout", None, f"toolCallTimeoutMs is {cur}",
+                             f"set toolCallTimeoutMs: {init.TIMEOUT * 1000} in {patch}"))
+        launch = init.home() / ".config" / "vidx" / "launch"
+        keys = [k for k in init.SECRETS if os.environ.get(k)]
+        if keys and not (launch.is_file() and os.access(launch, os.X_OK)):
+            out.append(check("dsh secrets", None, f"dsh strips {' and '.join(keys)} from MCP child processes",
+                             "set them inside an executable ~/.config/vidx/launch script and run vidx init --harness dsh"))
     return out
 
 

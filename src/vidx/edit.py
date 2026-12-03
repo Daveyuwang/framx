@@ -444,21 +444,23 @@ def rows_of(phrase: list, max_chars: int, glued: list, rows: int) -> list[list] 
     return [phrase[:j], phrase[j:]]
 
 
-def cues_of(phrase: list, max_chars: int, glued: list | None = None, rows: int = 2) -> list[list[list]]:
+def cues_of(phrase: list, max_chars: int, glued: list | None = None, rows: int = 2, pauses=()) -> list[list[list]]:
     """A phrase (words spoken without a real pause) as captions of up to `rows` rows of at most max_chars: one that
     does not fit or runs over 4 s (CUE_SECONDS with two rows) is halved where breaking costs least (break_cost),
     and each caption is a list of rows. glued[j] is what breaking before the j-th token costs (see glue): a break
     inside a Chinese or Japanese word or a key phrase only when nothing else will do, before a Japanese particle
-    only reluctantly."""
+    only reluctantly. Prefer a measured breath at a word boundary over wrapping to a second row."""
     glued = glued or [0] * len(phrase)
     if len(phrase) < 2:
         return [[phrase]]
     if phrase[-1][1] - phrase[0][0] <= (CUE_SECONDS if rows > 1 else 4.0):
         split = rows_of(phrase, max_chars, glued, rows)
-        if split:
+        if split and (len(split) == 1 or not pauses):
             return [split]
-    j = min(range(1, len(phrase)), key=lambda j: break_cost(phrase, j, glued))
-    return cues_of(phrase[:j], max_chars, glued[:j], rows) + cues_of(phrase[j:], max_chars, [0] + glued[j + 1:], rows)
+    j = min(pauses or range(1, len(phrase)), key=lambda j: break_cost(phrase, j, glued))
+    left = cues_of(phrase[:j], max_chars, glued[:j], rows, [i for i in pauses if i < j])
+    right = cues_of(phrase[j:], max_chars, [0] + glued[j + 1:], rows, [i - j for i in pauses if i > j])
+    return left + right
 
 
 def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[list]:
@@ -511,14 +513,25 @@ def word_bounds(texts: list[str]) -> list[set[int] | None]:
         return [None] * len(texts)
 
 
-PARTICLES = {"は", "が", "を", "に", "で", "と", "の", "も", "へ", "や", "か", "から", "まで", "より", "って", "ね", "よ"}
-INSIDE, PARTICLE = 1000, 300  # what a line break costs inside a word, and before a Japanese particle
+# Words that lean on the word before them, which Apple's tokenizer gives as words of their own: Japanese particles
+# and verb endings (行か|なかっ|た), Chinese particles, complements of direction and result (撕|下来, 给|出) and the
+# place words after a noun (地图|上). A line breaks before one only reluctantly.
+LEANS = {"ja": {"は", "が", "を", "に", "で", "と", "の", "も", "へ", "や", "か", "から", "まで", "より", "って", "ね", "よ",
+                "た", "だ", "て", "い", "ます", "まし", "ませ", "ん", "です", "でし", "でしょう", "ない", "なかっ", "たい",
+                "られる", "れる"},
+         "zh": {"的", "地", "得", "了", "着", "过", "们", "吗", "呢", "吧", "啊", "呀", "嘛", "上", "下", "里", "中", "前",
+                "后", "时", "出", "起", "住", "完", "上来", "上去", "下来", "下去", "进来", "进去", "出来", "出去", "回来",
+                "回去", "过来", "过去", "起来", "开来"}}
+# What a line break costs inside a word, before a word that leans on the one before, and between two words of one
+# character, where the tokenizer is least sure (a compound it does not know, 怪|谈, or a number and its measure, 一|个)
+INSIDE, LEAN, LONE = 1000, 300, 6
 
 
 def glue(phrase: list, bounds: set[int] | None) -> list[int]:
     """What a line break before each token of a phrase costs: INSIDE where the token continues the word before it
-    (both sides written without spaces and no word boundary between them), PARTICLE where it starts a Japanese
-    particle, which stays with the word before it, else 0."""
+    (both sides written without spaces and no word boundary between them) or the break would start a line with a
+    closing mark (》，) or end one with an opening mark (《), LEAN where it starts a word that leans
+    on the one before (LEANS), LONE where it and the word before are one character each, else 0."""
     if not bounds:
         return [0] * len(phrase)
     starts, text = [], ""
@@ -527,15 +540,22 @@ def glue(phrase: list, bounds: set[int] | None) -> list[int]:
         starts.append(len(text) + len(gap))
         text += gap + w
     kana = bool(re.search(r"[\u3040-\u30ff]", text))
+    leans = LEANS["ja" if kana else "zh"]
     marks = sorted(bounds | {len(text)})
     out = []
     for k, (_, _, w) in enumerate(phrase):
         at = starts[k]
         tight = k > 0 and at == starts[k - 1] + len(phrase[k - 1][2]) and bool(TIGHT.match(w[0])) and bool(TIGHT.match(text[at - 1]))
-        if tight and at not in bounds:
+        if tight and (at not in bounds or unicodedata.category(w[0]) in ("Pe", "Pf", "Po")
+                      or unicodedata.category(text[at - 1]) in ("Ps", "Pi")):
             out.append(INSIDE)
-        elif tight and kana and text[at:next((m for m in marks if m > at), len(text))] in PARTICLES:
-            out.append(PARTICLE)
+        elif tight and text[at:next((m for m in marks if m > at), len(text))] in leans:
+            out.append(LEAN)
+        elif tight and not kana and at - 1 in bounds and text[at - 1] in "并给把被":
+            out.append(12)  # a one-character connective or coverb usually starts the next group
+        elif (tight and at - 1 in bounds and (at + 1 in bounds or at + 1 == len(text))
+              and re.fullmatch(f"[{HAN}]+", text[at - 1:at + 1])):
+            out.append(LONE)
         else:
             out.append(0)
     return out
@@ -564,9 +584,12 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
     a short pause until the next cue of its segment, so a slow speaker's lines do not blink off between phrases,
     and it never runs past its segment."""
     phrases, by = [], {}  # (words, end of their segment in output time, segment number)
+    pauses = set()
     for k, ws, we, w in placed(segments):
         if not w.get("lang"):
             by.setdefault(k, []).append((ws, we, w["w"]))
+            if w.get("caption_pause"):
+                pauses.add((k, ws))
     for k, (_, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
         close = lambda: phrases.append((cur, stop, k))
@@ -586,7 +609,9 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
     for n, (cur, stop, k) in enumerate(phrases):
         marks, inside = keyed([w[2] for w in cur], keywords, bounds.get(n))
         glued = [g + (INSIDE if j in inside else 0) for j, g in enumerate(glue(cur, bounds.get(n)))]
-        cues += [(cue, stop, k) for cue in cues_of([(*w, i in marks) for i, w in enumerate(cur)], max_chars, glued, rows)]
+        marked = [(*w, i in marks) for i, w in enumerate(cur)]
+        breaks = [i for i in range(1, len(cur)) if (k, cur[i][0]) in pauses and bounds.get(n) and glued[i] < INSIDE]
+        cues.extend((cue, stop, k) for cue in cues_of(marked, max_chars, glued, rows, breaks))
     cues.sort(key=lambda item: (item[0][0][0][0], item[2]))
     out = []
     for n, (cue, stop, k) in enumerate(cues):

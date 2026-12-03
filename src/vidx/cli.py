@@ -164,8 +164,16 @@ def main():
     dr.add_argument("--no-live", action="store_true", help="skip starting the MCP server")
     sk = sub.add_parser("skill", help="print the vidx skill (how an agent edits with vidx), or install it")
     sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
-    sk.add_argument("--install", metavar="DIR", help="write it as DIR/vidx/SKILL.md, such as ~/.agents/skills")
-    sub.add_parser("mcp", help="serve the tools over MCP on stdio")
+    sk.add_argument("--install", metavar="DIR", help="write it as DIR/vidx/SKILL.md (and references/), such as ~/.agents/skills")
+    sk.add_argument("--ref", help="print one bundled reference file (such as timelines, captions, material, review-memory)")
+    sk.add_argument("--list", action="store_true", help="list bundled skill files")
+    mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
+    mc.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
+    mc.add_argument("--http", action="store_true", help="shorthand for --transport streamable-http on 127.0.0.1")
+    mc.add_argument("--host", default="127.0.0.1", help="loopback bind host for HTTP mode (default 127.0.0.1)")
+    mc.add_argument("--port", type=int, default=8765, help="port for HTTP mode (default 8765)")
+    mc.add_argument("--token", help="explicit Bearer token for HTTP mode (default: ~/.config/vidx/http-token)")
+    mc.add_argument("--no-auth", action="store_true", help="disable Bearer auth on localhost HTTP mode")
     a = p.parse_args()
 
     try:
@@ -261,7 +269,12 @@ def main():
                 sys.exit(1)
         elif a.cmd == "skill":
             from . import skill
-            print(f"wrote {skill.install(a.install, a.harness)}" if a.install else skill.text(a.harness), end="" if not a.install else "\n")
+            if a.list:
+                print("\n".join(skill.bundle(a.harness)))
+            elif a.ref:
+                print(skill.reference(a.ref), end="")
+            else:
+                print(f"wrote {skill.install(a.install, a.harness)}" if a.install else skill.text(a.harness), end="" if not a.install else "\n")
         elif a.cmd == "adopt":
             from .review import adopt
             print(adopt(a.video, a.change))
@@ -271,6 +284,7 @@ def main():
             if a.cmd == "app" and a.model:
                 page.use_model(a.model)
             url = page.url(port=a.port) if a.cmd == "app" else page.clip_url(a.video, a.port)
+            page.publish()
             print(url, flush=True)
             open_page(url)
             print("serving the vidx app; Ctrl-C stops it", file=sys.stderr)
@@ -278,6 +292,8 @@ def main():
                 threading.Event().wait()
             except KeyboardInterrupt:
                 pass
+            finally:
+                page.unpublish()
         elif a.cmd in ("feedback", "profile", "reference", "remember", "forget", "lessons"):
             from . import feedback
             if a.cmd == "feedback":
@@ -297,7 +313,8 @@ def main():
                 print(feedback.forget(a.item))
         else:
             from .server import serve
-            serve()
+            transport = "streamable-http" if a.http else a.transport
+            serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
         sys.exit(f"vidx: {e}")
     except Exception as e:  # a tool's own error, raised for the agent: its message is the whole story

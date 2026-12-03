@@ -535,3 +535,159 @@ class TestCandidateRuns(IsolatedTestCase):
         prompt = turn.call_args.args[1]
         self.assertIn(f"about the video {outputs[0]}", prompt)
         self.assertEqual(turn.call_args.kwargs["before_output"], outputs[0])
+
+    def test_nested_runner_server_settings(self):
+        import os
+        import sys
+        import tomllib
+        from unittest import mock
+
+        home = self.root / "home"
+        launch = home / ".config" / "vidx" / "launch"
+        launch.parent.mkdir(parents=True)
+        launch.write_text("#!/bin/sh\nexit 0\n")
+        launch.chmod(0o700)
+        expected = {"review", "app", "media"}
+        proposal_only = {"render", "adopt", "fix_words", "feedback", "remember", "forget", "generate", "vidx_app_action"}
+        with mock.patch("pathlib.Path.home", return_value=home), mock.patch.dict(os.environ, {
+            "VIDX_CLOUD_API_KEY": "test-cloud-key", "VIDX_GEN_API_KEY": "test-gen-key", "VIDX_DISABLED_TOOLS": "media",
+        }):
+            for proposal in (False, True):
+                for agent in ("claude", "codex", "dsh", "opencode"):
+                    with self.subTest(agent=agent, proposal=proposal):
+                        cmd = runs.command(agent, agent, "cut", None, self.root, proposal=proposal)
+                        if agent == "claude":
+                            entry = json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]["vidx"]
+                            env = entry["env"]
+                        elif agent == "codex":
+                            flag = next(v for v in cmd if v.startswith("mcp_servers.vidx.env="))
+                            env = tomllib.loads(flag)["mcp_servers"]["vidx"]["env"]
+                        elif agent == "dsh":
+                            patch = (self.root / "dsh-vidx.patch.yml").read_text()
+                            self.assertIn(f"command: {json.dumps(str(launch))}", patch)
+                            self.assertIn('args: ["mcp"]', patch)
+                            self.assertNotIn("test-cloud-key", patch)
+                            self.assertNotIn("test-gen-key", patch)
+                            env = {}
+                            for line in patch.splitlines():
+                                if line.strip().startswith("VIDX_"):
+                                    name, value = line.strip().split(": ", 1)
+                                    env[name] = json.loads(value)
+                        else:
+                            entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["vidx"]
+                            self.assertEqual(entry["command"], [sys.executable, "-m", "vidx", "mcp"])
+                            env = entry["environment"]
+                        self.assertNotIn("test-cloud-key", " ".join(cmd))
+                        self.assertNotIn("test-gen-key", " ".join(cmd))
+                        self.assertEqual(env["VIDX_DATA"], str(self.data_dir.resolve()))
+                        self.assertEqual(env["VIDX_CACHE"], str(self.cache_dir.resolve()))
+                        self.assertEqual(env["VIDX_NONINTERACTIVE"], "1")
+                        self.assertEqual(set(env["VIDX_DISABLED_TOOLS"].split(",")), expected | (proposal_only if proposal else set()))
+
+    def test_turn_closes_stdout_on_exit_and_cancellation(self):
+        import subprocess
+        import sys
+        import threading
+        from unittest import mock
+
+        popen = subprocess.Popen
+        children = []
+
+        def spawn(*args, **kwargs):
+            children.append(popen(*args, **kwargs))
+            return children[-1]
+
+        for cancel in (False, True):
+            run = runs.new_run("claude", "in.mp4", "cut", None, None, None, "out.mp4", model="fixture")
+            ready = json.dumps({"type": "system", "subtype": "init", "session_id": "ready"})
+            program = f"import time; print({ready!r}, flush=True)"
+            if cancel:
+                program += "; time.sleep(10)"
+            with mock.patch("vidx.runs.find", return_value=sys.executable), \
+                    mock.patch("vidx.runs.command", return_value=[sys.executable, "-c", program]), \
+                    mock.patch("vidx.runs.subprocess.Popen", side_effect=spawn):
+                worker = threading.Thread(target=runs.turn, args=(run, "cut", None))
+                worker.start()
+                try:
+                    if cancel:
+                        with run.cond:
+                            self.assertTrue(run.cond.wait_for(lambda: run.meta["session"] == "ready", timeout=5))
+                        runs.cancel(run)
+                finally:
+                    worker.join(12)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(run.meta["status"], "cancelled" if cancel else "done")
+            self.assertTrue(children[-1].stdout.closed)
+
+    def test_dsh_and_opencode_runners_build_commands_and_parse_json_streams(self):
+        import os
+        from pathlib import Path
+        from unittest import mock
+
+        out = str(self.root / "out.mp4")
+        # 1. dsh command + patch file + event stream parser
+        dsh_home = self.root / "dsh-home"
+        dsh_home.mkdir()
+        (dsh_home / ".credentials.yaml").write_text("token: test\n")
+        with mock.patch.dict(os.environ, {"DSH_HOME": str(dsh_home)}):
+            cmd = runs.command("dsh", "/opt/homebrew/bin/dsh", "cut clip", "session-abc", self.root / "run-dsh", access="full")
+        self.assertIn("--profile", cmd)
+        self.assertIn("headless", cmd)
+        self.assertIn("--json", cmd)
+        self.assertIn("--session-id", cmd)
+        self.assertIn("session-abc", cmd)
+        self.assertIn("danger-full-access", cmd)
+        patch_file = Path(cmd[cmd.index("--patch") + 1])
+        patch_text = patch_file.read_text()
+        self.assertIn("mcp-vidx", patch_text)
+        self.assertIn("VIDX_NONINTERACTIVE", patch_text)
+        self.assertIn("id: credentials", patch_text)
+
+        (dsh_home / "cordis.patch.yml").write_text(
+            "- insert:\n    - id: mcp-vidx\n      name: '@deepseek-ai/dsh-mcp-client'\n")
+        with mock.patch.dict(os.environ, {"DSH_HOME": str(dsh_home)}):
+            runs.command("dsh", "dsh", "proposal", None, patch_file.parent, proposal=True)
+        patched = patch_file.read_text()
+        self.assertNotIn("- insert:", patched)
+        self.assertIn("- id: mcp-vidx\n", patched)
+        self.assertIn("vidx_app_action", patched)
+
+        dsh_parser = runs.PARSERS["dsh"]()
+        dsh_evs = []
+        for ev in (
+            {"type": "session", "sessionId": "session-123"},
+            {"type": "tool_call", "callId": "c1", "tool": "mcp__vidx__render", "input": {"output": out}},
+            {"type": "tool_result", "callId": "c1", "status": "completed", "result": f"wrote {out}: 12.0 s, 1080x1920"},
+            {"type": "text", "text": "Cut ready."},
+            {"type": "final", "sessionId": "session-123", "reason": {"kind": "completed"}, "text": "Cut ready."},
+        ):
+            dsh_evs.extend(dsh_parser.feed(ev))
+        self.assertEqual(dsh_parser.session, "session-123")
+        self.assertEqual(dsh_parser.final, "Cut ready.")
+        self.assertIsNone(dsh_parser.error)
+        self.assertTrue(any(k == "clip" and kw["output"] == out for k, kw in dsh_evs))
+
+        # 2. opencode command + event stream parser
+        oc_cmd = runs.command("opencode", "/opt/homebrew/bin/opencode", "cut clip", "ses_42", self.root, model="opencode/big-pickle")
+        self.assertEqual(oc_cmd[:5], ["/opt/homebrew/bin/opencode", "run", "--standalone", "--format", "json"])
+        self.assertIn("--auto", oc_cmd)
+        self.assertIn("--session", oc_cmd)
+        self.assertIn("ses_42", oc_cmd)
+        self.assertIn("--model", oc_cmd)
+
+        oc_parser = runs.PARSERS["opencode"]()
+        oc_evs = []
+        for ev in (
+            {"type": "step_start", "sessionID": "ses_99", "part": {"type": "step-start"}},
+            {"type": "tool_use", "sessionID": "ses_99", "part": {
+                "callID": "call_1", "tool": "vidx_render",
+                "state": {"status": "completed", "input": {"output": out}, "output": f"wrote {out}: 15.0 s, 1080x1920"},
+            }},
+            {"type": "text", "sessionID": "ses_99", "part": {"type": "text", "text": "Done cutting."}},
+            {"type": "step_finish", "sessionID": "ses_99", "part": {"type": "step-finish", "reason": "stop"}},
+        ):
+            oc_evs.extend(oc_parser.feed(ev))
+        self.assertEqual(oc_parser.session, "ses_99")
+        self.assertEqual(oc_parser.final, "Done cutting.")
+        self.assertIsNone(oc_parser.error)
+        self.assertTrue(any(k == "clip" and kw["output"] == out for k, kw in oc_evs))

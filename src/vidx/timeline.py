@@ -26,7 +26,7 @@ import re
 from fractions import Fraction
 from pathlib import Path
 
-from .media import font as measured_font, probe
+from .media import filtered_size, font as measured_font, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
@@ -502,10 +502,16 @@ def normalize(tl: dict) -> dict:
         c["exact"] += d if end else -d
         return True
 
-    for c in video:  # with no focus given, a video cropped to a much narrower frame follows its subject
+    for k, c in enumerate(video, 1):  # with no focus given, a video cropped to a much narrower frame follows its subject
         if c["focus"] == "auto":
             src = seen.get(c.get("source")) if c.get("source") else None
-            narrow = bool(src and src["width"]) and (w / h) < 0.8 * (src["width"] / src["height"])
+            pic = (src["width"], src["height"]) if src and src["width"] else None
+            if pic and c["kind"] == "clip" and c["fit"] == "crop" and c["filters"]:  # the picture the clip's own filters
+                try:  # make: after a crop of the agent's to the frame's shape, there is nothing left to follow
+                    pic = filtered_size(c["source"], c["filters"], c["in"])
+                except ValueError as e:
+                    raise ValueError(f"video clip {k}: {e}") from None
+            narrow = bool(pic) and (w / h) < 0.8 * (pic[0] / pic[1])
             c["focus"] = "follow" if narrow and c["kind"] == "clip" and c["fit"] == "crop" else [0.5, 0.5]
     (marks, reach), moved, far = beat_marks(), [], 0
     at = Fraction(0)  # where the clip before ends, exactly: each clip ends on the frame nearest its running time, so
@@ -564,13 +570,20 @@ def normalize(tl: dict) -> dict:
         return round(s, 3), round(min(e, duration), 3)
 
     def box_of(o, what, default) -> list[float]:
-        box = o.get("box", default)
-        if not isinstance(box, (list, tuple)) or len(box) != 4 \
-                or not all(0 <= num(b, f"{what} box") <= 1 for b in box) or box[2] <= 0 or box[3] <= 0:
-            raise ValueError(f"{what}: box: give [x, y, width, height] as fractions of the picture")
-        if round(float(box[2]) * w) < 2 or round(float(box[3]) * h) < 2:
+        raw = o.get("box", default)
+        units = f"{what}: give box [x, y, width, height] as fractions of output width (x, width) and height (y, height)"
+        if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+            raise ValueError(units)
+        box = [num(v, f"{what} box") for v in raw]
+        x, y, bw, bh = box
+        if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < bw <= 1 and 0 < bh <= 1):
+            if 0 <= x < w and 0 <= y < h and 2 <= bw <= w and 2 <= bh <= h:
+                converted = [round(value / axis, 6) for value, axis in zip(box, (w, h, w, h))]
+                raise ValueError(f'{units}. For pixels on {w}x{h}, use "box": {converted}')
+            raise ValueError(units)
+        if round(bw * w) < 2 or round(bh * h) < 2:
             raise ValueError(f"{what}: box is too small to draw at {w}x{h}")
-        return [float(b) for b in box]
+        return box
 
     overlays = []
     for n, o in enumerate(tl.get("overlays") or [], 1):

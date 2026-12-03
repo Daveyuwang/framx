@@ -1,7 +1,7 @@
 // Shared UI primitives, formatting, Markdown rendering, icons, and API client.
 import { lead } from "./draft.js";
 
-export const AGENTS = { claude: "Claude Code", codex: "Codex" };
+export const AGENTS = { claude: "Claude Code", codex: "Codex", dsh: "DeepSeek Harness", opencode: "OpenCode" };
 export const SHAPES = [
   ["source", "Same as the source"],
   ["1920x1080", "Landscape 16:9"],

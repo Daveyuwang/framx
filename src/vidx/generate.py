@@ -155,27 +155,32 @@ def left(folder: Path, cfg: dict) -> str:
 def _book(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None):
     """Add (or, negative, give back) to both books under vidx's lock; with cfg, refuse what would pass a limit."""
     with feedback.locked():
-        own_path, day_path = folder / LEDGER, feedback.data_dir() / "gen-usage.json"
-        own, days = _read(own_path), _read(day_path)
-        today = time.strftime("%Y-%m-%d")
-        day = days.setdefault(today, {})
-        if cfg:
-            want = {"images": images, "video_seconds": seconds, "daily_images": images, "daily_video_seconds": seconds}
-            used = {"images": own.get("images", 0), "video_seconds": own.get("video_seconds", 0),
-                    "daily_images": day.get("images", 0), "daily_video_seconds": day.get("video_seconds", 0)}
-            over = [k for k, v in want.items() if v > 0 and used[k] + v > cfg["limits"][k] + 1e-9]
-            if over:
-                raise ValueError("over the generator's limit (VIDX_GEN_LIMIT): " + "; ".join(
-                    f"{k.replace('_', ' ')} {used[k]:g} used of {cfg['limits'][k]:g}, this asks {want[k]:g}" for k in over)
-                    + ". Use what you have, make the material another way, or ask the user to raise the limit")
-        for book in (own, day):
-            book["images"] = max(0, book.get("images", 0) + images)
-            book["video_seconds"] = max(0, book.get("video_seconds", 0) + seconds)
-        if task:
-            own.setdefault("tasks", {})[task["id"]] = {**own.get("tasks", {}).get(task["id"], {}), **task}
-        folder.mkdir(parents=True, exist_ok=True)
-        feedback._write(own_path, own)
-        feedback._write(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
+        _book_held(folder, images, seconds, cfg, task)
+
+
+def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None):
+    """_book for a caller that already holds vidx's lock (it does not nest)."""
+    own_path, day_path = folder / LEDGER, feedback.data_dir() / "gen-usage.json"
+    own, days = _read(own_path), _read(day_path)
+    today = time.strftime("%Y-%m-%d")
+    day = days.setdefault(today, {})
+    if cfg:
+        want = {"images": images, "video_seconds": seconds, "daily_images": images, "daily_video_seconds": seconds}
+        used = {"images": own.get("images", 0), "video_seconds": own.get("video_seconds", 0),
+                "daily_images": day.get("images", 0), "daily_video_seconds": day.get("video_seconds", 0)}
+        over = [k for k, v in want.items() if v > 0 and used[k] + v > cfg["limits"][k] + 1e-9]
+        if over:
+            raise ValueError("over the generator's limit (VIDX_GEN_LIMIT): " + "; ".join(
+                f"{k.replace('_', ' ')} {used[k]:g} used of {cfg['limits'][k]:g}, this asks {want[k]:g}" for k in over)
+                + ". Use what you have, make the material another way, or ask the user to raise the limit")
+    for book in (own, day):
+        book["images"] = max(0, book.get("images", 0) + images)
+        book["video_seconds"] = max(0, book.get("video_seconds", 0) + seconds)
+    if task:
+        own.setdefault("tasks", {})[task["id"]] = {**own.get("tasks", {}).get(task["id"], {}), **task}
+    folder.mkdir(parents=True, exist_ok=True)
+    feedback._write(own_path, own)
+    feedback._write(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
 
 
 def _task(folder: Path, task_id: str) -> dict | None:
@@ -233,18 +238,21 @@ def _record(path: Path, rec: dict):
                                       "made_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
 
 
-def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent: bool = False, name: str | None = None) -> dict:
+def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent: bool = False, name: str | None = None,
+            report=lambda frac, msg: None) -> dict:
     """One picture. A transparent background needs a model that makes one (Seedream 5.5 does) and comes as a PNG."""
     folder = Path(folder).expanduser().resolve()
     body = {"model": cfg["image_model"], "prompt": prompt, "watermark": False, **({"size": size} if size else {}),
             **({"output_format": "png", "background": "transparent"} if transparent else {}), **cfg["extra"].get("image", {})}
     _book(folder, 1, 0, cfg)
+    report(0.1, f"requesting picture from {cfg['host']}")
     t0 = time.time()
     try:
         j = _call(cfg, "POST", "/images/generations", body, timeout=180)
         d = (j.get("data") or [{}])[0]
         if d.get("error") or not (d.get("b64_json") or d.get("url")):
             raise GenError(f"no picture came back from {cfg['host']}: {json.dumps(d)[:300]}")
+        report(0.8, "saving picture")
         data = base64.b64decode(d["b64_json"]) if d.get("b64_json") else _download(d["url"])
     except Exception:
         _book(folder, -1, 0, None)
@@ -256,12 +264,13 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
     _record(path, {"model": cfg["image_model"], "provider": cfg["host"], "prompt": prompt, "references": [], "request": body,
                    "usage": j.get("usage"), "seconds": secs,
                    "license": f"made with {cfg['image_model']} through {cfg['host']}; use under that provider's terms"})
+    report(1.0, "done")
     return {"path": str(path), "kind": "picture", "seconds": secs, "usage": j.get("usage"), "request": body}
 
 
 def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio: str | None = None, draft: bool = False,
           from_draft: str | None = None, image: str | None = None, resolution: str | None = None, name: str | None = None,
-          wait: float = WAIT) -> dict:
+          wait: float = WAIT, report=lambda frac, msg: None, cancel=None) -> dict:
     """One shot, without sound. A draft is a quick 480p look; from_draft makes the finished shot from a draft the agent
     liked (on Ark at 1080p only). image is the first frame (no real person's face), and the shot then takes its shape."""
     folder = Path(folder).expanduser().resolve()
@@ -292,6 +301,7 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
         if item.get("type") == "image_url":
             item["image_url"]["url"] = str(Path(image).expanduser().resolve())
     _book(folder, 0, seconds, cfg)
+    report(0.05, f"submitting video task to {cfg['host']}")
     try:
         tid = _call(cfg, "POST", "/contents/generations/tasks", body)["id"]
     except Exception:
@@ -300,10 +310,10 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
     _book(folder, 0, 0, None, {"id": tid, "kind": "draft" if draft else "video", "prompt": prompt, "seconds": seconds,
                                "image": image and str(Path(image).expanduser().resolve()), "name": name,
                                "request": shown, "submitted": time.time(), "status": "submitted"})
-    return fetch(cfg, folder, tid, wait)
+    return fetch(cfg, folder, tid, wait, report=report, cancel=cancel)
 
 
-def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT) -> dict:
+def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT, report=lambda frac, msg: None, cancel=None) -> dict:
     """The shot a task makes, waiting up to `wait` seconds: saved once it is done, its seconds given back if it failed,
     or {"task": id, "status": ...} while it runs. Fetching it again never makes it again."""
     folder = Path(folder).expanduser().resolve()
@@ -319,9 +329,15 @@ def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT) -> dict:
     t0 = time.time()
     try:
         while True:
+            if cancel and cancel.is_set():
+                raise GenError(f"cancelled while waiting for task {task_id}{again}")
             j = _call(cfg, "GET", f"/contents/generations/tasks/{task_id}")
-            if j.get("status") in DONE or time.time() - t0 >= wait:
+            elapsed = time.time() - t0
+            status = j.get("status") or "running"
+            if status in DONE or elapsed >= wait:
                 break
+            frac = min(0.88, 0.1 + 0.78 * (elapsed / max(1.0, float(wait))))
+            report(frac, f"generating shot ({status}, {int(elapsed)} s)")
             time.sleep(POLL)
     except GenError as e:
         raise GenError(f"{e}{again}") from None
@@ -329,23 +345,34 @@ def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT) -> dict:
     if status not in DONE:
         return {"task": task_id, "status": status, "waited": round(time.time() - t0)}
     if status != "succeeded":
-        _book(folder, 0, -mine["seconds"], None, {"id": task_id, "status": status})
+        with feedback.locked():  # another fetch of this task may have given its seconds back already
+            if (_task(folder, task_id) or {}).get("status") not in DONE:
+                _book_held(folder, 0, -mine["seconds"], None, {"id": task_id, "status": status})
         err = j.get("error") or {}
         raise GenError(f"the shot was not made ({status}): {err.get('message') or err or 'no reason given'}; its "
                        f"{mine['seconds']} s were given back")
+    report(0.92, "downloading generated shot")
+    url = (j.get("content") or {}).get("video_url")
     try:
-        data = _download(j["content"]["video_url"])
+        if not url:
+            raise GenError(f"task {task_id} finished but {cfg['host']} sent no link to the shot")
+        data = _download(url)
     except GenError as e:
         raise GenError(f"{e}{again}") from None
-    path = _target(folder, mine.get("name"), mine.get("prompt") or "shot", "mp4")
-    path.write_bytes(data)
     secs = round(time.time() - mine["submitted"], 1)
-    _record(path, {"model": j.get("model") or cfg["video_model"], "provider": cfg["host"], "prompt": mine.get("prompt"),
-                   "references": [mine["image"]] if mine.get("image") else [], "request": mine["request"], "task": task_id,
-                   "draft": bool(j.get("draft")), "from_draft": j.get("draft_task_id"), "usage": j.get("usage"),
-                   "seconds": secs, "license": f"made with {j.get('model') or cfg['video_model']} through {cfg['host']}; "
-                                               "use under that provider's terms"})
-    _book(folder, 0, 0, None, {"id": task_id, "status": "saved", "path": str(path)})
+    with feedback.locked():  # two fetches of one task (a wait that ran out, then generate task=...) save it once
+        now = _task(folder, task_id) or {}
+        if now.get("status") == "saved":
+            return {"path": now["path"], "kind": "video", "task": task_id, "saved_before": True}
+        path = _target(folder, mine.get("name"), mine.get("prompt") or "shot", "mp4")
+        path.write_bytes(data)
+        _record(path, {"model": j.get("model") or cfg["video_model"], "provider": cfg["host"], "prompt": mine.get("prompt"),
+                       "references": [mine["image"]] if mine.get("image") else [], "request": mine["request"], "task": task_id,
+                       "draft": bool(j.get("draft")), "from_draft": j.get("draft_task_id"), "usage": j.get("usage"),
+                       "seconds": secs, "license": f"made with {j.get('model') or cfg['video_model']} through {cfg['host']}; "
+                                                   "use under that provider's terms"})
+        _book_held(folder, 0, 0, None, {"id": task_id, "status": "saved", "path": str(path)})
+    report(1.0, "done")
     return {"path": str(path), "kind": "video", "task": task_id, "seconds": secs, "usage": j.get("usage"),
             "draft": bool(j.get("draft")), "resolution": j.get("resolution"), "request": mine["request"]}
 

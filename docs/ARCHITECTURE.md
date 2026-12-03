@@ -27,12 +27,12 @@ flowchart LR
 
 | Part | What it is | Runs on |
 |---|---|---|
-| Index, plan, render, check, memory (`src/vidx/*.py`, about 8,900 lines) | Python 3.12, numpy, the static ffmpeg from imageio-ffmpeg, PySceneDetect | the Mac's CPU |
-| Speech recognition (`index.py`) | Whisper large-v3-turbo at 8 bit on MLX | the Mac's GPU |
+| Index, plan, render, check, memory (`src/vidx/*.py`, about 14,600 lines) | Python 3.12, numpy, PyYAML, the static ffmpeg from imageio-ffmpeg, PySceneDetect | the Mac's CPU |
+| Speech recognition (`index.py`) | Whisper large-v3-turbo at 8 bit on MLX (one Mac-wide lock across processes) | the Mac's GPU |
 | Helpers in Swift (`*.swift`) | OCR, shot tags, subject tracking, a second listener (Apple's SpeechTranscriber) and word breaks for Chinese and Japanese captions, compiled on first use | Apple Vision, Speech and NaturalLanguage frameworks, macOS 26 |
-| MCP server (`server.py`) and CLI (`cli.py`) | the same 20 tools (21 with the generator), over stdio or as commands | local |
-| The app (`app.py`, `runs.py`, `review.py`, `ui/`) | a web server on 127.0.0.1 and static pages with no build step; it runs the user's own Claude Code or Codex headless and streams its steps | local, in the browser |
-| Plugins (`plugins/`) | a `/vidx` skill and the MCP server for Claude Code and Codex | the agent |
+| MCP server (`server.py`, `mcp_*.py`, `jobs.py`, `interact.py`) and CLI (`cli.py`, `init.py`, `doctor.py`) | the same 21 tools (22 with the generator), over stdio or loopback Streamable HTTP, with capability-negotiated MCP Tasks, Elicitation, Skills resources and a review card | local |
+| The app (`app.py`, `runs.py`, `review.py`, `ui/`) | a web server on 127.0.0.1 and static pages with no build step; it runs Claude Code, Codex, OpenCode or DeepSeek Harness headless and streams its steps | local, in the browser |
+| Plugins (`plugins/`) | a modular `vidx` skill (`SKILL.md` + `references/*.md`) and MCP launcher for Claude Code, Codex and Antigravity | the agent |
 | Optional generator (`generate.py`) | a generation API over plain HTTP (tested: Volcengine Ark's Seedream and Seedance), sent the agent's prompt and, for a shot, the picture to start from; results saved with a `.made.json` record, within limits in pictures and seconds | off by default |
 | Optional cloud listener (`cloud.py`) | any OpenAI-compatible endpoint with audio input, sent only short clips: where two local transcriptions disagree, unsure words not in the dictionary, and captions the check flags, with the names given to `index_video` | off by default |
 
@@ -68,14 +68,15 @@ Nothing in the bench picks a passage; the skill and the tool descriptions tell t
 
 | File | Lines | Start here for |
 |---|---|---|
-| `server.py` | 580 | the tool surface an agent sees |
-| `timeline.py` | 540 | what a timeline may say, how times become frames, which clips play their sound on |
-| `render.py` | 720 | the filter graph, captions, render records |
-| `sound.py` | 571 | the mix, ducking, loudness, beats, bars and song parts |
-| `index.py` | 992 | transcription, sound edges, shots, other languages |
-| `edit.py` | 547 | sentences, search, `plan_cuts`, caption lines |
-| `capcheck.py` | 659 | the release check |
-| `export.py` | 460 | the edit as a Final Cut Pro, Resolve or Premiere project |
-| `feedback.py` | 1446 | edit cost, preferences, rules, references |
-| `runs.py`, `app.py`, `review.py` | 1784 | the app: agent runs, HTTP, review saves |
-| `ui/` | about 3,700 with CSS and HTML | the editor, no build step |
+| `server.py`, `mcp_*.py`, `jobs.py`, `interact.py` | 1951 | the MCP tool surface, Tasks, Elicitation, Skills and review card |
+| `init.py`, `doctor.py`, `skill.py` | 1100 | multi-harness setup, verification and skill bundling |
+| `timeline.py` | 810 | what a timeline may say, how times become frames, which clips play their sound on |
+| `render.py` | 1305 | the filter graph, captions, flash-frame checks, render records |
+| `sound.py` | 573 | the mix, ducking, loudness, beats, bars and song parts |
+| `index.py` | 1044 | transcription, sound edges, shots, other languages |
+| `edit.py` | 689 | sentences, search, `plan_cuts`, caption lines |
+| `capcheck.py` | 1075 | the release check |
+| `export.py` | 489 | the edit as a Final Cut Pro, Resolve or Premiere project |
+| `feedback.py` | 1542 | edit cost, preferences, rules, references |
+| `runs.py`, `app.py`, `review.py` | 2227 | the app: agent runs, HTTP, review saves |
+| `ui/` | about 4,300 with CSS and HTML | the editor, no build step |

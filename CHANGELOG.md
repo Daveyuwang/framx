@@ -1,12 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-03)
 
 **Setup with any agent**
 - `AGENT_SETUP.md`: the steps an agent follows to install vidx, register it and check it, and to start editing through vidx's commands while its tools load.
-- `vidx init` registers vidx's MCP server and skill with Claude Code, Codex, OpenCode, Antigravity and DeepSeek Harness in each one's own config (and prints the entry for any other harness), with tool calls allowed 30 minutes where a harness limits them. It starts the server by its absolute path or through `~/.config/vidx/launch`, leaves existing registrations alone, copies a file before changing it, never writes an API key, and `--dry-run` shows the changes.
-- `vidx doctor` (`--json` for agents) checks the Mac, ffmpeg, Swift, the data and cache folders, the speech model, the cloud and generator settings, starts the server as a harness would and lists its tools over MCP, and says for each installed harness whether vidx is registered and may run long enough, each failure with its fix.
-- The vidx skill is kept once in the package (`vidx skill` prints it, `--install` writes it); the Claude Code and Codex plugins' copies are made from it.
+- `vidx init` registers vidx's MCP server and skill with Claude Code, Codex, OpenCode (both `mcp.servers.vidx` and `mcp.vidx`, plus `opencode.jsonc` detection), Antigravity and DeepSeek Harness (parsed with PyYAML so comments and multi-line lists stay intact) in each one's own config (and prints the entry for any other harness), with tool calls allowed 30 minutes where a harness limits them. It starts the server by its absolute path or through `~/.config/vidx/launch`, leaves existing registrations and Claude `env` blocks alone, isolates malformed configs per harness, copies a file before changing it, never writes an API key, and `--dry-run` shows the changes.
+- `vidx doctor` (`--json` for agents) checks the Mac, ffmpeg, Swift, the data and cache folders, the speech model, the cloud and generator settings, starts the server as a harness would and probes both `2025-11-25` and `2026-07-28` MCP handshakes, and audits each installed harness for registration, timeouts, and DeepSeek Harness secret stripping, each failure with its fix.
+- The canonical vidx skill is split into a concise `SKILL.md` and four focused `references/*.md` guides (`timelines`, `captions`, `material`, `review-memory`), exposed via `vidx skill --list` / `--ref`, synced into `plugins/claude-code`, `plugins/codex`, and a new in-repo `plugins/antigravity` plugin, and served over MCP via the SEP-2640 `io.modelcontextprotocol/skills` extension (`skills/list`, `skills/get`, `skill://vidx/*` resources with SHA-256 digests) alongside a dynamic `vidx://profile` resource.
+- MCP protocol upgrades for long-running work and human-in-the-loop review:
+  - Capability-negotiated, task-optional MCP Tasks (`io.modelcontextprotocol/tasks` on `2026-07-28` and metadata fallback on `2025-11-25`) backed by an async `JobManager` with cooperative cancellation (`tasks/get`, `tasks/update`, `tasks/cancel`, `tasks/result`, `tasks/list`) and live ffmpeg/generator progress reporting; non-Task clients continue running synchronously.
+  - Capability-gated Form and URL MCP Elicitation (disabled automatically when `VIDX_NONINTERACTIVE=1`): `remember` confirms before replacing user-confirmed rules, `feedback` asks pending platform taste/length questions directly, and `review` supports URL-mode handoff with a **Done reviewing** button (`POST /api/clips/<id>/done`) and standalone `vidx app` reuse.
+  - Lightweight SEP-1865 MCP App review card (`ui://vidx/review-card.html`, `io.modelcontextprotocol/ui`) with an app-only `vidx_app_action` callback and an Antigravity `aux_pane` entrypoint.
+  - Optional loopback-only Streamable HTTP transport (`vidx mcp --http`, guarded by a `0600` Bearer token in `~/.config/vidx/http-token`).
+- `vidx app` now supports DeepSeek Harness (`dsh --profile headless --json`) and OpenCode (`opencode run --format json`) alongside Claude Code and Codex, and opens in Bench and Review mode with clear guidance when no headless CLI agent is ready.
+- `check_video` surfaces concrete stderr on ffmpeg and Apple Vision helper failures instead of bare exit codes, checks zoomed crops of any shape (tall ones included) for top/bottom face cuts in the source, and follows and checks the picture a clip's own `filters` make (no false widening note, and the edges of custom filter crops are checked).
+- `render` and `check_video` report flash frames when a clip's `in` or `out` sits a few frames from a hard shot cut in its source file.
+- Chinese and Japanese captions break at speaker pauses and between whole words (keeping particles, directional/result complements, closing/opening punctuation and two-character compounds together).
+- `generate` saves a fetched video task atomically once under a lock and reports a missing download link with its task id.
 - The plugins' launcher also finds vidx in `~/.local/bin` when an app starts it with a short PATH, and the Codex plugin passes the generator's settings on.
 - One Whisper run at a time on the whole Mac, whatever cache folder each process uses.
 - The app keeps the model of the session that opened it only when Claude Code or Codex can run it (a Claude or OpenAI model), instead of handing any other model id to Codex.

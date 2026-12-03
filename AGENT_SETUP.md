@@ -41,9 +41,11 @@ vidx doctor --json
 ## 5. Start editing
 
 - OpenCode and Antigravity load vidx at once. Claude Code, Codex and DeepSeek Harness load it in the next session: tell the user.
-- If vidx's tools are not in your tool list yet, do not wait for a new session. Read `vidx skill`, which says how to edit with vidx, and use the same tools as shell commands (`vidx --help`): `vidx media`, `vidx index`, `vidx transcript`, `vidx search`, `vidx plan`, `vidx render` or `vidx timeline`, and `vidx check`. Hand a video over only when `vidx check` says READY, or after telling the user which problem you leave and why.
-- `vidx review VIDEO` opens a rendered video in the vidx app, where the user can change words, clips and music.
+- If vidx's tools are not in your tool list yet, do not wait for a new session. Read `vidx skill` (and `vidx skill --list` / `vidx skill --ref <name>` for detailed references), which says how to edit with vidx, and use the same tools as shell commands (`vidx --help`): `vidx media`, `vidx index`, `vidx transcript`, `vidx search`, `vidx plan`, `vidx render` or `vidx timeline`, and `vidx check`. Hand a video over only when `vidx check` says READY, or after telling the user which problem you leave and why.
+- Once connected over MCP, the same skill and references are also exposed as MCP resources under `skill://vidx/` (and via `skills/list` / `skills/get`), and learned user preferences are readable at `vidx://profile`.
+- `vidx review VIDEO` opens a rendered video in the vidx app, where the user can change words, clips and music, and click **Done reviewing** when finished.
 
 ## Optional
 
-A cloud listener (a second opinion on words the local transcriptions disagree on) and a generator (pictures and short shots for material the edit needs) are turned on with environment variables; see the README. Keep their keys in the environment your harness starts from, or in an executable `~/.config/vidx/launch` that sets them and runs vidx, which `vidx init` then registers in place of vidx. DeepSeek Harness drops variables whose names contain KEY, so under it use `~/.config/vidx/launch`.
+- **Cloud listener and generator:** A cloud listener (a second opinion on words the local transcriptions disagree on) and a generator (pictures and short shots for material the edit needs) are turned on with environment variables; see the README. Keep their keys in the environment your harness starts from, or in an executable `~/.config/vidx/launch` that sets them and runs vidx, which `vidx init` then registers in place of vidx. DeepSeek Harness drops variables whose names contain KEY, so under it use `~/.config/vidx/launch`.
+- **Streamable HTTP transport:** `vidx mcp` uses stdio by default. For harnesses that connect over localhost HTTP, run `vidx mcp --http` (binds `127.0.0.1:8765/mcp` with a Bearer token stored mode `0600` in `~/.config/vidx/http-token`).

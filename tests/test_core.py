@@ -49,6 +49,28 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertIsNotNone(res["sound"]["loudness"])
         self.assertLessEqual(res["sound"]["peak"], -0.9)
 
+    def test_overlay_box_units_and_pixel_suggestions(self):
+        tl = {"size": "1080x1920", "video": [{"color": "#111111", "duration": 1}]}
+        def overlay(box):
+            return timeline.normalize({**tl, "overlays": [{"waveform": "mix", "box": box}]})["overlays"][0]["box"]
+
+        example = [0.1, 0.52, 0.8, 0.14]
+        self.assertEqual(overlay(example), example)
+        for box in ([0, 0, 1080, 1920], [90, 760, 900, 340], [108, 998.4, 864, 268.8]):
+            with self.subTest(box=box), self.assertRaises(ValueError) as ctx:
+                overlay(box)
+            message = str(ctx.exception)
+            self.assertIn("1080x1920", message)
+            suggested = json.loads(message.split('use "box": ')[1])
+            self.assertEqual(overlay(suggested), suggested)
+            np.testing.assert_allclose(np.array(suggested) * [1080, 1920, 1080, 1920], box, atol=0.002)
+        for invalid in ([-1, 20, 80, 40], [0, 0, 0, 20], [0.1, 0.2, 1.2, 0.4], [0, 0, 2000, 4000]):
+            with self.subTest(box=invalid), self.assertRaises(ValueError) as ctx:
+                overlay(invalid)
+            self.assertNotIn('use "box"', str(ctx.exception))
+        with self.assertRaisesRegex(ValueError, "too small"):
+            overlay([0, 0, 0.0001, 0.5])
+
     def test_a_waveform_of_the_voices_moves_where_the_voice_does_and_the_picture_is_not_still(self):
         """A voice over one plain card, with music under it: the waveform of the voices moves in its box while the voice
         speaks and lies flat where only the music plays, and the still check, which flags the card alone, passes it."""
@@ -469,6 +491,7 @@ class TestCorePipeline(IsolatedTestCase):
         if edit.word_bounds([text]) == [None]:
             self.skipTest("no Swift compiler for the word tokenizer")
         words = [{"w": ch, "s": 0.2 * i, "e": 0.2 * i + 0.18} for i, ch in enumerate(text)]
+        words[text.index("则")]["caption_pause"] = True  # a quiet consonant inside the token 规则
         lines = [t for _, _, t in edit.captions([(words, 0.0, 4.0, 0.0, 1.0)], max_chars=16)]
         self.assertEqual("".join(lines), text)
         # halving by length alone would end a line on 规 and start the next on 则
@@ -479,6 +502,55 @@ class TestCorePipeline(IsolatedTestCase):
         lines = [t for _, _, t in edit.captions([(words, 0.0, 6.0, 0.0, 1.0)], max_chars=26)]
         self.assertEqual("".join(lines), ja)
         self.assertFalse(any(line[0] in "はがをにでとのもへや" for line in lines[1:]), lines)
+
+    def test_mandarin_benchmark_caption_breaks(self):
+        import wave
+        from pathlib import Path
+
+        if edit.word_bounds(["兔子不会发出笑声"]) == [None]:
+            self.skipTest("no Swift compiler for the word tokenizer")
+        fixture = json.loads((Path(__file__).parent / "fixtures/mandarin-reading.json").read_text())
+        expected = [
+            ["兔子不会发出笑声", "如果您在参观兔子园区时", "听见明显不来自游客方向的笑声",
+             "离开园区前", "请把地图上的虚线撕下来握住", "在彻底离开动物园时", "不要离手"],
+            ["与此同时", "作者并没有给出明确的真相", "从而给读者留下了巨大的想象空间"],
+        ]
+        for passage, wanted in zip(fixture["passages"], expected, strict=True):
+            # Recreate the recording's measured level envelope without including the spoken audio.
+            words = [{"w": t, "s": s - passage["start"], "e": e - passage["start"]} for t, s, e in passage["words"]]
+            step = media.SR * fixture["level_step_ms"] // 1000
+            rms = np.repeat(10 ** (np.asarray(passage["rms_db"]) / 20), step)
+            tone = np.sin(2 * np.pi * 200 * np.arange(len(rms)) / media.SR)
+            audio = self.media_dir / f"reading-{passage['start']}.wav"
+            with wave.open(str(audio), "wb") as f:
+                f.setparams((1, 2, media.SR, 0, "NONE", ""))
+                f.writeframes((rms * tone * 32767).astype("<i2").tobytes())
+            make_index(audio, words, language="zh")
+            duration = passage["end"] - passage["start"]
+            n = timeline.normalize({"size": "1080x1920", "video": [{"color": "#111111", "duration": duration}],
+                                    "audio": [{"role": "voice", "source": str(audio), "end": duration}],
+                                    "caption_style": {"keywords": ["笑声", "虚线", "矛盾", "真相", "想象空间"], "position": 0.7}})
+            cues, look = render._caption_cues(n, render.speech_of(n))
+            self.assertEqual((look["max_chars"], look["rows"]), (23, 2))
+            lines = [text for _, _, text in render.plain(cues)]
+            self.assertEqual([t.replace("\n", "") for t in lines], wanted)
+            self.assertTrue(all(edit.width(row) <= 23 for t in lines for row in t.splitlines()))
+            self.assertNotIn("并\n没有", "".join(lines))
+            self.assertNotIn("给\n出", "".join(lines))
+            # Identical word timings over a sustained tone carry no acoustic pause.
+            with wave.open(str(audio), "wb") as f:
+                f.setparams((1, 2, media.SR, 0, "NONE", ""))
+                f.writeframes((tone * 8000).astype("<i2").tobytes())
+            make_index(audio, words, language="zh")
+            steady, _ = render._caption_cues(n, render.speech_of(n))
+            self.assertEqual(render.plain(steady), edit.captions([(words, 0, duration, 0, 1)], 23, rows=2,
+                                                                keywords=look["keywords"]))
+        # rows break between whole words: not inside 怪谈, nor before a closing mark or a Japanese verb ending
+        split_lines = lambda text, max_c: [t for _, _, t in edit.captions(
+            [([{"w": c, "s": 0.2 * i, "e": 0.2 * i + 0.18} for i, c in enumerate(text)], 0.0, 9.0, 0.0, 1.0)], max_c, rows=2)]
+        self.assertEqual(split_lines("中文世界规则怪谈的大规模流行", 23), ["中文世界规则\n怪谈的大规模流行"])
+        self.assertEqual(split_lines("多数以《规则怪谈》为名的长篇小说", 23), ["多数以《规则怪谈》\n为名的长篇小说"])
+        self.assertEqual(split_lines("東京に行きましたが雨が降っていました", 16), ["東京に\n行きましたが", "雨が\n降っていました"])
 
     def test_clip_filters_apply_to_the_clip_before_it_is_fitted(self):
         src = make_video(self.media_dir / "wide.mp4", duration=2.0, size="640x480", fps=30)
@@ -560,6 +632,45 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("world.", found[0]["title"])
         self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
+
+    def test_a_clip_edge_a_few_frames_from_a_shot_change_flashes(self):
+        from vidx import capcheck, index
+        src = self.media_dir / "two-shots.mp4"  # a hard cut at 2.0 s, from dark blue to orange, found as the index finds shots
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1f2b40:s=160x90:r=30:d=2",
+                        "-f", "lavfi", "-i", "color=c=0xc08030:s=160x90:r=30:d=2", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                        "-filter_complex", "[0][1]concat=n=2:v=1:a=0,drawbox=x='mod(t*60,120)':y=30:w=30:h=30:color=white:t=fill[v]",
+                        "-map", "[v]", "-map", "2", "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", str(src)], check=True)
+        self.assertEqual([sh["s"] for sh in index.detect_shots(src, 4.0)], [0.0, 2.0])
+        # and a shot change at 1.0 s where the picture does not cut, as the index can find in fast movement
+        make_index(src, [], shots=[{"i": 0, "s": 0.0, "e": 1.0}, {"i": 1, "s": 1.0, "e": 2.0}, {"i": 2, "s": 2.0, "e": 4.0}])
+        spec = lambda *clips: {"size": "160x90", "fps": 30, "captions": False,
+                               "video": [{"source": str(src), "in": a, "out": b, **(x[0] if x else {})} for a, b, *x in clips]}
+        flash = lambda *clips: [f for f in render.timeline_findings(timeline.normalize(spec(*clips))) if "flash" in f["title"]]
+        # orange, then a clip that starts 0.1 s before the cut: three frames of blue between two orange shots
+        found = flash((2.5, 3.3), (1.9, 3.5))
+        self.assertEqual(len(found), 1)
+        self.assertIn('"in" 1.90 s is 0.10 s before two-shots.mp4 cuts to another shot at 2.00 s, so 3 frames', found[0]["detail"])
+        self.assertIn('set "in" to 2.00', found[0]["detail"])
+        self.assertEqual(found[0]["track"], {"kind": "video", "index": 1})
+        self.assertEqual((round(found[0]["at"], 2), round(found[0]["end"], 2)), (0.8, 0.9))
+        # as rendered, the picture changes at the join and again three frames later, where the check says
+        out = self.root / "flash.mp4"
+        render.render_timeline(spec((2.5, 3.3), (1.9, 3.5)), out)
+        self.assertEqual(capcheck.scene_cuts(out), [0.8, 0.9])
+        # the same at a clip's end, and where a reversed clip plays that end first
+        found = flash((0.5, 2.1))
+        self.assertIn('"out" 2.10 s is 0.10 s after', found[0]["detail"])
+        self.assertEqual(round(found[0]["at"], 2), 1.5)
+        self.assertEqual(round(flash((0.5, 2.1, {"reverse": True}))[0]["at"], 2), 0.0)
+        # on the cut, half a second before it, near a shot change that is no cut, quick cuts between clips, a picture
+        # that plays straight on and a crossfade
+        self.assertEqual(flash((2.5, 3.3), (2.0, 3.5)), [])
+        self.assertEqual(flash((2.5, 3.3), (0.9, 1.8)), [])
+        self.assertEqual(flash((2.5, 3.3), (1.5, 3.5)), [])
+        self.assertEqual(flash((0.2, 0.45), (2.3, 2.55), (0.6, 0.85), (2.9, 3.15), (1.0, 1.25), (3.3, 3.55)), [])
+        self.assertEqual(flash((0.5, 1.9), (1.9, 3.0)), [])
+        self.assertEqual(flash((2.5, 3.3), (1.9, 3.5, {"transition": "fade"})), [])
 
     def test_caption_check_reads_captions_under_a_name_tag(self):
         from vidx.capcheck import FPS, without_text_on_screen

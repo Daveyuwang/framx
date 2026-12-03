@@ -1,5 +1,6 @@
-"""Agent runs for the app: vidx drives the user's own Claude Code or Codex command line tool, headless
-with the tool access set in Settings, and turns its event stream into the steps the page shows."""
+"""Agent runs for the app: vidx drives the user's own Claude Code, Codex, DeepSeek Harness or OpenCode
+command line tool, headless with the tool access set in Settings, and turns its event stream into the steps
+the page shows."""
 import hashlib
 import json
 import os
@@ -19,11 +20,16 @@ def runs_dir() -> Path:
     return feedback.data_dir() / "runs"
 
 
-NAMES = {"claude": "Claude Code", "codex": "Codex"}
-PLACES = {"claude": ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude",
-                     "/usr/local/bin/claude"],
-          "codex": ["/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-                    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"]}
+NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "opencode": "OpenCode"}
+PLACES = {
+    "claude": ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"],
+    "codex": ["/opt/homebrew/bin/codex", "/usr/local/bin/codex",
+              "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"],
+    "dsh": ["/opt/homebrew/bin/dsh", "/usr/local/bin/dsh", "~/.local/bin/dsh",
+            "~/.local/share/voxrelay/acp-tools/bin/dsh"],
+    "opencode": ["/opt/homebrew/bin/opencode", "/usr/local/bin/opencode", "~/.opencode/bin/opencode",
+                 "~/.local/bin/opencode"],
+}
 VIDEO = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
 LIVE: dict[str, "Run"] = {}
 INDEXING = threading.Lock()  # one index build at a time: Whisper takes the whole GPU
@@ -71,13 +77,44 @@ def status(agent: str, fresh=False) -> dict:
                 plan = f" ({info['subscriptionType'].capitalize()})" if info.get("subscriptionType") else ""
                 out["detail"] = (f"signed in with {how}{plan}" if out["ready"]
                                  else "not signed in: run claude in Terminal and log in")
-            else:
+            elif agent == "codex":
                 r = subprocess.run([path, "login", "status"], capture_output=True, text=True, timeout=30,
                                    stdin=subprocess.DEVNULL)
                 text = " ".join((r.stdout + r.stderr).split())
                 out["ready"] = r.returncode == 0 and text.lower().startswith("logged in")
                 out["detail"] = ("signed in " + text[len("logged in "):]) if out["ready"] else \
                     "not signed in: run codex login in Terminal"
+            elif agent == "dsh":
+                dsh_home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh")).expanduser()
+                if os.environ.get("DEEPSEEK_API_KEY", "").strip():
+                    out["ready"], out["detail"] = True, "DEEPSEEK_API_KEY set in environment"
+                elif (dsh_home / ".credentials.yaml").is_file():
+                    out["ready"], out["detail"] = True, "signed in (saved dsh credentials)"
+                elif (dsh_home / ".env").is_file() and (dsh_home / ".env").read_text(errors="replace").strip():
+                    out["ready"], out["detail"] = True, f"credentials in {dsh_home / '.env'}"
+                else:
+                    out["ready"], out["detail"] = False, "not signed in: run dsh in Terminal or set DEEPSEEK_API_KEY"
+            elif agent == "opencode":
+                r = subprocess.run([path, "auth", "list", "--standalone"], capture_output=True, text=True, timeout=20,
+                                   stdin=subprocess.DEVNULL)
+                text = " ".join((r.stdout + r.stderr).split())
+                cfg_path = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "opencode" / "opencode.json"
+                has_cfg = False
+                if cfg_path.is_file():
+                    try:
+                        oc_cfg = json.loads(cfg_path.read_text())
+                        has_cfg = bool(oc_cfg.get("model") or oc_cfg.get("provider"))
+                    except (OSError, ValueError):
+                        pass
+                env_keys = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
+                if r.returncode == 0 and text and "no authenticated" not in text.lower():
+                    out["ready"], out["detail"] = True, "signed in via opencode auth"
+                elif any(os.environ.get(k, "").strip() for k in env_keys):
+                    out["ready"], out["detail"] = True, "provider API key in environment"
+                elif has_cfg:
+                    out["ready"], out["detail"] = True, "configured in opencode.json"
+                else:
+                    out["ready"], out["detail"] = False, "not signed in: run opencode auth login in Terminal"
         except (OSError, subprocess.SubprocessError, ValueError) as e:
             out["detail"] = f"could not ask {NAMES[agent]}: {e}"
     _status[agent] = (time.time(), out)
@@ -87,12 +124,24 @@ def status(agent: str, fresh=False) -> dict:
 def default_model(agent: str) -> tuple[str | None, str]:
     """The model a run uses when nobody named one, and where that comes from: the user's own setting for
     the agent's command line tool, else the tool's default."""
+    got = None
     try:
         if agent == "claude":
             got = json.loads((Path.home() / ".claude" / "settings.json").read_text()).get("model")
-        else:
+        elif agent == "codex":
             import tomllib
             got = tomllib.loads((Path.home() / ".codex" / "config.toml").read_text()).get("model")
+        elif agent == "opencode":
+            cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "opencode" / "opencode.json"
+            got = json.loads(cfg.read_text()).get("model")
+        elif agent == "dsh":
+            dsh_home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh")).expanduser()
+            for candidate in (dsh_home / "profiles" / "headless" / "cordis.patch.yml", dsh_home / "cordis.patch.yml"):
+                if candidate.is_file():
+                    m = re.search(r"agent-default-model[\s\S]{0,200}?\bmodel:\s*['\"]?([^\s'\"#]+)", candidate.read_text())
+                    if m:
+                        got = m[1]
+                        break
     except (OSError, ValueError):
         got = None
     return (got, f"your {NAMES[agent]} setting") if got else (None, f"{NAMES[agent]}'s default")
@@ -410,29 +459,102 @@ def access() -> str:
     return got if got in ACCESS else "full"
 
 
+def _dsh_patch_file(folder: Path, server: list[str], run_env: dict[str, str]) -> Path:
+    """Write a per-run Cordis patch overlay mounting vidx's MCP server (and saved credentials if present) for dsh headless."""
+    folder.mkdir(parents=True, exist_ok=True)
+    dsh_home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh")).expanduser()
+    lines: list[str] = []
+    if (dsh_home / ".credentials.yaml").is_file():
+        lines += [
+            "- id: credentials",
+            "  disabled: false",
+            "- id: authorization",
+            "  disabled: false",
+            "- id: deepseek-account",
+            "  disabled: false",
+        ]
+    from .init import ENV_NAMES, SECRETS
+    env_vars = {k: os.environ[k] for k in ENV_NAMES if k.startswith("VIDX_") and k not in SECRETS and k in os.environ}
+    env_vars.update(run_env)
+    # Cordis insert appends a second server even if the ID already exists.
+    # Override vidx's installed row in place when the home or headless profile supplies it.
+    profile = dsh_home / "profiles" / "headless"
+    configs = (dsh_home / "cordis.patch.yml", profile / "cordis.yml", profile / "cordis.patch.yml")
+    installed = any(path.is_file() and re.search(r"^\s*-\s+id:\s*['\"]?mcp-vidx['\"]?\s*(?:#.*)?$",
+                                                  path.read_text(), re.MULTILINE) for path in configs)
+    entry = [
+        "- id: mcp-vidx",
+        "  name: '@deepseek-ai/dsh-mcp-client'",
+        "  disabled: false",
+        "  config:",
+        "    serverName: vidx",
+        "    transport: stdio",
+        f"    command: {json.dumps(server[0])}",
+        f"    args: {json.dumps(server[1:])}",
+        "    toolCallTimeoutMs: 1800000",
+        "    env:",
+        *[f"      {k}: {json.dumps(v)}" for k, v in sorted(env_vars.items())],
+    ]
+    if installed:
+        lines.extend(entry)
+    else:
+        lines.append("- insert:")
+        lines.extend("    " + line for line in entry)
+    patch_path = folder / "dsh-vidx.patch.yml"
+    patch_path.write_text("\n".join(lines) + "\n")
+    return patch_path
+
+
 def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None,
             access: str = "full", proposal=False) -> list[str]:
     """The agent's command line. vidx adds its tools and leaves the agent's own: its tools, skills, MCP servers
     and settings. With access "full" the agent may use all of them without asking, since a run has nobody to
     approve a step; with "own" the user's own permission settings decide."""
     server = [sys.executable, "-m", "vidx", "mcp"]
-    disabled = (*LOOP, "render", "adopt", "fix_words", "feedback", "remember", "forget", "generate") if proposal else LOOP
+    disabled = set(LOOP)
+    disabled.update(t.strip() for t in os.getenv("VIDX_DISABLED_TOOLS", "").split(",") if t.strip())
+    if proposal:
+        disabled.update(("render", "adopt", "fix_words", "feedback", "remember", "forget", "generate", "vidx_app_action"))
+    run_env = {"VIDX_NONINTERACTIVE": "1", "VIDX_DISABLED_TOOLS": ",".join(sorted(disabled)),
+               "VIDX_DATA": str(feedback.data_dir().resolve()), "VIDX_CACHE": str(edit.cache_dir().resolve())}
     if agent == "claude":
-        cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:]}}}
+        cfg = {"mcpServers": {"vidx": {"type": "stdio", "command": server[0], "args": server[1:],
+                                       "env": run_env}}}
         # The vidx plugin, when the user has it, would start a second vidx from the user's own setup (its own
         # data, cache and cloud settings, maybe another version): the run uses this one, the same tools.
-        loop = [f"mcp__vidx__{t}" for t in disabled] + ["mcp__plugin_vidx_vidx"]
+        loop = [f"mcp__vidx__{t}" for t in sorted(disabled)] + ["mcp__plugin_vidx_vidx"]
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
                 "--allowedTools", "mcp__vidx", "--disallowedTools", *loop,
                 *(["--permission-mode", "bypassPermissions"] if access == "full" else []),
                 "--effort", EFFORT] + (["--model", model] if model else []) + (["--resume", session] if session else [])
+    if agent == "dsh":
+        launch = Path.home() / ".config" / "vidx" / "launch"
+        if launch.is_file() and os.access(launch, os.X_OK):
+            server = [str(launch), "mcp"]
+        patch = _dsh_patch_file(folder, server, run_env)
+        return [path, "--profile", "headless", "--patch", str(patch), "--json",
+                *(["--permission-mode", "danger-full-access"] if access == "full" else []),
+                "--approval-policy", "never",
+                *(["--session-id", session] if session else []), prompt]
+    if agent == "opencode":
+        # OpenCode 2 loads the working directory's config after the user config.
+        folder.mkdir(parents=True, exist_ok=True)
+        entry = {"type": "local", "command": server, "environment": run_env,
+                 "timeout": {"startup": 60000, "catalog": 30000, "execution": 1800000}}
+        (folder / "opencode.json").write_text(json.dumps({"mcp": {"servers": {"vidx": entry}}}, indent=2) + "\n")
+        return [path, "run", "--standalone", "--format", "json",
+                *(["--auto"] if access == "full" else []),
+                *(["--model", model] if model else []),
+                *(["--session", session] if session else []), prompt]
     # Codex starts MCP servers with a short list of environment variables: pass vidx's settings on, and its
     # key by name only, so it never shows in the process list
     ours = sorted(k for k in os.environ if k.startswith("VIDX_"))
-    plain = ", ".join(f"{k} = {json.dumps(os.environ[k])}" for k in ours if not k.endswith("_KEY"))
+    plain_env = {k: os.environ[k] for k in ours if not k.endswith("_KEY")}
+    plain_env.update(run_env)
+    plain = ", ".join(f"{k} = {json.dumps(v)}" for k, v in sorted(plain_env.items()))
     conf = [f"mcp_servers.vidx.command={json.dumps(server[0])}", f"mcp_servers.vidx.args={json.dumps(server[1:])}",
             "mcp_servers.vidx.startup_timeout_sec=60", "mcp_servers.vidx.tool_timeout_sec=1800",
-            'mcp_servers.vidx.default_tools_approval_mode="approve"', f"mcp_servers.vidx.disabled_tools={json.dumps(list(disabled))}",
+            'mcp_servers.vidx.default_tools_approval_mode="approve"', f"mcp_servers.vidx.disabled_tools={json.dumps(sorted(disabled))}",
             f"mcp_servers.vidx.env={{{plain}}}",
             f"mcp_servers.vidx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}", f'model_reasoning_effort="{EFFORT}"']
     opts = ["--json", "--skip-git-repo-check", *(["--sandbox", "danger-full-access"] if access == "full" else []), "-C", str(folder)] \
@@ -511,6 +633,90 @@ class Codex:
             self.error = (ev.get("error") or {}).get("message") or "the turn failed"
         elif t == "error":
             self.error = ev.get("message") or "Codex reported an error"
+
+
+def _strip_vidx_prefix(name: str) -> str:
+    for prefix in ("mcp__vidx__", "mcp__plugin_vidx_vidx__", "vidx__", "vidx_", "vidx:"):
+        if name.startswith(prefix):
+            return name[len(prefix):]
+    return name
+
+
+class Dsh:
+    """DeepSeek Harness (`dsh --profile headless --json`) events, read into the page's steps."""
+
+    def __init__(self):
+        self.calls, self.session, self.final, self.error = {}, None, "", None
+
+    def feed(self, ev: dict):
+        t = ev.get("type")
+        if t == "session":
+            self.session = ev.get("sessionId")
+        elif t == "text":
+            text = (ev.get("text") or "").strip()
+            if text:
+                self.final = text
+                yield "say", {"text": text}
+        elif t == "tool_call":
+            cid = ev.get("callId") or secrets.token_hex(4)
+            tool = _strip_vidx_prefix(str(ev.get("tool") or "tool"))
+            args = ev.get("input") if isinstance(ev.get("input"), dict) else {}
+            self.calls[cid] = (tool, args)
+            yield from started(cid, tool, args)
+        elif t == "tool_result":
+            cid = ev.get("callId") or ""
+            tool, args = self.calls.get(cid, ("tool", {}))
+            err = ev.get("error")
+            failed = ev.get("status") == "error" or bool(err)
+            text = ev.get("result") or (err.get("reason") or err.get("code") or err.get("name") if isinstance(err, dict) else "")
+            yield from finished(cid, tool, args, str(text or ""), failed)
+        elif t == "final":
+            if ev.get("sessionId"):
+                self.session = ev["sessionId"]
+            if (ev.get("text") or "").strip():
+                self.final = ev["text"].strip()
+            reason = ev.get("reason")
+            if isinstance(reason, dict) and reason.get("kind") not in (None, "completed"):
+                self.error = reason.get("message") or f"dsh stopped ({reason.get('kind')})"
+        elif t == "error":
+            self.error = ev.get("message") or "DeepSeek Harness reported an error"
+
+
+class OpenCode:
+    """OpenCode (`opencode run --format json`) events, read into the page's steps."""
+
+    def __init__(self):
+        self.seen, self.session, self.final, self.error = set(), None, "", None
+
+    def feed(self, ev: dict):
+        if ev.get("sessionID"):
+            self.session = ev["sessionID"]
+        t = ev.get("type")
+        part = ev.get("part") if isinstance(ev.get("part"), dict) else {}
+        if t == "text":
+            text = (part.get("text") or ev.get("text") or "").strip()
+            if text:
+                self.final = text
+                yield "say", {"text": text}
+        elif t == "tool_use":
+            cid = str(part.get("callID") or part.get("id") or secrets.token_hex(4))
+            tool = _strip_vidx_prefix(str(part.get("tool") or "tool"))
+            state = part.get("state") if isinstance(part.get("state"), dict) else {}
+            args = state.get("input") if isinstance(state.get("input"), dict) else {}
+            if cid not in self.seen:
+                self.seen.add(cid)
+                yield from started(cid, tool, args)
+            status = state.get("status")
+            if status in ("completed", "error"):
+                failed = status == "error"
+                out = state.get("output") if not failed else (state.get("error") or state.get("output") or "")
+                yield from finished(cid, tool, args, str(out or ""), failed)
+        elif t == "error":
+            err = ev.get("error")
+            self.error = (err.get("message") if isinstance(err, dict) else None) or ev.get("message") or "OpenCode reported an error"
+
+
+PARSERS = {"claude": Claude, "codex": Codex, "dsh": Dsh, "opencode": OpenCode}
 
 
 def started(sid: str, tool: str, args: dict):
@@ -628,40 +834,41 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
         if shown:
             run.emit("user", text=shown)
         run.set(status="working", turns=run.meta["turns"] + 1)
-    parser = Claude() if agent == "claude" else Codex()
+    parser = PARSERS[agent]()
     started_at = time.time()
     rendered = False
     proc = None
     try:
         with (run.folder / "agent.err").open("a") as err:
-            proc = subprocess.Popen(command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
-                                            proposal=finish is not None),
-                                    cwd=run.folder,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
-                                    start_new_session=True)
-            with run.cond:
-                run.proc = proc
-                cancelled_now = run.meta["status"] == "cancelled"
-            if cancelled_now:
-                _terminate(proc)
-            for line in proc.stdout:
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                for kind, kw in parser.feed(ev):
-                    if finish and kind in ("clip", "say"):
+            cmd = command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
+                          proposal=finish is not None)
+            with subprocess.Popen(cmd, cwd=run.folder,
+                                  env={**os.environ, "VIDX_NONINTERACTIVE": "1"},
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
+                                  start_new_session=True) as proc:
+                with run.cond:
+                    run.proc = proc
+                    cancelled_now = run.meta["status"] == "cancelled"
+                if cancelled_now:
+                    _terminate(proc)
+                for line in proc.stdout:
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
                         continue
-                    if kind == "clip":
-                        with run.cond:
-                            run.meta["output"] = kw["output"]
-                            if kw["output"] not in run.meta.setdefault("outputs", []):
-                                run.meta["outputs"].append(kw["output"])
-                        rendered = True
-                    run.emit(kind, **kw)
-                if parser.session and parser.session != run.meta["session"]:
-                    run.set(session=parser.session)
-            code = proc.wait()
+                    for kind, kw in parser.feed(ev):
+                        if finish and kind in ("clip", "say"):
+                            continue
+                        if kind == "clip":
+                            with run.cond:
+                                run.meta["output"] = kw["output"]
+                                if kw["output"] not in run.meta.setdefault("outputs", []):
+                                    run.meta["outputs"].append(kw["output"])
+                            rendered = True
+                        run.emit(kind, **kw)
+                    if parser.session and parser.session != run.meta["session"]:
+                        run.set(session=parser.session)
+                code = proc.wait()
     finally:
         if proc is not None:
             with run.cond:

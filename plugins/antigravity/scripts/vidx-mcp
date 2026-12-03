@@ -1,0 +1,15 @@
+#!/bin/sh
+# Starts vidx's MCP server. An executable ~/.config/vidx/launch runs in place of the vidx command, with the
+# same arguments, when it exists: use it to run your own vidx install or to set environment variables, such
+# as the optional cloud listener's VIDX_CLOUD_* settings.
+if [ -x "$HOME/.config/vidx/launch" ]; then
+  exec "$HOME/.config/vidx/launch" mcp
+fi
+if command -v vidx >/dev/null 2>&1; then
+  exec vidx mcp
+fi
+if [ -x "$HOME/.local/bin/vidx" ]; then  # where uv tool install puts it, which an app's PATH may leave out
+  exec "$HOME/.local/bin/vidx" mcp
+fi
+echo "vidx is not installed: run uv tool install git+https://github.com/Daveyuwang/vidx, then start a new session" >&2
+exit 1

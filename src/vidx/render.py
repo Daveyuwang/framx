@@ -20,7 +20,7 @@ import numpy as np
 from . import edit, feedback, sound, timeline
 from .checks import finding
 from .edit import cache_dir
-from .media import ffmpeg, font as font_widths, probe, sdr
+from .media import ffmpeg, filtered_size, font as font_widths, probe, sdr
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 
@@ -314,20 +314,31 @@ WIDER = (0.35, 0.5)  # shares of a tall frame's height the background may take, 
 
 
 @functools.lru_cache(maxsize=64)
-def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int) -> tuple[tuple, float, float, float]:
+def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
+          own: tuple | None = None) -> tuple[tuple, float, float, float]:
     from . import follow
     idx = index_of(source)
     cuts = [s["s"] for s in idx.shots] if idx else []
-    src = probe(source)
-    native = min(1.0, (size[0] / size[1]) / (src["width"] / src["height"])) if src["width"] else 0.5
-    first = follow.width(source, a, b, native, min(1.0, native / (1 - BARS)))
+    if own:  # the picture the clip's own filters make: what graph fits to the frame and follows in
+        pw, ph = filtered_size(source, own[0], a)
+    else:
+        src = probe(source)
+        pw, ph = src["width"], src["height"]
+    native = min(1.0, (size[0] / size[1]) / (pw / ph)) if pw else 0.5
+    first = follow.width(source, a, b, native, min(1.0, native / (1 - BARS)), own)
     tries = [first] + [x for x in [min(1.0, native / (1 - f)) for f in WIDER] + [1.0] if x > first + 0.01]
     for window in tries:
-        keys = follow.path(source, a, b, cuts, window)
-        share = follow.misses(source, a, b, keys, window)
+        keys = follow.path(source, a, b, cuts, window, own)
+        share = follow.misses(source, a, b, keys, window, own)
         if share <= MISS:
             break
     return tuple(keys), native, window, share
+
+
+def planned(c: dict, size) -> tuple[tuple, float, float, float]:
+    """_plan for a clip: on the picture its own filters make, run at its speed and direction."""
+    from . import follow
+    return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c))
 
 
 def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float]], float, float]:
@@ -336,7 +347,7 @@ def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float
     picture showing smaller on the clip's background, until the subject stays in it in all but MISS of the frames
     Vision looked at: first as far as the subject's own span needs (BARS), then further for action too wide
     or fast to follow, up to the whole picture."""
-    keys, native, window, _ = _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns)
+    keys, native, window, _ = planned(c, size)
     return list(keys), native, window
 
 
@@ -346,7 +357,7 @@ def widened(n: dict) -> list[str]:
     w, h = n["size"]
     for k, c in enumerate(n["video"], 1):
         if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
-            _, native, window, share = _plan(c["source"], c["in"], c["out"], tuple(n["size"]), Path(c["source"]).stat().st_mtime_ns)
+            _, native, window, share = planned(c, n["size"])
             if window > min(1.0, native / (1 - BARS)) + 0.01:
                 tall = min(1.0, native / window)
                 bg = c.get("background") or "#000000"
@@ -375,18 +386,31 @@ def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> tuple[str, float,
     return follow.expr(keys), native, window
 
 
-def crop_rows(c: dict, size, src_size, k: int) -> tuple[float, float]:
-    """The rows of the source picture (top, bottom, as shares of its height) that a cropped clip shows at its
-    k-th frame: what graph's crop window, centred on the focus, and its zoom keep."""
+def crop_window(c: dict, size, src_size, k: int, fps: float) -> tuple[float, float, float, float]:
+    """The part of the source picture (left, top, right, bottom, as shares) that a cropped clip shows at its k-th
+    frame, as graph draws it: the picture scaled to cover the frame, a window the frame's size centred on the focus
+    (on the subject's path, in a clip that follows it) and kept inside the picture, then the zoom toward the focus.
+    A follow crop that widened shows every row, smaller on its background, and its zoom over the whole frame is left
+    out."""
     (w, h), (sw, sh) = size, src_size
-    tall = sh * max(w / sw, h / sh)  # the source's height once scaled to cover the frame
-    fy = 0.5 if c["focus"] == "follow" else c["focus"][1]
-    top, span = max(0.0, min(tall - h, fy * tall - h / 2)) / tall, h / tall
+    s = max(w / sw, h / sh)
+    wide, tall = sw * s, sh * s
+    fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
+    x = fx
+    if c["focus"] == "follow" and wide > w + 1:  # the window moves along the subject's path, at the clip's speed
+        keys, native, window = follow_plan(c, tuple(size))
+        at = k / fps * c["speed"]
+        x = float(np.interp(c["out"] - c["in"] - at if c["reverse"] else at, *zip(*keys))) if keys else 0.5
+        if window > native + 0.01:
+            left = max(0.0, min(1 - window, x - window / 2))
+            return left, 0.0, left + window, 1.0
+    left, top = max(0.0, min(wide - w, x * wide - w / 2)) / wide, max(0.0, min(tall - h, fy * tall - h / 2)) / tall
+    cw, ch = w / wide, h / tall
     if c["zoom"]:
         z0, z1 = c["zoom"]
         z = z0 + (z1 - z0) * min(k, c["frames"] - 1) / max(1, c["frames"] - 1)
-        top, span = top + span * (1 - 1 / z) * fy, span / z
-    return top, top + span
+        left, top, cw, ch = left + cw * (1 - 1 / z) * fx, top + ch * (1 - 1 / z) * fy, cw / z, ch / z
+    return left, top, left + cw, top + ch
 
 
 
@@ -608,20 +632,74 @@ def speech_of(n: dict) -> list:
 
 
 def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | None = None, placed: bool = True) -> list[dict]:
-    """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, lines in
-    another language without subtitles, music joined between bar lines or inside a sung line, and, unless `placed`
-    is False (a file rendered before vidx placed captions this way), captions placed where a phone app draws its
-    own text and buttons and text that covers the captions."""
+    """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, a few frames of
+    another shot at a clip's edge, lines in another language without subtitles, music joined between bar lines or
+    inside a sung line, and, unless `placed` is False (a file rendered before vidx placed captions this way), captions
+    placed where a phone app draws its own text and buttons and text that covers the captions."""
     speech = speech_of(n) if speech is None else speech
     edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, track=first if t == a else last)
              for first, last, idx, a, b, at, speed in played_through(speech, n)
              for t, word, detail in edit.clipped_edges(idx, a, b)]
     own = n.get("caption_file") or {}
-    found = edges + unsubtitled(speech, n["subtitles"] + (own.get("captions") or []) + (own.get("other") or [])) \
+    found = edges + flashes(n) + unsubtitled(speech, n["subtitles"] + (own.get("captions") or []) + (own.get("other") or [])) \
         + unspoken(n, speech) + off_the_bar(n)
     if placed:
         found += caption_place(n, *(captioned or _caption_cues(n, speech)))
     return found
+
+
+FLASH = 0.2  # seconds: a piece of another shot shorter than this flashes by; a longer one reads as a quick cut
+CUT = 0.1  # ffmpeg's scene score from which a shot change is a cut (hard_cut)
+
+
+def hard_cut(path: str, t: float) -> bool:
+    """Whether a file's picture changes at once at t, as at a cut: ffmpeg's scene score on the frame nearest t is CUT
+    or more. At the cuts that flashed in real clips it was 0.23 to 1; where an index found a shot change in fast
+    movement within one shot (arms swept across a crowd), about 0.05."""
+    start = max(0.0, t - 0.1)
+    log = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", "0.2", "-i", path, "-vf",
+                          "select='gte(scene,0)',metadata=print:file=-", "-an", "-f", "null", "-"],
+                         capture_output=True, text=True).stdout
+    scores = [(abs(start + float(p) - t), float(s)) for p, s in re.findall(r"pts_time:([0-9.]+)\s+lavfi\.scene_score=([0-9.]+)", log)]
+    return bool(scores) and min(scores)[1] >= CUT
+
+
+def flashes(n: dict) -> list[dict]:
+    """Clips whose in or out point sits a few frames from a cut in their file, so those frames of the shot before (or
+    after) flash by between the clip before and the clip's own shot: in the agent benchmark, a clip that started 0.1 s
+    before a talk cut from a wide shot to a close-up flashed three frames of the wide shot. The shot changes come from
+    the file's index, each confirmed as a cut in the picture. An edge the picture plays straight through
+    (timeline.seamless) or a transition blends is left alone."""
+    fps, through, indexes, out = float(timeline.rate(n)), timeline.seamless(n), {}, []
+    for j, (c, (a, b)) in enumerate(zip(n["video"], timeline.times(n))):
+        if c["kind"] != "clip":
+            continue
+        if c["source"] not in indexes:
+            indexes[c["source"]] = index_of(c["source"])
+        idx = indexes[c["source"]]
+        changes = [sh["s"] for sh in idx.shots if c["in"] < sh["s"] < c["out"]] if idx else []
+        if not changes:
+            continue
+        f = idx.meta.get("fps") or fps
+        nxt = n["video"][j + 1] if j + 1 < len(n["video"]) else None
+        hidden = (j in through or bool(c["transition"]), j + 1 in through or bool(nxt and nxt["transition"]))
+        for key, change, kept in (("in", changes[0], changes[0] - c["in"]), ("out", changes[-1], c["out"] - changes[-1])):
+            head = (key == "in") != c["reverse"]  # where it plays: at the clip's start or at its end
+            # the render drops the file's frames before "in", so the piece plays from the first frame after it (the
+            # index gives times to the millisecond)
+            first = kept - math.floor((kept + 0.001) * f) / f if key == "in" else 0.0
+            frames = round(kept / c["speed"] * fps) - round(first / c["speed"] * fps)
+            if hidden[0 if head else 1] or frames < 1 or kept / c["speed"] >= FLASH or not hard_cut(c["source"], change):
+                continue
+            at = a if head else b - kept / c["speed"]
+            where, way = ("before", "earlier") if key == "in" else ("after", "later")
+            out.append(finding("A few frames of another shot flash by",
+                               f'"{key}" {c[key]:.2f} s is {kept:.2f} s {where} {Path(c["source"]).name} cuts to another shot '
+                               f"at {change:.2f} s, so {frames} frame{'' if frames == 1 else 's'} of the shot {where} "
+                               f"{'flashes' if frames == 1 else 'flash'} by: "
+                               f'set "{key}" to {change:.2f}, on the shot change, or {way}, so that shot plays long enough '
+                               "to be seen", at, at + kept / c["speed"], track=f"video clip {j + 1}"))
+    return out
 
 
 def played_words(n: dict, speech: list) -> list[tuple]:
@@ -850,14 +928,52 @@ def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
     return tl, applied
 
 
-def _caption_cues(n, speech, grouped=False) -> tuple[list, dict]:
+def _caption_words(idx, start, end, speed, cancel):
+    """Find Chinese and Japanese phrase pauses that Whisper included in adjacent word timestamps."""
+    if idx.meta.get("language") not in ("zh", "yue", "ja"):
+        return idx.words
+    from .index import HOP, energy_db
+    from .media import SR
+
+    words = [w for w in idx.words if w.get("on", w["s"]) >= start - 0.05 and w.get("off", w["e"]) <= end + 0.05]
+    # A quiet interval must last 300 ms in playback. Search near a boundary, allowing
+    # 120 ms of alignment error before it and 160 ms into the following token.
+    required = math.ceil(0.30 * speed / HOP)
+    levels = None
+    for i in range(1, len(words)):
+        prev, word = words[i - 1], words[i]
+        if word["s"] - prev["e"] > 0.6 * speed:
+            continue  # caption_rows already starts a new phrase here
+        first = max(0, round((prev["e"] - 0.12 - start) / HOP))
+        at = max(0, round((word["s"] - start) / HOP))
+        last = min(at + 16, round((word["e"] - 0.08 - start) / HOP) - required)
+        if first > last:
+            continue
+        if levels is None:
+            audio = sound.decode(idx.source, start, end - start, rate=SR, channels=1, cancel=cancel)
+            levels = energy_db(audio[:, 0])
+        window = levels[first:last + required]
+        if len(window) < required:
+            continue
+        # Compare with the local speaking level so a quiet recording or a sustained
+        # vowel alone does not introduce a break.
+        nearby = levels[max(0, at - 100):at + 100]
+        if len(nearby):
+            quiet = window < np.percentile(nearby, 80) - 15
+            if np.lib.stride_tricks.sliding_window_view(quiet, required).all(axis=1).any():
+                words[i] = {**word, "caption_pause": True}
+    return words
+
+
+def _caption_cues(n, speech, grouped=False, cancel=None) -> tuple[list, dict]:
     """The captions a timeline burns in, each as (start, end, rows) with its words timed, and how they look. With
     `grouped`, how vidx groups the words into captions also when the timeline's captions are off."""
     look = caption_look(n, spoken_cjk(speech))
     if n["captions"] is False and not grouped:
         return [], look
-    return edit.caption_rows([(i.words, a, b, at, speed) for _, _, i, a, b, at, speed in played_through(speech, n)],
-                             look["max_chars"], rows=2, keywords=look["keywords"]), look
+    segments = [(_caption_words(idx, a, b, speed, cancel), a, b, at, speed)
+                for _, _, idx, a, b, at, speed in played_through(speech, n)]
+    return edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"]), look
 
 
 def words_of(out: Path, n: dict, played: list, grouped: list) -> dict:
@@ -884,9 +1000,13 @@ def feed(w: int, h: int) -> bool:
     return h >= 1.6 * w
 
 
-def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool) -> dict:
+def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
+            cancel: threading.Event | None = None) -> dict:
     out = Path(out).expanduser().resolve()
     cues, look = captioned
+    report(0.05, "building timeline graph")
+    if cancel and cancel.is_set():
+        raise RuntimeError("render cancelled")
     ins, filters = graph(n, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None)
     text = script(n, *captioned)
     with tempfile.TemporaryDirectory() as tmp:
@@ -904,6 +1024,9 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool) -> di
         if n["filters"]:
             post.append(str(n["filters"]))
         filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
+        report(0.12, "mixing sound")
+        if cancel and cancel.is_set():
+            raise RuntimeError("render cancelled")
         drawn = any(o["kind"] == "waveform" and o["waveform"] == "voices" for o in n["overlays"])
         mixed, stats, *voices = sound.mix(n, voices=drawn)
         (Path(tmp) / "mix.f32").write_bytes(mixed.tobytes())
@@ -915,16 +1038,48 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool) -> di
         k = sum(1 for a in ins if a == "-i")
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name(f".{out.stem}.{os.getpid()}.{threading.get_ident()}.tmp{out.suffix}")
+        err_path = Path(tmp) / "ffmpeg.err"
         try:
             args = [ffmpeg(), "-v", "error", "-y", *ins, *sounds,
                     "-filter_complex", filters, "-map", "[outv]", "-map", f"{k}:a:0",
                     "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", "-crf", "28" if draft else "20",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart",
-                    "-frames:v", str(n["frames"]), str(part)]
-            r = subprocess.run(args, capture_output=True, text=True, cwd=tmp)
-            if r.returncode:
-                raise RuntimeError(f"ffmpeg failed: {r.stderr[-800:]}")
+                    "-frames:v", str(n["frames"]), "-progress", "pipe:1", "-nostats", str(part)]
+            report(0.2, "encoding video")
+            dur_us = max(1.0, float(n["duration"]) * 1_000_000.0)
+            last_report = time.monotonic()
+            with err_path.open("w") as err_file, subprocess.Popen(
+                args, stdout=subprocess.PIPE, stderr=err_file, text=True, cwd=tmp
+            ) as proc:
+                try:
+                    assert proc.stdout is not None
+                    for line in proc.stdout:
+                        if cancel and cancel.is_set():
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                                proc.wait(timeout=2)
+                            raise RuntimeError("render cancelled")
+                        if line.startswith("out_time_us="):
+                            raw_us = line.split("=", 1)[1].strip()
+                            if raw_us.lstrip("-").isdigit():
+                                now = time.monotonic()
+                                if now - last_report >= 1.0:
+                                    frac = min(0.95, 0.2 + 0.75 * max(0.0, int(raw_us)) / dur_us)
+                                    report(frac, "encoding video")
+                                    last_report = now
+                    code = proc.wait()
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=2)
+            if code:
+                err_txt = err_path.read_text(errors="replace") if err_path.exists() else ""
+                raise RuntimeError(f"ffmpeg failed: {err_txt[-800:]}")
             part.replace(out)
+            report(0.98, "finalising output")
         finally:
             part.unlink(missing_ok=True)
     return stats
@@ -998,7 +1153,8 @@ def _blocks_captions(o: dict) -> bool:
 
 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
-                    private_record: Path | None = None, fixes=()) -> dict:
+                    private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
+                    cancel: threading.Event | None = None) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play."""
@@ -1023,7 +1179,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     fps = timeline.rate(n)
     speech, spans = speech_of(n), timeline.times(n)
     _preview_spellings(speech, fixes)
-    captioned = _caption_cues(n, speech)
+    captioned = _caption_cues(n, speech, cancel=cancel)
     cues, look = plain(captioned[0]), captioned[1]
     own = n["caption_file"] or {}
     both = next(([s, e] for s, e, _ in own.get("captions") or [] if any(a < e and b > s for a, b, _ in cues)), None)
@@ -1045,7 +1201,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
               "clipped": clipped, "widened": widened(n), "notes": notes, "applied": applied, "described": timeline.describe(n),
               "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None}
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
-    grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True)[0]
+    grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True, cancel=cancel)[0]
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
     feedback._write(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
@@ -1059,7 +1215,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             had_srt = bool(prev.get("cues"))
         except (OSError, ValueError):
             had_srt = False
-    stats = _encode(n, out, captioned, draft)
+    stats = _encode(n, out, captioned, draft, report=report, cancel=cancel)
     if drawn:
         result["srt"] = str(out.with_suffix(".srt"))
         out.with_suffix(".srt").write_text(edit.srt(drawn))
@@ -1084,6 +1240,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         if cues or n["subtitles"] else None,
         "sound": stats, "settings": settings})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
+    report(1.0, "done")
     return result
 
 
@@ -1091,7 +1248,8 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
            fit: str | None = None, focus: list[float] | None = None, end_card: list[str] | None = None,
            card_seconds=2.0, length: float | None = None, purpose: str | None = None, limit: bool = True,
            audio: list | None = None, draft: bool = False, dry_run: bool = False, caption_style: dict | None = None,
-           caption_file: str | None = None) -> dict:
+           caption_file: str | None = None, report=lambda frac, msg: None,
+           cancel: threading.Event | None = None) -> dict:
     """The simple case: parts of one video back to back. With `length`, the video comes out that long: the end
     card lasts whatever the cuts leave, 1 to 3 s, and without a card the cuts must already add up to it.
     Unless limit is False (the user's own edit), cuts over twice the length the user keeps for this purpose
@@ -1106,7 +1264,7 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
         raise ValueError(why)
     tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
     tl.update(length=length, audio=audio or [], caption_style=caption_style, caption_file=caption_file)
-    return render_timeline(tl, output, draft=draft, dry_run=dry_run)
+    return render_timeline(tl, output, draft=draft, dry_run=dry_run, report=report, cancel=cancel)
 
 
 def report(r: dict) -> str:

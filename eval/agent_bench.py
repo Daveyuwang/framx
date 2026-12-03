@@ -2,7 +2,9 @@
 
 Each brief runs on Claude Code (`claude -p`, the subscription login) once per arm: "vidx" has vidx's MCP server and
 the vidx skill, "bare" has neither, and "vidx-gen" is "vidx" with the generator (generate) set up from the VIDX_GEN_*
-variables of the environment the benchmark runs in, never from its command line or prompt. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a Python
+variables of the environment the benchmark runs in, never from its command line or prompt. Its limits (VIDX_GEN_LIMIT)
+hold per run, daily ones included: each run keeps its own VIDX_DATA, so a benchmark of N runs may spend N times a day's
+limit. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a Python
 with mlx-whisper (the same Whisper model vidx uses, already downloaded) and numpy, the web, and full permission,
 as a run from the vidx app has. Neither run starts with an index or a profile. The two runs of a brief go at the
 same time, so they share the machine's load.
@@ -123,14 +125,15 @@ def env_for(run: Path, tools: Path, arm: str = "vidx") -> dict:
     if arm == "vidx-gen":  # inherited by name, so the key never shows in a command line, prompt or log
         keep |= {k: v for k, v in os.environ.items() if k.startswith("VIDX_GEN_")}
     path = f"{tools / 'bin'}:{tools / 'venv' / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb",
+    return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb", "VIDX_NONINTERACTIVE": "1",
                    "VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache")}
 
 
 def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
     if arm in ("vidx", "vidx-gen"):
         server = {"type": "stdio", "command": str(VIDX_PY), "args": ["-m", "vidx", "mcp"],
-                  "env": {"VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache")}}
+                  "env": {"VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache"),
+                          "VIDX_NONINTERACTIVE": "1"}}
         mcp = {"mcpServers": {"vidx": server}}
     else:
         mcp = {"mcpServers": {}}
@@ -172,6 +175,16 @@ def setup(out: Path) -> Path:
     return tools
 
 
+def redact(log: Path):
+    """Blank out of a run's log the value of any key or token the run was given."""
+    secrets = [v for k, v in os.environ.items() if re.search(r"KEY|TOKEN|SECRET|PASSWORD", k) and len(v) >= 8]
+    text = log.read_text(errors="replace")
+    if any(v in text for v in secrets):
+        for v in secrets:
+            text = text.replace(v, "[redacted]")
+        log.write_text(text)
+
+
 def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
     task = TASKS[name]
     run = out / "runs" / f"{name}-{arm}"
@@ -198,6 +211,7 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
         except subprocess.TimeoutExpired:
             code = "timeout"
     seconds = round(time.time() - t0, 1)
+    redact(run / "log.jsonl")
     result, tools_used, offered = {}, {}, None
     for line in (run / "log.jsonl").read_text().splitlines():
         try:

@@ -70,6 +70,8 @@ class TestGenerate(IsolatedTestCase):
         self.env = mock.patch.dict(os.environ, {"VIDX_GEN_API_KEY": "test-key", "VIDX_GEN_LIMIT": ""})
         self.env.start()
         self.addCleanup(self.env.stop)
+        for k in [k for k in os.environ if k.startswith("VIDX_GEN_") and k not in ("VIDX_GEN_API_KEY", "VIDX_GEN_LIMIT")]:
+            del os.environ[k]  # the shell's own generator settings stay out; patch.dict puts them back
         self.folder = self.root / "out" / "material"
         self.clip = make_video(self.media_dir / "shot.mp4", duration=1.0, silent=True).read_bytes()
         self.addCleanup(mock.patch.stopall)
@@ -220,6 +222,36 @@ class TestGenerate(IsolatedTestCase):
         gen.httpx.request = real
         self.assertTrue(Path(gen.fetch(cfg, self.folder, "cgt-1")["path"]).exists())
         self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
+
+    def test_two_fetches_of_one_task_save_it_once_and_a_missing_link_names_the_task(self):
+        fake = self.ark(polls_running=1)
+        cfg = gen.config()
+        gen.video(cfg, self.folder, "waves on rocks", seconds=5, wait=0)
+        real_get, inner = fake.get, []
+
+        def racing(url, **kw):  # another fetch of the same task saves it while this one downloads
+            if not inner:
+                inner.append(None)
+                inner[0] = gen.fetch(cfg, self.folder, "cgt-1")
+            return real_get(url, **kw)
+        gen.httpx.get = racing
+        outer = gen.fetch(cfg, self.folder, "cgt-1")
+        self.assertEqual((outer["path"], outer.get("saved_before")), (inner[0]["path"], True))
+        self.assertEqual(len(list(self.folder.glob("*.mp4"))), 1)
+        self.assertEqual(len(list(self.folder.glob("*.made.json"))), 1)
+
+        real_request = fake.request
+
+        def no_link(method, url, **kw):
+            r = real_request(method, url, **kw)
+            if method == "GET" and r._body.get("status") == "succeeded":
+                r._body.pop("content")
+            return r
+        gen.httpx.request = no_link
+        with self.assertRaisesRegex(gen.GenError, "task cgt-2 finished but .* sent no link.*task=cgt-2 to fetch it"):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        gen.httpx.request = real_request
+        self.assertTrue(Path(gen.fetch(cfg, self.folder, "cgt-2")["path"]).exists())
 
     def test_where_material_came_from_is_measured_with_or_without_a_record(self):
         self.ark()

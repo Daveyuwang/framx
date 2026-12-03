@@ -1,0 +1,13 @@
+{
+  "name": "vidx",
+  "displayName": "vidx",
+  "version": "0.3.0",
+  "description": "Edit video on this Mac: clips cut by what is said, music under them, montages to the beat, checked before you post",
+  "author": "vidx",
+  "repository": "https://github.com/Daveyuwang/vidx",
+  "suggestedPrompts": [
+    "Make a 40-second vertical clip of the strongest argument in this talk, with captions",
+    "Cut these clips to the beat of this track",
+    "Open the vidx app"
+  ]
+}

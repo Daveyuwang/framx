@@ -6,7 +6,6 @@ its middle, moves at a limited speed when the subject leaves it, and never jumps
 import hashlib
 import json
 import os
-import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -14,27 +13,40 @@ from pathlib import Path
 import numpy as np
 
 from .edit import cache_dir
-from .media import compile_swift, ffmpeg, probe, sdr
+from .media import capture, compile_swift, ffmpeg, probe, sdr
 
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
 SPEED = 1.5      # the window moves at most this many of its own widths per second: fast enough for sport
 
 
-def tool() -> str:
+def tool(cancel=None) -> str:
     """The Apple Vision helper, compiled from look.swift on first use."""
-    return compile_swift("look.swift", "look", 'focus "follow"')
+    return compile_swift("look.swift", "look", 'focus "follow"', cancel=cancel)
 
 
-def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None) -> list[dict]:
+def own(c: dict) -> tuple | None:
+    """A timeline clip's own filters with the speed and direction they run at, as subjects takes them; None without."""
+    return (c["filters"], c["speed"], c["reverse"]) if c.get("filters") else None
+
+
+def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None,
+             own: tuple | None = None, cancel=None) -> list[dict]:
     """What Vision sees in video[start:end], FPS frames a second (or one every `every` seconds), cached per
     file and span. With `region` (x, y, width, height as shares of the picture), only that part is looked at, and
-    the boxes are shares of it."""
+    the boxes are shares of it. With `own`, a clip's (filters, speed, reverse), its filters run on each frame first, as
+    render runs them, with t the clip's own time: Vision sees the picture they make, and a crop in them is its edges."""
     rate = 1 / every if every else FPS
     p = Path(video).expanduser().resolve()
     st = p.stat()
-    part = "|" + ",".join(f"{v:.4f}" for v in region) if region else ""  # the whole picture keeps its earlier key
+    part = ("|" + ",".join(f"{v:.4f}" for v in region) if region else "") \
+        + (f"|{json.dumps(own)}" if own else "")  # the whole picture keeps its earlier key
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|2{part}".encode()).hexdigest()[:16]
+    mine = ""
+    if own:  # the clip's time at each frame for its filters, then frame numbers again, in order, for what follows
+        filters, speed, reverse = own
+        clock = f"({end - start:.3f}-(PTS-STARTPTS)*TB)/{speed:g}/TB" if reverse else f"(PTS-STARTPTS)/{speed:g}"
+        mine = f"setpts={clock},{filters},setpts=N/{rate:g}/TB,"
     cache = cache_dir() / "follow" / f"{key}.json"
     if cache.exists():
         try:
@@ -42,15 +54,19 @@ def subjects(video, start: float, end: float, every: float | None = None, region
         except (OSError, ValueError):
             pass
     with tempfile.TemporaryDirectory() as tmp:
-        r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
-                            "-vf", f"fps={rate:g},"
+        r = capture([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", "-i", str(p),
+                            "-vf", f"fps={rate:g}," + mine
                             + ("crop=iw*{2}:ih*{3}:iw*{0}:ih*{1},".format(*region) if region else "")
-                            + f"scale=480:-2{sdr(probe(p)['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
-                           capture_output=True, text=True)
+                            + f"scale=480:-2{sdr(probe(p, cancel=cancel)['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
+                           cancel=cancel, text=True)
         if r.returncode:
             raise RuntimeError(f"ffmpeg could not read frames for subject tracking: {r.stderr[-300:]}")
         paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))
-        out = subprocess.run([tool()], input="\n".join(paths), capture_output=True, text=True, check=True).stdout.splitlines()
+        r2 = capture([tool(cancel)], input="\n".join(paths), cancel=cancel, text=True)
+        if r2.returncode:
+            detail = (r2.stderr or r2.stdout or "").strip()[-300:] or f"exit {r2.returncode}"
+            raise RuntimeError(f"Apple Vision subject helper failed (exit {r2.returncode}): {detail}")
+        out = r2.stdout.splitlines()
     rows = [json.loads(line) for line in out]
     cache.parent.mkdir(parents=True, exist_ok=True)
     tmp_cache = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")
@@ -84,24 +100,26 @@ def target(row: dict, last: float | None) -> tuple[float, float] | None:
     return None
 
 
-def width(video, start: float, end: float, window: float, most: float) -> float:
+def width(video, start: float, end: float, window: float, most: float, own: tuple | None = None) -> float:
     """How wide the crop window should be over video[start:end], as a share of the picture's width: the
     native window, widened (up to `most`) when the subject's span, with a margin, is wider most of the time,
-    so two fighters or a skater with his board stay whole. A wider window shows the picture smaller."""
-    spans = [sp[1] - sp[0] for sp in (subject(r) for r in subjects(video, start, end)) if sp]
+    so two fighters or a skater with his board stay whole. A wider window shows the picture smaller. `own`: the
+    clip's filters, speed and direction (subjects)."""
+    spans = [sp[1] - sp[0] for sp in (subject(r) for r in subjects(video, start, end, own=own)) if sp]
     if not spans:
         return window
     need = float(np.percentile(spans, 80)) * 1.15 + 0.04
     return round(min(most, max(window, need)), 3)
 
 
-def path(video, start: float, end: float, cuts: list[float] = (), window: float = 0.5) -> list[tuple[float, float]]:
+def path(video, start: float, end: float, cuts: list[float] = (), window: float = 0.5,
+         own: tuple | None = None) -> list[tuple[float, float]]:
     """(seconds from `start`, x from 0 to 1) keyframes for the centre of the crop window over video[start:end].
     `cuts` are shot changes inside the span (seconds of the video): the window may jump there. `window` is the
     crop window's width as a share of the picture's: how near the edge the subject may drift and how fast the
-    window may move both scale with it."""
+    window may move both scale with it. `own`: the clip's filters, speed and direction (subjects)."""
     hold, speed = HOLD * window, SPEED * window
-    rows = subjects(video, start, end)
+    rows = subjects(video, start, end, own=own)
     n = len(rows)
     if not n:
         return [(0.0, 0.5)]
@@ -135,11 +153,12 @@ def path(video, start: float, end: float, cuts: list[float] = (), window: float 
     return simplify(keys)
 
 
-def misses(video, start: float, end: float, keys: list[tuple[float, float]], window: float) -> float:
+def misses(video, start: float, end: float, keys: list[tuple[float, float]], window: float,
+           own: tuple | None = None) -> float:
     """The share of the looked-at frames of video[start:end] where the crop window, moving along `keys`, leaves
     part of the subject outside it by more than a twentieth of its width: action faster or wider than a
-    tall frame can follow."""
-    rows = subjects(video, start, end)
+    tall frame can follow. `own`: the clip's filters, speed and direction (subjects)."""
+    rows = subjects(video, start, end, own=own)
     if not rows or not keys:
         return 0.0
     ts, xs = np.array([k[0] for k in keys]), np.array([k[1] for k in keys])

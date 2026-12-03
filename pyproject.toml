@@ -11,6 +11,7 @@ dependencies = [
     "mcp>=2.3,<3",
     "mlx-whisper>=0.4.3",
     "numpy>=1.26",
+    "pyyaml>=6",
     "scenedetect>=0.7",
 ]
 
@@ -23,6 +24,18 @@ build-backend = "hatchling.build"
 
 [tool.hatch.version]
 path = "src/vidx/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/plugins",
+    "/README.md",
+    "/AGENT_SETUP.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
 
 [tool.ruff.lint]
 select = ["E9", "F"]  # syntax errors and pyflakes: names, imports and variables

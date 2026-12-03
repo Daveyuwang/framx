@@ -25,11 +25,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import checks, cloud, edit
+from . import checks, cloud, edit, index
 from .checks import finding
-from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT, asr_lock, asr_model, lock
-from .media import SR, compile_swift, ffmpeg, load_audio, probe
-from .render import record_path
+from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
+from .media import SR, capture, check_cancel, compile_swift, ffmpeg, filtered_size, load_audio, probe
+from .render import crop_window, record_path
 from .timeline import halves, split
 
 FPS = 10        # OCR samples per second
@@ -113,9 +113,9 @@ def variant(cap: list[str], spoken: list[str]) -> bool:
     return a == b or a.translate(OCR_LOOKALIKE) == b.translate(OCR_LOOKALIKE) or set(look(cap)) <= set(look(spoken))
 
 
-def ocr_tool() -> str:
+def ocr_tool(cancel=None) -> str:
     """The Apple Vision helper, compiled from ocr.swift on first use."""
-    return compile_swift("ocr.swift", "ocr", "the caption check")
+    return compile_swift("ocr.swift", "ocr", "the caption check", cancel=cancel)
 
 
 def band_top(rec: dict | None) -> float:
@@ -125,17 +125,27 @@ def band_top(rec: dict | None) -> float:
     return max(0.0, min(BAND, box[0] - 0.03)) if box else BAND
 
 
-def ocr_lines(video: Path, lang: str = "en", top: float = BAND) -> list[list[dict]]:
+def ocr_lines(video: Path, lang: str = "en", top: float = BAND, cancel=None) -> list[list[dict]]:
     """Per frame of the picture from `top` (a share of its height) down, FPS frames a second: [{text, conf, y, box}],
     with y measured up from the bottom of that part and box its [x, y, width, height] there. Read as the video's
     language, and English."""
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf",  # full resolution: downscaling turns "I" into "U"
-                        f"fps={FPS},crop=iw:ih*{1 - top:.4f}:0:ih*{top:.4f}", f"{tmp}/f%05d.png"], check=True)
+        r = capture(
+            [ffmpeg(), "-v", "error", "-i", str(video), "-vf",  # full resolution: downscaling turns "I" into "U"
+             f"fps={FPS},crop=iw:ih*{1 - top:.4f}:0:ih*{top:.4f}", f"{tmp}/f%05d.png"],
+            cancel=cancel, text=True,
+        )
+        if r.returncode:
+            detail = (r.stderr or r.stdout or "").strip()[-300:] or f"exit {r.returncode}"
+            raise RuntimeError(f"ffmpeg could not extract frames for caption OCR: {detail}")
         paths = "\n".join(sorted(str(p) for p in Path(tmp).glob("f*.png")))
         langs = ",".join(dict.fromkeys([OCR_LANGUAGES.get(lang, "en-US"), "en-US"]))
-        out = subprocess.run([ocr_tool()], input=paths, capture_output=True, text=True, check=True,
-                             env={**os.environ, "VIDX_OCR_LANGUAGES": langs}).stdout.splitlines()
+        r2 = capture([ocr_tool(cancel)], input=paths, cancel=cancel, text=True,
+                     env={**os.environ, "VIDX_OCR_LANGUAGES": langs})
+        if r2.returncode:
+            detail = (r2.stderr or r2.stdout or "").strip()[-300:] or f"exit {r2.returncode}"
+            raise RuntimeError(f"Apple Vision OCR helper failed (exit {r2.returncode}): {detail}")
+        out = r2.stdout.splitlines()
     return [[{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1], "box": l["box"]}
              for l in json.loads(line)["lines"] if "text" in l] for line in out]
 
@@ -177,20 +187,25 @@ def caption_boxes(events: list[dict], top: float) -> list[list[float]]:
     return [[x, top + (1 - top) * (1 - y - h), x + w, top + (1 - top) * (1 - y)] for e in events for x, y, w, h in e["boxes"]]
 
 
-def asr_words(audio, report, lang: str = "en") -> list[dict]:
+def asr_words(audio, report, lang: str = "en", cancel=None) -> list[dict]:
     import mlx_whisper
-    with lock(asr_lock(), lambda: report(0.5, "waiting for another video's transcription")):
-        r = mlx_whisper.transcribe(audio, path_or_hf_repo=asr_model(report), word_timestamps=True, language=lang,
+    with index.lock(index.asr_lock(), lambda: report(0.5, "waiting for another video's transcription"), cancel):
+        model = index.asr_model(report)
+        check_cancel(cancel)
+        r = mlx_whisper.transcribe(audio, path_or_hf_repo=model, word_timestamps=True, language=lang,
                                    initial_prompt=PROMPTS.get(lang), **DECODE)
     fix = (lambda t: t.translate(FULL_WIDTH)) if lang in TIGHT else (lambda t: t)
     return [{"w": fix(w["word"].strip()), "s": w["start"], "e": w["end"], "p": w["probability"]}
             for seg in r["segments"] for w in seg.get("words", []) if w["word"].strip()]
 
 
-def scene_cuts(video: Path) -> list[float]:
-    log = subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf", "select='gt(scene,0.3)',metadata=print:file=-",
-                          "-an", "-f", "null", "-"], capture_output=True, text=True).stdout
-    return [float(x) for x in re.findall(r"pts_time:([0-9.]+)", log)]
+def scene_cuts(video: Path, cancel=None) -> list[float]:
+    r = capture([ffmpeg(), "-v", "error", "-i", str(video), "-vf", "select='gt(scene,0.3)',metadata=print:file=-",
+                        "-an", "-f", "null", "-"], cancel=cancel, text=True)
+    if r.returncode:
+        detail = (r.stderr or r.stdout or "").strip()[-300:] or f"exit {r.returncode}"
+        raise RuntimeError(f"ffmpeg scene cut check failed (exit {r.returncode}): {detail}")
+    return [float(x) for x in re.findall(r"pts_time:([0-9.]+)", r.stdout)]
 
 
 def find(events: list[dict], words: list[dict], cut_times: list[float], joins: list[float] | None = None) -> dict:
@@ -327,9 +342,9 @@ LOCALES = {"en": "en-US", "zh": "zh-CN", "yue": "yue-CN", "ja": "ja-JP", "ko": "
            "es": "es-ES", "it": "it-IT", "pt": "pt-BR"}
 
 
-def listen_tool() -> str:
+def listen_tool(cancel=None) -> str:
     """The helper that listens with Apple's own speech model, compiled from listen.swift on first use."""
-    return compile_swift("listen.swift", "listen", "the second listen", flags=("-parse-as-library",))
+    return compile_swift("listen.swift", "listen", "the second listen", flags=("-parse-as-library",), cancel=cancel)
 
 
 def apple_unavailable(lang: str, version: str) -> str | None:
@@ -342,7 +357,7 @@ def apple_unavailable(lang: str, version: str) -> str | None:
     return None
 
 
-def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str) -> list[str]:
+def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str, cancel=None) -> list[str]:
     """What Apple's speech model, on this Mac, hears in each span of the audio: a second opinion from another
     model family, for the captions Whisper's two transcriptions disagree on. Raises RuntimeError saying why
     when this Mac cannot listen: macOS before 26, the language's model not installed, or the helper failing."""
@@ -355,6 +370,7 @@ def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str)
     with tempfile.TemporaryDirectory() as tmp:
         paths = []
         for k, (a, b) in enumerate(spans):
+            check_cancel(cancel)
             clip = audio[int(a * SR):int(b * SR)]
             path = f"{tmp}/{k}.wav"
             with wave.open(path, "wb") as w:
@@ -362,7 +378,7 @@ def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str)
                 w.writeframes((np.clip(clip, -1, 1) * 32767).astype(np.int16).tobytes())
             paths.append(path)
         try:
-            r = subprocess.run([listen_tool(), LOCALES[lang], *paths], capture_output=True, text=True, timeout=300)
+            r = capture([listen_tool(cancel), LOCALES[lang], *paths], cancel=cancel, text=True, timeout=300)
         except subprocess.TimeoutExpired:
             raise RuntimeError("Apple's speech model took more than 5 minutes") from None
         except (OSError, RuntimeError) as e:
@@ -390,7 +406,7 @@ def _load_record(path: Path, version: int) -> dict | None:
         return None
 
 
-def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> dict:
+def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cancel=None) -> dict:
     v = Path(video).expanduser().resolve()
     if not v.is_file():
         raise FileNotFoundError(f"{video}: no such file")
@@ -405,25 +421,24 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     cfg = cloud.config() if use_cloud is not False else None
     if use_cloud and cfg is None:
         raise ValueError("a second listen needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
-    audio = load_audio(v) if probe(v)["audio"] else np.zeros(0, dtype=np.float32)
+    audio = load_audio(v, cancel) if probe(v, cancel=cancel)["audio"] else np.zeros(0, dtype=np.float32)
     if idx:
         lang = idx.meta.get("language", "en")
     else:  # a file vidx did not render, or one changed since: its own sound says the language
-        from .index import detect_language
         report(0.0, "telling the language")
         if len(audio) >= SR:
-            with lock(asr_lock(), lambda: report(0.0, "waiting for another video's transcription")):
-                lang = detect_language(audio, report)
+            with index.lock(index.asr_lock(), lambda: report(0.0, "waiting for another video's transcription"), cancel):
+                lang = index.detect_language(audio, report)
         else:
             lang = "en"
     report(0.05, "reading the captions")
     top = band_top(rec)
-    events = ocr_events(without_text_on_screen(ocr_lines(v, lang, top), rec))
+    events = ocr_events(without_text_on_screen(ocr_lines(v, lang, top, cancel), rec))
     report(0.5, "transcribing the sound")
-    words = asr_words(audio, report, lang) if len(audio) else []
+    words = asr_words(audio, report, lang, cancel) if len(audio) else []
     report(0.85, "finding cuts")
     joins = [round(t, 2) for t in rec.get("joins") or []] if rec else []
-    seen = [c for c in scene_cuts(v) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late
+    seen = [c for c in scene_cuts(v, cancel) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late
     cut_times = sorted({round(c, 2) for c in seen} | set(joins))
     # Names given to index_video that look like names (CamelCase, or not a dictionary word): a misheard word is
     # nearly always a real word, and passing it as a name must not make it one.
@@ -443,6 +458,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
     own = ((rec or {}).get("timeline") or {}).get("caption_file") or {}
     sent = 0.0
     for n, x in enumerate(r["text"]):
+        check_cancel(cancel)
         x["verdict"] = "not checked"
         on = lambda lines: [text for s, e, text in lines if s < x["t1"] + 0.1 and e > x["t0"] - 0.1]
         drawn = {t for text in on(cues) for t in tokens(text)} if cues else None  # the words drawn while the line was up
@@ -461,6 +477,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
             x["drawn"] = drawn  # settled below, by Apple's model on this Mac, in one call for every flag
         elif cfg:
             report(0.9 + 0.1 * n / len(r["text"]), "second listen")
+            check_cancel(cancel)
             t0, t1 = max(0.0, x["t0"] - 1.0), x["t1"] + 1.0  # a second either side: clip edges lose words
             try:
                 x["heard"] = cloud.listen(cfg, audio[int(t0 * SR):int(t1 * SR)], lang=lang)
@@ -474,7 +491,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None) -> di
         report(0.95, "second listen on this Mac")
         spans = [(max(0.0, x["t0"] - 1.0), x["t1"] + 1.0) for x in local]  # a second either side: clip edges lose words
         try:
-            for x, h in zip(local, apple_listen(audio, spans, lang)):
+            for x, h in zip(local, apple_listen(audio, spans, lang, cancel)):
                 x["heard"], x["verdict"], x["by"] = h, verdict(x, h, x["drawn"], names), "apple"
         except RuntimeError as e:
             unheard = str(e)
@@ -490,13 +507,13 @@ DEAD = 2.0      # seconds of digital silence inside a video that make dead air
 DROP = 30       # dB a voice falls within 10 ms where a cut ends inside a word; a word's own end fades slower
 
 
-def sound_problems(video: Path, rec: dict | None) -> list[dict]:
+def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     """What the sound itself shows is broken: distortion from clipping, dead air inside the video, and, for a
     file vidx did not render (whose cuts it cannot see), speech that stops inside a word."""
     from . import sound
-    if not probe(video)["audio"]:
+    if not probe(video, cancel=cancel)["audio"]:
         return []
-    x = sound.decode(str(video))
+    x = sound.decode(str(video), cancel=cancel)
     if not len(x):
         return []
     full = np.abs(x).max(axis=1) >= 0.98
@@ -549,16 +566,16 @@ def _track_beats(a: dict, m: dict) -> list[float]:
     return out
 
 
-def sound_report(video, rec: dict | None) -> list[str]:
+def sound_report(video, rec: dict | None, cancel=None) -> list[str]:
     """What the sound of a rendered video measures: loudness, peaks, silent stretches, and how its cuts sit on
     the beats of its music."""
     from . import sound
-    if not probe(video)["audio"]:
+    if not probe(video, cancel=cancel)["audio"]:
         return ["sound: the video has no sound"]
-    x = sound.decode(video)
+    x = sound.decode(video, cancel=cancel)
     if not len(x):
         return ["sound: the video has no sound"]
-    loud, peak = sound.measure(x)
+    loud, peak = sound.measure(x, cancel=cancel)
     if loud is None:
         return ["sound: silent throughout"]
     lines = [f"sound: {loud:.1f} LUFS, peak {peak:.1f} dBFS" + (" (peaks this high can distort on phones)" if peak > -0.5 else "")
@@ -582,7 +599,7 @@ def sound_report(video, rec: dict | None) -> list[str]:
         if a["role"] != "music" or not rec.get("joins"):
             continue
         try:
-            m = sound.music(a["source"])
+            m = sound.music(a["source"], cancel=cancel)
         except (OSError, RuntimeError, ValueError):
             continue
         beats = _track_beats(a, m)
@@ -639,9 +656,10 @@ def without_text_on_screen(frames: list[list[dict]], rec: dict | None) -> list[l
     return frames
 
 
-def check_video(video, source=None, report=None, use_cloud=None, *, expected_version=None) -> dict:
+def check_video(video, source=None, report=None, use_cloud=None, *, expected_version=None, cancel=None) -> dict:
     """Check the finished file once and keep its findings for review in the editor."""
     v = Path(video).expanduser().resolve()
+    check_cancel(cancel)
     version = v.stat().st_mtime_ns
     record = record_path(v)
     if expected_version is not None and str(version) != str(expected_version):
@@ -652,7 +670,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
                              "the change or to render the video again." if changed_after(v) else REPLACED)
         raise ValueError("The video changed before the check started. Open the latest render to check it.")
     rec = _load_record(record, version)
-    r = run(video, source, use_cloud, report or (lambda frac, msg: None))
+    r = run(video, source, use_cloud, report or (lambda frac, msg: None), cancel)
     problems, details = caption_findings(r)
     notice = unheard_notice(r)
     if rec and rec.get("outside"):
@@ -668,25 +686,29 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
                                    "remove the file and render it again"))
     if rec and rec.get("timeline"):  # measured again, so checks added since the render apply
         problems += timeline_findings(rec["timeline"], placed=bool(rec.get("caption_box")))
-    problems += framing(v, rec)
-    still, still_details = still_picture(v, rec, r)
+    check_cancel(cancel)
+    problems += framing(v, rec, cancel)
+    check_cancel(cancel)
+    still, still_details = still_picture(v, rec, r, cancel)
     problems += still
-    problems += sound_problems(v, rec)
+    check_cancel(cancel)
+    problems += sound_problems(v, rec, cancel)
     from . import lessons
     messages = [p["detail"] for p in problems]
     result = {"version": str(version), "findings": problems, "note": lessons.note(messages, exclude=v), "notice": notice,
-              "measurements": details + still_details + sound_report(str(v), rec)}
+              "measurements": details + still_details + sound_report(str(v), rec, cancel)}
     from .generate import provenance
     if rec and rec.get("timeline") and (made := provenance(rec["timeline"])):
         result["measurements"].append(made)
+    check_cancel(cancel)
     if rec:  # the editor opens outputs with a render record
         checks.save(v, record, result)
     lessons.log(v, messages, (rec or {}).get("settings", {}).get("purpose"))
     return result
 
 
-def check_text(video, source=None, report=None, use_cloud=None) -> str:
-    return checks.as_text(check_video(video, source, report, use_cloud))
+def check_text(video, source=None, report=None, use_cloud=None, *, cancel=None) -> str:
+    return checks.as_text(check_video(video, source, report, use_cloud, cancel=cancel))
 
 
 def unheard_notice(r: dict) -> str | None:
@@ -753,12 +775,13 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
     return problems, details
 
 
-def cut_side(row: dict) -> str | None:
-    """The edge ("left" or "right") where the frame cuts a person in one picture, from Apple Vision's boxes.
-    People and faces only: on a picture with no clear subject, attention saliency returns a broad box around
-    whatever is there, captions included, and a crop "cuts" it on any plain background. A face cut by the edge
-    always counts. A person's body cut by the edge counts unless the frame holds their face whole and in its
-    middle half: a close-up crops the shoulders by design, while a speaker pushed to the edge is badly framed."""
+def cut_side(row: dict, *, check_vertical: bool = False) -> str | None:
+    """The edge ("left", "right", or with `check_vertical` also "top" or "bottom") where the frame cuts a person
+    in one picture, from Apple Vision's boxes. People and faces only: on a picture with no clear subject,
+    attention saliency returns a broad box around whatever is there, captions included, and a crop "cuts" it on
+    any plain background. A face cut by the edge always counts. A person's body cut by the edge counts unless
+    the frame holds their face whole and in its middle half: a close-up crops the shoulders by design, while a
+    speaker pushed to the edge is badly framed."""
     at_edge = lambda x: x[0] <= 0.01 or x[0] + x[2] >= 0.99
     side = lambda x: "left" if x[0] <= 0.01 else "right"
     faces = [x for x in row.get("faces", []) if x[3] >= 0.15]
@@ -766,6 +789,11 @@ def cut_side(row: dict) -> str | None:
     for f in faces:
         if at_edge(f):
             return side(f)
+        if check_vertical:
+            if f[1] <= 0.01:
+                return "top"
+            if f[1] + f[3] >= 0.99:
+                return "bottom"
     for p in row.get("people", []):
         if p[4] >= 0.5 and p[3] >= 0.3 and at_edge(p) and not any(p[0] <= f[0] + f[2] / 2 <= p[0] + p[2] for f in whole):
             return side(p)
@@ -775,36 +803,35 @@ def cut_side(row: dict) -> str | None:
 FACE_CUT = 0.2  # share of a face's height a crop may trim at the top or bottom; Vision's box runs from about the brows
 
 
-def rows_cut(c: dict, size, fps: float, src_size, every: float, window=None) -> list[tuple[float, str | None]]:
-    """(time, "top", "bottom" or None) every `every` seconds of a clip cropped into a frame wider than its source:
-    whether the rows the crop keeps (render.crop_rows) trim FACE_CUT or more of a face Apple Vision finds in the
-    source, where faces are whole. On the rendered frame Vision boxes a face whose eyes the top edge cuts off a
-    little below that edge, as if it were whole, so the frame alone cannot tell it from a close-up. For one crop of
-    a split, `window` gives the part of the source it shows at a frame (half_window), and only faces within its
-    columns count."""
+def rows_side(faces: list, box) -> str | None:
+    """The edge ("top" or "bottom") where the part of the source a crop shows (`box`: left, top, right, bottom, as
+    shares) trims FACE_CUT or more of a face Apple Vision found in the source. Faces small in the frame, as in a
+    crowd, and faces whose middle is outside the crop's columns do not count."""
+    left, top, right, bottom = box
+    for f in faces:
+        if f[3] < 0.15 * (bottom - top) or not left <= f[0] + f[2] / 2 <= right:
+            continue
+        if top - max(0.0, f[1]) >= FACE_CUT * f[3]:
+            return "top"
+        if min(1.0, f[1] + f[3]) - bottom >= FACE_CUT * f[3]:
+            return "bottom"
+    return None
+
+
+def rows_cut(c: dict, fps: float, every: float, window, cancel=None) -> list[tuple[float, str | None]]:
+    """(time, "top", "bottom" or None) every `every` seconds of a cropped clip whose crop or zoom trims the source's
+    rows (rows_side), from the faces Apple Vision finds in the source (after the clip's own filters), where they are
+    whole, and the part of the source the clip shows at each frame (`window`: render.crop_window, or half_window for
+    one crop of a split). On the rendered frame Vision boxes a face whose eyes the top edge cuts off a little below
+    that edge, as if it were whole, so the frame alone cannot tell it from a close-up."""
     from . import follow
-    from .render import crop_rows
     a, span, hits = c["start"] / fps, (c["out"] - c["in"]) / c["speed"], []
-    for i, row in enumerate(follow.subjects(c["source"], c["in"], c["out"], every=every * c["speed"])):
+    for i, row in enumerate(follow.subjects(c["source"], c["in"], c["out"], every=every * c["speed"],
+                                            own=follow.own(c), cancel=cancel)):
         if i * every >= span:
             break
         t = a + (span - i * every if c["reverse"] else i * every)
-        k = round((t - a) * fps)
-        box = window(k) if window else None
-        top, bottom = (box[1], box[3]) if box else crop_rows(c, size, src_size, k)
-        side = None
-        for f in row.get("faces", []):
-            if f[3] < 0.15 * (bottom - top):
-                continue  # small in the frame: a face in a crowd
-            if box and not box[0] <= f[0] + f[2] / 2 <= box[2]:
-                continue  # outside this crop
-            if top - max(0.0, f[1]) >= FACE_CUT * f[3]:
-                side = "top"
-            elif min(1.0, f[1] + f[3]) - bottom >= FACE_CUT * f[3]:
-                side = "bottom"
-            if side:
-                break
-        hits.append((t, side))
+        hits.append((t, rows_side(row.get("faces", []), window(round((t - a) * fps)))))
     return sorted(hits)
 
 
@@ -836,12 +863,13 @@ def half_window(c: dict, point, size, src_size, k: int | None = None) -> tuple[f
     return left, top, left + cw, top + ch
 
 
-def framing(video: Path, rec: dict | None) -> list[dict]:
-    """Where a cropped clip cuts its subject at the frame's edge, in each clip cropped from a picture of another
-    shape. In a frame narrower than its source, Apple Vision looks at the rendered picture for a face or person
-    cut by a side; in a frame wider than its source, at the source for a face the crop trims at the top or
-    bottom (rows_cut). Each crop of a split is looked at as a picture of its own. It looks twice a second, and
-    four times in a clip shorter than two seconds, so a cut seen in two looks in a row counts in a quick cut too."""
+def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
+    """Where a cropped clip cuts its subject at the frame's edge, the source being the picture the clip's own filters
+    make. In a frame narrower than its source (or cropped by the clip's own filters), Apple Vision looks at the
+    rendered picture for a face or person cut by an edge. Where the crop or its zoom trims the source's rows, as in a
+    frame wider than its source or a zoomed tall crop, it looks at the source for a face the crop trims at the top or
+    bottom (rows_cut). Each crop of a split is looked at as a picture of its own. It looks twice a second, and four
+    times in a clip shorter than two seconds, so a cut seen in two looks in a row counts in a quick cut too."""
     n = rec and rec.get("timeline")
     if not n:
         return []
@@ -854,11 +882,15 @@ def framing(video: Path, rec: dict | None) -> list[dict]:
         if c["kind"] != "clip" or not (two or c["fit"] == "crop"):
             continue
         try:
-            src = probe(c["source"])
+            src = probe(c["source"], cancel=cancel)
+            pic = filtered_size(c["source"], c["filters"], c["in"], cancel=cancel) if c.get("filters") else (src["width"], src["height"])
         except (OSError, ValueError):
             continue
-        if not src["width"]:
+        if not pic[0]:
             continue
+        cropped = pic != (src["width"], src["height"])  # by the clip's own filters, whose crop the agent placed
+        filter_crop = cropped or bool(re.search(r"(?:^|,)\s*(?:crop|zoompan)\b", c.get("filters") or "")) \
+            or bool(re.search(r"(?:^|,)\s*(?:crop|zoompan)\b", n.get("filters") or ""))
         if two:  # each crop is a picture of its own, checked at the edges where it trims the source
             names = halves((w, h))
             stacked = names[0] == "top"
@@ -867,40 +899,49 @@ def framing(video: Path, rec: dict | None) -> list[dict]:
             for half, point, size in zip(names, c["focus"], sizes):
                 region = (0, 0, 1, a / h) if half == "top" else (0, a / h, 1, 1 - a / h) if half == "bottom" else \
                     (0, 0, a / w, 1) if half == "left" else (a / w, 0, 1 - a / w, 1)
-                win = half_window(c, point, size, (src["width"], src["height"]))  # at its tightest
-                if win[2] - win[0] < 0.9:
-                    spans.append((k, c, None, "x", half, region))
+                win = half_window(c, point, size, pic)  # at its tightest
+                if win[2] - win[0] < 0.9 or cropped:
+                    spans.append((k, c, "x", half, region, cropped, False))
                 if win[3] - win[1] < 0.9:
-                    spans.append((k, c, (src["width"], src["height"]),
-                                  partial(half_window, c, point, size, (src["width"], src["height"])), half, None))
+                    spans.append((k, c, partial(half_window, c, point, size, pic), half, None, cropped, False))
             continue
-        ratio = (w / h) / (src["width"] / src["height"])
-        if 0.9 < ratio < 1 / 0.9:
+        ratio = (w / h) / (pic[0] / pic[1])
+        # a follow crop widened to the recording's whole width: a subject cut at a side is cut by the recording itself
+        whole = ratio <= 0.9 and not filter_crop and c.get("focus") == "follow" and whole_width(c, (w, h))
+        if (ratio <= 0.9 or filter_crop) and not whole:
+            spans.append((k, c, "x", None, None, cropped, filter_crop))
+        view = partial(crop_window, c, (w, h), pic, fps=fps)
+        try:
+            kept = min(v[3] - v[1] for v in (view(0), view(c["frames"] - 1)))  # rows, at the zoom's tightest
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             continue
-        if ratio <= 0.9 and c.get("focus") == "follow" and whole_width(c, (w, h)):
-            continue  # it shows the recording's whole width: a subject cut at a side is cut by the recording itself
-        spans.append((k, c, (src["width"], src["height"]), "x" if ratio <= 0.9 else "y", None, None))
+        if kept < 0.9:
+            spans.append((k, c, view, None, None, cropped, False))
     out = []
-    for k, c, src, axis, half, region in spans:
+    for k, c, how, half, region, cropped, check_v in spans:
+        check_cancel(cancel)
         a, b = c["start"] / fps, (c["start"] + c["frames"]) / fps
         every = min(0.5, (b - a) / 4)
-        if axis == "x":
-            rows = follow.subjects(str(video), a, b, every=every, region=region)
-            hits = [(a + i * every, cut_side(row)) for i, row in enumerate(rows) if a + i * every < b]
-        else:  # "y", or the window one crop of a split shows
-            hits = rows_cut(c, n["size"], fps, src, every, None if axis == "y" else axis)
-        out += cut_findings(k, hits, b, c.get("focus") == "follow", half, least=2 * every)
+        if how == "x":
+            rows = follow.subjects(str(video), a, b, every=every, region=region, cancel=cancel)
+            hits = [(a + i * every, cut_side(row, check_vertical=check_v)) for i, row in enumerate(rows) if a + i * every < b]
+        else:  # the part of the source shown, whose rows the crop or zoom trims
+            hits = rows_cut(c, fps, every, how, cancel=cancel)
+        out += cut_findings(k, hits, b, c.get("focus") == "follow", half, least=2 * every,
+                            zooms=bool(c.get("zoom")), cropped=cropped)
     return out[:12]
 
 
 def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follows: bool, half: str | None = None,
-                 least: float = 1.0) -> list[dict]:
+                 least: float = 1.0, zooms: bool = False, cropped: bool = False) -> list[dict]:
     """Problems for video clip k, from (time, side the frame cuts the subject at, or None) samples ending at `end`,
     for each cut that lasts `least` seconds or more: two samples, since a subject walking out of a shot is brief.
     At a side, a clip with a fixed focus is told first to move it toward the cut side, then to follow the subject;
     a clip that follows, to be split where the subject moves with each part framed on its own. At the top or
-    bottom, which following does not move, it is told to move its focus there. One crop of a split (`half`: top,
-    bottom, left or right) is told to move its focus point. The whole picture on a background is last."""
+    bottom, which following does not move, it is told to move its focus there, or zoom less in a clip that `zooms`.
+    One crop of a split (`half`: top, bottom, left or right) is told to move its focus point. The whole picture on a
+    background is last. A clip whose own filters crop its picture (`cropped`) is told to move that crop, or to leave
+    the framing to "follow"."""
     out, run_start, side = [], None, None
     seam = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}.get(half)  # where it meets the other crop
     for t, sd in hits + [(end, None)]:
@@ -914,13 +955,18 @@ def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follo
                            "split the clip where the subject moves and give each part its own two points; one picture in "
                            'place of the split ("focus": [x, y]) is the last resort')
                 else:
-                    if side in ("top", "bottom"):
-                        fix = f'give that clip a "focus" [x, y] with y toward the {side} (y = 0 is the top), or {split_it}'
+                    last = '; the whole picture on the clip\'s "background" ("fit": "pad") is the last resort'
+                    if cropped:
+                        fix = (f'that clip\'s own "filters" crop its picture: move their crop toward the {side}, or take the '
+                               'crop out of "filters" and ' + ('let "follow" frame the clip' if follows else
+                                                               'give the clip "focus": "follow"'))
+                    elif side in ("top", "bottom"):
+                        fix = (f'give that clip a "focus" [x, y] with y toward the {side} (y = 0 is the top)'
+                               + (' or a smaller "zoom"' if zooms else "") + f", or {split_it}{last}")
                     elif follows:
-                        fix = f"the clip already follows its subject, so {split_it}"
+                        fix = f"the clip already follows its subject, so {split_it}{last}"
                     else:
-                        fix = f'move that clip\'s "focus" toward the {side}, give it "focus": "follow", or {split_it}'
-                    fix += '; the whole picture on the clip\'s "background" ("fit": "pad") is the last resort'
+                        fix = f'move that clip\'s "focus" toward the {side}, give it "focus": "follow", or {split_it}{last}'
                 edge = "seam" if side == seam else f"{side} edge"
                 out.append(finding(f"Subject is cut off {'at the' if side in ('top', 'bottom') else 'on the'} {side}"
                                    + (f" of the {half} half" if half else ""),
@@ -985,16 +1031,20 @@ def still_mask(rec: dict | None, r: dict, h: int, w: int) -> np.ndarray:
     return m
 
 
-def still_picture(video: Path, rec: dict | None, r: dict) -> tuple[list[dict], list[str]]:
+def still_picture(video: Path, rec: dict | None, r: dict, cancel=None) -> tuple[list[dict], list[str]]:
     """(problems, measurements): where nothing in the frame but the captions changes. A still stretch of STILL_NOTE s
     is measured; one of STILL_LONG s that is over half the video is a problem: a voice over one unchanging card."""
-    p = probe(video)
+    p = probe(video, cancel=cancel)
     if not p["width"] or not p["duration"]:
         return [], []
     h = max(4, round(p["height"] * STILL_WIDTH / p["width"] / 2) * 2)
-    raw = subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-an", "-vf",
-                          f"fps={STILL_RATE},scale={STILL_WIDTH}:{h},format=gray", "-f", "rawvideo", "-"],
-                         capture_output=True).stdout
+    proc = capture([ffmpeg(), "-v", "error", "-i", str(video), "-an", "-vf",
+                           f"fps={STILL_RATE},scale={STILL_WIDTH}:{h},format=gray", "-f", "rawvideo", "-"],
+                          cancel=cancel)
+    if proc.returncode:
+        detail = proc.stderr.decode("utf-8", "replace").strip()[-300:] or f"exit {proc.returncode}"
+        raise RuntimeError(f"ffmpeg still-picture check failed (exit {proc.returncode}): {detail}")
+    raw = proc.stdout
     size = h * STILL_WIDTH
     frames = np.frombuffer(raw[:len(raw) // size * size], np.uint8).reshape(-1, h, STILL_WIDTH).astype(np.int16)
     keep = ~still_mask(rec, r, h, STILL_WIDTH)

@@ -1,6 +1,6 @@
 {
   "name": "vidx",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An editing bench for agents on this Mac: cut clips by what is said, lay music under them, cut footage to the beat. The vidx tools, and the vidx skill to open the vidx app or make a clip.",
   "author": {"name": "vidx"},
   "license": "Apache-2.0",

@@ -126,10 +126,12 @@ async function home(_, isCurrent = () => true) {
   const working = d.runs.filter((r) => ACTIVE.includes(r.status));
   const page = h("div", { class: "page" });
   page.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Clips"),
-    h("p", {}, "Say what the video is for, and Claude Code or Codex edits it: by what is said, to music, from one file or several."))));
+    h("p", {}, "Say what the video is for, and your connected coding agent edits it: by what is said, to music, from one file or several."))));
   if (!ready.length) {
     page.append(h("div", { class: "notice warn" }, h("span", {},
-      "No agent is ready. vidx drives Claude Code or Codex on your own subscription: install one and sign in, then check again in ",
+      "Bench and review mode: you can review clips, edit timelines, run checks and manage memory here, or drive vidx from an external MCP harness (such as Antigravity) after running ",
+      h("code", {}, "vidx init"),
+      ". To start runs from this page, install and sign in to Claude Code, Codex, DeepSeek Harness or OpenCode, then check again in ",
       h("a", { href: "#/settings" }, "Settings"), ".")));
   }
   if (working.length) {
@@ -587,7 +589,7 @@ async function settings(fresh, isCurrent = () => true) {
         },
       }, label)))),
   h("p", { class: "hint" }, d.settings.access === "own"
-    ? "Runs may use only what your Claude Code or Codex settings allow without asking; nobody is there to approve the rest, so it is refused."
+    ? "Runs may use only what your agent's own settings allow without asking; nobody is there to approve the rest, so it is refused."
     : "Runs may use every tool the agent has without asking: searching and downloading material, running commands and generators, writing files. Nobody approves each step, so give the agent briefs you would trust it with."))));
   const c = d.cloud;
   page.append(h("section", { class: "section" }, h("h2", {}, "Cloud listener"), h("div", { class: "panel card-pad" },
@@ -610,6 +612,12 @@ async function settings(fresh, isCurrent = () => true) {
 }
 
 // The key reached us in the address; the server set a cookie, so drop it from the address bar.
-if (new URLSearchParams(location.search).has("k")) history.replaceState(null, "", location.pathname + location.hash);
+const _params = new URLSearchParams(location.search);
+window.__vidxEid = _params.get("eid") || "";
+if (_params.has("k")) {
+  _params.delete("k");
+  const query = _params.toString();
+  history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
+}
 addEventListener("hashchange", route);
 route();

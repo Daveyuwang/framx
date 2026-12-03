@@ -1,23 +1,42 @@
-"""vidx as an MCP server over stdio."""
+"""vidx as an MCP server over stdio (default) or localhost Streamable HTTP."""
+import asyncio
 import functools
+import inspect
 import math
+import os
 import re
+import secrets
 import subprocess
+import sys
+import threading
 import traceback
+from concurrent.futures import CancelledError
 from pathlib import Path
 from typing import Annotated, Literal
 
 import anyio
-from mcp.server.mcpserver import Context, Image, MCPServer
+import httpx
+from urllib.parse import parse_qs, urlsplit
+import anyio.to_thread
+from mcp.server.mcpserver import AcceptedElicitation, Context, Image, MCPServer
+from mcp.server.elicitation import CancelledElicitation, DeclinedElicitation
+from mcp.server.mcpserver.resolve import Resolve
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp_types import ToolAnnotations
+from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
 from . import __version__, edit
 from . import feedback as fb
+from . import interact
+from .jobs import CURRENT_JOB, JobManager, current_cancel
+from .mcp_app import APP_ONLY_META, REVIEW_META, make_apps_extension, review_card_payload
+from .mcp_skills import VidxSkillsExtension
+from .mcp_tasks import VidxTasksExtension, disabled_tools
 
 INSTRUCTIONS = """vidx is an editing bench on this Mac. You are the editor: you choose what plays and why; vidx
 shows you the material, renders exactly what you ask and measures the result. Times are seconds.
+Detailed guides are also available as MCP resources under skill://vidx/ (SKILL.md and references/*.md), and
+the user's preferences as vidx://profile.
 See and hear the material:
 - media: what a file or folder holds. index_video, once per video: the transcript with word timing and the
   shots (speech=false for footage without talk). transcript and search: what is said and when. fix_words
@@ -37,8 +56,8 @@ Render:
   write your own captions from.
 - profile first: the user's preferences for this purpose (size, fit, captions, end card, length, rules). Follow them.
 Check and hand over:
-- check_video: READY or NOT READY with the problems to fix (captions, clipped words, missing subtitles, music
-  joins, subjects cut by the frame, a picture that stands still under the voice), then loudness, silences and
+- check_video: READY or NOT READY with the problems to fix (captions, clipped words, flash frames, missing
+  subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice), then loudness, silences and
   cuts against the beats. It reads the captions
   on screen whoever drew them. frames and shots also work on the result.
 - review opens the result in the vidx app for the user. After they are done, feedback says what they changed and
@@ -65,20 +84,50 @@ def tools_line() -> str:
 
 def _generator() -> bool:
     """generate, and its line in the instructions, exist only when the user has set up a generator."""
-    import os
     return bool(os.environ.get("VIDX_GEN_API_KEY", "").strip())
 
 
 GENERATE = ("\nA generator is set up: generate makes a picture or a short video shot for material the edit needs, into a "
             "material folder with a record of how it was made, within a limit it reports.")
-mcp = MCPServer("vidx", instructions=INSTRUCTIONS + tools_line() + (GENERATE if _generator() else ""), version=__version__)
+JOBS = JobManager()
+SKILLS_EXT = VidxSkillsExtension()
+TASKS_EXT = VidxTasksExtension(JOBS)
+APPS_EXT = make_apps_extension()
+mcp = MCPServer(
+    "vidx",
+    instructions=INSTRUCTIONS + tools_line() + (GENERATE if _generator() else ""),
+    version=__version__,
+    extensions=[SKILLS_EXT, TASKS_EXT, APPS_EXT], middleware=[TASKS_EXT.middleware],
+)
 READ = ToolAnnotations(readOnlyHint=True)
 Video = Annotated[str, Field(description="absolute path of the source video")]
 Cuts = Annotated[list[list[float]], Field(description="[start, end] pairs in seconds of the source video, in output order")]
 
 
-def progress(ctx: Context):
-    return lambda frac, msg: anyio.from_thread.run(ctx.report_progress, round(100 * frac, 1), 100.0, msg)
+@mcp.resource(
+    "vidx://profile",
+    name="vidx profile",
+    title="User editing preferences",
+    description="Learned vidx preferences: defaults, rules, reference cuts, revision examples and spellings.",
+    mime_type="text/plain",
+)
+def profile_resource() -> str:
+    return fb.profile_text(None)
+
+
+def progress(ctx: Context | None):
+    job = CURRENT_JOB.get()
+
+    def _report(frac: float, msg: str):
+        if job is not None:
+            JOBS.update_progress(job, frac, msg)
+        if ctx is not None:
+            try:
+                anyio.from_thread.run(ctx.report_progress, round(100 * frac, 1), 100.0, msg)
+            except Exception:  # noqa: BLE001  client may have detached after receiving a task handle
+                pass
+
+    return _report
 
 
 def tool(**kw):
@@ -87,11 +136,25 @@ def tool(**kw):
     would show only as a bare error.
     Results go out as plain text: as structured output, a str came to the model JSON-escaped."""
     def deco(fn):
+        if (kw.get("name") or fn.__name__) in disabled_tools():
+            return fn
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def awrapper(*args, **kwargs):
+                try:
+                    return await fn(*args, **kwargs)
+                except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError, CancelledError) as e:
+                    raise ToolError(str(e)) from None
+                except Exception as e:  # noqa: BLE001
+                    traceback.print_exc()
+                    raise ToolError(f"{type(e).__name__} in vidx: {e}") from e
+            return mcp.tool(structured_output=False, **kw)(awrapper)
+
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
             try:
                 return fn(*args, **kwargs)
-            except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+            except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError, CancelledError) as e:
                 raise ToolError(str(e)) from None
             except Exception as e:  # noqa: BLE001  a fault in vidx: its type and message tell the agent what broke
                 traceback.print_exc()  # and where, in the server's log (stderr; stdout carries the protocol)
@@ -101,7 +164,7 @@ def tool(**kw):
 
 
 @tool(annotations=ToolAnnotations(idempotentHint=True))
-def index_video(
+async def index_video(
     video: Video,
     ctx: Context,
     names: Annotated[list[str] | None, Field(description="names and terms that may be spoken, spelled as they "
@@ -124,7 +187,9 @@ def index_video(
     detected, and captions are in it. Dialogue in another language is transcribed as spoken and marked; captions
     leave it out, so write subtitles for it."""
     from .index import build, summary
-    meta = build(video, names, cloud, progress(ctx), speech, other_languages, language)
+    rep = progress(ctx)
+    meta = await anyio.to_thread.run_sync(functools.partial(build, video, names, cloud, rep, speech, other_languages, language,
+                                                            cancel=current_cancel()))
     if meta.get("width"):  # the app's library lists the videos an agent indexed, as it lists the ones the user added
         from .app import add_video
         try:
@@ -368,8 +433,9 @@ def plan_cuts(
 
 
 @tool()
-def render(
+async def render(
     output: Annotated[str, Field(description="absolute path of the new .mp4 file")],
+    ctx: Context,
     video: Annotated[str | None, Field(description="the simple case: absolute path of the one source video")] = None,
     cuts: Annotated[list[list[float]] | None, Field(description="the simple case: [start, end] pairs in seconds of that "
                                                                 "video, in output order; use the cuts plan_cuts returned")] = None,
@@ -430,9 +496,10 @@ def render(
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
       "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
       "end": s, "box": [x, y, width, height], "opacity": 1, "fade": 0.2, "mute": true} or {"waveform": "voices"|"mix",
-      "box": [x, y, width, height], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
+      "box": [0.1, 0.52, 0.8, 0.14], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
       drawn as it plays, the voices alone (clip sound and voice tracks, without the music) or all of it, in its box,
-      for speech with no picture of its own; keep the box clear of the captions.
+      for speech with no picture of its own; keep the box clear of the captions. In every overlay box, x and width
+      are fractions of output width, and y and height are fractions of output height, measured from the top left.
     audio, in output seconds: {"source": file, "start": s, "in": s (where in the file), "end": s, "under": dB,
       "duck": true or {"by": 12, "attack": 0.15, "release": 0.6}, "fade_in": s, "fade_out": s, "loop": false,
       "role": "music"|"voice"|"effect"}. You cannot hear a file, so set music by "under": it then sits that many dB
@@ -471,20 +538,26 @@ def render(
     A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
     file only if vidx rendered it, or adopt kept your change to it."""
     from .render import render as simple, render_timeline, report
+    rep = progress(ctx)
+    cancel = current_cancel()
     if timeline:
         tl = {**timeline, **{k: v for k, v in (("captions", captions), ("size", size), ("fit", fit), ("focus", focus),
                                                 ("purpose", purpose), ("caption_style", caption_style),
                                                 ("caption_file", caption_file)) if v is not None}}
-        return report(render_timeline(tl, output, draft, dry_run))
+        res = await anyio.to_thread.run_sync(
+            functools.partial(render_timeline, tl, output, draft, dry_run, report=rep, cancel=cancel))
+        return report(res)
     if not video or not cuts:
         raise ValueError("give video and cuts, or a timeline")
-    return report(simple(edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length,
-                         purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style,
-                         caption_file=caption_file))
+    res = await anyio.to_thread.run_sync(
+        functools.partial(simple, edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds,
+                          length, purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style,
+                          caption_file=caption_file, report=rep, cancel=cancel))
+    return report(res)
 
 
 @tool(annotations=READ)
-def check_video(
+async def check_video(
     video: Annotated[str, Field(description="absolute path of a rendered video")],
     ctx: Context,
     source: Annotated[str | None, Field(description="the source video; known already for videos vidx rendered")] = None,
@@ -498,7 +571,8 @@ def check_video(
     silent stretches and cuts against the beat.
     It reads the captions on screen whoever drew them, vidx or you, so it takes about a minute per minute of video."""
     from .capcheck import check_text
-    return check_text(video, source, progress(ctx))
+    rep = progress(ctx)
+    return await anyio.to_thread.run_sync(functools.partial(check_text, video, source, rep, cancel=current_cancel()))
 
 
 @tool()
@@ -526,14 +600,16 @@ def adopt(
     return keep(video, change)
 
 
+_APP_LOCK = threading.Lock()
 APP = None  # the vidx app's server, started on first use
 
 
 def the_app():
     global APP
     from .app import App
-    APP = APP or App()
-    return APP
+    with _APP_LOCK:
+        APP = APP or App()
+        return APP
 
 
 @tool()
@@ -544,7 +620,9 @@ def app(
     """Open the vidx app in the user's browser: their clips and recordings, a form for a new clip that Claude
     Code or Codex then cuts while the user watches, the word-level editor and what vidx remembers. It works
     while this session runs."""
-    from .app import open_page
+    from .app import open_page, running_app
+    if not model and (live_url := running_app()):
+        return f"{'opened' if open_page(live_url) else 'open'} the vidx app: {live_url}\nServed by your running vidx app."
     page = the_app()
     if model:
         page.use_model(model)
@@ -552,21 +630,135 @@ def app(
     return f"{'opened' if open_page(url) else 'open'} the vidx app: {url}\nIt works while this session runs."
 
 
-@tool()
-def review(video: Annotated[str, Field(description="absolute path of a video vidx rendered")]) -> str:
+def _editor_url(output: str, eid: str | None = None) -> str:
+    from . import app as app_mod, review as rev_mod
+    from .runs import uid
+    rev_mod.record(output)
+    cid = uid(output)
+    route = f"/clip/{cid}"
+    if eid and APP is not None and APP.has_waiter(cid, eid):
+        return APP.url(route, eid=eid)
+    return app_mod.running_app(route, eid=eid or "") or the_app().url(route, eid=eid or "")
+
+
+def _review_endpoint(url, action):
+    parsed = urlsplit(url)
+    cid = parsed.fragment.removeprefix("/clip/")
+    return f"{parsed.scheme}://{parsed.netloc}/api/clips/{cid}/{action}", parse_qs(parsed.query)["k"][0]
+
+
+@tool(meta=REVIEW_META)
+async def review(
+    ctx: Context,
+    video: Annotated[str | None, Field(description="absolute path of a video vidx rendered; omit to open the newest clip")] = None,
+    wait: Annotated[bool, Field(description="wait for the user to finish reviewing in the browser and return feedback directly "
+                                            "(used automatically when running as an MCP Task with URL elicitation)")] = False,
+) -> str | CallToolResult:
     """Open a rendered video in the vidx app in the user's browser. There the user moves cut edges word by
     word, drops, reorders or adds passages, fixes caption words, changes the shape, crop, captions, end card
     and length, and renders again to the same file. Call feedback when they are done."""
-    from .app import open_page
-    url = the_app().clip_url(video)
-    opened = open_page(url)
-    return (f"{'opened' if opened else 'open'} {Path(video).name} in the vidx app: {url}\n"
-            "It works while this session runs. Ask the user to save their changes there and to tell you when "
-            "they are done; then call feedback.")
+    from . import app as app_mod
+    target = video
+    if not target:
+        recent = app_mod.clips()
+        if not recent:
+            msg = "No rendered vidx clips yet. Render a clip first, then call review."
+            if interact.supports_mcp_apps(ctx):
+                return CallToolResult(content=[TextContent(type="text", text=msg)], structured_content=review_card_payload(None))
+            return msg
+        target = recent[0]["output"]
+    out_resolved = str(Path(target).expanduser().resolve())
+    eid = f"vidx-rev-{secrets.token_urlsafe(8)}"
+    url = _editor_url(out_resolved, eid)
+    job = CURRENT_JOB.get()
+    modern = ctx.protocol_version == "2026-07-28"
+    prompt = interact.can_elicit_url(ctx) and (not modern or job is not None)
+    waiting = (wait or (job is not None and prompt)) and (job is not None or not modern)
+    message = f"Review {Path(out_resolved).name} in the vidx editor and click Done reviewing when finished."
+
+    def result(text):
+        if interact.supports_mcp_apps(ctx):
+            return CallToolResult(content=[TextContent(type="text", text=text)],
+                                  structured_content=review_card_payload(out_resolved, url, eid))
+        return text
+
+    endpoint, key = _review_endpoint(url, "wait")
+    async with httpx.AsyncClient(headers={"X-Vidx-Key": key}, timeout=15, trust_env=False) as client:
+        try:
+            if waiting:
+                (await client.post(endpoint, json={"eid": eid})).raise_for_status()
+            async with asyncio.timeout(1800):
+                action = None
+                if prompt and modern:
+                    JOBS.require_input(job, f"Waiting for review of {Path(out_resolved).name}", {
+                        eid: {"method": "elicitation/create", "params": {
+                            "mode": "url", "message": message, "url": url, "elicitationId": eid}}})
+                    await job.input_event.wait()
+                    action = job.input_responses[eid]["action"]
+                elif prompt:
+                    response = await interact.elicit_url_safe(ctx, message, url, eid)
+                    action = response.action if response else None
+                if action in ("decline", "cancel"):
+                    verb = "declined" if action == "decline" else "cancelled"
+                    return result(f"Review {verb} by user for {Path(out_resolved).name}.")
+                if action is None:
+                    app_mod.open_page(url)
+                if not waiting:
+                    return result(f"Review {Path(out_resolved).name} in the vidx app: {url}\n"
+                                  "After the user saves their changes, call feedback.")
+                while True:
+                    response = await client.get(endpoint, params={"eid": eid, "timeout": 5})
+                    response.raise_for_status()
+                    if response.json()["done"]:
+                        break
+                if action == "accept" and not modern:
+                    await interact.notify_url_complete(ctx, eid)
+                return result(fb.feedback_text(out_resolved))
+        except TimeoutError:
+            return result(f"Timed out waiting for review of {Path(out_resolved).name}.")
+        finally:
+            if waiting:
+                (await client.post(endpoint, json={"eid": eid, "close": True})).raise_for_status()
+
+
+@tool(meta=APP_ONLY_META)
+def vidx_app_action(
+    action: Literal["select", "done", "confirm", "forget"],
+    video: str | None = None,
+    id: str | None = None,
+    eid: str | None = None,
+) -> CallToolResult:
+    """App-only callback for the vidx Review MCP App card (hidden from models)."""
+    if action == "done":
+        if not video:
+            raise ValueError("video is required for done")
+        endpoint, key = _review_endpoint(_editor_url(str(Path(video).expanduser().resolve()), eid), "done")
+        response = httpx.post(endpoint, headers={"X-Vidx-Key": key}, json={"eid": eid}, trust_env=False)
+        response.raise_for_status()
+        n = response.json()["notified"]
+        return CallToolResult(content=[TextContent(type="text", text=f"Review marked done ({n} waiter notified).")])
+    if action == "confirm":
+        if not id:
+            raise ValueError("id is required for confirm")
+        item = fb.confirm(id)
+        return CallToolResult(content=[TextContent(type="text", text=f"Kept [{item['id']}] {item['text']}")])
+    if action == "forget":
+        if not id:
+            raise ValueError("id is required for forget")
+        msg = fb.forget(id)
+        return CallToolResult(content=[TextContent(type="text", text=msg)])
+    payload = review_card_payload(video, eid=eid)
+    if payload.get("clip"):
+        payload["editor_url"] = _editor_url(payload["clip"]["output"], eid)
+    return CallToolResult(content=[TextContent(type="text", text=f"Loaded {payload['clip']['name']}" if payload.get("clip") else "No clips")],
+                          structured_content=payload)
 
 
 @tool()
-def feedback(
+async def feedback(
+    batch: interact.FeedbackBatch,
+    response: Annotated[AcceptedElicitation[interact.PlatformTasteAnswer] | DeclinedElicitation | CancelledElicitation | None,
+                        Resolve(interact.ask_feedback)],
     video: Annotated[str | None, Field(description="absolute path of a video vidx rendered; omit to read unseen "
                                                    "reviews across recent clips")] = None,
     purpose: Annotated[str | None, Field(description="when video is omitted, limit unseen reviews to this purpose")] = None,
@@ -574,7 +766,16 @@ def feedback(
     """What the user changed in the vidx app since you last asked: passages dropped, added or trimmed,
     caption words corrected, settings changed, assistant instructions and discarded proposals, their note,
     the edit cost, and what they kept as preferences."""
-    return fb.feedback_text(video, purpose)
+    text, pending, ids = batch
+    if pending and isinstance(response, AcceptedElicitation) and response.data is not None:
+        rule = response.data.keep_and_cut.strip()
+        seconds = response.data.target_seconds
+        if rule or seconds is not None:
+            kept = fb.answer(pending["purpose"], pending["review"], rule, (), seconds)
+            summary = "; ".join(f"[{i['id']}] {fb.describe(i)}" for i in kept)
+            text += f"\nUser answered directly: remembered {summary} (applies now)."
+    fb.mark_seen(ids)
+    return text
 
 
 @tool(annotations=READ)
@@ -587,33 +788,16 @@ def profile(
     return fb.profile_text(purpose)
 
 
-@tool()
-def remember(
-    rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline', "
-                                           "or a short note on why a reference cut works; empty when passing only "
-                                           "seconds, settings or reference")] = "",
-    purpose: Annotated[str | None, Field(description="the kind of video it applies to; leave out for all videos")] = None,
-    review: Annotated[str | None, Field(description="the review it comes from, such as e3, as feedback names it")] = None,
-    replaces: Annotated[list[str] | None, Field(description="ids of rules this one merges or, in a conflict the user "
-                                                            "settled, replaces; their support carries over")] = None,
-    confirmed: Annotated[bool, Field(description="true only when the user asked you outright to remember it")] = False,
-    seconds: Annotated[float | None, Field(description="the length the user said clips for this purpose should run, when "
-                                                       "they answered feedback's question; needs purpose")] = None,
-    settings: Annotated[dict | None, Field(description="defaults the user asked for, as in the app's review: size "
-                                                       "(\"1080x1920\" or \"source\"), fit (crop, pad, blur), captions, "
-                                                       "caption_style (its keywords and area belong to one video and "
-                                                       "are not kept), card (end card on or off), music (dB under the "
-                                                       "voices), reframe (follow or still), duck, music_fade, snap "
-                                                       "(beats or bars); render uses them for this purpose when you "
-                                                       "leave them out")] = None,
-    reference: Annotated[str | None, Field(description="absolute path of a finished clip (rendered by vidx or on disk) "
-                                                       "to save as an approved reference cut for this purpose")] = None,
+def _remember_impl(
+    rule: str = "",
+    purpose: str | None = None,
+    review: str | None = None,
+    replaces: list[str] | None = None,
+    confirmed: bool = False,
+    seconds: float | None = None,
+    settings: dict | None = None,
+    reference: str | None = None,
 ) -> str:
-    """Store a rule about what to keep or cut, tone or pacing, save a reference cut, or store typed defaults
-    and length. One review's rule stays tentative until a review of another video supports it (pass that review
-    and replaces=[the tentative rule's id]), or the user asks outright to remember it (confirmed). Picture
-    settings and the end card are learned without rules; the length is learned from the clips the user keeps
-    until they say one (seconds)."""
     if seconds is not None and not (purpose or "").strip():
         raise ValueError("give the purpose the length is for")
     if seconds is not None:
@@ -661,15 +845,72 @@ def remember(
         for i in items)
 
 
+def remember(
+    rule: str = "",
+    purpose: str | None = None,
+    review: str | None = None,
+    replaces: list[str] | None = None,
+    confirmed: bool = False,
+    seconds: float | None = None,
+    settings: dict | None = None,
+    reference: str | None = None,
+) -> str:
+    """Synchronous remember entrypoint (preserved for direct Python callers and tests)."""
+    try:
+        return _remember_impl(rule, purpose, review, replaces, confirmed, seconds, settings, reference)
+    except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+        raise ToolError(str(e)) from None
+
+
+@tool(name="remember")
+async def _mcp_remember(
+    response: Annotated[AcceptedElicitation[interact.ConfirmRuleReplace] | DeclinedElicitation | CancelledElicitation | None,
+                        Resolve(interact.ask_replacement)],
+    rule: Annotated[str, Field(description="one short sentence, such as 'Keep the audience laughter after a punchline', "
+                                           "or a short note on why a reference cut works; empty when passing only "
+                                           "seconds, settings or reference")] = "",
+    purpose: Annotated[str | None, Field(description="the kind of video it applies to; leave out for all videos")] = None,
+    review: Annotated[str | None, Field(description="the review it comes from, such as e3, as feedback names it")] = None,
+    replaces: Annotated[list[str] | None, Field(description="ids of rules this one merges or, in a conflict the user "
+                                                            "settled, replaces; their support carries over")] = None,
+    confirmed: Annotated[bool, Field(description="true only when the user asked you outright to remember it")] = False,
+    seconds: Annotated[float | None, Field(description="the length the user said clips for this purpose should run, when "
+                                                       "they answered feedback's question; needs purpose")] = None,
+    settings: Annotated[dict | None, Field(description="defaults the user asked for, as in the app's review: size "
+                                                       "(\"1080x1920\" or \"source\"), fit (crop, pad, blur), captions, "
+                                                       "caption_style (its keywords and area belong to one video and "
+                                                       "are not kept), card (end card on or off), music (dB under the "
+                                                       "voices), reframe (follow or still), duck, music_fade, snap "
+                                                       "(beats or bars); render uses them for this purpose when you "
+                                                       "leave them out")] = None,
+    reference: Annotated[str | None, Field(description="absolute path of a finished clip (rendered by vidx or on disk) "
+                                                       "to save as an approved reference cut for this purpose")] = None,
+) -> str:
+    """Store a rule about what to keep or cut, tone or pacing, save a reference cut, or store typed defaults
+    and length. One review's rule stays tentative until a review of another video supports it (pass that review
+    and replaces=[the tentative rule's id]), or the user asks outright to remember it (confirmed). Picture
+    settings and the end card are learned without rules; the length is learned from the clips the user keeps
+    until they say one (seconds)."""
+    if isinstance(response, (DeclinedElicitation, CancelledElicitation)):
+        return "kept existing user-confirmed rule unchanged"
+    if isinstance(response, AcceptedElicitation) and response.data is not None:
+        if not response.data.replace_rule:
+            return "kept existing user-confirmed rule unchanged"
+        confirmed = True
+        rule = response.data.rule_text.strip() or rule
+    return _remember_impl(rule, purpose, review, replaces, confirmed, seconds, settings, reference)
+
+
 @tool()
 def forget(item: Annotated[str, Field(description="the id profile lists, such as r3")]) -> str:
     """Remove a preference from the profile when the user asks."""
     return fb.forget(item)
 
 
-def generate(
+async def generate(
     folder: Annotated[str, Field(description="absolute path of the material folder next to the output, where the file "
                                              "and its record go")],
+    ctx: Context,
     prompt: Annotated[str | None, Field(description="what to make, in plain words; for a shot, also how the camera "
                                                     "moves. No real person's face")] = None,
     video: Annotated[bool, Field(description="a video shot instead of a picture")] = False,
@@ -699,14 +940,19 @@ def generate(
     cfg = gen.config()
     if not cfg:
         raise ValueError("no generator is set up: VIDX_GEN_API_KEY is not set")
+    rep = progress(ctx)
+    cancel = current_cancel()
     if task:
-        r = gen.fetch(cfg, folder, task)
+        r = await anyio.to_thread.run_sync(functools.partial(gen.fetch, cfg, folder, task, report=rep, cancel=cancel))
     elif video or from_draft:
-        r = gen.video(cfg, folder, prompt, seconds, ratio, draft, from_draft, image, resolution, name)
+        r = await anyio.to_thread.run_sync(
+            functools.partial(gen.video, cfg, folder, prompt, seconds, ratio, draft, from_draft, image, resolution, name,
+                              report=rep, cancel=cancel))
     else:
         if not prompt:
             raise ValueError("give a prompt")
-        r = gen.picture(cfg, folder, prompt, size, transparent, name)
+        r = await anyio.to_thread.run_sync(
+            functools.partial(gen.picture, cfg, folder, prompt, size, transparent, name, report=rep))
     out: list[str | Image] = [gen.report(r, folder, cfg)]
     if r.get("path"):
         d = probe(r["path"])["duration"]
@@ -719,5 +965,56 @@ if _generator():
     tool()(generate)
 
 
-def serve():
-    mcp.run("stdio")
+def _bearer_token(explicit: str | None = None) -> str:
+    if explicit:
+        return explicit
+    path = Path.home() / ".config" / "vidx" / "http-token"
+    if path.is_file():
+        existing = path.read_text().strip()
+        if existing:
+            return existing
+    tok = secrets.token_urlsafe(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(tok + "\n")
+    tmp.chmod(0o600)
+    os.replace(tmp, path)
+    return tok
+
+
+def http_app(host: str = "127.0.0.1", token: str | None = None):
+    """Build the Starlette Streamable HTTP ASGI app wrapped with optional Bearer-token authentication."""
+    inner = mcp.streamable_http_app(host=host, session_idle_timeout=1800)
+    if not token:
+        return inner
+
+    async def guarded(scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope.get("headers") or ())
+            auth = headers.get(b"authorization", b"").decode("latin1")
+            expected = f"Bearer {token}"
+            if not secrets.compare_digest(auth, expected):
+                body = b'{"error": "unauthorized: pass Authorization: Bearer <token>"}'
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json"),
+                                        (b"content-length", str(len(body)).encode())]})
+                await send({"type": "http.response.body", "body": body})
+                return
+        await inner(scope, receive, send)
+
+    return guarded
+
+
+def serve(transport: Literal["stdio", "streamable-http"] = "stdio", host: str = "127.0.0.1",
+          port: int = 8765, token: str | None = None, no_auth: bool = False):
+    if transport == "stdio":
+        mcp.run("stdio")
+        return
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError(f"refusing to bind vidx MCP HTTP server to non-loopback host {host!r}")
+    import uvicorn
+    tok = None if no_auth else _bearer_token(token)
+    print(f"vidx MCP Streamable HTTP: http://{host}:{port}/mcp", file=sys.stderr, flush=True)
+    if tok:
+        print("Authorization: Bearer token stored in ~/.config/vidx/http-token", file=sys.stderr, flush=True)
+    uvicorn.run(http_app(host=host, token=tok), host=host, port=port, log_level="warning")

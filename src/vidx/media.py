@@ -1,10 +1,14 @@
 """ffmpeg helpers. vidx runs the static ffmpeg that imageio-ffmpeg ships, so nothing else needs
 installing and every machine has the same filters (libass for captions) and encoders."""
+import functools
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import threading
+import time
+from concurrent.futures import CancelledError
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +23,7 @@ FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
 TONEMAP = {"arib-std-b67": (250, "hable:desat=0:peak=5"), "smpte2084": (203, "mobius:desat=0:peak=3:param=0.5")}
 
 
-def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, ...] = ()) -> str:
+def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, ...] = (), *, cancel=None) -> str:
     """Compile a bundled Apple Vision Swift helper on first use (or after source edits) into the cache."""
     src, exe = Path(__file__).with_name(source), cache_dir() / "bin" / binary
     if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
@@ -27,7 +31,7 @@ def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, .
         tmp = exe.with_name(f".{binary}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
             try:
-                r = subprocess.run(["swiftc", "-O", *flags, str(src), "-o", str(tmp)], capture_output=True, text=True)
+                r = capture(["swiftc", "-O", *flags, str(src), "-o", str(tmp)], cancel=cancel, text=True)
             except FileNotFoundError:
                 raise RuntimeError(f"{needed_for} needs Apple's Swift compiler: run xcode-select --install") from None
             if r.returncode:
@@ -36,6 +40,43 @@ def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, .
         finally:
             tmp.unlink(missing_ok=True)
     return str(exe)
+
+
+def check_cancel(cancel):
+    if cancel is not None and cancel.is_set():
+        raise CancelledError("operation cancelled")
+
+
+def capture(args, *, cancel=None, input=None, text=False, env=None, timeout=None, check=False):
+    """Capture a media helper's output and reap the helper on cancellation or timeout."""
+    if cancel is None:
+        return subprocess.run(args, input=input, capture_output=True, text=text, env=env, timeout=timeout, check=check)
+    check_cancel(cancel)
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    with subprocess.Popen(args, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text, env=env, start_new_session=True) as proc:
+        try:
+            while True:
+                check_cancel(cancel)
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                try:
+                    stdout, stderr = proc.communicate(input=input, timeout=0.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    input = None  # communicate resumes the pending write and reads on its next call
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)  # swiftc can start its own compiler process
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            raise
+        check_cancel(cancel)
+        result = subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+        if check:
+            result.check_returncode()
+        return result
 
 
 def ffmpeg() -> str:
@@ -85,12 +126,12 @@ def font(name: str) -> tuple[float, float] | None:
     return MEASURED[name]
 
 
-def probe(path) -> dict:
+def probe(path, *, cancel=None) -> dict:
     """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, whether
     there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
     colours as "matrix/primaries/transfer" under "hdr" (None for SDR)."""
     p = str(Path(path).expanduser().resolve())
-    err = subprocess.run([ffmpeg(), "-hide_banner", "-i", p], capture_output=True).stderr.decode("utf-8", errors="replace")
+    err = capture([ffmpeg(), "-hide_banner", "-i", p], cancel=cancel).stderr.decode("utf-8", errors="replace")
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     if not m and "Duration: N/A" not in err:
         raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
@@ -109,6 +150,25 @@ def probe(path) -> dict:
     picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
     info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
     return info
+
+
+def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[int, int]:
+    """The size of a video's picture once ffmpeg `filters` have run on its frame at `at`: what a clip with filters of
+    its own brings to the frame, smaller than the source's after a crop in them."""
+    check_cancel(cancel)
+    p = Path(path).expanduser().resolve()
+    return _filtered_size(str(p), p.stat().st_mtime_ns, round(float(at), 3), filters)
+
+
+@functools.lru_cache(maxsize=256)
+def _filtered_size(path: str, mtime: int, at: float, filters: str) -> tuple[int, int]:
+    r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{at:.3f}", "-i", path, "-frames:v", "1", "-vf", filters,
+                        "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True)
+    m = re.match(rb"P[56]\s+(\d+)\s+(\d+)\s", r.stdout)
+    if r.returncode or not m:
+        raise ValueError(f"filters {filters!r}: ffmpeg could not run them on {Path(path).name}: "
+                         + r.stderr.decode("utf-8", errors="replace").strip()[-300:])
+    return int(m[1]), int(m[2])
 
 
 def sdr(hdr: str | None) -> str:
@@ -186,11 +246,11 @@ def sheet(path, marks: list[tuple[float, str]], cols=5) -> bytes:
     raise RuntimeError(f"ffmpeg could not draw the sheet: {r.stderr.decode(errors='replace')[-300:]}")
 
 
-def load_audio(path) -> np.ndarray:
+def load_audio(path, cancel=None) -> np.ndarray:
     """Mono 16 kHz float32 samples of the whole file."""
     p = str(Path(path).expanduser().resolve())
-    r = subprocess.run([ffmpeg(), "-v", "error", "-i", p, "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
-                       capture_output=True)
+    r = capture([ffmpeg(), "-v", "error", "-i", p, "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
+                       cancel=cancel)
     if r.returncode:
         raise RuntimeError(f"ffmpeg could not decode the sound of {path}: {r.stderr.decode(errors='replace')[-300:]}")
     return np.frombuffer(r.stdout, dtype=np.float32)

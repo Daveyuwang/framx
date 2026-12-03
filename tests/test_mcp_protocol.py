@@ -1,0 +1,705 @@
+"""Wire-level tests for vidx's MCP 2026 protocol layer:
+Skills over MCP (SEP-2640), MCP Resources, task-optional MCP Tasks, capability-gated Form and URL
+Elicitation (plus VIDX_NONINTERACTIVE guard), MCP App review card (SEP-1865), and Streamable HTTP auth.
+"""
+import asyncio
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import mcp_types as types
+from mcp import Client
+from mcp.client.extension import ClientExtension
+from mcp.client.stdio import StdioServerParameters
+from mcp.shared.exceptions import MCPError
+
+from tests.helpers import IsolatedTestCase, make_music
+from vidx import app as app_mod
+from vidx import feedback as fb
+from vidx import checks, index, lessons, render, runs, server, skill
+from vidx.jobs import JobManager
+
+
+class _TasksClientExt(ClientExtension):
+    identifier = "io.modelcontextprotocol/tasks"
+
+
+class _UiClientExt(ClientExtension):
+    identifier = "io.modelcontextprotocol/ui"
+
+
+class _SkillsClientExt(ClientExtension):
+    identifier = "io.modelcontextprotocol/skills"
+
+
+def _make_clip(root: Path, name: str = "sample.mp4", purpose: str = "LinkedIn") -> Path:
+    out = root / name
+    render.render_timeline(
+        {"size": "160x160", "captions": False, "purpose": purpose, "video": [{"color": "#202430", "duration": 1.0}]},
+        out,
+    )
+    return out
+
+
+class TestMCPProtocol(IsolatedTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self._old_app = server.APP
+        server.APP = None
+        server.JOBS._jobs.clear()
+
+    def tearDown(self):
+        if server.APP is not None and server.APP is not self._old_app:
+            try:
+                server.APP.unpublish()
+                if server.APP.server:
+                    server.APP.server.shutdown()
+                    server.APP.server.server_close()
+            except Exception:  # noqa: BLE001
+                pass
+        server.APP = self._old_app
+        server.JOBS._jobs.clear()
+        super().tearDown()
+
+    def test_skills_extension_and_resources_match_canonical_bundle(self):
+        async def run():
+            async with Client(server.mcp, mode="auto", extensions=[_SkillsClientExt()]) as client:
+                self.assertEqual(client.protocol_version, "2026-07-28")
+                exts = client.server_capabilities.extensions or {}
+                self.assertIn("io.modelcontextprotocol/skills", exts)
+                self.assertIn("io.modelcontextprotocol/tasks", exts)
+                self.assertEqual(exts["io.modelcontextprotocol/tasks"], {})
+                self.assertIn("io.modelcontextprotocol/ui", exts)
+
+                listed = await client.session._dispatcher.send_raw_request("skills/list", {})
+                self.assertEqual(listed["resultType"], "complete")
+                self.assertEqual(len(listed["skills"]), 1)
+                entry = listed["skills"][0]
+                self.assertEqual(entry["uri"], "skill://vidx/SKILL.md")
+                self.assertEqual(entry["frontmatter"]["name"], "vidx")
+                self.assertGreaterEqual(len(entry["resources"]), 5)
+
+                got = await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://vidx/SKILL.md"})
+                self.assertEqual(got["skill"], entry)
+
+                with self.assertRaises(MCPError):
+                    await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://vidx/missing.md"})
+
+                # Verify every listed skill resource matches resources/read bytes, size, and SHA-256 digest
+                res_list = await client.list_resources()
+                uris = {str(r.uri) for r in res_list.resources}
+                self.assertIn("vidx://profile", uris)
+                self.assertIn("ui://vidx/review-card.html", uris)
+
+                bundle = skill.bundle("generic", plugin=True)
+                for meta in entry["resources"]:
+                    uri = meta["uri"]
+                    self.assertIn(uri, uris)
+                    read = await client.read_resource(uri)
+                    text = read.contents[0].text
+                    rel = uri.removeprefix("skill://vidx/")
+                    self.assertEqual(text, bundle[rel])
+                    raw = text.encode("utf-8")
+                    self.assertEqual(meta["size"], len(raw))
+                    self.assertEqual(meta["digest"], f"sha256:{hashlib.sha256(raw).hexdigest()}")
+
+                # vidx://profile reflects newly stored preferences
+                fb.answer("LinkedIn", None, "Open on a concrete claim", (), None)
+                prof = await client.read_resource("vidx://profile")
+                self.assertIn("Open on a concrete claim", prof.contents[0].text)
+
+        asyncio.run(run())
+
+    def test_render_discovery_explains_overlay_box_units(self):
+        async def run():
+            async with Client(server.mcp) as client:
+                catalog = (await client.list_tools()).tools
+                description = next(t.description for t in catalog if t.name == "render")
+                self.assertIn('"box": [0.1, 0.52, 0.8, 0.14]', description)
+                self.assertIn("fractions of output width", description)
+                self.assertIn("fractions of output height", description)
+        asyncio.run(run())
+
+    def test_legacy_task_discovery_creation_and_result(self):
+        clip = _make_clip(self.root)
+
+        async def run():
+            async with Client(server.mcp, mode="legacy") as client:
+                caps = client.server_capabilities.model_dump(by_alias=True, exclude_none=True)
+                self.assertIn("call", caps["tasks"]["requests"]["tools"])
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                self.assertEqual(tools["review"].execution.task_support, "optional")
+                rpc = client.session._dispatcher.send_raw_request
+                args = {"name": "review", "arguments": {"video": str(clip)}}
+                regular = await rpc("tools/call", args)
+                self.assertIn(clip.name, regular["content"][0]["text"])
+                created = await rpc("tools/call", {**args, "task": {"ttl": 60000}})
+                self.assertEqual(created["task"]["ttl"], 60000)
+                tid = {"taskId": created["task"]["taskId"]}
+                result = await rpc("tasks/result", tid)
+                self.assertIn(clip.name, result["content"][0]["text"])
+                self.assertEqual(result["_meta"]["io.modelcontextprotocol/related-task"], tid)
+                self.assertEqual((await rpc("tasks/get", tid))["status"], "completed")
+        with mock.patch.dict(os.environ, {"VIDX_NO_BROWSER": "1"}):
+            asyncio.run(run())
+
+    def test_modern_tasks_over_stateless_http(self):
+        clip = _make_clip(self.root)
+        version = "2026-07-28"
+        caps = {"extensions": {"io.modelcontextprotocol/tasks": {}}, "elicitation": {"url": {}}}
+
+        async def run():
+            app = server.http_app()
+            async with server.mcp.session_manager.run(), httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765"
+            ) as client:
+                async def rpc(method, params, capabilities=caps):
+                    headers = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": version,
+                               "MCP-Method": method, "MCP-Name": params.get("name") or params["taskId"]}
+                    meta = {"io.modelcontextprotocol/protocolVersion": version,
+                            "io.modelcontextprotocol/clientCapabilities": capabilities}
+                    response = await client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1,
+                                                 "method": method, "params": {**params, "_meta": meta}})
+                    response.raise_for_status()
+                    if "text/event-stream" in response.headers["content-type"]:
+                        reply = json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))
+                    else:
+                        reply = response.json()
+                    self.assertNotIn("error", reply)
+                    return reply["result"]
+
+                async def poll(tid, status):
+                    async with asyncio.timeout(5):
+                        while True:
+                            got = await rpc("tasks/get", tid)
+                            self.assertEqual(got["resultType"], "complete")
+                            if got["status"] == status:
+                                return got
+                            self.assertNotIn(got["status"], {"failed", "completed", "cancelled"}, got)
+                            await asyncio.sleep(0.02)
+
+                args = {"name": "review", "arguments": {"video": str(clip)}}
+                self.assertIn(clip.name, (await rpc("tools/call", args, {}))["content"][0]["text"])
+                new = await rpc("tools/call", args)
+                self.assertEqual(new["resultType"], "task")
+                self.assertIn("ttlMs", new)
+                self.assertIn("pollIntervalMs", new)
+                self.assertTrue({"ttl", "pollInterval", "task"}.isdisjoint(new))
+                tid = {"taskId": new["taskId"]}
+                pending = await poll(tid, "input_required")
+                key, req = next(iter(pending["inputRequests"].items()))
+                self.assertEqual(req["method"], "elicitation/create")
+                self.assertEqual(req["params"]["mode"], "url")
+                url = urlparse(req["params"]["url"])
+                for answer_key in ("unrelated", key):
+                    ack = await rpc("tasks/update", {**tid, "inputResponses": {answer_key: {"action": "accept"}}})
+                    self.assertEqual({k: v for k, v in ack.items() if k != "_meta"}, {"resultType": "complete"})
+                    state = await rpc("tasks/get", tid)
+                    self.assertEqual(state["status"], "input_required" if answer_key != key else "working")
+                # Register another review of the same clip before finishing the first one.
+                second = {"taskId": (await rpc("tools/call", args))["taskId"]}
+                other = await poll(second, "input_required")
+                other_key, other_req = next(iter(other["inputRequests"].items()))
+                self.assertEqual(url.netloc, urlparse(other_req["params"]["url"]).netloc)
+                self.assertEqual(url.netloc, standalone.netloc)
+                self.assertIsNone(server.APP)
+                select = await rpc("tools/call", {"name": "vidx_app_action", "arguments": {"action": "select"}})
+                card = select["structuredContent"]
+                self.assertEqual(card["clip"]["output"], str(clip.resolve()))
+                self.assertEqual(urlparse(card["editor_url"]).netloc, standalone.netloc)
+                async with httpx.AsyncClient() as browser:
+                    page = await browser.get(card["editor_url"])
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn("text/html", page.headers["content-type"])
+                    done_url = f"http://{url.netloc}/api{url.fragment.replace('/clip/', '/clips/')}/done"
+                    creds = {"X-Vidx-Key": parse_qs(url.query)["k"][0]}
+                    self.assertEqual((await browser.post(done_url, headers=creds, json={})).json()["notified"], 0)
+                    marked = await rpc("tools/call", {"name": "vidx_app_action", "arguments": {
+                        "action": "done", "video": str(clip), "eid": req["params"]["elicitationId"]}})
+                    self.assertIn("1 waiter", marked["content"][0]["text"])
+                    self.assertIn("no new review", (await poll(tid, "completed"))["result"]["content"][0]["text"])
+                    self.assertEqual((await rpc("tasks/get", second))["status"], "input_required")
+                    # The second browser click arrives before the host acknowledges its URL prompt.
+                    early = await browser.post(done_url, headers=creds, json={"eid": other_req["params"]["elicitationId"]})
+                    self.assertEqual(early.json()["notified"], 1)
+                    await rpc("tasks/update", {**second, "inputResponses": {other_key: {"action": "accept"}}})
+                    await poll(second, "completed")
+
+                tid = {"taskId": (await rpc("tools/call", args))["taskId"]}
+                await poll(tid, "input_required")
+                ack = await rpc("tasks/cancel", tid)
+                self.assertEqual({k: v for k, v in ack.items() if k != "_meta"}, {"resultType": "complete"})
+                await poll(tid, "cancelled")
+
+                bad = await rpc("tools/call", {"name": "review", "arguments": {"video": str(self.root / "missing")}})
+                self.assertTrue((await poll({"taskId": bad["taskId"]}, "completed"))["result"]["isError"])
+        with mock.patch.dict(os.environ, {"VIDX_NO_BROWSER": "1"}), subprocess.Popen(
+            [sys.executable, "-m", "vidx", "app"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        ) as proc:
+            try:
+                standalone = urlparse(proc.stdout.readline().strip())
+                self.assertTrue(standalone.netloc)
+                asyncio.run(run())
+            finally:
+                proc.terminate()
+
+    def test_jsonrpc_error_keeps_code_and_data_in_failed_task(self):
+        from mcp.server.mcpserver import MCPServer
+        from vidx.mcp_tasks import VidxTasksExtension
+        tasks = VidxTasksExtension(JobManager(persist=False))
+        service = MCPServer("vidx", extensions=[tasks], middleware=[tasks.middleware])
+
+        @service.tool()
+        def index_video() -> str:
+            raise MCPError(code=-32602, message="invalid source", data={"field": "video"})
+
+        async def run():
+            async with Client(service) as client:
+                rpc = client.session._dispatcher.send_raw_request
+                meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {"extensions": {tasks.identifier: {}}}}
+                handle = await rpc("tools/call", {"name": "index_video", "arguments": {}, "_meta": meta})
+                async with asyncio.timeout(5):
+                    while True:
+                        got = await rpc("tasks/get", {"taskId": handle["taskId"], "_meta": meta})
+                        if got["status"] != "working":
+                            break
+                        await asyncio.sleep(0.01)
+                self.assertEqual(got["status"], "failed")
+                self.assertEqual(got["error"], {"code": -32602, "message": "invalid source", "data": {"field": "video"}})
+        asyncio.run(run())
+
+    def test_cancel_index_holder_queued_index_and_active_check(self):
+        first = make_music(self.root / "first.wav", duration=1)
+        second = make_music(self.root / "second.wav", duration=1)
+        clip = _make_clip(self.root)
+        holding = threading.Event()
+        checking = threading.Event()
+        release = threading.Event()
+        real_progress = server.progress
+
+        def supervised_progress(ctx):
+            report = real_progress(ctx)
+            def checkpoint(fraction, message):
+                report(fraction, message)
+                if message == "telling the language" and not holding.is_set():
+                    holding.set()  # build has acquired the real flock
+                    release.wait(10)
+                elif message == "reading the captions":
+                    checking.set()
+                    release.wait(10)
+            return checkpoint
+
+        async def run():
+            async with Client(server.mcp) as client:
+                rpc = client.session._dispatcher.send_raw_request
+                meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}}
+
+                async def start(name, **args):
+                    handle = await rpc("tools/call", {"name": name, "arguments": args, "_meta": meta})
+                    return {"taskId": handle["taskId"], "_meta": meta}
+
+                async def until(task, key, text):
+                    async with asyncio.timeout(15):
+                        while True:
+                            got = await rpc("tasks/get", task)
+                            if text in got[key]:
+                                return got
+                            self.assertNotIn(got["status"], ("failed", "completed", "cancelled"), got)
+                            await asyncio.sleep(0.02)
+
+                try:
+                    active = await start("index_video", video=str(first), cloud=False)
+                    self.assertTrue(await asyncio.to_thread(holding.wait, 10))
+                    queued = await start("index_video", video=str(second), cloud=False)
+                    await until(queued, "statusMessage", "waiting for another video's transcription")
+                    await rpc("tasks/cancel", queued)
+                    await until(queued, "status", "cancelled")
+                    # Reusing the second source also proves its cancelled worker released build.lock.
+                    successor = await start("index_video", video=str(second), cloud=False, language="en", other_languages=False)
+                    await until(successor, "statusMessage", "waiting for another video's transcription")
+                    await rpc("tasks/cancel", active)
+                    release.set()
+                    await until(active, "status", "cancelled")
+                    async with asyncio.timeout(120):
+                        while True:
+                            got = await rpc("tasks/get", successor)
+                            if got["status"] != "working":
+                                break
+                            await asyncio.sleep(0.1)
+                    self.assertEqual(got["status"], "completed", got)
+                    self.assertFalse(got["result"].get("isError"), got)
+                    self.assertFalse((index.index_dir(first) / "meta.json").exists())
+                    self.assertTrue((index.index_dir(second) / "meta.json").exists())
+
+                    release.clear()
+                    checking_task = await start("check_video", video=str(clip))
+                    self.assertTrue(await asyncio.to_thread(checking.wait, 30))
+                    await rpc("tasks/cancel", checking_task)
+                    release.set()
+                    await until(checking_task, "status", "cancelled")
+                    self.assertIsNone(checks.latest(render.record_path(clip), str(clip.stat().st_mtime_ns)))
+                    self.assertFalse(lessons.checks())
+                finally:
+                    release.set()
+
+        # Exercise the real worker, flock and index publication. The tone fixture needs no
+        # speech model. Stub inference while keeping the real decode loop around it.
+        with (mock.patch.object(index, "asr_lock", return_value=self.root / "asr.lock"),
+              mock.patch.object(server, "progress", supervised_progress),
+              mock.patch.object(index, "detect_language", return_value="en"),
+              mock.patch.object(index, "asr_model", return_value="fixture"),
+              mock.patch("mlx_whisper.transcribe", return_value={"segments": []}) as transcribe):
+            asyncio.run(run())
+            transcribe.assert_called_once()
+
+    def test_proposal_server_restricts_catalog_and_dispatch(self):
+        clip = _make_clip(self.root)
+        movie = clip.read_bytes()
+        rule = fb.remember("Keep the intro", "YouTube", confirmed=True)
+        cmd = runs.command("opencode", "opencode", "proposal", None, self.root, proposal=True)
+        self.assertIn("--standalone", cmd)
+        entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["vidx"]
+        env = entry["environment"]
+        disabled = set(env["VIDX_DISABLED_TOOLS"].split(","))
+        self.assertTrue({"render", "remember", "vidx_app_action"} <= disabled)
+
+        async def run():
+            async with Client(StdioServerParameters(command=entry["command"][0], args=entry["command"][1:],
+                                                    env=env)) as client:
+                names = {t.name for t in (await client.list_tools()).tools}
+                self.assertTrue(names.isdisjoint(disabled))
+                self.assertIn("profile", names)
+                rpc = client.session._dispatcher.send_raw_request
+                for name, args in (("render", {"output": str(clip)}),
+                                   ("vidx_app_action", {"action": "forget", "id": rule["id"]})):
+                    with self.assertRaisesRegex(MCPError, "disabled"):
+                        await rpc("tools/call", {"name": name, "arguments": args, "_meta": {
+                            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientCapabilities": {"extensions": {"io.modelcontextprotocol/tasks": {}}}
+                        }})
+                self.assertIn(rule["text"], (await client.call_tool("profile", {})).content[0].text)
+                self.assertEqual(clip.read_bytes(), movie)
+                self.assertFalse((self.cache_dir / "tasks").exists())
+        asyncio.run(run())
+
+    def test_card_finishes_embedded_review_after_standalone_app_starts(self):
+        clip = _make_clip(self.root)
+        embedded = server.the_app()
+        eid = "in-progress"
+        cid = runs.uid(clip)
+        embedded.register_waiter(cid, eid)
+        embedded.start()
+        other = app_mod.App()
+        try:
+            other.publish()
+            result = server.vidx_app_action("select", str(clip), eid=eid)
+            url = urlparse(result.structured_content["editor_url"])
+            self.assertEqual(url.port, embedded.server.server_port)
+            server.vidx_app_action("done", str(clip), eid=eid)
+            self.assertTrue(embedded.wait_done(cid, eid, 0))
+        finally:
+            other.unpublish()
+            other.server.shutdown()
+            other.server.server_close()
+
+    def test_clip_only_done_requires_one_registered_review(self):
+        app = app_mod.App()
+        app.register_waiter("clip", "first")
+        app.register_waiter("clip", "second")
+        self.assertEqual(app.notify_done("clip", "first"), 1)
+        self.assertEqual(app.notify_done("clip"), 0)
+        self.assertFalse(app.wait_done("clip", "second", 0))
+        app.unregister_waiter("clip", "first")
+        self.assertEqual(app.notify_done("clip"), 1)
+        self.assertTrue(app.wait_done("clip", "second", 0))
+
+    def test_job_manager_snapshots_and_ttl_expiry(self):
+        async def run():
+            jm = JobManager(persist=True)
+            job = jm.create("render", ttl_ms=10, message="encoding")
+            jm.update_progress(job, 0.5, "halfway")
+            snap = Path(os.environ["VIDX_CACHE"]) / "tasks" / f"{job.id}.json"
+            self.assertTrue(snap.is_file())
+            self.assertEqual(json.loads(snap.read_text())["progress"], 50.0)
+            jm.supply_input(job.id, {"ok": True})
+            self.assertEqual(job.status, "working")
+            jm.complete(job, "done")
+            job.created_ts -= 1.0  # force past 10 ms TTL
+            self.assertIsNone(jm.get(job.id))
+            self.assertFalse(snap.exists())
+
+        asyncio.run(run())
+
+    def test_form_elicitation_for_remember_and_feedback_and_noninteractive_guard(self):
+        kept = fb.answer("LinkedIn", None, "Keep captions off", (), None)[0]
+        rid = kept["id"]
+
+        async def run():
+            # 1. Without elicitation capability -> ToolError requiring confirmed=true
+            async with Client(server.mcp, mode="legacy") as client:
+                r = await client.call_tool("remember", {"rule": "Always show captions", "purpose": "LinkedIn", "replaces": [rid]})
+                self.assertTrue(r.is_error)
+                self.assertIn("confirmed=true", r.content[0].text)
+
+            # 2. With elicitation declining -> keeps existing rule unchanged
+            async def decline_cb(_ctx, _params):
+                return types.ElicitResult(action="decline")
+
+            async with Client(server.mcp, mode="legacy", elicitation_callback=decline_cb) as client:
+                r = await client.call_tool("remember", {"rule": "Always show captions", "purpose": "LinkedIn", "replaces": [rid]})
+                self.assertFalse(r.is_error)
+                self.assertIn("kept existing user-confirmed rule unchanged", r.content[0].text)
+                self.assertEqual([x["text"] for x in fb.profile()["rules"]], ["Keep captions off"])
+
+            # 3. With VIDX_NONINTERACTIVE=1 -> never calls elicitation_callback even if client supports it
+            called = []
+
+            async def track_cb(_ctx, params):
+                called.append(params.message)
+                return types.ElicitResult(action="accept", content={"replace_rule": True, "rule_text": "Should not run"})
+
+            with mock.patch.dict(os.environ, {"VIDX_NONINTERACTIVE": "1"}):
+                async with Client(server.mcp, mode="legacy", elicitation_callback=track_cb) as client:
+                    r = await client.call_tool("remember", {"rule": "Always show captions", "purpose": "LinkedIn", "replaces": [rid]})
+                    self.assertTrue(r.is_error)
+                    self.assertEqual(called, [])
+
+            # 4. With elicitation accepting -> replaces the user-confirmed rule with user-edited wording
+            async def accept_replace(_ctx, params):
+                self.assertIn("Keep captions off", params.message)
+                return types.ElicitResult(action="accept", content={"replace_rule": True, "rule_text": "Use bold captions"})
+
+            async with Client(server.mcp, mode="legacy", elicitation_callback=accept_replace) as client:
+                r = await client.call_tool("remember", {"rule": "Always show captions", "purpose": "LinkedIn", "replaces": [rid]})
+                self.assertFalse(r.is_error)
+                self.assertIn("Use bold captions", r.content[0].text)
+                self.assertEqual([x["text"] for x in fb.profile()["rules"]], ["Use bold captions"])
+
+            for action in ("decline", "cancel"):
+                async def refuse(_ctx, params):
+                    return types.ElicitResult(action=action)
+                async with Client(server.mcp, mode="auto", elicitation_callback=refuse) as client:
+                    r = await client.call_tool("remember", {"rule": "New rule", "replaces": [fb.profile()["rules"][0]["id"]]})
+                    self.assertFalse(r.is_error, r.content)
+                    self.assertIn("kept existing", r.content[0].text)
+                    self.assertEqual([x["text"] for x in fb.profile()["rules"]], ["Use bold captions"])
+
+            for mode in ("legacy", "auto"):
+                purpose = f"TikTok {mode}"
+                entry = fb.log({"output": str(self.root / f"{mode}.mp4"), "source": "talk", "purpose": purpose,
+                                "before": {}, "after": {}, "ops": [{"op": "drop", "text": "intro", "s": 0, "e": 1}],
+                                "proposals": [], "note": "use the punchline"})
+
+                async def accept_taste(_ctx, params):
+                    self.assertIn(entry["id"], params.message)
+                    self.assertNotIn(entry["id"], fb._read("seen.json", []))
+                    return types.ElicitResult(action="accept", content={"keep_and_cut": f"Keep the {mode} punchline"})
+
+                async with Client(server.mcp, mode=mode, elicitation_callback=accept_taste) as client:
+                    r = await client.call_tool("feedback", {"video": entry["output"]})
+                    self.assertFalse(r.is_error, r.content)
+                    self.assertIn("use the punchline", r.content[0].text)
+                    self.assertIn("User answered directly", r.content[0].text)
+                    self.assertIn(entry["id"], fb._read("seen.json", []))
+                    saved = [rule for rule in fb.profile()["rules"] if rule["text"] == f"Keep the {mode} punchline"]
+                    self.assertEqual(len(saved), 1)
+                    self.assertIn(entry["id"], saved[0]["support"])
+                    self.assertIn("no new review", (await client.call_tool("feedback", {})).content[0].text)
+
+        asyncio.run(run())
+
+    def test_feedback_decline_cancel_and_headless_deliver_the_review(self):
+        async def run():
+            for action in ("decline", "cancel", "headless"):
+                entry = fb.log({"output": str(self.root / f"{action}.mp4"), "source": "talk", "purpose": "LinkedIn",
+                                "before": {}, "after": {}, "ops": [{"op": "drop", "text": "intro", "s": 0, "e": 1}],
+                                "proposals": [], "note": "Start at the punchline"})
+                prompts = []
+
+                async def answer(_ctx, params):
+                    prompts.append(params.message)
+                    return types.ElicitResult(action=action)
+
+                with mock.patch.dict(os.environ, {"VIDX_NONINTERACTIVE": "1" if action == "headless" else "0"}):
+                    async with Client(server.mcp, elicitation_callback=answer) as client:
+                        result = await client.call_tool("feedback", {"video": entry["output"]})
+                        self.assertFalse(result.is_error, result.content)
+                        self.assertIn("Start at the punchline", result.content[0].text)
+                        self.assertEqual(len(prompts), 0 if action == "headless" else 1)
+                        self.assertIn(entry["id"], fb._read("seen.json", []))
+                        self.assertFalse(fb.profile()["rules"])
+        asyncio.run(run())
+
+    def test_url_elicitation_review_done_hook_and_app_reuse(self):
+        clip = _make_clip(self.root, "rev.mp4")
+
+        async def run():
+            # 1. URL elicitation declined
+            async def decline_url(_ctx, params):
+                self.assertEqual(getattr(params, "mode", None), "url")
+                return types.ElicitResult(action="decline")
+
+            async with Client(server.mcp, mode="legacy", elicitation_callback=decline_url) as client:
+                r = await client.call_tool("review", {"video": str(clip)})
+                self.assertFalse(r.is_error)
+                self.assertIn("Review declined by user", r.content[0].text)
+
+            # 2. URL elicitation accepted + wait=True wakes when browser POSTs /api/clips/<id>/done
+            seen_urls = []
+            complete_events = []
+
+            async def accept_and_finish(_ctx, params):
+                seen_urls.append((params.url, params.elicitation_id))
+                parsed = urlparse(params.url)
+                qs = parse_qs(parsed.query)
+                cid = (parsed.fragment or parsed.path).rstrip("/").split("/")[-1]
+                token = qs["k"][0]
+                eid = qs["eid"][0]
+
+                async def _click_done():
+                    await asyncio.sleep(0.1)
+                    async with httpx.AsyncClient() as hc:
+                        resp = await hc.post(
+                            f"http://{parsed.netloc}/api/clips/{cid}/done?k={token}",
+                            json={"eid": eid},
+                        )
+                        self.assertEqual(resp.status_code, 200)
+                        self.assertEqual(resp.json()["notified"], 1)
+
+                asyncio.create_task(_click_done())
+                return types.ElicitResult(action="accept")
+
+            async def on_msg(msg):
+                inner = getattr(msg, "root", msg)
+                if getattr(inner, "method", None) == "notifications/elicitation/complete":
+                    complete_events.append(inner.params.elicitation_id)
+
+            async with Client(
+                server.mcp,
+                mode="legacy",
+                elicitation_callback=accept_and_finish,
+                message_handler=on_msg,
+            ) as client:
+                r = await client.call_tool("review", {"video": str(clip), "wait": True})
+                await asyncio.sleep(0.05)
+                self.assertFalse(r.is_error)
+                self.assertEqual(len(seen_urls), 1)
+                self.assertIn("no new review", r.content[0].text)
+                self.assertIn(seen_urls[0][1], complete_events)
+
+            # 3. App.publish() / running_app() reuses a live vidx app URL and ignores stale PIDs
+            page = server.the_app()
+            page.publish()
+            port = page.server.server_address[1]
+            reused = app_mod.running_app("/clip/abc", eid="e1")
+            self.assertIsNotNone(reused)
+            self.assertIn(f"127.0.0.1:{port}/?", reused)
+            self.assertIn("#/clip/abc", reused)
+            self.assertIn("eid=e1", reused)
+            page.unpublish()
+            self.assertIsNone(app_mod.running_app("/clip/abc"))
+            # Stale PID file is ignored cleanly
+            app_mod.app_state_path().write_text(json.dumps({"pid": 99999999, "port": 1, "token": "dead"}))
+            self.assertIsNone(app_mod.running_app("/clip/abc"))
+
+        asyncio.run(run())
+
+    def test_mcp_app_review_card_and_actions(self):
+        clip = _make_clip(self.root, "card.mp4", purpose="YouTube")
+        tentative = fb.remember("Keep opening punchy", "YouTube", None, ())
+
+        async def run():
+            async with Client(server.mcp, mode="auto", extensions=[_UiClientExt()]) as client:
+                tools = await client.list_tools()
+                by_name = {t.name: t for t in tools.tools}
+                self.assertEqual(by_name["vidx_app_action"].meta, {"ui": {"visibility": ["app"]}})
+                self.assertEqual(by_name["review"].meta["ui"]["resourceUri"], "ui://vidx/review-card.html")
+                self.assertIn("com.google.antigravity/ui", by_name["review"].meta)
+
+                html_res = await client.read_resource("ui://vidx/review-card.html")
+                self.assertEqual(html_res.contents[0].mime_type, "text/html;profile=mcp-app")
+                self.assertIn("ui/initialize", html_res.contents[0].text)
+
+                with mock.patch("vidx.app.open_page", return_value=False):
+                    r = await client.call_tool("review", {"video": str(clip)})
+                self.assertFalse(r.is_error)
+                sc = r.structured_content
+                self.assertIsNotNone(sc)
+                self.assertEqual(sc["clip"]["name"], "card.mp4")
+                self.assertLess(len(json.dumps(sc)), 100_000)
+
+                sel = await client.call_tool("vidx_app_action", {"action": "select", "video": str(clip)})
+                self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
+
+                conf = await client.call_tool("vidx_app_action", {"action": "confirm", "id": tentative["id"]})
+                self.assertIn("Kept", conf.content[0].text)
+
+                forg = await client.call_tool("vidx_app_action", {"action": "forget", "id": tentative["id"]})
+                self.assertIn("forgot", forg.content[0].text.lower())
+
+                done = await client.call_tool("vidx_app_action", {"action": "done", "video": str(clip)})
+                self.assertIn("Review marked done", done.content[0].text)
+
+        asyncio.run(run())
+
+    def test_streamable_http_requires_loopback_and_bearer_auth(self):
+        with self.assertRaisesRegex(ValueError, "non-loopback"):
+            server.serve("streamable-http", host="0.0.0.0")
+
+        async def run():
+            live_app = server.http_app(host="127.0.0.1", token="tok-456")
+            async with server.mcp._lowlevel_server.session_manager.run():
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=live_app),
+                    base_url="http://127.0.0.1:8765",
+                ) as hc:
+                    no_auth = await hc.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "server/discover"})
+                    self.assertEqual(no_auth.status_code, 401)
+                    bad_auth = await hc.post(
+                        "/mcp",
+                        headers={"Authorization": "Bearer wrong"},
+                        json={"jsonrpc": "2.0", "id": 1, "method": "server/discover"},
+                    )
+                    self.assertEqual(bad_auth.status_code, 401)
+
+                    ok = await hc.post(
+                        "/mcp",
+                        headers={
+                            "Authorization": "Bearer tok-456",
+                            "Accept": "application/json, text/event-stream",
+                            "Content-Type": "application/json",
+                            "MCP-Protocol-Version": "2026-07-28",
+                            "MCP-Method": "server/discover",
+                        },
+                        json={
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "server/discover",
+                            "params": {
+                                "_meta": {
+                                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                                    "io.modelcontextprotocol/clientCapabilities": {},
+                                }
+                            },
+                        },
+                    )
+                    self.assertEqual(ok.status_code, 200, ok.text)
+                    self.assertIn("io.modelcontextprotocol/skills", ok.text)
+                    self.assertIn("io.modelcontextprotocol/tasks", ok.text)
+
+        asyncio.run(run())
+
+
+if __name__ == "__main__":
+    unittest.main()

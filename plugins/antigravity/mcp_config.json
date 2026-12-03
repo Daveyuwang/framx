@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vidx": {
+      "command": "${PLUGIN_ROOT}/scripts/vidx-mcp",
+      "timeoutSeconds": 1800
+    }
+  }
+}

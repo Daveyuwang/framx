@@ -1423,8 +1423,9 @@ def count(n: int, what: str) -> str:
     return f"{n} {what}{'' if n == 1 else 's'}"
 
 
-def feedback_text(output=None, purpose: str | None = None) -> str:
-    """Unseen reviews (for one rendered video, or across recent videos for a purpose); marks them seen."""
+def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict | None, list[str]]:
+    """Read the summary, pending platform question and IDs to mark seen after delivery."""
+    output = video
     seen = set(_read("seen.json", []))
     if output is not None:
         out = str(Path(output).expanduser().resolve())
@@ -1433,13 +1434,13 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
         if not new:
             n = len(all_for)
             return (f"no new review of {Path(out).name}" + (f" ({n} seen before)" if n else "")
-                    + ": the user saves changes in the vidx app, which review opens")
+                    + ": the user saves changes in the vidx app, which review opens"), None, []
     else:
         all_for = [e for e in edits(include_rejected=True, include_chat=True)
                    if not purpose or (e.get("purpose") and related(purpose, e["purpose"]) > 0)]
         new = [e for e in all_for if e["id"] not in seen]
         if not new:
-            return "no new reviews" + (f" for {where(purpose)}" if purpose else "")
+            return "no new reviews" + (f" for {where(purpose)}" if purpose else ""), None, []
     kept = {}
     for kind in ("defaults", "rules", "glossary", "examples"):
         for item in profile()[kind]:
@@ -1487,9 +1488,11 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
     last, eff_purpose = last_entry["id"], last_entry.get("purpose") or purpose
     sources = edit_sources()
     rules, tentative = rules_for(eff_purpose, sources)
+    pending_ask = None
     if reviews_only:
         q = ask(eff_purpose, [o for e in reviews_only for o in _effective_ops(e)])
         if q and not any(p.get("kind") == "ask" for e in reviews_only for p in e.get("proposals", [])):  # the app asked already
+            pending_ask = {"ask": q, "review": last, "purpose": eff_purpose}
             if q["content"]:
                 lines.append(f"The user has not said yet what {where(eff_purpose)} should keep. Ask them in one short question, offering "
                              "your clearest reading of these changes as a suggestion, and remember their answer with confirmed=true "
@@ -1518,7 +1521,22 @@ def feedback_text(output=None, purpose: str | None = None) -> str:
         if eff_purpose and len(rules) > RULES_SHOWN:
             lines.append(f"there are {len(rules)} rules for {where(eff_purpose)}, more than {RULES_SHOWN}: merge those that "
                          "overlap with remember and replaces, keeping what they say")
-    with locked():
-        cur_seen = set(_read("seen.json", []))
-        _write(data_dir() / "seen.json", sorted(cur_seen | {e["id"] for e in new}))
-    return "\n".join(lines)
+    return "\n".join(lines), pending_ask, [e["id"] for e in new]
+
+
+def mark_seen(ids):
+    if ids:
+        with locked():
+            cur_seen = set(_read("seen.json", []))
+            _write(data_dir() / "seen.json", sorted(cur_seen.union(ids)))
+
+
+def feedback_with_ask(output=None, purpose: str | None = None) -> tuple[str, dict | None]:
+    text, pending, ids = pending_feedback(output, purpose)
+    mark_seen(ids)
+    return text, pending
+
+
+def feedback_text(output=None, purpose: str | None = None) -> str:
+    """Unseen reviews (for one rendered video, or across recent videos for a purpose); marks them seen."""
+    return feedback_with_ask(output, purpose)[0]

@@ -1,0 +1,19 @@
+# Review, Preferences and NLE Export
+
+## Human review loop
+
+- Call `review` with the rendered clip's path to open it in the vidx app, where the user can adjust words, cut edges, clips, transitions, speed, music, text and settings.
+- When the user finishes reviewing, call `feedback` (with the video path, or omit it to inspect recent unseen reviews across clips) and follow what it reports.
+- Anything the user can do in the vidx app, you can do with tools:
+  - A cut or word trim is a new `render`.
+  - A spelling fix is `fix_words`.
+  - A setting default to keep is `remember` with `settings`.
+  - A target length is `remember` with `seconds` and `purpose`.
+  - An approved reference cut is `remember` with `reference`.
+  - A content, tone or pacing rule is `remember` with `rule` (and `review` / `replaces` as `feedback` guides; pass `confirmed=true` only when the user explicitly asks to remember it).
+  - Removing a preference is `forget` with its id from `profile`.
+
+## Finishing in another editor (`export`)
+
+- When the user wants to finish grading, titles or editing in Final Cut Pro, DaVinci Resolve or Premiere Pro, call `export` on the rendered video.
+- `export` writes `<clip> project/` next to the clip containing `.fcpxml`, `.otio`, `.srt` and any required stills, pointing back to the original source recordings. Pass on what `export` reports differs from the render (such as text overlays exported as markers).

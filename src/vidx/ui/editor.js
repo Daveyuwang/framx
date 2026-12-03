@@ -557,6 +557,16 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
           icon("redo"), h("span", { class: "label" }, "Redo")) : null,
         server.clip && isDirtyNow ? h("button", { class: "quiet", disabled: ui.busy, onclick: discardDraft }, "Discard") : null,
         refBtn,
+        server.clip ? h("button", {
+          class: "quiet",
+          "aria-label": "Done reviewing",
+          onclick: async () => {
+            try {
+              const result = await api(`clips/${server.clip.id}/done`, { eid: window.__vidxEid || null });
+              toast(result.notified ? "Review sent back to your agent." : "No matching review is waiting.");
+            } catch (err) { toast(err.message, true); }
+          },
+        }, h("span", { class: "label" }, "Done reviewing")) : null,
         server.clip ? h("button", { "aria-label": "Show in Finder", onclick: () => api("reveal", { path: server.clip.output }).catch((err) => toast(err.message, true)) },
           icon("folder"), h("span", { class: "label" }, "Show in Finder")) : null,
         changedNote ? h("p", { class: "changed-note", role: "note", title: changedNote }, changedNote) : null,
@@ -1844,7 +1854,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     drawTop(); drawSide();
     try {
       const body = buildSaveBody(server.clip, draft());
-      const r = await api(`clips/${server.clipId}/save`, { ...body, version: server.clip.version, check: andCheck });
+      const r = await api(`clips/${server.clipId}/save`, { ...body, version: server.clip.version, check: andCheck, eid: window.__vidxEid || null });
       if (!shell.isConnected) return;
       server.clip = r.state;
       hist = createHistory(createDraft(r.state));

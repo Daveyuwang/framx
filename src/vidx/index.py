@@ -25,7 +25,7 @@ import numpy as np
 
 from . import __version__, cloud, feedback
 from .edit import VERSION, cache_dir, index_dir, join
-from .media import SR, compile_swift, ffmpeg, load_audio, probe, sdr
+from .media import SR, capture, check_cancel, compile_swift, ffmpeg, load_audio, probe, sdr
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -169,10 +169,11 @@ def chunk_bounds(db: np.ndarray, total: float, offset: float = 0.0) -> list[floa
     return bounds + [total]
 
 
-def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, report, lang: str = "en") -> list[dict]:
+def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, report, lang: str = "en", cancel=None) -> list[dict]:
     """Whisper on each chunk, in the video's language. Saved after every chunk, so an interrupted build resumes
     where it stopped. Untimed words get times spread evenly over their segment."""
     import mlx_whisper
+    check_cancel(cancel)
     state = _read(path)
     if not state or state["bounds"] != bounds or state.get("lang", "en") != lang:
         state = {"bounds": bounds, "chunks": [], "lang": lang}
@@ -180,6 +181,7 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
     model = asr_model(report) if len(state["chunks"]) < n else None
     for i in range(len(state["chunks"]), n):
         report(i / n, f"chunk {i + 1} of {n}")
+        check_cancel(cancel)
         a, b = bounds[i], bounds[i + 1]
         r = mlx_whisper.transcribe(audio[int(a * SR):int(b * SR)], path_or_hf_repo=model, language=lang,
                                    word_timestamps=timed, initial_prompt=PROMPTS.get(lang), **DECODE)
@@ -239,7 +241,7 @@ def language_probs(audio: np.ndarray, report=lambda frac, msg: None) -> dict:
     return model.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))[1]
 
 
-def foreign_sentences(words: list[dict], audio: np.ndarray, main: str, vocab: set[str]) -> dict:
+def foreign_sentences(words: list[dict], audio: np.ndarray, main: str, vocab: set[str], cancel=None) -> dict:
     """Sentences the main transcription wrote in another language. Told to transcribe English, Whisper
     sometimes writes a French or Spanish line as it is spoken instead of leaving a gap for other_languages to
     find. A sentence with letters English does not use, or few dictionary words, is listened to again, and its
@@ -248,6 +250,7 @@ def foreign_sentences(words: list[dict], audio: np.ndarray, main: str, vocab: se
         return {}
     found = {}
     for s in build_sentences(words):
+        check_cancel(cancel)
         ws = words[s["w0"]:s["w1"] + 1]
         toks = [t for w in ws for t in re.findall(r"[^\W\d_]+", w["w"].lower())]
         if len(toks) < 3 or s.get("lang"):
@@ -311,7 +314,7 @@ HALLUCINATED = ("продолжение следует", "субтитр", "sous
                 "amara.org", "subtítulos", "legendas", "napisy", "bedankt voor het kijken", "grazie per la visione")
 
 
-def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, report, main: str = "en") -> tuple[list[dict], dict]:
+def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, report, main: str = "en", cancel=None) -> tuple[list[dict], dict]:
     """Speech in languages other than the video's main one, found in the stretches between its words: the main
     pass leaves dialogue in another language out. A sample of the longer stretches is checked first, and all
     of them only when the sample hears another language (or scan=True). Returns the found words, tagged
@@ -336,6 +339,7 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
             ws, lang = [], None
             cur = a
             while cur < b - 0.05:
+                check_cancel(cancel)
                 nxt = min(b, cur + CHUNK)
                 seg_audio = audio[int(cur * SR):int(nxt * SR)]
                 if len(seg_audio) < 400:
@@ -409,24 +413,25 @@ def build_sentences(words: list[dict]) -> list[dict]:
     return sentences
 
 
-def tagger() -> str:
+def tagger(cancel=None) -> str:
     """The Apple Vision helper that tags pictures, compiled from tags.swift on first use."""
-    return compile_swift("tags.swift", "tags", "tagging shots")
+    return compile_swift("tags.swift", "tags", "tagging shots", cancel=cancel)
 
 
-def tag_shots(src: Path, shots: list[dict], hdr: str | None = None) -> list[dict]:
+def tag_shots(src: Path, shots: list[dict], hdr: str | None = None, cancel=None) -> list[dict]:
     """What each shot's middle picture shows, by Apple Vision on this Mac: scene labels, the text on screen
     (slides, signs, titles, read in English and Chinese), and how many people and faces."""
+    check_cancel(cancel)
     times = [round((s["s"] + s["e"]) / 2, 2) for s in shots]
     with tempfile.TemporaryDirectory() as tmp:
         def grab(k: int):
-            subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{times[k]:.2f}", "-i", str(src), "-frames:v", "1",
-                            "-vf", f"scale=640:-2{sdr(hdr)}", "-q:v", "3", f"{tmp}/{k:05d}.jpg"], capture_output=True)
+            capture([ffmpeg(), "-v", "error", "-ss", f"{times[k]:.2f}", "-i", str(src), "-frames:v", "1",
+                            "-vf", f"scale=640:-2{sdr(hdr)}", "-q:v", "3", f"{tmp}/{k:05d}.jpg"], cancel=cancel)
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(grab, range(len(times))))
         paths = [f"{tmp}/{k:05d}.jpg" for k in range(len(times))]
         have = [q for q in paths if Path(q).exists()]
-        lines = subprocess.run([tagger()], input="\n".join(have), capture_output=True, text=True, check=True,
+        lines = capture([tagger(cancel)], input="\n".join(have), cancel=cancel, text=True, check=True,
                                env={**os.environ, "VIDX_OCR_LANGUAGES": "en-US,zh-Hans"}).stdout.splitlines()
     seen = dict(zip(have, (json.loads(x) for x in lines)))
     out = []
@@ -437,12 +442,13 @@ def tag_shots(src: Path, shots: list[dict], hdr: str | None = None) -> list[dict
     return out
 
 
-def shots_with_tags(src: Path, info: dict, path: Path) -> list[dict]:
+def shots_with_tags(src: Path, info: dict, path: Path, cancel=None) -> list[dict]:
     """The shots, found once and each tagged once; both kept in shots.json."""
-    shots = _cached(path, lambda: detect_shots(src, info["duration"], info.get("hdr")) if info["width"] else [])
+    check_cancel(cancel)
+    shots = _cached(path, lambda: detect_shots(src, info["duration"], info.get("hdr"), cancel) if info["width"] else [])
     if shots and any("tags" not in s for s in shots):
         try:
-            tags = tag_shots(src, shots, info.get("hdr"))
+            tags = tag_shots(src, shots, info.get("hdr"), cancel)
         except (RuntimeError, subprocess.CalledProcessError, json.JSONDecodeError):
             return shots  # without Swift or Vision the shots stay untagged
         shots = [{**s, "tags": t} for s, t in zip(shots, tags)]
@@ -450,12 +456,12 @@ def shots_with_tags(src: Path, info: dict, path: Path) -> list[dict]:
     return shots
 
 
-def grayscale(path: Path, duration: float, hdr: str | None = None) -> bool:
+def grayscale(path: Path, duration: float, hdr: str | None = None, cancel=None) -> bool:
     """Black-and-white picture: the mean colour saturation of eight frames across the video under 4%."""
     sats = []
     for k in range(8):
-        r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{duration * (k + 0.5) / 8:.2f}", "-i", str(path), "-frames:v", "1",
-                            "-vf", f"scale=64:-2{sdr(hdr)},format=rgb24", "-f", "rawvideo", "-"], capture_output=True)
+        r = capture([ffmpeg(), "-v", "error", "-ss", f"{duration * (k + 0.5) / 8:.2f}", "-i", str(path), "-frames:v", "1",
+                            "-vf", f"scale=64:-2{sdr(hdr)},format=rgb24", "-f", "rawvideo", "-"], cancel=cancel)
         px = np.frombuffer(r.stdout, np.uint8).reshape(-1, 3).astype(float)
         if len(px):
             hi, lo = px.max(axis=1), px.min(axis=1)
@@ -463,14 +469,36 @@ def grayscale(path: Path, duration: float, hdr: str | None = None) -> bool:
     return bool(sats) and float(np.mean(sats)) < 0.04
 
 
-def detect_shots(path: Path, duration: float, hdr: str | None = None) -> list[dict]:
+def detect_shots(path: Path, duration: float, hdr: str | None = None, cancel=None) -> list[dict]:
     """Shots by the change in content between frames. In black and white, hue and saturation do not change
     at a cut, so only brightness is compared: with the default weights a 102-minute black-and-white film
     showed 4 shots, with brightness alone 65 in ten minutes of it."""
     from scenedetect import ContentDetector, detect
     weights = ContentDetector.Components(delta_hue=0, delta_sat=0, delta_lum=1, delta_edges=0) \
-        if grayscale(path, duration, hdr) else ContentDetector.DEFAULT_COMPONENT_WEIGHTS
-    scenes = detect(str(path), ContentDetector(threshold=27, weights=weights))
+        if grayscale(path, duration, hdr, cancel) else ContentDetector.DEFAULT_COMPONENT_WEIGHTS
+    detector = ContentDetector(threshold=27, weights=weights)
+    if cancel is None:
+        scenes = detect(str(path), detector)
+    else:
+        from scenedetect import SceneManager, open_video
+        manager = SceneManager()
+        manager.add_detector(detector)
+        stream = open_video(str(path))
+        # SceneManager.stop() also releases the decoder thread on a steady shot.
+        done = threading.Event()
+        def monitor():
+            while not done.wait(0.1):
+                if cancel.is_set():
+                    manager.stop()
+        watcher = threading.Thread(target=monitor, daemon=True)
+        watcher.start()
+        try:
+            manager.detect_scenes(video=stream)
+            check_cancel(cancel)
+            scenes = manager.get_scene_list()
+        finally:
+            done.set()
+            watcher.join()
     if not scenes:
         return [{"i": 0, "s": 0.0, "e": round(duration, 3)}]
     return [{"i": i, "s": round(a.get_seconds(), 3), "e": round(b.get_seconds(), 3)} for i, (a, b) in enumerate(scenes)]
@@ -783,14 +811,24 @@ def asr_lock() -> Path:
 
 
 @contextmanager
-def lock(path: Path, on_wait=lambda: None):
+def lock(path: Path, on_wait=lambda: None, cancel=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            on_wait()
-            fcntl.flock(f, fcntl.LOCK_EX)
+        reported = False
+        while True:
+            check_cancel(cancel)
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not reported:
+                    on_wait()
+                    reported = True
+                if cancel is None:
+                    fcntl.flock(f, fcntl.LOCK_EX)
+                    break
+                cancel.wait(0.1)
+        check_cancel(cancel)
         yield
 
 
@@ -802,13 +840,14 @@ def _reusable(old: dict | None, names, use_cloud, other_langs, speech: bool, lan
 
 
 def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, speech=None, other_langs=None,
-          language=None) -> dict:
+          language=None, cancel: threading.Event | None = None) -> dict:
     """Index a video and return the index's meta. With names, use_cloud and speech all None, an existing
     index is returned as it is. Otherwise stages done before (transcripts, shots, cloud replies) are reused,
     and names=None keeps the earlier names. speech=False skips transcription, for footage without talk:
     the index then holds the shots only. other_langs: look for speech in other languages between the main
     language's words (None: when a sample hears some, True: always, False: never). language: the main spoken
     language as a code such as "en" or "zh"; None detects it. report(fraction, message) receives progress."""
+    check_cancel(cancel)
     src = Path(video).expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"{video}: no such file")
@@ -822,17 +861,17 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     if use_cloud and cfg is None:
         raise ValueError("a cloud check needs VIDX_CLOUD_BASE_URL, VIDX_CLOUD_API_KEY and VIDX_CLOUD_MODEL")
     started = time.time()
-    with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video")):
+    with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video"), cancel):
         old = _read(out / "meta.json")
         want_speech = (old.get("speech", True) if old else True) if speech is None else speech
         if _reusable(old, names, use_cloud, other_langs, want_speech, language):
             if old.get("glossary", []) == glossary:
                 return {**old, "reused": True}
-            return respell(out, old, glossary)
+            return respell(out, old, glossary, cancel)
         use_cloud_eff = (cfg is not None) if use_cloud is None else use_cloud
         eff_names = old["names"] if (names is None and old) else (names or [])
         eff_names = list(dict.fromkeys(n.strip() for n in eff_names if n.strip()))
-        info = probe(src)
+        info = probe(src, cancel=cancel)
         version_file = out / "version"
         if (version_file.read_text() if version_file.exists() else "") != str(VERSION):
             for f in out.glob("*.json"):
@@ -840,39 +879,41 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                     f.unlink()
             version_file.write_text(str(VERSION))
         with ThreadPoolExecutor(1) as pool:  # shots are found on the CPU and tagged by Vision while Whisper runs on the GPU
-            shots_job = pool.submit(shots_with_tags, src, info, out / "shots.json")
+            shots_job = pool.submit(shots_with_tags, src, info, out / "shots.json", cancel)
             a_end = 0.6 if use_cloud_eff else 0.95
             stage = lambda lo, hi, what: (lambda f, msg: report(lo + (hi - lo) * f, f"{what}: {msg}"))
             words, stats, vocab, other, languages, detected = [], {}, dictionary(), [], {}, False
             audio, db, duration = np.zeros(0, np.float32), np.zeros(0, np.float32), 0.0
             if info["audio"] and want_speech:
                 report(0.0, "reading the sound")
-                audio = load_audio(src)
+                audio = load_audio(src, cancel)
                 if len(audio) >= 400:
                     db = energy_db(audio)
                     duration = len(audio) / SR
                     # One Whisper at a time on this machine.
-                    with lock(asr_lock(), lambda: report(0.01, "waiting for another video's transcription")):
+                    with lock(asr_lock(), lambda: report(0.01, "waiting for another video's transcription"), cancel):
                         if language is None:
                             if old and old.get("speech", True) and "language_detected" in old and old.get("language"):
                                 language, detected = old["language"], bool(old["language_detected"])
                             else:
                                 report(0.01, "telling the language")
+                                check_cancel(cancel)
                                 language, detected = detect_language(audio, report), True
                         if language != "en" and use_cloud_eff:  # the cloud check and its dictionary are English
                             use_cloud_eff, a_end = False, 0.95
                         a = decode(audio, chunk_bounds(db, duration), out / "pass_a.json", True, stage(0.02, a_end, "transcribing"),
-                                   language)
+                                   language, cancel)
                         words = [w for w in a if not NON_SPEECH.match(w["w"])]
+                        check_cancel(cancel)
                         other, languages = other_languages(audio, words, out / "other_languages.json", other_langs,
-                                                           stage(a_end, a_end + 0.03, "listening"), language)
+                                                           stage(a_end, a_end + 0.03, "listening"), language, cancel)
                         if use_cloud_eff:
                             b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,
-                                       stage(a_end, 0.9, "second transcription"), language)
+                                       stage(a_end, 0.9, "second transcription"), language, cancel)
                             b = [w for w in b if not NON_SPEECH.match(w["w"])]
                     if use_cloud_eff:
                         report(0.9, f"checking disagreements with {cfg['model']}")
-                        listen = _listener(cfg, audio, ", ".join(eff_names), out / "listens.json")
+                        listen = _listener(cfg, audio, ", ".join(eff_names), out / "listens.json", cancel)
                         words, stats = vote(words, b, listen)
                         rare = check_rare(words, listen, name_targets(eff_names, vocab), vocab)
                         failed = stats["failed"] + rare["failed"]
@@ -888,8 +929,8 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             if other:
                 words = sorted(words + other, key=lambda w: w["s"])
             if words and want_speech and (language or "en") == "en" and vocab and len(audio) >= 400:
-                with lock(asr_lock(), lambda: report(0.95, "waiting for another video's transcription")):
-                    for k, v in foreign_sentences(words, audio, language or "en", vocab).items():
+                with lock(asr_lock(), lambda: report(0.95, "waiting for another video's transcription"), cancel):
+                    for k, v in foreign_sentences(words, audio, language or "en", vocab, cancel).items():
                         languages[k] = round(languages.get(k, 0.0) + v, 1)
             dur = info["duration"] or duration
             if words:
@@ -908,13 +949,14 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                 "cloud": {"used": True, **stats, "share_of_source": round(stats["seconds_sent"] / dur, 4) if dur else 0.0}
                 if stats else {"used": False},
                 "build_seconds": round(time.time() - started, 1)}
+        check_cancel(cancel)
         for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
             _write(out / f"{name}.json", obj)
         report(1.0, "done")
         return meta
 
 
-def respell(out: Path, meta: dict, glossary: list[str]) -> dict:
+def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
     """Apply a changed glossary to a built index without transcribing again. Spellings that would merge
     two words into one name ("Lama Index" -> LlamaIndex) need index_video with names; a forgotten
     spelling stays in indexes it was applied to until they are built again."""
@@ -925,7 +967,9 @@ def respell(out: Path, meta: dict, glossary: list[str]) -> dict:
         words, fixes = correct(words, name_targets(spell, vocab), vocab, spans=(1,))
         words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
     meta = {**meta, "glossary": glossary, "name_fixes": meta["name_fixes"] + fixes + more}
-    for name, obj in (("words", words), ("sentences", build_sentences(words)), ("meta", meta)):
+    sentences = build_sentences(words)
+    check_cancel(cancel)
+    for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
         _write(out / f"{name}.json", obj)
     return {**meta, "respelled": fixes + more}
 
@@ -936,7 +980,7 @@ def _cached(path: Path, fn):
     return _read(path)
 
 
-def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path):
+def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path, cancel=None):
     """listen(clips) -> the cloud's transcript of each (t0, t1) clip, or the error; replies are kept on
     disk, so a rebuild sends nothing twice."""
     cache = _read(path) or {}
@@ -946,6 +990,7 @@ def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path):
         todo = [(k, c) for k, c in zip(keys, clips) if k not in cache]
 
         def one(c):
+            check_cancel(cancel)
             try:
                 return cloud.listen(cfg, audio[int(c[0] * SR):int(c[1] * SR)], names)
             except cloud.CloudError as e:

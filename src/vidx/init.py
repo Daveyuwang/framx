@@ -1,16 +1,19 @@
 """vidx init: register vidx's MCP server and skill with the agent harnesses on this Mac, in each one's own config
 format, so any of them can edit with vidx. It never writes a secret's value: a harness passes keys from its own
 environment by name, and ~/.config/vidx/launch, when it exists, starts the server in place of vidx and can set them.
-A file it changes is copied first (<file>.before-vidx-<time>), a registration already there is left as it is, and
---dry-run shows what it would do.
+A file it changes is copied first (<file>.before-vidx-<time>). A registration of the user's own is left as it is; one
+init wrote moves with vidx (an absolute path to some vidx or to ~/.config/vidx/launch, then `mcp`). --dry-run shows what
+it would do.
 
 Formats, from each harness as installed on 2026-12-01: Claude Code (claude mcp add; skills in ~/.claude/skills), Codex
 (~/.codex/config.toml [mcp_servers.vidx]; ~/.agents/skills), OpenCode 2 (~/.config/opencode/opencode.json
-mcp.servers.vidx; ~/.agents/skills), Antigravity (a plugin in ~/.gemini/config/plugins/vidx with its own
-mcp_config.json and skill), DeepSeek Harness (an insert row in ~/.dsh/cordis.patch.yml, the layer every profile and
-the desktop app read, with toolCallTimeoutMs raised from its 60 s default; ~/.agents/skills)."""
+mcp.servers.vidx, or mcp.vidx, which OpenCode 1 reads and OpenCode 2 still does; ~/.agents/skills), Antigravity (a plugin in
+~/.gemini/config/plugins/vidx with its own mcp_config.json and skill), DeepSeek Harness (an insert row in
+~/.dsh/cordis.patch.yml, the layer every profile and the desktop app read, with toolCallTimeoutMs raised from its 60 s
+default; ~/.agents/skills)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,12 +21,16 @@ import time
 import tomllib
 from pathlib import Path
 
+import yaml
+
 from . import skill
 
 HARNESSES = ("claude", "codex", "opencode", "antigravity", "dsh", "generic")
 TIMEOUT = 1800  # seconds a tool call may take: indexing a long recording or checking a long clip takes minutes
+MIN_TIMEOUT = 600  # below 10 minutes, indexing a long talk or checking a clip risks timing out
 CODEX_APPS = ("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
               "/Applications/Codex.app/Contents/Resources/codex")
+OPENCODE_PATHS = ("~/.opencode/bin/opencode", "/opt/homebrew/bin/opencode", "/usr/local/bin/opencode")
 SECRETS = ("VIDX_CLOUD_API_KEY", "VIDX_GEN_API_KEY")
 ENV_NAMES = ["HOME", "PATH", "VIDX_DATA", "VIDX_CACHE", "VIDX_NO_BROWSER", "VIDX_CLOUD_BASE_URL", "VIDX_CLOUD_API_KEY",
              "VIDX_CLOUD_MODEL", "VIDX_CLOUD_EXTRA", "VIDX_GEN_API_KEY", "VIDX_GEN_BASE_URL", "VIDX_GEN_IMAGE_MODEL",
@@ -48,6 +55,14 @@ def server_command() -> list[str]:
     return [found, "mcp"] if found else [sys.executable, "-m", "vidx", "mcp"]
 
 
+def quoted(value) -> str:
+    """A string or list as a TOML or YAML value: JSON's quoting with Unicode kept as it is (an escaped character beyond
+    U+FFFF is a surrogate pair, which TOML rejects and PyYAML reads as two broken characters), except the characters
+    one of the two forbids raw or reads as a line break, which go as \\uXXXX escapes both read."""
+    return re.sub("[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff\ud800-\udfff]", lambda m: f"\\u{ord(m[0]):04x}",
+                  json.dumps(value, ensure_ascii=False))
+
+
 def which(name: str, *more: str) -> str | None:
     found = shutil.which(name)
     return found or next((p for p in more if Path(p).exists()), None)
@@ -58,8 +73,9 @@ def detected() -> list[str]:
     h = home()
     seen = {"claude": bool(which("claude")) or claude_home().is_dir(),
             "codex": bool(which("codex", *CODEX_APPS)) or codex_home().is_dir(),
-            "opencode": bool(which("opencode")) or opencode_home().is_dir(),
-            "antigravity": Path("/Applications/Antigravity.app").exists() or (h / ".gemini" / "antigravity").is_dir(),
+            "opencode": bool(opencode_exe()) or opencode_home().is_dir(),
+            "antigravity": Path("/Applications/Antigravity.app").exists() or bool(which("agy"))
+            or (h / ".gemini" / "antigravity").is_dir() or (h / ".gemini" / "config").is_dir(),
             "dsh": bool(which("dsh")) or dsh_home().is_dir()}
     return [k for k, v in seen.items() if v]
 
@@ -77,32 +93,67 @@ def claude_json() -> Path:
     return Path(d) / ".claude.json" if d else home() / ".claude.json"
 
 
+def opencode_exe() -> str | None:
+    """OpenCode's command: on PATH, or where its installer and Homebrew put it (an app may start init with a short PATH)."""
+    return which("opencode", *(str(Path(x).expanduser()) for x in OPENCODE_PATHS))
+
+
 def opencode_home() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or home() / ".config") / "opencode"
 
 
+def opencode_timeout_ms(cfg: dict, server: dict) -> int | None:
+    """Effective OpenCode execution timeout in ms (per-server timeout.execution, integer timeout, or global mcp.timeout)."""
+    t = server.get("timeout")
+    if isinstance(t, (int, float)) and not isinstance(t, bool):
+        return int(t)
+    if isinstance(t, dict) and isinstance(t.get("execution"), (int, float)) and not isinstance(t.get("execution"), bool):
+        return int(t["execution"])
+    gt = (cfg.get("mcp") or {}).get("timeout") if isinstance(cfg.get("mcp"), dict) else None
+    if isinstance(gt, dict) and isinstance(gt.get("execution"), (int, float)) and not isinstance(gt.get("execution"), bool):
+        return int(gt["execution"])
+    return None
+
+
 def ours(command: list) -> bool:
-    """A command vidx init itself writes, which it may point elsewhere later: some vidx, or the launch script, with
-    the argument mcp. A command of the user's own (a wrapper script) is left as it is."""
+    """A command vidx init itself writes, which it may point elsewhere later: an absolute path to some vidx, or
+    ~/.config/vidx/launch, with the argument mcp, or an absolute Python running -m vidx mcp. A command of the user's own
+    (a bare `vidx mcp` found on PATH, a wrapper script) is left as it is."""
     command = [str(c) for c in command or []]
-    return (len(command) == 2 and command[1] == "mcp" and Path(command[0]).name in ("vidx", "launch")) \
-        or command[-3:] == ["-m", "vidx", "mcp"]
+    if not command or not command[0].startswith("/"):
+        return False
+    if len(command) == 2 and command[1] == "mcp":
+        return Path(command[0]).name == "vidx" or Path(command[0]) == home() / ".config" / "vidx" / "launch"
+    return len(command) == 4 and command[1:] == ["-m", "vidx", "mcp"]
 
 
 def stale(p: "Plan", existing: list, cmd: list[str]) -> bool:
     """Whether an existing entry should run `cmd` instead: one init wrote that runs something else now (vidx moved, or
-    the user made a launch script since). A user's own command whose program is gone is reported, not changed."""
+    the user made a launch script since). The caller says so with moved() once it has changed it. A user's own command
+    whose program is gone is reported, not changed."""
     existing = [str(c) for c in existing or []]
-    if existing == cmd:
-        return False
+    if existing == cmd or (len(existing) == len(cmd) == 2 and existing[1] == cmd[1] and existing[0].startswith("/")
+                           and Path(existing[0]).name == Path(cmd[0]).name == "vidx" and _same(existing[0], cmd[0])):
+        return False  # the same vidx by a symlink
     if ours(existing):
-        p.notes.append(f"vidx's entry ran {' '.join(existing)}; it now runs {' '.join(cmd)}")
         return True
     gone = [a for a in existing if a.startswith("/") and not Path(a).exists()]  # the program, or the script a shell runs
     if gone:
         p.status = "stale"
         p.notes.append(f"vidx's entry runs {' '.join(existing)}, and {gone[0]} does not exist: point it at {' '.join(cmd)}")
     return False
+
+
+def _same(a: str, b: str) -> bool:
+    try:
+        return os.path.realpath(a) == os.path.realpath(b)
+    except (OSError, ValueError):  # a path with a NUL or a broken character
+        return False
+
+
+def moved(p: "Plan", existing: list, cmd: list[str]):
+    p.status = "updated"
+    p.notes.append(f"vidx's entry ran {' '.join(str(c) for c in existing)}; it now runs {' '.join(cmd)}")
 
 
 def dsh_home() -> Path:
@@ -121,8 +172,8 @@ class Plan:
         0600); a new one gets `mode`."""
         if path.exists() and path.read_text() == text:
             return
-        self.changed.append(str(path))
         if self.dry:
+            self.changed.append(str(path))
             return
         target = path.resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -135,9 +186,11 @@ class Plan:
         else:
             tmp.chmod(mode)
         os.replace(tmp, target)
+        self.changed.append(str(path))
 
-    def skill(self, folder: Path, harness: str = "generic"):
-        self.write(folder / "vidx" / "SKILL.md", skill.text(harness))
+    def skill(self, folder: Path, harness: str = "generic", plugin: bool = True):
+        for rel, content in skill.bundle(harness, plugin=plugin).items():
+            self.write(folder / "vidx" / rel, content)
 
     def result(self) -> dict:
         status = {"added": "would add", "updated": "would update"}.get(self.status, self.status) if self.dry else self.status
@@ -153,42 +206,70 @@ def claude(p: Plan, cmd: list[str]):
     if plugin:  # the plugin starts the server itself and carries the skill
         p.notes.append("vidx is already registered (the vidx plugin)")
         return
+    existing = [server.get("command"), *(server.get("args") or [])] if server else []
     if server:
-        existing = [server.get("command"), *(server.get("args") or [])]
         if not stale(p, existing, cmd):
-            p.notes.append("vidx is already registered (user scope)")
-            p.skill(claude_home() / "skills")
+            if p.status != "stale":
+                p.notes.append("vidx is already registered (user scope)")
+            p.skill(claude_home() / "skills", "claude", plugin=False)
             return
-        if not exe:
+        kept = sorted(k for k, v in server.items() if k not in ("type", "command", "args") and v)
+        if kept or not exe:  # claude mcp add would drop its env (the user's keys); init never puts a key in a command
             p.status = "manual"
-            p.notes.append("the claude command was not found: run `claude mcp remove --scope user vidx`, then `claude "
-                           + " ".join(add) + "`")
+            p.notes.append(f"vidx's entry runs {' '.join(map(str, existing))}: run `claude mcp remove --scope user vidx`, "
+                           f"then `claude {' '.join(add)}`" + (f", with your {' and '.join(kept)} again" if kept else "")
+                           + ("" if exe else " (the claude command was not found)"))
             return
-        p.status = "updated"
-        p.changed.append("claude mcp remove --scope user vidx, then claude " + " ".join(add[:5]))
         if not p.dry:
-            subprocess.run([exe, "mcp", "remove", "--scope", "user", "vidx"], capture_output=True, text=True, timeout=60)
+            ok, err = _claude(exe, ["mcp", "remove", "--scope", "user", "vidx"])
+            if not ok:
+                p.status = "failed"
+                p.notes.append(f"`claude mcp remove` failed, so vidx's entry still runs {' '.join(map(str, existing))}: {err}")
+                return
+            ok, err = _claude(exe, add)
+            if not ok:  # put the old entry back rather than leave Claude Code without vidx
+                back, _ = _claude(exe, ["mcp", "add", "--scope", "user", "vidx", "--", *map(str, existing)])
+                p.status = "failed"
+                p.notes.append(f"`claude mcp add` failed: {err}; " + (
+                    f"the old entry is back, running {' '.join(map(str, existing))}" if back else
+                    "putting the old entry back failed too, so Claude Code has no vidx: run `claude " + " ".join(add) + "`"))
+                return
+        moved(p, existing, cmd)
+        p.changed.append("claude mcp remove --scope user vidx, then claude " + " ".join(add[:5]))
     elif not exe:
         p.status = "manual"
         p.notes.append("the claude command was not found: run `claude " + " ".join(add) + "`")
         return
     else:
+        if not p.dry:
+            ok, err = _claude(exe, add)
+            if not ok:
+                p.status = "failed"
+                p.notes.append(f"`claude mcp add` failed: {err}")
+                return
         p.status = "added"
         p.changed.append("claude " + " ".join(add[:5]))
-    if not p.dry:
-        r = subprocess.run([exe, *add], capture_output=True, text=True, timeout=60)
-        if r.returncode:
-            p.status = "failed"
-            p.notes.append(f"`claude mcp add` failed: {(r.stderr or r.stdout).strip()[:300]}")
-            return
-    p.skill(claude_home() / "skills")
+    p.skill(claude_home() / "skills", "claude", plugin=False)
     p.notes.append("new Claude Code sessions have vidx's tools and the /vidx skill")
 
 
-def _section(text: str, header: str) -> tuple[int, int] | None:
-    """Where a TOML table runs: from its header line to the next header, or the end."""
-    lines = text.splitlines(keepends=True)
-    at = next((i for i, ln in enumerate(lines) if ln.strip() == header), None)
+def _claude(exe: str, args: list[str]) -> tuple[bool, str]:
+    try:
+        r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"{type(e).__name__}: {e}"
+    return r.returncode == 0, (r.stderr or r.stdout).strip()[:300]
+
+
+CODEX_HEADER = re.compile(r'^\s*\[\s*"?mcp_servers"?\s*\.\s*"?vidx"?\s*\]\s*(#.*)?$')
+
+
+def _section(text: str) -> tuple[int, int] | None:
+    """Where Codex's [mcp_servers.vidx] table runs: from its header line (spaces, quotes or a comment allowed) to the
+    next header, or the end."""
+    lines = text.split("\n")
+    lines = [ln + "\n" for ln in lines[:-1]] + ([lines[-1]] if lines[-1] else [])  # \n only: TOML's own line break
+    at = next((i for i, ln in enumerate(lines) if CODEX_HEADER.match(ln)), None)
     if at is None:
         return None
     stop = next((i for i in range(at + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
@@ -206,30 +287,26 @@ def codex(p: Plan, cmd: list[str]):
         return
     plugin = any(k.startswith("vidx@") and (v or {}).get("enabled", True) for k, v in (cfg.get("plugins") or {}).items())
     server = (cfg.get("mcp_servers") or {}).get("vidx")
-    q = json.dumps
+    q = quoted
     if plugin:
         p.notes.append("vidx is already registered (the vidx plugin)")
         return
     if server:
-        span = _section(text, "[mcp_servers.vidx]")
-        if stale(p, [server.get("command"), *(server.get("args") or [])], cmd) and span:
-            a, b = span
-            body = "".join(f"command = {q(cmd[0])}\n" if ln.split("=")[0].strip() == "command" else
-                           f"args = {q(cmd[1:])}\n" if ln.split("=")[0].strip() == "args" else ln
-                           for ln in text[a:b].splitlines(keepends=True))
-            new = text[:a] + body + text[b:]
-            got = (tomllib.loads(new).get("mcp_servers") or {}).get("vidx") or {}
-            if [got.get("command"), *(got.get("args") or [])] == cmd:
-                p.status = "updated"
-                p.write(path, new, 0o600)
-            else:
+        existing = [server.get("command"), *(server.get("args") or [])]
+        if stale(p, existing, cmd):
+            new = _codex_repoint(text, cmd)
+            if new is None:  # a header init does not find, or args over several lines
                 p.status = "manual"
-                p.notes.append(f"set command = {q(cmd[0])} and args = {q(cmd[1:])} under [mcp_servers.vidx] in {path}")
+                p.notes.append(f"vidx's entry runs {' '.join(map(str, existing))}: set command = {q(cmd[0])} and "
+                               f"args = {q(cmd[1:])} under [mcp_servers.vidx] in {path}")
+            else:
+                p.write(path, new, 0o600)
+                moved(p, existing, cmd)
         elif p.status != "stale":
             p.notes.append("vidx is already registered")
-        if (server.get("tool_timeout_sec") or 60) < 600:
-            p.notes.append(f"its tool_timeout_sec is {server.get('tool_timeout_sec') or 60} s: set it to {TIMEOUT} in {path}, "
-                           "since indexing and checks take minutes")
+        if (t := short_timeout(server)) is not None:
+            p.notes.append(f"its tool_timeout_sec is {t}: set it to {TIMEOUT} in {path}, since indexing and checks take "
+                           "minutes")
         p.skill(home() / ".agents" / "skills")
         return
     block = (f"\n[mcp_servers.vidx]\ncommand = {q(cmd[0])}\nargs = {q(cmd[1:])}\nstartup_timeout_sec = 60\n"
@@ -248,37 +325,199 @@ def codex(p: Plan, cmd: list[str]):
                    'default_tools_approval_mode = "approve" to [mcp_servers.vidx]')
 
 
+def short_timeout(server: dict) -> str | None:
+    """Codex's tool_timeout_sec for vidx's entry, as said to the user, when it is under MIN_TIMEOUT s or not a number."""
+    t = server.get("tool_timeout_sec", 60)
+    if isinstance(t, (int, float)) and not isinstance(t, bool):
+        return None if t >= MIN_TIMEOUT else f"{t:g} s"
+    return f"{json.dumps(t, default=str)}, not a number of seconds"
+
+
+def _codex_repoint(text: str, cmd: list[str]) -> str | None:
+    """The config with vidx's command and args swapped, or None when the swap does not parse back to exactly `cmd`."""
+    span = _section(text)
+    if not span:
+        return None
+    a, b = span
+    key = lambda ln: ln.split("=")[0].strip().strip('"')
+    body = "".join(f"command = {quoted(cmd[0])}\n" if key(ln) == "command" else
+                   f"args = {quoted(cmd[1:])}\n" if key(ln) == "args" else ln
+                   for ln in re.split("(?<=\n)", text[a:b]) if ln)
+    new = text[:a] + body + text[b:]
+    try:
+        got = (tomllib.loads(new).get("mcp_servers") or {}).get("vidx") or {}
+    except tomllib.TOMLDecodeError:
+        return None
+    return new if [got.get("command"), *(got.get("args") or [])] == cmd else None
+
+
+def opencode_major() -> int | None:
+    """OpenCode's major version, from `opencode --version` ("opencode v2.2.5"), or None when it cannot tell."""
+    exe = opencode_exe()
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"(\d+)\.\d+", out)
+    return int(m.group(1)) if m else None
+
+
+def _starts(entry) -> bool:
+    """Whether an OpenCode server entry starts a server: a local one with a command, or a remote one with a URL."""
+    return isinstance(entry, dict) and bool(entry.get("command") or entry.get("url") or entry.get("type") == "remote")
+
+
+def _opencode_vidx(cfg: dict) -> dict | None:
+    """The vidx entry that starts a server in an OpenCode config, in either layout, or None."""
+    mcp = cfg.get("mcp") if isinstance(cfg.get("mcp"), dict) else {}
+    nested = mcp.get("servers") if isinstance(mcp.get("servers"), dict) else {}
+    return next((e for e in (nested.get("vidx"), mcp.get("vidx")) if _starts(e)), None)
+
+
+def _jsonc(text: str) -> dict | None:
+    """An object from JSON with // and /* */ comments and trailing commas, as OpenCode reads opencode.jsonc, or None."""
+    text = text.removeprefix("\ufeff")
+    out, i, n = [], 0, len(text)
+
+    def gap(j):  # past spaces and comments
+        while j < n:
+            if text[j].isspace():
+                j += 1
+            elif text.startswith("//", j):
+                k = text.find("\n", j)
+                j = n if k < 0 else k
+            elif text.startswith("/*", j):
+                k = text.find("*/", j + 2)
+                j = n if k < 0 else k + 2
+            else:
+                break
+        return j
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i) or text.startswith("/*", i):
+            i = gap(i)
+        elif c == "," and gap(i + 1) < n and text[gap(i + 1)] in "}]":  # a trailing comma, a comment before the close too
+            i += 1
+        else:
+            out.append(c)
+            i += 1
+    try:
+        got = json.loads("".join(out))
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def _opencode_entry(cmd: list[str], old_style: bool) -> dict:
+    timeout = TIMEOUT * 1000 if old_style else {"startup": 30000, "catalog": 30000, "execution": TIMEOUT * 1000}
+    return {"type": "local", "command": cmd, "timeout": timeout}
+
+
+def _note_opencode_timeout(p: Plan, cfg: dict, srv: dict, path: Path):
+    t_ms = opencode_timeout_ms(cfg, srv)
+    if t_ms is None or t_ms < MIN_TIMEOUT * 1000:
+        cur = f"{t_ms // 1000} s" if t_ms is not None else "not set"
+        p.notes.append(f"its execution timeout is {cur}: set timeout.execution to {TIMEOUT * 1000} in {path}")
+
+
 def opencode(p: Plan, cmd: list[str]):
     folder = opencode_home()
     path = folder / "opencode.json"
-    entry = {"type": "local", "command": cmd}
-    if not path.exists() and (folder / "opencode.jsonc").exists():
+    major = opencode_major()
+    v1 = major is not None and major < 2  # OpenCode 0 and 1 keep servers directly under mcp
+    default_entry = _opencode_entry(cmd, old_style=major is None or v1)
+    jsonc = folder / "opencode.jsonc"
+    if jsonc.exists():  # OpenCode reads opencode.jsonc after opencode.json: a vidx there wins
+        text = jsonc.read_text(errors="replace")
+        other = _jsonc(text)
+        theirs = _opencode_vidx(other) if other is not None else None
+        if other is None and "vidx" in text:
+            p.status = "manual"
+            p.notes.append(f"init cannot read {jsonc}, which OpenCode reads after {path.name} and which names vidx: "
+                           "check that any vidx entry there runs " + " ".join(cmd))
+            p.skill(home() / ".agents" / "skills")
+            return
+        if theirs is not None:  # init does not rewrite a file that may hold comments
+            existing = theirs.get("command")
+            if stale(p, existing, cmd):
+                p.status = "manual"
+                p.notes.append(f"vidx's entry in {jsonc}, which OpenCode reads after {path.name}, runs "
+                               f"{' '.join(map(str, existing))}: set its command to {json.dumps(cmd)}")
+            elif p.status != "stale":
+                p.notes.append(f"vidx is already registered (in {jsonc.name})")
+            _note_opencode_timeout(p, other, theirs, jsonc)
+            p.skill(home() / ".agents" / "skills")
+            return
+    if not path.exists() and jsonc.exists():
         p.status = "manual"
-        p.notes.append(f"{folder / 'opencode.jsonc'} may hold comments, which init does not rewrite: add under mcp.servers "
-                       + json.dumps({"vidx": entry}))
+        p.notes.append(f"{folder / 'opencode.jsonc'} may hold comments, which init does not rewrite: add under "
+                       + ("mcp.servers " if major is not None and not v1 else "mcp ") + json.dumps({"vidx": default_entry}))
         return
     cfg = _json(path) if path.exists() else {}
     if cfg is None:
         p.status = "manual"
-        p.notes.append(f"{path} is not plain JSON: add under mcp.servers " + json.dumps({"vidx": entry}))
+        p.notes.append(f"{path} is not plain JSON: add under " + ("mcp.servers " if major is not None and not v1 else "mcp ")
+                       + json.dumps({"vidx": default_entry}))
         return
-    mcp = cfg.get("mcp") or {}
-    old_style = bool(mcp) and "servers" not in mcp and all(isinstance(v, dict) and "type" in v for v in mcp.values())
-    servers = mcp if old_style else (mcp.get("servers") or {})  # OpenCode 1 kept servers directly under mcp
+    mcp = cfg.get("mcp")
+    mcp = {} if mcp is None else mcp
+    if not isinstance(mcp, dict):
+        p.status = "manual"
+        p.notes.append(f"mcp in {path} is not an object: add vidx to it by hand: " + json.dumps({"vidx": default_entry}))
+        return
+    nested = isinstance(mcp.get("servers"), dict) and "type" not in mcp["servers"]  # OpenCode 2's mcp.servers
+    if nested and v1:
+        p.status = "manual"  # an earlier vidx init wrote OpenCode 2's layout for it
+        p.notes.append(f"this OpenCode (before 2) reads servers directly under mcp, but {path} keeps them under "
+                       "mcp.servers, which it does not read: move them up into mcp")
+        return
+    flat = isinstance(mcp.get("vidx"), dict) and "type" in mcp["vidx"]  # OpenCode 1's place, which OpenCode 2 reads too
+    if nested and "vidx" in mcp["servers"]:
+        old_style = False
+    elif flat or (mcp and not nested):
+        old_style = True
+    elif nested:
+        old_style = False
+    else:  # an empty mcp: the version says where
+        old_style = major is None or v1
+        if major is None:
+            p.notes.append("OpenCode's version was not found, so vidx goes directly under mcp, where OpenCode 1 reads "
+                           "servers and OpenCode 2 still finds them")
+    entry = _opencode_entry(cmd, old_style=old_style)
+    servers = mcp if old_style else (mcp.get("servers") or {})
+    existing = (servers.get("vidx") or {}).get("command") if "vidx" in servers else None
+    if "vidx" in servers and not _starts(servers["vidx"]):  # a switch with no server behind it, or an empty entry
+        p.status = "manual"
+        p.notes.append(f"{path} has a vidx entry with no command, which starts nothing; if it only switches a vidx "
+                       f"registered elsewhere, check that one, else set it to " + json.dumps(entry))
+        p.skill(home() / ".agents" / "skills")
+        return
     if "vidx" in servers:
-        if stale(p, (servers["vidx"] or {}).get("command"), cmd):
-            servers = {**servers, "vidx": {**servers["vidx"], "command": cmd}}
-            p.status = "updated"
-        else:
+        srv = servers["vidx"]
+        if not stale(p, existing, cmd):
             if p.status != "stale":
                 p.notes.append("vidx is already registered")
+            _note_opencode_timeout(p, cfg, srv, path)
             p.skill(home() / ".agents" / "skills")
             return
+        servers = {**servers, "vidx": {**srv, "command": cmd}}
     else:
         servers = {**servers, "vidx": entry}
-        p.status = "added"
     cfg["mcp"] = servers if old_style else {**mcp, "servers": servers}
     p.write(path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+    if existing is None:
+        p.status = "added"
+    else:
+        moved(p, existing, cmd)
+        _note_opencode_timeout(p, cfg, servers["vidx"], path)
     p.skill(home() / ".agents" / "skills")
     p.notes.append("OpenCode picks up the server and the skill without a restart")
 
@@ -299,12 +538,17 @@ def antigravity(p: Plan, cmd: list[str]):
     config = _json(folder / "mcp_config.json") or {}
     server = (config.get("mcpServers") or {}).get("vidx")
     if mine and server:  # the user's own changes to it (an env block) stay; only a command init wrote is moved
-        if stale(p, [server.get("command"), *(server.get("args") or [])], cmd):
+        existing = [server.get("command"), *(server.get("args") or [])]
+        if stale(p, existing, cmd):
             config["mcpServers"]["vidx"] = {**server, "command": cmd[0], "args": cmd[1:]}
-            p.status = "updated"
             p.write(folder / "mcp_config.json", json.dumps(config, indent=2) + "\n")
+            moved(p, existing, cmd)
         elif p.status != "stale":
             p.notes.append("vidx's plugin is already there")
+        t_sec = server.get("timeoutSeconds")
+        if not isinstance(t_sec, (int, float)) or isinstance(t_sec, bool) or t_sec < MIN_TIMEOUT:
+            cur = f"{t_sec:g} s" if isinstance(t_sec, (int, float)) and not isinstance(t_sec, bool) else "the 180 s default"
+            p.notes.append(f"its timeoutSeconds is {cur}: set timeoutSeconds to {TIMEOUT} in {folder / 'mcp_config.json'}")
         p.skill(folder / "skills")
         return
     manifest = {"name": "vidx", "displayName": "vidx",
@@ -334,46 +578,136 @@ DSH_ENTRY = """- insert:
 """
 
 
-def _dsh_block(text: str) -> tuple[int, int] | None:
-    """Where vidx's row runs in a dsh patch file: from its id to the next top-level row."""
-    at = text.find("id: mcp-vidx")
-    if at < 0:
+def _dsh_row(text: str) -> dict | None:
+    """vidx's row in a dsh patch file: the mapping whose id is mcp-vidx, block or flow style, wherever it sits (a
+    commented-out row does not count). Its command and args, whether its config sets toolCallTimeoutMs (and its
+    numeric value in ms), the nodes that say where its values are in the text, and whether it is plain: the one such
+    mapping, a row of an insert list. dsh applies a later entry with the same id over it, so a row that is not plain
+    is not one init may edit. Raises yaml.YAMLError when the file is not YAML."""
+    scalar = lambda n: _whole(n.value) if isinstance(n, yaml.ScalarNode) else None
+    found, seen = [], set()
+
+    def walk(node, under, depth=0):  # under: the key whose value holds this node
+        if id(node) in seen or depth > 60:  # an alias is the same node again
+            return
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            if any(scalar(k) == "id" and scalar(v) == "mcp-vidx" for k, v in node.value):
+                found.append((node, under == "insert"))
+            for k, v in node.value:
+                walk(v, scalar(k), depth + 1)
+        elif isinstance(node, yaml.SequenceNode):
+            for v in node.value:
+                walk(v, under, depth + 1)
+    root = yaml.compose(text)
+    if root is not None:
+        walk(root, None)
+    if not found:
         return None
-    nxt = text.find("\n- ", at)
-    return at, len(text) if nxt < 0 else nxt + 1
+    row, in_insert = found[0]
+    config = next((v for k, v in row.value if scalar(k) == "config" and isinstance(v, yaml.MappingNode)), None)
+    nodes = {scalar(k): v for k, v in (config.value if config else [])}
+    args = nodes.get("args")
+    t_node = nodes.get("toolCallTimeoutMs")
+    t_raw = scalar(t_node) if t_node is not None else None
+    t_ms = int(t_raw.strip().replace("_", "")) if t_raw and re.fullmatch(r"[\d_]+", t_raw.strip()) else None
+    return {"command": scalar(nodes["command"]) if "command" in nodes else None,
+            "args": [scalar(a) for a in args.value] if isinstance(args, yaml.SequenceNode) else [],
+            "timeout": "toolCallTimeoutMs" in nodes, "timeout_ms": t_ms, "nodes": nodes,
+            "plain": len(found) == 1 and in_insert, "count": len(found)}
+
+
+def _whole(s: str) -> str:
+    """A string with the surrogate pairs PyYAML reads from \\ud83c\\udfac escapes joined back into characters."""
+    try:
+        return s.encode("utf-16", "surrogatepass").decode("utf-16")
+    except UnicodeError:
+        return s
+
+
+def _dsh_repoint(text: str, row: dict, cmd: list[str]) -> str | None:
+    """The file with only vidx's command and args values replaced, or None when that does not read back as `cmd`."""
+    spans = []
+    for key, value in (("command", quoted(cmd[0])), ("args", quoted(cmd[1:]))):
+        node = row["nodes"].get(key)
+        if node is None:
+            return None
+        a, b = node.start_mark.index, node.end_mark.index
+        if isinstance(node, yaml.SequenceNode) and not node.flow_style and node.value:
+            b = node.value[-1].end_mark.index  # a block list's own end is where the next key starts, past any comments
+        while b > a and text[b - 1] in " \t\r\n":
+            b -= 1
+        spans.append((a, b, value))
+    new = text
+    for a, b, value in sorted(spans, reverse=True):
+        new = new[:a] + value + new[b:]
+    try:
+        got = _dsh_row(new)
+    except yaml.YAMLError:
+        return None
+    return new if got and [got["command"], *got["args"]] == cmd else None
 
 
 def dsh(p: Plan, cmd: list[str]):
     path = dsh_home() / "cordis.patch.yml"
     text = path.read_text() if path.exists() else ""
-    block = _dsh_block(text)
-    if block:
-        a, b = block
-        lines = text[a:b].splitlines(keepends=True)
-        get = lambda key: next((ln.split(":", 1)[1].strip() for ln in lines if ln.strip().startswith(key + ":")), None)
-        try:
-            existing = [json.loads(get("command")), *json.loads((get("args") or "[]").replace("'", '"'))]
-        except (TypeError, ValueError):
-            existing = [get("command") or ""]
-        if stale(p, existing, cmd):
-            swap = lambda ln: (ln[:len(ln) - len(ln.lstrip())] + f"command: {json.dumps(cmd[0])}\n" if ln.strip().startswith("command:")
-                               else ln[:len(ln) - len(ln.lstrip())] + f"args: {json.dumps(cmd[1:])}\n" if ln.strip().startswith("args:")
-                               else ln)
-            p.status = "updated"
-            p.write(path, text[:a] + "".join(map(swap, lines)) + text[b:])
-        elif p.status != "stale":
-            p.notes.append("vidx is already registered")
-        if "toolCallTimeoutMs" not in text[a:b]:
-            p.notes.append(f"its entry keeps dsh's 60 s tool timeout: add toolCallTimeoutMs: {TIMEOUT * 1000} to its config in {path}")
+    entry = DSH_ENTRY.format(command=quoted(cmd[0]), args=quoted(cmd[1:]), ms=TIMEOUT * 1000)
+    try:
+        row = _dsh_row(text)
+        root = yaml.compose(text)
+    except yaml.YAMLError as e:
+        p.status = "manual"
+        p.notes.append(f"{path} is not YAML init can read ({str(e).splitlines()[0][:150]}): add this row by hand:\n{entry}")
+        return
+    if row and not row["plain"]:
+        p.status = "manual"
+        p.notes.append(f"{path} has {row['count']} entries with id mcp-vidx, or one outside an insert list; dsh applies the "
+                       f"last one for an id over the rows before it, so init leaves them as they are: check that the one "
+                       f"dsh applies runs {' '.join(cmd)} with toolCallTimeoutMs: {TIMEOUT * 1000}")
         p.skill(home() / ".agents" / "skills")
         return
-    entry = DSH_ENTRY.format(command=json.dumps(cmd[0]), args=json.dumps(cmd[1:]), ms=TIMEOUT * 1000)
-    body = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-    if not body or [ln.strip() for ln in body] == ["[]"]:
-        new = "\n".join(ln for ln in text.splitlines() if ln.lstrip().startswith("#")) + ("\n" if text.strip() else "") + entry
-    elif body[0].startswith("- "):  # a block list: one more row
+    if row:
+        existing = [row["command"], *row["args"]]
+        if row["command"] is None:
+            p.status = "manual"
+            p.notes.append(f"vidx's row in {path} has no command: set command: {quoted(cmd[0])} and "
+                           f"args: {quoted(cmd[1:])} in its config")
+        elif stale(p, existing, cmd):
+            new = _dsh_repoint(text, row, cmd)
+            if new is None:
+                p.status = "manual"
+                p.notes.append(f"vidx's entry runs {' '.join(map(str, existing))}: set its command to {quoted(cmd[0])} "
+                               f"and args to {quoted(cmd[1:])} in {path}")
+            else:
+                p.write(path, new)
+                moved(p, existing, cmd)
+        elif p.status != "stale":
+            p.notes.append("vidx is already registered")
+        t_ms = row["timeout_ms"]
+        if not row["timeout"]:
+            p.notes.append(f"its entry keeps dsh's 60 s tool timeout: add toolCallTimeoutMs: {TIMEOUT * 1000} to its config in {path}")
+        elif t_ms is None or t_ms < MIN_TIMEOUT * 1000:
+            cur = f"{t_ms // 1000} s" if t_ms is not None else "not a number"
+            p.notes.append(f"its toolCallTimeoutMs is {cur}: set toolCallTimeoutMs: {TIMEOUT * 1000} in {path}")
+        p.skill(home() / ".agents" / "skills")
+        return
+    if root is None:  # empty, or comments only: they stay
+        new = text + ("" if not text or text.endswith("\n") else "\n") + entry
+    elif isinstance(root, yaml.SequenceNode) and not root.value:  # []: only it goes
+        before, after = text[:root.start_mark.index], text[root.end_mark.index:]
+        if (not before or before.endswith("\n")) and after.startswith("\n"):  # its own line goes with it
+            after = after[1:]
+        rest = before + after
+        new = rest + ("" if not rest.strip() or rest.endswith("\n") else "\n") + entry
+    elif isinstance(root, yaml.SequenceNode) and not root.flow_style:  # a block list: one more row
         new = text + ("" if text.endswith("\n") else "\n") + entry
     else:
+        new = None
+    try:
+        got = _dsh_row(new) if new else None
+    except yaml.YAMLError:
+        got = None
+    if not got or [got["command"], *got["args"]] != cmd:
         p.status = "manual"
         p.notes.append(f"{path} is not a block list init can add to: add this row by hand:\n{entry}")
         return
@@ -409,9 +743,9 @@ def run(harnesses: list[str] | None = None, dry_run: bool = False) -> dict:
         p = Plan(name, dry_run)
         try:
             ADAPTERS[name](p, cmd)
-        except (OSError, subprocess.SubprocessError) as e:
+        except Exception as e:  # noqa: BLE001  one harness's odd config must not stop the others
             p.status = "failed"
-            p.notes.append(f"{type(e).__name__}: {e}")
+            p.notes.append(f"{type(e).__name__}: {str(e)[:300]}")
         out.append(p.result())
     return {"command": cmd, "dry_run": dry_run, "harnesses": out,
             "next": "run `vidx doctor` to check the setup; harnesses that load servers per session see vidx in a new one"}

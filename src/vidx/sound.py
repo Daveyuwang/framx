@@ -5,7 +5,6 @@ import json
 import math
 import os
 import re
-import subprocess
 import threading
 from fractions import Fraction
 from pathlib import Path
@@ -14,7 +13,7 @@ import numpy as np
 
 from . import timeline
 from .edit import cache_dir
-from .media import ffmpeg
+from .media import capture, check_cancel, ffmpeg
 
 RATE = 48000   # the mix
 ARATE = 22050  # music analysis
@@ -23,7 +22,7 @@ CEILING = -1.0  # dBFS the mix may peak at
 LIMIT = 6.0     # dB the limiter may take off the loudest peaks to reach the loudness target
 
 
-def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, channels=2) -> np.ndarray:
+def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, channels=2, *, cancel=None) -> np.ndarray:
     """Samples of a file's sound as float32, shaped (n, channels). `seconds` counts in the file, before speed."""
     if not math.isfinite(speed) or speed <= 0:
         raise ValueError(f"speed must be positive, not {speed!r}")
@@ -42,7 +41,7 @@ def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, c
     args = [ffmpeg(), "-v", "error", "-ss", f"{max(0.0, start):.4f}"] + (["-t", f"{seconds:.4f}"] if seconds is not None else []) \
         + ["-i", p, "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
         + ["-ac", str(channels), "-ar", str(rate), "-f", "f32le", "-"]
-    r = subprocess.run(args, capture_output=True)
+    r = capture(args, cancel=cancel)
     if r.returncode:
         raise RuntimeError(f"ffmpeg could not decode the sound of {path}: {r.stderr.decode(errors='replace')[-300:]}")
     return np.frombuffer(r.stdout, dtype=np.float32).reshape(-1, channels).copy()
@@ -114,10 +113,10 @@ def limit(x: np.ndarray, ceiling: float) -> tuple[np.ndarray, float]:
     return x * curve[:, None], round(float(-20 * np.log10(g.min())), 1)
 
 
-def measure(x: np.ndarray) -> tuple[float | None, float | None]:
+def measure(x: np.ndarray, *, cancel=None) -> tuple[float | None, float | None]:
     """Integrated loudness in LUFS (EBU R 128) and true peak in dBFS; None for silence."""
-    r = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "-",
-                        "-af", "ebur128=peak=true", "-f", "null", "-"], input=x.astype(np.float32).tobytes(), capture_output=True)
+    r = capture([ffmpeg(), "-hide_banner", "-nostats", "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "-",
+                        "-af", "ebur128=peak=true", "-f", "null", "-"], input=x.astype(np.float32).tobytes(), cancel=cancel)
     text = r.stderr.decode(errors="replace")
     text = text[text.rfind("Summary:"):]
     i, p = re.search(r"I:\s+(-?[\d.]+) LUFS", text), re.search(r"Peak:\s+(-?[\d.]+) dBFS", text)
@@ -413,7 +412,7 @@ def meter(low: np.ndarray, change: np.ndarray) -> tuple[int, int]:
     return m, int(np.argmax(lift[m]))
 
 
-def music(path) -> dict:
+def music(path, *, cancel=None) -> dict:
     """What a piece of music is made of, cached per file: tempo, beats, bars (3/4 or 4/4), its parts and which
     of them come back, loudness and how it ends."""
     p = Path(path).expanduser().resolve()
@@ -426,11 +425,12 @@ def music(path) -> dict:
             return json.loads(cache.read_text())
         except (OSError, ValueError):
             pass
-    x = decode(p, rate=ARATE, channels=1)[:, 0]
+    x = decode(p, rate=ARATE, channels=1, cancel=cancel)[:, 0]
     duration = len(x) / ARATE
     onset, bass = onsets(x)
     period = tempo_period(onset)
     z = lambda v: v / v.std() if v.std() else v
+    check_cancel(cancel)
     frames = track(z(onset) + 2 * z(bass), period)  # the bass carries the pulse: a kick outweighs an off-beat hat
     times = (frames * HOP + 512) / ARATE  # a frame is centred 512 samples in
     fixed = grid(times) if len(times) >= 8 else None
@@ -442,8 +442,8 @@ def music(path) -> dict:
     beats = [round(float(t), 3) for t in times]
     out = {"source": str(p), "duration": round(duration, 2), "tempo": None, "steady": fixed is not None, "beats": beats,
            "meter": None, "bars": [], "sections": [], "loudness": None, "peak": None, "last_sound": None, "fade_out": 0.0}
-    full = decode(p)
-    out["loudness"], out["peak"] = measure(full)
+    full = decode(p, cancel=cancel)
+    out["loudness"], out["peak"] = measure(full, cancel=cancel)
     hop = RATE // 10
     env = 20 * np.log10(np.sqrt((full[:len(full) // hop * hop].reshape(-1, hop, full.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
     if len(env):

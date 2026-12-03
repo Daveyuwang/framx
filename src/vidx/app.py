@@ -330,6 +330,28 @@ def known_path(path: str) -> bool:
             or p == clips_root)
 
 
+def app_state_path() -> Path:
+    return edit.cache_dir() / "app.json"
+
+
+def running_app(route: str = "", eid: str = "") -> str | None:
+    """If a standalone `vidx app` process is alive on localhost, return its URL for `route`."""
+    path = app_state_path()
+    if not path.is_file():
+        return None
+    try:
+        info = json.loads(path.read_text())
+        pid, port, key = int(info["pid"]), int(info["port"]), str(info["key"])
+        os.kill(pid, 0)
+        import socket
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            pass
+    except (OSError, ValueError, KeyError):
+        return None
+    q = f"k={key}" + (f"&eid={urllib.parse.quote(eid)}" if eid else "")
+    return f"http://127.0.0.1:{port}/?{q}" + (f"#{route}" if route else "")
+
+
 class App:
     """One server per process; the MCP server starts it on the first review call."""
 
@@ -337,6 +359,9 @@ class App:
         self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
         self.proposals = {}
         self.models = {}  # the model of the harness session that opened the app, per agent
+        self._waiter_lock = threading.Lock()
+        self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
+        self._published = False
 
     def use_model(self, model: str):
         """Runs this app starts with that agent use the model of the session that opened it: a Claude model for Claude
@@ -350,20 +375,78 @@ class App:
             self.models[agent] = m
 
     def start(self, port=0) -> int:
-        if not self.server:
-            self.server = ThreadingHTTPServer(("127.0.0.1", port), handler(self))
-            self.server.daemon_threads = True
-            threading.Thread(target=self.server.serve_forever, daemon=True).start()
-            threading.Thread(target=runs.statuses, daemon=True).start()  # so the first page has them ready
-        return self.server.server_address[1]
+        if self.server is not None:
+            return self.server.server_address[1]
+        with self.lock:
+            if not self.server:
+                self.server = ThreadingHTTPServer(("127.0.0.1", port), handler(self))
+                self.server.daemon_threads = True
+                threading.Thread(target=self.server.serve_forever, daemon=True).start()
+                threading.Thread(target=runs.statuses, daemon=True).start()  # so the first page has them ready
+            return self.server.server_address[1]
 
-    def url(self, route="", port=0) -> str:
-        return f"http://127.0.0.1:{self.start(port)}/?k={self.key}" + (f"#{route}" if route else "")
+    def publish(self) -> None:
+        """Record this standalone app's localhost port and key (mode 0600) so MCP sessions can reuse it."""
+        port = self.start()
+        path = app_state_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"pid": os.getpid(), "port": port, "key": self.key}))
+        tmp.chmod(0o600)
+        os.replace(tmp, path)
+        self._published = True
 
-    def clip_url(self, output, port=0) -> str:
+    def unpublish(self) -> None:
+        if not self._published:
+            return
+        path = app_state_path()
+        try:
+            if path.is_file() and json.loads(path.read_text()).get("pid") == os.getpid():
+                path.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass
+        self._published = False
+
+    def register_waiter(self, clip_id: str, eid: str):
+        if not eid:
+            raise ValueError("a review ID is required")
+        now = time.monotonic()
+        with self._waiter_lock:
+            self._waiters = {k: v for k, v in self._waiters.items() if v[1] > now}
+            self._waiters.setdefault((clip_id, eid), (threading.Event(), now + 1800))
+
+    def has_waiter(self, clip_id: str, eid: str) -> bool:
+        with self._waiter_lock:
+            return (clip_id, eid) in self._waiters
+
+    def wait_done(self, clip_id: str, eid: str, timeout: float) -> bool:
+        with self._waiter_lock:
+            row = self._waiters.get((clip_id, eid))
+        if row is None:
+            raise LookupError("unknown review")
+        return row[0].wait(min(10, max(0, timeout)))
+
+    def unregister_waiter(self, clip_id: str, eid: str):
+        with self._waiter_lock:
+            self._waiters.pop((clip_id, eid), None)
+
+    def notify_done(self, clip_id: str, eid: str | None = None) -> int:
+        with self._waiter_lock:
+            hits = [event for (cid, key), (event, expires) in self._waiters.items()
+                    if cid == clip_id and (not eid or key == eid) and expires > time.monotonic()]
+            if len(hits) != 1 or hits[0].is_set():
+                return 0
+            hits[0].set()
+            return 1
+
+    def url(self, route="", port=0, eid: str = "") -> str:
+        q = f"k={self.key}" + (f"&eid={urllib.parse.quote(eid)}" if eid else "")
+        return f"http://127.0.0.1:{self.start(port)}/?{q}" + (f"#{route}" if route else "")
+
+    def clip_url(self, output, port=0, eid: str = "") -> str:
         out = str(Path(output).expanduser().resolve())
         review.record(out)
-        return self.url(f"/clip/{uid(out)}", port)
+        return self.url(f"/clip/{uid(out)}", port, eid=eid)
 
 
 def open_page(url: str) -> bool:
@@ -494,6 +577,17 @@ def handler(app: App):
                     return self.send_json({"ok": True})
                 return self.send_json(run.view())
             if what == "clips" and rid:
+                if sub == "wait":
+                    if post:
+                        body = self.body()
+                        if body.get("close"):
+                            app.unregister_waiter(rid, body["eid"])
+                        else:
+                            clip(rid)
+                            app.register_waiter(rid, body["eid"])
+                        return self.send_json({"ok": True})
+                    done = app.wait_done(rid, query["eid"][0], float(query.get("timeout", ["5"])[0]))
+                    return self.send_json({"done": done})
                 c = clip(rid)
                 if sub is None:
                     return self.send_json(clip_state(rid))
@@ -525,7 +619,11 @@ def handler(app: App):
                             # Rendering and the review log have already succeeded. Retry just the check.
                             r["check_error"] = str(err)
                     r["state"] = clip_state(rid)
+                    app.notify_done(rid, body.get("eid"))
                     return self.send_json(r)
+                if sub == "done" and post:
+                    body = self.body()
+                    return self.send_json({"ok": True, "notified": app.notify_done(rid, body.get("eid"))})
                 if sub == "export" and post:
                     from .export import export
                     with app.lock:  # not while a save renders this clip again
