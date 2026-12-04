@@ -166,6 +166,36 @@ class TestBlend(IsolatedTestCase):
         pts = re.findall(r"\[showinfo@backdrop [^\]]+\] n:\s*\d+ pts:\s*(\d+)", result.stderr)
         self.assertEqual(list(map(int, pts)), [16, 17, 18])
 
+    def test_early_foreground_eof_stops_chroma_conversion(self):
+        short = self.media_dir / "two-seconds.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x64:r=30:d=2",
+                        "-c:v", "png", str(short)], check=True)
+        tl = {**self.tl, "fps": 30, "video": [{"color": "#26384d", "duration": 30}]}
+
+        def trace(layers, bounds):
+            n = timeline.normalize({**tl, "overlays": layers})
+            pic, origin = render.picture_window(n, *bounds) if bounds else (n, 0)
+            inputs, graph = render.graph(pic, origin=origin)
+            graph = graph.replace("[region0]crop=", "[region0]showinfo@up=checksum=0,crop=")
+            graph = graph.replace("scale=flags=area,", "showinfo@down=checksum=0,scale=flags=area,")
+            result = subprocess.run([media.ffmpeg(), "-v", "info", *inputs, "-filter_complex", graph,
+                                     "-map", "[vout]", "-f", "framemd5", "-"], text=True, capture_output=True, check=True)
+            pts = re.findall(r"\[showinfo@(up|down) [^\]]+\] n:\s*\d+ pts:\s*(-?\d+)", result.stderr)
+            return result.stdout, {stage: [int(t) for name, t in pts if name == stage] for stage in ("up", "down")}
+
+        for mode in ("add", "normal"):
+            for filters, bounds in (("format=rgba", None), ("select=0", None), ("format=rgba", (600, 900))):
+                with self.subTest(mode=mode, filters=filters, bounds=bounds):
+                    layer = {"source": str(short), "start": 2, "box": [0, 0, 1, 1], "blend": mode, "filters": filters}
+                    visible = filters != "select=0" and not bounds
+                    reference = [{**layer, "end": 4}] if visible else []
+                    output, pts = trace([layer], bounds)
+                    self.assertEqual(output, trace(reference, bounds)[0])
+                    expected = list(range(60, 120)) if visible else []
+                    self.assertEqual(pts["down"], expected)
+                    self.assertEqual(pts["up"][:len(expected)], expected)
+                    self.assertLessEqual(len(pts["up"]), len(expected) + 5)  # bounded framesync lookahead
+
     def test_primary_sequence_resizes_only_visible_colour(self):
         seq = {"pattern": str(self.media_dir / "layer-%d.png"), "count": 1, "fps": 1}
         self.pixels[:, :17, 3] = 0
@@ -183,6 +213,20 @@ class TestBlend(IsolatedTestCase):
                 np.testing.assert_allclose(rgb[4], [0, 0, 255], atol=3)
                 np.testing.assert_allclose(rgb[50], (self.ink + [0, 0, 255]) / 2, atol=3)
                 np.testing.assert_allclose(rgb[108], self.ink, atol=3)
+
+    def test_primary_sequence_applies_coverage_before_chroma_subsampling(self):
+        seq = {"pattern": str(self.media_dir / "stripes-%d.png"), "count": 1, "fps": 1}
+        stripes = np.full((64, 128, 4), [255, 0, 0, 255], np.uint8)
+        stripes[:, ::2, 3] = 0
+        Image.fromarray(stripes).save(seq["pattern"] % 0)
+        red = self.media_dir / "red.png"
+        Image.new("RGB", (128, 64), "red").save(red)
+        for name, options in (("crop", {"fit": "crop"}), ("pad", {"fit": "pad", "background": str(red)}),
+                              ("split-zoom", {"focus": [[0.25, 0.5], [0.75, 0.5]], "zoom": [1, 1.4]})):
+            with self.subTest(name=name):
+                self.tl["video"] = [{"sequence": seq, "background": "#ff0000", **options}]
+                got = self.frames(f"primary-stripes-{name}", [], (0, 10))
+                np.testing.assert_allclose(got, np.broadcast_to([255, 0, 0], got.shape), atol=3)
 
     def test_opaque_sequence_keeps_ordinary_image_scaling(self):
         path = self.media_dir / "rgb-0.png"

@@ -432,7 +432,7 @@ def lifted(block: list | None, H: str, h: str) -> str:
         return centred
     lo, hi = block[0] - 0.02, block[1] + 0.02
     up, down = f"{lo:.4f}*{H}-{h}", f"min({hi:.4f}*{H},{H})-{h}"
-    return f"'if(between(({H}+{h})/2,{lo:.4f}*{H},{hi:.4f}*{H}),if(gte({up},0.06*{H}),{up},{down}),{centred})'"
+    return f"if(between(({H}+{h})/2,{lo:.4f}*{H},{hi:.4f}*{H}),if(gte({up},0.06*{H}),{up},{down}),{centred})"
 
 
 def picture_window(n, first, end):
@@ -512,11 +512,13 @@ def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tupl
         parts += [f"{bg}[patch{k}]", f"{fg}[covered{k}]"]
     else:
         ffmpeg_mode = "addition" if mode == "add" else mode
-        parts += [f"{bg},split[patch{k}][rgb{k}]", f"[rgb{k}]format=gbrp[back{k}]",
+        # Match the foreground's preroll at PTS -1, even for a preview starting after its EOF.
+        parts += [f"{bg},split[patch{k}][rgb{k}]", f"[rgb{k}]format=gbrp,tpad=start=1,setpts='if(N,PTS-1,-1)'[back{k}]",
                   f"{fg},split[col{k}][matte{k}]", f"[col{k}]format=gbrp[front{k}]", f"[matte{k}]alphaextract[alpha{k}]",
-                  f"[back{k}][front{k}]blend=all_mode={ffmpeg_mode}:eof_action=pass,format=rgba[mixed{k}]",
+                  f"[back{k}][front{k}]blend=all_mode={ffmpeg_mode}:shortest=1,format=rgba[mixed{k}]",
                   f"[mixed{k}][alpha{k}]alphamerge=shortest=1[covered{k}]"]
-    parts.append(f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:eof_action=pass,"
+    # End the converted patch with its foreground. The outer overlay passes through the remaining backdrop.
+    parts.append(f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:shortest=1,"
                  f"scale=flags=area,format=yuv420p[layer{k}]")
     parts.append(f"[under{k}][layer{k}]overlay=x={left}:y={top}:eof_action=pass[b{k}]")
     return f"b{k}"
@@ -558,30 +560,35 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         return (f"scale={round(cw * k / 2) * 2}:{round(ch * k / 2) * 2}:force_original_aspect_ratio=increase,"
                 f"crop={cw}:{ch}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'")
 
-    def zoomed(z: list, fx, fy, zw: int, zh: int, frames: int) -> str:
+    def zoomed(z: list, fx, fy, zw: int, zh: int, frames: int, associated=False) -> str:
         """A push in or out over the clip, from z[0] to z[1], toward the focus point."""
-        return (f"scale={2 * zw}:{2 * zh},zoompan=z='{z[0]}+({z[1]}-{z[0]})*on/{max(1, frames - 1)}':x='(iw-iw/zoom)*{fx}'"
+        # Keep coverage and colour at full resolution and avoid ringing on sharp alpha edges.
+        scale = f"scale={2 * zw}:{2 * zh}" + (":flags=bilinear,format=yuva444p" if associated else "")
+        return (f"{scale},zoompan=z='{z[0]}+({z[1]}-{z[0]})*on/{max(1, frames - 1)}':x='(iw-iw/zoom)*{fx}'"
                 f":y='(ih-ih/zoom)*{fy}':d=1:s={zw}x{zh}:fps={rate}")
 
     def placed(label: str, f: str, c: dict, tag: str, associated=False) -> str:
         """The picture brought by `f` to a size that leaves part of the frame, lifted clear of the captions, over the
         clip's background: a colour, a blurred copy of the picture, or a picture file."""
         bg = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
+        x, y = "(W-w)/2", lifted(block, "H", "h")
+        options = ""
         if associated:
             f += "," + UNPREMULTIPLY
+            # Keep placement on the delivery grid, but composite coverage before subsampling colour.
+            x, y = f"2*trunc(({x})/2)", f"2*trunc(({y})/2)"
+            options = ":format=yuv444:alpha=straight,scale=flags=area,format=yuv420p"
         if bg.startswith("#"):  # a colour source rather than pad, so the colour shows through a transparent picture too
             pic = source({"kind": "color", "color": bg, "frames": c["frames"]})
-            parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},setsar=1[{tag}bg];{label}{f}[{tag}fg];"
-                         f"[{tag}bg][{tag}fg]overlay=(W-w)/2:{lifted(block, 'H', 'h')}[{tag}f]")
+            parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},setsar=1[{tag}bg];{label}{f}[{tag}fg]")
         elif bg == "blur":
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
-                         f"boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];[{tag}b]{f}[{tag}fg];"
-                         f"[{tag}bg][{tag}fg]overlay=(W-w)/2:{lifted(block, 'H', 'h')}[{tag}f]")
+                         f"boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];[{tag}b]{f}[{tag}fg]")
         else:
             pic = source({"kind": "image", "image": bg, "frames": c["frames"]})
             parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},scale={w}:{h}:force_original_aspect_ratio=increase,"
-                         f"crop={w}:{h},setsar=1[{tag}bg];{label}{f}[{tag}fg];[{tag}bg][{tag}fg]overlay=(W-w)/2:"
-                         f"{lifted(block, 'H', 'h')}[{tag}f]")
+                         f"crop={w}:{h},setsar=1[{tag}bg];{label}{f}[{tag}fg]")
+        parts.append(f"[{tag}bg][{tag}fg]overlay=x='{x}':y='{y}'{options}[{tag}f]")
         return f"[{tag}f]"
 
     def fitted(label: str, c: dict, tag: str, associated: bool) -> str:
@@ -595,7 +602,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             sizes = [(w, a), (w, h - a)] if stacked else [(a, h), (w - a, h)]
             z = c.get("zoom")
             steady = z and z[0] == z[1]  # a tighter crop centred on the point; a push in or out goes toward it
-            each = [cropped(x, y, pw, ph, z[0] if steady else 1.0) + (f",{zoomed(z, x, y, pw, ph, c['frames'])}" if z and not steady else "")
+            each = [cropped(x, y, pw, ph, z[0] if steady else 1.0) + (f",{zoomed(z, x, y, pw, ph, c['frames'], associated)}" if z and not steady else "")
                     for (x, y), (pw, ph) in zip(c["focus"], sizes)]
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]{each[0]}[{tag}p];[{tag}b]{each[1]}[{tag}q];"
                          f"[{tag}p][{tag}q]{'vstack' if stacked else 'hstack'}[{tag}split]")
@@ -774,12 +781,17 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:
             f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
-        parts.append(f"[{i}:v:0]{','.join(f)},{clock},setpts=PTS-STARTPTS+{first}+{skip}[o{k}]")
+        foreground = f"[{i}:v:0]{','.join(f)},{clock}"
         if opaque_normal:
+            parts.append(f"{foreground},setpts=PTS-STARTPTS+{first + skip}[o{k}]")
             parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='{enable}'"
                          f":eof_action=pass[b{k}]")
             cur = f"b{k}"
         else:
+            # Framesync needs a first sample to recognize an empty secondary stream's EOF.
+            # Put a transparent frame before the timeline, then retain the filtered frame spacing.
+            parts.append(f"{foreground},tpad=start=1:color=black@0,"
+                         f"setpts='if(eq(N,0),-1,if(eq(N,1),{first + skip},PREV_OUTPTS+(PTS-PREV_INPTS)))'[o{k}]")
             cur = blend_window(cur, k, mode, (bx, by, bw, bh), first, end)
     parts.append(f"[{cur}]null[vout]")
     return ins, ";".join(parts)
