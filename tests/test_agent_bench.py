@@ -74,14 +74,21 @@ class TestAgentBench(unittest.TestCase):
         self.assertEqual(data["summary"]["framx"]["judge_wins"], 1)
         self.assertEqual(data["summary"]["judge_split_or_same"], 0)
 
-    def test_render_call_counts_exclude_validation_and_separate_range_previews(self):
+    def test_render_counts_match_successful_results_to_each_mode(self):
         log = self.out / "log.jsonl"
-        blocks = [{"type": "tool_use", "name": tool, "input": args} for tool, args in (
+        tools = [
             ("mcp__vidx__render", {}), ("mcp__framx__render", {"draft": True}),
             ("mcp__framx__render", {"preview_frames": [0, 24]}),
-            ("mcp__framx__render", {"dry_run": True, "preview_frames": [0, 24]}), ("Bash", {}))]
+            ("mcp__framx__render", {"dry_run": True, "preview_frames": [0, 24]}), ("Bash", {}),
+            ("mcp__framx__render", {}), ("mcp__framx__render", {"preview_frames": [0, 8]})]
+        blocks = [{"type": "tool_use", "id": str(i), "name": tool, "input": args} for i, (tool, args) in enumerate(tools)]
         event = {"type": "assistant", "message": {"content": blocks}}
-        log.write_text(json.dumps(event) + "\n" + json.dumps({**event, "type": "user"}) + "\n")
+        results = [{"type": "tool_result", "tool_use_id": str(i), "content": [{"type": "text", "text": "done"}]}
+                   for i in (4, 3, 2, 1, 0)]
+        results.append({"type": "tool_result", "tool_use_id": "5", "is_error": True, "content": "FFmpeg failed"})
+        # One unanswered preview, an unrelated tool and replayed stream events.
+        response = {"type": "user", "message": {"content": results}}
+        log.write_text("\n".join(map(json.dumps, [event, response, event, response])))
         self.assertEqual(bench.render_calls(log), {"full": 2, "range": 1, "dry_run": 1})
 
     def test_skill_links_resolve_in_each_tool_arms_working_directory(self):

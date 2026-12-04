@@ -506,25 +506,33 @@ def main():
 
 
 def render_calls(log):
-    """Count timeline encodes separately from range previews and validation-only calls."""
+    """Count completed MCP renders by mode, matching successful results to their requests."""
     if not log.is_file():
         return {}
-    calls = {"full": 0, "range": 0, "dry_run": 0}
+    requests, succeeded = {}, set()
     with log.open() as stream:
         for line in stream:
-            if "__render" not in line:
+            if "__render" not in line and '"tool_result"' not in line:
                 continue
             try:
                 event = json.loads(line)
             except ValueError:
                 continue
-            if event.get("type") != "assistant":
+            blocks = event.get("message", {}).get("content")
+            if not isinstance(blocks, list):
                 continue
-            for block in event["message"]["content"]:
-                if block.get("type") == "tool_use" and block.get("name") in ("mcp__framx__render", "mcp__vidx__render"):
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                if event.get("type") == "assistant" and block.get("type") == "tool_use" and block.get("id") \
+                        and block.get("name") in ("mcp__framx__render", "mcp__vidx__render"):
                     args = block.get("input", {})
-                    mode = "dry_run" if args.get("dry_run") else "range" if args.get("preview_frames") else "full"
-                    calls[mode] += 1
+                    requests[block["id"]] = "dry_run" if args.get("dry_run") else "range" if args.get("preview_frames") else "full"
+                elif event.get("type") == "user" and block.get("type") == "tool_result" and not block.get("is_error"):
+                    succeeded.add(block.get("tool_use_id"))
+    calls = {"full": 0, "range": 0, "dry_run": 0}
+    for key in requests.keys() & succeeded:
+        calls[requests[key]] += 1
     return calls
 
 
