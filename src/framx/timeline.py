@@ -23,6 +23,7 @@ Times in clips are seconds of the source; overlays and audio use seconds of the 
 """
 import math
 import re
+import shlex
 from fractions import Fraction
 from pathlib import Path
 
@@ -36,6 +37,38 @@ IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif")
 DUCK = {"by": 12.0, "attack": 0.15, "release": 0.6}
 LOUDNESS = -14.0  # LUFS, what YouTube, TikTok and Spotify play back at
 UNDER = 18.0      # dB a music track sits under the voices when the timeline does not say
+
+
+def keeps_audio_timing(filters: str | None) -> bool:
+    """Whether source word and beat times can be reused after this simple FFmpeg filter chain."""
+    if filters is None or filters == "":
+        return True
+    if not isinstance(filters, str) or any(c in filters for c in ";[]"):
+        return False
+    # FFmpeg separates filters on commas outside single quotes (volume expressions often contain commas).
+    chain = shlex.shlex(filters, posix=True)
+    chain.whitespace, chain.whitespace_split, chain.quotes, chain.commenters = ",", True, "'", ""
+    try:
+        parts = list(chain)
+    except ValueError:
+        return False
+    for part in parts:
+        name, _, args = part.strip().partition("=")
+        if name in ("acompressor", "afade", "anull", "pan", "volume"):
+            continue
+        if name not in ("bass", "equalizer", "highpass", "lowpass", "treble"):
+            return False
+        # Biquads can introduce a block delay. Accept a positional frequency or named tone controls.
+        for i, opt in enumerate(args.split(":") if args else []):
+            key, _, value = opt.strip().partition("=")
+            if key in ("b", "blocksize") and value == "0":
+                continue
+            if i == 0 and re.fullmatch(r"[0-9.]+[kK]?", key):
+                continue
+            if key not in ("f", "frequency", "t", "width_type", "w", "width", "p", "poles", "g", "gain",
+                           "m", "mix", "c", "channels", "n", "normalize", "a", "transform", "r", "precision", "enable"):
+                return False
+    return True
 
 
 def num(v, what: str, lo: float | None = None, hi: float | None = None) -> float:
@@ -404,6 +437,8 @@ def normalize(tl: dict) -> dict:
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture; put sound under \"audio\"")
             out["source"], out["hdr"] = src["path"], src["hdr"]
+            if "alpha_decoder" in src:
+                out["alpha_decoder"] = src["alpha_decoder"]
             if "at" in c:
                 out.update(kind="freeze", at=num(c["at"], f"{what} at", 0, src["duration"]),
                            exact=exact(num(c.get("duration", 2), f"{what} duration", 0.04, 600)))
@@ -473,11 +508,14 @@ def normalize(tl: dict) -> dict:
         a = next((a for a in tl.get("audio") or [] if isinstance(a, dict) and a.get("source") and a.get("role", "music") == "music"), None)
         if not a:
             raise ValueError('snap: it moves the cuts onto the beats of a music track, and "audio" has none')
+        if not keeps_audio_timing(a.get("filters")):
+            raise ValueError("snap: the first music track's filters cannot reuse the source beat times. "
+                             "Use start, in or speed to place beats, or apply the filters to a new audio file first.")
         from .sound import music
         f = lambda v: Fraction(str(v))
         start = f(num(a.get("start", 0), "the music start", 0))
         cut = f(num(a.get("in", 0), "the music in", 0))
-        speed = f(num(a.get("speed", 1), "the music speed", 0.5, 2))
+        speed = f(num(a.get("speed", 1), "the music speed", 0.25, 4))
         src_info = info(a["source"], "the music")
         if not src_info["audio"]:
             raise ValueError(f"snap: {Path(src_info['path']).name} has no sound")
@@ -617,8 +655,17 @@ def normalize(tl: dict) -> dict:
             src = info(o.get("source") or o.get("image"), what)
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
+            fit = o.get("fit", "contain")
+            if fit not in ("contain", "cover"):
+                raise ValueError(f'{what}: fit: give "contain" or "cover"')
+            filters = o.get("filters")
+            if filters is not None and not isinstance(filters, str):
+                raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
             out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"], box=box_of(o, what, [0.6, 0.6, 0.35, 0.35]),
+                       fit=fit, filters=filters,
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
+            if "alpha_decoder" in src:
+                out["alpha_decoder"] = src["alpha_decoder"]
             out["in"] = num(o.get("in", 0), f"{what} in", 0, None if src["still"] else src["duration"])
         else:
             raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
@@ -638,7 +685,10 @@ def normalize(tl: dict) -> dict:
         if s >= duration:
             raise ValueError(f"{what}: starts at {s:g} s, after the video ends at {duration:.2f} s")
         cut = num(a.get("in", 0), f"{what} in", 0, src["duration"])
-        speed = num(a.get("speed", 1), f"{what} speed", 0.5, 2)
+        speed = num(a.get("speed", 1), f"{what} speed", 0.25, 4)
+        filters = a.get("filters")
+        if filters is not None and not isinstance(filters, str):
+            raise ValueError(f"{what}: filters must be an ffmpeg audio filter string")
         have = (src["duration"] - cut) / speed
         loop = bool(a.get("loop"))
         e = num(a["end"], f"{what} end", 0) if a.get("end") is not None else (duration if loop else min(duration, s + have))
@@ -659,7 +709,7 @@ def normalize(tl: dict) -> dict:
             UNDER if role == "music" and "gain" not in a and voices else None  # with no voices it keeps its own level
         audio.append({"source": src["path"], "start": round(s, 3), "end": round(e, 3), "in": round(cut, 3), "speed": speed,
                       "gain": num(a.get("gain", 0), f"{what} gain", -60, 24), "under": under, "loop": loop, "role": role,
-                      "duck": duck or None,
+                      "duck": duck or None, "filters": filters,
                       "fade_in": num(a.get("fade_in", 0), f"{what} fade_in", 0, 30),
                       "fade_out": num(a.get("fade_out", 0), f"{what} fade_out", 0, 30)})
     loud = tl.get("loudness", LOUDNESS)

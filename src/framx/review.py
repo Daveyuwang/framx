@@ -105,7 +105,7 @@ def state(out: str) -> dict:
     audio = []
     for k, (a, note) in enumerate(zip(n["audio"], rec["sound"]["tracks"])):
         try:
-            m = sound.music(a["source"]) if a["role"] == "music" else None
+            m = sound.music(a["source"]) if a["role"] == "music" and timeline.keeps_audio_timing(a.get("filters")) else None
         except (OSError, RuntimeError):
             m = None  # the file moved since: the clip still opens, without beat lines
         place = lambda times: [round(a["start"] + (t - a["in"]) / a["speed"], 3) for t in times

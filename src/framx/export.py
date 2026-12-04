@@ -12,7 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import edit, timeline
-from .media import ffmpeg, probe, rate, sdr
+from .media import ffmpeg, probe, rate, sdr, video_input
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
 ROLES = {"music": "music", "voice": "dialogue", "effect": "effects"}
@@ -67,8 +67,10 @@ class Files:
 def grab(path: str, t: float, dest: Path):
     """The frame on screen at time t, as the render holds it: the last one shown up to t."""
     lead = min(max(0.0, t), 0.5)
-    r = subprocess.run([ffmpeg(), "-v", "error", "-y", "-ss", f"{t - lead:.6f}", "-t", f"{lead + 0.001:.6f}", "-i", path,
-                        "-vf", f"reverse{sdr(probe(path).get('hdr'))}", "-frames:v", "1", str(dest)], capture_output=True, text=True)
+    info = probe(path)
+    r = subprocess.run([ffmpeg(), "-v", "error", "-y", "-ss", f"{t - lead:.6f}", "-t", f"{lead + 0.001:.6f}", *video_input(path, info),
+                        "-vf", f"reverse{sdr(info['hdr'], alpha=bool(info.get('alpha_decoder')))}", "-frames:v", "1", str(dest)],
+                       capture_output=True, text=True)
     if r.returncode or not dest.exists():
         raise RuntimeError(f"could not take a still of {Path(path).name} at {t:.2f} s: {r.stderr[-300:]}")
 
@@ -133,6 +135,14 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         out.append(f"Push-ins are left out ({clips(lambda c: c.get('zoom'))}).")
     if any(c.get("look") or c.get("filters") for c in video) or n.get("filters"):
         out.append("Colour looks and ffmpeg filters are left out: grade in the editor.")
+    for k, o in enumerate(n["overlays"], 1):
+        if o.get("filters"):
+            out.append(f"Reapply overlay {k}'s ffmpeg filters in the editor: {o['filters']}.")
+        if o.get("fit") == "cover":
+            out.append(f"Scale and crop overlay {k} to fill its box as it does in the render.")
+    for k, a in enumerate(n["audio"], 1):
+        if a.get("filters"):
+            out.append(f"Reapply audio track {k}'s ffmpeg filters in the editor: {a['filters']}.")
     if any(c["kind"] == "clip" and c["reverse"] for c in video):
         out.append(f"{clips(lambda c: c['kind'] == 'clip' and c['reverse']).capitalize()} play forward here; framx played them reversed.")
     if any(timeline.split(c) for c in video):

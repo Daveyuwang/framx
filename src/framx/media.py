@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from concurrent.futures import CancelledError
+from concurrent.futures import CancelledError, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import numpy as np
@@ -54,23 +54,23 @@ def capture(args, *, cancel=None, input=None, text=False, env=None, timeout=None
     check_cancel(cancel)
     deadline = time.monotonic() + timeout if timeout is not None else None
     with subprocess.Popen(args, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text, env=env, start_new_session=True) as proc:
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text, env=env, start_new_session=True) as proc, \
+            ThreadPoolExecutor(max_workers=1) as io:
         try:
-            while True:
+            # One communicate call owns all three pipes until EOF, even when a large stdin write blocks.
+            transfer = io.submit(proc.communicate, input)
+            while not transfer.done():
                 check_cancel(cancel)
-                if deadline is not None and time.monotonic() >= deadline:
+                delay = 0.2 if deadline is None else min(0.2, deadline - time.monotonic())
+                if delay <= 0:
                     raise subprocess.TimeoutExpired(args, timeout)
-                try:
-                    stdout, stderr = proc.communicate(input=input, timeout=0.2)
-                    break
-                except subprocess.TimeoutExpired:
-                    input = None  # communicate resumes the pending write and reads on its next call
+                wait([transfer], timeout=delay)
+            stdout, stderr = transfer.result()
         except BaseException:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)  # swiftc can start its own compiler process
             except ProcessLookupError:
                 pass
-            proc.communicate()
             raise
         check_cancel(cancel)
         result = subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
@@ -144,12 +144,22 @@ def probe(path, *, cancel=None) -> dict:
             w, h = h, w
         info.update(width=w, height=h, fps=float(v[3]) if v[3] else None)
     codec = re.search(r"^\s*Stream #[^\n]*?: Video: (?!.*attached pic)(\w+)[^\n]*", err, re.M)
+    if codec and codec[1] in ("vp8", "vp9"):
+        metadata = err[codec.end():].split("\n  Stream #", 1)[0]
+        if re.search(r"^\s*alpha_mode\s*:\s*1\s*$", metadata, re.I | re.M):
+            info["alpha_decoder"] = "libvpx" if codec[1] == "vp8" else "libvpx-vp9"
     hdr = re.search(r"\((?:(?:tv|pc), )?([\w-]+)/([\w-]+)/(arib-std-b67|smpte2084)\b", codec[0]) if codec else None
     info["hdr"] = f"{hdr[1].replace('unknown', 'bt2020nc')}/{hdr[2].replace('unknown', 'bt2020')}/{hdr[3]}" if hdr else None
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)
     picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
     info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
     return info
+
+
+def video_input(path, info: dict) -> list[str]:
+    """Input arguments for a picture stream. FFmpeg's native VP8/VP9 decoders discard WebM alpha."""
+    decoder = ["-c:v:0", info["alpha_decoder"]] if info.get("alpha_decoder") else []
+    return [*decoder, "-i", str(path)]
 
 
 def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[int, int]:
@@ -162,7 +172,7 @@ def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[
 
 @functools.lru_cache(maxsize=256)
 def _filtered_size(path: str, mtime: int, at: float, filters: str) -> tuple[int, int]:
-    r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{at:.3f}", "-i", path, "-frames:v", "1", "-vf", filters,
+    r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{at:.3f}", *video_input(path, probe(path)), "-frames:v", "1", "-vf", filters,
                         "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True)
     m = re.match(rb"P[56]\s+(\d+)\s+(\d+)\s", r.stdout)
     if r.returncode or not m:
@@ -171,15 +181,16 @@ def _filtered_size(path: str, mtime: int, at: float, filters: str) -> tuple[int,
     return int(m[1]), int(m[2])
 
 
-def sdr(hdr: str | None) -> str:
+def sdr(hdr: str | None, *, alpha: bool = False) -> str:
     """The filters, each after a comma, that bring a picture with probe's "hdr" colours to SDR BT.709: what
     every framx render shows and what it looks at. Nothing for an SDR picture."""
     if not hdr:
         return ""
     matrix, primaries, transfer = hdr.split("/")
     npl, curve = TONEMAP[transfer]
+    linear, output = ("gbrapf32le", "yuva420p") if alpha else ("gbrpf32le", "yuv420p")
     return (f",setparams=colorspace={matrix}:color_primaries={primaries}:color_trc={transfer},zscale=t=linear:npl={npl},"
-            f"format=gbrpf32le,zscale=p=bt709,tonemap={curve},zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+            f"format={linear},zscale=p=bt709,tonemap={curve},zscale=t=bt709:m=bt709:r=tv,format={output}")
 
 
 def rate(fps: float) -> str:

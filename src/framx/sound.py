@@ -51,6 +51,16 @@ def fit(x: np.ndarray, n: int) -> np.ndarray:
     return x[:n] if len(x) >= n else np.concatenate([x, np.zeros((n - len(x), x.shape[1]), np.float32)])
 
 
+def filter_track(x: np.ndarray, filters: str, source: str, *, cancel=None) -> np.ndarray:
+    """Shape one placed stereo track continuously across loop seams, keeping its timeline slot."""
+    pcm = ["-f", "f32le", "-ar", str(RATE), "-ac", "2"]
+    r = capture([ffmpeg(), "-v", "error", *pcm, "-i", "-", "-af", filters, "-t", f"{len(x) / RATE:.9f}",
+                 *pcm, "-"], input=memoryview(x.ravel()).cast("B"), cancel=cancel)
+    if r.returncode:
+        raise ValueError(f"audio filters for {Path(source).name}: {r.stderr.decode(errors='replace')[-400:]}")
+    return fit(np.frombuffer(r.stdout, dtype=np.float32).reshape(-1, 2).copy(), len(x))
+
+
 def ramp(x: np.ndarray, fade_in: int, fade_out: int):
     """Linear fades over the first and last samples, in place."""
     a, b = min(fade_in, len(x)), min(fade_out, len(x))
@@ -145,10 +155,11 @@ def spans(on: np.ndarray, rate: float) -> list[list[float]]:
     return [[round(a / rate, 2), round(b / rate, 2)] for a, b in zip(edges[::2], edges[1::2])]
 
 
-def mix(n: dict, voices: bool = False) -> tuple:
+def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
     """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it; with `voices`, also the
     voices alone (the clips' own sound and voice tracks) at the level they have in the mix, for a waveform of the
     speech that music does not fill."""
+    check_cancel(cancel)
     fps = Fraction(n["fps"])
     at = lambda frame: round(frame / fps * RATE)
     total = at(n["frames"])
@@ -166,7 +177,7 @@ def mix(n: dict, voices: bool = False) -> tuple:
         if c["kind"] != "clip" or c["mute"]:
             continue
         s, e = at(c["start"]), at(last["start"] + last["frames"])
-        x = fit(decode(c["source"], c["in"], last["out"] - c["in"], c["speed"], c["reverse"]), e - s) * gain(c["gain"])
+        x = fit(decode(c["source"], c["in"], last["out"] - c["in"], c["speed"], c["reverse"], cancel=cancel), e - s) * gain(c["gain"])
         nxt = video[run[-1] + 1] if run[-1] + 1 < len(video) else None
         ramp(x, at(c["transition"]["frames"]) if c["transition"] else click,
              at(nxt["transition"]["frames"]) if nxt and nxt["transition"] else click)
@@ -175,28 +186,30 @@ def mix(n: dict, voices: bool = False) -> tuple:
     for o in n["overlays"]:
         if o["kind"] == "media" and not o["mute"] and not o["still"]:
             need = round((o["end"] - o["start"]) * RATE)
-            x = fit(decode(o["path"], o["in"], o["end"] - o["start"]), need) * gain(o["gain"])
+            x = fit(decode(o["path"], o["in"], o["end"] - o["start"], cancel=cancel), need) * gain(o["gain"])
             ramp(x, max(click, round(o["fade"] * RATE)), max(click, round(o["fade"] * RATE)))
             place(other, x, round(o["start"] * RATE))
     tracks = []
     for a in n["audio"]:
         need = round((a["end"] - a["start"]) * RATE)
         if a["loop"]:
-            x = decode(a["source"], a["in"], None, a["speed"])
+            x = decode(a["source"], a["in"], None, a["speed"], cancel=cancel)
             x = np.tile(x, (need // max(1, len(x)) + 1, 1))[:need] if len(x) else np.zeros((need, 2), np.float32)
         else:
-            x = fit(decode(a["source"], a["in"], (a["end"] - a["start"]) * a["speed"] + 0.1, a["speed"]), need)
+            x = fit(decode(a["source"], a["in"], (a["end"] - a["start"]) * a["speed"] + 0.1, a["speed"], cancel=cancel), need)
+        if a.get("filters"):
+            x = filter_track(x, a["filters"], a["source"], cancel=cancel)
         tracks.append(x)
         if a["role"] == "voice":  # voices first: the other tracks sit under them
             x *= gain(a["gain"])
             ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
             place(voice, x, round(a["start"] * RATE))
-    spoken = measure(voice)[0] if any(a["under"] is not None for a in n["audio"]) else None
+    spoken = measure(voice, cancel=cancel)[0] if any(a["under"] is not None for a in n["audio"]) else None
     stats = {"ducked": 0.0, "voices": spoken, "tracks": []}
     for a, x in zip(n["audio"], tracks):
         start, note, level = round(a["start"] * RATE), {"under": None, "ducks": []}, a["gain"]
         if a["role"] != "voice":
-            own = measure(x)[0] if a["under"] is not None and spoken is not None else None
+            own = measure(x, cancel=cancel)[0] if a["under"] is not None and spoken is not None else None
             if own is not None:  # `under` dB below the voices while they play; a ducked track rises between them
                 level = spoken - a["under"] - own + (a["duck"]["by"] if a["duck"] else 0.0) + a["gain"]
                 note["under"] = a["under"]
@@ -214,7 +227,7 @@ def mix(n: dict, voices: bool = False) -> tuple:
         stats["tracks"].append(note)
     out = voice + other
     ramp(out, round(n["fade_in"] * RATE), round(n["fade_out"] * RATE))
-    loud, peak = measure(out)
+    loud, peak = measure(out, cancel=cancel)
     stats.update(loudness=loud, peak=peak, target=n["loudness"], change=0.0, held_back=0.0, limited=0.0)
     if loud is not None and peak is not None:
         room = CEILING - peak  # what the peaks leave before the ceiling
@@ -227,13 +240,13 @@ def mix(n: dict, voices: bool = False) -> tuple:
             out *= gain(change)
             if change > room:
                 out, stats["limited"] = limit(out, CEILING)
-                loud2, peak2 = measure(out)
+                loud2, peak2 = measure(out, cancel=cancel)
                 if loud2 is not None and peak2 is not None:
                     again = min(n["loudness"] - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
                     if again > 0.2:  # the limiter took some loudness with it: once more
                         out, more = limit(out * gain(again), CEILING)
                         change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
-                        loud2, peak2 = measure(out)
+                        loud2, peak2 = measure(out, cancel=cancel)
                     if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
                         out *= gain(CEILING - peak2)
                         change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING

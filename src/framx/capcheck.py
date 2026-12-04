@@ -30,7 +30,7 @@ from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, capture, check_cancel, compile_swift, ffmpeg, filtered_size, load_audio, probe
 from .render import crop_window, record_path
-from .timeline import halves, split
+from .timeline import halves, keeps_audio_timing, split
 
 FPS = 10        # OCR samples per second
 WINDOW = 0.6    # seconds of slack around a caption when looking for its words
@@ -596,7 +596,7 @@ def sound_report(video, rec: dict | None, cancel=None) -> list[str]:
     n = rec and rec.get("timeline")
     per = {}
     for a in (n["audio"] if n else []):
-        if a["role"] != "music" or not rec.get("joins"):
+        if a["role"] != "music" or not rec.get("joins") or not keeps_audio_timing(a.get("filters")):
             continue
         try:
             m = sound.music(a["source"], cancel=cancel)

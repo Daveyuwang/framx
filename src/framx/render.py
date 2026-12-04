@@ -20,7 +20,7 @@ import numpy as np
 from . import edit, feedback, sound, timeline
 from .checks import finding
 from .edit import cache_dir
-from .media import ffmpeg, filtered_size, font as font_widths, probe, sdr
+from .media import ffmpeg, filtered_size, font as font_widths, probe, sdr, video_input
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 
@@ -439,10 +439,10 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
         k = count[0]
         count[0] += 1
         if c["kind"] == "clip":
-            ins.extend(["-ss", f"{c['in']:.3f}", "-t", f"{c['out'] - c['in'] + 0.5:.3f}", "-i", c["source"]])
+            ins.extend(["-ss", f"{c['in']:.3f}", "-t", f"{c['out'] - c['in'] + 0.5:.3f}", *video_input(c["source"], c)])
         elif c["kind"] == "freeze":  # the half second up to the frame, whose last frame is the one on screen then
             lead = min(c["at"], 0.5)
-            ins.extend(["-ss", f"{c['at'] - lead:.6f}", "-t", f"{lead + 0.001:.6f}", "-i", c["source"]])
+            ins.extend(["-ss", f"{c['at'] - lead:.6f}", "-t", f"{lead + 0.001:.6f}", *video_input(c["source"], c)])
         elif c["kind"] == "image":
             if c["image"].lower().endswith(".gif"):
                 ins.extend(["-stream_loop", "-1", "-t", sec(c["frames"] + 2), "-i", c["image"]])
@@ -530,7 +530,7 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
                                              and (lambda _, native, window: window > native + 0.01)(*follow_expr(base, float(fps), (w, h))))
         over = pic and shows and base.get("background") != "blur"
         own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
-        to_sdr = sdr(base.get("hdr"))  # at the output size: a fraction of the cost at 4K, unless the clip's own filters
+        to_sdr = sdr(base.get("hdr"), alpha=bool(base.get("alpha_decoder")))  # at the output size, unless the clip's own filters
         early = to_sdr if own or over else ""  # need the SDR picture, or a background would be read as HDR with it
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}[{tag}h]")
         label = fitted(f"[{tag}h]", base, tag) if base["kind"] != "color" else f"[{tag}h]"
@@ -594,12 +594,19 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
         elif o["still"]:
             ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         else:
-            ins.extend(["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
+            ins.extend(["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", *video_input(o["path"], o)])
         bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
         f = [f"fps={rate}"]
         if o["still"] and o["path"].lower().endswith(".gif"):
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
-        f += [f"scale={bw}:{bh}:force_original_aspect_ratio=decrease{sdr(o.get('hdr'))}", "format=rgba"]
+        if o.get("filters"):
+            f.append(o["filters"])
+        cover = o.get("fit") == "cover"
+        aspect = "increase" if cover else "decrease"
+        even = ":force_divisible_by=2" if o.get("hdr") else ""  # zscale needs even dimensions for 4:2:0
+        f += [f"scale={bw}:{bh}:force_original_aspect_ratio={aspect}{even}{sdr(o.get('hdr'), alpha=True)}", "format=rgba"]
+        if cover:
+            f.append(f"crop={bw}:{bh}")
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:
@@ -614,7 +621,7 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
 
 # --- rendering ---
 
-def speech_of(n: dict) -> list:
+def speech_of(n: dict, *, require_word_times: bool = False) -> list:
     """The speech a timeline plays, in output order: clips with their sound on and voice tracks, each as
     (name, index, in, out, output start, speed). Both are captioned and checked."""
     spans, indexes = timeline.times(n), {}
@@ -626,8 +633,16 @@ def speech_of(n: dict) -> list:
     speech = [(f"video clip {k}", index(c["source"]), c["in"], c["out"], s, c["speed"])
               for k, (c, (s, _)) in enumerate(zip(n["video"], spans), 1)
               if c["kind"] == "clip" and not c["mute"] and not c["reverse"] and index(c["source"])]
-    speech += [(f"audio {k}", index(a["source"]), a["in"], round(a["in"] + (a["end"] - a["start"]) * a["speed"], 3), a["start"], a["speed"])
-               for k, a in enumerate(n["audio"], 1) if a["role"] == "voice" and not a["loop"] and index(a["source"])]
+    for k, a in enumerate(n["audio"], 1):
+        if a["role"] != "voice" or a["loop"] or not (idx := index(a["source"])):
+            continue
+        if idx.words and not timeline.keeps_audio_timing(a.get("filters")):
+            if require_word_times:
+                raise ValueError(f"audio {k}: the voice filters cannot reuse indexed word times. Use start, in or speed "
+                                 "to place speech, or apply the filters to a new audio file and index it.")
+            continue  # inspecting an earlier render, possibly indexed only after encoding
+        end = a["in"] + (a["end"] - a["start"]) * a["speed"]
+        speech.append((f"audio {k}", idx, a["in"], round(end, 3), a["start"], a["speed"]))
     return sorted(speech, key=lambda x: x[4])
 
 
@@ -836,7 +851,7 @@ def off_the_bar(n: dict) -> list[dict]:
     from . import sound
     out = []
     for k, a in enumerate(n["audio"], 1):
-        if a["role"] != "music":
+        if a["role"] != "music" or not timeline.keeps_audio_timing(a.get("filters")):
             continue
         try:
             m = sound.music(a["source"])
@@ -1028,7 +1043,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         if cancel and cancel.is_set():
             raise RuntimeError("render cancelled")
         drawn = any(o["kind"] == "waveform" and o["waveform"] == "voices" for o in n["overlays"])
-        mixed, stats, *voices = sound.mix(n, voices=drawn)
+        mixed, stats, *voices = sound.mix(n, voices=drawn, cancel=cancel)
         (Path(tmp) / "mix.f32").write_bytes(mixed.tobytes())
         raw = ["-f", "f32le", "-ar", str(sound.RATE), "-ac", "2", "-i"]
         sounds = raw + ["mix.f32"]
@@ -1098,7 +1113,7 @@ def render_preview(tl: dict, out: Path, fixes: list) -> dict:
     """Encode the draft and map its playback times to the edited source recordings."""
     tl, _ = _defaults(tl, False)
     n = timeline.normalize(tl)
-    speech = speech_of(n) if n["captions"] is not False else []
+    speech = speech_of(n, require_word_times=True) if n["captions"] is not False else []
     _preview_spellings(speech, fixes)
     _encode(n, out, _caption_cues(n, speech), draft=True)
     return {"spans": timeline.times(n),
@@ -1177,7 +1192,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         raise ValueError(f"{out} already exists and framx did not render it: give another output path, or remove the file first")
     w, h = n["size"]
     fps = timeline.rate(n)
-    speech, spans = speech_of(n), timeline.times(n)
+    speech, spans = speech_of(n, require_word_times=True), timeline.times(n)
     _preview_spellings(speech, fixes)
     captioned = _caption_cues(n, speech, cancel=cancel)
     cues, look = plain(captioned[0]), captioned[1]

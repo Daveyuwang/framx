@@ -18,8 +18,11 @@ Use `video` and `cuts` (with optional `audio`) for parts of one recording back t
 
 Image, video and waveform overlays use `"box": [x, y, width, height]`. Measure from the top left. Divide pixel x and width by the output width, and pixel y and height by the output height. The example above starts 10% from the left and 52% from the top and covers 80% of the output width and 14% of its height.
 
-- **Transparent graphics:** For overlays that need transparency, use PNG, GIF, or a ProRes 4444 or QuickTime Animation `.mov` (not `.webm`). Look at a frame of any graphic you generate before putting it in the timeline.
+- **Transparent graphics:** PNG, GIF, VP8/VP9 WebM with alpha, and ProRes 4444 or QuickTime Animation MOV retain transparency over the clips below.
+- **Media overlays:** The default `"fit": "contain"` fits the whole graphic inside its box. Use `"fit": "cover"` for a centered crop that fills the box. Apply an FFmpeg filter chain to the original overlay picture before fitting, for example `"filters": "colorkey=0x00ff00:0.15:0.05"` for a green screen.
 - **Keep text clear of captions:** `render` reports text overlays or waveforms that cover captions.
+- **Audio effects:** Each audio track takes a playback speed from `0.25` to `4`. Its `filters` chain runs over the sped-up or looped sound before gain and ducking, for example `"filters": "highpass=f=80"`. The track ends at its timeline boundary.
+- Use `start`, `in` and `speed` to retime indexed speech or snap cuts to retimed music. Simple chains of `volume`, `pan`, `afade`, `acompressor`, `anull` and EQ (`highpass`, `lowpass`, `equalizer`, `bass`, `treble` with default block size) keep source word and beat times. For other chains, apply the filters to a new file and use that file as the source. Index it for word times or use it as the first music track for beat snapping.
 - **Music levels:** You cannot hear the audio, so set music by `"under"` (dB under the voices: 18 is a quiet bed, 10 is present) and `"duck": true` to let it rise between spoken passages.
 - **Beat snapping:** Set `"snap": "beats"` or `"bars"` on the timeline so framx places every cut cleanly on the first music track's grid; use the `snap` tool to align individual timestamps such as overlay starts.
 - **Multiple candidates:** When the user asks for several options from one recording, render each candidate to its own file from a different part of the video and run `check_video` on each.

@@ -2,7 +2,10 @@
 import glob
 import json
 import subprocess
+import sys
+import threading
 import unittest
+from concurrent.futures import CancelledError
 
 import numpy as np
 
@@ -11,6 +14,135 @@ from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_vi
 
 
 class TestCorePipeline(IsolatedTestCase):
+
+    def test_cancellable_capture_finishes_slow_pipe_writes_and_reaps_blocked_helpers(self):
+        payload = b"voice" * 400000
+        reader = [sys.executable, "-c", "import time, sys; time.sleep(0.35); sys.stdout.buffer.write(sys.stdin.buffer.read())"]
+        done = threading.Event()
+        result = media.capture(reader, input=memoryview(payload), cancel=done, timeout=5, check=True)
+        self.assertEqual(result.stdout, payload)
+        sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            media.capture(sleeper, input=payload, cancel=done, timeout=0.1)
+        timer = threading.Timer(0.1, done.set)
+        timer.start()
+        try:
+            with self.assertRaises(CancelledError):
+                media.capture(sleeper, input=payload, cancel=done, timeout=5)
+        finally:
+            timer.cancel()
+
+    def test_source_timed_audio_rejects_delayed_words_and_beats(self):
+        from framx import review
+        src = make_video(self.media_dir / "talk.mp4")
+        bed = make_music(self.media_dir / "music.wav")
+        tl = {"size": "160x120", "fps": 15, "video": [{"color": "#000000", "duration": 2}]}
+        voice = {"source": str(src), "role": "voice", "start": 0.5, "speed": 2}
+        earlier = self.root / "before-index.mp4"
+        render.render_timeline({**tl, "audio": [{**voice, "filters": "adelay=500:all=1"}]}, earlier)
+        make_index(src, sample_words())
+        self.assertTrue(review.state(str(earlier))["audio"])
+        out = self.root / "filtered.mp4"
+        for captions in (True, False):
+            for filters in ("volume=0.5,adelay=500:all=1", "atempo=2", "highpass=f=80:b=8192"):
+                with self.subTest(captions=captions, filters=filters), self.assertRaisesRegex(ValueError, "audio 1.*word times"):
+                    render.render_timeline({**tl, "captions": captions, "audio": [{**voice, "filters": filters}]}, out, dry_run=True)
+        self.assertFalse(out.with_suffix(".words.json").exists())
+        delayed = {"source": str(bed), "filters": "adelay=500:all=1"}
+        with self.assertRaisesRegex(ValueError, "snap.*beat times"):
+            timeline.normalize({**tl, "snap": "beats", "audio": [delayed]})
+        radio = "highpass=f=450,lowpass=f=3000,acompressor=threshold=-24dB:ratio=3,volume='if(lt(t,1),1,0.5)':eval=frame"
+        result = render.render_timeline({**tl, "snap": "beats", "audio": [{**voice, "filters": radio},
+                                         {"source": str(bed), "filters": "volume=0.5"}, delayed]}, out)
+        self.assertEqual(json.loads(out.with_suffix(".words.json").read_text())["words"][0]["s"], 0.65)
+        self.assertIsNotNone(result["timeline"]["snap"])
+        tracks = review.state(str(out))["audio"]
+        self.assertTrue(tracks[1]["beats"])
+        self.assertEqual(tracks[2]["beats"], [])
+
+    def test_hdr_overlay_covers_box_that_scales_to_an_odd_width(self):
+        src = self.media_dir / "hlg.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=red:s=160x90:r=8:d=1",
+                        "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params",
+                        "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", str(src)], check=True)
+        self.assertTrue(media.probe(src)["hdr"])
+        out = self.root / "covered.mp4"
+        render.render_timeline({"size": "160x120", "fps": 8, "video": [{"color": "#0000ff", "duration": 1}],
+                                "overlays": [{"source": str(src), "fit": "cover", "box": [0.1, 0.1, 0.8, 0.7]}]}, out)
+        frame = frame_rgb(out, 4, 160, 120)
+        # The 128x84 box begins at (16, 12) and ends just before (144, 96).
+        np.testing.assert_allclose(frame[[8, 100, 50, 50], [80, 80, 12, 148]], [[0, 0, 255]] * 4, atol=12)
+        for r, g, b in frame[[14, 92], [20, 140]].tolist():
+            self.assertGreater(r, max(g, b) + 50)
+
+    def test_track_filters_run_across_loops_and_keep_their_slot_at_extreme_speeds(self):
+        tone = self.media_dir / "tone.wav"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1:r=48000", str(tone)], check=True)
+        out = self.root / "mix.mp4"
+        tl = {"size": "96x64", "fps": 16, "captions": False, "loudness": False,
+              "video": [{"color": "#000000", "duration": 2}],
+              "audio": [{"source": str(tone), "speed": 4, "loop": True, "end": 1,
+                         "filters": "volume=0.2,afade=t=in:d=0.8,apad"},
+                        {"source": str(tone), "speed": 0.25, "start": 1.25, "end": 2}]}
+        render.render_timeline(tl, out)
+        samples = sound.decode(out)[:, 0]
+        def rms(at):
+            window = samples[round(at * sound.RATE):round((at + 0.06) * sound.RATE)]
+            return np.sqrt(np.mean(window ** 2))
+        self.assertGreater(rms(0.85), rms(0.1) * 4)  # fade continues across the four repeats
+        self.assertLess(rms(1.1), 0.001)  # apad cannot extend the slot
+        self.assertAlmostEqual(rms(0.85) / rms(1.6), 0.2, delta=0.025)
+        bed = make_music(self.media_dir / "beat.wav", duration=6)
+        for speed in (0.25, 4):
+            n = timeline.normalize({**tl, "snap": "beats", "audio": [{"source": str(bed), "speed": speed}]})
+            self.assertEqual(n["audio"][0]["speed"], speed)
+
+    def test_keyed_overlay_contains_or_covers_its_box(self):
+        src = self.media_dir / "key.png"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
+                        "color=c=lime:s=128x64,drawbox=x=64:y=0:w=64:h=64:c=red:t=fill",
+                        "-frames:v", "1", str(src)], check=True)
+        overlay = {"image": str(src), "box": [0.25, 0.25, 0.5, 0.5], "filters": "colorkey=0x00ff00:0.1:0"}
+        tl = {"size": "128x128", "fps": 8, "captions": False, "video": [{"color": "#0000ff", "duration": 2}],
+              "overlays": [{**overlay, "start": 0, "end": 1}, {**overlay, "fit": "cover", "start": 1, "end": 2}]}
+        out = self.root / "keyed.mp4"
+        render.render_timeline(tl, out)
+        blue, red = [0, 0, 255], [255, 0, 0]
+        for k, top_right in [(4, blue), (12, red)]:
+            frame = frame_rgb(out, k, 128, 128)
+            np.testing.assert_allclose(frame[[36, 64, 64, 64], [80, 48, 80, 100]], [top_right, blue, red, blue], atol=12)
+        for field, value in [("fit", "stretch"), ("filters", ["hflip"])]:
+            with self.assertRaisesRegex(ValueError, f"overlay 1: {field}"):
+                timeline.normalize({**tl, "overlays": [{**overlay, field: value}]})
+
+    def test_webm_alpha_in_overlays_clips_and_held_frames(self):
+        # The RGB is red even where alpha is zero. The blue timeline must show through.
+        pixels = np.zeros((8, 64, 96, 4), np.uint8)
+        pixels[..., 0] = 255
+        pixels[:, :, 32:64, 3] = 128
+        pixels[:, :, 64:, 3] = 255
+        for codec, hdr in [("libvpx", False), ("libvpx-vp9", False), ("libvpx-vp9", True)]:
+            with self.subTest(codec=codec, hdr=hdr):
+                src = self.media_dir / f"{codec}-{hdr}.webm"
+                tags = ["-vf", "format=yuva420p,setparams=range=tv:color_primaries=bt2020:colorspace=bt2020nc:color_trc=arib-std-b67",
+                        "-color_range", "tv", "-color_trc", "arib-std-b67", "-color_primaries", "bt2020",
+                        "-colorspace", "bt2020nc"] if hdr else []
+                subprocess.run([media.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pixel_format", "rgba",
+                                "-video_size", "96x64", "-framerate", "8", "-i", "-", "-c:v", codec,
+                                "-auto-alt-ref", "0", "-pix_fmt", "yuva420p", *tags, str(src)], input=pixels.tobytes(), check=True)
+                self.assertEqual(bool(media.probe(src)["hdr"]), hdr)
+                out = self.root / f"{codec}-{hdr}.mp4"
+                clip = {"source": str(src), "fit": "pad", "background": "#0000ff"}
+                render.render_timeline({"size": "96x64", "fps": 8, "captions": False,
+                                        "video": [{"color": "#0000ff", "duration": 1}, clip,
+                                                  {**clip, "at": 0.5, "duration": 1}],
+                                        "overlays": [{"source": str(src), "box": [0, 0, 1, 1], "start": 0, "end": 1}]}, out)
+                for k in (4, 12, 20):
+                    frame = frame_rgb(out, k, 96, 64)
+                    blue = np.array([0, 0, 255])
+                    foreground = frame[32, 80] if hdr else np.array([255, 0, 0])
+                    self.assertGreater(foreground[0], 150)
+                    np.testing.assert_allclose(frame[32, [16, 48, 80]], [blue, (blue + foreground) / 2, foreground], atol=12)
 
     def test_timeline_render_exact_frames_overlays_and_audio(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

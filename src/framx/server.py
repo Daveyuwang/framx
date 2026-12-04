@@ -495,14 +495,20 @@ async def render(
     before it is fitted to the frame, so a crop is in the source's pixels).
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
       "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
-      "end": s, "box": [x, y, width, height], "opacity": 1, "fade": 0.2, "mute": true} or {"waveform": "voices"|"mix",
+      "end": s, "box": [x, y, width, height], "fit": "contain"|"cover", "opacity": 1, "fade": 0.2, "mute": true,
+      "filters": ffmpeg video filter chain applied before fitting}. VP8/VP9 WebM overlays keep their alpha.
+      Or {"waveform": "voices"|"mix",
       "box": [0.1, 0.52, 0.8, 0.14], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
       drawn as it plays, the voices alone (clip sound and voice tracks, without the music) or all of it, in its box,
       for speech with no picture of its own; keep the box clear of the captions. In every overlay box, x and width
       are fractions of output width, and y and height are fractions of output height, measured from the top left.
     audio, in output seconds: {"source": file, "start": s, "in": s (where in the file), "end": s, "under": dB,
       "duck": true or {"by": 12, "attack": 0.15, "release": 0.6}, "fade_in": s, "fade_out": s, "loop": false,
-      "role": "music"|"voice"|"effect"}. You cannot hear a file, so set music by "under": it then sits that many dB
+      "speed": 0.25 to 4, "filters": ffmpeg audio filter chain, "role": "music"|"voice"|"effect"}.
+      Each track's filters act after speed and looping, before gain, ducking and loudness.
+      For indexed voice or the first music track with snap, use start, in and speed for timing. Simple EQ,
+      volume, pan, fade and compression keep source timestamps. Apply other chains to a new file first.
+      You cannot hear a file, so set music by "under": it then sits that many dB
       under the voices (clip sound and voice tracks), measured as loudness; 18 is a quiet bed, 10 is present. With
       "duck" it rises by that depth where no voice plays. Music that gives no level sits 18 under, or what the
       user's profile keeps. "gain": dB sets a level by hand instead, and is what applies when no voice plays at all.

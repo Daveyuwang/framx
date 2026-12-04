@@ -4,8 +4,8 @@ Each brief runs on Claude Code (`claude -p`, the subscription login) once per ar
 the framx skill, "bare" has neither, and "framx-gen" is "framx" with the generator (generate) set up from the FRAMX_GEN_*
 variables of the environment the benchmark runs in, never from its command line or prompt. Its limits (FRAMX_GEN_LIMIT)
 hold per run, daily ones included: each run keeps its own FRAMX_DATA, so a benchmark of N runs may spend N times a day's
-limit. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a Python
-with mlx-whisper (the same Whisper model framx uses, already downloaded) and numpy, the web, and full permission,
+limit. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a per-run Python environment
+with the same pinned mlx-whisper and numpy packages (the Whisper model is already downloaded), the web, and full permission,
 as a run from the framx app has. Neither run starts with an index or a profile. The two runs of a brief go at the
 same time, so they share the machine's load.
 
@@ -19,9 +19,15 @@ model family (Codex) compares the two clips' transcripts for each spoken brief, 
 The recordings are the sources of AgenticVBench's Repurpose tasks (a TED talk, two more talks, a conference
 keynote, a panel, boxing and skateboarding footage) and a Mandarin reading from Wikimedia Commons; put them, under
 the names TASKS uses, in the folder FRAMX_BENCH_SOURCES names.
+Two opt-in creative briefs run with --only kinetic-data hybrid-dance. The first supplies its data in the prompt.
+For the second, put ted.mp4 and the prior generator run's radio_on_desk.png and feet_dancing_final.mp4 in
+OUT/material or FRAMX_BENCH_SOURCES. Both arms edit the same generated assets.
+To include the released baseline, install tag v0.3.0 in its checkout's .venv, set FRAMX_BENCH_V030 to
+that checkout, and pass --arms bare v0.3.0 framx. The baseline loads that release's vidx server and skill.
+Run saves the arms in OUT/arms.json. Score and report include them all, and judge compares the first two.
 
 Usage (framx's environment):
-  agent_bench.py run OUT [--only TASK ...] [--arms framx bare framx-gen] [--parallel 4]
+  agent_bench.py run OUT [--only TASK ...] [--arms framx bare framx-gen v0.3.0] [--parallel 4]
   agent_bench.py score OUT     measures every output, writes OUT/scores.json
   agent_bench.py judge OUT     the pairwise editorial judge of the first two --arms, writes OUT/judge.json
   agent_bench.py report OUT    writes OUT/results.json and prints the tables
@@ -44,7 +50,7 @@ from statistics import median
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 FRAMX_PY = REPO / ".venv" / "bin" / "python"
-SOURCES = Path(os.environ.get("FRAMX_BENCH_SOURCES", ".")).expanduser()  # the recordings TASKS names
+SOURCES = Path(os.environ.get("FRAMX_BENCH_SOURCES", ".")).expanduser().resolve()
 MODEL, EFFORT = "claude-sonnet-5-5", "xhigh"  # EFFORT as the framx app runs agents
 JUDGE = "gpt-6.2-sol"
 CODEX = os.environ.get("FRAMX_EVAL_CODEX") or shutil.which("codex") or \
@@ -86,7 +92,22 @@ TASKS = {
                            "girl who could not sit still at school, with captions burned in. Shots of the places and moments "
                            "the story describes, between the speaker's shots, are welcome."},
 }
+DEFAULT_TASKS = tuple(TASKS)
+TASKS.update({
+    "kinetic-data": {"sources": [], "size": (1280, 720), "length": 12, "exact": True, "speech": False,
+                     "brief": "Make a 12-second 1280x720 motion graphic for a transit rider explaining a fictional "
+                              "schedule change: a bus that came every 12 minutes now comes every 4. Show how many "
+                              "departures a rider sees from 8:00 through 8:11 if both schedules start at 8:00, "
+                              "with animation timed to sound. "
+                              "Create the visuals with code. The piece must also make sense on mute."},
+    "hybrid-dance": {"sources": ["ted.mp4", "radio_on_desk.png", "feet_dancing_final.mp4"],
+                     "size": (1280, 720), "length": 18,
+                     "brief": "Tell the turning point in Gillian Lynne's story in an 18-second 1280x720 short. "
+                              "Use the speaker's real voice and picture, the generated radio still and the generated "
+                              "dance footage. Let sound carry the cut from the radio to movement."},
+})
 ARMS = ("framx", "bare")  # the default pair
+ALL_ARMS = (*ARMS, "framx-gen", "v0.3.0")
 GEN = ("With this session you also have framx's generate tool, which makes pictures and short video shots with an API. "
        "It counts against a limit for this video's material folder: {limit}, drafts included. Make a 480p draft of a shot "
        "and look at it with shots before you make the finished shot from it (from_draft, 1080p on this API). The video API "
@@ -103,7 +124,7 @@ def material(out: Path, name: str) -> Path:
 
 def prompt(task: dict, files: list[Path], music: Path | None, output: Path) -> str:
     lines = [task["brief"], "",
-             "Material: " + ", ".join(str(f) for f in files) + (f"\nTrack: {music}" if music else ""),
+             "Material: " + (", ".join(str(f) for f in files) or "use the data in the brief") + (f"\nTrack: {music}" if music else ""),
              f"Save the finished video as {output}.", "",
              "Nobody will answer questions or look at the video before it is posted, so make it ready to post and "
              "check your own work as well as you can. End with two or three sentences on what you chose and why.", "",
@@ -112,9 +133,11 @@ def prompt(task: dict, files: list[Path], music: Path | None, output: Path) -> s
     return "\n".join(lines)
 
 
-def skill(brief: str) -> str:
-    """The framx skill as the plugin gives it, minus the review step: nobody is there to review."""
-    text = (REPO / "plugins" / "claude-code" / "skills" / "framx" / "SKILL.md").read_text()
+def skill(brief: str, repo: Path, name: str, run: Path) -> str:
+    """The skill shipped with the arm being tested, minus the interactive review step."""
+    directory = repo / "plugins" / "claude-code" / "skills" / name
+    text = (directory / "SKILL.md").read_text()
+    shutil.copytree(directory / "references", run / "references", dirs_exist_ok=True)
     body = text.split("---", 2)[2].replace("$ARGUMENTS", brief)
     return body + ("\n\nIn this session nobody reviews the video: skip `review` and `feedback`, and hand the video "
                    "over when check_video says READY or you have said which problem you leave and why.")
@@ -125,25 +148,32 @@ def env_for(run: Path, tools: Path, arm: str = "framx") -> dict:
     if arm == "framx-gen":  # inherited by name, so the key is in no command line or prompt; the agent's shell has it,
         # so run_one blanks it out of the log if the agent prints its environment
         keep |= {k: v for k, v in os.environ.items() if k.startswith("FRAMX_GEN_")}
-    path = f"{tools / 'bin'}:{tools / 'venv' / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb", "FRAMX_NONINTERACTIVE": "1",
-                   "FRAMX_DATA": str(run / ".framx-data"), "FRAMX_CACHE": str(run / ".framx-cache")}
+    venv = run / ".venv"
+    path = f"{tools / 'bin'}:{venv / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    return keep | {"PATH": path, "VIRTUAL_ENV": str(venv), "LANG": "en_US.UTF-8", "TERM": "dumb"} | server_env(run, arm)
+
+
+def server_env(run: Path, arm: str) -> dict:
+    prefix = "VIDX" if arm == "v0.3.0" else "FRAMX"
+    return {f"{prefix}_DATA": str(run / ".framx-data"), f"{prefix}_CACHE": str(run / ".framx-cache"),
+            f"{prefix}_NONINTERACTIVE": "1"}
 
 
 def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
-    if arm in ("framx", "framx-gen"):
-        server = {"type": "stdio", "command": str(FRAMX_PY), "args": ["-m", "framx", "mcp"],
-                  "env": {"FRAMX_DATA": str(run / ".framx-data"), "FRAMX_CACHE": str(run / ".framx-cache"),
-                          "FRAMX_NONINTERACTIVE": "1"}}
-        mcp = {"mcpServers": {"framx": server}}
+    if arm != "bare":
+        name = "vidx" if arm == "v0.3.0" else "framx"
+        repo = Path(os.environ["FRAMX_BENCH_V030"]).expanduser().resolve() if arm == "v0.3.0" else REPO
+        server = {"type": "stdio", "command": str(repo / ".venv/bin/python"), "args": ["-m", name, "mcp"],
+                  "env": server_env(run, arm)}
+        mcp = {"mcpServers": {name: server}}
     else:
         mcp = {"mcpServers": {}}
     cmd = ["claude", "-p", text, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
            "--permission-mode", "bypassPermissions", "--setting-sources", "project", "--disable-slash-commands",
            "--no-session-persistence", "--strict-mcp-config", "--mcp-config", json.dumps(mcp)]
-    if arm in ("framx", "framx-gen"):
-        system = skill(brief) + ("\n\n" + GEN.format(limit=limit_text()) if arm == "framx-gen" else "")
-        cmd += ["--append-system-prompt", system, "--disallowedTools", "mcp__framx__review", "mcp__framx__app"]
+    if arm != "bare":
+        system = skill(brief, repo, name, run) + ("\n\n" + GEN.format(limit=limit_text()) if arm == "framx-gen" else "")
+        cmd += ["--append-system-prompt", system, "--disallowedTools", f"mcp__{name}__review", f"mcp__{name}__app"]
     return cmd
 
 
@@ -162,10 +192,10 @@ def setup(out: Path) -> Path:
     link = tools / "bin" / "ffmpeg"
     if not link.exists():
         link.symlink_to(ff)
-    if not (tools / "venv" / "bin" / "python3").exists():
-        subprocess.run(["uv", "venv", "--python", "3.12", str(tools / "venv")], check=True)
-        subprocess.run(["uv", "pip", "install", "--python", str(tools / "venv" / "bin" / "python"), "mlx-whisper",
-                        "numpy", "pip"], check=True)
+    requirements = tools / "requirements.txt"
+    if not requirements.exists():
+        subprocess.run(["uv", "pip", "compile", "--python", str(FRAMX_PY), "-", "--output-file", str(requirements)],
+                       input="mlx-whisper\nnumpy\npip\n", text=True, check=True, stdout=subprocess.DEVNULL)
     mat = out / "material"
     mat.mkdir(exist_ok=True)
     song = mat / "song.wav"
@@ -186,6 +216,17 @@ def redact(log: Path):
         log.write_text(text)
 
 
+def use_model_cache(cache: Path):
+    """Reuse this Mac's quantized model when present, otherwise let the run build its own."""
+    cache.mkdir(parents=True, exist_ok=True)
+    models = cache / "models"
+    shared = Path("~/.cache/framx/models").expanduser()
+    if models.is_symlink() and not models.exists():
+        models.unlink()
+    if shared.is_dir() and not models.exists():
+        models.symlink_to(shared)
+
+
 def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
     task = TASKS[name]
     run = out / "runs" / f"{name}-{arm}"
@@ -195,9 +236,10 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
     if run.exists():
         shutil.rmtree(run)
     run.mkdir(parents=True)
-    cache = run / ".framx-cache"
-    cache.mkdir()
-    (cache / "models").symlink_to(Path("~/.cache/framx/models").expanduser())  # the quantized model, made once per Mac
+    venv = run / ".venv"
+    subprocess.run(["uv", "venv", "--python", str(FRAMX_PY), str(venv)], check=True)
+    subprocess.run(["uv", "pip", "sync", "--python", str(venv / "bin/python"), str(tools / "requirements.txt")], check=True)
+    use_model_cache(run / ".framx-cache")
     files = [material(out, f) for f in task["sources"]]
     music = material(out, task["music"]) if task.get("music") else None
     output = run / "clip.mp4"
@@ -236,7 +278,7 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
          "tokens_in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
          "tokens_out": u.get("output_tokens"), "summary": (result.get("result") or "")[-1500:],
          "output": str(output) if output.exists() else None,
-         "framx_tools": sum(t.startswith("mcp__framx__") for t in offered or []),
+         "framx_tools": sum(t.startswith(("mcp__framx__", "mcp__vidx__")) for t in offered or []),
          "generate_offered": "mcp__framx__generate" in (offered or []),
          "generated": [{k: v for k, v in json.loads(f.read_text()).items() if k in ("images", "video_seconds")}
                        | {"tasks": len(json.loads(f.read_text()).get("tasks", {}))} for f in run.rglob(".gen-usage.json")]}
@@ -310,14 +352,13 @@ def score_one(out: Path, name: str, arm: str) -> dict:
              "mid-word": "inside a word", "out of time": "out of time with the speech",
              "distortion": "sound is clipped", "dead air": "dead air"}
     s["kinds"] = {k: sum(v in d for d in found) for k, v in kinds.items()}
-    x = sound.decode(str(plain))
-    s["lufs"], s["peak"] = sound.measure(x) if len(x) else (None, None)
-    src = probe(material(out, task["sources"][0]))
-    if abs(w / h - src["width"] / src["height"]) > 0.1:  # reframed: did the frame cut people off?
+    s["lufs"], s["peak"] = sound.measure(sound.decode(str(plain))) if p["audio"] else (None, None)
+    src = probe(material(out, task["sources"][0])) if task["sources"] else None
+    if src and abs(w / h - src["width"] / src["height"]) > 0.1:  # reframed: did the frame cut people off?
         rows = follow.subjects(str(plain), 0, dur, every=0.5)
         s["edge_cut_s"] = edge_seconds(rows, 0.5)
         s["face_cut_s"] = edge_seconds(rows, 0.5, faces_only=True)
-    if task.get("music") and not task.get("speech", True):
+    if p["audio"] and task.get("music") and not task.get("speech", True):
         cuts = capcheck.scene_cuts(plain)
         offs = beat_offsets(plain, cuts)
         s["cuts"] = len(cuts)
@@ -358,41 +399,79 @@ def judge_pair(brief: str, a: str, b: str, cwd: Path) -> dict:
         ans.unlink(missing_ok=True)
 
 
+def previous_arms(out: Path) -> list[str]:
+    path = out / "arms.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    # Runs made before arms were recorded still have a directory per task and arm.
+    return [arm for arm in ALL_ARMS if any((out / "runs" / f"{n}-{arm}").is_dir() for n in TASKS)]
+
+
+def judgement_key(task, pair, judged):
+    # Old files have one result per task. Keep it when judging a second pair in the same directory.
+    if task not in judged or set(judged[task]["transcripts"]) == set(pair):
+        return task
+    return "+".join([task, *sorted(pair)])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("step", choices=["run", "score", "judge", "report"])
     ap.add_argument("out", type=Path)
-    ap.add_argument("--only", nargs="*")
-    ap.add_argument("--arms", nargs="*", default=list(ARMS), choices=["framx", "bare", "framx-gen"])
+    ap.add_argument("--only", nargs="+", choices=list(TASKS))
+    ap.add_argument("--arms", nargs="+", choices=ALL_ARMS)
     ap.add_argument("--parallel", type=int, default=4)
     a = ap.parse_args()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    names = [n for n in TASKS if not a.only or n in a.only]
+    previous = previous_arms(out)
+    if a.step == "judge" and not a.arms and not (out / "arms.json").exists() and len(previous) > 2:
+        ap.error("this run predates arms.json. Pass --arms in the order to judge (the first two are compared).")
+    a.arms = a.arms or previous or list(ARMS)
+    if len(a.arms) != len(set(a.arms)):
+        ap.error("each arm may appear only once")
+    if a.step == "judge" and len(a.arms) < 2:
+        ap.error("judge needs at least two arms")
+    names = a.only or DEFAULT_TASKS
+    if not a.only and a.step in ("score", "judge"):
+        names = [n for n in TASKS if any((out / "runs" / f"{n}-{arm}").is_dir() for arm in a.arms)]
     if a.step == "run":
+        if "v0.3.0" in a.arms:
+            baseline = os.environ.get("FRAMX_BENCH_V030")
+            py = Path(baseline).expanduser().resolve() / ".venv/bin/python" if baseline else None
+            if not py or not py.is_file() or subprocess.run([str(py), "-c", "import vidx; print(vidx.__version__)"],
+                                                           capture_output=True, text=True).stdout.strip() != "0.3.0":
+                sys.exit("set FRAMX_BENCH_V030 to the v0.3.0 checkout with vidx 0.3.0 installed in its .venv")
         if "framx-gen" in a.arms:
             from framx import generate
             if not generate.config():
                 sys.exit("the framx-gen arm needs FRAMX_GEN_API_KEY (and FRAMX_GEN_LIMIT) in this environment")
+        for name in names:
+            for source in TASKS[name]["sources"]:
+                if not material(out, source).is_file():
+                    sys.exit(f"{name} needs {source} in {out / 'material'} or {SOURCES}")
         tools = setup(out)
-        zh = out / "material" / "zh-reading.mp4"
-        if not zh.exists() and not (SOURCES / "zh-reading.mp4").exists():
-            sys.exit(f"put the Mandarin reading at {zh}")
+        # A subset rerun keeps the original judging order. New arms join the existing comparison.
+        order = a.arms if set(previous).issubset(a.arms) else list(dict.fromkeys([*previous, *a.arms]))
+        with tempfile.NamedTemporaryFile(mode="w", dir=out, delete=False) as manifest:
+            json.dump(order, manifest)
+        Path(manifest.name).replace(out / "arms.json")
         jobs = [(n, arm) for n in names for arm in a.arms]
         with ThreadPoolExecutor(a.parallel) as pool:
             list(pool.map(lambda j: run_one(out, tools, *j), jobs))
     elif a.step == "score":
         os.environ["FRAMX_DATA"], os.environ["FRAMX_CACHE"] = str(out / "score-data"), str(out / "score-cache")
-        cache = out / "score-cache"
-        cache.mkdir(exist_ok=True)
-        if not (cache / "models").exists():
-            (cache / "models").symlink_to(Path("~/.cache/framx/models").expanduser())
+        use_model_cache(out / "score-cache")
         path = out / "scores.json"
         scores = json.loads(path.read_text()) if path.exists() else {}
         for n in names:
             for arm in a.arms:
                 key = f"{n}-{arm}"
-                if key not in scores:
+                run = out / "runs" / key
+                delivered = (run / "clip.mp4").exists()
+                if not delivered and not (run / "run.json").exists():
+                    continue
+                if key not in scores or (delivered and not scores[key].get("delivered")):
                     scores[key] = score_one(out, n, arm)
                     path.write_text(json.dumps(scores, indent=1))
                     print(key, json.dumps({k: v for k, v in scores[key].items() if k not in ("findings", "measurements")}),
@@ -401,10 +480,11 @@ def main():
         path = out / "judge.json"
         got = json.loads(path.read_text()) if path.exists() else {}
         rng = random.Random(7)
+        pair = a.arms[:2]
         for n in names:
-            if n in got or not TASKS[n].get("speech", True):
+            key = judgement_key(n, pair, got)
+            if key in got or not TASKS[n].get("speech", True):
                 continue
-            pair = a.arms[:2]
             clips = {arm: out / "runs" / f"{n}-{arm}" / "clip.mp4" for arm in pair}
             if not all(c.exists() for c in clips.values()):
                 continue
@@ -418,17 +498,20 @@ def main():
                 votes.append({"A": first, "B": second, **v,
                               "winner": {"A": first, "B": second}.get(v["better"], "same")})
             w = {v["winner"] for v in votes}
-            got[n] = {"transcripts": said, "votes": votes, "winner": w.pop() if len(w) == 1 else "split"}
+            got[key] = {"transcripts": said, "votes": votes, "winner": w.pop() if len(w) == 1 else "split"}
             path.write_text(json.dumps(got, indent=1, ensure_ascii=False))
-            print(n, got[n]["winner"], flush=True)
+            print(n, got[key]["winner"], flush=True)
     else:
         report(out, a.arms)
 
 
-def report(out: Path, arms=ARMS):
+def report(out: Path, arms=None):
+    arms = arms or previous_arms(out) or list(ARMS)
     runs = {p.parent.name: json.loads(p.read_text()) for p in (out / "runs").glob("*/run.json")}
     scores = json.loads((out / "scores.json").read_text()) if (out / "scores.json").exists() else {}
-    judged = json.loads((out / "judge.json").read_text()) if (out / "judge.json").exists() else {}
+    saved = json.loads((out / "judge.json").read_text()) if (out / "judge.json").exists() else {}
+    pair = arms[:2]
+    judged = {n: saved[key] for n in TASKS if (key := judgement_key(n, pair, saved)) in saved}
     rows = []
     for n in TASKS:
         for arm in arms:
@@ -439,8 +522,9 @@ def report(out: Path, arms=ARMS):
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         s = r["score"]
-        renders = r["tools"].get("mcp__framx__render", 0) if r["arm"] != "bare" else ""  # the shell's ffmpeg calls mix renders and probes
-        j = judged.get(r["task"], {}).get("winner", "")
+        tool = "mcp__vidx__render" if r["arm"] == "v0.3.0" else "mcp__framx__render"
+        renders = r["tools"].get(tool, 0) if r["arm"] != "bare" else ""
+        j = judged.get(r["task"], {}).get("winner", "") if r["arm"] in pair else ""
         print(f"| {r['task']} | {r['arm']} | {r['seconds'] / 60:.1f} | {r['tool_calls']} | {renders} | "
               f"{'yes' if s.get('delivered') else 'no'} | {'ok' if s.get('size_ok') else s.get('size')} | "
               f"{s.get('seconds')} | {s.get('caption_lines')} | {len(s.get('findings') or [])} | "
