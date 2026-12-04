@@ -773,6 +773,14 @@ def rate(n: dict) -> Fraction:
     return Fraction(n["fps"])
 
 
+def overlay_frames(o: dict, fps: Fraction) -> tuple[int, int]:
+    """The output frames whose timestamps fall in the overlay's half-open interval."""
+    # A sequence end can have made a round trip from a rational time to float.
+    def boundary(seconds):
+        return math.ceil(Fraction(str(seconds)) * fps - Fraction(1, 10**8))
+    return boundary(o["start"]), boundary(o["end"])
+
+
 def times(n: dict) -> list[tuple[float, float]]:
     """Where each video clip plays in the output, in seconds."""
     f = rate(n)

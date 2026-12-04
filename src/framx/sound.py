@@ -1,10 +1,13 @@
 """Sound: the mix a timeline asks for (placement, gains, fades, ducking under voices, loudness), and what a
 piece of music is made of (tempo, beats, bars, sections), so an agent that cannot hear can cut to it."""
+import errno
+import fcntl
 import hashlib
 import json
 import math
 import os
 import re
+import shutil
 import tempfile
 import threading
 from fractions import Fraction
@@ -262,6 +265,33 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
     return (out, stats, voice * gain(stats["change"])) if voices else (out, stats)
 
 
+PREVIEW_CACHE_BYTES = 1024**3
+
+
+def _link_pcm(source, dest):
+    """A private path remains readable after another preview evicts the shared cache entry."""
+    try:
+        os.link(source, dest)
+    except FileExistsError:
+        pass  # the caller already holds this mix revision
+    except OSError as err:
+        if err.errno != errno.EXDEV:
+            raise
+        shutil.copyfile(source, dest)
+
+
+def _prune_pcm(cache):
+    entries = sorted((p for p in cache.iterdir() if re.fullmatch(r"[0-9a-f]{64}", p.name)),
+                     key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    total = 0
+    for entry in entries:
+        size = sum(p.stat().st_size for p in entry.glob("*.f32"))
+        if total + size > PREVIEW_CACHE_BYTES:
+            shutil.rmtree(entry)
+        else:
+            total += size
+
+
 def preview_pcm(n, directory, voices=False, *, cancel=None):
     """Full-clock stereo PCM for a range preview. Picture-only edits can reuse an exact finished mix."""
     clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition")}
@@ -281,29 +311,46 @@ def preview_pcm(n, directory, voices=False, *, cancel=None):
         stat = Path(path).stat()
         sources[path] = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
     key = hashlib.sha256(json.dumps([1, clips, overlays, settings, sources, voices], sort_keys=True).encode()).hexdigest()
-    cache = cache_dir() / "preview-audio"
-    cache.mkdir(parents=True, exist_ok=True)
     # An arbitrary FFmpeg chain may depend on another file or an external clock.
     reusable = all(not a.get("filters") for a in n["audio"])
-    dest = cache / key if reusable else directory
-    if (dest / "mix.f32").exists():
-        return dest / "mix.f32", dest / "voices.f32", "cached full mix"
+    samples = round(n["frames"] / timeline.rate(n) * RATE)
+    cacheable = reusable and samples * 8 * (2 if voices else 1) <= PREVIEW_CACHE_BYTES
+    private = directory / key if cacheable else directory
+    private.mkdir(exist_ok=True)
+    names = ("mix.f32", "voices.f32") if voices else ("mix.f32",)
+    result = private / "mix.f32", private / "voices.f32"
+    if reusable:
+        cache = cache_dir() / "preview-audio"
+        cache.mkdir(parents=True, exist_ok=True)
+        entry = cache / key
+        with (cache / ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if cacheable and entry.is_dir():
+                for name in names:
+                    _link_pcm(entry / name, private / name)
+                os.utime(entry)
+                _prune_pcm(cache)
+                return *result, "cached full mix"
+            if not cacheable:
+                _prune_pcm(cache)
     mixed, _, *voice = mix(n, voices=voices, cancel=cancel)
-    with tempfile.TemporaryDirectory(dir=cache if reusable else directory) as tmp:
-        stage = Path(tmp)
-        mixed.tofile(stage / "mix.f32")
-        if voice:
-            voice[0].tofile(stage / "voices.f32")
-        if reusable:
-            try:
-                stage.rename(dest)
-            except OSError:
-                if not (dest / "mix.f32").is_file():
-                    raise
-        else:
-            for file in stage.iterdir():
-                file.replace(dest / file.name)
-    return dest / "mix.f32", dest / "voices.f32", "full mix"
+    with tempfile.TemporaryDirectory(dir=private) as tmp:
+        for name, pcm in zip(names, (mixed, *voice)):
+            path = Path(tmp) / name
+            pcm.tofile(path)
+            path.replace(private / name)
+    if cacheable:
+        with (cache / ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not entry.exists():
+                with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                    stage = Path(tmp)
+                    for name in names:
+                        _link_pcm(private / name, stage / name)
+                    stage.rename(entry)
+            os.utime(entry)
+            _prune_pcm(cache)
+    return *result, "full mix"
 
 
 # --- music ---

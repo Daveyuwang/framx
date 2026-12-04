@@ -80,6 +80,7 @@ def inspect(spec, *, headers=True):
             raise ValueError(f"cannot read sequence frame {start + k} at {path}: {exc}") from exc
     if expected:
         seq["width"], seq["height"] = expected[0]
+        seq["alpha"] = "A" in expected[1].upper() or expected[3]  # alpha channel or PNG transparency key
     seq["identity"] = digest.hexdigest()
     return seq
 

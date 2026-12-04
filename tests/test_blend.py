@@ -73,6 +73,67 @@ class TestBlend(IsolatedTestCase):
             Image.fromarray(self.pixels).save(self.fore)
             np.testing.assert_array_equal(self.frames("green-" + mode, [overlay], fmt="yuv420p"), expected)
 
+    def test_adjacent_blends_use_half_open_output_frames(self):
+        self.tl["video"] = [{"color": "#ffffff", "duration": 2}]
+        Image.new("RGB", (64, 32), "#808080").save(self.fore)
+        base = {**self.overlay, "blend": "multiply", "box": [0, 0, 1, 1]}
+        reference = self.frames("single", [{**base, "start": 0, "end": 2}])
+        for boundary in (1, 0.94):
+            pair = [{**base, "start": 0, "end": boundary}, {**base, "start": boundary, "end": 2}]
+            np.testing.assert_array_equal(self.frames(str(boundary), pair), reference)
+            np.testing.assert_array_equal(self.frames(f"slice-{boundary}", pair, (9, 12)), reference[9:12])
+        out = self.root / "handover.mp4"
+        render.render_timeline({**self.tl, "overlays": pair}, out)
+        project = export.export(out)
+        layers = ET.parse(project["fcpxml"]).findall(".//clip[@lane]")
+        self.assertEqual([(el.get("offset"), el.get("duration")) for el in layers], [("0s", "1s"), ("1s", "1s")])
+        children = json.loads(Path(project["otio"]).read_text())["tracks"]["children"]
+        durations = [t["children"][-1]["source_range"]["duration"] for t in children[1:3]]
+        self.assertEqual([d["value"] / d["rate"] for d in durations], [1, 1])
+
+    def test_primary_sequence_resizes_only_visible_colour(self):
+        seq = {"pattern": str(self.media_dir / "layer-%d.png"), "count": 1, "fps": 1}
+        self.pixels[:, :17, 3] = 0
+        for k, options in enumerate(({"fit": "crop"}, {"fit": "pad"}, {"fit": "blur"}, {"focus": [[0.2, 0.5], [0.8, 0.5]]})):
+            self.tl["video"] = [{"sequence": seq, "background": "#0000ff", **options}]
+            frames = []
+            for green in (False, True):
+                self.pixels[:, :17, :3] = [0, 255, 0] if green else self.ink
+                Image.fromarray(self.pixels).save(seq["pattern"] % 0)
+                frames.append(self.frames(f"seq-{k}-{green}",
+                                          [], (0, 10), fmt="yuv420p"))
+            np.testing.assert_array_equal(*frames)
+            if options.get("fit") == "crop":
+                rgb = self.frames("primary-swatches", [], (0, 10))[0, 16]
+                np.testing.assert_allclose(rgb[4], [0, 0, 255], atol=3)
+                np.testing.assert_allclose(rgb[50], (self.ink + [0, 0, 255]) / 2, atol=3)
+                np.testing.assert_allclose(rgb[108], self.ink, atol=3)
+
+    def test_opaque_sequence_keeps_ordinary_image_scaling(self):
+        path = self.media_dir / "rgb-0.png"
+        y, x = np.mgrid[:32, :64]
+        Image.fromarray(np.stack([x * 4, y * 8, x * y % 256], axis=2).astype(np.uint8)).save(path)
+        seq = {"pattern": str(self.media_dir / "rgb-%d.png"), "count": 1, "fps": 1}
+        self.tl["video"] = [{"image": str(path), "duration": 1, "fit": "pad"}]
+        image = self.frames("ordinary", [], (0, 10), "yuv420p")
+        self.tl["video"] = [{"sequence": seq, "fit": "pad"}]
+        np.testing.assert_array_equal(self.frames("opaque-sequence", [], (0, 10), "yuv420p"), image)
+
+    def test_exported_cards_exclude_the_editable_overlay(self):
+        self.tl["video"] = [{"color": "#808080", "duration": 1}, {"title": "End", "background": "#808080", "duration": 1}]
+        Image.new("RGB", (64, 32), "#808080").save(self.fore)
+        overlay = {**self.overlay, "blend": "multiply", "box": [0, 0, 1, 1], "start": 0, "end": 2}
+        out = self.root / "cards.mp4"
+        render.render_timeline({**self.tl, "overlays": [overlay]}, out)
+        project = export.export(out)
+        self.assertIsNotNone(ET.parse(project["fcpxml"]).find(".//adjust-blend[@mode='4']"))
+        bg, title = sorted((Path(project["folder"]) / "stills").glob("*.png"))
+        for card in (bg, title):
+            with Image.open(card) as im:
+                np.testing.assert_allclose(im.convert("RGB").getpixel((4, 4)), [128] * 3, atol=2)
+                if card == title:
+                    self.assertGreater(im.convert("L").getextrema()[1], 160)
+
     def test_fit_clipping_and_an_offscreen_layer(self):
         bg = self.frames("base", [])
         o = {**self.overlay, "blend": "screen", "box": [0.75, 0.25, 0.375, 0.75]}

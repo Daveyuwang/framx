@@ -1,7 +1,7 @@
 """A rendered edit as a project for an editing app, to finish it there: FCPXML for Final Cut Pro and DaVinci
 Resolve, OpenTimelineIO for Premiere Pro and Resolve, and the captions as an .srt. The clips point at the
 original files, so grading starts from the source. What an editing app cannot take as framx drew it comes
-along another way, and the result says how: title cards and plain colours as stills of the render, held
+along another way, and the result says how: title cards and plain colours as main-track stills, held
 frames as stills of the source, text on screen as markers, captions as the .srt; waveforms of the sound are
 left out and named in the notes."""
 import itertools
@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
-from . import edit, sequence, timeline
+from . import edit, render, sequence, timeline
 from .media import ffmpeg, probe, rate, sdr, video_input
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
@@ -119,7 +119,7 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         kept = "its Caption lines are in the .srt as plain text, without their look" if own["captions"] else ""
         out.append(f"{Path(own['path']).name} is left out: " + (", and ".join(x for x in (kept, rest) if x) or "none of its lines are here") + ".")
     if any(c["kind"] in ("title", "color") for c in video):
-        out.append(f"Title cards and plain colours are stills of the render ({clips(lambda c: c['kind'] in ('title', 'color'))}); "
+        out.append(f"Title cards and plain colours are main-track stills ({clips(lambda c: c['kind'] in ('title', 'color'))}); "
                    "a title's words are also in a marker.")
     if any(c["kind"] == "freeze" for c in video):
         out.append(f"Held frames are stills of the source frame ({clips(lambda c: c['kind'] == 'freeze')}).")
@@ -184,7 +184,8 @@ def export(output) -> dict:
     from .review import record
     out = Path(output).expanduser().resolve()
     rec = record(out)
-    n = rec["timeline"]
+    original = rec["timeline"]
+    n = {**original, "video": [dict(c) for c in original["video"]], "overlays": [dict(o) for o in original["overlays"]]}
     folder = out.with_name(f"{out.stem} project")
     stills_dir = folder / "stills"
     # ProRes 4444 carries the matte and rational frame rate into editors using AVFoundation.
@@ -217,21 +218,29 @@ def export(output) -> dict:
             item.update(kind="clip", source=assets[key])
         else:
             item["path"] = assets[key]
-    # A rejected or failed sequence conversion must leave the previous project's stills usable.
-    stills_dir.mkdir(parents=True, exist_ok=True)
-    for old in stills_dir.glob("*.png"):
-        old.unlink()
-    fps, items = timeline.rate(n), placed(n)
+    # Prepare every still before replacing assets referenced by an earlier export.
+    folder.mkdir(parents=True, exist_ok=True)
+    items = placed(n)
     stills = {}
-    for k, it in enumerate(items):
-        c = it["c"]
-        if c["kind"] == "freeze":
-            stills[k] = stills_dir / f"{k + 1:02d} held frame.png"
-            grab(c["source"], c["at"], stills[k])
-        elif c["kind"] in ("title", "color"):
-            stills[k] = stills_dir / f"{k + 1:02d} {'title' if c['kind'] == 'title' else 'colour'}.png"
-            grab(str(out), float((c["start"] + c["frames"] / 2) / fps), stills[k])
-    if not stills:
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        for k, it in enumerate(items):
+            c = it["c"]
+            if c["kind"] == "freeze":
+                name = f"{k + 1:02d} held frame.png"
+                grab(c["source"], c["at"], Path(tmp) / name)
+            elif c["kind"] in ("title", "color"):
+                name = f"{k + 1:02d} {'title' if c['kind'] == 'title' else 'colour'}.png"
+                render.card_still(original, k, Path(tmp) / name)
+            else:
+                continue
+            stills[k] = stills_dir / name
+        if stills:
+            stills_dir.mkdir(exist_ok=True)
+            for path in stills.values():
+                (Path(tmp) / path.name).replace(path)
+    for old in set(stills_dir.glob("*.png")) - set(stills.values()):
+        old.unlink()
+    if not stills and stills_dir.is_dir():
         stills_dir.rmdir()
     tracks = (rec.get("sound") or {}).get("tracks") or []
     if n["audio"] and (len(tracks) != len(n["audio"]) or any("level" not in t for t in tracks)):
@@ -354,7 +363,9 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
         return e, e[2] + (t - e[1])
 
     for k, o in enumerate(n["overlays"]):
-        s, e = on_frames(Fraction(str(o["start"]))), on_frames(Fraction(str(o["end"])))
+        s, e = (min(f, n["frames"]) / fps for f in timeline.overlay_frames(o, fps))
+        if e <= s:
+            continue
         host, local = anchor(s)
         if o["kind"] == "text":
             host[4].append(ET.Element("marker", start=secs(local), duration=secs(e - s), value=o["text"] or "text"))
@@ -505,7 +516,9 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
             markers.append(_marker(" / ".join(c["title"]), frame(it["at"]), dur, fps))
     tracks = [_track("V1", "Video", v1)]
     for k, o in enumerate(n["overlays"]):
-        s, e = Fraction(str(o["start"])), Fraction(str(o["end"]))
+        s, e = (min(f, n["frames"]) / fps for f in timeline.overlay_frames(o, fps))
+        if e <= s:
+            continue
         if o["kind"] == "text":
             markers.append(_marker(o["text"] or "text", s, e - s, fps))
             continue

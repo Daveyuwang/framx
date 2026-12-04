@@ -445,15 +445,17 @@ def picture_window(n, first, end):
         if c["start"] >= end or c["start"] + c["frames"] <= first:
             continue
         c = dict(c)
-        if c["kind"] == "title" and c["background"] == "blur":
+        if c["kind"] == "title" and c["background"] == "blur" and "title_base" not in c:
             c["title_base"] = _title_base(n["video"], k, fps)
         video.append(c)
     head = video[0]
     origin = head["start"]
     skip = min(first, video[1]["start"] if len(video) > 1 else first) - origin
-    still = head["kind"] in ("color", "title", "image") and not head.get("image", "").lower().endswith(".gif")
+    base = head.get("title_base", head)
+    animated = any(str(base.get(key, "")).lower().endswith(".gif") for key in ("image", "background"))
+    still = head["kind"] in ("color", "title", "image")
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
-    plain = not head["filters"] and not head["zoom"] and head["focus"] != "follow"
+    plain = not animated and not head["filters"] and not head["zoom"] and head["focus"] != "follow"
     seekable = False
     if plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1:
         # fps rounds source timestamps onto the original grid. Retain preroll and measure the actual first
@@ -476,12 +478,21 @@ def picture_window(n, first, end):
         origin += skip
         head["frames"] -= skip
     head["transition"] = None
-    overlays = [o for o in n["overlays"] if o["end"] >= float(first / fps) and o["start"] < float(end / fps)]
+    overlays = []
+    for o in n["overlays"]:
+        a, b = timeline.overlay_frames(o, fps)
+        if b > first and a < end:
+            overlays.append(o)
     return {**n, "video": video, "overlays": overlays, "frames": end - origin,
             "has_transition": any(c["transition"] for c in n["video"])}, origin
 
 
-def composite_media(parts: list, cur: str, k: int, o: dict, box: tuple, size: tuple) -> str:
+# Spatial filters must carry associated RGB and coverage together until the source is fitted.
+PREMULTIPLY = "format=gbrap16le,premultiply=inplace=1:planes=7"
+UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
+
+
+def composite_media(parts: list, cur: str, k: int, o: dict, box: tuple, size: tuple, enable: str) -> str:
     """Append a media layer over the current picture and return its output label."""
     bx, by, bw, bh = box
     w, h = size
@@ -510,7 +521,7 @@ def composite_media(parts: list, cur: str, k: int, o: dict, box: tuple, size: tu
                   f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:eof_action=pass,"
                   f"scale=flags=area,format=yuv420p[layer{k}]"]
         cur, foreground, x, y = f"under{k}", f"layer{k}", str(left), str(top)
-    parts.append(f"[{cur}][{foreground}]overlay=x='{x}':y='{y}':enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
+    parts.append(f"[{cur}][{foreground}]overlay=x='{x}':y='{y}':enable='{enable}'"
                  f":eof_action=pass[b{k}]")
     return f"b{k}"
 
@@ -556,10 +567,12 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         return (f"scale={2 * zw}:{2 * zh},zoompan=z='{z[0]}+({z[1]}-{z[0]})*on/{max(1, frames - 1)}':x='(iw-iw/zoom)*{fx}'"
                 f":y='(ih-ih/zoom)*{fy}':d=1:s={zw}x{zh}:fps={rate}")
 
-    def placed(label: str, f: str, c: dict, tag: str) -> str:
+    def placed(label: str, f: str, c: dict, tag: str, associated=False) -> str:
         """The picture brought by `f` to a size that leaves part of the frame, lifted clear of the captions, over the
         clip's background: a colour, a blurred copy of the picture, or a picture file."""
         bg = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
+        if associated:
+            f += "," + UNPREMULTIPLY
         if bg.startswith("#"):  # a colour source rather than pad, so the colour shows through a transparent picture too
             pic = source({"kind": "color", "color": bg, "frames": c["frames"]})
             parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},setsar=1[{tag}bg];{label}{f}[{tag}fg];"
@@ -575,8 +588,11 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
                          f"{lifted(block, 'H', 'h')}[{tag}f]")
         return f"[{tag}f]"
 
-    def fitted(label: str, c: dict, tag: str) -> str:
+    def fitted(label: str, c: dict, tag: str, associated: bool) -> str:
         """Filters that bring a picture to the output size the way the clip asks, from `label` to a new label."""
+        if associated:
+            parts.append(f"{label}{PREMULTIPLY}[{tag}associated]")
+            label = f"[{tag}associated]"
         if timeline.split(c):  # two crops, each around its point and zoomed on its own, stacked or side by side
             stacked = timeline.halves((w, h))[0] == "top"
             a = (h if stacked else w) // 4 * 2  # even sizes, as the encoder needs
@@ -587,7 +603,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
                     for (x, y), (pw, ph) in zip(c["focus"], sizes)]
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]{each[0]}[{tag}p];[{tag}b]{each[1]}[{tag}q];"
                          f"[{tag}p][{tag}q]{'vstack' if stacked else 'hstack'}[{tag}split]")
-            return placed(f"[{tag}split]", "null", c, tag) if "sequence" in c else f"[{tag}split]"
+            return placed(f"[{tag}split]", "null", c, tag, associated) if "sequence" in c else f"[{tag}split]"
         fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
         if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
             path, native, window = follow_expr(c, float(fps), (w, h))
@@ -596,9 +612,9 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
                 fw = round(w * 1 / window / 2) * 2  # smaller, on the background, and follow inside it
                 return placed(label, f"scale={fw}:-2,crop={w}:'min(ih,{h})':'max(0,min(iw-ow,{fx}*iw-ow/2))':'(ih-oh)/2'", c, tag)
         if c["fit"] in ("pad", "blur"):
-            return placed(label, f"scale={w}:{h}:force_original_aspect_ratio=decrease", c, tag)
+            return placed(label, f"scale={w}:{h}:force_original_aspect_ratio=decrease", c, tag, associated)
         if "sequence" in c:
-            return placed(label, cropped(fx, fy, w, h), c, tag)
+            return placed(label, cropped(fx, fy, w, h), c, tag, associated)
         parts.append(f"{label}{cropped(fx, fy, w, h)}[{tag}f]")
         return f"[{tag}f]"
 
@@ -613,10 +629,13 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             # so even a selection shorter than half an output frame has a picture to show.
             head = f"tpad=stop_mode=clone:stop=-1,fps={rate},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "clip":
-            timing = (f"setpts=PTS-STARTPTS+{base['offset_pts']},fps={rate},trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS"
-                      if "seek" in base else f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate}")
-            head = f"{timing},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}" \
-                + (",reverse" if base["reverse"] else "")
+            if "seek" in base:
+                # Retain the last decoded picture even if the entire window lies in the held tail.
+                timing = (f"setpts=PTS-STARTPTS+{base['offset_pts']},fps={rate},tpad=stop_mode=clone:stop=-1,"
+                          f"trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS")
+            else:
+                timing = f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate},tpad=stop_mode=clone:stop=-1"
+            head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "freeze":  # even at the very end of the file, where a seek to the time finds nothing
             head = f"reverse,trim=end_frame=1,setpts=PTS-STARTPTS,fps={rate},trim=end_frame=1,tpad=stop_mode=clone:stop={frames - 1}"
         elif base["kind"] == "image":
@@ -634,7 +653,8 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         to_sdr = sdr(base.get("hdr"), alpha=bool(base.get("alpha_decoder")))  # at the output size, unless the clip's own filters
         early = to_sdr if own or over else ""  # need the SDR picture, or a background would be read as HDR with it
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}[{tag}h]")
-        label = fitted(f"[{tag}h]", base, tag) if base["kind"] != "color" else f"[{tag}h]"
+        associated = "sequence" in base and (bool(c["filters"]) or base["sequence"].get("alpha", True))
+        label = fitted(f"[{tag}h]", base, tag, associated) if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
         if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
             tail += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
@@ -643,8 +663,9 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             tail.append(zoomed(c["zoom"], fx, fy, w, h, frames))
         if grade and not over:
             tail.append(grade)
-        if c["filters"]:  # retain the timing of custom filters on the output frame grid
-            tail.append(f"fps={rate}")
+        if c["filters"]:
+            # Keep the cut on its frame. Hold the last filtered picture, or show black if the filter emitted none.
+            tail += [f"fps={rate}", "tpad=stop_mode=clone:stop=-1", f"tpad=stop={frames}", f"trim=end_frame={frames}", "setpts=N"]
         parts.append(f"{label}{','.join(tail + ['setsar=1', 'format=yuv420p', clock])}[{tag}]")
         labels.append(tag)
 
@@ -674,6 +695,8 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
     cur = "base"
     sound_at = count[0] + sum(o["kind"] == "media" for o in n["overlays"])  # the mix, then the voices: _encode adds them
     for k, o in enumerate(n["overlays"]):
+        first, end = timeline.overlay_frames(o, fps)
+        enable = f"gte(n,{first - origin})*lt(n,{end - origin})"
         if o["kind"] == "waveform":
             bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
             dur = o["end"] - o["start"]
@@ -686,8 +709,8 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
                 f.append(f"colorchannelmixer=aa={o['opacity']:g}")
             if o["fade"]:
                 f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
-            parts.append(f"[{sound_at + (o['waveform'] == 'voices')}:a:0]{','.join(f)},setpts=PTS-STARTPTS+{o['start']:.3f}/TB[o{k}]")
-            parts.append(f"[{cur}][o{k}]overlay=x={bx}:y={by}:enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
+            parts.append(f"[{sound_at + (o['waveform'] == 'voices')}:a:0]{','.join(f)},{clock},setpts=PTS-STARTPTS+{first}[o{k}]")
+            parts.append(f"[{cur}][o{k}]overlay=x={bx}:y={by}:enable='{enable}'"
                          f":eof_action=pass[b{k}]")
             cur = f"b{k}"
             continue
@@ -724,19 +747,41 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             f += [scale + sdr(o.get("hdr"), alpha=True), "format=rgba"]
         else:
             # Resize associated colour and coverage together so invisible source RGB cannot tint a visible edge.
-            rgb = sdr(o.get("hdr"), alpha=True, rgb=True).lstrip(",") or "format=gbrap16le"
-            f += [rgb, "premultiply=inplace=1:planes=7", scale, "format=gbrap16le",
-                  "unpremultiply=inplace=1:planes=7", "format=rgba"]
+            if o.get("hdr"):
+                f.append(sdr(o["hdr"], alpha=True, rgb=True).lstrip(","))
+            f += [PREMULTIPLY, scale, UNPREMULTIPLY]
         if cover:
             f.append(f"crop={bw}:{bh}")
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:
             f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
-        parts.append(f"[{i}:v:0]{','.join(f)},setpts=PTS-STARTPTS+{o['start']:.3f}/TB+{skip}[o{k}]")
-        cur = composite_media(parts, cur, k, o, (bx, by, bw, bh), (w, h))
+        parts.append(f"[{i}:v:0]{','.join(f)},{clock},setpts=PTS-STARTPTS+{first}+{skip}[o{k}]")
+        cur = composite_media(parts, cur, k, o, (bx, by, bw, bh), (w, h), enable)
     parts.append(f"[{cur}]null[vout]")
     return ins, ";".join(parts)
+
+
+def card_still(n: dict, index: int, dest: Path):
+    """Draw a project card before transitions, connected layers, captions and output effects."""
+    clip = {**n["video"][index], "start": 0, "transition": None}
+    if clip["kind"] == "title" and clip["background"] == "blur":
+        clip["title_base"] = _title_base(n["video"], index, timeline.rate(n))
+    card = {**n, "video": [clip], "frames": clip["frames"], "overlays": [], "subtitles": [], "filters": None}
+    middle = clip["frames"] // 2
+    pic, origin = picture_window(card, middle, middle + 1)
+    inputs, filters = graph(pic, origin=origin)
+    with tempfile.TemporaryDirectory() as tmp:
+        text = script(card, []) if clip["kind"] == "title" else None
+        draw = ""
+        if text:
+            (Path(tmp) / "card.ass").write_text(text)
+            draw = f"subtitles=filename=card.ass:fontsdir={FONTS},"
+        filters += f";[vout]{draw}trim=start_frame={middle - origin}[card]"
+        subprocess.run([ffmpeg(), "-v", "error", "-y", *inputs, "-filter_complex", filters, "-map", "[card]",
+                        "-frames:v", "1", str(dest)], cwd=tmp, check=True)
+    if not dest.is_file():
+        raise ValueError(f"could not draw project card for clip {index + 1}")
 
 
 # --- rendering ---

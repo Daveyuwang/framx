@@ -1,8 +1,10 @@
 """Frame-exact sequence inputs, interchange, and range previews on the bundled FFmpeg."""
 import subprocess
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import unquote, urlparse
 
 import numpy as np
@@ -136,6 +138,47 @@ class TestSequences(IsolatedTestCase):
             self.assertNotEqual(raw[start * stride:(start + 1) * stride], raw[(end - 1) * stride:end * stride])
             self.assertTrue(decoded(part) == raw[start * stride:end * stride])
 
+    def assert_window_matches(self, tl, start, end):
+        n = timeline.normalize(tl)
+        whole, part = self.root / "all-frames.mov", self.root / "slice.mov"
+        for path, bounds in [(whole, (0, n["frames"])), (part, (start, end))]:
+            path.unlink(missing_ok=True)
+            render.render_timeline(tl, path, preview_frames=bounds)
+        stride = n["size"][0] * n["size"][1] * 3 // 2
+        pixels = decoded(whole)
+        self.assertEqual(len(pixels), n["frames"] * stride)
+        self.assertTrue(decoded(part) == pixels[start * stride:end * stride])
+        return np.frombuffer(pixels, np.uint8).reshape(-1, stride)
+
+    def test_preview_in_held_video_tail(self):
+        src = make_video(self.media_dir / "short.mp4", duration=4.87, size="96x64", fps=30)
+        tl = {"size": "96x64", "fps": 30, "video": [{"source": str(src), "out": 5.04, "mute": True}]}
+        pixels = self.assert_window_matches(tl, 148, 151)
+        np.testing.assert_array_equal(pixels[148:], np.repeat(pixels[145:146], 3, axis=0))
+
+    def test_temporal_filters_keep_the_next_cut_on_its_frame(self):
+        still = self.media_dir / "card.png"
+        Image.new("RGB", (96, 64), "red").save(still)
+        src = make_video(self.media_dir / "moving.mp4", duration=2, size="96x64", fps=10)
+        for filters in ("tblend=all_mode=average", "tpad=stop_mode=clone:stop_duration=1", "select=0"):
+            tl = {"size": "96x64", "fps": 10, "video": [{"image": str(still), "duration": 2, "filters": filters},
+                                                         {"source": str(src), "mute": True}]}
+            pixels = self.assert_window_matches(tl, 20, 30)
+            self.assertFalse(np.array_equal(pixels[19], pixels[20]))
+            if filters == "select=0":
+                self.assertTrue((pixels[:20, :96 * 64] == 16).all())
+
+    def test_gif_background_preserves_clip_clock_in_range_previews(self):
+        bg = self.media_dir / "changing.gif"
+        frames = [Image.new("RGB", (64, 48), c) for c in ("red", "blue", "green")]
+        frames[0].save(bg, save_all=True, append_images=frames[1:], duration=300, loop=0)
+        narrow = self.media_dir / "inset.png"
+        Image.new("RGB", (16, 48), "white").save(narrow)
+        tl = {"size": "64x48", "fps": 10, "video": [{"image": str(narrow), "background": str(bg), "fit": "pad", "duration": 3}]}
+        self.assert_window_matches(tl, 19, 26)
+        tl["video"] = [{"image": str(bg), "duration": 1}, {"title": "End", "duration": 3, "background": "blur"}]
+        self.assert_window_matches(tl, 29, 36)
+
     def test_resampled_sequence_uses_only_selected_frames_and_holds_the_displayed_frame(self):
         seq = self.sequence("png", 8, "120")
         for i in range(8):
@@ -216,6 +259,38 @@ class TestSequences(IsolatedTestCase):
         self.assertEqual((made, reused, remixed), ("full mix", "cached full mix", "full mix"))
         self.assertEqual(again, first)
         self.assertNotEqual(first.read_bytes(), quieter.read_bytes())
+
+    def test_audio_cache_evicts_old_mixes_while_previews_can_still_read_them(self):
+        src = make_video(self.media_dir / "speech.mp4", duration=1, size="64x48", fps=10)
+        cache = self.cache_dir / "preview-audio"
+        def preview(gain, name, voices=False):
+            n = timeline.normalize({"video": [{"source": str(src), "gain": gain}], "loudness": None})
+            directory = self.root / name
+            directory.mkdir()
+            return sound.preview_pcm(n, directory, voices=voices)
+        with patch.object(sound, "PREVIEW_CACHE_BYTES", 2 * sound.RATE * 8):
+            a, _, _ = preview(0, "a")
+            b, _, _ = preview(-3, "b")
+            _, _, hit = preview(0, "reuse-a")
+            self.assertEqual(hit, "cached full mix")
+            c, _, _ = preview(-6, "c")
+            keys = {p.name for p in cache.iterdir() if p.is_dir()}
+            self.assertEqual(keys, {a.parent.name, c.parent.name})
+            original = b.read_bytes()
+            # Two simultaneous waveform previews need two files each. Either may evict the other's entry.
+            with ThreadPoolExecutor(2) as pool:
+                both = list(pool.map(lambda i: preview(-8 - i, f"wave-{i}", True), range(2)))
+            self.assertLessEqual(sum(p.stat().st_size for p in cache.glob("*/*.f32")), sound.PREVIEW_CACHE_BYTES)
+            for mixed, voice, _ in both:
+                self.assertEqual(len(mixed.read_bytes()), sound.RATE * 8)
+                self.assertEqual(len(voice.read_bytes()), sound.RATE * 8)
+            self.assertEqual(b.read_bytes(), original)
+            self.assertNotEqual(a.read_bytes(), original)
+        with patch.object(sound, "PREVIEW_CACHE_BYTES", 1):
+            big, _, mode = preview(-12, "uncached")
+            self.assertEqual(mode, "full mix")
+            self.assertEqual(big.parent, self.root / "uncached")
+            self.assertFalse(list(cache.glob("*/*.f32")))
 
     def test_fractional_trim_and_one_frame_sequence(self):
         seq = self.sequence("png", 5, "120")
