@@ -122,7 +122,8 @@ def skill(brief: str) -> str:
 
 def env_for(run: Path, tools: Path, arm: str = "vidx") -> dict:
     keep = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME") if k in os.environ}
-    if arm == "vidx-gen":  # inherited by name, so the key never shows in a command line, prompt or log
+    if arm == "vidx-gen":  # inherited by name, so the key is in no command line or prompt; the agent's shell has it,
+        # so run_one blanks it out of the log if the agent prints its environment
         keep |= {k: v for k, v in os.environ.items() if k.startswith("VIDX_GEN_")}
     path = f"{tools / 'bin'}:{tools / 'venv' / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb", "VIDX_NONINTERACTIVE": "1",
