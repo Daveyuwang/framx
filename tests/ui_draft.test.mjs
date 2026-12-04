@@ -336,8 +336,8 @@ test("picture blend changes can be previewed, reset and saved from an older rend
   assert.equal(isDirty(st, d), false);
   st.overlays[1].blend = "multiply";
   assert.equal(buildSaveBody(st, d).overlays[1].blend, "normal");
-  d.overlays.push({ ...picture, i: null, blend: "screen" });
-  assert.equal(buildSaveBody(st, d).overlays.at(-1).blend, "screen");
+  d.overlays.push({ ...picture, i: null, blend: "add" });
+  assert.equal(buildSaveBody(st, d).overlays.at(-1).blend, "add");
 });
 
 test("the agent's own captions show on the timeline while framx's are off, until the speech is re-cut", () => {

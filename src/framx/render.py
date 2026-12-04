@@ -511,12 +511,13 @@ def composite_media(parts: list, cur: str, k: int, o: dict, box: tuple, size: tu
         # Blend unassociated SDR RGB. Composite the result with the effective matte at full
         # chroma resolution, then average back to the delivery grid. This keeps hidden RGB
         # from bleeding into neighbouring opaque pixels at a transparent edge.
+        ffmpeg_mode = "addition" if mode == "add" else mode
         parts += [f"[{cur}]split[under{k}][region{k}]",
                   f"[region{k}]crop={cw}:{ch}:{left}:{top},scale=flags=neighbor,format=yuv444p,split[patch{k}][rgb{k}]",
                   f"[rgb{k}]format=gbrp[back{k}]",
                   f"[{foreground}]pad={pw}:{ph}:'{px}':'{py}':color=black@0,crop={cw}:{ch}:0:0:exact=1,split[col{k}][matte{k}]",
                   f"[col{k}]format=gbrp[front{k}]", f"[matte{k}]alphaextract[alpha{k}]",
-                  f"[back{k}][front{k}]blend=all_mode={mode}:eof_action=pass,format=rgba[mixed{k}]",
+                  f"[back{k}][front{k}]blend=all_mode={ffmpeg_mode}:eof_action=pass,format=rgba[mixed{k}]",
                   f"[mixed{k}][alpha{k}]alphamerge=shortest=1[covered{k}]",
                   f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:eof_action=pass,"
                   f"scale=flags=area,format=yuv420p[layer{k}]"]

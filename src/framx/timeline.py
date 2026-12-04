@@ -694,8 +694,8 @@ def normalize(tl: dict) -> dict:
             if fit not in ("contain", "cover"):
                 raise ValueError(f'{what}: fit: give "contain" or "cover"')
             blend = o.get("blend", "normal")
-            if blend not in ("normal", "multiply", "screen"):
-                raise ValueError(f'{what}: blend: give "normal", "multiply" or "screen"')
+            if blend not in ("normal", "multiply", "screen", "add"):
+                raise ValueError(f'{what}: blend: give "normal", "multiply", "screen" or "add"')
             filters = o.get("filters")
             if filters is not None and not isinstance(filters, str):
                 raise ValueError(f"{what}: filters must be an ffmpeg video filter string")

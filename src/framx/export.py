@@ -384,7 +384,7 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
         scale, x, y = box_place(o, f, (W, H))
         ET.SubElement(el, "adjust-conform", type="fit")
         ET.SubElement(el, "adjust-transform", position=f"{x:.4f} {y:.4f}", scale=f"{scale:.4f} {scale:.4f}")
-        mode = {"multiply": "4", "screen": "10"}.get(o.get("blend"))
+        mode = {"multiply": "4", "screen": "10", "add": "8"}.get(o.get("blend"))
         if mode or o["opacity"] < 1:
             ET.SubElement(el, "adjust-blend", amount=f"{o['opacity']:g}", **({"mode": mode} if mode else {}))
         if not o["still"] and not o["mute"] and o["gain"]:

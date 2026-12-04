@@ -34,13 +34,13 @@ class TestBlend(IsolatedTestCase):
 
     def test_modes_match_independent_rgb_equations_and_effective_alpha(self):
         bg = self.frames("base", [])
-        for mode in ("multiply", "screen"):
+        for mode in ("multiply", "screen", "add"):
             o = {**self.overlay, "blend": mode, "opacity": 0.8, "fade": 0.4}
             got = self.frames(mode, [o])
             for frame, fade in [(1, 0), (2, 0), (4, 0.5), (7, 1), (12, 1), (16, 0.5), (19, 0)]:
                 d = bg[frame, 32, 40].astype(float) / 255
                 s = self.ink / 255
-                mixed = d * s if mode == "multiply" else 1 - (1 - d) * (1 - s)
+                mixed = {"multiply": d * s, "screen": 1 - (1 - d) * (1 - s), "add": np.minimum(1, d + s)}[mode]
                 for x, alpha in [(40, 0), (54, 128 / 255), (80, 1)]:
                     want = 255 * (d + (mixed - d) * alpha * 0.8 * fade)
                     np.testing.assert_allclose(got[frame, 32, x], want, atol=3)
@@ -90,6 +90,18 @@ class TestBlend(IsolatedTestCase):
         children = json.loads(Path(project["otio"]).read_text())["tracks"]["children"]
         durations = [t["children"][-1]["source_range"]["duration"] for t in children[1:3]]
         self.assertEqual([d["value"] / d["rate"] for d in durations], [1, 1])
+
+    def test_add_clips_per_channel_before_opacity_and_stops_at_the_handoff(self):
+        self.tl["video"] = [{"color": "#d02210", "duration": 2}]
+        Image.new("RGB", (64, 32), tuple(self.ink)).save(self.fore)
+        base = {**self.overlay, "box": [0, 0, 1, 1], "start": 0, "end": 1, "blend": "add"}
+        layers = [{**base, "opacity": 0.5}, {**base, "start": 1, "end": 2, "opacity": 1}]
+        d = self.frames("uncovered", [])[0, 32, 80].astype(float)
+        added = np.minimum(255, d + self.ink)
+        got = self.frames("handoff", layers)
+        np.testing.assert_allclose(got[9, 32, 80], (d + added) / 2, atol=3)
+        np.testing.assert_allclose(got[10, 32, 80], added, atol=3)
+        np.testing.assert_array_equal(self.frames("handoff-slice", layers, (9, 11)), got[9:11])
 
     def test_primary_sequence_resizes_only_visible_colour(self):
         seq = {"pattern": str(self.media_dir / "layer-%d.png"), "count": 1, "fps": 1}
@@ -175,20 +187,20 @@ class TestBlend(IsolatedTestCase):
         np.testing.assert_array_equal(self.frames("numbered-slice", [overlay], bounds=(7, 11)), got[7:11])
 
     def test_project_exports_and_review_preserve_each_mode(self):
-        overlays = [{**self.overlay, "blend": mode, "opacity": opacity} for mode, opacity in (("multiply", 0.5), ("screen", 1))]
+        overlays = [{**self.overlay, "blend": mode, "opacity": opacity} for mode, opacity in (("multiply", 0.5), ("screen", 1), ("add", 0.75))]
         out = self.root / "edit.mp4"
         render.render_timeline({**self.tl, "overlays": overlays}, out)
-        self.assertEqual([o["blend"] for o in review.state(str(out))["overlays"]], ["multiply", "screen"])
+        self.assertEqual([o["blend"] for o in review.state(str(out))["overlays"]], ["multiply", "screen", "add"])
         project = export.export(out)
         attrs = [el.attrib for el in ET.parse(project["fcpxml"]).iter("adjust-blend")]
-        self.assertEqual(attrs, [{"amount": "0.5", "mode": "4"}, {"amount": "1", "mode": "10"}])
+        self.assertEqual(attrs, [{"amount": "0.5", "mode": "4"}, {"amount": "1", "mode": "10"}, {"amount": "0.75", "mode": "8"}])
         tracks = json.loads(Path(project["otio"]).read_text())["tracks"]["children"]
-        self.assertEqual([t["children"][-1]["metadata"]["framx"]["blend"] for t in tracks[1:3]], ["multiply", "screen"])
+        self.assertEqual([t["children"][-1]["metadata"]["framx"]["blend"] for t in tracks[1:4]], ["multiply", "screen", "add"])
         state = review.state(str(out))
         saved = review.save(str(out), {"settings": state["settings"], "clips": [{"i": 0}, {"i": 1}],
                                        "overlays": [{"i": 0, "blend": "normal"}, {"i": 1},
-                                                    {**self.overlay, "blend": "multiply"}]}, threading.Lock())
-        self.assertEqual([o["blend"] for o in saved["state"]["overlays"]], ["normal", "screen", "multiply"])
+                                                    {**self.overlay, "blend": "add"}]}, threading.Lock())
+        self.assertEqual([o["blend"] for o in saved["state"]["overlays"]], ["normal", "screen", "add"])
         with self.assertRaisesRegex(ValueError, "overlay 1: blend"):
             timeline.normalize({**self.tl, "overlays": [{**self.overlay, "blend": "mulitply"}]})
         with self.assertRaisesRegex(ValueError, "blend applies to"):

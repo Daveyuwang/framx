@@ -1373,7 +1373,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ]),
         o.kind === "media" ? h("label", {}, "Blend ", h("select", {
           onchange: (e) => mutate((n) => { n.overlays[idx].blend = e.target.value; }),
-        }, ["normal", "multiply", "screen"].map((v) =>
+        }, ["normal", "multiply", "screen", "add"].map((v) =>
           h("option", { value: v, selected: v === (o.blend || "normal") }, v[0].toUpperCase() + v.slice(1))))) : null)))).filter(Boolean);
     const busy = !!ui.busy;
     return [

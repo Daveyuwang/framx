@@ -497,7 +497,7 @@ async def render(
     overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
       "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
       "end": s, "box": [x, y, width, height], "fit": "contain"|"cover", "opacity": 1, "fade": 0.2, "mute": true,
-      "blend": "normal"|"multiply"|"screen", "filters": ffmpeg video filter chain applied before fitting}.
+      "blend": "normal"|"multiply"|"screen"|"add", "filters": ffmpeg video filter chain applied before fitting}.
       Media blend modes use SDR RGB and respect source alpha, opacity and fades. VP8/VP9 WebM overlays keep their alpha.
       Or {"waveform": "voices"|"mix",
       "box": [0.1, 0.52, 0.8, 0.14], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
