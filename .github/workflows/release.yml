@@ -1,8 +1,9 @@
 name: release
 
-# Publishes to PyPI when a GitHub release is published. PyPI trusts this workflow
-# through a trusted publisher (no token): owner, repository, workflow release.yml,
-# environment pypi.
+# Publishes to PyPI when a GitHub release is published, then lists the new version in
+# the MCP Registry. Neither needs a token: PyPI trusts this workflow through a trusted
+# publisher (owner, repository, workflow release.yml, environment pypi), and the
+# registry trusts the repository owner's GitHub identity (io.github.<owner>/*).
 
 on:
   release:
@@ -14,6 +15,7 @@ jobs:
     environment:
       name: pypi
     permissions:
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v7
@@ -24,3 +26,36 @@ jobs:
         run: ls dist/*-"${GITHUB_REF_NAME#v}"-py3-none-any.whl
       - name: Publish
         run: uv publish --trusted-publishing always
+
+  mcp-registry:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PUBLISHER: v1.8.21
+      PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+    steps:
+      - uses: actions/checkout@v7
+      - name: server.json matches the tag
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          jq -e --arg v "$v" '.version == $v and .packages[0].version == $v' server.json
+      - name: Wait for PyPI to serve the release
+        run: |
+          for _ in $(seq 30); do
+            curl -sf "https://pypi.org/pypi/framx/${GITHUB_REF_NAME#v}/json" > /dev/null && exit 0
+            sleep 10
+          done
+          echo "PyPI does not list framx ${GITHUB_REF_NAME#v} after 5 minutes" >&2
+          exit 1
+      - name: Install mcp-publisher
+        run: |
+          curl -sfL -o publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${PUBLISHER_SHA256}  publisher.tar.gz" | sha256sum -c -
+          tar xzf publisher.tar.gz mcp-publisher
+      - name: Publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
