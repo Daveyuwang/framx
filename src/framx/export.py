@@ -5,13 +5,15 @@ along another way, and the result says how: title cards and plain colours as sti
 frames as stills of the source, text on screen as markers, captions as the .srt; waveforms of the sound are
 left out and named in the notes."""
 import itertools
+import hashlib
 import json
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
-from . import edit, timeline
+from . import edit, sequence, timeline
 from .media import ffmpeg, probe, rate, sdr, video_input
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
@@ -186,6 +188,35 @@ def export(output) -> dict:
     stills_dir.mkdir(parents=True, exist_ok=True)
     for old in stills_dir.glob("*.png"):  # from an earlier export of an older version
         old.unlink()
+    # Editors can reopen a QuickTime Animation movie with the original RGBA samples and rational frame rate.
+    # Give each source revision its own name so existing projects keep their referenced media.
+    assets = {}
+    files = Files()
+    for item in (*n["video"], *n["overlays"]):
+        if not (seq := item.get("sequence")):
+            continue
+        key = hashlib.sha256(json.dumps(seq, sort_keys=True).encode()).hexdigest()
+        if key not in assets:
+            sequence.check_current(seq)
+            path = folder / "sequences" / f"{Path(seq['pattern']).stem}-{key[:16]}.mov"
+            path.parent.mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+                movie = Path(tmp) / "sequence.mov"
+                r = subprocess.run([ffmpeg(), "-v", "error", "-xerror", "-y", *sequence.inputs(seq), "-frames:v",
+                                    str(seq["count"]), "-c:v", "qtrle", "-pix_fmt", "argb", "-progress", "pipe:1", str(movie)],
+                                   capture_output=True, text=True, check=True)
+                if f"frame={seq['count']}" not in r.stdout.splitlines():
+                    raise ValueError(f"export did not encode all frames of {seq['pattern']}")
+                sequence.check_current(seq)
+                movie.replace(path)
+            assets[key] = str(path)
+            rate_ = Fraction(seq["fps"])
+            files.seen[str(path)] = {"width": seq["width"], "height": seq["height"], "fps": rate_,
+                                     "still": False, "audio": False, "length": seq["count"] / rate_}
+        if item["kind"] == "sequence":
+            item.update(kind="clip", source=assets[key])
+        else:
+            item["path"] = assets[key]
     fps, items = timeline.rate(n), placed(n)
     stills = {}
     for k, it in enumerate(items):
@@ -208,7 +239,6 @@ def export(output) -> dict:
     srt = folder / f"{out.stem}.srt" if lines else None
     if srt:
         srt.write_text(edit.srt(lines))
-    files = Files()
     paths = {"fcpxml": folder / f"{out.stem}.fcpxml", "otio": folder / f"{out.stem}.otio"}
     paths["fcpxml"].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files))
     paths["otio"].write_text(json.dumps(otio(n, items, stills, levels, out.stem, files), indent=1))

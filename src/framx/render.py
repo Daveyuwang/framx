@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edit, feedback, sound, timeline
+from . import edit, feedback, sequence, sound, timeline
 from .checks import finding
 from .edit import cache_dir
 from .media import ffmpeg, filtered_size, font as font_widths, probe, sdr, video_input
@@ -289,6 +289,11 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
 
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from."""
+    if c["kind"] == "sequence":
+        seq = c["sequence"]
+        t = c["in"] if c["reverse"] else max(c["in"], c["out"] - c["speed"] / float(fps))
+        frame = min(seq["count"] - 1, int(t * float(Fraction(seq["fps"])) + 1e-8))
+        return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "zoom": None}
     if c["kind"] == "clip":
         return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(1 / fps)), "zoom": None}
     return {**c, "zoom": None}
@@ -427,7 +432,36 @@ def lifted(block: list | None, H: str, h: str) -> str:
     return f"'if(between(({H}+{h})/2,{lo:.4f}*{H},{hi:.4f}*{H}),if(gte({up},0.06*{H}),{up},{down}),{centred})'"
 
 
-def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
+def picture_window(n, first, end):
+    """Drop clips outside the window, retaining local filter/transition history and the global output clock."""
+    if n["filters"]:  # an arbitrary final filter can inspect past or future frames
+        return n, 0
+    fps = timeline.rate(n)
+    video = []
+    for k, c in enumerate(n["video"]):
+        if c["start"] >= end or c["start"] + c["frames"] <= first:
+            continue
+        c = dict(c)
+        if c["kind"] == "title" and c["background"] == "blur":
+            c["title_base"] = _title_base(n["video"], k, fps)
+        video.append(c)
+    head = video[0]
+    origin = head["start"]
+    skip = min(first, video[1]["start"] if len(video) > 1 else first) - origin
+    still = head["kind"] in ("color", "title", "image") and not head.get("image", "").lower().endswith(".gif")
+    numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
+    if skip and (still or numbered) and not head["filters"] and not head["zoom"]:
+        if numbered:
+            head["in"] = float(Fraction(str(head["in"])) + skip / fps)
+        origin += skip
+        head["frames"] -= skip
+    head["transition"] = None
+    overlays = [o for o in n["overlays"] if o["end"] >= float(first / fps) and o["start"] < float(end / fps)]
+    return {**n, "video": video, "overlays": overlays, "frames": end - origin,
+            "has_dissolve": any(c["transition"] for c in n["video"])}, origin
+
+
+def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], str]:
     """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text. A picture that
     leaves part of the frame is placed clear of the caption block `block` (lifted)."""
     w, h = n["size"]
@@ -438,7 +472,9 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
     def source(c: dict) -> str:
         k = count[0]
         count[0] += 1
-        if c["kind"] == "clip":
+        if c["kind"] == "sequence":
+            ins.extend(sequence.inputs(c["sequence"], sequence.offset(c)))
+        elif c["kind"] == "clip":
             ins.extend(["-ss", f"{c['in']:.3f}", "-t", f"{c['out'] - c['in'] + 0.5:.3f}", *video_input(c["source"], c)])
         elif c["kind"] == "freeze":  # the half second up to the frame, whose last frame is the one on screen then
             lead = min(c["at"], 0.5)
@@ -504,16 +540,18 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
                 return placed(label, f"scale={fw}:-2,crop={w}:'min(ih,{h})':'max(0,min(iw-ow,{fx}*iw-ow/2))':'(ih-oh)/2'", c, tag)
         if c["fit"] in ("pad", "blur"):
             return placed(label, f"scale={w}:{h}:force_original_aspect_ratio=decrease", c, tag)
+        if "sequence" in c:
+            return placed(label, cropped(fx, fy, w, h), c, tag)
         parts.append(f"{label}{cropped(fx, fy, w, h)}[{tag}f]")
         return f"[{tag}f]"
 
     labels = []
     for k, c in enumerate(n["video"]):
         tag, frames = f"c{k}", c["frames"]
-        base = {**_title_base(n["video"], k, fps), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
+        base = {**(c.get("title_base") or _title_base(n["video"], k, fps)), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
             else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         label = source(base)
-        if base["kind"] == "clip":
+        if base["kind"] in ("clip", "sequence"):
             head = f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}" \
                 + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "freeze":  # even at the very end of the file, where a seek to the time finds nothing
@@ -564,7 +602,9 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
         parts.append(f"[{cur}][{names[j]}]xfade=transition={XFADE.get(t['type'], t['type'])}:duration={sec(t['frames'])}:offset={sec(have - t['frames'])},"
                      f"settb=AVTB[x{j}]")
         cur, have = f"x{j}", have - t["frames"] + sum(n["video"][k]["frames"] for k in g)
-    parts.append(f"[{cur}]fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS[base]")
+    # xfade works in 4:4:4. Keep its chroma conversion even if this window falls between transitions.
+    working = "format=yuv444p," if n.get("has_dissolve") or any(c["transition"] for c in n["video"]) else ""
+    parts.append(f"[{cur}]{working}fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS+{origin}[base]")
     cur = "base"
     sound_at = count[0] + sum(o["kind"] == "media" for o in n["overlays"])  # the mix, then the voices: _encode adds them
     for k, o in enumerate(n["overlays"]):
@@ -589,7 +629,13 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
             continue
         i, dur = count[0], o["end"] - o["start"]
         count[0] += 1
-        if o["still"] and o["path"].lower().endswith(".gif"):
+        skip = 0
+        if seq := o.get("sequence"):
+            offset = sequence.offset(o)
+            if origin and not o["filters"] and not o["fade"] and Fraction(seq["fps"]) == fps:
+                skip = min(seq["count"] - offset - 1, max(0, origin - math.ceil(o["start"] * fps) - 1))
+            ins.extend(sequence.inputs(seq, offset + skip))
+        elif o["still"] and o["path"].lower().endswith(".gif"):
             ins.extend(["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif o["still"]:
             ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
@@ -611,7 +657,7 @@ def graph(n: dict, block: list | None = None) -> tuple[list[str], str]:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:
             f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
-        parts.append(f"[{i}:v:0]{','.join(f)},setpts=PTS-STARTPTS+{o['start']:.3f}/TB[o{k}]")
+        parts.append(f"[{i}:v:0]{','.join(f)},setpts=PTS-STARTPTS+{o['start']:.3f}/TB+{skip}[o{k}]")
         parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
                      f":eof_action=pass[b{k}]")
         cur = f"b{k}"
@@ -1016,13 +1062,15 @@ def feed(w: int, h: int) -> bool:
 
 
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
-            cancel: threading.Event | None = None) -> dict:
+            cancel: threading.Event | None = None, preview_frames=None) -> dict:
     out = Path(out).expanduser().resolve()
     cues, look = captioned
     report(0.05, "building timeline graph")
     if cancel and cancel.is_set():
         raise RuntimeError("render cancelled")
-    ins, filters = graph(n, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None)
+    first, end = preview_frames or (0, n["frames"])
+    pic, origin = picture_window(n, first, end) if preview_frames else (n, 0)
+    ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin)
     text = script(n, *captioned)
     with tempfile.TemporaryDirectory() as tmp:
         post = []
@@ -1038,30 +1086,52 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             post.append(f"fade=t=out:st={max(0.0, n['duration'] - n['fade_out']):.3f}:d={n['fade_out']:g}")
         if n["filters"]:
             post.append(str(n["filters"]))
+        if preview_frames:
+            post += [f"trim=start_frame={first - origin}:end_frame={end - origin}", "setpts=PTS-STARTPTS"]
+        else:
+            post.append(f"trim=end_frame={end}")
         filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
         report(0.12, "mixing sound")
         if cancel and cancel.is_set():
             raise RuntimeError("render cancelled")
-        drawn = any(o["kind"] == "waveform" and o["waveform"] == "voices" for o in n["overlays"])
-        mixed, stats, *voices = sound.mix(n, voices=drawn, cancel=cancel)
-        (Path(tmp) / "mix.f32").write_bytes(mixed.tobytes())
-        raw = ["-f", "f32le", "-ar", str(sound.RATE), "-ac", "2", "-i"]
-        sounds = raw + ["mix.f32"]
-        if voices:  # a waveform of the voices alone, after the mix (graph counts on that order)
-            (Path(tmp) / "voices.f32").write_bytes(voices[0].astype(np.float32).tobytes())
-            sounds += raw + ["voices.f32"]
+        waves = [o["waveform"] for o in pic["overlays"] if o["kind"] == "waveform"]
+        raw = ["-f", "f32le", "-ar", str(sound.RATE), "-ac", "2"]
         k = sum(1 for a in ins if a == "-i")
+        audio_filters = []
+        if preview_frames:
+            mixfile, voicefile, method = sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
+            stats = {"mix": method}
+            sounds = raw + ["-i", str(mixfile)] if waves else []
+            if "voices" in waves:
+                sounds += raw + ["-i", str(voicefile)]
+            k += sounds.count("-i")
+            fps = timeline.rate(n)
+            a, b = (round(t / fps * sound.RATE) for t in (first, end))
+            sounds += raw + ["-skip_initial_bytes", str(a * 8), "-i", str(mixfile)]
+            audio_filters = ["-af", f"atrim=end_sample={b - a}"]
+        else:
+            mixed, stats, *voices = sound.mix(n, voices="voices" in waves, cancel=cancel)
+            mixed.tofile(Path(tmp) / "mix.f32")
+            sounds = raw + ["-i", "mix.f32"]
+            if voices:
+                voices[0].tofile(Path(tmp) / "voices.f32")
+                sounds += raw + ["-i", "voices.f32"]
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name(f".{out.stem}.{os.getpid()}.{threading.get_ident()}.tmp{out.suffix}")
         err_path = Path(tmp) / "ffmpeg.err"
         try:
-            args = [ffmpeg(), "-v", "error", "-y", *ins, *sounds,
+            sequences = [item["sequence"] for item in (*n["video"], *n["overlays"]) if "sequence" in item]
+            lossless = preview_frames and out.suffix.lower() == ".mov"
+            video_quality = ["-qp", "0"] if lossless else ["-crf", "28" if draft else "20"]
+            audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
+            args = [ffmpeg(), "-v", "error", *(["-xerror"] if sequences else []), "-y", *ins, *sounds,
                     "-filter_complex", filters, "-map", "[outv]", "-map", f"{k}:a:0",
-                    "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", "-crf", "28" if draft else "20",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart",
-                    "-frames:v", str(n["frames"]), "-progress", "pipe:1", "-nostats", str(part)]
+                    "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", *video_quality,
+                    "-pix_fmt", "yuv420p", *audio_codec, "-ar", "48000", "-movflags", "+faststart",
+                    *audio_filters, "-progress", "pipe:1", "-nostats", str(part)]
             report(0.2, "encoding video")
-            dur_us = max(1.0, float(n["duration"]) * 1_000_000.0)
+            dur_us = max(1.0, float((end - first) / timeline.rate(n)) * 1_000_000.0)
+            delivered = 0
             last_report = time.monotonic()
             with err_path.open("w") as err_file, subprocess.Popen(
                 args, stdout=subprocess.PIPE, stderr=err_file, text=True, cwd=tmp
@@ -1077,6 +1147,8 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
                                 proc.kill()
                                 proc.wait(timeout=2)
                             raise RuntimeError("render cancelled")
+                        if line.startswith("frame="):
+                            delivered = int(line.split("=", 1)[1])
                         if line.startswith("out_time_us="):
                             raw_us = line.split("=", 1)[1].strip()
                             if raw_us.lstrip("-").isdigit():
@@ -1093,6 +1165,10 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             if code:
                 err_txt = err_path.read_text(errors="replace") if err_path.exists() else ""
                 raise RuntimeError(f"ffmpeg failed: {err_txt[-800:]}")
+            for seq in sequences:
+                sequence.check_current(seq)
+            if delivered != end - first and (preview_frames or sequences):
+                raise RuntimeError(f"ffmpeg delivered {delivered} of {end - first} requested frames")
             part.replace(out)
             report(0.98, "finalising output")
         finally:
@@ -1169,7 +1245,7 @@ def _blocks_captions(o: dict) -> bool:
 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
-                    cancel: threading.Event | None = None) -> dict:
+                    cancel: threading.Event | None = None, preview_frames=None) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play."""
@@ -1184,6 +1260,21 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     sources = {str(Path(p).expanduser().resolve()) for p in raw_sources if p}
     if str(out) in sources:
         raise ValueError("the output would overwrite one of the timeline's own files")
+    if preview_frames is not None:
+        if not isinstance(preview_frames, (tuple, list)) or len(preview_frames) != 2 or any(type(i) is not int for i in preview_frames) \
+                or not 0 <= preview_frames[0] < preview_frames[1] <= n["frames"]:
+            raise ValueError(f"preview_frames needs [start, end) in output frames between 0 and {n['frames']}")
+        if out.exists() and not dry_run:
+            raise ValueError("a range preview needs a new output file")
+        first, end = preview_frames
+        result = {"output": str(out), "preview_frames": [first, end], "fps": n["fps"], "dry_run": dry_run,
+                  "duration": float((end - first) / timeline.rate(n))}
+        if not dry_run:
+            speech = speech_of(n, require_word_times=True) if n["captions"] is not False else []
+            _preview_spellings(speech, fixes)
+            result.update(_encode(n, out, _caption_cues(n, speech, cancel=cancel), draft=True, report=report, cancel=cancel,
+                                  preview_frames=(first, end)))
+        return result
     if out.exists() and not rendered_here(out):
         if changed_after(out):
             raise ValueError(f"{out} changed after framx rendered it, and a render would replace that change: call adopt "
@@ -1264,7 +1355,7 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
            card_seconds=2.0, length: float | None = None, purpose: str | None = None, limit: bool = True,
            audio: list | None = None, draft: bool = False, dry_run: bool = False, caption_style: dict | None = None,
            caption_file: str | None = None, report=lambda frac, msg: None,
-           cancel: threading.Event | None = None) -> dict:
+           cancel: threading.Event | None = None, preview_frames=None) -> dict:
     """The simple case: parts of one video back to back. With `length`, the video comes out that long: the end
     card lasts whatever the cuts leave, 1 to 3 s, and without a card the cuts must already add up to it.
     Unless limit is False (the user's own edit), cuts over twice the length the user keeps for this purpose
@@ -1279,10 +1370,14 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
         raise ValueError(why)
     tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
     tl.update(length=length, audio=audio or [], caption_style=caption_style, caption_file=caption_file)
-    return render_timeline(tl, output, draft=draft, dry_run=dry_run, report=report, cancel=cancel)
+    return render_timeline(tl, output, draft=draft, dry_run=dry_run, report=report, cancel=cancel, preview_frames=preview_frames)
 
 
 def report(r: dict) -> str:
+    if "preview_frames" in r:
+        first, end = r["preview_frames"]
+        where = "dry run" if r["dry_run"] else f"{r['output']} ({r['mix']})"
+        return f"Range preview [{first}, {end}) at {r['fps']} fps, {r['duration']:.3f} s: {where}"
     n = r["timeline"]
     if r["dry_run"]:
         lines = ["not rendered (dry run). It would play:", r["described"]]

@@ -27,6 +27,7 @@ import shlex
 from fractions import Fraction
 from pathlib import Path
 
+from . import sequence
 from .media import filtered_size, font as measured_font, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
@@ -363,7 +364,22 @@ def normalize(tl: dict) -> dict:
             seen[p] = {**probe(p), "path": p, "still": p.lower().endswith(IMAGES)}
         return seen[p]
 
-    first = next((info(c["source"], "video clip") for c in tl["video"] if isinstance(c, dict) and c.get("source")), None)
+    sequences = {}
+
+    def picture(c, what):
+        if "sequence" not in c:
+            return info(c.get("source") or c.get("image"), what)
+        if any(key in c for key in ("source", "image", "title", "color", "text", "waveform", "at")):
+            raise ValueError(f"{what}: give one picture source for a sequence")
+        spec = c["sequence"]
+        key = tuple(str(spec.get(k)) for k in ("pattern", "start_number", "count", "fps")) if isinstance(spec, dict) else ()
+        if key not in sequences:
+            seq = sequence.inspect(spec)
+            sequences[key] = {**seq, "sequence": seq, "path": seq["pattern"], "hdr": None, "still": False, "audio": False,
+                              "duration": float(seq["count"] / Fraction(seq["fps"]))}
+        return sequences[key]
+
+    first = next((picture(c, "video clip") for c in tl["video"] if isinstance(c, dict) and ("sequence" in c or c.get("source"))), None)
     size = tl.get("size")
     if size in (None, "", "source"):
         if not first or not first["width"]:
@@ -432,8 +448,8 @@ def normalize(tl: dict) -> dict:
             if bad:
                 raise ValueError(f"{what}: look takes brightness, contrast, saturation and gamma, not {', '.join(sorted(bad))}")
             out["look"] = {k: num(v, f"{what} look {k}") for k, v in out["look"].items()}
-        if c.get("source"):
-            src = info(c["source"], what)
+        if c.get("source") or "sequence" in c:
+            src = picture(c, what)
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture; put sound under \"audio\"")
             out["source"], out["hdr"] = src["path"], src["hdr"]
@@ -444,15 +460,22 @@ def normalize(tl: dict) -> dict:
                            exact=exact(num(c.get("duration", 2), f"{what} duration", 0.04, 600)))
             else:
                 a, b = num(c.get("in", 0), f"{what} in", 0), num(c.get("out", src["duration"]), f"{what} out", 0)
-                if b > src["duration"] + 0.25:
+                if b > src["duration"] + (1e-9 if "sequence" in src else 0.25):
                     raise ValueError(f"{what}: out {b:g} is past the end of {Path(src['path']).name}, which runs {src['duration']:g} s")
-                if b - a < 0.02:
+                if b <= a or ("sequence" not in src and b - a < 0.02):
                     raise ValueError(f"{what}: out {b:g} must come after in {a:g}")
                 speed = num(c.get("speed", 1), f"{what} speed", 0.1, 10)
                 out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), exact=exact((b - a) / speed),
                            gain=num(c.get("gain", 0), f"{what} gain", -60, 24), mute=bool(c.get("mute")) or not src["audio"],
                            have=src["duration"])
                 out["in"], out["out"] = round(a, 3), round(b, 3)
+                if "sequence" in src:
+                    if out["focus"] == "follow":
+                        raise ValueError(f"{what}: use a focus point for a frame sequence")
+                    out.update(kind="sequence", sequence=src["sequence"])
+                    out["in"], out["out"] = a, b
+                    if "out" not in c:
+                        out["exact"] = (Fraction(src["count"]) / Fraction(src["fps"]) - exact(a)) / exact(speed)
         elif c.get("image"):
             src = info(c["image"], what)
             if not src["width"]:
@@ -529,7 +552,7 @@ def normalize(tl: dict) -> dict:
 
     def roll(c, d, end) -> bool:
         """Move the end (or the start) of a clip d seconds later in the output, if its source has the frames."""
-        if c["kind"] == "clip":
+        if c["kind"] in ("clip", "sequence"):
             key, sign = {(True, False): ("out", 1), (False, False): ("in", 1),
                          (True, True): ("in", -1), (False, True): ("out", -1)}[(end, c["reverse"])]
             v = c[key] + sign * float(d * Fraction(str(c["speed"])))
@@ -651,8 +674,8 @@ def normalize(tl: dict) -> dict:
                                  'voice, so there is no voice to draw; give "mix" to draw all the sound')
             out.update(kind="waveform", waveform=which, box=box_of(o, what, [0.1, 0.4, 0.8, 0.2]),
                        color=colour(o.get("color", "#FFFFFF"), f"{what} color"))
-        elif o.get("source") or o.get("image"):
-            src = info(o.get("source") or o.get("image"), what)
+        elif o.get("source") or o.get("image") or "sequence" in o:
+            src = picture(o, what)
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
             fit = o.get("fit", "contain")
@@ -667,6 +690,10 @@ def normalize(tl: dict) -> dict:
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
             out["in"] = num(o.get("in", 0), f"{what} in", 0, None if src["still"] else src["duration"])
+            if "sequence" in src:
+                out["sequence"] = src["sequence"]
+                if out["in"] >= src["duration"]:
+                    raise ValueError(f"{what}: in is past the last sequence frame")
         else:
             raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
         overlays.append(out)
@@ -765,7 +792,7 @@ def halves(size) -> tuple[str, str]:
 def layout(c: dict, size) -> str:
     """How a picture clip fills the frame when it is not one crop that fills it: two crops, or the whole picture on
     its background."""
-    if c["kind"] not in ("clip", "freeze", "image"):
+    if c["kind"] not in ("clip", "freeze", "image", "sequence"):
         return ""
     if split(c):
         return ", split: " + ", ".join(f"{part} around [{x:.2f}, {y:.2f}]" for part, (x, y) in zip(halves(size), c["focus"]))
@@ -799,7 +826,7 @@ def cuts_of(n: dict) -> tuple[str, list] | None:
 def name_of(c: dict) -> str:
     """A video clip in a few words."""
     name = lambda p: Path(p).name
-    if c["kind"] == "clip":
+    if c["kind"] in ("clip", "sequence"):
         return f"{name(c['source'])} [{c['in']:g}-{c['out']:g}]" + (f" at {c['speed']:g}x" if c["speed"] != 1 else "") \
             + (" reversed" if c["reverse"] else "")
     if c["kind"] == "freeze":

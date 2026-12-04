@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import tempfile
 import threading
 from fractions import Fraction
 from pathlib import Path
@@ -259,6 +260,49 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
     level = lambda env: [int(v) for v in np.clip(env * gain(stats["change"]) * 255, 0, 255).round()]
     stats["waves"] = {"clips": level(waves["clips"]), "audio": [level(w) for w in waves["audio"]]}
     return (out, stats, voice * gain(stats["change"])) if voices else (out, stats)
+
+
+def preview_pcm(n, directory, voices=False, *, cancel=None):
+    """Full-clock stereo PCM for a range preview. Picture-only edits can reuse an exact finished mix."""
+    clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition")}
+             if c["kind"] == "clip" and not c["mute"] else {"transition": c["transition"]} for c in n["video"]]
+    overlays = [o for o in n["overlays"] if o["kind"] == "media" and not o["mute"] and not o["still"]]
+    paths = {c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in overlays}
+    if not paths:
+        # A sparse file also supplies silence on the original clock to waveform overlays.
+        path = directory / "silence.f32"
+        with path.open("wb") as f:
+            f.truncate(round(n["frames"] / timeline.rate(n) * RATE) * 8)
+        return path, path, "silence"
+    settings = {k: n[k] for k in ("fps", "frames", "audio", "fade_in", "fade_out", "loudness")}
+    sources = {}
+    for path in paths:
+        stat = Path(path).stat()
+        sources[path] = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    key = hashlib.sha256(json.dumps([1, clips, overlays, settings, sources, voices], sort_keys=True).encode()).hexdigest()
+    cache = cache_dir() / "preview-audio"
+    cache.mkdir(parents=True, exist_ok=True)
+    # An arbitrary FFmpeg chain may depend on another file or an external clock.
+    reusable = all(not a.get("filters") for a in n["audio"])
+    dest = cache / key if reusable else directory
+    if (dest / "mix.f32").exists():
+        return dest / "mix.f32", dest / "voices.f32", "cached full mix"
+    mixed, _, *voice = mix(n, voices=voices, cancel=cancel)
+    with tempfile.TemporaryDirectory(dir=cache if reusable else directory) as tmp:
+        stage = Path(tmp)
+        mixed.tofile(stage / "mix.f32")
+        if voice:
+            voice[0].tofile(stage / "voices.f32")
+        if reusable:
+            try:
+                stage.rename(dest)
+            except OSError:
+                if not (dest / "mix.f32").is_file():
+                    raise
+        else:
+            for file in stage.iterdir():
+                file.replace(dest / file.name)
+    return dest / "mix.f32", dest / "voices.f32", "full mix"
 
 
 # --- music ---

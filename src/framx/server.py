@@ -468,6 +468,7 @@ async def render(
                                                      "for managers'; picks the user's preferences and is kept for review")] = None,
     draft: Annotated[bool, Field(description="render fast at low quality, to look at with frames or shots")] = False,
     dry_run: Annotated[bool, Field(description="render nothing: check the edit and say what would play, to the frame")] = False,
+    preview_frames: Annotated[list[int] | None, Field(description="write a range preview to a new output, as [start, end) in output frames")] = None,
 ) -> str:
     """Render a video with ffmpeg, exactly as asked. Give video and cuts for parts of one video back to back,
     or a timeline for anything else:
@@ -541,6 +542,8 @@ async def render(
     but not compared. Its fonts must be installed on this Mac. A caption_file turns framx's captions off unless
     captions is true. render and dry_run write a .words.json next to the video (clip.words.json for clip.mp4): every word as it plays, in output seconds, with
     its file and its time there, and how framx groups the words into captions.
+    A video clip or media overlay can take "sequence" with "pattern" (an absolute /path/frame-%04d.png or .webp),
+    "start_number" (default 0), "count" and "fps" (such as "30000/1001"). All numbered frames must exist.
     A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
     file only if framx rendered it, or adopt kept your change to it."""
     from .render import render as simple, render_timeline, report
@@ -551,14 +554,14 @@ async def render(
                                                 ("purpose", purpose), ("caption_style", caption_style),
                                                 ("caption_file", caption_file)) if v is not None}}
         res = await anyio.to_thread.run_sync(
-            functools.partial(render_timeline, tl, output, draft, dry_run, report=rep, cancel=cancel))
+            functools.partial(render_timeline, tl, output, draft, dry_run, report=rep, cancel=cancel, preview_frames=preview_frames))
         return report(res)
     if not video or not cuts:
         raise ValueError("give video and cuts, or a timeline")
     res = await anyio.to_thread.run_sync(
         functools.partial(simple, edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds,
                           length, purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style,
-                          caption_file=caption_file, report=rep, cancel=cancel))
+                          caption_file=caption_file, report=rep, cancel=cancel, preview_frames=preview_frames))
     return report(res)
 
 

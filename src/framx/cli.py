@@ -106,6 +106,7 @@ def main():
     tl.add_argument("timeline", help="the timeline as JSON text or the path of a JSON file (see the README)")
     tl.add_argument("output")
     tl.add_argument("--draft", action="store_true", help="fast, low quality, for a look")
+    tl.add_argument("--preview-frames", type=int, nargs=2, metavar=("START", "END"), help="preview output frames [START, END) in a new file")
     tl.add_argument("--dry-run", action="store_true", help="render nothing: check it and say what would play")
     c = sub.add_parser("check", help="a video's burned-in captions against its speech, and its sound")
     c.add_argument("video")
@@ -233,7 +234,7 @@ def main():
                                 a.size, a.fit, focus, a.end_card, a.card_seconds, a.length, a.purpose)))
         elif a.cmd == "timeline":
             from .render import render_timeline, report
-            print(report(render_timeline(cut_list(a.timeline), a.output, a.draft, a.dry_run)))
+            print(report(render_timeline(cut_list(a.timeline), a.output, a.draft, a.dry_run, preview_frames=a.preview_frames)))
         elif a.cmd == "check":
             from .capcheck import check_text
             print(check_text(a.video, a.source, progress, a.cloud))

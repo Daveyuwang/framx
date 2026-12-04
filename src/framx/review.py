@@ -195,7 +195,7 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
                 continue
         if c.get("duration") is not None:
             base["duration"] = float(c["duration"])
-        if c.get("speed") is not None and base.get("source") and "at" not in base:
+        if c.get("speed") is not None and (base.get("source") or base.get("sequence")) and "at" not in base:
             base["speed"] = float(c["speed"])
         if "transition" in c:  # {"type", "d"} from the clip before, or None for a straight cut
             base.pop("transition", None)
@@ -212,8 +212,10 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
     if req.get("caption_file"):  # drawn in the frame's pixels, so the shape stays
         first = next((c for c in rec["timeline"]["video"] if c.get("source")), None)
         if size == "source" and first:  # the editor's name for the shape of the first clip's footage (state's source_size)
-            info = index(first["source"])
-            meta = info.meta if info else probe(first["source"])
+            meta = first.get("sequence")
+            if not meta:
+                info = index(first["source"])
+                meta = info.meta if info else probe(first["source"])
             size = f"{meta['width']}x{meta['height']}"
         if size != before.get("size"):
             raise ValueError(f"The captions come from {Path(req['caption_file']).name}, which the agent wrote for this "
