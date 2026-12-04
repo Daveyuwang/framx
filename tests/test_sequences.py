@@ -109,6 +109,28 @@ class TestSequences(IsolatedTestCase):
         self.assertFalse(render.record_path(path).exists())
         self.assertFalse(path.with_suffix(".words.json").exists())
 
+    def test_global_fps_filter_keeps_preview_frames_on_the_audio_clock(self):
+        music = make_music(self.media_dir / "music.wav", duration=6)
+        tl = {"size": "64x48", "fps": 30, "filters": "fps=5", "video": [
+            {"color": "#ff0000", "duration": 1}, {"color": "#0000ff", "duration": 4},
+            {"color": "#00ff00", "duration": 2 / 30}], "audio": [{"source": str(music)}]}
+        pcm = sound.mix(timeline.normalize(tl))[0]
+        # The two-frame green tail ends before the filter produces its next sample.
+        expected = np.zeros((152, 3))
+        expected[:30, 0] = expected[30:, 2] = 255
+        for bounds in (None, (5, 10), (30, 60), (151, 152)):
+            with self.subTest(bounds=bounds):
+                start, end = bounds or (0, 152)
+                path = self.root / (f"preview-{start}.mov" if bounds else "delivery.mp4")
+                render.render_timeline(tl, path, preview_frames=bounds)
+                rgb = np.frombuffer(decoded(path, "rgb24"), np.uint8).reshape(-1, 48, 64, 3)
+                np.testing.assert_allclose(rgb[:, 24, 32], expected[start:end], atol=4)
+                self.assertEqual(media.probe(path)["fps"], 30)
+                if bounds:
+                    audio = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-f", "f32le", "-"])
+                    samples_per_frame = sound.RATE // tl["fps"]
+                    self.assertTrue(audio == pcm[start * samples_per_frame:end * samples_per_frame].tobytes())
+
     def test_seek_preserves_vfr_cadence_after_an_off_frame_trim(self):
         src = self.media_dir / "vfr.mkv"
         subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=60:d=10",

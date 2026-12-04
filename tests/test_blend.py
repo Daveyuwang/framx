@@ -166,6 +166,24 @@ class TestBlend(IsolatedTestCase):
         pts = re.findall(r"\[showinfo@backdrop [^\]]+\] n:\s*\d+ pts:\s*(\d+)", result.stderr)
         self.assertEqual(list(map(int, pts)), [16, 17, 18])
 
+    def test_low_rate_overlay_shows_its_last_frame_until_eof(self):
+        short = self.media_dir / "red-green.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=red:s=128x64:r=30:d=2",
+                        "-vf", "drawbox=c=lime:t=fill:enable='gte(t,1)'", "-c:v", "png", str(short)], check=True)
+        self.tl.update(fps=30, video=[{"color": "#000000", "duration": 5}])
+        for mode, filters, stop in (("add", "fps=1", 120), ("normal", "fps=1", 120),
+                                    ("add", "select='eq(n,0)+between(n,30,34)'", 95),
+                                    ("normal", "fps=120,trim=end_frame=1", 61)):
+            with self.subTest(mode=mode, filters=filters):
+                expected = np.zeros((150, 3))
+                expected[60:min(90, stop), 0] = expected[90:stop, 1] = 255
+                name = f"{mode}-{stop}"
+                layer = {"source": str(short), "start": 2, "box": [0, 0, 1, 1], "blend": mode, "filters": filters}
+                full = self.frames(name, [layer], (0, 150))
+                np.testing.assert_allclose(full[:, 32, 64], expected, atol=4)
+                bounds = (stop - 2, stop + 2)
+                np.testing.assert_array_equal(self.frames(name + "-eof", [layer], bounds), full[stop - 2:stop + 2])
+
     def test_early_foreground_eof_stops_chroma_conversion(self):
         short = self.media_dir / "two-seconds.mov"
         subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x64:r=30:d=2",

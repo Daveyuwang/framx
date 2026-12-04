@@ -760,8 +760,19 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             f = ["tpad=stop_mode=clone:stop=-1", *f, f"trim=end_frame={max(1, math.ceil(dur * fps) - skip)}"]
         if o["still"] and o["path"].lower().endswith(".gif"):
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
+        input_label = f"[{i}:v:0]"
         if o.get("filters"):
-            f.append(o["filters"])
+            # select can forward the input EOF long after its last picture. Interleave each
+            # picture with its end timestamp, then discard the markers. The last marker sets EOF.
+            parts.append(f"{input_label}{','.join(f)},{o['filters']},split[pic{k}][clock{k}]")
+            parts.append(f"[pic{k}]metadata=mode=add:key=framx.picture:value=1[real{k}]")
+            # settb rounds the start to the nearest microsecond. Round the end down before
+            # fps rounds it up to the first timeline frame outside the half-open interval.
+            duration = f"1/(TB*if(gt(FRAME_RATE,0),FRAME_RATE,{rate}))"
+            parts.append(f"[clock{k}]settb=AVTB,setpts='PTS+{duration}-0.5'[ends{k}]")
+            parts.append(f"[real{k}][ends{k}]interleave,metadata=mode=select:key=framx.picture,"
+                         f"fps={rate}:eof_action=pass[timed{k}]")
+            input_label, f = f"[timed{k}]", []
         cover = o.get("fit") == "cover"
         aspect = "increase" if cover else "decrease"
         even = ":force_divisible_by=2" if o.get("hdr") else ""  # zscale needs even dimensions for 4:2:0
@@ -781,7 +792,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:
             f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
-        foreground = f"[{i}:v:0]{','.join(f)},{clock}"
+        foreground = f"{input_label}{','.join(f)},{clock}"
         if opaque_normal:
             parts.append(f"{foreground},setpts=PTS-STARTPTS+{first + skip}[o{k}]")
             parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='{enable}'"
@@ -1239,7 +1250,10 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         if n["fade_out"]:
             post.append(f"fade=t=out:st={max(0.0, n['duration'] - n['fade_out']):.3f}:d={n['fade_out']:g}")
         if n["filters"]:
-            post.append(str(n["filters"]))
+            # Restore the timeline clock before counting frames. A low-rate filter can round
+            # away part of the last frame interval, so hold its last picture to the edit's end.
+            post += [str(n["filters"]), f"fps={n['fps']}:start_time=0", "tpad=stop_mode=clone:stop=-1",
+                     f"tpad=stop={end}"]
         if preview_frames:
             post += [f"trim=start_frame={first - origin}:end_frame={end - origin}", "setpts=PTS-STARTPTS"]
         else:
