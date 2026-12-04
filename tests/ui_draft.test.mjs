@@ -323,6 +323,23 @@ test("held frames, pictures, clips from other files and picture overlays save as
   assert.equal(isDirty(st, d), true);
 });
 
+test("picture blend changes can be previewed, reset and saved from an older render", () => {
+  const st = sampleClip();
+  const picture = { i: 1, kind: "media", path: "/tmp/logo.png", start: 1, end: 3, box: [0, 0, 1, 1] };
+  st.overlays.push(picture);
+  const d = createDraft(st);
+  d.overlays[1].blend = "screen";
+  assert.equal(isDirty(st, d), true);
+  assert.equal(deriveTimeline(st, d).overlays[1].rough, true);
+  assert.equal(buildSaveBody(st, d).overlays[1].blend, "screen");
+  d.overlays[1].blend = "normal";
+  assert.equal(isDirty(st, d), false);
+  st.overlays[1].blend = "multiply";
+  assert.equal(buildSaveBody(st, d).overlays[1].blend, "normal");
+  d.overlays.push({ ...picture, i: null, blend: "screen" });
+  assert.equal(buildSaveBody(st, d).overlays.at(-1).blend, "screen");
+});
+
 test("the agent's own captions show on the timeline while framx's are off, until the speech is re-cut", () => {
   const st = sampleClip();
   st.settings.captions = false;

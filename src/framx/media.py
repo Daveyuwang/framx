@@ -192,7 +192,7 @@ def _filtered_size(path: str, mtime: int, at: float, filters: str) -> tuple[int,
     return int(m[1]), int(m[2])
 
 
-def sdr(hdr: str | None, *, alpha: bool = False) -> str:
+def sdr(hdr: str | None, *, alpha: bool = False, rgb: bool = False) -> str:
     """The filters, each after a comma, that bring a picture with probe's "hdr" colours to SDR BT.709: what
     every framx render shows and what it looks at. Nothing for an SDR picture."""
     if not hdr:
@@ -200,8 +200,11 @@ def sdr(hdr: str | None, *, alpha: bool = False) -> str:
     matrix, primaries, transfer = hdr.split("/")
     npl, curve = TONEMAP[transfer]
     linear, output = ("gbrapf32le", "yuva420p") if alpha else ("gbrpf32le", "yuv420p")
+    encoding = "m=gbr:r=full" if rgb else "m=bt709:r=tv"
+    if rgb:
+        output = "gbrap16le" if alpha else "gbrp16le"
     return (f",setparams=colorspace={matrix}:color_primaries={primaries}:color_trc={transfer},zscale=t=linear:npl={npl},"
-            f"format={linear},zscale=p=bt709,tonemap={curve},zscale=t=bt709:m=bt709:r=tv,format={output}")
+            f"format={linear},zscale=p=bt709,tonemap={curve},zscale=t=bt709:{encoding},format={output}")
 
 
 def rate(fps: float) -> str:

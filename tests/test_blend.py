@@ -1,0 +1,134 @@
+"""Media blend modes on the bundled FFmpeg, including their alpha matte and timeline clock."""
+import json
+import subprocess
+import threading
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from framx import export, media, render, review, timeline
+from tests.helpers import IsolatedTestCase
+
+
+class TestBlend(IsolatedTestCase):
+    def setUp(self):
+        super().setUp()
+        self.fore = self.media_dir / "ink.png"
+        self.ink = np.array([193, 66, 133])
+        self.pixels = np.full((32, 64, 4), [*self.ink, 255], np.uint8)
+        self.pixels[:, :16, 3] = 0
+        self.pixels[:, 16:32, 3] = 128
+        Image.fromarray(self.pixels).save(self.fore)
+        self.tl = {"size": "128x64", "fps": 10, "video": [{"color": "#26384d", "duration": 1},
+                                                           {"color": "#c1cad4", "duration": 1}]}
+        self.overlay = {"image": str(self.fore), "box": [0.25, 0.25, 0.5, 0.5], "start": 0.2, "end": 1.8}
+
+    def frames(self, name, overlays, bounds=(0, 20), fmt="rgb24"):
+        path = self.root / f"{name}.mov"
+        render.render_timeline({**self.tl, "overlays": overlays}, path, preview_frames=bounds)
+        raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(path), "-an", "-f", "rawvideo", "-pix_fmt", fmt, "-"])
+        frames = np.frombuffer(raw, np.uint8).reshape(bounds[1] - bounds[0], -1)
+        return frames.reshape(-1, 64, 128, 3) if fmt == "rgb24" else frames
+
+    def test_modes_match_independent_rgb_equations_and_effective_alpha(self):
+        bg = self.frames("base", [])
+        for mode in ("multiply", "screen"):
+            o = {**self.overlay, "blend": mode, "opacity": 0.8, "fade": 0.4}
+            got = self.frames(mode, [o])
+            for frame, fade in [(1, 0), (2, 0), (4, 0.5), (7, 1), (12, 1), (16, 0.5), (19, 0)]:
+                d = bg[frame, 32, 40].astype(float) / 255
+                s = self.ink / 255
+                mixed = d * s if mode == "multiply" else 1 - (1 - d) * (1 - s)
+                for x, alpha in [(40, 0), (54, 128 / 255), (80, 1)]:
+                    want = 255 * (d + (mixed - d) * alpha * 0.8 * fade)
+                    np.testing.assert_allclose(got[frame, 32, x], want, atol=3)
+            np.testing.assert_array_equal(got[:, 0, 0], bg[:, 0, 0])
+            np.testing.assert_array_equal(self.frames(mode + "-slice", [o], (3, 13)), got[3:13])
+
+    def test_transparent_edge_and_two_layers(self):
+        # A transparent pixel shares a chroma sample with an opaque pixel. Its hidden RGB must not affect delivery.
+        self.pixels[:, :17, 3] = 0
+        Image.fromarray(self.pixels).save(self.fore)
+        layers = [{**self.overlay, "blend": "screen"}, {**self.overlay, "blend": "multiply", "opacity": 0.5}]
+        original = self.frames("layers", layers, fmt="yuv420p")
+        self.pixels[:, :17, :3] = [0, 255, 0]
+        Image.fromarray(self.pixels).save(self.fore)
+        np.testing.assert_array_equal(original, self.frames("changed-hidden-rgb", layers, fmt="yuv420p"))
+        bg = self.frames("bg", [])
+        got = self.frames("stack", layers)
+        d, s = bg[7, 32, 80] / 255, self.ink / 255
+        screened = 1 - (1 - d) * (1 - s)
+        np.testing.assert_allclose(got[7, 32, 80], 255 * screened * (0.5 + 0.5 * s), atol=4)
+
+    def test_resizing_cannot_reveal_hidden_rgb(self):
+        self.pixels[:, :17, 3] = 0
+        for mode, box in [("screen", [0, 0, 1, 1]), ("multiply", [0, 0, 0.33, 0.34])]:
+            overlay = {**self.overlay, "box": box, "blend": mode}
+            self.pixels[:, :17, :3] = self.ink
+            Image.fromarray(self.pixels).save(self.fore)
+            expected = self.frames("original-" + mode, [overlay], fmt="yuv420p")
+            self.pixels[:, :17, :3] = [0, 255, 0]
+            Image.fromarray(self.pixels).save(self.fore)
+            np.testing.assert_array_equal(self.frames("green-" + mode, [overlay], fmt="yuv420p"), expected)
+
+    def test_fit_clipping_and_an_offscreen_layer(self):
+        bg = self.frames("base", [])
+        o = {**self.overlay, "blend": "screen", "box": [0.75, 0.25, 0.375, 0.75]}
+        contain = self.frames("contained", [o])
+        cover = self.frames("covered", [{**o, "fit": "cover"}])
+        np.testing.assert_array_equal(contain[8, 18, 120], bg[8, 18, 120])
+        self.assertGreater(cover[8, 18, 120, 0], bg[8, 18, 120, 0] + 30)
+        self.assertGreater(contain[8, 40, 123, 0], bg[8, 40, 123, 0] + 30)
+        np.testing.assert_array_equal(self.frames("outside", [{**o, "box": [1, 0.5, 0.2, 0.2]}]), bg)
+
+    def test_transparent_video_and_early_eof_leave_moving_backdrop_intact(self):
+        path = self.media_dir / "moving.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x64:r=10:d=2",
+                        "-c:v", "png", str(path)], check=True)
+        self.tl["video"] = [{"source": str(path)}]
+        bg = self.frames("moving-bg", [], fmt="yuv420p")
+        transparent = {**self.overlay, "blend": "screen", "opacity": 0}
+        np.testing.assert_array_equal(self.frames("transparent", [transparent], fmt="yuv420p"), bg)
+        short = self.media_dir / "short.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(path), "-frames:v", "4", "-c:v", "png", str(short)], check=True)
+        overlay = {"source": str(short), "start": 0.5, "end": 1.8, "box": [0.25, 0.25, 0.5, 0.5], "blend": "multiply"}
+        got = self.frames("early-eof", [overlay], fmt="yuv420p")
+        np.testing.assert_array_equal(got[:5], bg[:5])
+        self.assertTrue(np.any(got[5:9] != bg[5:9]))
+        np.testing.assert_array_equal(got[9:], bg[9:])
+        np.testing.assert_array_equal(self.frames("moving-slice", [overlay], bounds=(7, 14), fmt="yuv420p"), got[7:14])
+
+    def test_numbered_overlay_blends_the_frame_at_the_playhead(self):
+        for i in range(8):
+            Image.new("RGBA", (64, 32), (28 * i, 70, 180, 255)).save(self.media_dir / f"frame-{i:02}.png")
+        seq = {"pattern": str(self.media_dir / "frame-%02d.png"), "start_number": 0, "count": 8, "fps": 10}
+        overlay = {"sequence": seq, "start": 0.3, "in": 0.1, "box": self.overlay["box"], "blend": "multiply"}
+        got = self.frames("numbered", [overlay])
+        bg = self.frames("bg", [])
+        for k in range(3, 10):
+            ink = np.array([28 * (k - 2), 70, 180])
+            np.testing.assert_allclose(got[k, 32, 80], bg[k, 32, 80].astype(float) * ink / 255, atol=3)
+        np.testing.assert_array_equal(got[10:], bg[10:])
+        np.testing.assert_array_equal(self.frames("numbered-slice", [overlay], bounds=(7, 11)), got[7:11])
+
+    def test_project_exports_and_review_preserve_each_mode(self):
+        overlays = [{**self.overlay, "blend": mode, "opacity": opacity} for mode, opacity in (("multiply", 0.5), ("screen", 1))]
+        out = self.root / "edit.mp4"
+        render.render_timeline({**self.tl, "overlays": overlays}, out)
+        self.assertEqual([o["blend"] for o in review.state(str(out))["overlays"]], ["multiply", "screen"])
+        project = export.export(out)
+        attrs = [el.attrib for el in ET.parse(project["fcpxml"]).iter("adjust-blend")]
+        self.assertEqual(attrs, [{"amount": "0.5", "mode": "4"}, {"amount": "1", "mode": "10"}])
+        tracks = json.loads(Path(project["otio"]).read_text())["tracks"]["children"]
+        self.assertEqual([t["children"][-1]["metadata"]["framx"]["blend"] for t in tracks[1:3]], ["multiply", "screen"])
+        state = review.state(str(out))
+        saved = review.save(str(out), {"settings": state["settings"], "clips": [{"i": 0}, {"i": 1}],
+                                       "overlays": [{"i": 0, "blend": "normal"}, {"i": 1},
+                                                    {**self.overlay, "blend": "multiply"}]}, threading.Lock())
+        self.assertEqual([o["blend"] for o in saved["state"]["overlays"]], ["normal", "screen", "multiply"])
+        with self.assertRaisesRegex(ValueError, "overlay 1: blend"):
+            timeline.normalize({**self.tl, "overlays": [{**self.overlay, "blend": "mulitply"}]})
+        with self.assertRaisesRegex(ValueError, "blend applies to"):
+            timeline.normalize({**self.tl, "overlays": [{"text": "hello", "blend": "screen"}]})

@@ -138,6 +138,8 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     if any(c.get("look") or c.get("filters") for c in video) or n.get("filters"):
         out.append("Colour looks and ffmpeg filters are left out: grade in the editor.")
     for k, o in enumerate(n["overlays"], 1):
+        if o.get("blend", "normal") != "normal":
+            out.append(f"Overlay {k} uses {o['blend']} in FCPXML. In OTIO it is recorded in the clip's framx metadata.")
         if o.get("filters"):
             out.append(f"Reapply overlay {k}'s ffmpeg filters in the editor: {o['filters']}.")
         if o.get("fit") == "cover":
@@ -371,8 +373,9 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
         scale, x, y = box_place(o, f, (W, H))
         ET.SubElement(el, "adjust-conform", type="fit")
         ET.SubElement(el, "adjust-transform", position=f"{x:.4f} {y:.4f}", scale=f"{scale:.4f} {scale:.4f}")
-        if o["opacity"] < 1:
-            ET.SubElement(el, "adjust-blend", amount=f"{o['opacity']:g}")
+        mode = {"multiply": "4", "screen": "10"}.get(o.get("blend"))
+        if mode or o["opacity"] < 1:
+            ET.SubElement(el, "adjust-blend", amount=f"{o['opacity']:g}", **({"mode": mode} if mode else {}))
         if not o["still"] and not o["mute"] and o["gain"]:
             ET.SubElement(el, "adjust-volume", amount=f"{o['gain']:g}dB")
         if inner is not None:
@@ -510,6 +513,8 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
             continue
         clip = _clip(Path(o["path"]).name, o["path"], 0 if o["still"] else files.grid(o["path"], Fraction(str(o["in"]))), e - s, fps, files)
         clip["metadata"]["framx"] = {"box": o["box"], "opacity": o["opacity"]}
+        if o.get("blend", "normal") != "normal":
+            clip["metadata"]["framx"]["blend"] = o["blend"]
         tracks.append(_track(f"V{len(tracks) + 1}", "Video", ([_gap(s, fps)] if s else []) + [clip]))
     tracks.append(_track("A1", "Audio", a1))
     for k, (a, level) in enumerate(zip(n["audio"], levels)):

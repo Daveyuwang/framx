@@ -664,6 +664,8 @@ def normalize(tl: dict) -> dict:
         s, e = span(o, what)
         out = {"start": s, "end": e, "fade": num(o.get("fade", 0), f"{what} fade", 0, 5),
                "opacity": num(o.get("opacity", 1), f"{what} opacity", 0, 1)}
+        if "blend" in o and (o.get("text") or o.get("waveform")):
+            raise ValueError(f"{what}: blend applies to image, video and sequence overlays")
         if o.get("text"):
             pos = o.get("position", "center")
             if pos not in ("top", "center", "bottom"):
@@ -691,11 +693,14 @@ def normalize(tl: dict) -> dict:
             fit = o.get("fit", "contain")
             if fit not in ("contain", "cover"):
                 raise ValueError(f'{what}: fit: give "contain" or "cover"')
+            blend = o.get("blend", "normal")
+            if blend not in ("normal", "multiply", "screen"):
+                raise ValueError(f'{what}: blend: give "normal", "multiply" or "screen"')
             filters = o.get("filters")
             if filters is not None and not isinstance(filters, str):
                 raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
             out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"], box=box_of(o, what, [0.6, 0.6, 0.35, 0.35]),
-                       fit=fit, filters=filters,
+                       fit=fit, filters=filters, blend=blend,
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
@@ -865,6 +870,8 @@ def describe(n: dict) -> str:
     for k, o in enumerate(n["overlays"], 1):
         what = f'text "{o["text"]}"' if o["kind"] == "text" else f"waveform of the {o['waveform']} in box {o['box']}" \
             if o["kind"] == "waveform" else f"{name(o['path'])} in box {o['box']}"
+        if o.get("blend", "normal") != "normal":
+            what += f", {o['blend']} blend"
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
     own = n.get("caption_file")
     if own:

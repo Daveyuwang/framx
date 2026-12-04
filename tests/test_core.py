@@ -143,6 +143,14 @@ class TestCorePipeline(IsolatedTestCase):
                     foreground = frame[32, 80] if hdr else np.array([255, 0, 0])
                     self.assertGreater(foreground[0], 150)
                     np.testing.assert_allclose(frame[32, [16, 48, 80]], [blue, (blue + foreground) / 2, foreground], atol=12)
+                if hdr:
+                    # The opaque swatch in the normal overlay measures the tone-mapped source colour.
+                    sdr_ink = frame_rgb(out, 4, 96, 64)[32, 80].astype(float)
+                    screened = 255 - (255 - blue) * (1 - sdr_ink / 255)
+                    render.render_timeline({"size": "96x64", "fps": 8, "video": [{"color": "#0000ff", "duration": 1}],
+                                            "overlays": [{"source": str(src), "box": [0, 0, 1, 1], "blend": "screen"}]}, out)
+                    np.testing.assert_allclose(frame_rgb(out, 4, 96, 64)[32, [16, 48, 80]],
+                                               [blue, (blue + screened) / 2, screened], atol=12)
 
     def test_timeline_render_exact_frames_overlays_and_audio(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

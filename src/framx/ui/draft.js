@@ -212,7 +212,7 @@ export function overlayChanged(st, o) {
   if (!orig || o.removed) return true;
   if (o.kind !== "text") {
     return Math.abs(o.start - orig.start) > 1e-4 || Math.abs(o.end - orig.end) > 1e-4
-      || JSON.stringify(o.box) !== JSON.stringify(orig.box);
+      || JSON.stringify(o.box) !== JSON.stringify(orig.box) || (o.blend || "normal") !== (orig.blend || "normal");
   }
   return (o.text || "").trim() !== (orig.text || "").trim()
     || Math.abs(o.start - orig.start) > 1e-4
@@ -269,7 +269,9 @@ export function buildSaveBody(st, draft) {
     overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
       ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position }
-        : { start: o.start, end: o.end, box: o.box, ...(o.i === null || o.i === undefined ? { image: o.path } : {}) }),
+        : { start: o.start, end: o.end, box: o.box,
+          ...(o.kind === "media" && (o.blend || "normal") !== (st.overlays[o.i]?.blend || "normal") ? { blend: o.blend || "normal" } : {}),
+          ...(o.i === null || o.i === undefined ? { image: o.path } : {}) }),
     })),
     settings: {
       size: set.size,

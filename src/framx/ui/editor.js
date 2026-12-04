@@ -1370,7 +1370,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         }, [
           ...(PLACES.some(([, , b]) => JSON.stringify(b) === JSON.stringify(o.box)) ? [] : [h("option", { value: "", disabled: true, selected: true }, "Where the agent put it")]),
           ...PLACES.map(([v, label, b]) => h("option", { value: v, selected: JSON.stringify(b) === JSON.stringify(o.box) }, label)),
-        ]))))).filter(Boolean);
+        ]),
+        o.kind === "media" ? h("label", {}, "Blend ", h("select", {
+          onchange: (e) => mutate((n) => { n.overlays[idx].blend = e.target.value; }),
+        }, ["normal", "multiply", "screen"].map((v) =>
+          h("option", { value: v, selected: v === (o.blend || "normal") }, v[0].toUpperCase() + v.slice(1))))) : null)))).filter(Boolean);
     const busy = !!ui.busy;
     return [
       h("h3", {}, draft().overlays.some((o) => o.kind === "waveform") ? "Pictures, waveforms and held frames" : "Pictures and held frames"),

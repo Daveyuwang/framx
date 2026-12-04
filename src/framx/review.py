@@ -137,7 +137,8 @@ def state(out: str) -> dict:
                           **({"text": o["text"], "position": o["position"]} if o["kind"] == "text"
                              else {"name": f"Waveform of the {o['waveform']}", "waveform": o["waveform"], "box": o["box"]}
                              if o["kind"] == "waveform"
-                             else {"name": Path(o["path"]).name, "path": o["path"], "box": o["box"], "still": o["still"]})}
+                             else {"name": Path(o["path"]).name, "path": o["path"], "box": o["box"], "still": o["still"],
+                                   "blend": o.get("blend", "normal")})}
                          for k, o in enumerate(n["overlays"])],
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
@@ -270,9 +271,10 @@ def _edited_timeline(rec: dict, body: dict, index) -> dict:
                 base["duck"] = {**(base["duck"] if isinstance(base.get("duck"), dict) else {}), "by": float(a["duck"])} if a["duck"] else None
             tl["audio"].append(base)
     if body.get("overlays") is not None:
-        keys = ("text", "start", "end", "position", "box")
+        keys = ("text", "start", "end", "position", "box", "blend")
         tl["overlays"] = [{**req["overlays"][int(o["i"])], **{k: o[k] for k in keys if o.get(k) is not None}} if o.get("i") is not None
-                          else {"image": o["image"], "start": o.get("start", 0), "end": o.get("end"), "box": o.get("box")} if o.get("image")
+                          else {"image": o["image"], "start": o.get("start", 0), "end": o.get("end"), "box": o.get("box"),
+                                "blend": o.get("blend", "normal")} if o.get("image")
                           else {"text": o["text"], "start": o.get("start", 0), "end": o.get("end"), "position": o.get("position", "top")}
                           for o in body["overlays"]]
     return tl

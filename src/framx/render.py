@@ -481,6 +481,40 @@ def picture_window(n, first, end):
             "has_transition": any(c["transition"] for c in n["video"])}, origin
 
 
+def composite_media(parts: list, cur: str, k: int, o: dict, box: tuple, size: tuple) -> str:
+    """Append a media layer over the current picture and return its output label."""
+    bx, by, bw, bh = box
+    w, h = size
+    foreground = f"o{k}"
+    x, y = f"{bx}+({bw}-w)/2", f"{by}+({bh}-h)/2"
+    if (mode := o.get("blend", "normal")) != "normal":
+        if bx >= w or by >= h:
+            parts.append(f"[{foreground}]nullsink")
+            return cur
+        # Match the 4:2:0 overlay's placement on even coordinates, including a centred contain fit.
+        left, top = bx // 2 * 2, by // 2 * 2
+        pw, ph = (bw + 1) // 2 * 2, (bh + 1) // 2 * 2
+        cw, ch = min(pw, w - left), min(ph, h - top)
+        px = f"trunc(({bx % 2}+({bw}-iw)/2)/2)*2"
+        py = f"trunc(({by % 2}+({bh}-ih)/2)/2)*2"
+        # Blend unassociated SDR RGB. Composite the result with the effective matte at full
+        # chroma resolution, then average back to the delivery grid. This keeps hidden RGB
+        # from bleeding into neighbouring opaque pixels at a transparent edge.
+        parts += [f"[{cur}]split[under{k}][region{k}]",
+                  f"[region{k}]crop={cw}:{ch}:{left}:{top},scale=flags=neighbor,format=yuv444p,split[patch{k}][rgb{k}]",
+                  f"[rgb{k}]format=gbrp[back{k}]",
+                  f"[{foreground}]pad={pw}:{ph}:'{px}':'{py}':color=black@0,crop={cw}:{ch}:0:0:exact=1,split[col{k}][matte{k}]",
+                  f"[col{k}]format=gbrp[front{k}]", f"[matte{k}]alphaextract[alpha{k}]",
+                  f"[back{k}][front{k}]blend=all_mode={mode}:eof_action=pass,format=rgba[mixed{k}]",
+                  f"[mixed{k}][alpha{k}]alphamerge=shortest=1[covered{k}]",
+                  f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:eof_action=pass,"
+                  f"scale=flags=area,format=yuv420p[layer{k}]"]
+        cur, foreground, x, y = f"under{k}", f"layer{k}", str(left), str(top)
+    parts.append(f"[{cur}][{foreground}]overlay=x='{x}':y='{y}':enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
+                 f":eof_action=pass[b{k}]")
+    return f"b{k}"
+
+
 def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], str]:
     """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text. A picture that
     leaves part of the frame is placed clear of the caption block `block` (lifted)."""
@@ -685,7 +719,14 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         cover = o.get("fit") == "cover"
         aspect = "increase" if cover else "decrease"
         even = ":force_divisible_by=2" if o.get("hdr") else ""  # zscale needs even dimensions for 4:2:0
-        f += [f"scale={bw}:{bh}:force_original_aspect_ratio={aspect}{even}{sdr(o.get('hdr'), alpha=True)}", "format=rgba"]
+        scale = f"scale={bw}:{bh}:force_original_aspect_ratio={aspect}{even}"
+        if o.get("blend", "normal") == "normal":
+            f += [scale + sdr(o.get("hdr"), alpha=True), "format=rgba"]
+        else:
+            # Resize associated colour and coverage together so invisible source RGB cannot tint a visible edge.
+            rgb = sdr(o.get("hdr"), alpha=True, rgb=True).lstrip(",") or "format=gbrap16le"
+            f += [rgb, "premultiply=inplace=1:planes=7", scale, "format=gbrap16le",
+                  "unpremultiply=inplace=1:planes=7", "format=rgba"]
         if cover:
             f.append(f"crop={bw}:{bh}")
         if o["opacity"] < 1:
@@ -693,9 +734,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         if o["fade"]:
             f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
         parts.append(f"[{i}:v:0]{','.join(f)},setpts=PTS-STARTPTS+{o['start']:.3f}/TB+{skip}[o{k}]")
-        parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='between(t,{o['start']:.3f},{o['end']:.3f})'"
-                     f":eof_action=pass[b{k}]")
-        cur = f"b{k}"
+        cur = composite_media(parts, cur, k, o, (bx, by, bw, bh), (w, h))
     parts.append(f"[{cur}]null[vout]")
     return ins, ";".join(parts)
 
