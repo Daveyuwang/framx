@@ -1,0 +1,81 @@
+# CLI and MCP tools
+
+[Editing guide](README.md) · [Connect an MCP client](setup.md#connect-an-agent) · [Timeline reference](timelines.md)
+
+## Cut a recording from the terminal
+
+Use a local recording in place of `talk.mp4`. First find the passage and read its source times.
+
+```bash
+framx index talk.mp4 --names "Ada Lovelace" "Analytical Engine"
+framx search talk.mp4 "the engine could compose music"
+framx transcript talk.mp4 --start 60 --end 85 --words
+```
+
+Give `plan` rough source ranges in the order they should play. It moves the edges into pauses and reports adjusted ranges. Use the ranges from your report in `render`. The numbers below illustrate a two-passage cut.
+
+```bash
+framx plan talk.mp4 '[[62.5, 80], [140.2, 151]]' --target 30
+framx render talk.mp4 '[[62.31, 80.12], [140.05, 151.4]]' clip.mp4 \
+  --size 1080x1920 --focus follow --purpose "LinkedIn reel"
+framx check clip.mp4
+framx review clip.mp4
+```
+
+Read the check’s findings, correct the source words or edit, and render again if needed. For several files, music, transitions or graphics, use `framx timeline`. [Build a timeline](timelines.md)
+
+## Tool reference
+
+The first column gives the MCP name. Prefix entries in the CLI column with `framx`. MCP calls take absolute file paths.
+
+### Read the material
+
+| MCP tool | CLI | Returns |
+| --- | --- | --- |
+| `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
+| `index_video` | `index` | Cached word times, quiet cut points and tagged shots. Use `--no-speech` for B-roll or `--language` to override detection. |
+| `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
+| `search` | `search` | Matching passages, shot labels and text visible on screen. |
+| `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. |
+| `frames` | `frames` | Full pictures at selected times, including from a rendered clip. |
+| `music` | `music` | Tempo, beats, bars, repeated sections and ending. Supply a target length for a phrase-aligned arrangement. |
+
+### Build and check the edit
+
+| MCP tool | CLI | Use |
+| --- | --- | --- |
+| `plan_cuts` | `plan` | Move speech cuts clear of spoken words and fit the target length. |
+| `snap` | `snap` | Move times to a beat, bar, shot change or pause. |
+| `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
+| `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
+| `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). |
+| `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. |
+| `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound and music timing. |
+| `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |
+| `export` | `export` | Write FCPXML, OTIO and available captions. [Export details](README.md#export-to-another-editor) |
+
+An adopted render must keep its dimensions and stay within 0.15 s of its original length. The next render rebuilds from the timeline, so encode lasting changes into that timeline.
+
+### Review and remember
+
+| MCP tool | CLI | Use |
+| --- | --- | --- |
+| `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. |
+| `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
+| `profile` | `profile` | Read saved settings, rules, spellings and references for the clip’s purpose. |
+| `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. The CLI’s `reference` command pins a finished cut. |
+
+```bash
+framx feedback clip.mp4
+framx profile --purpose "LinkedIn reel"
+framx reference clip.mp4 --purpose "LinkedIn reel" --note "Keep the worked example"
+framx lessons
+```
+
+`lessons` lists recurring issues from previous checks. A finding left unresolved on at least two videos and in at least half the videos where it appeared becomes a lesson for future edits.
+
+## Local files and help
+
+Indexes and render records live in `~/.cache/framx`. Set `FRAMX_CACHE` to move them. An index uses file path, size and modification time, so moving or editing the source requires a new index. A speech render writes its timed words to `clip.words.json` for `clip.mp4`. A dry run also writes word timings. Captions are available as an SRT beside the render when present.
+
+Run `framx --help` or `framx <command> --help` for arguments. `framx skill --list` lists bundled editing guides, `framx skill --ref captions` reads one, and `framx skill --install DIR` installs the skill for another client.

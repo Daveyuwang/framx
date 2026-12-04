@@ -1,0 +1,33 @@
+# Benchmarks
+
+[Project home](../README.md) · [Architecture](../docs/ARCHITECTURE.md)
+
+## Editing with an agent
+
+Claude Code (Sonnet 5.5) edited the same eight briefs with framx and with FFmpeg and Whisper. The briefs included a keynote, a panel, a Mandarin reading and a sports montage. Later rounds reran the framx arm against the same baseline clips. [Method and per-brief results](runs/AGENTS.md)
+
+| Measure | Result |
+| --- | --- |
+| Time and tokens | In round one, framx finished faster on 7 of 8 briefs. The 55-minute keynote took 10 minutes versus 26. Reported input tokens totaled 42% fewer with framx. One baseline run timed out without reporting tokens. |
+| Visual preference | Blind reviewers preferred the baseline clips in 13 of 16 picks in round one and 12 of 16 in round two. With revised caption styling, framx won 9 of 16 in each of the next two rounds. |
+| Final checks | All 8 framx runs in round four handed over a READY clip. Checking the files without their render records still found issues in 2 of 8. |
+
+**Agent setup.** In one run with a fresh home directory, DeepSeek Harness installed framx from its setup instructions and delivered a checked 20-second vertical clip in about six minutes. It used the CLI while the MCP tools loaded. [Setup run](runs/AGENTS.md#set-up-by-another-agent)
+
+**Generated material.** Three briefs called for pictures the recording could not supply. Blind reviewers picked the generation-enabled clips in 12 of 12 reviews, with order reversed. The agent used the generator in two briefs and drew cards in the third. Generation cost about 21 yuan, with one run per brief and configuration. [Generation comparison](runs/AGENTS.md#with-a-generator-for-pictures-and-shots)
+
+## Caption and video checks
+
+The check caught **32 of 32 planted defects** and passed all 11 clean test clips. The thresholds were tuned on these cases. A separate test used 12 edits from three real recordings. The check flagged three clips, all with genuine transcript errors, and missed another error where both speech models heard “a lot my index” for “LlamaIndex.” The real-recording set used uncropped clips. [Defects, controls and missed cases](runs/CHECK.md)
+
+## Speech recognition
+
+On two English TED talks, the local 8-bit Whisper model had **3.4% and 5.3% word error rates**. On the 14-minute talk, quantization and reusing the encoder output reduced indexing time from 56 to 37 seconds and peak memory from 2.1 to 1.5 GB. A 55-minute talk indexed in 112 seconds on an M5. Accuracy measurements for other languages are limited to a synthetic Mandarin reading. [ASR methods, timings and precision sweep](runs/ASR.md)
+
+## Review memory
+
+A simulated user reviewed 15 briefs in each of two task orders. Saved settings and rules requiring evidence from a second video cut total edit cost by 37% against no memory. A later three-order comparison measured a further 9% reduction with pinned references and revised prompts, concentrated in one order (*p* = 0.23). These runs measure the simulated user’s revision effort. [Evaluation script](simusers.py) · [Simulated preferences](preferences.json)
+
+## Renderer experiments
+
+Development measurements cover numbered image sequences, alpha blending, frame-range previews and the cost of revising the ending of a ten-minute edit. The engineering notes include input sizes, machine details, decoded-frame comparisons and timing tables. [Renderer experiments](../docs/v0.4.0-plan.md) · [Sequence benchmark](sequence_bench.py) · [Preview benchmark](range_bench.py)
