@@ -492,38 +492,33 @@ PREMULTIPLY = "format=gbrap16le,premultiply=inplace=1:planes=7"
 UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
 
 
-def composite_media(parts: list, cur: str, k: int, o: dict, box: tuple, size: tuple, enable: str) -> str:
-    """Append a media layer over the current picture and return its output label."""
+def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tuple) -> str:
+    """Blend the fitted foreground into the intersecting region of the active backdrop frames."""
     bx, by, bw, bh = box
     w, h = size
-    foreground = f"o{k}"
-    x, y = f"{bx}+({bw}-w)/2", f"{by}+({bh}-h)/2"
-    if (mode := o.get("blend", "normal")) != "normal":
-        if bx >= w or by >= h:
-            parts.append(f"[{foreground}]nullsink")
-            return cur
-        # Match the 4:2:0 overlay's placement on even coordinates, including a centred contain fit.
-        left, top = bx // 2 * 2, by // 2 * 2
-        pw, ph = (bw + 1) // 2 * 2, (bh + 1) // 2 * 2
-        cw, ch = min(pw, w - left), min(ph, h - top)
-        px = f"trunc(({bx % 2}+({bw}-iw)/2)/2)*2"
-        py = f"trunc(({by % 2}+({bh}-ih)/2)/2)*2"
-        # Blend unassociated SDR RGB. Composite the result with the effective matte at full
-        # chroma resolution, then average back to the delivery grid. This keeps hidden RGB
-        # from bleeding into neighbouring opaque pixels at a transparent edge.
+    # Match the 4:2:0 overlay's placement on even coordinates, including a centred contain fit.
+    left, top = bx // 2 * 2, by // 2 * 2
+    pw, ph = (bw + 1) // 2 * 2, (bh + 1) // 2 * 2
+    cw, ch = min(pw, w - left), min(ph, h - top)
+    px = f"trunc(({bx % 2}+({bw}-iw)/2)/2)*2"
+    py = f"trunc(({by % 2}+({bh}-ih)/2)/2)*2"
+    # Blend unassociated SDR RGB. Composite the result with the effective matte at full
+    # chroma resolution, then average back to the delivery grid. This keeps hidden RGB
+    # from bleeding into neighbouring opaque pixels at a transparent edge.
+    parts.append(f"[{cur}]split[under{k}][region{k}]")
+    bg = f"[region{k}]crop={cw}:{ch}:{left}:{top},scale=flags=neighbor,format=yuv444p"
+    fg = f"[o{k}]pad={pw}:{ph}:'{px}':'{py}':color=black@0,crop={cw}:{ch}:0:0:exact=1"
+    if mode == "normal":
+        parts += [f"{bg}[patch{k}]", f"{fg}[covered{k}]"]
+    else:
         ffmpeg_mode = "addition" if mode == "add" else mode
-        parts += [f"[{cur}]split[under{k}][region{k}]",
-                  f"[region{k}]crop={cw}:{ch}:{left}:{top},scale=flags=neighbor,format=yuv444p,split[patch{k}][rgb{k}]",
-                  f"[rgb{k}]format=gbrp[back{k}]",
-                  f"[{foreground}]pad={pw}:{ph}:'{px}':'{py}':color=black@0,crop={cw}:{ch}:0:0:exact=1,split[col{k}][matte{k}]",
-                  f"[col{k}]format=gbrp[front{k}]", f"[matte{k}]alphaextract[alpha{k}]",
+        parts += [f"{bg},split[patch{k}][rgb{k}]", f"[rgb{k}]format=gbrp[back{k}]",
+                  f"{fg},split[col{k}][matte{k}]", f"[col{k}]format=gbrp[front{k}]", f"[matte{k}]alphaextract[alpha{k}]",
                   f"[back{k}][front{k}]blend=all_mode={ffmpeg_mode}:eof_action=pass,format=rgba[mixed{k}]",
-                  f"[mixed{k}][alpha{k}]alphamerge=shortest=1[covered{k}]",
-                  f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:eof_action=pass,"
-                  f"scale=flags=area,format=yuv420p[layer{k}]"]
-        cur, foreground, x, y = f"under{k}", f"layer{k}", str(left), str(top)
-    parts.append(f"[{cur}][{foreground}]overlay=x='{x}':y='{y}':enable='{enable}'"
-                 f":eof_action=pass[b{k}]")
+                  f"[mixed{k}][alpha{k}]alphamerge=shortest=1[covered{k}]"]
+    parts.append(f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:eof_action=pass,"
+                 f"scale=flags=area,format=yuv420p[layer{k}]")
+    parts.append(f"[under{k}][layer{k}]overlay=x={left}:y={top}:eof_action=pass[b{k}]")
     return f"b{k}"
 
 
@@ -618,6 +613,26 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             return placed(label, cropped(fx, fy, w, h), c, tag, associated)
         parts.append(f"{label}{cropped(fx, fy, w, h)}[{tag}f]")
         return f"[{tag}f]"
+
+    def blend_window(cur, k, mode, box, first, end):
+        # segment routes frames in order. Trimming a second copy of the backdrop would queue
+        # its whole lead-in while the final overlay waits for the first blended frame.
+        start, stop = max(0, first - origin), min(n["frames"], end - origin)
+        if start >= stop or box[0] >= w or box[1] >= h:
+            parts.append(f"[o{k}]nullsink")
+            return cur
+        cuts = [frame for frame in (start, stop) if 0 < frame < n["frames"]]
+        if not cuts:
+            return blend_patch(parts, cur, k, mode, box, (w, h))
+        segments = [f"s{k}_{j}" for j in range(len(cuts) + 1)]
+        parts.append(f"[{cur}]segment=frames={'|'.join(map(str, cuts))}" + "".join(f"[{s}]" for s in segments))
+        active = 1 if start else 0
+        segments[active] = blend_patch(parts, segments[active], k, mode, box, (w, h))
+        for j, segment in enumerate(segments):
+            parts.append(f"[{segment}]setpts=PTS-STARTPTS[part{k}_{j}]")
+        joined = "".join(f"[part{k}_{j}]" for j in range(len(segments)))
+        parts.append(f"{joined}concat=n={len(segments)}:v=1:a=0,{clock},setpts=N+{origin}[joined{k}]")
+        return f"joined{k}"
 
     labels = []
     for k, c in enumerate(n["video"]):
@@ -724,7 +739,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             offset = sequence.boundary(seq, o["in"])
             stop = max(offset + 1, sequence.boundary(seq, o["in"] + dur))
             if origin and not o["filters"] and not o["fade"] and Fraction(seq["fps"]) == fps:
-                skip = min(stop - offset - 1, max(0, origin - math.ceil(o["start"] * fps) - 1))
+                skip = min(stop - offset - 1, max(0, origin - first - 1))
             ins.extend(sequence.inputs(seq, offset + skip, stop - offset - skip))
         elif o["still"] and o["path"].lower().endswith(".gif"):
             ins.extend(["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
@@ -744,7 +759,9 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         aspect = "increase" if cover else "decrease"
         even = ":force_divisible_by=2" if o.get("hdr") else ""  # zscale needs even dimensions for 4:2:0
         scale = f"scale={bw}:{bh}:force_original_aspect_ratio={aspect}{even}"
-        if o.get("blend", "normal") == "normal":
+        mode = o.get("blend", "normal")
+        opaque_normal = mode == "normal" and not (o.get("alpha", True) or o["filters"])
+        if opaque_normal:
             f += [scale + sdr(o.get("hdr"), alpha=True), "format=rgba"]
         else:
             # Resize associated colour and coverage together so invisible source RGB cannot tint a visible edge.
@@ -758,7 +775,12 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         if o["fade"]:
             f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
         parts.append(f"[{i}:v:0]{','.join(f)},{clock},setpts=PTS-STARTPTS+{first}+{skip}[o{k}]")
-        cur = composite_media(parts, cur, k, o, (bx, by, bw, bh), (w, h), enable)
+        if opaque_normal:
+            parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='{enable}'"
+                         f":eof_action=pass[b{k}]")
+            cur = f"b{k}"
+        else:
+            cur = blend_window(cur, k, mode, (bx, by, bw, bh), first, end)
     parts.append(f"[{cur}]null[vout]")
     return ins, ";".join(parts)
 

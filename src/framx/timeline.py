@@ -638,7 +638,7 @@ def normalize(tl: dict) -> dict:
             raise ValueError(f"{what}: starts at {s:g} s, after the video ends at {duration:.2f} s")
         if e <= s:
             raise ValueError(f"{what}: end {e:g} must come after start {s:g}")
-        return round(s, 3), round(min(e, duration), 3)
+        return s, min(e, duration)
 
     def box_of(o, what, default) -> list[float]:
         raw = o.get("box", default)
@@ -700,7 +700,7 @@ def normalize(tl: dict) -> dict:
             if filters is not None and not isinstance(filters, str):
                 raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
             out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"], box=box_of(o, what, [0.6, 0.6, 0.35, 0.35]),
-                       fit=fit, filters=filters, blend=blend,
+                       fit=fit, filters=filters, blend=blend, alpha=src["alpha"],
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
@@ -775,9 +775,11 @@ def rate(n: dict) -> Fraction:
 
 def overlay_frames(o: dict, fps: Fraction) -> tuple[int, int]:
     """The output frames whose timestamps fall in the overlay's half-open interval."""
-    # A sequence end can have made a round trip from a rational time to float.
     def boundary(seconds):
-        return math.ceil(Fraction(str(seconds)) * fps - Fraction(1, 10**8))
+        ticks = Fraction(str(seconds)) * fps
+        nearest = round(ticks)
+        # Frame times and computed sequence ends can round-trip through float seconds.
+        return nearest if abs(ticks - nearest) <= 2 * math.ulp(ticks) else math.ceil(ticks)
     return boundary(o["start"]), boundary(o["end"])
 
 

@@ -148,6 +148,11 @@ def probe(path, *, cancel=None) -> dict:
         metadata = err[codec.end():].split("\n  Stream #", 1)[0]
         if re.search(r"^\s*alpha_mode\s*:\s*1\s*$", metadata, re.I | re.M):
             info["alpha_decoder"] = "libvpx" if codec[1] == "vp8" else "libvpx-vp9"
+    if codec:
+        # FFmpeg reports the decoded pixel format after the codec. A palette can carry
+        # transparency, and WebM signals its separate alpha plane in stream metadata.
+        info["alpha"] = bool(info.get("alpha_decoder") or re.search(
+            r", (?:rgba|bgra|argb|abgr|yuva|gbrap|ya|ayuv|vuya|uyva|pal8)\w*\b", codec[0]))
     hdr = re.search(r"\((?:(?:tv|pc), )?([\w-]+)/([\w-]+)/(arib-std-b67|smpte2084)\b", codec[0]) if codec else None
     info["hdr"] = f"{hdr[1].replace('unknown', 'bt2020nc')}/{hdr[2].replace('unknown', 'bt2020')}/{hdr[3]}" if hdr else None
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)

@@ -1,5 +1,6 @@
 """Media blend modes on the bundled FFmpeg, including their alpha matte and timeline clock."""
 import json
+import re
 import subprocess
 import threading
 import xml.etree.ElementTree as ET
@@ -28,8 +29,11 @@ class TestBlend(IsolatedTestCase):
     def frames(self, name, overlays, bounds=(0, 20), fmt="rgb24"):
         path = self.root / f"{name}.mov"
         render.render_timeline({**self.tl, "overlays": overlays}, path, preview_frames=bounds)
+        return self.decode(path, bounds[1] - bounds[0], fmt)
+
+    def decode(self, path, count, fmt="rgb24"):
         raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(path), "-an", "-f", "rawvideo", "-pix_fmt", fmt, "-"])
-        frames = np.frombuffer(raw, np.uint8).reshape(bounds[1] - bounds[0], -1)
+        frames = np.frombuffer(raw, np.uint8).reshape(count, -1)
         return frames.reshape(-1, 64, 128, 3) if fmt == "rgb24" else frames
 
     def test_modes_match_independent_rgb_equations_and_effective_alpha(self):
@@ -64,7 +68,7 @@ class TestBlend(IsolatedTestCase):
 
     def test_resizing_cannot_reveal_hidden_rgb(self):
         self.pixels[:, :17, 3] = 0
-        for mode, box in [("screen", [0, 0, 1, 1]), ("multiply", [0, 0, 0.33, 0.34])]:
+        for mode, box in [("normal", [0, 0, 1, 1]), ("screen", [0, 0, 1, 1]), ("multiply", [0, 0, 0.33, 0.34])]:
             overlay = {**self.overlay, "box": box, "blend": mode}
             self.pixels[:, :17, :3] = self.ink
             Image.fromarray(self.pixels).save(self.fore)
@@ -72,6 +76,27 @@ class TestBlend(IsolatedTestCase):
             self.pixels[:, :17, :3] = [0, 255, 0]
             Image.fromarray(self.pixels).save(self.fore)
             np.testing.assert_array_equal(self.frames("green-" + mode, [overlay], fmt="yuv420p"), expected)
+
+    def test_normal_sequence_overlay_resizes_colour_and_alpha_together(self):
+        seq = {"pattern": str(self.media_dir / "ink-%d.png"), "count": 1, "fps": 1}
+        layer = {"sequence": seq, "box": [0, 0, 1, 1]}
+        path = seq["pattern"] % 0
+        Image.fromarray(self.pixels).save(path)
+        got = self.frames("sequence-overlay", [layer], (0, 1))
+        bg = self.frames("backdrop", [], (0, 1))[0, 32, 4].astype(float)
+        np.testing.assert_allclose(got[0, 32, [4, 50, 108]], [bg, (bg + self.ink) / 2, self.ink], atol=3)
+        self.pixels[:, :16, :3] = [0, 255, 0]
+        Image.fromarray(self.pixels).save(path)
+        np.testing.assert_array_equal(self.frames("green-sequence", [layer], (0, 1)), got)
+
+    def test_normal_matte_is_applied_before_chroma_subsampling(self):
+        self.tl["video"] = [{"color": "#ff0000", "duration": 1}]
+        self.pixels[:] = [255, 0, 0, 255]
+        self.pixels[:, ::2, 3] = 0
+        Image.fromarray(self.pixels).save(self.fore)
+        layer = {**self.overlay, "start": 0, "end": 1}
+        got = self.frames("stripes", [layer], (0, 1))
+        np.testing.assert_allclose(got, np.broadcast_to([255, 0, 0], got.shape), atol=3)
 
     def test_adjacent_blends_use_half_open_output_frames(self):
         self.tl["video"] = [{"color": "#ffffff", "duration": 2}]
@@ -102,6 +127,44 @@ class TestBlend(IsolatedTestCase):
         np.testing.assert_allclose(got[9, 32, 80], (d + added) / 2, atol=3)
         np.testing.assert_allclose(got[10, 32, 80], added, atol=3)
         np.testing.assert_array_equal(self.frames("handoff-slice", layers, (9, 11)), got[9:11])
+
+    def test_adjacent_single_frame_adds_at_30fps(self):
+        self.tl.update(fps=30, video=[{"color": "#000000", "duration": 0.2}])
+        layers = []
+        for first, colour in [(1, "#ff0000"), (2, "#00ff00")]:
+            path = self.media_dir / f"{first}.png"
+            Image.new("RGB", (64, 32), colour).save(path)
+            layers.append({"image": str(path), "blend": "add", "box": [0, 0, 1, 1],
+                           "start": first / 30, "end": (first + 1) / 30})
+        got = self.frames("two-flashes", layers, (0, 6))
+        expected = np.zeros((6, 3))
+        expected[1, 0] = expected[2, 1] = 255
+        np.testing.assert_allclose(got[:, 32, 64], expected, atol=3)
+        np.testing.assert_array_equal(self.frames("second-flash", layers, (2, 3)), got[2:3])
+
+        out = self.root / "flashes.mp4"
+        render.render_timeline({**self.tl, "overlays": layers}, out)
+        np.testing.assert_allclose(self.decode(out, 6)[:, 32, 64], expected, atol=4)
+        project = export.export(out)
+        clips = ET.parse(project["fcpxml"]).findall(".//clip[@lane]")
+        self.assertEqual([(c.get("offset"), c.get("duration")) for c in clips],
+                         [("1/30s", "1/30s"), ("1/15s", "1/30s")])
+        tracks = json.loads(Path(project["otio"]).read_text())["tracks"]["children"]
+        for first, track in enumerate(tracks[1:3], 1):
+            gap, clip = track["children"]
+            durations = [item["source_range"]["duration"] for item in (gap, clip)]
+            np.testing.assert_allclose([d["value"] / d["rate"] * 30 for d in durations], [first, 1])
+
+    def test_short_add_only_converts_active_backdrop_frames(self):
+        layer = {**self.overlay, "blend": "add", "start": 16 / 10, "end": 19 / 10}
+        n = timeline.normalize({**self.tl, "overlays": [layer]})
+        inputs, graph = render.graph(n)
+        # Observe the actual frames entering RGB conversion without relying on CPU timing.
+        graph = graph.replace("[rgb0]format=gbrp", "[rgb0]showinfo@backdrop=checksum=0,format=gbrp")
+        result = subprocess.run([media.ffmpeg(), "-v", "info", *inputs, "-filter_complex", graph, "-map", "[vout]",
+                                 "-f", "null", "-"], text=True, capture_output=True, check=True)
+        pts = re.findall(r"\[showinfo@backdrop [^\]]+\] n:\s*\d+ pts:\s*(\d+)", result.stderr)
+        self.assertEqual(list(map(int, pts)), [16, 17, 18])
 
     def test_primary_sequence_resizes_only_visible_colour(self):
         seq = {"pattern": str(self.media_dir / "layer-%d.png"), "count": 1, "fps": 1}
