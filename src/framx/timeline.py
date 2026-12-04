@@ -372,7 +372,7 @@ def normalize(tl: dict) -> dict:
         if any(key in c for key in ("source", "image", "title", "color", "text", "waveform", "at")):
             raise ValueError(f"{what}: give one picture source for a sequence")
         spec = c["sequence"]
-        key = tuple(str(spec.get(k)) for k in ("pattern", "start_number", "count", "fps")) if isinstance(spec, dict) else ()
+        key = tuple(repr(spec.get(k)) for k in ("pattern", "start_number", "count", "fps")) if isinstance(spec, dict) else ()
         if key not in sequences:
             seq = sequence.inspect(spec)
             sequences[key] = {**seq, "sequence": seq, "path": seq["pattern"], "hdr": None, "still": False, "audio": False,
@@ -470,12 +470,17 @@ def normalize(tl: dict) -> dict:
                            have=src["duration"])
                 out["in"], out["out"] = round(a, 3), round(b, 3)
                 if "sequence" in src:
-                    if out["focus"] == "follow":
+                    if c.get("focus") == "follow":
                         raise ValueError(f"{what}: use a focus point for a frame sequence")
-                    out.update(kind="sequence", sequence=src["sequence"])
-                    out["in"], out["out"] = a, b
-                    if "out" not in c:
-                        out["exact"] = (Fraction(src["count"]) / Fraction(src["fps"]) - exact(a)) / exact(speed)
+                    if out["focus"] == "follow":
+                        out["focus"] = [0.5, 0.5]
+                    native = Fraction(src["fps"])
+                    begin = sequence.boundary(src["sequence"], a)
+                    stop = sequence.boundary(src["sequence"], b)
+                    if begin >= stop:
+                        raise ValueError(f"{what}: no sequence frames between in and out")
+                    out.update(kind="sequence", sequence=src["sequence"], exact=(stop - begin) / native / exact(speed))
+                    out["in"], out["out"] = float(begin / native), float(stop / native)
         elif c.get("image"):
             src = info(c["image"], what)
             if not src["width"]:
@@ -692,8 +697,12 @@ def normalize(tl: dict) -> dict:
             out["in"] = num(o.get("in", 0), f"{what} in", 0, None if src["still"] else src["duration"])
             if "sequence" in src:
                 out["sequence"] = src["sequence"]
-                if out["in"] >= src["duration"]:
+                begin = sequence.boundary(src["sequence"], out["in"])
+                if begin >= src["count"]:
                     raise ValueError(f"{what}: in is past the last sequence frame")
+                native = Fraction(src["fps"])
+                out["in"] = float(begin / native)
+                out["end"] = min(out["end"], out["start"] + float((src["count"] - begin) / native))
         else:
             raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
         overlays.append(out)

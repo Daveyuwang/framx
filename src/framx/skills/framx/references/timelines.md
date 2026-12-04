@@ -16,9 +16,9 @@ Use `video` and `cuts` (with optional `audio`) for parts of one recording back t
 
 ## Overlays and audio
 
-Code-rendered graphics can go straight on the video track or in an overlay. Use `"sequence": {"pattern": "/absolute/chart-%04d.png", "start_number": 0, "count": 360, "fps": 30}`. Use PNG or WebP with consistent dimensions and pixel format. The count includes the first frame. For fractional rates use a string such as `"30000/1001"`. Transparent pixels show the layer underneath. Export includes an alpha-preserving QuickTime movie for the editing app.
+Code-rendered graphics can go straight on the video track or in an overlay. Use `"sequence": {"pattern": "/absolute/chart-%04d.png", "start_number": 0, "count": 360, "fps": 30}`. Use PNG or WebP with consistent dimensions and pixel format. The count includes the first frame. For fractional rates use a string such as `"30000/1001"`. Transparent pixels show the layer underneath. Export includes a ProRes 4444 MOV with alpha for the editing app.
 
-To inspect a change in a long edit, give `render` a fresh output path and `preview_frames: [start, end]` in output frames. Start is inclusive and end is exclusive. For example, `[180, 240]` at 30 fps previews seconds 6 through 8. The preview uses the timeline's caption, transition and audio clocks. A first preview with sound can require the full mix. Use a full render for delivery.
+To inspect a change in a long edit, give `render` a fresh output path and `preview_frames: [start, end]` in output frames. Start is inclusive and end is exclusive. For example, `[180, 240]` at 30 fps previews seconds 6 through 8. The preview uses the timeline's caption, transition and audio clocks. A first preview with sound can require the full mix. Use MP4 for playback in QuickTime or the review app. Use MOV for FFmpeg comparisons of lossless frames and float PCM. Use a full render for delivery.
 
 Image, video and waveform overlays use `"box": [x, y, width, height]`. Measure from the top left. Divide pixel x and width by the output width, and pixel y and height by the output height. The example above starts 10% from the left and 52% from the top and covers 80% of the output width and 14% of its height.
 

@@ -597,9 +597,14 @@ def handler(app: App):
                     t = float(query["t"][0]) if query.get("t") else min(1.5, c["duration"] / 2)
                     return self.reply(200, thumb(c["output"], min(t, max(0.0, c["duration"] - 0.05))), "image/jpeg")
                 if sub == "frame":  # a clip's source at a time, before any crop
+                    from .sequence import frame_at
                     from .media import frames
                     video = review.record(c["output"])["timeline"]["video"][int(query.get("i", ["0"])[0])]
-                    return self.reply(200, frames(video.get("source") or video["image"], [float(query["t"][0])], 640)[0][1], "image/jpeg")
+                    at = float(query["t"][0])
+                    path = video.get("source") or video["image"]
+                    if seq := video.get("sequence"):
+                        path, at = str(frame_at(seq, at)), 0
+                    return self.reply(200, frames(path, [at], 640)[0][1], "image/jpeg")
                 if sub == "search":
                     if not c.get("source"):
                         raise LookupError("this clip has no spoken source recording to search")

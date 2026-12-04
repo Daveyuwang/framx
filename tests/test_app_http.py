@@ -7,6 +7,7 @@ import urllib.request
 import wave
 from email import policy
 from email.parser import BytesParser
+from fractions import Fraction
 
 from framx import app, media, render, runs
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
@@ -125,19 +126,28 @@ class TestAppHTTP(IsolatedTestCase):
         body = {"version": before["version"], "settings": before["settings"],
                 "clips": [{"i": 1}, {"i": 0, "in": 0.2, "out": 1.2}],
                 "fixes": [{"source": str(src), "k": 0, "text": "HELLO"}]}
-        request = urllib.request.Request(f"{self.base}{path}/preview", data=json.dumps(body).encode(),
-                                         headers={**self.headers, "Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=REQUEST) as r:
-            message = BytesParser(policy=policy.default).parsebytes(
-                f"Content-Type: {r.headers['Content-Type']}\r\n\r\n".encode() + r.read())
-        spans, starts, movie = message.iter_parts()
+        def preview_parts(payload):
+            request = urllib.request.Request(f"{self.base}{path}/preview", data=json.dumps(payload).encode(),
+                                             headers={**self.headers, "Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=REQUEST) as r:
+                message = BytesParser(policy=policy.default).parsebytes(
+                    f"Content-Type: {r.headers['Content-Type']}\r\n\r\n".encode() + r.read())
+            return {part.get_param("name", header="content-disposition"): part for part in message.iter_parts()}
+
+        full = preview_parts(body)
+        spans, starts, movie = full["spans"], full["sourceStarts"], full["video"]
         self.assertEqual(json.loads(spans.get_content()), [[0, 1], [1, 2]])
         self.assertEqual(json.loads(starts.get_content()), [None, 0.2])
         self.assertEqual(movie.get_content_type(), "video/mp4")
         preview = self.root / "preview.mp4"
         preview.write_bytes(movie.get_content())
         self.assertAlmostEqual(media.probe(preview)["duration"], 2, places=1)
-        for invalid in ({"clips": []}, {"version": "stale"}):
+        short = preview_parts({**body, "preview_frames": [28, 36]})
+        self.assertEqual(json.loads(short["preview_frames"].get_content()), [28, 36])
+        self.assertEqual(json.loads(short["spans"].get_content()), [[0, 1], [1, 2]])
+        preview.write_bytes(short["video"].get_content())
+        self.assertAlmostEqual(media.probe(preview)["duration"], float(8 / Fraction(json.loads(short["fps"].get_content()))), delta=0.05)
+        for invalid in ({"clips": []}, {"version": "stale"}, {"preview_frames": [36, 28]}):
             with self.assertRaises(urllib.error.HTTPError) as err:
                 self.post_json(path + "/preview", {**body, **invalid})
             self.assertEqual(err.exception.code, 400)

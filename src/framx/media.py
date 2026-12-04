@@ -162,6 +162,17 @@ def video_input(path, info: dict) -> list[str]:
     return [*decoder, "-i", str(path)]
 
 
+@functools.lru_cache(maxsize=128)
+def first_video_pts(path, seek, decoder, revision):
+    """Source timestamp and time base of the first frame an accurate input seek actually delivers."""
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-copyts", "-ss", seek,
+                        *video_input(path, {"alpha_decoder": decoder}), "-map", "0:v:0", "-vf", "showinfo=checksum=0",
+                        "-frames:v", "1", "-an", "-f", "null", "-"], capture_output=True, text=True)
+    base = re.search(r"config in time_base: (\d+/\d+)", r.stderr)
+    frame = re.search(r"\bn:\s*0 pts:\s*(-?\d+)", r.stderr)
+    return (int(frame[1]), base[1]) if not r.returncode and base and frame else None
+
+
 def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[int, int]:
     """The size of a video's picture once ffmpeg `filters` have run on its frame at `at`: what a clip with filters of
     its own brings to the frame, smaller than the source's after a crop in them."""

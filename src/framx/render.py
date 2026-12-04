@@ -20,7 +20,7 @@ import numpy as np
 from . import edit, feedback, sequence, sound, timeline
 from .checks import finding
 from .edit import cache_dir
-from .media import ffmpeg, filtered_size, font as font_widths, probe, sdr, video_input
+from .media import ffmpeg, filtered_size, first_video_pts, font as font_widths, probe, sdr, video_input
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 
@@ -130,7 +130,7 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     rows = max([2] + [math.ceil(edit.width(t) * size * per / (w - left - right)) for _, _, t in n.get("subtitles") or []])
     block = (1.1 * size * rows + 2 * outline) / h
     seam = round(0.5 + block / 2, 3)
-    pictures = [c for c in n["video"] if c["kind"] in ("clip", "freeze", "image")]
+    pictures = [c for c in n["video"] if c["kind"] in ("clip", "sequence", "freeze", "image")]
     on_seam = h >= w and pictures and all(timeline.split(c) for c in pictures)
     return {"face": face, "size": size, "colour": look.get("color") or "#FFFFFF", "highlight": highlight,
             "keywords": look.get("keywords") or [], "box": look.get("background"), "rows": rows, "seam": seam,
@@ -450,7 +450,22 @@ def picture_window(n, first, end):
     skip = min(first, video[1]["start"] if len(video) > 1 else first) - origin
     still = head["kind"] in ("color", "title", "image") and not head.get("image", "").lower().endswith(".gif")
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
-    if skip and (still or numbered) and not head["filters"] and not head["zoom"]:
+    plain = not head["filters"] and not head["zoom"] and head["focus"] != "follow"
+    seekable = False
+    if plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1:
+        # fps rounds source timestamps onto the original grid. Retain preroll and measure the actual first
+        # timestamps at both seeks, including for variable frame rate footage and a trim between frames.
+        path = head["source"]
+        seek = f"{head['in'] + float(skip / fps) - 1:.6f}"
+        args = (head.get("alpha_decoder"), Path(path).stat().st_ctime_ns)
+        initial = first_video_pts(path, f"{head['in']:.3f}", *args)
+        near = first_video_pts(path, seek, *args)
+        if initial and near and initial[1] == near[1]:
+            offset = near[0] - initial[0]
+            if 0 <= offset * Fraction(near[1]) < (skip - 1) / fps:
+                head.update(seek=seek, offset_pts=offset, skip_frames=skip)
+                seekable = True
+    if skip and (still or numbered or seekable) and plain:
         if numbered:
             head["in"] = float(Fraction(str(head["in"])) + skip / fps)
         origin += skip
@@ -458,7 +473,7 @@ def picture_window(n, first, end):
     head["transition"] = None
     overlays = [o for o in n["overlays"] if o["end"] >= float(first / fps) and o["start"] < float(end / fps)]
     return {**n, "video": video, "overlays": overlays, "frames": end - origin,
-            "has_dissolve": any(c["transition"] for c in n["video"])}, origin
+            "has_transition": any(c["transition"] for c in n["video"])}, origin
 
 
 def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], str]:
@@ -473,9 +488,10 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         k = count[0]
         count[0] += 1
         if c["kind"] == "sequence":
-            ins.extend(sequence.inputs(c["sequence"], sequence.offset(c)))
+            ins.extend(sequence.inputs(c["sequence"], sequence.boundary(c["sequence"], c["in"])))
         elif c["kind"] == "clip":
-            ins.extend(["-ss", f"{c['in']:.3f}", "-t", f"{c['out'] - c['in'] + 0.5:.3f}", *video_input(c["source"], c)])
+            seek = c.get("seek") or f"{c['in']:.3f}"
+            ins.extend(["-ss", seek, "-t", f"{c['out'] - float(seek) + 0.5:.6f}", *video_input(c["source"], c)])
         elif c["kind"] == "freeze":  # the half second up to the frame, whose last frame is the one on screen then
             lead = min(c["at"], 0.5)
             ins.extend(["-ss", f"{c['at'] - lead:.6f}", "-t", f"{lead + 0.001:.6f}", *video_input(c["source"], c)])
@@ -529,8 +545,8 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             each = [cropped(x, y, pw, ph, z[0] if steady else 1.0) + (f",{zoomed(z, x, y, pw, ph, c['frames'])}" if z and not steady else "")
                     for (x, y), (pw, ph) in zip(c["focus"], sizes)]
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]{each[0]}[{tag}p];[{tag}b]{each[1]}[{tag}q];"
-                         f"[{tag}p][{tag}q]{'vstack' if stacked else 'hstack'}[{tag}f]")
-            return f"[{tag}f]"
+                         f"[{tag}p][{tag}q]{'vstack' if stacked else 'hstack'}[{tag}split]")
+            return placed(f"[{tag}split]", "null", c, tag) if "sequence" in c else f"[{tag}split]"
         fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
         if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
             path, native, window = follow_expr(c, float(fps), (w, h))
@@ -552,7 +568,9 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         label = source(base)
         if base["kind"] in ("clip", "sequence"):
-            head = f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}" \
+            timing = (f"setpts=PTS-STARTPTS+{base['offset_pts']},fps={rate},trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS"
+                      if "seek" in base else f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate}")
+            head = f"{timing},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}" \
                 + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "freeze":  # even at the very end of the file, where a seek to the time finds nothing
             head = f"reverse,trim=end_frame=1,setpts=PTS-STARTPTS,fps={rate},trim=end_frame=1,tpad=stop_mode=clone:stop={frames - 1}"
@@ -564,7 +582,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         pic = base["kind"] != "color"
         # a picture placed over a colour or card of the agent's (fit pad, or a follow crop that widened) is graded and
         # brought to SDR on its own, so the background keeps its colours; a blurred copy of itself is graded with it
-        shows = base.get("fit") == "pad" or (base.get("focus") == "follow" and base["kind"] == "clip" and base.get("fit") == "crop"
+        shows = base.get("fit") == "pad" or ("sequence" in base and base.get("fit") == "crop") or (base.get("focus") == "follow" and base["kind"] == "clip" and base.get("fit") == "crop"
                                              and (lambda _, native, window: window > native + 0.01)(*follow_expr(base, float(fps), (w, h))))
         over = pic and shows and base.get("background") != "blur"
         own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
@@ -603,8 +621,8 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
                      f"settb=AVTB[x{j}]")
         cur, have = f"x{j}", have - t["frames"] + sum(n["video"][k]["frames"] for k in g)
     # xfade works in 4:4:4. Keep its chroma conversion even if this window falls between transitions.
-    working = "format=yuv444p," if n.get("has_dissolve") or any(c["transition"] for c in n["video"]) else ""
-    parts.append(f"[{cur}]{working}fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS+{origin}[base]")
+    working = "format=yuv444p," if n.get("has_transition") or any(c["transition"] for c in n["video"]) else ""
+    parts.append(f"[{cur}]{working}format=yuv420p,fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS+{origin}[base]")
     cur = "base"
     sound_at = count[0] + sum(o["kind"] == "media" for o in n["overlays"])  # the mix, then the voices: _encode adds them
     for k, o in enumerate(n["overlays"]):
@@ -631,7 +649,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         count[0] += 1
         skip = 0
         if seq := o.get("sequence"):
-            offset = sequence.offset(o)
+            offset = sequence.boundary(seq, o["in"])
             if origin and not o["filters"] and not o["fade"] and Fraction(seq["fps"]) == fps:
                 skip = min(seq["count"] - offset - 1, max(0, origin - math.ceil(o["start"] * fps) - 1))
             ins.extend(sequence.inputs(seq, offset + skip))
@@ -1169,7 +1187,13 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
                 sequence.check_current(seq)
             if delivered != end - first and (preview_frames or sequences):
                 raise RuntimeError(f"ffmpeg delivered {delivered} of {end - first} requested frames")
-            part.replace(out)
+            if preview_frames:
+                try:
+                    os.link(part, out)
+                except FileExistsError:
+                    raise ValueError("a range preview needs a new output file") from None
+            else:
+                part.replace(out)
             report(0.98, "finalising output")
         finally:
             part.unlink(missing_ok=True)
@@ -1185,14 +1209,22 @@ def _preview_spellings(speech, fixes):
             idx.words[k] = {**idx.words[k], "w": text, "src": "user"}
 
 
-def render_preview(tl: dict, out: Path, fixes: list) -> dict:
+def frame_range(n, bounds):
+    if not isinstance(bounds, (tuple, list)) or len(bounds) != 2 or any(type(i) is not int for i in bounds) \
+            or not 0 <= bounds[0] < bounds[1] <= n["frames"]:
+        raise ValueError(f"preview_frames needs [start, end) in output frames between 0 and {n['frames']}")
+    return tuple(bounds)
+
+
+def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None) -> dict:
     """Encode the draft and map its playback times to the edited source recordings."""
     tl, _ = _defaults(tl, False)
     n = timeline.normalize(tl)
+    bounds = frame_range(n, preview_frames) if preview_frames is not None else None
     speech = speech_of(n, require_word_times=True) if n["captions"] is not False else []
     _preview_spellings(speech, fixes)
-    _encode(n, out, _caption_cues(n, speech), draft=True)
-    return {"spans": timeline.times(n),
+    _encode(n, out, _caption_cues(n, speech), draft=True, preview_frames=bounds)
+    return {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
             "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
                              for c in n["video"]]}
 
@@ -1261,12 +1293,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if str(out) in sources:
         raise ValueError("the output would overwrite one of the timeline's own files")
     if preview_frames is not None:
-        if not isinstance(preview_frames, (tuple, list)) or len(preview_frames) != 2 or any(type(i) is not int for i in preview_frames) \
-                or not 0 <= preview_frames[0] < preview_frames[1] <= n["frames"]:
-            raise ValueError(f"preview_frames needs [start, end) in output frames between 0 and {n['frames']}")
+        first, end = frame_range(n, preview_frames)
         if out.exists() and not dry_run:
             raise ValueError("a range preview needs a new output file")
-        first, end = preview_frames
         result = {"output": str(out), "preview_frames": [first, end], "fps": n["fps"], "dry_run": dry_run,
                   "duration": float((end - first) / timeline.rate(n))}
         if not dry_run:

@@ -505,6 +505,29 @@ def main():
         report(out, a.arms)
 
 
+def render_calls(log):
+    """Count timeline encodes separately from range previews and validation-only calls."""
+    if not log.is_file():
+        return {}
+    calls = {"full": 0, "range": 0, "dry_run": 0}
+    with log.open() as stream:
+        for line in stream:
+            if "__render" not in line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("type") != "assistant":
+                continue
+            for block in event["message"]["content"]:
+                if block.get("type") == "tool_use" and block.get("name") in ("mcp__framx__render", "mcp__vidx__render"):
+                    args = block.get("input", {})
+                    mode = "dry_run" if args.get("dry_run") else "range" if args.get("preview_frames") else "full"
+                    calls[mode] += 1
+    return calls
+
+
 def report(out: Path, arms=None):
     arms = arms or previous_arms(out) or list(ARMS)
     runs = {p.parent.name: json.loads(p.read_text()) for p in (out / "runs").glob("*/run.json")}
@@ -517,15 +540,15 @@ def report(out: Path, arms=None):
         for arm in arms:
             key = f"{n}-{arm}"
             if key in runs:
-                rows.append(runs[key] | {"score": scores.get(key, {})})
-    print("| task | arm | minutes | tool calls | renders | delivered | size | length (s) | caption lines | findings | face at edge (s) | LUFS | judge |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+                calls = render_calls(out / "runs" / key / "log.jsonl") if arm != "bare" else {}
+                rows.append(runs[key] | {"score": scores.get(key, {}), "mcp_render_calls": calls})
+    print("| task | arm | minutes | tool calls | full renders (MCP) | range previews (MCP) | delivered | size | length (s) | caption lines | findings | face at edge (s) | LUFS | judge |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         s = r["score"]
-        tool = "mcp__vidx__render" if r["arm"] == "v0.3.0" else "mcp__framx__render"
-        renders = r["tools"].get(tool, 0) if r["arm"] != "bare" else ""
+        calls = r["mcp_render_calls"]
         j = judged.get(r["task"], {}).get("winner", "") if r["arm"] in pair else ""
-        print(f"| {r['task']} | {r['arm']} | {r['seconds'] / 60:.1f} | {r['tool_calls']} | {renders} | "
+        print(f"| {r['task']} | {r['arm']} | {r['seconds'] / 60:.1f} | {r['tool_calls']} | {calls.get('full', '')} | {calls.get('range', '')} | "
               f"{'yes' if s.get('delivered') else 'no'} | {'ok' if s.get('size_ok') else s.get('size')} | "
               f"{s.get('seconds')} | {s.get('caption_lines')} | {len(s.get('findings') or [])} | "
               f"{s.get('face_cut_s', '')} | {s.get('lufs')} | {'win' if j == r['arm'] else j if j in ('split', 'same') else ''} |")

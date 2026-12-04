@@ -116,7 +116,8 @@ def state(out: str) -> dict:
             "wave": waves["audio"][k], "beats": place(m["beats"]) if m else [], "bars": place(m["bars"]) if m else [],
             "tempo": m["tempo"] if m else None, "parts": parts_in(m, a) if m else []})
     first = next((c for c in n["video"] if c.get("source")), None)
-    info = index(first["source"]) if first else None
+    info = index(first["source"]) if first and not first.get("sequence") else None
+    dimensions = info.meta if info else (first or {}).get("sequence")
     names = list(dict.fromkeys(Path(c["source"]).name for c in clips if c["source"]))
     logged = feedback.edits(out, include_rejected=True)
     own = n.get("caption_file")  # the agent's own subtitle script, which the app cannot change
@@ -126,7 +127,7 @@ def state(out: str) -> dict:
             "outside": rec.get("outside") or [], "changed": bool(changed := render.changed_after(Path(out).expanduser().resolve())),
             "replaced": not changed and Path(out).expanduser().resolve().stat().st_mtime_ns != rec["mtime"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
-            "source_size": f"{info.meta['width']}x{info.meta['height']}" if info else None, "size": st["size"],
+            "source_size": f"{dimensions['width']}x{dimensions['height']}" if dimensions else None, "size": st["size"],
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
                          "caption_style": feedback.kept_look(st.get("caption_style"), st.get("size"), whole=True),
@@ -281,7 +282,7 @@ def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> di
     with lock:
         rec = _current_render(out, body)
         tl = _edited_timeline(rec, body, cache(edit.Index))
-        return render_preview(tl, destination, body.get("fixes") or [])
+        return render_preview(tl, destination, body.get("fixes") or [], body.get("preview_frames"))
 
 
 _UNSET = object()

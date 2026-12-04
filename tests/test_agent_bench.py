@@ -74,6 +74,16 @@ class TestAgentBench(unittest.TestCase):
         self.assertEqual(data["summary"]["framx"]["judge_wins"], 1)
         self.assertEqual(data["summary"]["judge_split_or_same"], 0)
 
+    def test_render_call_counts_exclude_validation_and_separate_range_previews(self):
+        log = self.out / "log.jsonl"
+        blocks = [{"type": "tool_use", "name": tool, "input": args} for tool, args in (
+            ("mcp__vidx__render", {}), ("mcp__framx__render", {"draft": True}),
+            ("mcp__framx__render", {"preview_frames": [0, 24]}),
+            ("mcp__framx__render", {"dry_run": True, "preview_frames": [0, 24]}), ("Bash", {}))]
+        event = {"type": "assistant", "message": {"content": blocks}}
+        log.write_text(json.dumps(event) + "\n" + json.dumps({**event, "type": "user"}) + "\n")
+        self.assertEqual(bench.render_calls(log), {"full": 2, "range": 1, "dry_run": 1})
+
     def test_skill_links_resolve_in_each_tool_arms_working_directory(self):
         old = self.out / "release" / "plugins/claude-code/skills/vidx"
         (old / "references").mkdir(parents=True)

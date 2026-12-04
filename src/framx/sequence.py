@@ -1,4 +1,5 @@
 """Numbered image sequences read by FFmpeg's image2 demuxer."""
+import functools
 import hashlib
 import math
 import re
@@ -12,9 +13,33 @@ def frame_path(seq, index):
     return Path(seq["pattern"] % (seq["start_number"] + index))
 
 
-def offset(item):
-    seq = item["sequence"]
-    return min(seq["count"] - 1, math.ceil(Fraction(str(item["in"])) * Fraction(seq["fps"]) - Fraction(1, 10**8)))
+def boundary(seq, seconds):
+    """First source frame at or after the trim, tolerating the round trip from a rational time to JSON."""
+    return min(seq["count"], math.ceil(Fraction(str(seconds)) * Fraction(seq["fps"]) - Fraction(1, 10**8)))
+
+
+def frame_at(seq, seconds):
+    return frame_path(seq, max(0, min(seq["count"] - 1, math.floor(Fraction(str(seconds)) * Fraction(seq["fps"]) + Fraction(1, 10**8)))))
+
+
+@functools.lru_cache(maxsize=32768)
+def frame_layout(path, revision):
+    """Read each revision of an image header once per server, including the underlying PNG/WebP format."""
+    with path.open("rb") as stream, Image.open(stream) as im:
+        if im.format != path.suffix[1:].upper() or getattr(im, "is_animated", False):
+            raise ValueError(f"sequence needs a single {path.suffix} image at {path}")
+        if im.format == "PNG":
+            stream.seek(24)  # IHDR bit depth and colour type, including 16-bit RGB
+            codec = stream.read(2)
+        else:
+            stream.seek(12)
+            while chunk := stream.read(8):
+                codec = chunk[:4]
+                if codec in (b"VP8L", b"VP8 "):
+                    break
+                size = int.from_bytes(chunk[4:], "little")
+                stream.seek(size + size % 2, 1)
+        return (im.size, im.mode, codec, "transparency" in im.info)
 
 
 def inspect(spec, *, headers=True):
@@ -38,23 +63,10 @@ def inspect(spec, *, headers=True):
         path = frame_path(seq, k)
         try:
             st = path.stat()
-            digest.update(f"{st.st_dev}/{st.st_ino}/{st.st_size}/{st.st_mtime_ns}/{st.st_ctime_ns}\n".encode())
+            revision = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            digest.update(("%d/%d/%d/%d/%d\n" % revision).encode())
             if headers:
-                with path.open("rb") as stream, Image.open(stream) as im:
-                    if im.format != raw.suffix[1:].upper() or getattr(im, "is_animated", False):
-                        raise ValueError(f"sequence needs a single {raw.suffix} image at {path}")
-                    if im.format == "PNG":
-                        stream.seek(24)  # IHDR bit depth and colour type, including 16-bit RGB
-                        codec = stream.read(2)
-                    else:
-                        stream.seek(12)
-                        while chunk := stream.read(8):
-                            codec = chunk[:4]
-                            if codec in (b"VP8L", b"VP8 "):
-                                break
-                            size = int.from_bytes(chunk[4:], "little")
-                            stream.seek(size + size % 2, 1)
-                    layout = (im.size, im.mode, codec, "transparency" in im.info)
+                layout = frame_layout(path, revision)
                 if expected and expected != layout:
                     raise ValueError(f"sequence frame {path} has different dimensions or pixel format from the first frame")
                 expected = layout

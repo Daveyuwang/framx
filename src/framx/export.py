@@ -188,7 +188,7 @@ def export(output) -> dict:
     stills_dir.mkdir(parents=True, exist_ok=True)
     for old in stills_dir.glob("*.png"):  # from an earlier export of an older version
         old.unlink()
-    # Editors can reopen a QuickTime Animation movie with the original RGBA samples and rational frame rate.
+    # ProRes 4444 carries the matte and rational frame rate into editors using AVFoundation.
     # Give each source revision its own name so existing projects keep their referenced media.
     assets = {}
     files = Files()
@@ -198,12 +198,13 @@ def export(output) -> dict:
         key = hashlib.sha256(json.dumps(seq, sort_keys=True).encode()).hexdigest()
         if key not in assets:
             sequence.check_current(seq)
-            path = folder / "sequences" / f"{Path(seq['pattern']).stem}-{key[:16]}.mov"
+            path = folder / "sequences" / f"{sequence.frame_path(seq, 0).stem}-{key[:16]}-4444.mov"
             path.parent.mkdir(exist_ok=True)
             with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
                 movie = Path(tmp) / "sequence.mov"
                 r = subprocess.run([ffmpeg(), "-v", "error", "-xerror", "-y", *sequence.inputs(seq), "-frames:v",
-                                    str(seq["count"]), "-c:v", "qtrle", "-pix_fmt", "argb", "-progress", "pipe:1", str(movie)],
+                                    str(seq["count"]), "-c:v", "prores_ks", "-profile:v", "4444", "-alpha_bits", "16",
+                                    "-pix_fmt", "yuva444p10le", "-progress", "pipe:1", str(movie)],
                                    capture_output=True, text=True, check=True)
                 if f"frame={seq['count']}" not in r.stdout.splitlines():
                     raise ValueError(f"export did not encode all frames of {seq['pattern']}")

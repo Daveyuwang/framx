@@ -11,7 +11,7 @@ export const SHAPES = [
 ];
 export const RATIO = { "1920x1080": "16:9", "1080x1920": "9:16", "1080x1350": "4:5", "1080x1080": "1:1" };
 export const ACTIVE = ["starting", "indexing", "working"];
-export const KIND = { clip: "Video", freeze: "Held frame", image: "Picture", title: "Title card", color: "Colour" };
+export const KIND = { clip: "Video", sequence: "Frame sequence", freeze: "Held frame", image: "Picture", title: "Title card", color: "Colour" };
 export const TRANSITIONS = [
   ["", "Cut"],
   ["fade", "Fade"],

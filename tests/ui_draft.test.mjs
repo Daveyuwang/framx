@@ -174,6 +174,16 @@ test("restoring a field in the same edit keeps earlier undo and redo steps", () 
   assert.equal(field.update(shorter, 3), separate);
 });
 
+test("the editor saves a sequence trim and playback speed on its original row", () => {
+  const st = sampleClip();
+  st.clips[0] = { ...st.clips[0], kind: "sequence", first: null, last: null, words: [], source: "/chart/%04d.png" };
+  const draft = createDraft(st);
+  draft.clips[0].in = 1.5;
+  draft.clips[0].speed = 2;
+  assert.equal(isDirty(st, draft), true);
+  assert.deepEqual(buildSaveBody(st, draft).clips[0], { i: 0, in: 1.5, out: 3, speed: 2 });
+});
+
 test("buildSaveBody preserves overlay position edits and transition changes cleanly", () => {
   const st = sampleClip();
   const d = createDraft(st);

@@ -17,6 +17,10 @@ export function said(c) {
   return c.first !== null && c.first !== undefined;
 }
 
+export function hasSourceRange(c) {
+  return c.kind === "clip" || c.kind === "sequence";
+}
+
 export function clipDuration(c) {
   if (said(c)) {
     const wFirst = c.words?.find((x) => x.k === c.first);
@@ -24,7 +28,7 @@ export function clipDuration(c) {
     if (wFirst && wLast) return Math.max(0.05, (wLast.e - wFirst.s + 0.3) / (c.speed || 1));
     if (c.in !== undefined && c.out !== undefined) return Math.max(0.05, (c.out - c.in) / (c.speed || 1));
   }
-  if (c.kind === "clip") return Math.max(0.05, ((c.out ?? 0) - (c.in ?? 0)) / (c.speed || 1));
+  if (hasSourceRange(c)) return Math.max(0.05, ((c.out ?? 0) - (c.in ?? 0)) / (c.speed || 1));
   return Math.max(0.05, c.newD ?? c.d ?? 2);
 }
 
@@ -198,7 +202,7 @@ export function clipChanged(st, c) {
   if ((c.speed || 1) !== (orig.speed || 1)) return true;
   if (!sameTransition(c.transition, orig.transition)) return true;
   if (said(c)) return c.first !== orig.first || c.last !== orig.last;
-  if (c.kind === "clip") return Math.abs(c.in - orig.in) > 1e-4 || Math.abs(c.out - orig.out) > 1e-4;
+  if (hasSourceRange(c)) return Math.abs(c.in - orig.in) > 1e-4 || Math.abs(c.out - orig.out) > 1e-4;
   return c.newD !== undefined && Math.abs(c.newD - orig.d) > 1e-4;
 }
 
@@ -234,10 +238,10 @@ export function buildSaveBody(st, draft) {
     const o = {
       ...(orig ? { i: c.i } : c.kind === "image" ? { image: c.source } : { source: c.source }),
       ...(!sameTransition(effTr, origTr) ? { transition: effTr } : {}),
-      ...(c.kind === "clip" && (c.speed || 1) !== ((orig && orig.speed) || 1) ? { speed: c.speed } : {}),
+      ...(hasSourceRange(c) && (c.speed || 1) !== ((orig && orig.speed) || 1) ? { speed: c.speed } : {}),
     };
     if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...o, first: c.first, last: c.last };
-    if (c.kind === "clip") {
+    if (hasSourceRange(c)) {
       return orig && Math.abs(orig.in - c.in) < 1e-4 && Math.abs(orig.out - c.out) < 1e-4 ? o : { ...o, in: c.in, out: c.out };
     }
     if (!orig) return { ...o, ...(c.kind === "freeze" ? { at: c.at } : {}), duration: c.newD ?? c.d };

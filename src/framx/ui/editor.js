@@ -6,7 +6,7 @@ import {
 } from "./api.js";
 import {
   buildSaveBody, clipChanged, cloneDraft, createDraft, createHistory, fieldHistory,
-  findingTargets, highlighted, isDirty, joinWords, playbackTarget, pushHistory, redoHistory, restyle, said,
+  findingTargets, hasSourceRange, highlighted, isDirty, joinWords, playbackTarget, pushHistory, redoHistory, restyle, said,
   setHighlight, spaced, undoHistory,
 } from "./draft.js";
 import { renderTimeline, renderTimelineHead } from "./timeline.js";
@@ -790,7 +790,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       ...draftField(+(+value).toFixed(2), (n, v) => applyVal(n.clips[idx], v), numberValue),
     });
     const name = c.kind === "title" ? c.title.join(" / ") : c.label.split(" [")[0];
-    const times = c.kind === "clip"
+    const times = hasSourceRange(c)
       ? h("div", { class: "times" }, "From", num(c.in, `Start of ${name} in its file, seconds`, (x, v) => { x.in = v; }),
         "to", num(c.out, `End of ${name} in its file, seconds`, (x, v) => { x.out = v; }), "s", c.speed !== 1 ? `at ${c.speed}x` : "")
       : h("div", { class: "times" }, "Lasts", num(c.newD ?? c.d, `Length of ${name}, seconds`, (x, v) => { x.d = x.newD = v; }), "s");
@@ -818,7 +818,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     }), "s") : null;
     const curSpeed = c.speed || 1;
     const speedOpts = SPEEDS.includes(curSpeed) ? SPEEDS : [...SPEEDS, curSpeed].sort((a, b) => a - b);
-    const speed = c.kind === "clip" ? h("label", {}, "Speed", h("select", {
+    const speed = hasSourceRange(c) ? h("label", {}, "Speed", h("select", {
       "aria-label": `Speed of clip ${i + 1}`,
       onchange: (e) => mutate((n) => { n.clips[i].speed = +e.target.value; }, { redrawScript: true }),
     }, speedOpts.map((v) => h("option", { value: v, selected: curSpeed === v }, `${v}x`)))) : null;
@@ -1079,7 +1079,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const st = server.clip;
     const speech = st.clips.some((c) => c.words.length);
     const ownCaptions = st.caption_file?.captions > 0;
-    const pictured = st.clips.find((c) => ["clip", "freeze", "image"].includes(c.kind));
+    const pictured = st.clips.find((c) => ["clip", "sequence", "freeze", "image"].includes(c.kind));
     // two crops of one picture that the agent placed: Follow and Keep in frame would replace them with one crop
     const split = st.clips.find((c) => c.split);
     const shapeOpts = SHAPES.filter(([v]) => (v === "source" ? st.source_size : v !== st.source_size));
@@ -1092,7 +1092,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const reshaped = set.size !== "source" && set.size !== st.source_size;
     const fit = h("div", { class: "seg", role: "group", "aria-label": "Fill" }, [["crop", "Crop"], ["pad", "Bars"], ["blur", "Blur"]].map(([v, t]) =>
       h("button", { type: "button", "aria-pressed": String(set.fit === v), onclick: () => mutate((n) => { n.set.fit = v; }, { redrawSide: true }) }, t)));
-    const at = pictured ? (pictured.kind === "clip" ? (pictured.in + pictured.out) / 2 : pictured.at || 0) : 0;
+    const at = pictured ? (hasSourceRange(pictured) ? (pictured.in + pictured.out) / 2 : pictured.at || 0) : 0;
 
     // Cache the crop preview <img> element so toggling unrelated settings does not reload it.
     let frame = null;
@@ -1297,6 +1297,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function holdFrame() {
     const { t, saved, r, intact } = atPlayhead();
     if (!saved || saved.kind === "title" || saved.kind === "color") { toast("Move the playhead onto a video clip first.", true); return; }
+    if (saved.kind === "sequence") { toast("To hold a sequence frame, add its numbered image as a still.", true); return; }
     if (saved.kind !== "clip") { toast("That clip is a still already: change how long it lasts instead.", true); return; }
     if (!intact) { toast("Save the changes to this clip first, then hold a frame in it.", true); return; }
     const speed = saved.speed || 1;

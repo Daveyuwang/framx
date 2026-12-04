@@ -468,7 +468,7 @@ async def render(
                                                      "for managers'; picks the user's preferences and is kept for review")] = None,
     draft: Annotated[bool, Field(description="render fast at low quality, to look at with frames or shots")] = False,
     dry_run: Annotated[bool, Field(description="render nothing: check the edit and say what would play, to the frame")] = False,
-    preview_frames: Annotated[list[int] | None, Field(description="write a range preview to a new output, as [start, end) in output frames")] = None,
+    preview_frames: Annotated[list[int] | None, Field(description="preview output frames [start, end) in a new file. Use MP4 for playback or MOV for lossless frame and PCM comparisons with FFmpeg")] = None,
 ) -> str:
     """Render a video with ffmpeg, exactly as asked. Give video and cuts for parts of one video back to back,
     or a timeline for anything else:
