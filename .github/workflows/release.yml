@@ -1,0 +1,26 @@
+name: release
+
+# Publishes to PyPI when a GitHub release is published. PyPI trusts this workflow
+# through a trusted publisher (no token): owner, repository, workflow release.yml,
+# environment pypi.
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Build
+        run: uv build
+      - name: Version matches the tag
+        run: ls dist/*-"${GITHUB_REF_NAME#v}"-py3-none-any.whl
+      - name: Publish
+        run: uv publish --trusted-publishing always
