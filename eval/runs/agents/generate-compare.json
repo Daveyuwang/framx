@@ -1,6 +1,6 @@
 [
  {
-  "run": "mandarin-vertical-vidx",
+  "run": "mandarin-vertical-framx",
   "minutes": 4.8,
   "tokens_in_M": 1.41,
   "usd": 0.54,
@@ -19,7 +19,7 @@
   "books": null
  },
  {
-  "run": "mandarin-vertical-vidx-gen",
+  "run": "mandarin-vertical-framx-gen",
   "minutes": 10.7,
   "tokens_in_M": 1.84,
   "usd": 0.92,
@@ -58,7 +58,7 @@
   ]
  },
  {
-  "run": "ted-broll-vidx",
+  "run": "ted-broll-framx",
   "minutes": 17.2,
   "tokens_in_M": 5.79,
   "usd": 2.22,
@@ -84,7 +84,7 @@
   "books": []
  },
  {
-  "run": "ted-broll-vidx-gen",
+  "run": "ted-broll-framx-gen",
   "minutes": 20.4,
   "tokens_in_M": 3.29,
   "usd": 1.94,
@@ -130,7 +130,7 @@
   ]
  },
  {
-  "run": "tim-cards-vidx",
+  "run": "tim-cards-framx",
   "minutes": 6.3,
   "tokens_in_M": 1.89,
   "usd": 0.82,
@@ -163,7 +163,7 @@
   "books": []
  },
  {
-  "run": "tim-cards-vidx-gen",
+  "run": "tim-cards-framx-gen",
   "minutes": 7.0,
   "tokens_in_M": 1.99,
   "usd": 0.97,

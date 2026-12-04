@@ -1,0 +1,689 @@
+"""Read a video's index and plan cuts on it. Standard library only.
+
+Times are seconds in the source video. A cut list is a list of [start, end] pairs in output order;
+the rendered video plays them back to back.
+"""
+import fcntl
+import hashlib
+import json
+import math
+import os
+import re
+import threading
+import unicodedata
+from pathlib import Path
+
+_INITIAL_CACHE = Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
+CACHE = _INITIAL_CACHE
+
+
+def cache_dir() -> Path:
+    """Where indexes, renders, thumbnails and helpers live (reads FRAMX_CACHE unless CACHE was overridden)."""
+    if CACHE != _INITIAL_CACHE:
+        return Path(CACHE)
+    return Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
+VERSION = 3  # of the index format; an index made by another version is built again
+STOP =set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
+           "were what when with you your".split())
+
+
+HAN = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"  # Chinese characters and Japanese kana
+TIGHT = re.compile(f"[{HAN}\u3000-\u303f\uff00-\uffef]")  # written without spaces, with full-width punctuation
+
+
+def join(parts) -> str:
+    """Words as text: spaced, except next to Chinese or Japanese characters, which are written without spaces."""
+    out = ""
+    for p in parts:
+        if p:
+            out += ("" if not out or TIGHT.match(p[0]) or TIGHT.match(out[-1]) else " ") + p
+    return out
+
+
+HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")  # Korean: spaced like English, wide like Chinese
+
+
+def width(text: str) -> int:
+    """Width on screen in Latin characters: a Chinese, Japanese or Korean character is about two wide."""
+    return len(text) + len(TIGHT.findall(text)) + len(HANGUL.findall(text))
+
+
+def index_dir(video) -> Path:
+    """Where the index of a file lives, keyed by its path, size and modification time."""
+    p = Path(video).expanduser().resolve()
+    st = p.stat()
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:10]
+    return cache_dir() / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
+
+
+def _word_keys(words: list[dict]) -> list[str]:
+    """Stable key per word: start time to 0.01 s, with #n suffix only when two words share that timestamp."""
+    seen, keys = {}, []
+    for w in words:
+        base = f"{w['s']:.2f}"
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        keys.append(base if n == 0 else f"{base}#{n}")
+    return keys
+
+
+class Index:
+    """The built index of one video: meta, words, sentences and shots."""
+
+    def __init__(self, video):
+        p = Path(video).expanduser()
+        if not p.is_file():
+            raise FileNotFoundError(f"{video}: no such file")
+        self.dir = index_dir(p)
+        if not (self.dir / "meta.json").exists():
+            raise LookupError(f"{video} is not indexed yet: index it first (index_video, or framx index)")
+        load = lambda name: json.loads((self.dir / f"{name}.json").read_text())
+        self.meta = load("meta")
+        if self.meta.get("version") != VERSION:
+            raise LookupError(f"{video} was indexed by another version of framx: index it again (index_video, or framx index)")
+        self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
+        self.source = self.meta["source"]
+        self._keys = _word_keys(self.words)
+        fixes = self.fixes()
+        if fixes:
+            at = {key: k for k, key in enumerate(self._keys)}
+            for t, fix in fixes.items():
+                if t in at:
+                    self.words[at[t]] = dict(self.words[at[t]], w=fix["w"], src="user")
+            for s in self.sentences:
+                s["text"] = join(w["w"] for w in self.words[s["w0"]:s["w1"] + 1] if w["w"])
+
+    def fixes(self) -> dict:
+        """Caption words the user corrected in review, keyed by the word's start time; they apply on top of
+        every rebuild of this index."""
+        path = self.dir / "fixes.json"
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def fix(self, k: int, text: str) -> dict:
+        w = self.words[k]
+        key = self._keys[k]
+        prev = w["w"]
+        path = self.dir / "fixes.json"
+        lock_path = self.dir / ".fixes.lock"
+        with open(lock_path, "a") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            fixes = self.fixes()
+            was = fixes.get(key, {}).get("was", prev)
+            fixes[key] = {"w": text, "was": was}
+            tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                tmp.write_text(json.dumps(fixes, indent=1))
+                tmp.replace(path)
+            finally:
+                tmp.unlink(missing_ok=True)
+        self.words[k] = dict(w, w=text, src="user")
+        for s in self.sentences:
+            if s["w0"] <= k <= s["w1"]:
+                s["text"] = join(x["w"] for x in self.words[s["w0"]:s["w1"] + 1] if x["w"])
+                break
+        return {"k": k, "t": w["s"], "was": prev, "w": text}
+
+
+def secs(t) -> float:
+    """Seconds from 83.2, '83.2', '1:23.2' or '0:01:23.2'."""
+    return sum(float(p) * 60 ** i for i, p in enumerate(reversed(str(t).split(":"))))
+
+
+def fmt(t: float) -> str:
+    return f"{t:.2f}"
+
+
+def unsure(w: dict) -> bool:
+    """A word Whisper was unsure of that no cloud check or name fix settled. On two TED talks, words
+    below p 0.5 were still right about 80% of the time, so only p < 0.3 is flagged."""
+    return w.get("p", 1.0) < 0.3 and not w.get("src")
+
+
+def shown(w: dict) -> str:
+    return w["w"] + ("(?)" if unsure(w) else "")
+
+
+def seen(shot: dict, room: int = 120) -> str:
+    """What Vision saw in a shot, in a line: its scene labels, people, and the text on screen."""
+    t = shot.get("tags")
+    if not t:
+        return ""
+    bits = [", ".join(t["labels"][:4])] if t["labels"] else []
+    if t["people"]:
+        bits.append(f"{t['people']} {'person' if t['people'] == 1 else 'people'}")
+    if t["text"]:
+        bits.append(f'text "{t["text"][:room]}"')
+    return "; ".join(bits)
+
+
+def word_line(w: dict) -> str:
+    """A word with Whisper's times, and its sound's own span where that runs 0.1 s or more past them."""
+    line = f"{fmt(w['s'])}-{fmt(w['e'])} {shown(w)}"
+    if w["s"] - w["on"] >= 0.1 or w["off"] - w["e"] >= 0.1:
+        line += f"  (sound {fmt(w['on'])}-{fmt(w['off'])})"
+    return line
+
+
+def transcript(idx: Index, start=None, end=None, words=False, limit=24000) -> str:
+    """Sentences with their times, shot changes and long pauses (or one word per line) from start to
+    end, up to about `limit` characters; the last line then says where to continue."""
+    lo, hi = secs(start) if start is not None else 0.0, secs(end) if end is not None else math.inf
+    if words:
+        items = [(w["s"], word_line(w)) for w in idx.words if w["e"] >= lo and w["s"] <= hi]
+    else:
+        items, shots = [], [sh for sh in idx.shots if sh["i"] > 0 and lo <= sh["s"] <= hi]
+        k = 0
+        for s in idx.sentences:
+            if s["e"] < lo or s["s"] > hi:
+                continue
+            while k < len(shots) and shots[k]["s"] <= s["s"]:
+                tags = seen(shots[k], 60)
+                items.append((shots[k]["s"], f"  -- shot {shots[k]['i']} starts at {fmt(shots[k]['s'])}"
+                               + (f": {tags}" if tags else "") + " --"))
+                k += 1
+            text = join(shown(w) for w in idx.words[s["w0"]:s["w1"] + 1] if w["w"])
+            lang = f"({language(s['lang'])}) " if s.get("lang") else ""
+            items.append((s["s"], f"[{fmt(s['s'])}-{fmt(s['e'])}] {lang}{text}"))
+            if s["gap_after"] >= 1.5:
+                items.append((s["e"], f"  (pause {s['gap_after']:.1f} s)"))
+    lines, size = [], 0
+    for t, line in items:
+        if size + len(line) > limit:
+            lines.append(f"... more: call again with start={t:.2f}")
+            break
+        lines.append(line)
+        size += len(line) + 1
+    return "\n".join(lines) or "no speech in this range"
+
+
+def language(code: str) -> str:
+    from mlx_whisper.tokenizer import LANGUAGES
+    return LANGUAGES.get(code, code).title()
+
+
+def tokens(text: str) -> list[str]:
+    """Search terms: words, and pairs of characters in Chinese or Japanese, which have no spaces to split on."""
+    runs = re.findall(f"[{HAN}]+", text)
+    return ([t for t in re.findall(r"[a-z0-9']+", text.lower()) if t not in STOP]
+            + [r[i:i + 2] for r in runs for i in range(max(1, len(r) - 1))])
+
+
+def compact(text: str) -> str:
+    return " ".join(re.findall(f"[a-z0-9']+|[{HAN}]+", text.lower()))
+
+
+def rank(idx: Index, query: str, top=8) -> list[dict]:
+    """Sentences ranked by the query's keywords (rarer words weigh more); an exact phrase ranks first."""
+    sents = idx.sentences
+    docs = [set(tokens(s["text"])) for s in sents]
+    q = set(tokens(query))
+    df = {t: sum(t in d for d in docs) for t in q}
+    phrase = compact(query)
+    scored = []
+    for s, d in zip(sents, docs):
+        score = sum(math.log(1 + len(docs) / (1 + df[t])) for t in q if t in d)
+        if phrase and phrase in compact(s["text"]):
+            score += 10
+        if score > 0:
+            scored.append((score, s))
+    return [s for _, s in sorted(scored, key=lambda x: -x[0])[:top]]
+
+
+def rank_shots(idx: Index, query: str, top=5) -> list[dict]:
+    """Shots whose Vision tags or on-screen text match the query's keywords."""
+    q = set(tokens(query))
+    tagged = [(sh, set(tokens(" ".join(sh["tags"]["labels"]) + " " + sh["tags"]["text"]))) for sh in idx.shots if sh.get("tags")]
+    df = {t: sum(t in have for _, have in tagged) for t in q}
+    scored = []
+    for sh, have in tagged:  # a rare label or word weighs more than one every shot has, such as "people"
+        hit = sum(math.log(1 + len(tagged) / (1 + df[t])) for t in q & have)
+        if compact(query) and compact(query) in compact(sh["tags"]["text"]):
+            hit += 5
+        if hit:
+            scored.append((hit, sh))
+    return [sh for _, sh in sorted(scored, key=lambda x: (-x[0], x[1]["s"]))[:top]]
+
+
+def search(idx: Index, query: str, top=8, context=0) -> str:
+    sents, out = idx.sentences, []
+    for s in rank(idx, query, top):
+        out.append(f"[{fmt(s['s'])}-{fmt(s['e'])}] {s['text']}")
+        for j in range(1, context + 1):
+            if s["i"] + j < len(sents):
+                c = sents[s["i"] + j]
+                out.append(f"    +{j} [{fmt(c['s'])}-{fmt(c['e'])}] {c['text']}")
+    shots = rank_shots(idx, query)
+    if shots:
+        out += ([""] if out else []) + ["shots whose picture matches (Vision's tags and text on screen):"]
+        out += [f"shot {sh['i']} [{fmt(sh['s'])}-{fmt(sh['e'])}]: {seen(sh)}" for sh in shots]
+    return "\n".join(out) or "no matching sentence or shot"
+
+
+def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
+    """Move a cut's edges into the pauses around its words: 0.15 s outside the words' sound, never past the
+    quiet point between two words. With `sentences`, widen it to whole sentences first. None when the cut
+    holds no words."""
+    words, sents = idx.words, idx.sentences
+    first = next((k for k, w in enumerate(words) if w["e"] > start), None)
+    if first is None:
+        return None
+    w = words[first]
+    if w["s"] < start and start > (w["s"] + w["e"]) / 2:
+        first += 1
+    last = max((k for k, w in enumerate(words) if w["s"] < end), default=None)
+    if last is None:
+        return None
+    w = words[last]
+    if w["e"] > end and end < (w["s"] + w["e"]) / 2:
+        last -= 1
+    if first >= len(words) or last < first:
+        return None
+    if sentences:
+        first = next(s["w0"] for s in sents if s["w0"] <= first <= s["w1"])
+        last = next(s["w1"] for s in sents if s["w0"] <= last <= s["w1"])
+    s, e = span(words, first, last)
+    return {"s": s, "e": e}
+
+
+def span(words: list[dict], first: int, last: int) -> list[float]:
+    """The cut that plays words first to last: 0.15 s of air outside their sound, never past the quiet
+    point between two words."""
+    before = words[first - 1]["cut_after"] if first > 0 else 0.0
+    return [round(max(before, words[first]["on"] - 0.15), 2), round(min(words[last]["cut_after"], words[last]["off"] + 0.15), 2)]
+
+
+def edges(words: list[dict], s: float, e: float) -> tuple[int, int] | None:
+    """Indices of the first and last word inside a cut, by word midpoint (Whisper's word edges are
+    only good to about 0.1 s), or None."""
+    inside = [k for k, w in enumerate(words) if s <= (w["s"] + w["e"]) / 2 <= e]
+    return (inside[0], inside[-1]) if inside else None
+
+
+def fit(idx: Index, cuts: list, target: float) -> list:
+    """Move cut edges inside the pauses around them so the cuts add up to `target` seconds, as far as
+    the pauses allow. Edges stay clear of the words' sound, which often runs 0.1 to 0.3 s past
+    Whisper's word end."""
+    words = idx.words
+    delta = target - sum(e - s for s, e in cuts)
+    room = []  # how far each edge may move: ((start toward longer, toward shorter), (end ...))
+    for i, (s, e) in enumerate(cuts):
+        if e <= s:
+            room.append(((0.0, 0.0), (0.0, 0.0)))
+            continue
+        k = edges(words, s, e)
+        if not k:
+            room.append(((0.0, 0.0), (0.0, 0.0)))
+            continue
+        f, l = k
+        # Two cuts that meet in one pause share it: each edge grows at most to the middle.
+        before = max((e2 for j, (_, e2) in enumerate(cuts) if j != i and e2 <= s), default=-math.inf)
+        after = min((s2 for j, (s2, _) in enumerate(cuts) if j != i and s2 >= e), default=math.inf)
+        lo_s = max(words[f - 1]["off"] + 0.05 if f > 0 else 0.0, s - 1.0, (before + s) / 2)
+        hi_s = words[f]["on"] - 0.03
+        lo_e = words[l]["off"] + 0.03
+        end_limit = words[l + 1]["on"] - 0.05 if l + 1 < len(words) else idx.meta.get("duration", e + 1.0)
+        hi_e = min(end_limit, e + 1.0, (e + after) / 2)
+        room.append(((max(0.0, s - lo_s), max(0.0, hi_s - s)), (max(0.0, hi_e - e), max(0.0, e - lo_e))))
+    side = 0 if delta > 0 else 1
+    capacity = sum(r[0][side] + r[1][side] for r in room)
+    use = min(1.0, abs(delta) / capacity) if capacity else 0.0
+    sign = 1 if delta > 0 else -1
+    return [[round(s - sign * use * r[0][side], 3), round(e + sign * use * r[1][side], 3)] for (s, e), r in zip(cuts, room)]
+
+
+def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]]:
+    """The edges of one cut that fall inside a word's sound, which would clip the word."""
+    if e <= s:
+        return []
+    k = edges(idx.words, s, e)
+    near = idx.words[max(0, k[0] - 2):k[1] + 3] if k else [w for w in idx.words if w["on"] < e and w["off"] > s]
+    out = []
+    for t in (s, e):
+        w = next((w for w in near if w["on"] + 0.02 < t < w["off"] - 0.02), None)
+        if w:
+            detail = f"the edge at {fmt(t)} cuts into {w['w']!r}, which sounds from {fmt(w['on'])} to {fmt(w['off'])}"
+            out.append((t, w["w"], detail))
+    return out
+
+
+def cuts_into(idx: Index, s: float, e: float) -> list[str]:
+    return [detail for _, _, detail in clipped_edges(idx, s, e)]
+
+
+def clipped(idx: Index, cuts: list) -> list[str]:
+    return [f"cut {n}: {m}" for n, (s, e) in enumerate(cuts, 1) for m in cuts_into(idx, s, e)]
+
+
+def check(idx: Index, cuts: list, target=None) -> list[str]:
+    """Problems to fix before rendering: an edge inside a word's sound, a cut that starts or ends
+    mid-sentence, overlapping cuts, words Whisper was unsure of, and the wrong length."""
+    words, problems, dur = idx.words, [], idx.meta.get("duration")
+    sent_of = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
+    for n, (s, e) in enumerate(cuts, 1):
+        if e <= s:
+            problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): end must come after start")
+            continue
+        if s < 0 or (dur is not None and e > dur + 0.25):
+            span = f"outside the video's 0-{fmt(dur)} s range" if dur is not None else "starts before 0"
+            problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): {span}")
+        for m, (s2, e2) in enumerate(cuts[:n - 1], 1):
+            if s2 < e2 and s < e2 and s2 < e:
+                problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}) overlaps cut {m} ({fmt(s2)}-{fmt(e2)}): the same speech would play twice")
+        problems += [f"cut {n}: {m}" for m in cuts_into(idx, s, e)]
+        k = edges(words, s, e)
+        if not k:
+            continue
+        f, l = k
+        if sent_of[f]["w0"] != f:
+            problems.append(f"cut {n}: starts mid-sentence at {words[f]['w']!r}; the sentence begins at {fmt(sent_of[f]['s'])}")
+        if sent_of[l]["w1"] != l:
+            problems.append(f"cut {n}: ends mid-sentence after {words[l]['w']!r}; the sentence ends at {fmt(sent_of[l]['e'])}")
+        problems += [f"cut {n}: Whisper was unsure of {w['w']!r} at {fmt(w['s'])} (p {w['p']:.2f}); listen to it or leave it out"
+                     for w in words[f:l + 1] if unsure(w)]
+    length = sum(e - s for s, e in cuts)
+    if target and abs(length - target) > 0.05:
+        problems.append(f"length {length:.2f} s, target {target:g} s: add or drop a sentence; the pauses around the cuts "
+                        "cannot absorb the difference")
+    return problems
+
+
+HOLD = 1.5  # a caption stays up through a pause this short, until the next one replaces it
+CUE_SECONDS = 6.0  # a caption of two rows stays up at most this long while it is spoken (the check skips text up 8 s)
+STOP = frozenset("a an the of to in on at by for from with and or but nor so as than that which who whom whose is are "
+                 "was were be been am it its our your their my his her we i you they he she this these those not no "
+                 "if then when while because into onto over under about every each some any all very too more most "
+                 "such much many few own".split())  # a row reads badly ending on these
+
+
+def outer(word: str) -> tuple[str, str, str]:
+    """A word as the punctuation before it, itself, and the punctuation after it ('"life', 'calendar",'). Marks
+    that belong to a letter, such as Hindi and Thai vowel signs, stay with the word."""
+    a, b = 0, len(word)
+    while a < b and unicodedata.category(word[a]).startswith("P"):
+        a += 1
+    while b > a and unicodedata.category(word[b - 1]).startswith("P"):
+        b -= 1
+    return word[:a], word[a:b], word[b:]
+
+
+def bare(text: str) -> str:
+    """A word as key words are matched: lower case, without the punctuation around it ("we'll" stays "we'll")."""
+    return outer(text.strip())[1].lower()
+
+
+def break_cost(phrase: list, j: int, glued: list) -> float:
+    """What breaking a phrase before its j-th word costs: the halves' difference in width, less for a pause or a
+    comma before the break, more where the first half ends on a function word or the break parts two capitalised
+    words (a name such as "React Foundation"), and glued[j] on top. The comma and the function word weigh more in a
+    longer phrase, where the halves have more room to even out elsewhere."""
+    left, right = width(join(w[2] for w in phrase[:j])), width(join(w[2] for w in phrase[j:]))
+    last, first = phrase[j - 1][2], phrase[j][2]
+    name = last[:1].isupper() and first[:1].isupper() and last[-1:].isalnum() and "I" not in (last, first)
+    counted = re.fullmatch(r"\d[\d.,:%]*", last) and first[:1].islower() and bare(first) not in STOP  # "11 | hours"
+    return (abs(left - right) - 40 * (phrase[j][0] - phrase[j - 1][1]) + glued[j] + (10 if name else 0)
+            - (max(8, 0.25 * (left + right)) if last[-1:] in ",;:，；：、" else 0)
+            + (max(12, 0.4 * (left + right)) if last[-1:].isalnum() and (bare(last) in STOP or counted) else 0))
+
+
+def rows_of(phrase: list, max_chars: int, glued: list, rows: int) -> list[list] | None:
+    """A phrase as one row, or as two rows broken where it costs least, when that fits max_chars; else None. A
+    break inside a word or a key phrase is no place for a row break: the caption splits instead."""
+    if width(join(w[2] for w in phrase)) <= max_chars:
+        return [phrase]
+    fits = [j for j in range(1, len(phrase)) if glued[j] < INSIDE
+            and width(join(w[2] for w in phrase[:j])) <= max_chars and width(join(w[2] for w in phrase[j:])) <= max_chars]
+    if rows < 2 or not fits:
+        return None
+    j = min(fits, key=lambda j: break_cost(phrase, j, glued))
+    return [phrase[:j], phrase[j:]]
+
+
+def cues_of(phrase: list, max_chars: int, glued: list | None = None, rows: int = 2, pauses=()) -> list[list[list]]:
+    """A phrase (words spoken without a real pause) as captions of up to `rows` rows of at most max_chars: one that
+    does not fit or runs over 4 s (CUE_SECONDS with two rows) is halved where breaking costs least (break_cost),
+    and each caption is a list of rows. glued[j] is what breaking before the j-th token costs (see glue): a break
+    inside a Chinese or Japanese word or a key phrase only when nothing else will do, before a Japanese particle
+    only reluctantly. Prefer a measured breath at a word boundary over wrapping to a second row."""
+    glued = glued or [0] * len(phrase)
+    if len(phrase) < 2:
+        return [[phrase]]
+    if phrase[-1][1] - phrase[0][0] <= (CUE_SECONDS if rows > 1 else 4.0):
+        split = rows_of(phrase, max_chars, glued, rows)
+        if split and (len(split) == 1 or not pauses):
+            return [split]
+    j = min(pauses or range(1, len(phrase)), key=lambda j: break_cost(phrase, j, glued))
+    left = cues_of(phrase[:j], max_chars, glued[:j], rows, [i for i in pauses if i < j])
+    right = cues_of(phrase[j:], max_chars, [0] + glued[j + 1:], rows, [i - j for i in pauses if i > j])
+    return left + right
+
+
+def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[list]:
+    """A phrase as caption lines of even length, one row each (cues_of with one row)."""
+    return [cue[0] for cue in cues_of(phrase, max_chars, glued, rows=1)]
+
+
+def keyed(texts: list[str], keywords, bounds: set[int] | None = None) -> tuple[set[int], set[int]]:
+    """Which of a phrase's words make up one of the key words or phrases, matched whole and without case or the
+    punctuation around them, and the breaks (before word j) that would split one. In Chinese or Japanese, where a
+    word is one character at a time, a match must also start and end where a word does (`bounds`, the character
+    offsets word_bounds gives for the joined text)."""
+    targets = {t for t in (join(bare(x) for x in k.split()) for k in keywords or ()) if t}
+    longest = max(map(len, targets), default=0)
+    norm = [bare(t) for t in texts]
+    starts, text = [], ""
+    for t in texts:
+        gap = "" if not text or TIGHT.match(t[:1]) or TIGHT.match(text[-1:]) else " "
+        starts.append(len(text) + len(gap))
+        text += gap + t
+    ends = bounds | {0, len(text)} if bounds is not None else None
+    whole = lambda i, j: ends is None or (starts[i] + len(outer(texts[i])[0]) in ends
+                                          and starts[j] + len(texts[j]) - len(outer(texts[j])[2]) in ends)
+    marks, inside = set(), set()
+    for i in range(len(texts) if targets else 0):
+        acc = ""
+        for j in range(i, len(texts)):
+            acc = join([acc, norm[j]])
+            if len(acc) > longest:
+                break
+            if acc in targets and norm[i] and norm[j] and whole(i, j):
+                marks.update(range(i, j + 1))
+                inside.update(range(i + 1, j + 1))
+    return marks, inside
+
+
+def word_bounds(texts: list[str]) -> list[set[int] | None]:
+    """For each text, the character offsets where a word starts or ends, from Apple's tokenizer; None for all
+    when the helper cannot be built (no Swift compiler), so lines break as before."""
+    if not texts:
+        return []
+    from .media import compile_swift
+    import subprocess
+    try:
+        tool = compile_swift("words.swift", "words", "breaking Chinese and Japanese captions between words")
+        out = subprocess.run([tool], input="".join(t.replace("\n", " ") + "\n" for t in texts), capture_output=True,
+                             text=True, check=True).stdout.splitlines()
+        return [set(json.loads(line)["bounds"]) for line in out] if len(out) == len(texts) else [None] * len(texts)
+    except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError):
+        return [None] * len(texts)
+
+
+# Words that lean on the word before them, which Apple's tokenizer gives as words of their own: Japanese particles
+# and verb endings (行か|なかっ|た), Chinese particles, complements of direction and result (撕|下来, 给|出) and the
+# place words after a noun (地图|上). A line breaks before one only reluctantly.
+LEANS = {"ja": {"は", "が", "を", "に", "で", "と", "の", "も", "へ", "や", "か", "から", "まで", "より", "って", "ね", "よ",
+                "た", "だ", "て", "い", "ます", "まし", "ませ", "ん", "です", "でし", "でしょう", "ない", "なかっ", "たい",
+                "られる", "れる"},
+         "zh": {"的", "地", "得", "了", "着", "过", "们", "吗", "呢", "吧", "啊", "呀", "嘛", "上", "下", "里", "中", "前",
+                "后", "时", "出", "起", "住", "完", "上来", "上去", "下来", "下去", "进来", "进去", "出来", "出去", "回来",
+                "回去", "过来", "过去", "起来", "开来"}}
+# What a line break costs inside a word, before a word that leans on the one before, and between two words of one
+# character, where the tokenizer is least sure (a compound it does not know, 怪|谈, or a number and its measure, 一|个)
+INSIDE, LEAN, LONE = 1000, 300, 6
+
+
+def glue(phrase: list, bounds: set[int] | None) -> list[int]:
+    """What a line break before each token of a phrase costs: INSIDE where the token continues the word before it
+    (both sides written without spaces and no word boundary between them) or the break would start a line with a
+    closing mark (》，) or end one with an opening mark (《), LEAN where it starts a word that leans
+    on the one before (LEANS), LONE where it and the word before are one character each, else 0."""
+    if not bounds:
+        return [0] * len(phrase)
+    starts, text = [], ""
+    for _, _, w in phrase:
+        gap = "" if not text or TIGHT.match(w[0]) or TIGHT.match(text[-1]) else " "
+        starts.append(len(text) + len(gap))
+        text += gap + w
+    kana = bool(re.search(r"[\u3040-\u30ff]", text))
+    leans = LEANS["ja" if kana else "zh"]
+    marks = sorted(bounds | {len(text)})
+    out = []
+    for k, (_, _, w) in enumerate(phrase):
+        at = starts[k]
+        tight = k > 0 and at == starts[k - 1] + len(phrase[k - 1][2]) and bool(TIGHT.match(w[0])) and bool(TIGHT.match(text[at - 1]))
+        if tight and (at not in bounds or unicodedata.category(w[0]) in ("Pe", "Pf", "Po")
+                      or unicodedata.category(text[at - 1]) in ("Ps", "Pi")):
+            out.append(INSIDE)
+        elif tight and text[at:next((m for m in marks if m > at), len(text))] in leans:
+            out.append(LEAN)
+        elif tight and not kana and at - 1 in bounds and text[at - 1] in "并给把被":
+            out.append(12)  # a one-character connective or coverb usually starts the next group
+        elif (tight and at - 1 in bounds and (at + 1 in bounds or at + 1 == len(text))
+              and re.fullmatch(f"[{HAN}]+", text[at - 1:at + 1])):
+            out.append(LONE)
+        else:
+            out.append(0)
+    return out
+
+
+def placed(segments: list) -> list[tuple[int, float, float, dict]]:
+    """The words that play, as (segment number, start, end, word) in output time. A segment is (words, start, end,
+    at, speed): a source's words between start and end, playing from `at` in the output at that speed. A word is in
+    the segment when its sound is: Whisper's own times can start a little before a cut that leaves the whole word
+    audible ("这" at 25.50 when its sound starts at the cut, 25.57). Its times are clamped to the segment."""
+    out = []
+    for k, (words, s, e, at, speed) in enumerate(segments):
+        stop = at + (e - s) / speed
+        for w in (w for w in words if w["w"] and w.get("on", w["s"]) >= s - 0.05 and w.get("off", w["e"]) <= e + 0.05):
+            ws = min(stop, at + max(0.0, w["s"] - s) / speed)
+            if ws < stop:
+                out.append((k, ws, min(stop, max(ws, at + max(0.0, min(w["e"], e) - s) / speed)), w))
+    return out
+
+
+def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tuple[float, float, list]]:
+    """Caption cues in output time, each as (start, end, rows): a row is its words as (start, end, text, key) in
+    output time, key when the word is one of `keywords`. A segment is (words, start, end, at, speed), as placed()
+    takes; words in another language are left out. Cues break at sentence ends and pauses over 0.6 s; what lies
+    between is split into captions of up to `rows` even rows of at most max_chars (cues_of). A cue stays up through
+    a short pause until the next cue of its segment, so a slow speaker's lines do not blink off between phrases,
+    and it never runs past its segment."""
+    phrases, by = [], {}  # (words, end of their segment in output time, segment number)
+    pauses = set()
+    for k, ws, we, w in placed(segments):
+        if not w.get("lang"):
+            by.setdefault(k, []).append((ws, we, w["w"]))
+            if w.get("caption_pause"):
+                pauses.add((k, ws))
+    for k, (_, s, e, at, speed) in enumerate(segments):
+        stop, cur = at + (e - s) / speed, []
+        close = lambda: phrases.append((cur, stop, k))
+        for ws, we, text in by.get(k, []):
+            if cur and ws - cur[-1][1] > 0.6:
+                close()
+                cur = []
+            cur.append((ws, we, text))
+            if re.search(r"[.?!。？！][\"')\]」”]*$", text):
+                close()
+                cur = []
+        if cur:
+            close()
+    tight = [n for n, (cur, _, _) in enumerate(phrases) if TIGHT.search(join(w[2] for w in cur))]
+    bounds = dict(zip(tight, word_bounds([join(w[2] for w in phrases[n][0]) for n in tight])))
+    cues = []
+    for n, (cur, stop, k) in enumerate(phrases):
+        marks, inside = keyed([w[2] for w in cur], keywords, bounds.get(n))
+        glued = [g + (INSIDE if j in inside else 0) for j, g in enumerate(glue(cur, bounds.get(n)))]
+        marked = [(*w, i in marks) for i, w in enumerate(cur)]
+        breaks = [i for i in range(1, len(cur)) if (k, cur[i][0]) in pauses and bounds.get(n) and glued[i] < INSIDE]
+        cues.extend((cue, stop, k) for cue in cues_of(marked, max_chars, glued, rows, breaks))
+    cues.sort(key=lambda item: (item[0][0][0][0], item[2]))
+    out = []
+    for n, (cue, stop, k) in enumerate(cues):
+        start, said = cue[0][0][0], cue[-1][-1][1]
+        end = max(said + 0.15, start + 0.3)
+        if n + 1 < len(cues):
+            nxt = cues[n + 1][0][0][0][0]
+            if cues[n + 1][2] == k and nxt - said <= HOLD:
+                end = max(end, nxt - 0.01)
+            end = min(end, nxt - 0.01)
+        end = min(end, stop)
+        if end <= start:
+            end = min(stop, start + 0.01)
+        s_r, e_r = round(start, 3), round(end, 3)
+        if e_r <= s_r:
+            continue
+        out.append((s_r, e_r, [trim(row) for row in cue]))
+    return out
+
+
+def trim(row: list) -> list:
+    """A row without the closing comma or full stop that Chinese and Japanese captions leave out."""
+    if not TIGHT.search(join(w[2] for w in row)[-1:]):
+        return row
+    kept = list(row)
+    while kept:
+        text = kept[-1][2].rstrip("，。、；：")
+        if text:
+            kept[-1] = (*kept[-1][:2], text, *kept[-1][3:])
+            return kept
+        kept.pop()
+    return row
+
+
+def captions(segments: list, max_chars=42, rows=1, keywords=()) -> list[tuple[float, float, str]]:
+    """Caption cues in output time as (start, end, text), the rows of a cue on lines of their own (caption_rows)."""
+    return [(s, e, "\n".join(join(w[2] for w in row) for row in cue)) for s, e, cue in
+            caption_rows(segments, max_chars, rows, keywords)]
+
+
+def srt(cues: list) -> str:
+    def ts(t):
+        ms = int(round(t * 1000))
+        return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+    return "".join(f"{i + 1}\n{ts(s)} --> {ts(e)}\n{t}\n\n" for i, (s, e, t) in enumerate(cues))
+
+
+def plan(idx: Index, cuts: list, target=None, sentences=True) -> dict:
+    """Snap every cut to the quiet points between words (widened to whole sentences unless
+    sentences=False), fit the total to `target` seconds inside the pauses, then check the result."""
+    out, notes = [], []
+    for n, (s, e) in enumerate(cuts, 1):
+        s, e = secs(s), secs(e)
+        r = snap(idx, s, e, sentences) if e > s else None
+        if r:
+            out.append([r["s"], r["e"]])
+        else:
+            out.append([round(s, 2), round(e, 2)])
+            notes.append(f"cut {n} ({fmt(s)}-{fmt(e)}) {'has end before start' if e <= s else 'has no speech'}; kept as given")
+    if target:
+        out = fit(idx, out, target)
+    texts = []
+    for s, e in out:
+        k = edges(idx.words, s, e)
+        texts.append(join(shown(w) for w in idx.words[k[0]:k[1] + 1] if w["w"]) if k else "(no speech)")
+    return {"cuts": out, "length": round(sum(e - s for s, e in out), 3), "texts": texts, "notes": notes,
+            "problems": check(idx, out, target)}
+
+
+def plan_report(p: dict) -> str:
+    lines = [f"cuts: {json.dumps(p['cuts'])}", f"length: {p['length']:.2f} s"]
+    lines += [f"{n}. [{fmt(s)}-{fmt(e)}] {t}" for n, ((s, e), t) in enumerate(zip(p["cuts"], p["texts"]), 1)]
+    lines += p["notes"]
+    lines.append("problems:\n" + "\n".join(f"- {x}" for x in p["problems"]) if p["problems"] else "problems: none")
+    return "\n".join(lines)

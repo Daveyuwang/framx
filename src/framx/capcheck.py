@@ -1,0 +1,1075 @@
+"""Check the captions burned into a video against its own sound.
+
+Apple Vision reads the lower part of the picture ten times a second (for a video framx rendered, from
+just above the captions it drew), Whisper hears the words with their times, and ffmpeg finds the
+visual cuts. Reported:
+  wrong words  caption words that differ from the words spoken while the line is on screen
+  carryover    a caption still on screen after a cut although all its words were spoken before it
+  unread       a video framx captioned in which the check read none of its captions
+An OCR line counts as a caption when it has at least two words, stays on screen 0.3 to 8 s, and at
+least half of its words are spoken around it; other text on screen is ignored. Captions framx did not
+draw (the agent's own, burned in with framx's captions off, or another tool's) are read and compared the
+same way. With a cloud listener configured, every flagged line gets a second listen, and the three
+transcripts decide.
+"""
+import difflib
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unicodedata
+from fractions import Fraction
+from functools import partial
+from pathlib import Path
+
+import numpy as np
+
+from . import checks, cloud, edit, index
+from .checks import finding
+from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
+from .media import SR, capture, check_cancel, compile_swift, ffmpeg, filtered_size, load_audio, probe
+from .render import crop_window, record_path
+from .timeline import halves, split
+
+FPS = 10        # OCR samples per second
+WINDOW = 0.6    # seconds of slack around a caption when looking for its words
+WIDE = 4.0      # how far a caption's words are looked for when they are not where it is shown
+LATE = 0.6      # captions shown this far before or after their words, at the median, are out of time
+STATIC = 8.0    # longer than this on screen means an overlay, not a caption
+BAND = 0.55     # OCR reads the picture from this share of its height down, unless a render drew captions higher
+READABLE = 0.5  # a caption framx drew for this long, with two words or more, is one the check should read
+FILLER = {"uh", "um", "ah", "er", "mm", "hmm"}
+OCR_LOOKALIKE = str.maketrans({"1": "i", "l": "i", "|": "i", "0": "o"})
+
+
+OCR_LANGUAGES = {"zh": "zh-Hans", "yue": "zh-Hant", "ja": "ja-JP", "ko": "ko-KR", "fr": "fr-FR", "de": "de-DE",
+                 "es": "es-ES", "it": "it-IT", "pt": "pt-BR", "ru": "ru-RU", "uk": "uk-UA", "th": "th-TH", "vi": "vi-VT"}
+
+
+def tokens(text: str) -> list[str]:
+    """Words to compare captions and speech by; each Chinese or Japanese character is one."""
+    out = []
+    for part in re.findall(f"[{edit.HAN}]|[^{edit.HAN}]+", text):
+        out += [part] if re.match(f"[{edit.HAN}]", part) else latin_tokens(part)
+    return out
+
+
+LATIN_FOLD = {"ß": "ss", "œ": "oe", "æ": "ae", "ø": "o", "ł": "l", "ı": "i", "đ": "d", "ð": "d", "þ": "th"}
+
+
+def latin_tokens(text: str) -> list[str]:
+    norm = re.sub(r"['\u2019]", "", unicodedata.normalize("NFC", text)).lower()
+    out = []
+    non_latin = False
+    for ch in norm:
+        if ch.isascii():
+            out.append(ch if ch.isalnum() else " ")
+            non_latin = False
+        elif ch.isalnum():
+            if "LATIN" in unicodedata.name(ch, ""):
+                folded = LATIN_FOLD.get(ch) or unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode()
+                out.append(folded if folded.isalnum() else ch)
+                non_latin = False
+            else:
+                out.append(ch)
+                non_latin = True
+        elif unicodedata.category(ch) in ("Mn", "Mc"):
+            if non_latin:
+                out.append(ch)
+        else:
+            out.append(" ")
+            non_latin = False
+    raw = []
+    for t in "".join(out).split():
+        if raw and raw[-1].isascii() and t in ("re", "ll", "ve", "m", "d", "s", "t"):
+            raw[-1] += t  # OCR read an apostrophe as a space: "you re"
+        else:
+            raw.append(t)
+    return [us(x) for t in raw if t not in FILLER for x in SAME.get(t, t).split()]
+
+
+DOUBLED = re.compile(r"^(cancel|travel|model|label|level|signal|fuel|dial|counsel|marvel|quarrel|total|equal|channel|"
+                     r"tunnel|panel|jewel|shovel|unravel|rival|spiral|duel|refuel|initial|pedal)l(ed|ing|er|ers)$")
+
+
+def us(t: str) -> str:  # used by tokens(), so captions and speech compare in one spelling
+    """The American spelling of common British endings ("stigmatise", "colour", "centre", "cancelled")."""
+    if m := DOUBLED.match(t):  # British doubles the l before an ending; "called" and "telling" are not in the list
+        return m[1] + m[2]
+    for a, b in (("isation", "ization"), ("ising", "izing"), ("ised", "ized"), ("ises", "izes"), ("ise", "ize"),
+                 ("yse", "yze"), ("tre", "ter"), ("ogue", "og")):
+        if t.endswith(a) and len(t) > len(a) + 2:
+            return t[:-len(a)] + b
+    return t[:-3] + "or" if t.endswith("our") and len(t) >= 6 else t
+
+
+def variant(cap: list[str], spoken: list[str]) -> bool:
+    """A caption span that is not an error: spacing, spelling or OCR look-alikes, or words the alignment
+    grouped with neighbours. A name given to index_video is not let through here: it is flagged like any
+    word Whisper hears otherwise and settled by the second listen, so a wrong word given as a name still shows."""
+    look = lambda ts: [t.translate(OCR_LOOKALIKE) for t in ts]
+    a, b = "".join(cap), "".join(spoken)
+    return a == b or a.translate(OCR_LOOKALIKE) == b.translate(OCR_LOOKALIKE) or set(look(cap)) <= set(look(spoken))
+
+
+def ocr_tool(cancel=None) -> str:
+    """The Apple Vision helper, compiled from ocr.swift on first use."""
+    return compile_swift("ocr.swift", "ocr", "the caption check", cancel=cancel)
+
+
+def band_top(rec: dict | None) -> float:
+    """Where OCR starts reading, as a share of the frame's height from the top: BAND, or higher when the render's
+    record says its captions reach above it (caption_box [top, bottom]), with a little room over them."""
+    box = rec and rec.get("caption_box")
+    return max(0.0, min(BAND, box[0] - 0.03)) if box else BAND
+
+
+def ocr_lines(video: Path, lang: str = "en", top: float = BAND, cancel=None) -> list[list[dict]]:
+    """Per frame of the picture from `top` (a share of its height) down, FPS frames a second: [{text, conf, y, box}],
+    with y measured up from the bottom of that part and box its [x, y, width, height] there. Read as the video's
+    language, and English."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = capture(
+            [ffmpeg(), "-v", "error", "-i", str(video), "-vf",  # full resolution: downscaling turns "I" into "U"
+             f"fps={FPS},crop=iw:ih*{1 - top:.4f}:0:ih*{top:.4f}", f"{tmp}/f%05d.png"],
+            cancel=cancel, text=True,
+        )
+        if r.returncode:
+            detail = (r.stderr or r.stdout or "").strip()[-300:] or f"exit {r.returncode}"
+            raise RuntimeError(f"ffmpeg could not extract frames for caption OCR: {detail}")
+        paths = "\n".join(sorted(str(p) for p in Path(tmp).glob("f*.png")))
+        langs = ",".join(dict.fromkeys([OCR_LANGUAGES.get(lang, "en-US"), "en-US"]))
+        r2 = capture([ocr_tool(cancel)], input=paths, cancel=cancel, text=True,
+                     env={**os.environ, "FRAMX_OCR_LANGUAGES": langs})
+        if r2.returncode:
+            detail = (r2.stderr or r2.stdout or "").strip()[-300:] or f"exit {r2.returncode}"
+            raise RuntimeError(f"Apple Vision OCR helper failed (exit {r2.returncode}): {detail}")
+        out = r2.stdout.splitlines()
+    return [[{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1], "box": l["box"]}
+             for l in json.loads(line)["lines"] if "text" in l] for line in out]
+
+
+def ocr_events(frames: list[list[dict]]) -> list[dict]:
+    """Caption candidates: runs of the same OCR line, with lines shown together joined top to bottom, and where
+    each line was read (boxes, as ocr_lines gives them)."""
+    open_runs, events = {}, []
+    for i, lines in enumerate(frames + [[]]):
+        t = i / FPS
+        now = {" ".join(tokens(l["text"])): l for l in lines if l["conf"] >= 0.5 and tokens(l["text"])}
+        for key in list(open_runs):
+            if key not in now:
+                events.append({**open_runs.pop(key), "t1": round(t, 2)})
+        for key, l in now.items():
+            open_runs.setdefault(key, {"t0": round(t, 2), "text": l["text"], "key": key, "y": l["y"], "box": l.get("box")})
+    merged = []  # OCR flicker splits one line into runs a frame or two apart
+    for e in sorted(events, key=lambda e: e["t0"]):
+        prev = next((m for m in reversed(merged[-4:]) if m["key"] == e["key"]), None)
+        if prev and e["t0"] - prev["t1"] <= 0.25:
+            prev["t1"] = e["t1"]
+        else:
+            merged.append(e)
+    grouped = []  # a two-line caption appears and leaves as one
+    for e in merged:
+        g = next((g for g in grouped[-3:] if abs(g["t0"] - e["t0"]) <= 0.15 and abs(g["t1"] - e["t1"]) <= 0.15), None)
+        if g:
+            g["lines"].append(e)
+        else:
+            grouped.append({"t0": e["t0"], "t1": e["t1"], "lines": [e]})
+    return [{"t0": g["t0"], "t1": g["t1"], "text": " ".join(l["text"] for l in sorted(g["lines"], key=lambda l: -l["y"])),
+             "boxes": [l["box"] for l in g["lines"] if l["box"]]}
+            for g in grouped if 0.3 <= g["t1"] - g["t0"] <= STATIC]
+
+
+def caption_boxes(events: list[dict], top: float) -> list[list[float]]:
+    """Where each caption candidate's lines were read, as [left, top, right, bottom] shares of the whole frame, from
+    OCR boxes in the part read from `top` down (origin at its bottom left)."""
+    return [[x, top + (1 - top) * (1 - y - h), x + w, top + (1 - top) * (1 - y)] for e in events for x, y, w, h in e["boxes"]]
+
+
+def asr_words(audio, report, lang: str = "en", cancel=None) -> list[dict]:
+    import mlx_whisper
+    with index.lock(index.asr_lock(), lambda: report(0.5, "waiting for another video's transcription"), cancel):
+        model = index.asr_model(report)
+        check_cancel(cancel)
+        r = mlx_whisper.transcribe(audio, path_or_hf_repo=model, word_timestamps=True, language=lang,
+                                   initial_prompt=PROMPTS.get(lang), **DECODE)
+    fix = (lambda t: t.translate(FULL_WIDTH)) if lang in TIGHT else (lambda t: t)
+    return [{"w": fix(w["word"].strip()), "s": w["start"], "e": w["end"], "p": w["probability"]}
+            for seg in r["segments"] for w in seg.get("words", []) if w["word"].strip()]
+
+
+def scene_cuts(video: Path, cancel=None) -> list[float]:
+    r = capture([ffmpeg(), "-v", "error", "-i", str(video), "-vf", "select='gt(scene,0.3)',metadata=print:file=-",
+                        "-an", "-f", "null", "-"], cancel=cancel, text=True)
+    if r.returncode:
+        detail = (r.stderr or r.stdout or "").strip()[-300:] or f"exit {r.returncode}"
+        raise RuntimeError(f"ffmpeg scene cut check failed (exit {r.returncode}): {detail}")
+    return [float(x) for x in re.findall(r"pts_time:([0-9.]+)", r.stdout)]
+
+
+def find(events: list[dict], words: list[dict], cut_times: list[float], joins: list[float] | None = None) -> dict:
+    """`joins` are the edit's own cuts, when framx rendered the video: a caption held through a pause may stay
+    over a camera change inside one clip, but not past a join, where the picture moves to other speech."""
+    text_issues, carry, n_captions, lags = [], [], 0, []
+    for ev in events:
+        cap = tokens(ev["text"])
+        if len(cap) < 2:
+            continue
+        lag = offset(cap, ev, words)
+        if lag is not None:
+            lags.append(lag)
+        near = [w for w in words if w["e"] > ev["t0"] - WINDOW and w["s"] < ev["t1"] + WINDOW]
+        spoken = [tokens(w["w"]) for w in near]
+        flat = [t for ts in spoken for t in ts]
+        owner = [k for k, ts in enumerate(spoken) for _ in ts]
+        sm = difflib.SequenceMatcher(None, cap, flat, autojunk=False)
+        if sum(b.size for b in sm.get_matching_blocks()) * 2 < len(cap):
+            if lag is not None:
+                n_captions += 1  # a caption, shown away from its words: counted in the timing, not compared here
+            continue  # otherwise not a caption: text on screen that is not being spoken
+        n_captions += 1
+        for op, i1, i2, j1, j2 in sm.get_opcodes():
+            if op == "replace" and not variant(cap[i1:i2], flat[j1:j2]):
+                p = [round(near[k]["p"], 2) for k in sorted({owner[j] for j in range(j1, j2)})]
+                text_issues.append({**ev, "shown": " ".join(cap[i1:i2]), "said": " ".join(flat[j1:j2]), "p": p})
+        heard = [near[owner[j]] for b in sm.get_matching_blocks() for j in range(b.b, b.b + b.size)]
+        for c in cut_times if joins is None else joins:
+            if ev["t0"] < c - 0.05 and ev["t1"] - c >= 0.1 and heard and max(w["e"] for w in heard) < c:
+                carry.append({**ev, "cut": c, "overhang": round(ev["t1"] - c, 2)})
+    late = float(np.median(lags)) if len(lags) >= 2 else 0.0
+    return {"captions": n_captions, "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry,
+            "lag": round(late, 2) if abs(late) >= LATE else None, "lags": len(lags)}
+
+
+def offset(cap: list[str], ev: dict, words: list[dict]) -> float | None:
+    """How far a caption is shown after (positive) or before its words start: its tokens found in order among
+    the words within WIDE seconds, most of them in one run; None when they are not found there."""
+    near = [w for w in words if w["e"] > ev["t0"] - WIDE and w["s"] < ev["t1"] + WIDE]
+    spoken = [tokens(w["w"]) for w in near]
+    flat = [t for ts in spoken for t in ts]
+    owner = [k for k, ts in enumerate(spoken) for _ in ts]
+    blocks = [b for b in difflib.SequenceMatcher(None, cap, flat, autojunk=False).get_matching_blocks() if b.size]
+    if not blocks or sum(b.size for b in blocks) < max(2, 0.6 * len(cap)):
+        return None
+    first = blocks[0]
+    if first.a > 1:
+        return None  # the start of the line is not among the words: no time to measure from
+    return ev["t0"] - near[owner[first.b]]["s"]
+
+
+def unread_fix(rec: dict, spans: list) -> str | None:
+    """Where to change the unread captions the finding points at (the first span): in the agent's caption_file when
+    one of its Caption lines is up then, otherwise with caption_style."""
+    own = (rec.get("timeline") or {}).get("caption_file") or {}
+    if spans and any(s < spans[0][1] and e > spans[0][0] for s, e, _ in own.get("captions") or []):
+        return f"in {Path(own['path']).name}"
+    return "with caption_style"
+
+
+def unread(events: list[dict], cues: list, hidden: list | None = None) -> list:
+    """The captions a render drew that the check should read (READABLE seconds or more, two words or more, not under
+    a title card or other text the check leaves out, `hidden`) when there are three or more and OCR read none of
+    them, else []. A caption is read when a line of two words or more, on screen with it, has at least half its
+    words among the caption's."""
+    readable = [(s, e, set(tokens(t))) for s, e, t in cues if e - s >= READABLE and len(tokens(t)) >= 2
+                and not any(s < he + 0.1 and e > hs - 0.1 for hs, he in hidden or [])]
+    lines = [(ev["t0"], ev["t1"], set(tokens(ev["text"]))) for ev in events]
+    read = lambda s, e, drawn: any(t0 < e + WINDOW and t1 > s - WINDOW and len(got) >= 2 and 2 * len(got & drawn) >= len(got)
+                                   for t0, t1, got in lines)
+    if len(readable) < 3 or any(read(*c) for c in readable):
+        return []
+    return [[s, e] for s, e, _ in readable]
+
+
+GLYPHS = str.maketrans({"1": "i", "l": "i", "|": "i", "!": "i", "u": "i", "0": "o"})  # in caption fonts
+
+
+def one_edit(a: str, b: str) -> bool:
+    """a and b differ by at most one inserted, deleted or changed character."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    k = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[k + 1:] == b[k + 1:] or a[k + 1:] == b[k:] or a[k:] == b[k + 1:]
+
+
+def misread(t: str, heard: list[list[str]]) -> bool:
+    """Whether OCR could have made t from words that were heard (each list in `heard` is one listener's
+    words in order): a lone glyph other than "a" or "i" (an "I" read as "U", "0" or "l"); the same word
+    up to glyphs OCR confuses ("U'd" for "I'd", "l'm" for "I'm"); a stray i or l where an apostrophe
+    was ("donit" for "don't"); or neighbouring words run together, with at most one glyph wrong
+    ("Xin" for "X in", "Dright" for "I right"). A speech recognition error is another word altogether
+    ("sabre" for "stable", "and tired" for "entire")."""
+    c = lambda s: s.translate(GLYPHS).replace("rn", "m")
+    words = {h for seq in heard for h in seq}
+    singles = {c(h) for h in words}
+    expanded = SAME.get(c(t), "").split()
+    merged = {c("".join(seq[k:k + n])) for seq in heard for n in (2, 3, 4) for k in range(len(seq) - n + 1)}
+    return ((len(t) == 1 and t.isascii() and t not in "ai" and ("i" in words or not t.isdigit())) or c(t) in singles
+            or any(c(t[:k] + t[k + 1:]) in singles for k, ch in enumerate(t) if ch in "il1|")
+            or bool(expanded) and all(x in words for x in expanded)
+            or any(one_edit(c(t), m) for m in merged))
+
+
+def verdict(issue: dict, heard: str, drawn: set[str] | None, names: set[str] = frozenset()) -> str:
+    """Two of three: a flag means Whisper disagrees with the caption. If the second listen hears the
+    caption's words, the caption is fine; if neither listener heard them, the caption is wrong, unless
+    OCR misread it. For a video framx rendered, `drawn` holds the words actually drawn at that time.
+    A name (a capitalized word, or one of `names`) that the second listen heard as something close is reported
+    apart; one it heard as something else is wrong like any other word.
+    One small word heard as another ("are" as "of", "this" as "it") is reported apart: speech models often
+    mishear unstressed small words, and both listeners heard "the bottom of the arts" for TED's "the
+    bottom are the arts". On a set of test reels this set apart 3 of 43 flags, all small-word swaps."""
+    got = tokens(heard)
+    near = lambda t, n=0.8: any(difflib.SequenceMatcher(None, t, h).ratio() >= n for h in got) if len(t) >= 4 else False
+    missing = [t for t in tokens(issue["shown"]) if t not in got and not near(t)]  # "lanching" heard is "launching" shown
+    if not missing:
+        return "caption ok"
+    if not got:
+        return "unclear"
+    capital = {t for k, w in enumerate(issue["text"].split()) if k and w[:1].isupper() for t in tokens(w)}
+    pairs = {"".join(got[k:k + n]) for n in (1, 2) for k in range(len(got) - n + 1)}
+    if all(t in capital or t in names for t in missing) and difflib.get_close_matches("".join(missing), pairs, 1, 0.75):
+        return "name"  # a name neither model knows, heard as something close ("Timor" for "Tim Urban")
+    is_misread = (lambda t: t not in drawn) if drawn is not None else (lambda t: misread(t, [got, tokens(issue["said"])]))
+    if all(is_misread(t) for t in missing):
+        return "ocr misread"
+    small = lambda ts: bool(ts) and all(t in edit.STOP for t in ts)
+    return "small words" if small(missing) and small(tokens(issue["said"])) else "caption wrong"
+
+
+LOCALES = {"en": "en-US", "zh": "zh-CN", "yue": "yue-CN", "ja": "ja-JP", "ko": "ko-KR", "fr": "fr-FR", "de": "de-DE",
+           "es": "es-ES", "it": "it-IT", "pt": "pt-BR"}
+
+
+def listen_tool(cancel=None) -> str:
+    """The helper that listens with Apple's own speech model, compiled from listen.swift on first use."""
+    return compile_swift("listen.swift", "listen", "the second listen", flags=("-parse-as-library",), cancel=cancel)
+
+
+def apple_unavailable(lang: str, version: str) -> str | None:
+    """Why Apple's speech model cannot give a second listen on a Mac running macOS `version`, before trying it."""
+    major = version.split(".")[0]
+    if major.isdigit() and int(major) < 26:
+        return f"Apple's speech model needs macOS 26, and this Mac runs macOS {version}"
+    if lang not in LOCALES:
+        return f"Apple's speech model is not used for this language ({lang})"
+    return None
+
+
+def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str, cancel=None) -> list[str]:
+    """What Apple's speech model, on this Mac, hears in each span of the audio: a second opinion from another
+    model family, for the captions Whisper's two transcriptions disagree on. Raises RuntimeError saying why
+    when this Mac cannot listen: macOS before 26, the language's model not installed, or the helper failing."""
+    import platform
+    import wave
+    if not spans:
+        return []
+    if why := apple_unavailable(lang, platform.mac_ver()[0]):
+        raise RuntimeError(why)
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = []
+        for k, (a, b) in enumerate(spans):
+            check_cancel(cancel)
+            clip = audio[int(a * SR):int(b * SR)]
+            path = f"{tmp}/{k}.wav"
+            with wave.open(path, "wb") as w:
+                w.setnchannels(1), w.setsampwidth(2), w.setframerate(SR)
+                w.writeframes((np.clip(clip, -1, 1) * 32767).astype(np.int16).tobytes())
+            paths.append(path)
+        try:
+            r = capture([listen_tool(cancel), LOCALES[lang], *paths], cancel=cancel, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Apple's speech model took more than 5 minutes") from None
+        except (OSError, RuntimeError) as e:
+            raise RuntimeError(f"the helper for Apple's speech model could not run: {str(e)[:200]}") from None
+        if r.returncode == 3:
+            raise RuntimeError(f"Apple's speech model for {LOCALES[lang]} is not installed on this Mac")
+        if r.returncode:
+            raise RuntimeError(f"Apple's speech model failed: {r.stderr.strip()[-200:]}")
+        try:
+            heard = {x["file"]: " ".join(w[0] for w in x.get("words", []))
+                     for line in r.stdout.splitlines() if line.strip()
+                     for x in (json.loads(line),)}
+        except (ValueError, KeyError, TypeError):
+            raise RuntimeError("could not read what Apple's speech model heard") from None
+    return [heard.get(p, "") for p in paths]
+
+
+def _load_record(path: Path, version: int) -> dict | None:
+    if not path.exists():
+        return None
+    try:
+        rec = json.loads(path.read_text())
+        return rec if isinstance(rec, dict) and rec.get("mtime") == version else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cancel=None) -> dict:
+    v = Path(video).expanduser().resolve()
+    if not v.is_file():
+        raise FileNotFoundError(f"{video}: no such file")
+    rec = _load_record(record_path(v), v.stat().st_mtime_ns)
+    idx = edit.Index(source) if source else None
+    if rec and rec.get("source") and not idx:
+        try:
+            idx = edit.Index(rec["source"])
+        except (FileNotFoundError, LookupError, OSError):
+            pass  # the source moved or changed since: check without its transcript
+    source = idx and idx.source
+    cfg = cloud.config() if use_cloud is not False else None
+    if use_cloud and cfg is None:
+        raise ValueError("a second listen needs FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY and FRAMX_CLOUD_MODEL")
+    audio = load_audio(v, cancel) if probe(v, cancel=cancel)["audio"] else np.zeros(0, dtype=np.float32)
+    if idx:
+        lang = idx.meta.get("language", "en")
+    else:  # a file framx did not render, or one changed since: its own sound says the language
+        report(0.0, "telling the language")
+        if len(audio) >= SR:
+            with index.lock(index.asr_lock(), lambda: report(0.0, "waiting for another video's transcription"), cancel):
+                lang = index.detect_language(audio, report)
+        else:
+            lang = "en"
+    report(0.05, "reading the captions")
+    top = band_top(rec)
+    events = ocr_events(without_text_on_screen(ocr_lines(v, lang, top, cancel), rec))
+    report(0.5, "transcribing the sound")
+    words = asr_words(audio, report, lang, cancel) if len(audio) else []
+    report(0.85, "finding cuts")
+    joins = [round(t, 2) for t in rec.get("joins") or []] if rec else []
+    seen = [c for c in scene_cuts(v, cancel) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late
+    cut_times = sorted({round(c, 2) for c in seen} | set(joins))
+    # Names given to index_video that look like names (CamelCase, or not a dictionary word): a misheard word is
+    # nearly always a real word, and passing it as a name must not make it one.
+    from .index import dictionary, name_targets
+    names = set(name_targets(idx.meta["names"], dictionary())) if idx else set()
+    r = find(events, words, cut_times, joins if rec else None)
+    guarded = rec and rec.get("caption_box") and not r["captions"] and ocr_reads(rec["cues"], lang)
+    r.update(band=top, unread=unread(events, rec["cues"], hidden_spans(rec)) if guarded else [],
+             subtitles=bool(rec and (rec.get("timeline") or {}).get("subtitles")),
+             caption_boxes=caption_boxes(events, top))
+    r["fix_in"] = unread_fix(rec, r["unread"]) if r["unread"] else None
+    # The lines framx's record says it drew. Without them, each flag is judged as in a file framx did not render. In a
+    # file changed outside framx since (adopted), a line is taken as one framx drew when half its words or more are
+    # among them: the change may have drawn lines of its own, such as a translation.
+    cues = rec.get("cues") if rec else None
+    outside = bool(rec and rec.get("outside"))
+    own = ((rec or {}).get("timeline") or {}).get("caption_file") or {}
+    sent = 0.0
+    for n, x in enumerate(r["text"]):
+        check_cancel(cancel)
+        x["verdict"] = "not checked"
+        on = lambda lines: [text for s, e, text in lines if s < x["t1"] + 0.1 and e > x["t0"] - 0.1]
+        drawn = {t for text in on(cues) for t in tokens(text)} if cues else None  # the words drawn while the line was up
+        read = set(tokens(x["text"]))
+        if drawn is not None and outside and 2 * len(read & drawn) < len(read):
+            drawn = None
+        mine = {t for text in on(own.get("captions") or []) for t in tokens(text)}
+        if mine and 2 * len(read & mine) >= len(read):  # read from a line of the agent's file, not framx's next to it
+            x["where"] = f"in {Path(own['path']).name}"
+        elif drawn is None:
+            x["where"] = "in your own captions" if rec and not rec.get("cues") else \
+                "where it was drawn (with fix_words, if framx drew it)"
+        if drawn is not None and not any(t in drawn for t in tokens(x["shown"])):
+            x["verdict"] = "ocr misread"
+        elif not cfg:
+            x["drawn"] = drawn  # settled below, by Apple's model on this Mac, in one call for every flag
+        elif cfg:
+            report(0.9 + 0.1 * n / len(r["text"]), "second listen")
+            check_cancel(cancel)
+            t0, t1 = max(0.0, x["t0"] - 1.0), x["t1"] + 1.0  # a second either side: clip edges lose words
+            try:
+                x["heard"] = cloud.listen(cfg, audio[int(t0 * SR):int(t1 * SR)], lang=lang)
+                x["verdict"] = verdict(x, x["heard"], drawn, names)
+                sent += t1 - t0
+            except cloud.CloudError as e:
+                x["error"] = str(e)
+    local = [x for x in r["text"] if x["verdict"] == "not checked" and "drawn" in x]
+    unheard = None
+    if local:
+        report(0.95, "second listen on this Mac")
+        spans = [(max(0.0, x["t0"] - 1.0), x["t1"] + 1.0) for x in local]  # a second either side: clip edges lose words
+        try:
+            for x, h in zip(local, apple_listen(audio, spans, lang, cancel)):
+                x["heard"], x["verdict"], x["by"] = h, verdict(x, h, x["drawn"], names), "apple"
+        except RuntimeError as e:
+            unheard = str(e)
+    for x in r["text"]:
+        x.pop("drawn", None)
+    r.update(video=str(v), source=source, cloud_seconds=round(sent, 1), unheard=unheard,
+             clipped=[])
+    return r
+
+
+CLIPPED = 20    # stretches of three or more samples at full scale: more than this and the sound is distorted
+DEAD = 2.0      # seconds of digital silence inside a video that make dead air
+DROP = 30       # dB a voice falls within 10 ms where a cut ends inside a word; a word's own end fades slower
+
+
+def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
+    """What the sound itself shows is broken: distortion from clipping, dead air inside the video, and, for a
+    file framx did not render (whose cuts it cannot see), speech that stops inside a word."""
+    from . import sound
+    if not probe(video, cancel=cancel)["audio"]:
+        return []
+    x = sound.decode(str(video), cancel=cancel)
+    if not len(x):
+        return []
+    full = np.abs(x).max(axis=1) >= 0.98
+    out = []
+    three = full[2:] & full[1:-1] & full[:-2]  # three samples in a row at full scale
+    runs = int(np.sum(three & ~np.r_[False, three[:-1]]))
+    if runs > CLIPPED:
+        out.append(finding("Audio is distorted",
+                           f"the sound is clipped: {runs} stretches hit full scale, which is heard as distortion; render it again "
+                           "with the level framx sets, or turn it down before mixing", float(np.argmax(three)) / sound.RATE))
+    hop = int(0.005 * sound.RATE)
+    n = len(x) // hop
+    env = 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
+    quiet, start, dur = env < -55, None, n * 0.005
+    for i, q in enumerate([*quiet, False]):
+        if q and start is None:
+            start = i
+        elif not q and start is not None:
+            a, b = start * 0.005, i * 0.005
+            if b - a >= DEAD and a > 0.3 and b < dur - 0.3:
+                out.append(finding(f"{b - a:.1f} seconds of silence",
+                                   f"dead air: the sound is silent for {b - a:.1f} s at {a:.1f}-{b:.1f} s inside the video; cut "
+                                   "the gap out, or put sound under it", a, b))
+            start = None
+    if not rec:
+        voiced = env[env > -45]
+        level = float(np.median(voiced)) if len(voiced) else -60.0
+        drops = [k * 0.005 for k in range(2, n - 2) if env[k - 1] > level - 12 and env[k + 1] < env[k - 1] - DROP
+                 and 0.1 < k * 0.005 < dur - 0.1]
+        for t in [t for k, t in enumerate(drops) if k == 0 or t - drops[k - 1] > 0.2][:6]:
+            out.append(finding("Speech cuts off mid-word", f"speech stops abruptly at {t:.2f} s, inside a word: "
+                               "a cut there ends mid-word; move it into the pause after the word", t))
+    return out
+
+
+def _track_beats(a: dict, m: dict) -> list[float]:
+    """Beat timestamps of a music track in output time, tiled when the track loops."""
+    cycle = (m["duration"] - a["in"]) / a["speed"]
+    if not a.get("loop") or cycle <= 0:
+        beats = [a["start"] + (b - a["in"]) / a["speed"] for b in m["beats"]]
+        return [b for b in beats if a["start"] <= b <= a["end"]]
+    out, offset = [], 0.0
+    src_beats = [b for b in m["beats"] if b >= a["in"]]
+    while src_beats and a["start"] + offset <= a["end"]:
+        for b in src_beats:
+            t = a["start"] + offset + (b - a["in"]) / a["speed"]
+            if a["start"] <= t <= a["end"]:
+                out.append(t)
+        offset += cycle
+    return out
+
+
+def sound_report(video, rec: dict | None, cancel=None) -> list[str]:
+    """What the sound of a rendered video measures: loudness, peaks, silent stretches, and how its cuts sit on
+    the beats of its music."""
+    from . import sound
+    if not probe(video, cancel=cancel)["audio"]:
+        return ["sound: the video has no sound"]
+    x = sound.decode(video, cancel=cancel)
+    if not len(x):
+        return ["sound: the video has no sound"]
+    loud, peak = sound.measure(x, cancel=cancel)
+    if loud is None:
+        return ["sound: silent throughout"]
+    lines = [f"sound: {loud:.1f} LUFS, peak {peak:.1f} dBFS" + (" (peaks this high can distort on phones)" if peak > -0.5 else "")
+             + ("; platforms play back near -14 LUFS, so this will sound quiet" if loud < -20 else "")]
+    hop = sound.RATE // 10
+    n_hops = len(x) // hop
+    env = 20 * np.log10(np.sqrt((x[:n_hops * hop].reshape(n_hops, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
+    quiet, gaps, start = env < -55, [], None
+    for i, q in enumerate([*quiet, False]):
+        if q and start is None:
+            start = i
+        elif not q and start is not None:
+            if i - start >= 10:
+                gaps.append(f"{start / 10:.1f}-{i / 10:.1f}")
+            start = None
+    if gaps:
+        lines.append("silent for a second or more at " + ", ".join(gaps[:8]) + " s")
+    n = rec and rec.get("timeline")
+    per = {}
+    for a in (n["audio"] if n else []):
+        if a["role"] != "music" or not rec.get("joins"):
+            continue
+        try:
+            m = sound.music(a["source"], cancel=cancel)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        beats = _track_beats(a, m)
+        if len(beats) < 4:
+            continue
+        frame = 1 / float(Fraction(n["fps"]))
+        off = [(j, j - min(beats, key=lambda b: abs(b - j))) for j in rec["joins"] if a["start"] <= j <= a["end"]]
+        if off:
+            per.setdefault(Path(a["source"]).name, []).extend((j, d, abs(d) <= frame + 1e-3) for j, d in off)
+    for name, off in per.items():
+        on = [j for j, d, ok in off if ok]
+        lines.append(f"{len(on)} of {len(off)} cuts land on a beat of {name} (within one frame)"
+                     + ("; off the beat: " + ", ".join(f"{j:.2f} s by {d:+.2f} s" for j, d, ok in off if not ok)[:400]
+                        if len(on) < len(off) else "")
+                     + ("; cuts in speech follow the pauses, so this matters only where a cut should follow the music"
+                        if rec.get("cues") and len(on) < len(off) else ""))
+    return lines
+
+
+def ocr_reads(cues: list, lang: str) -> bool:
+    """Whether OCR can read captions in this language: one Apple Vision is asked for, or Latin letters."""
+    letters = [c for _, _, t in cues for c in t if c.isalpha()]
+    latin = sum("LATIN" in unicodedata.name(c, "") for c in letters)
+    return lang in OCR_LANGUAGES or (bool(letters) and latin >= 0.9 * len(letters))
+
+
+def hidden_spans(rec: dict) -> list:
+    """The spans where without_text_on_screen leaves every frame out: title cards and the agent's own subtitles."""
+    overlays = [(o["start"], o["end"]) for o in (rec.get("timeline") or {}).get("overlays") or [] if o.get("kind") == "text"]
+    return [[s, e] for s, e in rec.get("text_spans") or []
+            if not any(abs(s - os) < 1e-3 and abs(e - oe) < 1e-3 for os, oe in overlays)]
+
+
+def without_text_on_screen(frames: list[list[dict]], rec: dict | None) -> list[list[dict]]:
+    """OCR lines with the text framx drew itself taken out, so it is not read as captions: frames under a title card
+    or the agent's own subtitles are left empty, and while a text overlay or a caption_file line in another style
+    than Caption is up only the lines that read as its text go, so a name tag kept in the caption band, or a
+    translation, does not hide the captions under it."""
+    if not rec:
+        return frames
+    n = rec.get("timeline") or {}
+    overlays = [(o["start"], o["end"], set(tokens(o["text"]))) for o in n.get("overlays") or []
+                if o.get("kind") == "text" and o.get("text")]
+    other = [(s, e, set(tokens(t))) for s, e, t in (n.get("caption_file") or {}).get("other") or []]
+    same = lambda a, b: abs(a - b) < 1e-3
+    for s, e in rec.get("text_spans") or []:
+        if not any(same(s, os) and same(e, oe) for os, oe, _ in overlays):
+            frames = [[] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
+    for s, e, words in overlays + other:
+        def drawn(line):
+            got = set(tokens(line["text"]))
+            return bool(got) and len(got & words) >= 0.6 * len(got)
+        frames = [[x for x in f if not drawn(x)] if s - 0.1 <= i / FPS <= e + 0.1 else f for i, f in enumerate(frames)]
+    return frames
+
+
+def check_video(video, source=None, report=None, use_cloud=None, *, expected_version=None, cancel=None) -> dict:
+    """Check the finished file once and keep its findings for review in the editor."""
+    v = Path(video).expanduser().resolve()
+    check_cancel(cancel)
+    version = v.stat().st_mtime_ns
+    record = record_path(v)
+    if expected_version is not None and str(version) != str(expected_version):
+        if str(expected_version).isdigit() and _load_record(record, int(expected_version)):  # the render the page shows
+            from .render import changed_after
+            from .review import REPLACED
+            raise ValueError("The video changed outside framx after it was rendered. Ask the agent that changed it to adopt "
+                             "the change or to render the video again." if changed_after(v) else REPLACED)
+        raise ValueError("The video changed before the check started. Open the latest render to check it.")
+    rec = _load_record(record, version)
+    r = run(video, source, use_cloud, report or (lambda frac, msg: None), cancel)
+    problems, details = caption_findings(r)
+    notice = unheard_notice(r)
+    if rec and rec.get("outside"):
+        details.append(f"changed outside framx after the render: {'; '.join(rec['outside'])}. Cut edges, sound timing and "
+                       "caption placement are checked from the render's timeline; the captions and the picture are read "
+                       f"from the file, the captions from {r['band']:.0%} of its height down")
+    from .render import changed_after, timeline_findings
+    if not rec and changed_after(v):  # first: it says why the checks below are fewer
+        problems.insert(0, finding("Changed after framx rendered it",
+                                   "the file changed after framx rendered it, so this check could not use its timeline (cut "
+                                   "edges, framing, caption placement, music joins) and the app cannot check or save it: "
+                                   "if the change is yours, call adopt with what you changed and check again; otherwise "
+                                   "remove the file and render it again"))
+    if rec and rec.get("timeline"):  # measured again, so checks added since the render apply
+        problems += timeline_findings(rec["timeline"], placed=bool(rec.get("caption_box")))
+    check_cancel(cancel)
+    problems += framing(v, rec, cancel)
+    check_cancel(cancel)
+    still, still_details = still_picture(v, rec, r, cancel)
+    problems += still
+    check_cancel(cancel)
+    problems += sound_problems(v, rec, cancel)
+    from . import lessons
+    messages = [p["detail"] for p in problems]
+    result = {"version": str(version), "findings": problems, "note": lessons.note(messages, exclude=v), "notice": notice,
+              "measurements": details + still_details + sound_report(str(v), rec, cancel)}
+    from .generate import provenance
+    if rec and rec.get("timeline") and (made := provenance(rec["timeline"])):
+        result["measurements"].append(made)
+    check_cancel(cancel)
+    if rec:  # the editor opens outputs with a render record
+        checks.save(v, record, result)
+    lessons.log(v, messages, (rec or {}).get("settings", {}).get("purpose"))
+    return result
+
+
+def check_text(video, source=None, report=None, use_cloud=None, *, cancel=None) -> str:
+    return checks.as_text(check_video(video, source, report, use_cloud, cancel=cancel))
+
+
+def unheard_notice(r: dict) -> str | None:
+    """What the user should know when flagged caption lines got no second listen on this Mac."""
+    n = sum(x["verdict"] == "not checked" for x in r["text"])
+    if not r.get("unheard") or not n:
+        return None
+    lines = "1 caption line that Whisper heard differently stays" if n == 1 \
+        else f"{n} caption lines that Whisper heard differently stay"
+    return (f"No second listen: {r['unheard']}, and no cloud listener is set up, so {lines} flagged until someone "
+            "listens. Set FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY and FRAMX_CLOUD_MODEL to have a cloud model settle them.")
+
+
+def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
+    """(problems to fix, measurements) from a caption check."""
+    cuts = ", ".join(f"{c:.2f}" for c in r["cuts"])
+    details = [f"checked {r['captions']} caption lines against {r['words']} spoken words" + (f"; cuts at {cuts}" if cuts else "")]
+    if not r["captions"] and r["words"] and not r["unread"] and not r["subtitles"]:  # a measurement: no captions may be wanted
+        details.append(f"no text on screen read as captions of the speech; the check reads the frame from {r['band']:.0%} "
+                       "of its height down")
+    by = lambda v: [x for x in r["text"] if x["verdict"] == v]
+    shown = lambda x: f'{x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" shows "{x["shown"]}" where Whisper heard "{x["said"]}"'
+    second = lambda x: "Apple's speech model on this Mac" if x.get("by") == "apple" else "a second listen"
+    # a line framx did not draw from the transcript is corrected where it was drawn, not with fix_words
+    fix = lambda x: f"correct it {x['where']} and render again, or tell the user if it is part of the source footage"
+    problems = [finding(f'Correct the caption “{x["shown"]}”', f"wrong caption words: {shown(x)} ({second(x)} agrees): "
+                        + (fix(x) if x.get("where") else "correct them with fix_words"), x["t0"], x["t1"])
+                for x in by("caption wrong")]
+    problems += [finding(f'Listen to “{x["shown"]}”', f"possibly wrong caption words: {shown(x)}, confidence {x['p']}: "
+                         + (f"listen with a second check; if it is wrong, {fix(x)}" if x.get("where")
+                            else "listen with a second check, or fix_words"), x["t0"], x["t1"])
+                 for x in by("not checked")]
+    problems += [finding(f'Listen to “{x["shown"]}”', f"a caption the second listen could not settle: {shown(x)}", x["t0"], x["t1"])
+                 for x in by("unclear")]
+    problems += [finding("Caption stays past the cut",
+                         f'a caption stays on screen past a cut: {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" stays {x["overhang"]:.2f} s '
+                         f'past the cut at {x["cut"]:.2f}', x["cut"], x["t1"]) for x in r["carryover"]]
+    problems += [finding("Cut interrupts speech", detail) for detail in r["clipped"]]
+    if r.get("lag"):
+        offset = f"{abs(r['lag']):.1f} s {'behind' if r['lag'] > 0 else 'ahead of'} the speech"
+        problems.append(finding(f"Captions are {offset}", f"captions are out of time with the speech: they show {offset} "
+                                f"(the median over {r['lags']} lines); render them from the transcript, or move the subtitles by that much"))
+    if r["unread"]:
+        s, e = r["unread"][0]
+        problems.append(finding("Captions could not be read",
+                                f"the check could not read the captions: it read none of the {len(r['unread'])} captions this render "
+                                f"drew, looking at the frame from {r['band']:.0%} of its height down, so none was compared with the "
+                                "speech. They may sit outside that part of the frame, or the picture behind them may hide them: "
+                                f"look at a frame while one is up (frames at {(s + e) / 2:.1f} s), then move them or give them a "
+                                f"background {r.get('fix_in') or 'with caption_style'}", s, e))
+    if by("name"):
+        details.append("names the listeners heard differently; check their spelling, and pass names to index_video:")
+        details += [f"- {shown(x)}" for x in by("name")]
+    if by("small words"):
+        details.append("one small word heard as another, which speech models often mishear (listen before changing it):")
+        details += [f"- {shown(x)}" for x in by("small words")]
+    if by("caption ok") or by("ocr misread"):
+        details.append(f"dismissed: {len(by('caption ok'))} flags where the second listen heard the caption's words, "
+                       f"{len(by('ocr misread'))} OCR misreads")
+    if any(x.get("by") == "apple" for x in r["text"]):
+        details.append("second listens by Apple's speech model, on this Mac")
+    if r["cloud_seconds"]:
+        details.append(f"{r['cloud_seconds']:.0f} s of audio sent for second listens")
+    return problems, details
+
+
+def cut_side(row: dict, *, check_vertical: bool = False) -> str | None:
+    """The edge ("left", "right", or with `check_vertical` also "top" or "bottom") where the frame cuts a person
+    in one picture, from Apple Vision's boxes. People and faces only: on a picture with no clear subject,
+    attention saliency returns a broad box around whatever is there, captions included, and a crop "cuts" it on
+    any plain background. A face cut by the edge always counts. A person's body cut by the edge counts unless
+    the frame holds their face whole and in its middle half: a close-up crops the shoulders by design, while a
+    speaker pushed to the edge is badly framed."""
+    at_edge = lambda x: x[0] <= 0.01 or x[0] + x[2] >= 0.99
+    side = lambda x: "left" if x[0] <= 0.01 else "right"
+    faces = [x for x in row.get("faces", []) if x[3] >= 0.15]
+    whole = [f for f in faces if not at_edge(f) and 0.25 <= f[0] + f[2] / 2 <= 0.75]
+    for f in faces:
+        if at_edge(f):
+            return side(f)
+        if check_vertical:
+            if f[1] <= 0.01:
+                return "top"
+            if f[1] + f[3] >= 0.99:
+                return "bottom"
+    for p in row.get("people", []):
+        if p[4] >= 0.5 and p[3] >= 0.3 and at_edge(p) and not any(p[0] <= f[0] + f[2] / 2 <= p[0] + p[2] for f in whole):
+            return side(p)
+    return None
+
+
+FACE_CUT = 0.2  # share of a face's height a crop may trim at the top or bottom; Vision's box runs from about the brows
+
+
+def rows_side(faces: list, box) -> str | None:
+    """The edge ("top" or "bottom") where the part of the source a crop shows (`box`: left, top, right, bottom, as
+    shares) trims FACE_CUT or more of a face Apple Vision found in the source. Faces small in the frame, as in a
+    crowd, and faces whose middle is outside the crop's columns do not count."""
+    left, top, right, bottom = box
+    for f in faces:
+        if f[3] < 0.15 * (bottom - top) or not left <= f[0] + f[2] / 2 <= right:
+            continue
+        if top - max(0.0, f[1]) >= FACE_CUT * f[3]:
+            return "top"
+        if min(1.0, f[1] + f[3]) - bottom >= FACE_CUT * f[3]:
+            return "bottom"
+    return None
+
+
+def rows_cut(c: dict, fps: float, every: float, window, cancel=None) -> list[tuple[float, str | None]]:
+    """(time, "top", "bottom" or None) every `every` seconds of a cropped clip whose crop or zoom trims the source's
+    rows (rows_side), from the faces Apple Vision finds in the source (after the clip's own filters), where they are
+    whole, and the part of the source the clip shows at each frame (`window`: render.crop_window, or half_window for
+    one crop of a split). On the rendered frame Vision boxes a face whose eyes the top edge cuts off a little below
+    that edge, as if it were whole, so the frame alone cannot tell it from a close-up."""
+    from . import follow
+    a, span, hits = c["start"] / fps, (c["out"] - c["in"]) / c["speed"], []
+    for i, row in enumerate(follow.subjects(c["source"], c["in"], c["out"], every=every * c["speed"],
+                                            own=follow.own(c), cancel=cancel)):
+        if i * every >= span:
+            break
+        t = a + (span - i * every if c["reverse"] else i * every)
+        hits.append((t, rows_side(row.get("faces", []), window(round((t - a) * fps)))))
+    return sorted(hits)
+
+
+def whole_width(c: dict, size) -> bool:
+    """Whether a clip that follows its subject widened to the whole picture: the subject needed more than any crop."""
+    from .render import follow_plan
+    try:
+        return follow_plan(c, tuple(size))[2] >= 0.999
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return False
+
+
+def half_window(c: dict, point, size, src_size, k: int | None = None) -> tuple[float, float, float, float]:
+    """The part of the source (left, top, right, bottom, as shares) that one crop of a split, `size` in pixels, shows
+    at its k-th frame, or at its tightest zoom when k is None, as render cuts it: the picture scaled to cover the crop
+    and a window the crop's size centred on its point, kept inside the picture; a steady zoom scales it zoom times
+    more, a push in or out then zooms toward the point frame by frame."""
+    (w, h), (sw, sh) = size, src_size
+    z = c.get("zoom")
+    steady = bool(z) and z[0] == z[1]
+    s = max(w / sw, h / sh) * (z[0] if steady else 1.0)
+    wide, tall = sw * s, sh * s
+    left = max(0.0, min(wide - w, point[0] * wide - w / 2)) / wide
+    top = max(0.0, min(tall - h, point[1] * tall - h / 2)) / tall
+    cw, ch = w / wide, h / tall
+    if z and not steady:
+        zk = max(z) if k is None else z[0] + (z[1] - z[0]) * min(k, c["frames"] - 1) / max(1, c["frames"] - 1)
+        left, top, cw, ch = left + cw * (1 - 1 / zk) * point[0], top + ch * (1 - 1 / zk) * point[1], cw / zk, ch / zk
+    return left, top, left + cw, top + ch
+
+
+def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
+    """Where a cropped clip cuts its subject at the frame's edge, the source being the picture the clip's own filters
+    make. In a frame narrower than its source (or cropped by the clip's own filters), Apple Vision looks at the
+    rendered picture for a face or person cut by an edge. Where the crop or its zoom trims the source's rows, as in a
+    frame wider than its source or a zoomed tall crop, it looks at the source for a face the crop trims at the top or
+    bottom (rows_cut). Each crop of a split is looked at as a picture of its own. It looks twice a second, and four
+    times in a clip shorter than two seconds, so a cut seen in two looks in a row counts in a quick cut too."""
+    n = rec and rec.get("timeline")
+    if not n:
+        return []
+    from . import follow
+    w, h = n["size"]
+    fps = float(Fraction(n["fps"]))
+    spans = []
+    for k, c in enumerate(n["video"], 1):
+        two = split(c)
+        if c["kind"] != "clip" or not (two or c["fit"] == "crop"):
+            continue
+        try:
+            src = probe(c["source"], cancel=cancel)
+            pic = filtered_size(c["source"], c["filters"], c["in"], cancel=cancel) if c.get("filters") else (src["width"], src["height"])
+        except (OSError, ValueError):
+            continue
+        if not pic[0]:
+            continue
+        cropped = pic != (src["width"], src["height"])  # by the clip's own filters, whose crop the agent placed
+        filter_crop = cropped or bool(re.search(r"(?:^|,)\s*(?:crop|zoompan)\b", c.get("filters") or "")) \
+            or bool(re.search(r"(?:^|,)\s*(?:crop|zoompan)\b", n.get("filters") or ""))
+        if two:  # each crop is a picture of its own, checked at the edges where it trims the source
+            names = halves((w, h))
+            stacked = names[0] == "top"
+            a = (h if stacked else w) // 4 * 2  # the crops' sizes, as render makes them
+            sizes = [(w, a), (w, h - a)] if stacked else [(a, h), (w - a, h)]
+            for half, point, size in zip(names, c["focus"], sizes):
+                region = (0, 0, 1, a / h) if half == "top" else (0, a / h, 1, 1 - a / h) if half == "bottom" else \
+                    (0, 0, a / w, 1) if half == "left" else (a / w, 0, 1 - a / w, 1)
+                win = half_window(c, point, size, pic)  # at its tightest
+                if win[2] - win[0] < 0.9 or cropped:
+                    spans.append((k, c, "x", half, region, cropped, False))
+                if win[3] - win[1] < 0.9:
+                    spans.append((k, c, partial(half_window, c, point, size, pic), half, None, cropped, False))
+            continue
+        ratio = (w / h) / (pic[0] / pic[1])
+        # a follow crop widened to the recording's whole width: a subject cut at a side is cut by the recording itself
+        whole = ratio <= 0.9 and not filter_crop and c.get("focus") == "follow" and whole_width(c, (w, h))
+        if (ratio <= 0.9 or filter_crop) and not whole:
+            spans.append((k, c, "x", None, None, cropped, filter_crop))
+        view = partial(crop_window, c, (w, h), pic, fps=fps)
+        try:
+            kept = min(v[3] - v[1] for v in (view(0), view(c["frames"] - 1)))  # rows, at the zoom's tightest
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            continue
+        if kept < 0.9:
+            spans.append((k, c, view, None, None, cropped, False))
+    out = []
+    for k, c, how, half, region, cropped, check_v in spans:
+        check_cancel(cancel)
+        a, b = c["start"] / fps, (c["start"] + c["frames"]) / fps
+        every = min(0.5, (b - a) / 4)
+        if how == "x":
+            rows = follow.subjects(str(video), a, b, every=every, region=region, cancel=cancel)
+            hits = [(a + i * every, cut_side(row, check_vertical=check_v)) for i, row in enumerate(rows) if a + i * every < b]
+        else:  # the part of the source shown, whose rows the crop or zoom trims
+            hits = rows_cut(c, fps, every, how, cancel=cancel)
+        out += cut_findings(k, hits, b, c.get("focus") == "follow", half, least=2 * every,
+                            zooms=bool(c.get("zoom")), cropped=cropped)
+    return out[:12]
+
+
+def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follows: bool, half: str | None = None,
+                 least: float = 1.0, zooms: bool = False, cropped: bool = False) -> list[dict]:
+    """Problems for video clip k, from (time, side the frame cuts the subject at, or None) samples ending at `end`,
+    for each cut that lasts `least` seconds or more: two samples, since a subject walking out of a shot is brief.
+    At a side, a clip with a fixed focus is told first to move it toward the cut side, then to follow the subject;
+    a clip that follows, to be split where the subject moves with each part framed on its own. At the top or
+    bottom, which following does not move, it is told to move its focus there, or zoom less in a clip that `zooms`.
+    One crop of a split (`half`: top, bottom, left or right) is told to move its focus point. The whole picture on a
+    background is last. A clip whose own filters crop its picture (`cropped`) is told to move that crop, or to leave
+    the framing to "follow"."""
+    out, run_start, side = [], None, None
+    seam = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}.get(half)  # where it meets the other crop
+    for t, sd in hits + [(end, None)]:
+        if sd and run_start is None:
+            run_start, side = t, sd
+        elif not sd and run_start is not None:
+            if t - run_start >= least - 1e-6:
+                split_it = 'split it where the subject moves and frame each part with its own "focus"'
+                if half:
+                    fix = (f"move the {'first' if half in ('top', 'left') else 'second'} focus point toward the {side}, or "
+                           "split the clip where the subject moves and give each part its own two points; one picture in "
+                           'place of the split ("focus": [x, y]) is the last resort')
+                else:
+                    last = '; the whole picture on the clip\'s "background" ("fit": "pad") is the last resort'
+                    if cropped:
+                        fix = (f'that clip\'s own "filters" crop its picture: move their crop toward the {side}, or take the '
+                               'crop out of "filters" and ' + ('let "follow" frame the clip' if follows else
+                                                               'give the clip "focus": "follow"'))
+                    elif side in ("top", "bottom"):
+                        fix = (f'give that clip a "focus" [x, y] with y toward the {side} (y = 0 is the top)'
+                               + (' or a smaller "zoom"' if zooms else "") + f", or {split_it}{last}")
+                    elif follows:
+                        fix = f"the clip already follows its subject, so {split_it}{last}"
+                    else:
+                        fix = f'move that clip\'s "focus" toward the {side}, give it "focus": "follow", or {split_it}{last}'
+                edge = "seam" if side == seam else f"{side} edge"
+                out.append(finding(f"Subject is cut off {'at the' if side in ('top', 'bottom') else 'on the'} {side}"
+                                   + (f" of the {half} half" if half else ""),
+                                   f"the subject{f' in the {half} half' if half else ''} is cut by the frame's {edge} at "
+                                   f"{run_start:.1f}-{t:.1f} s: {fix}", run_start, t, track=f"video clip {k}"))
+            run_start = None
+    return out
+
+
+STILL_RATE = 2      # pictures a second the still check compares
+STILL_WIDTH = 160   # pixels across: a small picture-in-picture or a thin waveform still shows its movement
+MOVES = 1.0         # mean change in grey level over the 4x4 block of the frame that changes most: movement
+NEW_PICTURE = 0.10  # share of the frame that changes at once at a cut or a new card
+SUSTAINED = 4       # changes in a row (2 s) that make movement, unlike a label swapped or a title fading in on a card
+STILL_NOTE = 3.0    # a still stretch this long is measured
+STILL_LONG = 10.0   # one this long and over half the video is a problem
+# On four rounds of an agent benchmark (40 clips) these flagged the four Mandarin readings delivered as one card with
+# changing captions (39 of 40 s still) and no other clip; a keynote with a small speaker inset and an audiogram with
+# a thin waveform never stood still, and end cards measured 2 to 8 s.
+
+
+def still_spans(change, area) -> list[tuple[float, float]]:
+    """Where the picture stands still, as (start, end) seconds, from each pair of frames 1/STILL_RATE s apart: how much
+    its most changed block changes and what share of the frame changes. A change breaks a still stretch when it changes
+    NEW_PICTURE of the frame or more (a cut, a new card) or when SUSTAINED pairs in a row change (movement); a few
+    changes in a small part of the frame, such as a label swapped on a card, do not."""
+    moving = [c >= MOVES for c in change]
+    breaks, k = [False] * len(moving), 0
+    while k < len(moving):
+        if not moving[k]:
+            k += 1
+            continue
+        j = k
+        while j < len(moving) and moving[j]:
+            j += 1
+        for i in range(k, j):
+            breaks[i] = j - k >= SUSTAINED or area[i] >= NEW_PICTURE
+        k = j
+    out, start = [], None
+    for i, b in enumerate([*breaks, True]):
+        if not b and start is None:
+            start = i
+        elif b and start is not None:
+            out.append((start / STILL_RATE, i / STILL_RATE))
+            start = None
+    return out
+
+
+def still_mask(rec: dict | None, r: dict, h: int, w: int) -> np.ndarray:
+    """The part of a (h, w) frame the still check leaves out, where captions change while the picture stands still:
+    the caption band a render drew, 2% wider each way, or, for the agent's own caption_file (drawn anywhere) and a
+    file with no captions framx drew, everywhere OCR read a caption line in the whole video. Never frame by frame: a
+    caption OCR missed for a moment would read as movement."""
+    m = np.zeros((h, w), bool)
+    box = rec and rec.get("caption_box")
+    if box and list(box) != [0.0, 1.0]:
+        m[max(0, int((box[0] - 0.02) * h)):min(h, int(np.ceil((box[1] + 0.02) * h))), :] = True
+        return m
+    for left, top, right, bottom in r.get("caption_boxes") or []:
+        m[max(0, int((top - 0.01) * h)):min(h, int(np.ceil((bottom + 0.01) * h))),
+          max(0, int((left - 0.01) * w)):min(w, int(np.ceil((right + 0.01) * w)))] = True
+    return m
+
+
+def still_picture(video: Path, rec: dict | None, r: dict, cancel=None) -> tuple[list[dict], list[str]]:
+    """(problems, measurements): where nothing in the frame but the captions changes. A still stretch of STILL_NOTE s
+    is measured; one of STILL_LONG s that is over half the video is a problem: a voice over one unchanging card."""
+    p = probe(video, cancel=cancel)
+    if not p["width"] or not p["duration"]:
+        return [], []
+    h = max(4, round(p["height"] * STILL_WIDTH / p["width"] / 2) * 2)
+    proc = capture([ffmpeg(), "-v", "error", "-i", str(video), "-an", "-vf",
+                           f"fps={STILL_RATE},scale={STILL_WIDTH}:{h},format=gray", "-f", "rawvideo", "-"],
+                          cancel=cancel)
+    if proc.returncode:
+        detail = proc.stderr.decode("utf-8", "replace").strip()[-300:] or f"exit {proc.returncode}"
+        raise RuntimeError(f"ffmpeg still-picture check failed (exit {proc.returncode}): {detail}")
+    raw = proc.stdout
+    size = h * STILL_WIDTH
+    frames = np.frombuffer(raw[:len(raw) // size * size], np.uint8).reshape(-1, h, STILL_WIDTH).astype(np.int16)
+    keep = ~still_mask(rec, r, h, STILL_WIDTH)
+    if len(frames) < 2 or keep.mean() < 0.2:
+        return [], []
+    d = np.abs(np.diff(frames, axis=0))
+    bh, bw, change = h // 4, STILL_WIDTH // 4, np.zeros(len(d))
+    for i in range(4):
+        for j in range(4):
+            k = keep[i * bh:(i + 1) * bh, j * bw:(j + 1) * bw]
+            if k.mean() >= 0.2:  # a block mostly under the captions says little
+                change = np.maximum(change, d[:, i * bh:(i + 1) * bh, j * bw:(j + 1) * bw][:, k].mean(axis=1))
+    area = (d[:, keep] > 12).mean(axis=1)
+    spans = [(a, b) for a, b in still_spans(change, area) if b - a >= STILL_NOTE]
+    if not spans:
+        return [], []
+    dur = p["duration"]
+    a, b = max(spans, key=lambda s: s[1] - s[0])
+    details = [f"picture still (nothing but the captions changes) for {STILL_NOTE:g} s or more at "
+               + ", ".join(f"{s:.1f}-{e:.1f}" for s, e in spans[:8]) + f" s, the longest {b - a:.1f} s of {dur:.1f} s"]
+    if b - a < STILL_LONG or b - a <= dur / 2:
+        return [], details
+    return [finding("Picture stands still",
+                    f"the picture stands still for {b - a:.1f} s of the {dur:.1f} s ({a:.1f}-{b:.1f} s): nothing in the "
+                    "frame changes but the captions, so a viewer has nothing to watch. Give the voice something that "
+                    'moves with it: a waveform overlay ({"waveform": "voices", "box": [x, y, width, height]}, clear of the '
+                    "captions), a new card or picture for each part of what is said, or pictures or footage under the "
+                    "voice that you find or make; or tell the user why the picture stays still", a, b)], details

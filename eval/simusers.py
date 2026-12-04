@@ -1,19 +1,19 @@
-"""Simulated-user evaluation of vidx's learned preferences, after PRELUDE (Gao et al., NeurIPS 2024).
+"""Simulated-user evaluation of framx's learned preferences, after PRELUDE (Gao et al., NeurIPS 2024).
 
 One simulated user, whose hidden preferences depend on a clip's purpose, reviews clips a planner cuts
-from local talks and edits each until it fits; vidx's own review code measures the edit cost. The
+from local talks and edits each until it fits; framx's own review code measures the edit cost. The
 methods differ only in what the planner is told about the user:
 
   none    nothing
   cipher  CIPHER-1: a preference inferred from each edit, the one stored for the nearest past purpose
-  vidx    the vidx profile: review proposals kept as typed defaults (size, fit, captions, end card, length),
+  framx    the framx profile: review proposals kept as typed defaults (size, fit, captions, end card, length),
           rules an agent writes from the feedback text, which apply once reviews of two different videos
           support them, retrieved by platform; settings the planner leaves out take the defaults, and a plan
           over twice the learned length is sent back once, as plan_cuts and render would
-  vidx-v6   the vidx profile before reference cuts: defaults of other platforms shown too, every active inferred
+  framx-v6   the framx profile before reference cuts: defaults of other platforms shown too, every active inferred
             rule, no reference cuts or revision examples (the baseline the reference cuts are compared with)
-  vidx-critique  the vidx profile plus each review's one-off request kept as a revision example
-  vidx-len  the vidx profile with a simulated typed length, from before vidx kept the length itself (reads old runs)
+  framx-critique  the framx profile plus each review's one-off request kept as a revision example
+  framx-len  the framx profile with a simulated typed length, from before framx kept the length itself (reads old runs)
   oracle  the hidden preferences themselves
 
 The planner runs through `claude -p` on a Claude subscription and the simulated user through `codex exec`
@@ -40,14 +40,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import median
 
-from vidx import edit, feedback
+from framx import edit, feedback
 
 HERE = Path(__file__).resolve().parent
 SPEC = json.loads((HERE / "preferences.json").read_text())
-METHODS = ("none", "cipher", "vidx-v6", "vidx", "vidx-critique", "vidx-len", "oracle")
+METHODS = ("none", "cipher", "framx-v6", "framx", "framx-critique", "framx-len", "oracle")
 PLANNER = "claude-sonnet-5-5"
 USER = "gpt-6.2-sol"
-CODEX = os.environ.get("VIDX_EVAL_CODEX") or shutil.which("codex") or \
+CODEX = os.environ.get("FRAMX_EVAL_CODEX") or shutil.which("codex") or \
     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
 # Subscription logins only: no API keys and none of the caller's session variables reach the CLIs.
 ENV = {k: os.environ[k] for k in ("HOME", "PATH", "USER", "LOGNAME") if k in os.environ} | {"LANG": "en_US.UTF-8",
@@ -156,7 +156,7 @@ def clean(ids, n: int) -> list[int]:
 
 def cuts_of(idx: edit.Index, ids: list[int]) -> list[list[float]]:
     """Sentences played in this order as cuts: runs of consecutive sentences become one cut, with the
-    edges vidx places for them."""
+    edges framx places for them."""
     runs = []
     for i in ids:
         if runs and i == runs[-1][1] + 1:
@@ -204,7 +204,7 @@ size is the output picture size; fit says how to fill a new shape, by cropping t
 
 INFER_SYSTEM = 'You infer a user\'s lasting editing preferences from the changes they made to a clip. Reply with one JSON object only: {"preference": "..."}'
 
-RULES_SYSTEM = ('You are the editing assistant in vidx. After the user reviews a clip, you turn what their changes '
+RULES_SYSTEM = ('You are the editing assistant in framx. After the user reviews a clip, you turn what their changes '
                 'show into short lasting rules for future clips, following the feedback text. Reply with one JSON object '
                 'only: {"rules": [{"text": "...", "replaces": ["rule ids it merges or restates", ...]}]}')
 
@@ -337,11 +337,11 @@ def memory_for(method: str, task: dict, ctx: dict, store: list[dict]) -> str:
         return oracle_text(ctx)
     if method == "cipher":
         return nearest(store, task["purpose"]) or ""
-    if method == "vidx-v6":
+    if method == "framx-v6":
         return feedback.profile_text(task["purpose"], include_examples=False, legacy_rules=True)
-    if method in ("vidx", "vidx-critique"):
+    if method in ("framx", "framx-critique"):
         return feedback.profile_text(task["purpose"], include_examples=True, rationale_only=True, legacy_rules=False)
-    if method == "vidx-len":
+    if method == "framx-len":
         text, kept = feedback.profile_text(task["purpose"], include_examples=False, legacy_rules=True), kept_length(store, task["purpose"])
         return text + (f"\nlength: the user kept about {kept[0]:.0f} s for {kept[1]}" if kept else "")
     return ""
@@ -364,14 +364,14 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
     memory = memory_for(method, task, ctx, store)
     plan, u_plan = plan_clip(idx, task, memory, cwd)
     ids = clean(plan.get("sentences"), len(idx.sentences))
-    vidx_like = method.startswith("vidx")
-    grounded = method in ("vidx", "vidx-critique")
-    with_critique = method == "vidx-critique"
+    framx_like = method.startswith("framx")
+    grounded = method in ("framx", "framx-critique")
+    with_critique = method == "framx-critique"
     usage = [u_plan]
-    if method in ("vidx-v6", "vidx", "vidx-critique") and (why := feedback.too_long(task["purpose"], seconds(idx, ids))):
+    if method in ("framx-v6", "framx", "framx-critique") and (why := feedback.too_long(task["purpose"], seconds(idx, ids))):
         plan, u_again = plan_clip(idx, task, memory + f"\nplan_cuts reported on your first plan: {why}", cwd)
         ids, usage = clean(plan.get("sentences"), len(idx.sentences)), [u_plan, u_again]
-    before = {"cuts": cuts_of(idx, ids), **settings(plan, idx, feedback.defaults(task["purpose"]) if vidx_like else {})}
+    before = {"cuts": cuts_of(idx, ids), **settings(plan, idx, feedback.defaults(task["purpose"]) if framx_like else {})}
     user_ids, satisfied, critique, u_user = user_edit(idx, task, ctx, ids, cwd, with_critique=with_critique, votes=votes)
     after = {**user_settings(before, ctx, talk, source_size(idx)), "cuts": cuts_of(idx, user_ids)}
     ch = feedback.changes(idx, before, after, [])
@@ -395,10 +395,10 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
             store.append({"purpose": task["purpose"], "brief": task["brief"], "pref": pref})
             (out / "cipher.json").write_text(json.dumps(store, indent=1))
         rec["learned"] = pref
-    elif vidx_like:  # the product's loop: review log, proposals the user ticks, rules the agent writes
+    elif framx_like:  # the product's loop: review log, proposals the user ticks, rules the agent writes
         key = str((out / f"clip-{n:02d}.mp4").resolve())
-        new = method in ("vidx-v6", "vidx", "vidx-critique")
-        # Evaluate the one-time per-platform ask() dialog consistently across vidx-v6, vidx, and vidx-critique
+        new = method in ("framx-v6", "framx", "framx-critique")
+        # Evaluate the one-time per-platform ask() dialog consistently across framx-v6, framx, and framx-critique
         # so the critique ablation isolates rationale-bearing revision examples without dropping stated length/brief.
         q = feedback.ask(task["purpose"], ch["ops"]) if new else None
         props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None,
@@ -444,7 +444,7 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
             rec["asked"] = {"content": q["content"], "length": q["length"], "kept": q["kept"], "guesses": q["guesses"],
                             "answer": text, "pick": pick, "seconds": secs}
         rec["learned"] = {"kept": [feedback.describe(k) for k in kept], "rules": rules}
-        if method == "vidx-len":
+        if method == "framx-len":
             store.append({"purpose": task["purpose"], "seconds": rec["user_seconds"]})
             (out / "lengths.json").write_text(json.dumps(store, indent=1))
     return rec
@@ -455,18 +455,18 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out / "cwd").mkdir(exist_ok=True)
-    saved = out / ("lengths.json" if method == "vidx-len" else "cipher.json")
+    saved = out / ("lengths.json" if method == "framx-len" else "cipher.json")
     store = json.loads(saved.read_text()) if saved.exists() else []
     todo = [t for t in tasks(seed) if not task_ids or t["id"] in task_ids]
-    default_user_data = (Path.home() / "Library" / "Application Support" / "vidx").resolve()
+    default_user_data = (Path.home() / "Library" / "Application Support" / "framx").resolve()
     prev_data = feedback.DATA
-    if not os.environ.get("VIDX_DATA") and feedback.data_dir().resolve() == default_user_data:
+    if not os.environ.get("FRAMX_DATA") and feedback.data_dir().resolve() == default_user_data:
         feedback.DATA = out / "data"
     data_dir = feedback.data_dir()
     if data_dir.is_symlink():
         raise RuntimeError(f"refusing to run simusers chain against symlinked data_dir: {data_dir}")
     if data_dir.resolve() == default_user_data:
-        raise RuntimeError("refusing to run simusers chain against the default user VIDX_DATA directory")
+        raise RuntimeError("refusing to run simusers chain against the default user FRAMX_DATA directory")
     backup = out / ".round-backup"
     failed_dir = out / ".round-failed"
     if backup.exists() and not data_dir.exists():
@@ -515,10 +515,10 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
 
 
 def spawn(methods, run: Path, sources: Path, task_ids: list[str] | None, seed: int, votes: int = 1):
-    """Each method in its own process with its own VIDX_DATA, so profiles never mix."""
+    """Each method in its own process with its own FRAMX_DATA, so profiles never mix."""
     procs = []
     for m in methods:
-        env = dict(os.environ, VIDX_DATA=str(run / m / "data"))
+        env = dict(os.environ, FRAMX_DATA=str(run / m / "data"))
         args = [sys.executable, __file__, "chain", m, str(run / m), "--sources", str(sources),
                 "--seed", str(seed), "--review-votes", str(votes)]
         if task_ids:
@@ -576,8 +576,8 @@ def judge_recovery(run: Path, method: str) -> list[dict]:
     for ctx in names:
         for purpose in SPEC["contexts"][ctx]["purposes"]:
             memory = (nearest(store, purpose) if method == "cipher"
-                      else feedback.profile_text(purpose, include_examples=method != "vidx-v6",
-                                                 rationale_only=True, legacy_rules=method == "vidx-v6"))
+                      else feedback.profile_text(purpose, include_examples=method != "framx-v6",
+                                                 rationale_only=True, legacy_rules=method == "framx-v6"))
             got = "none"
             if memory:
                 prompt = (f"Notes an editing assistant keeps about a user, to apply to a clip for: {purpose}\n\n{memory}\n\n"
@@ -598,8 +598,8 @@ def chart(series: dict[str, list[int]], path: Path):
     n = max(len(v) for v in series.values())
     x = lambda i: pad + (w - pad - right) * i / max(1, n - 1)
     y = lambda v: h - pad - (h - 2 * pad) * v / top
-    colors = {"none": "#8a8f98", "cipher": "#3b82c4", "vidx-v6": "#c47f17", "vidx": "#7556f5",
-              "vidx-critique": "#9a3b8e", "vidx-len": "#b4462d", "oracle": "#2f8a4c"}
+    colors = {"none": "#8a8f98", "cipher": "#3b82c4", "framx-v6": "#c47f17", "framx": "#7556f5",
+              "framx-critique": "#9a3b8e", "framx-len": "#b4462d", "oracle": "#2f8a4c"}
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" font-family="sans-serif" font-size="12">',
              f'<rect width="{w}" height="{h}" fill="#fff"/>',
              f'<line x1="{pad}" y1="{h - pad}" x2="{w - right}" y2="{h - pad}" stroke="#999"/>',
@@ -689,7 +689,7 @@ def report(run: Path, judge: bool):
         lines.append(f"| {m} | {len(rs)} | {sum(r['cost']['total'] for r in rs)} | {sum(r['cost']['words'] for r in rs)} | "
                      f"{sum(r['cost']['settings'] for r in rs)} | {sum(r['satisfied'] for r in rs)} | {mean(first)} | {mean(later)} |")
     lines += _paired_table(data, "none")
-    lines += _paired_table(data, "vidx-v6")
+    lines += _paired_table(data, "framx-v6")
     lines += ["", "| method | " + " | ".join(SPEC["contexts"]) + " |", "|---|" + "---|" * len(SPEC["contexts"])]
     for m, rs in data.items():
         cells = []
@@ -726,7 +726,7 @@ def report(run: Path, judge: bool):
         lines.append(f"| {m} | {later_settings} | {off_all} | {off_lat} | {runaways} |")
     prev_data = feedback.DATA
     try:
-        for m in (m for m in ("vidx-v6", "vidx", "vidx-critique", "vidx-len") if m in data):
+        for m in (m for m in ("framx-v6", "framx", "framx-critique", "framx-len") if m in data):
             feedback.DATA = run / m / "data"
             prof = feedback.profile()
             sources = feedback.edit_sources()
@@ -736,7 +736,7 @@ def report(run: Path, judge: bool):
                          + "; ".join(feedback.describe(d) for d in prof["defaults"]))
             lines += [f"- [{r['id']}] ({feedback.videos_behind(r, sources)} videos) {r['text']}" for r in on]
         if judge:
-            for m in (m for m in ("cipher", "vidx-v6", "vidx", "vidx-critique") if m in data):
+            for m in (m for m in ("cipher", "framx-v6", "framx", "framx-critique") if m in data):
                 path = run / f"recovery-{m}.json"
                 if not path.exists():
                     feedback.DATA = run / m / "data"
@@ -781,7 +781,7 @@ def aggregate_report(run: Path, seed_dirs: list[Path]):
         lat_w = f"{sum(r['cost']['words'] for r in lat) / len(lat):.1f}" if lat else "-"
         lines.append(f"| {m} | {len(rs)} | {tot} | {tot / len(rs):.1f} | {len(lat)} | {lat_mean} | {lat_med} | {lat_w} | {runaways} |")
     lines += _paired_table(later_pooled, "none", key_fn=lambda r: r["_pair"], scope="post-first rounds")
-    lines += _paired_table(later_pooled, "vidx-v6", key_fn=lambda r: r["_pair"], scope="post-first rounds")
+    lines += _paired_table(later_pooled, "framx-v6", key_fn=lambda r: r["_pair"], scope="post-first rounds")
     lines += ["", "| method (post-first mean / median) | " + " | ".join(SPEC["contexts"]) + " |",
               "|---|" + "---|" * len(SPEC["contexts"])]
     for m in pooled:

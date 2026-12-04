@@ -1,16 +1,16 @@
-"""Speech recognition on this Mac: speed, memory and accuracy of the Whisper model vidx uses, at full precision
+"""Speech recognition on this Mac: speed, memory and accuracy of the Whisper model framx uses, at full precision
 and quantized, on talks with a human transcript.
 
 For each precision it transcribes each talk the way index_video does (the same chunks at quiet points, the same
 greedy decoding), and measures:
 - seconds of compute and the real-time factor, after a warm-up, with nothing else on the GPU;
 - the model's weight size and the peak memory of the run;
-- word error rate against the human transcript, over the stretch both cover, with vidx's own word tokens;
-- how far each word's start and end move from the full-precision run: vidx cuts in the pauses next to words,
+- word error rate against the human transcript, over the stretch both cover, with framx's own word tokens;
+- how far each word's start and end move from the full-precision run: framx cuts in the pauses next to words,
   so a model that shifts word times would move cuts.
 
-Usage (vidx's environment): asr_bench.py OUT_DIR TALK.mp4=REFERENCE.txt ... [--bits 16 8 6 4] [--group 64]
-Reference transcripts are not part of vidx; stage marks such as (Laughter) are dropped from them.
+Usage (framx's environment): asr_bench.py OUT_DIR TALK.mp4=REFERENCE.txt ... [--bits 16 8 6 4] [--group 64]
+Reference transcripts are not part of framx; stage marks such as (Laughter) are dropped from them.
 """
 import argparse, difflib, json, re, sys, time
 from pathlib import Path
@@ -20,10 +20,10 @@ import mlx.nn as nn
 import mlx_whisper
 from mlx_whisper.load_models import load_model
 
-from vidx.capcheck import tokens
+from framx.capcheck import tokens
 
 mt = sys.modules["mlx_whisper.transcribe"]  # the module; the package's own name for it is the function
-from vidx.index import DECODE, SR, asr_model, chunk_bounds, energy_db, load_audio, reuse_encoding
+from framx.index import DECODE, SR, asr_model, chunk_bounds, energy_db, load_audio, reuse_encoding
 
 
 def model_at(bits: int, group: int):
@@ -81,7 +81,7 @@ def main():
     ap.add_argument("talks", nargs="+", help="TALK.mp4=REFERENCE.txt")
     ap.add_argument("--bits", type=int, nargs="+", default=[16, 8, 6, 4])
     ap.add_argument("--group", type=int, default=64)
-    ap.add_argument("--reuse", action="store_true", help="reuse the audio encoding for word timing, as vidx does")
+    ap.add_argument("--reuse", action="store_true", help="reuse the audio encoding for word timing, as framx does")
     a = ap.parse_args()
     if a.reuse:
         reuse_encoding()

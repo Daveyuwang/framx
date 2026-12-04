@@ -1,6 +1,6 @@
-"""Wire-level tests for vidx's MCP 2026 protocol layer:
+"""Wire-level tests for framx's MCP 2026 protocol layer:
 Skills over MCP (SEP-2640), MCP Resources, task-optional MCP Tasks, capability-gated Form and URL
-Elicitation (plus VIDX_NONINTERACTIVE guard), MCP App review card (SEP-1865), and Streamable HTTP auth.
+Elicitation (plus FRAMX_NONINTERACTIVE guard), MCP App review card (SEP-1865), and Streamable HTTP auth.
 """
 import asyncio
 import hashlib
@@ -22,10 +22,10 @@ from mcp.client.stdio import StdioServerParameters
 from mcp.shared.exceptions import MCPError
 
 from tests.helpers import IsolatedTestCase, make_music
-from vidx import app as app_mod
-from vidx import feedback as fb
-from vidx import checks, index, lessons, render, runs, server, skill
-from vidx.jobs import JobManager
+from framx import app as app_mod
+from framx import feedback as fb
+from framx import checks, index, lessons, render, runs, server, skill
+from framx.jobs import JobManager
 
 
 class _TasksClientExt(ClientExtension):
@@ -84,21 +84,21 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertEqual(listed["resultType"], "complete")
                 self.assertEqual(len(listed["skills"]), 1)
                 entry = listed["skills"][0]
-                self.assertEqual(entry["uri"], "skill://vidx/SKILL.md")
-                self.assertEqual(entry["frontmatter"]["name"], "vidx")
+                self.assertEqual(entry["uri"], "skill://framx/SKILL.md")
+                self.assertEqual(entry["frontmatter"]["name"], "framx")
                 self.assertGreaterEqual(len(entry["resources"]), 5)
 
-                got = await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://vidx/SKILL.md"})
+                got = await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://framx/SKILL.md"})
                 self.assertEqual(got["skill"], entry)
 
                 with self.assertRaises(MCPError):
-                    await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://vidx/missing.md"})
+                    await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://framx/missing.md"})
 
                 # Verify every listed skill resource matches resources/read bytes, size, and SHA-256 digest
                 res_list = await client.list_resources()
                 uris = {str(r.uri) for r in res_list.resources}
-                self.assertIn("vidx://profile", uris)
-                self.assertIn("ui://vidx/review-card.html", uris)
+                self.assertIn("framx://profile", uris)
+                self.assertIn("ui://framx/review-card.html", uris)
 
                 bundle = skill.bundle("generic", plugin=True)
                 for meta in entry["resources"]:
@@ -106,15 +106,15 @@ class TestMCPProtocol(IsolatedTestCase):
                     self.assertIn(uri, uris)
                     read = await client.read_resource(uri)
                     text = read.contents[0].text
-                    rel = uri.removeprefix("skill://vidx/")
+                    rel = uri.removeprefix("skill://framx/")
                     self.assertEqual(text, bundle[rel])
                     raw = text.encode("utf-8")
                     self.assertEqual(meta["size"], len(raw))
                     self.assertEqual(meta["digest"], f"sha256:{hashlib.sha256(raw).hexdigest()}")
 
-                # vidx://profile reflects newly stored preferences
+                # framx://profile reflects newly stored preferences
                 fb.answer("LinkedIn", None, "Open on a concrete claim", (), None)
-                prof = await client.read_resource("vidx://profile")
+                prof = await client.read_resource("framx://profile")
                 self.assertIn("Open on a concrete claim", prof.contents[0].text)
 
         asyncio.run(run())
@@ -149,7 +149,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn(clip.name, result["content"][0]["text"])
                 self.assertEqual(result["_meta"]["io.modelcontextprotocol/related-task"], tid)
                 self.assertEqual((await rpc("tasks/get", tid))["status"], "completed")
-        with mock.patch.dict(os.environ, {"VIDX_NO_BROWSER": "1"}):
+        with mock.patch.dict(os.environ, {"FRAMX_NO_BROWSER": "1"}):
             asyncio.run(run())
 
     def test_modern_tasks_over_stateless_http(self):
@@ -212,7 +212,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertEqual(url.netloc, urlparse(other_req["params"]["url"]).netloc)
                 self.assertEqual(url.netloc, standalone.netloc)
                 self.assertIsNone(server.APP)
-                select = await rpc("tools/call", {"name": "vidx_app_action", "arguments": {"action": "select"}})
+                select = await rpc("tools/call", {"name": "framx_app_action", "arguments": {"action": "select"}})
                 card = select["structuredContent"]
                 self.assertEqual(card["clip"]["output"], str(clip.resolve()))
                 self.assertEqual(urlparse(card["editor_url"]).netloc, standalone.netloc)
@@ -221,9 +221,9 @@ class TestMCPProtocol(IsolatedTestCase):
                     self.assertEqual(page.status_code, 200)
                     self.assertIn("text/html", page.headers["content-type"])
                     done_url = f"http://{url.netloc}/api{url.fragment.replace('/clip/', '/clips/')}/done"
-                    creds = {"X-Vidx-Key": parse_qs(url.query)["k"][0]}
+                    creds = {"X-Framx-Key": parse_qs(url.query)["k"][0]}
                     self.assertEqual((await browser.post(done_url, headers=creds, json={})).json()["notified"], 0)
-                    marked = await rpc("tools/call", {"name": "vidx_app_action", "arguments": {
+                    marked = await rpc("tools/call", {"name": "framx_app_action", "arguments": {
                         "action": "done", "video": str(clip), "eid": req["params"]["elicitationId"]}})
                     self.assertIn("1 waiter", marked["content"][0]["text"])
                     self.assertIn("no new review", (await poll(tid, "completed"))["result"]["content"][0]["text"])
@@ -242,8 +242,8 @@ class TestMCPProtocol(IsolatedTestCase):
 
                 bad = await rpc("tools/call", {"name": "review", "arguments": {"video": str(self.root / "missing")}})
                 self.assertTrue((await poll({"taskId": bad["taskId"]}, "completed"))["result"]["isError"])
-        with mock.patch.dict(os.environ, {"VIDX_NO_BROWSER": "1"}), subprocess.Popen(
-            [sys.executable, "-m", "vidx", "app"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        with mock.patch.dict(os.environ, {"FRAMX_NO_BROWSER": "1"}), subprocess.Popen(
+            [sys.executable, "-m", "framx", "app"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
         ) as proc:
             try:
                 standalone = urlparse(proc.stdout.readline().strip())
@@ -254,9 +254,9 @@ class TestMCPProtocol(IsolatedTestCase):
 
     def test_jsonrpc_error_keeps_code_and_data_in_failed_task(self):
         from mcp.server.mcpserver import MCPServer
-        from vidx.mcp_tasks import VidxTasksExtension
-        tasks = VidxTasksExtension(JobManager(persist=False))
-        service = MCPServer("vidx", extensions=[tasks], middleware=[tasks.middleware])
+        from framx.mcp_tasks import FramxTasksExtension
+        tasks = FramxTasksExtension(JobManager(persist=False))
+        service = MCPServer("framx", extensions=[tasks], middleware=[tasks.middleware])
 
         @service.tool()
         def index_video() -> str:
@@ -369,10 +369,10 @@ class TestMCPProtocol(IsolatedTestCase):
         rule = fb.remember("Keep the intro", "YouTube", confirmed=True)
         cmd = runs.command("opencode", "opencode", "proposal", None, self.root, proposal=True)
         self.assertIn("--standalone", cmd)
-        entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["vidx"]
+        entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["framx"]
         env = entry["environment"]
-        disabled = set(env["VIDX_DISABLED_TOOLS"].split(","))
-        self.assertTrue({"render", "remember", "vidx_app_action"} <= disabled)
+        disabled = set(env["FRAMX_DISABLED_TOOLS"].split(","))
+        self.assertTrue({"render", "remember", "framx_app_action"} <= disabled)
 
         async def run():
             async with Client(StdioServerParameters(command=entry["command"][0], args=entry["command"][1:],
@@ -382,7 +382,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("profile", names)
                 rpc = client.session._dispatcher.send_raw_request
                 for name, args in (("render", {"output": str(clip)}),
-                                   ("vidx_app_action", {"action": "forget", "id": rule["id"]})):
+                                   ("framx_app_action", {"action": "forget", "id": rule["id"]})):
                     with self.assertRaisesRegex(MCPError, "disabled"):
                         await rpc("tools/call", {"name": name, "arguments": args, "_meta": {
                             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -403,10 +403,10 @@ class TestMCPProtocol(IsolatedTestCase):
         other = app_mod.App()
         try:
             other.publish()
-            result = server.vidx_app_action("select", str(clip), eid=eid)
+            result = server.framx_app_action("select", str(clip), eid=eid)
             url = urlparse(result.structured_content["editor_url"])
             self.assertEqual(url.port, embedded.server.server_port)
-            server.vidx_app_action("done", str(clip), eid=eid)
+            server.framx_app_action("done", str(clip), eid=eid)
             self.assertTrue(embedded.wait_done(cid, eid, 0))
         finally:
             other.unpublish()
@@ -429,7 +429,7 @@ class TestMCPProtocol(IsolatedTestCase):
             jm = JobManager(persist=True)
             job = jm.create("render", ttl_ms=10, message="encoding")
             jm.update_progress(job, 0.5, "halfway")
-            snap = Path(os.environ["VIDX_CACHE"]) / "tasks" / f"{job.id}.json"
+            snap = Path(os.environ["FRAMX_CACHE"]) / "tasks" / f"{job.id}.json"
             self.assertTrue(snap.is_file())
             self.assertEqual(json.loads(snap.read_text())["progress"], 50.0)
             jm.supply_input(job.id, {"ok": True})
@@ -462,14 +462,14 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("kept existing user-confirmed rule unchanged", r.content[0].text)
                 self.assertEqual([x["text"] for x in fb.profile()["rules"]], ["Keep captions off"])
 
-            # 3. With VIDX_NONINTERACTIVE=1 -> never calls elicitation_callback even if client supports it
+            # 3. With FRAMX_NONINTERACTIVE=1 -> never calls elicitation_callback even if client supports it
             called = []
 
             async def track_cb(_ctx, params):
                 called.append(params.message)
                 return types.ElicitResult(action="accept", content={"replace_rule": True, "rule_text": "Should not run"})
 
-            with mock.patch.dict(os.environ, {"VIDX_NONINTERACTIVE": "1"}):
+            with mock.patch.dict(os.environ, {"FRAMX_NONINTERACTIVE": "1"}):
                 async with Client(server.mcp, mode="legacy", elicitation_callback=track_cb) as client:
                     r = await client.call_tool("remember", {"rule": "Always show captions", "purpose": "LinkedIn", "replaces": [rid]})
                     self.assertTrue(r.is_error)
@@ -531,7 +531,7 @@ class TestMCPProtocol(IsolatedTestCase):
                     prompts.append(params.message)
                     return types.ElicitResult(action=action)
 
-                with mock.patch.dict(os.environ, {"VIDX_NONINTERACTIVE": "1" if action == "headless" else "0"}):
+                with mock.patch.dict(os.environ, {"FRAMX_NONINTERACTIVE": "1" if action == "headless" else "0"}):
                     async with Client(server.mcp, elicitation_callback=answer) as client:
                         result = await client.call_tool("feedback", {"video": entry["output"]})
                         self.assertFalse(result.is_error, result.content)
@@ -598,7 +598,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("no new review", r.content[0].text)
                 self.assertIn(seen_urls[0][1], complete_events)
 
-            # 3. App.publish() / running_app() reuses a live vidx app URL and ignores stale PIDs
+            # 3. App.publish() / running_app() reuses a live framx app URL and ignores stale PIDs
             page = server.the_app()
             page.publish()
             port = page.server.server_address[1]
@@ -623,15 +623,15 @@ class TestMCPProtocol(IsolatedTestCase):
             async with Client(server.mcp, mode="auto", extensions=[_UiClientExt()]) as client:
                 tools = await client.list_tools()
                 by_name = {t.name: t for t in tools.tools}
-                self.assertEqual(by_name["vidx_app_action"].meta, {"ui": {"visibility": ["app"]}})
-                self.assertEqual(by_name["review"].meta["ui"]["resourceUri"], "ui://vidx/review-card.html")
+                self.assertEqual(by_name["framx_app_action"].meta, {"ui": {"visibility": ["app"]}})
+                self.assertEqual(by_name["review"].meta["ui"]["resourceUri"], "ui://framx/review-card.html")
                 self.assertIn("com.google.antigravity/ui", by_name["review"].meta)
 
-                html_res = await client.read_resource("ui://vidx/review-card.html")
+                html_res = await client.read_resource("ui://framx/review-card.html")
                 self.assertEqual(html_res.contents[0].mime_type, "text/html;profile=mcp-app")
                 self.assertIn("ui/initialize", html_res.contents[0].text)
 
-                with mock.patch("vidx.app.open_page", return_value=False):
+                with mock.patch("framx.app.open_page", return_value=False):
                     r = await client.call_tool("review", {"video": str(clip)})
                 self.assertFalse(r.is_error)
                 sc = r.structured_content
@@ -639,16 +639,16 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertEqual(sc["clip"]["name"], "card.mp4")
                 self.assertLess(len(json.dumps(sc)), 100_000)
 
-                sel = await client.call_tool("vidx_app_action", {"action": "select", "video": str(clip)})
+                sel = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
 
-                conf = await client.call_tool("vidx_app_action", {"action": "confirm", "id": tentative["id"]})
+                conf = await client.call_tool("framx_app_action", {"action": "confirm", "id": tentative["id"]})
                 self.assertIn("Kept", conf.content[0].text)
 
-                forg = await client.call_tool("vidx_app_action", {"action": "forget", "id": tentative["id"]})
+                forg = await client.call_tool("framx_app_action", {"action": "forget", "id": tentative["id"]})
                 self.assertIn("forgot", forg.content[0].text.lower())
 
-                done = await client.call_tool("vidx_app_action", {"action": "done", "video": str(clip)})
+                done = await client.call_tool("framx_app_action", {"action": "done", "video": str(clip)})
                 self.assertIn("Review marked done", done.content[0].text)
 
         asyncio.run(run())

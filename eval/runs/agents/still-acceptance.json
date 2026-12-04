@@ -16,8 +16,8 @@
    "voices"
   ],
   "picks": [
-   "vidx",
-   "vidx"
+   "framx",
+   "framx"
   ],
   "notional_usd": 0.5433033
  },
@@ -37,7 +37,7 @@
    "voices"
   ],
   "picks": [
-   "vidx",
+   "framx",
    "bare"
   ],
   "notional_usd": 0.6141295000000001
@@ -59,8 +59,8 @@
    "voices"
   ],
   "picks": [
-   "vidx",
-   "vidx"
+   "framx",
+   "framx"
   ],
   "notional_usd": 0.5973781
  }

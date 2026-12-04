@@ -1,5 +1,5 @@
 [project]
-name = "vidx"
+name = "framx"
 dynamic = ["version"]
 description = "An editing bench for AI agents: a local word-timed index, contact sheets, music analysis, exact timeline rendering, sound and caption checks, and an app, as an MCP server and a CLI (macOS on Apple silicon)"
 readme = "README.md"
@@ -25,14 +25,14 @@ dependencies = [
 ]
 
 [project.scripts]
-vidx = "vidx.cli:main"
+framx = "framx.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.version]
-path = "src/vidx/__init__.py"
+path = "src/framx/__init__.py"
 
 [tool.hatch.build.targets.sdist]
 include = [

@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   test:
-    # vidx needs Apple silicon: MLX for speech, Swift and Apple Vision and Speech (macOS 26) for checks, tags and subject tracking
+    # framx needs Apple silicon: MLX for speech, Swift and Apple Vision and Speech (macOS 26) for checks, tags and subject tracking
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -33,7 +33,7 @@ jobs:
           key: whisper-large-v3-turbo
       - name: Speech model
         # the checks transcribe with Whisper: fetch it once here (about 1.6 GB) rather than inside a test's request
-        run: .venv/bin/python -c "from vidx.index import ASR_MODEL; from huggingface_hub import snapshot_download; print(snapshot_download(ASR_MODEL))"
+        run: .venv/bin/python -c "from framx.index import ASR_MODEL; from huggingface_hub import snapshot_download; print(snapshot_download(ASR_MODEL))"
       - name: Python tests
         run: .venv/bin/python -m unittest discover -s tests -t . -v
       - name: Editor tests

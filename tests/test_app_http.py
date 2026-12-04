@@ -1,4 +1,4 @@
-"""HTTP integration tests against a real local vidx.app.App server."""
+"""HTTP integration tests against a real local framx.app.App server."""
 import io
 import json
 import unittest
@@ -8,7 +8,7 @@ import wave
 from email import policy
 from email.parser import BytesParser
 
-from vidx import app, media, render, runs
+from framx import app, media, render, runs
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 
@@ -23,7 +23,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.app = app.App()
         self.port = self.app.start(0)
         self.base = f"http://127.0.0.1:{self.port}"
-        self.headers = {"X-Vidx-Key": self.app.key}
+        self.headers = {"X-Framx-Key": self.app.key}
 
     def tearDown(self):
         if self.app.server:
@@ -148,7 +148,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(idx.fixes(), {})
 
     def test_clip_revision_history_and_revert_roundtrip(self):
-        from vidx import feedback
+        from framx import feedback
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "clip.mp4"
@@ -259,7 +259,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(library_issues(), 0)
 
     def test_failed_check_after_save_can_be_retried_without_another_render(self):
-        from vidx import checks
+        from framx import checks
         src = make_video(self.media_dir / "talk.mp4")
         out = self.root / "review.mp4"
         render.render_timeline({"captions": False, "video": [{"source": str(src)}]}, out)
@@ -305,7 +305,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertIn('"kind": "done"', data)
 
     def test_examples_rules_suggestions_and_remembers_http_endpoints(self):
-        from vidx import feedback, lessons
+        from framx import feedback, lessons
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "clip.mp4"
@@ -369,7 +369,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertIsNone(st2["reference_id"])
 
     def test_find_video_range_416_known_path_sse_cancel_runs_ask_and_cli(self):
-        from vidx import cli
+        from framx import cli
         # Title-only clip must not crash find_video; second source in multi-file clip is discoverable.
         title_out = self.root / "title.mp4"
         render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
@@ -422,7 +422,7 @@ class TestAppHTTP(IsolatedTestCase):
         from unittest import mock
         run2 = runs.new_run("claude", str(src1), "cut", None, None, None, str(self.root / "c2.mp4"))
         run2.set(status="done", session="sess-1")
-        with mock.patch("vidx.runs.turn", lambda *a, **k: None), mock.patch("threading.Thread.start", lambda self: None):
+        with mock.patch("framx.runs.turn", lambda *a, **k: None), mock.patch("threading.Thread.start", lambda self: None):
             runs.ask(run2, "make it shorter")
             self.assertEqual(run2.meta["status"], "starting")
             self.assertEqual(run2.events[-1]["kind"], "status")
@@ -443,7 +443,7 @@ class TestAppHTTP(IsolatedTestCase):
         prop_out = self.root / "prop_http.mp4"
         render.render_timeline({"size": "320x240", "fps": 15, "captions": True,
                                 "video": [{"source": str(src1), "in": 0.1, "out": 0.9}]}, prop_out)
-        from vidx import proposals, review
+        from framx import proposals, review
         st_p = review.state(str(prop_out))
         prop = proposals.Proposal(str(prop_out), {"version": str(st_p["version"]), "clips": [{"i": 0}], "settings": st_p["settings"]},
                                   "Trim it", "codex", None)
@@ -479,7 +479,7 @@ class TestAppHTTP(IsolatedTestCase):
         dummy_app = app.App()
         dummy_app.use_model("sonnet")
         self.assertEqual(dummy_app.models.get("claude"), "sonnet")
-        from vidx import server
+        from framx import server
         for bad_every in (0, -1, float("nan"), float("inf")):
             with self.assertRaises(Exception):
                 server.shots(str(src1), every=bad_every)
@@ -510,9 +510,9 @@ class TestCandidateRuns(IsolatedTestCase):
         self.assertEqual(app.output_for(str(src), "LinkedIn reel", 3)[0].rsplit("/", 1)[1], "talk-linkedin-reel-2-a.mp4")
 
         # the agent's own stream: it renders the first and the second candidate
-        events = [{"type": "system", "subtype": "init", "session_id": "s-1", "mcp_servers": [{"name": "vidx", "status": "connected"}]}]
+        events = [{"type": "system", "subtype": "init", "session_id": "s-1", "mcp_servers": [{"name": "framx", "status": "connected"}]}]
         for k, out in enumerate(outputs[:2]):
-            events += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"t{k}", "name": "mcp__vidx__render",
+            events += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"t{k}", "name": "mcp__framx__render",
                                                                        "input": {"timeline": {"video": []}, "output": out}}]}},
                        {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{k}",
                                                                  "content": [{"type": "text", "text": f"wrote {out}: 30.0 s, 1080x1920"}]}]}}]
@@ -521,7 +521,7 @@ class TestCandidateRuns(IsolatedTestCase):
         stream.write_text("".join(json.dumps(e) + "\n" for e in events))
         agent.write_text(f"#!/bin/sh\ncat '{stream}'\n")
         agent.chmod(0o755)
-        with mock.patch("vidx.runs.find", lambda a: str(agent)):
+        with mock.patch("framx.runs.find", lambda a: str(agent)):
             runs.turn(run, prompt, None)
         self.assertEqual(run.meta["status"], "done")
         self.assertEqual([e["output"] for e in run.events if e["kind"] == "clip"], outputs[:2])
@@ -530,7 +530,7 @@ class TestCandidateRuns(IsolatedTestCase):
             self.assertEqual([m["id"] for m in runs.for_output(out)], [run.id])
 
         # asking about the first candidate changes that one, not the last one rendered
-        with mock.patch("vidx.runs.turn") as turn, mock.patch("threading.Thread.start", lambda self: self._target(*self._args)):
+        with mock.patch("framx.runs.turn") as turn, mock.patch("threading.Thread.start", lambda self: self._target(*self._args)):
             runs.ask(run, "tighten the opening", outputs[0])
         prompt = turn.call_args.args[1]
         self.assertIn(f"about the video {outputs[0]}", prompt)
@@ -543,46 +543,46 @@ class TestCandidateRuns(IsolatedTestCase):
         from unittest import mock
 
         home = self.root / "home"
-        launch = home / ".config" / "vidx" / "launch"
+        launch = home / ".config" / "framx" / "launch"
         launch.parent.mkdir(parents=True)
         launch.write_text("#!/bin/sh\nexit 0\n")
         launch.chmod(0o700)
         expected = {"review", "app", "media"}
-        proposal_only = {"render", "adopt", "fix_words", "feedback", "remember", "forget", "generate", "vidx_app_action"}
+        proposal_only = {"render", "adopt", "fix_words", "feedback", "remember", "forget", "generate", "framx_app_action"}
         with mock.patch("pathlib.Path.home", return_value=home), mock.patch.dict(os.environ, {
-            "VIDX_CLOUD_API_KEY": "test-cloud-key", "VIDX_GEN_API_KEY": "test-gen-key", "VIDX_DISABLED_TOOLS": "media",
+            "FRAMX_CLOUD_API_KEY": "test-cloud-key", "FRAMX_GEN_API_KEY": "test-gen-key", "FRAMX_DISABLED_TOOLS": "media",
         }):
             for proposal in (False, True):
                 for agent in ("claude", "codex", "dsh", "opencode"):
                     with self.subTest(agent=agent, proposal=proposal):
                         cmd = runs.command(agent, agent, "cut", None, self.root, proposal=proposal)
                         if agent == "claude":
-                            entry = json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]["vidx"]
+                            entry = json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]["framx"]
                             env = entry["env"]
                         elif agent == "codex":
-                            flag = next(v for v in cmd if v.startswith("mcp_servers.vidx.env="))
-                            env = tomllib.loads(flag)["mcp_servers"]["vidx"]["env"]
+                            flag = next(v for v in cmd if v.startswith("mcp_servers.framx.env="))
+                            env = tomllib.loads(flag)["mcp_servers"]["framx"]["env"]
                         elif agent == "dsh":
-                            patch = (self.root / "dsh-vidx.patch.yml").read_text()
+                            patch = (self.root / "dsh-framx.patch.yml").read_text()
                             self.assertIn(f"command: {json.dumps(str(launch))}", patch)
                             self.assertIn('args: ["mcp"]', patch)
                             self.assertNotIn("test-cloud-key", patch)
                             self.assertNotIn("test-gen-key", patch)
                             env = {}
                             for line in patch.splitlines():
-                                if line.strip().startswith("VIDX_"):
+                                if line.strip().startswith("FRAMX_"):
                                     name, value = line.strip().split(": ", 1)
                                     env[name] = json.loads(value)
                         else:
-                            entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["vidx"]
-                            self.assertEqual(entry["command"], [sys.executable, "-m", "vidx", "mcp"])
+                            entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["framx"]
+                            self.assertEqual(entry["command"], [sys.executable, "-m", "framx", "mcp"])
                             env = entry["environment"]
                         self.assertNotIn("test-cloud-key", " ".join(cmd))
                         self.assertNotIn("test-gen-key", " ".join(cmd))
-                        self.assertEqual(env["VIDX_DATA"], str(self.data_dir.resolve()))
-                        self.assertEqual(env["VIDX_CACHE"], str(self.cache_dir.resolve()))
-                        self.assertEqual(env["VIDX_NONINTERACTIVE"], "1")
-                        self.assertEqual(set(env["VIDX_DISABLED_TOOLS"].split(",")), expected | (proposal_only if proposal else set()))
+                        self.assertEqual(env["FRAMX_DATA"], str(self.data_dir.resolve()))
+                        self.assertEqual(env["FRAMX_CACHE"], str(self.cache_dir.resolve()))
+                        self.assertEqual(env["FRAMX_NONINTERACTIVE"], "1")
+                        self.assertEqual(set(env["FRAMX_DISABLED_TOOLS"].split(",")), expected | (proposal_only if proposal else set()))
 
     def test_turn_closes_stdout_on_exit_and_cancellation(self):
         import subprocess
@@ -603,9 +603,9 @@ class TestCandidateRuns(IsolatedTestCase):
             program = f"import time; print({ready!r}, flush=True)"
             if cancel:
                 program += "; time.sleep(10)"
-            with mock.patch("vidx.runs.find", return_value=sys.executable), \
-                    mock.patch("vidx.runs.command", return_value=[sys.executable, "-c", program]), \
-                    mock.patch("vidx.runs.subprocess.Popen", side_effect=spawn):
+            with mock.patch("framx.runs.find", return_value=sys.executable), \
+                    mock.patch("framx.runs.command", return_value=[sys.executable, "-c", program]), \
+                    mock.patch("framx.runs.subprocess.Popen", side_effect=spawn):
                 worker = threading.Thread(target=runs.turn, args=(run, "cut", None))
                 worker.start()
                 try:
@@ -639,24 +639,24 @@ class TestCandidateRuns(IsolatedTestCase):
         self.assertIn("danger-full-access", cmd)
         patch_file = Path(cmd[cmd.index("--patch") + 1])
         patch_text = patch_file.read_text()
-        self.assertIn("mcp-vidx", patch_text)
-        self.assertIn("VIDX_NONINTERACTIVE", patch_text)
+        self.assertIn("mcp-framx", patch_text)
+        self.assertIn("FRAMX_NONINTERACTIVE", patch_text)
         self.assertIn("id: credentials", patch_text)
 
         (dsh_home / "cordis.patch.yml").write_text(
-            "- insert:\n    - id: mcp-vidx\n      name: '@deepseek-ai/dsh-mcp-client'\n")
+            "- insert:\n    - id: mcp-framx\n      name: '@deepseek-ai/dsh-mcp-client'\n")
         with mock.patch.dict(os.environ, {"DSH_HOME": str(dsh_home)}):
             runs.command("dsh", "dsh", "proposal", None, patch_file.parent, proposal=True)
         patched = patch_file.read_text()
         self.assertNotIn("- insert:", patched)
-        self.assertIn("- id: mcp-vidx\n", patched)
-        self.assertIn("vidx_app_action", patched)
+        self.assertIn("- id: mcp-framx\n", patched)
+        self.assertIn("framx_app_action", patched)
 
         dsh_parser = runs.PARSERS["dsh"]()
         dsh_evs = []
         for ev in (
             {"type": "session", "sessionId": "session-123"},
-            {"type": "tool_call", "callId": "c1", "tool": "mcp__vidx__render", "input": {"output": out}},
+            {"type": "tool_call", "callId": "c1", "tool": "mcp__framx__render", "input": {"output": out}},
             {"type": "tool_result", "callId": "c1", "status": "completed", "result": f"wrote {out}: 12.0 s, 1080x1920"},
             {"type": "text", "text": "Cut ready."},
             {"type": "final", "sessionId": "session-123", "reason": {"kind": "completed"}, "text": "Cut ready."},
@@ -680,7 +680,7 @@ class TestCandidateRuns(IsolatedTestCase):
         for ev in (
             {"type": "step_start", "sessionID": "ses_99", "part": {"type": "step-start"}},
             {"type": "tool_use", "sessionID": "ses_99", "part": {
-                "callID": "call_1", "tool": "vidx_render",
+                "callID": "call_1", "tool": "framx_render",
                 "state": {"status": "completed", "input": {"output": out}, "output": f"wrote {out}: 15.0 s, 1080x1920"},
             }},
             {"type": "text", "sessionID": "ses_99", "part": {"type": "text", "text": "Done cutting."}},

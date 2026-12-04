@@ -4,28 +4,28 @@
   "agent": "Claude Code 2.1, claude-sonnet-5-5, effort xhigh",
   "judge": "gpt-6.2-sol via Codex, transcripts, both orders",
   "visual": "two Claude reviewers per pair (editor, QA), blind contact sheets",
-  "third_round": "2026-12-01, vidx at 66d63b6 (the new caption look), the same bare clips; transcript judge not run",
-  "fourth_round": "2026-12-01, vidx at fa67b21 (caption_file and words.json, any installed font, backgrounds, two-point splits, adopt), run from a copy of that commit with its own environment; the same bare clips; transcript judge not run"
+  "third_round": "2026-12-01, framx at 66d63b6 (the new caption look), the same bare clips; transcript judge not run",
+  "fourth_round": "2026-12-01, framx at fa67b21 (caption_file and words.json, any installed font, backgrounds, two-point splits, adopt), run from a copy of that commit with its own environment; the same bare clips; transcript judge not run"
  },
  "runs": [
   {
    "task": "greta-square",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 5.9,
    "exit": 0,
    "turns": 25,
    "tool_calls": 24,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__frames": 5,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__render": 5,
-    "mcp__vidx__check_video": 5,
-    "mcp__vidx__fix_words": 1
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__frames": 5,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__render": 5,
+    "mcp__framx__check_video": 5,
+    "mcp__framx__fix_words": 1
    },
    "tokens_in": 910845,
    "tokens_out": 13310,
@@ -73,23 +73,23 @@
   },
   {
    "task": "keynote-exact",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 10.4,
    "exit": 0,
    "turns": 21,
    "tool_calls": 20,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 5,
-    "mcp__vidx__frames": 2,
-    "mcp__vidx__search": 1,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__fix_words": 1,
-    "mcp__vidx__render": 2,
-    "mcp__vidx__check_video": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 5,
+    "mcp__framx__frames": 2,
+    "mcp__framx__search": 1,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__render": 2,
+    "mcp__framx__check_video": 1,
     "Bash": 2,
     "Bash:ffmpeg": 1
    },
@@ -137,24 +137,24 @@
   },
   {
    "task": "mandarin-vertical",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 2.8,
    "exit": 0,
    "turns": 18,
    "tool_calls": 17,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__fix_words": 1,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__render": 3,
-    "mcp__vidx__frames": 3,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 3,
+    "mcp__framx__frames": 3,
     "Bash": 1,
-    "mcp__vidx__check_video": 1
+    "mcp__framx__check_video": 1
    },
    "tokens_in": 626889,
    "tokens_out": 11858,
@@ -202,24 +202,24 @@
   },
   {
    "task": "panel-exchange",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 17.0,
    "exit": 0,
    "turns": 33,
    "tool_calls": 32,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 4,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__frames": 6,
-    "mcp__vidx__plan_cuts": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 4,
+    "mcp__framx__shots": 1,
+    "mcp__framx__frames": 6,
+    "mcp__framx__plan_cuts": 2,
     "Bash:ffmpeg": 2,
-    "mcp__vidx__fix_words": 1,
-    "mcp__vidx__render": 6,
-    "mcp__vidx__check_video": 4,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__render": 6,
+    "mcp__framx__check_video": 4,
     "Bash": 1
    },
    "tokens_in": 2192332,
@@ -273,22 +273,22 @@
   },
   {
    "task": "sports-montage",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 5.4,
    "exit": 0,
    "turns": 44,
    "tool_calls": 43,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 4,
-    "mcp__vidx__index_video": 2,
-    "mcp__vidx__music": 1,
-    "mcp__vidx__shots": 18,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 4,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__music": 1,
+    "mcp__framx__shots": 18,
     "Bash:ffmpeg": 5,
-    "mcp__vidx__render": 4,
-    "mcp__vidx__frames": 5,
-    "mcp__vidx__check_video": 1,
+    "mcp__framx__render": 4,
+    "mcp__framx__frames": 5,
+    "mcp__framx__check_video": 1,
     "Bash": 1
    },
    "tokens_in": 2275209,
@@ -357,25 +357,25 @@
   },
   {
    "task": "ted-linkedin",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 10.5,
    "exit": 0,
    "turns": 28,
    "tool_calls": 27,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 3,
-    "mcp__vidx__frames": 4,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__plan_cuts": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 3,
+    "mcp__framx__frames": 4,
+    "mcp__framx__shots": 1,
+    "mcp__framx__plan_cuts": 2,
     "Bash:ffmpeg": 1,
-    "mcp__vidx__render": 5,
-    "mcp__vidx__check_video": 4,
+    "mcp__framx__render": 5,
+    "mcp__framx__check_video": 4,
     "Bash": 1,
-    "mcp__vidx__fix_words": 2
+    "mcp__framx__fix_words": 2
    },
    "tokens_in": 1205654,
    "tokens_out": 15334,
@@ -425,27 +425,27 @@
   },
   {
    "task": "tim-short-music",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 21.5,
    "exit": 0,
    "turns": 54,
    "tool_calls": 53,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 3,
-    "mcp__vidx__index_video": 3,
-    "mcp__vidx__music": 1,
-    "mcp__vidx__transcript": 6,
-    "mcp__vidx__frames": 9,
-    "mcp__vidx__shots": 4,
-    "mcp__vidx__plan_cuts": 3,
-    "mcp__vidx__render": 9,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 3,
+    "mcp__framx__index_video": 3,
+    "mcp__framx__music": 1,
+    "mcp__framx__transcript": 6,
+    "mcp__framx__frames": 9,
+    "mcp__framx__shots": 4,
+    "mcp__framx__plan_cuts": 3,
+    "mcp__framx__render": 9,
     "Bash:python": 5,
     "Bash": 3,
     "Bash:ffmpeg": 1,
-    "mcp__vidx__check_video": 3,
-    "mcp__vidx__fix_words": 1
+    "mcp__framx__check_video": 3,
+    "mcp__framx__fix_words": 1
    },
    "tokens_in": 4598622,
    "tokens_out": 82159,
@@ -493,23 +493,23 @@
   },
   {
    "task": "tim-tiktok",
-   "arm": "vidx",
+   "arm": "framx",
    "minutes": 12.3,
    "exit": 0,
    "turns": 41,
    "tool_calls": 40,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 3,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 3,
     "Bash:ffmpeg": 2,
-    "mcp__vidx__frames": 9,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__render": 10,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__check_video": 5,
+    "mcp__framx__frames": 9,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__render": 10,
+    "mcp__framx__shots": 1,
+    "mcp__framx__check_video": 5,
     "Bash:python": 2,
     "Bash": 1
    },
@@ -962,23 +962,23 @@
   },
   {
    "task": "greta-square",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 6.1,
    "exit": 0,
    "turns": 17,
    "tool_calls": 16,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__frames": 3,
-    "mcp__vidx__render": 2,
-    "mcp__vidx__check_video": 2,
-    "mcp__vidx__fix_words": 1
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__frames": 3,
+    "mcp__framx__render": 2,
+    "mcp__framx__check_video": 2,
+    "mcp__framx__fix_words": 1
    },
    "tokens_in": 464634,
    "tokens_out": 4939,
@@ -1026,25 +1026,25 @@
   },
   {
    "task": "keynote-exact",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 10.5,
    "exit": 0,
    "turns": 22,
    "tool_calls": 21,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 4,
-    "mcp__vidx__search": 1,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__frames": 2,
-    "mcp__vidx__fix_words": 1,
-    "mcp__vidx__render": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 4,
+    "mcp__framx__search": 1,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__frames": 2,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__render": 2,
     "Read": 1,
-    "mcp__vidx__check_video": 1,
+    "mcp__framx__check_video": 1,
     "Bash": 1,
     "Bash:ffmpeg": 1
    },
@@ -1092,22 +1092,22 @@
   },
   {
    "task": "mandarin-vertical",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 3.2,
    "exit": 0,
    "turns": 13,
    "tool_calls": 12,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__render": 2,
-    "mcp__vidx__check_video": 1,
-    "mcp__vidx__frames": 1
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 2,
+    "mcp__framx__check_video": 1,
+    "mcp__framx__frames": 1
    },
    "tokens_in": 369290,
    "tokens_out": 7977,
@@ -1157,24 +1157,24 @@
   },
   {
    "task": "panel-exchange",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 11.9,
    "exit": 0,
    "turns": 28,
    "tool_calls": 27,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 2,
-    "mcp__vidx__transcript": 5,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__frames": 3,
-    "mcp__vidx__plan_cuts": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__transcript": 5,
+    "mcp__framx__shots": 1,
+    "mcp__framx__frames": 3,
+    "mcp__framx__plan_cuts": 1,
     "Bash:ffmpeg": 3,
-    "mcp__vidx__fix_words": 1,
-    "mcp__vidx__render": 3,
-    "mcp__vidx__check_video": 2,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 2,
     "Bash": 2
    },
    "tokens_in": 1685342,
@@ -1228,21 +1228,21 @@
   },
   {
    "task": "sports-montage",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 5.4,
    "exit": 0,
    "turns": 33,
    "tool_calls": 32,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__music": 2,
-    "mcp__vidx__index_video": 2,
-    "mcp__vidx__shots": 11,
-    "mcp__vidx__render": 4,
-    "mcp__vidx__check_video": 3,
-    "mcp__vidx__frames": 4,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__music": 2,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__shots": 11,
+    "mcp__framx__render": 4,
+    "mcp__framx__check_video": 3,
+    "mcp__framx__frames": 4,
     "Bash:python": 1,
     "Bash": 1
    },
@@ -1319,22 +1319,22 @@
   },
   {
    "task": "ted-linkedin",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 16.2,
    "exit": 0,
    "turns": 25,
    "tool_calls": 24,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 2,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__frames": 5,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__render": 5,
-    "mcp__vidx__check_video": 3,
-    "mcp__vidx__shots": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__frames": 5,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__render": 5,
+    "mcp__framx__check_video": 3,
+    "mcp__framx__shots": 1,
     "Bash:ffmpeg": 1
    },
    "tokens_in": 1227837,
@@ -1383,24 +1383,24 @@
   },
   {
    "task": "tim-short-music",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 10.5,
    "exit": 0,
    "turns": 32,
    "tool_calls": 31,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 3,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__music": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__render": 6,
-    "mcp__vidx__frames": 9,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 3,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__music": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__render": 6,
+    "mcp__framx__frames": 9,
     "Bash:ffmpeg": 1,
-    "mcp__vidx__check_video": 3
+    "mcp__framx__check_video": 3
    },
    "tokens_in": 1728291,
    "tokens_out": 48080,
@@ -1448,22 +1448,22 @@
   },
   {
    "task": "tim-tiktok",
-   "arm": "vidx-after-fixes",
+   "arm": "framx-after-fixes",
    "minutes": 14.5,
    "exit": 0,
    "turns": 29,
    "tool_calls": 28,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__shots": 2,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__render": 6,
-    "mcp__vidx__frames": 8,
-    "mcp__vidx__check_video": 4
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__shots": 2,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__render": 6,
+    "mcp__framx__frames": 8,
+    "mcp__framx__check_video": 4
    },
    "tokens_in": 1509306,
    "tokens_out": 37906,
@@ -1511,22 +1511,22 @@
   },
   {
    "task": "greta-square",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 6.6,
    "exit": 0,
    "turns": 28,
    "tool_calls": 27,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 3,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__frames": 4,
-    "mcp__vidx__render": 3,
-    "mcp__vidx__check_video": 4,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 3,
+    "mcp__framx__shots": 1,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__frames": 4,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 4,
     "Bash:ffmpeg": 7
    },
    "tokens_in": 884239,
@@ -1575,22 +1575,22 @@
   },
   {
    "task": "keynote-exact",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 11.2,
    "exit": 0,
    "turns": 26,
    "tool_calls": 25,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 5,
-    "mcp__vidx__frames": 3,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__fix_words": 2,
-    "mcp__vidx__render": 4,
-    "mcp__vidx__check_video": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 5,
+    "mcp__framx__frames": 3,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__fix_words": 2,
+    "mcp__framx__render": 4,
+    "mcp__framx__check_video": 2,
     "Bash": 1,
     "Bash:ffmpeg": 2
    },
@@ -1640,22 +1640,22 @@
   },
   {
    "task": "mandarin-vertical",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 5.6,
    "exit": 0,
    "turns": 19,
    "tool_calls": 18,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 3,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__frames": 3,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__render": 3,
-    "mcp__vidx__check_video": 2
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 3,
+    "mcp__framx__shots": 1,
+    "mcp__framx__frames": 3,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 2
    },
    "tokens_in": 529865,
    "tokens_out": 10516,
@@ -1705,23 +1705,23 @@
   },
   {
    "task": "panel-exchange",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 19.6,
    "exit": 0,
    "turns": 51,
    "tool_calls": 50,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 8,
-    "mcp__vidx__shots": 2,
-    "mcp__vidx__frames": 13,
-    "mcp__vidx__plan_cuts": 6,
-    "mcp__vidx__fix_words": 3,
-    "mcp__vidx__render": 7,
-    "mcp__vidx__check_video": 5,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 8,
+    "mcp__framx__shots": 2,
+    "mcp__framx__frames": 13,
+    "mcp__framx__plan_cuts": 6,
+    "mcp__framx__fix_words": 3,
+    "mcp__framx__render": 7,
+    "mcp__framx__check_video": 5,
     "Read": 1,
     "Bash": 1
    },
@@ -1771,20 +1771,20 @@
   },
   {
    "task": "sports-montage",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 3.2,
    "exit": 0,
    "turns": 25,
    "tool_calls": 24,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 3,
-    "mcp__vidx__music": 1,
-    "mcp__vidx__index_video": 2,
-    "mcp__vidx__shots": 13,
-    "mcp__vidx__render": 2,
-    "mcp__vidx__check_video": 1
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 3,
+    "mcp__framx__music": 1,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__shots": 13,
+    "mcp__framx__render": 2,
+    "mcp__framx__check_video": 1
    },
    "tokens_in": 685721,
    "tokens_out": 13767,
@@ -1856,21 +1856,21 @@
   },
   {
    "task": "ted-linkedin",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 14.8,
    "exit": 0,
    "turns": 35,
    "tool_calls": 34,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 3,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__frames": 9,
-    "mcp__vidx__render": 5,
-    "mcp__vidx__check_video": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 3,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__frames": 9,
+    "mcp__framx__render": 5,
+    "mcp__framx__check_video": 2,
     "Bash:python": 8,
     "Bash:ffmpeg": 1
    },
@@ -1922,25 +1922,25 @@
   },
   {
    "task": "tim-short-music",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 12.9,
    "exit": 0,
    "turns": 44,
    "tool_calls": 43,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__music": 1,
-    "mcp__vidx__transcript": 4,
-    "mcp__vidx__frames": 7,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__render": 6,
-    "mcp__vidx__shots": 4,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__music": 1,
+    "mcp__framx__transcript": 4,
+    "mcp__framx__frames": 7,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 6,
+    "mcp__framx__shots": 4,
     "Bash:ffmpeg": 1,
     "Bash:python": 7,
-    "mcp__vidx__check_video": 3,
+    "mcp__framx__check_video": 3,
     "Bash": 4
    },
    "tokens_in": 3429025,
@@ -1989,22 +1989,22 @@
   },
   {
    "task": "tim-tiktok",
-   "arm": "vidx-new-captions",
+   "arm": "framx-new-captions",
    "minutes": 17.3,
    "exit": 0,
    "turns": 31,
    "tool_calls": 30,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__frames": 8,
-    "mcp__vidx__render": 7,
-    "mcp__vidx__check_video": 6
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__frames": 8,
+    "mcp__framx__render": 7,
+    "mcp__framx__check_video": 6
    },
    "tokens_in": 1865479,
    "tokens_out": 43137,
@@ -2054,25 +2054,25 @@
   },
   {
    "task": "ted-linkedin",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 10.1,
    "exit": 0,
    "turns": 27,
    "tool_calls": 26,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__frames": 7,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__fix_words": 1,
-    "mcp__vidx__render": 5,
-    "mcp__vidx__shots": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__frames": 7,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__render": 5,
+    "mcp__framx__shots": 1,
     "Bash:ffmpeg": 2,
     "Bash": 2,
-    "mcp__vidx__check_video": 1
+    "mcp__framx__check_video": 1
    },
    "tokens_in": 1302788,
    "tokens_out": 24143,
@@ -2091,7 +2091,7 @@
    },
    "score": {
     "task": "ted-linkedin",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1080,
@@ -2122,21 +2122,21 @@
   },
   {
    "task": "tim-tiktok",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 12.9,
    "exit": 0,
    "turns": 28,
    "tool_calls": 27,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 2,
-    "mcp__vidx__frames": 6,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__render": 7,
-    "mcp__vidx__check_video": 6
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__frames": 6,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 7,
+    "mcp__framx__check_video": 6
    },
    "tokens_in": 1518124,
    "tokens_out": 32722,
@@ -2155,7 +2155,7 @@
    },
    "score": {
     "task": "tim-tiktok",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1080,
@@ -2188,21 +2188,21 @@
   },
   {
    "task": "greta-square",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 3.0,
    "exit": 0,
    "turns": 11,
    "tool_calls": 10,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 1,
-    "mcp__vidx__frames": 2,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__render": 1,
-    "mcp__vidx__check_video": 1
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 1,
+    "mcp__framx__frames": 2,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 1,
+    "mcp__framx__check_video": 1
    },
    "tokens_in": 287451,
    "tokens_out": 3467,
@@ -2221,7 +2221,7 @@
    },
    "score": {
     "task": "greta-square",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1080,
@@ -2252,21 +2252,21 @@
   },
   {
    "task": "keynote-exact",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 8.0,
    "exit": 0,
    "turns": 17,
    "tool_calls": 16,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 4,
-    "mcp__vidx__plan_cuts": 2,
-    "mcp__vidx__frames": 2,
-    "mcp__vidx__render": 2,
-    "mcp__vidx__check_video": 1
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 4,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__frames": 2,
+    "mcp__framx__render": 2,
+    "mcp__framx__check_video": 1
    },
    "tokens_in": 737651,
    "tokens_out": 7171,
@@ -2285,7 +2285,7 @@
    },
    "score": {
     "task": "keynote-exact",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1920,
@@ -2314,25 +2314,25 @@
   },
   {
    "task": "panel-exchange",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 16.5,
    "exit": 0,
    "turns": 34,
    "tool_calls": 33,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 5,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__frames": 6,
-    "mcp__vidx__plan_cuts": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 5,
+    "mcp__framx__shots": 1,
+    "mcp__framx__frames": 6,
+    "mcp__framx__plan_cuts": 2,
     "Bash:ffmpeg": 3,
-    "mcp__vidx__render": 6,
+    "mcp__framx__render": 6,
     "Read": 1,
-    "mcp__vidx__fix_words": 1,
-    "mcp__vidx__check_video": 3
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__check_video": 3
    },
    "tokens_in": 2482043,
    "tokens_out": 55463,
@@ -2351,7 +2351,7 @@
    },
    "score": {
     "task": "panel-exchange",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1080,
@@ -2382,23 +2382,23 @@
   },
   {
    "task": "mandarin-vertical",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 5.1,
    "exit": 0,
    "turns": 23,
    "tool_calls": 22,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 1,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__transcript": 4,
-    "mcp__vidx__shots": 1,
-    "mcp__vidx__plan_cuts": 4,
-    "mcp__vidx__frames": 3,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 4,
+    "mcp__framx__shots": 1,
+    "mcp__framx__plan_cuts": 4,
+    "mcp__framx__frames": 3,
     "Bash:ffmpeg": 1,
-    "mcp__vidx__render": 3,
-    "mcp__vidx__check_video": 2
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 2
    },
    "tokens_in": 795071,
    "tokens_out": 15075,
@@ -2417,7 +2417,7 @@
    },
    "score": {
     "task": "mandarin-vertical",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1080,
@@ -2450,22 +2450,22 @@
   },
   {
    "task": "sports-montage",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 6.6,
    "exit": 0,
    "turns": 39,
    "tool_calls": 38,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 3,
-    "mcp__vidx__music": 1,
-    "mcp__vidx__index_video": 2,
-    "mcp__vidx__shots": 16,
-    "mcp__vidx__frames": 5,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 3,
+    "mcp__framx__music": 1,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__shots": 16,
+    "mcp__framx__frames": 5,
     "Bash:ffmpeg": 3,
-    "mcp__vidx__render": 3,
-    "mcp__vidx__check_video": 2,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 2,
     "Bash": 1
    },
    "tokens_in": 1779087,
@@ -2485,7 +2485,7 @@
    },
    "score": {
     "task": "sports-montage",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1920,
@@ -2539,24 +2539,24 @@
   },
   {
    "task": "tim-short-music",
-   "arm": "vidx-own-looks",
+   "arm": "framx-own-looks",
    "minutes": 4.9,
    "exit": 0,
    "turns": 20,
    "tool_calls": 19,
    "tools": {
     "ToolSearch": 1,
-    "mcp__vidx__profile": 1,
-    "mcp__vidx__media": 2,
-    "mcp__vidx__index_video": 1,
-    "mcp__vidx__music": 1,
-    "mcp__vidx__transcript": 3,
-    "mcp__vidx__frames": 3,
-    "mcp__vidx__plan_cuts": 1,
-    "mcp__vidx__render": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__music": 1,
+    "mcp__framx__transcript": 3,
+    "mcp__framx__frames": 3,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 2,
     "Bash:python": 2,
     "Read": 1,
-    "mcp__vidx__check_video": 1
+    "mcp__framx__check_video": 1
    },
    "tokens_in": 802352,
    "tokens_out": 15285,
@@ -2575,7 +2575,7 @@
    },
    "score": {
     "task": "tim-short-music",
-    "arm": "vidx",
+    "arm": "framx",
     "delivered": true,
     "size": [
      1080,
@@ -2606,12 +2606,12 @@
   }
  ],
  "transcript_judge": {
-  "vidx_vs_bare": {
+  "framx_vs_bare": {
    "ted-linkedin": {
     "winner": "bare",
     "votes": [
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "bare",
       "why": "B opens with a self-contained hook about originality and the willingness to be wrong. A opens with an unexplained “they,” so viewers have to infer who the speaker means. B builds from its opening claim to the critique of education and ends on the talk’s central argument."
      },
@@ -2631,23 +2631,23 @@
       "why": "A opens with the exaggerated praise and immediately undercuts it, so the joke lands before viewers need any backstory. It ends by naming procrastination, giving viewers the topic of the talk. B’s opening “And they say” sounds like a sentence carried over from the setup."
      },
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "bare",
       "why": "B opens directly on the boast, making the immediate reversal a stronger hook. The next line gives viewers enough context to understand the thesis joke, and the final sentence completes the speaker’s transition to procrastination."
      }
     ]
    },
    "greta-square": {
-    "winner": "vidx",
+    "winner": "framx",
     "votes": [
      {
-      "first_shown": "vidx",
-      "verdict_for": "vidx",
+      "first_shown": "framx",
+      "verdict_for": "framx",
       "why": "“This is all wrong” immediately gives viewers a reason to keep watching, and “I shouldn’t be up here” leads naturally into the challenge about looking to young people for hope. Both clips land on the same forceful closing line."
      },
      {
       "first_shown": "bare",
-      "verdict_for": "vidx",
+      "verdict_for": "framx",
       "why": "“This is all wrong” hooks the viewer immediately, and “I shouldn’t be up here” sets up the challenge to the audience. A’s opening sounds more like a continuation of an earlier thought. Both preserve the forceful buildup and end on a complete thought."
      }
     ]
@@ -2661,7 +2661,7 @@
       "why": "A gets to the React Foundation announcement faster, explains why it matters, and ends with a direct invitation to help shape React’s future. B adds useful context about Meta’s stewardship, but its opening takes longer to reach the news and its closing fragment lands less cleanly."
      },
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "bare",
       "why": "B gets to the React Foundation announcement faster, explains why it matters for viewers new to the keynote, and ends with a complete invitation to help shape its future. A adds useful context about Meta’s stewardship, but its final aside weakens the ending."
      }
@@ -2676,23 +2676,23 @@
       "why": "A opens with a complete point about constrained AI agents, then gives viewers a reason to keep watching with the speaker’s admission that they’d been wrong twice. B starts with a continuation and includes a distracting time check. Both end on the same complete thought, and neither shows a substantive exchange between two panelists."
      },
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "bare",
       "why": "B finishes the opening point about constrained agents and moves cleanly into the admission that the speaker was twice surprised by which products took off. A has an abrupt interruption at that transition. Both end on the same complete thought, and neither transcript clearly establishes a back-and-forth between two panelists."
      }
     ]
    },
    "mandarin-vertical": {
-    "winner": "vidx",
+    "winner": "framx",
     "votes": [
      {
       "first_shown": "bare",
-      "verdict_for": "vidx",
+      "verdict_for": "framx",
       "why": "B introduces the zoo rules story, explains what makes it eerie, and ends with its spread online. A has a stronger hook in the rabbit rule, but opens with a section heading and cuts off after introducing the first of two forms."
      },
      {
-      "first_shown": "vidx",
-      "verdict_for": "vidx",
+      "first_shown": "framx",
+      "verdict_for": "framx",
       "why": "A introduces the zoo rulebooks, explains how their contradictory rules create an eerie world, and closes with how the story spread. B’s laughing-rabbit rule is a stronger hook, but the clip opens with “Section Two” and ends after introducing only the first of two forms."
      }
     ]
@@ -2701,7 +2701,7 @@
     "winner": "bare",
     "votes": [
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "bare",
       "why": "The life calendar gives viewers a concrete idea to keep watching for. Tim Urban immediately explains what it is, connects it to procrastination, and ends with a joke that pays off the message. A has a funny thesis story, but it opens mid-sentence and ends by starting a new topic."
      },
@@ -2713,12 +2713,12 @@
     ]
    }
   },
-  "vidx_after_fixes_vs_bare": {
+  "framx_after_fixes_vs_bare": {
    "ted-linkedin": {
     "winner": "same",
     "votes": [
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "same",
       "why": "Both clips contain the same spoken edit. They open with a clear hook about originality and the willingness to be wrong, build a self-contained argument, and end on the speaker’s conclusion that education can erode creativity."
      },
@@ -2738,7 +2738,7 @@
       "why": "A opens on the thesis joke and delivers the reversal immediately. B gives the joke more setup, but starts with a phone call already in progress and ends just as the speaker changes topics. A’s closing line completes a thought."
      },
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "bare",
       "why": "B opens with the boast and immediately undercuts it. The next line explains that he’s talking about his thesis, so the joke works without the earlier setup. The clip ends on a complete thought about why he started writing about procrastination."
      }
@@ -2748,7 +2748,7 @@
     "winner": "same",
     "votes": [
      {
-      "first_shown": "vidx",
+      "first_shown": "framx",
       "verdict_for": "same",
       "why": "Both clips use the same passage. The opening sets up the criticism, the repeated “How dare you?” gives it force, and the final line lands on a complete thought."
      },
@@ -2760,46 +2760,46 @@
     ]
    },
    "keynote-exact": {
-    "winner": "vidx",
+    "winner": "framx",
     "votes": [
      {
       "first_shown": "bare",
-      "verdict_for": "vidx",
+      "verdict_for": "framx",
       "why": "B gets to the announcement quickly, explains Meta’s role so a new viewer understands why React needs an independent home, and ends on a clear thank-you. A opens a little more cleanly, but its long list of supporters makes the closing invitation harder to follow."
      },
      {
-      "first_shown": "vidx",
-      "verdict_for": "vidx",
+      "first_shown": "framx",
+      "verdict_for": "framx",
       "why": "Both clips announce the React Foundation up front. A gives new viewers the context they need by explaining Meta’s role and why React needs a long-term home. It also closes naturally with a thank-you, while B opens on a segue and ends with a sponsor list and a less focused invitation."
      }
     ]
    },
    "panel-exchange": {
-    "winner": "vidx",
+    "winner": "framx",
     "votes": [
      {
       "first_shown": "bare",
-      "verdict_for": "vidx",
+      "verdict_for": "framx",
       "why": "B captures a clear handoff between panelists and lands on a concrete surprise: companies are recruiting from gaming to find GPU expertise. Its opening leans on prior context, but the reply stands on its own and ends with a clear takeaway. A has a strong anecdote, but it’s a single speaker’s monologue."
      },
      {
-      "first_shown": "vidx",
-      "verdict_for": "vidx",
+      "first_shown": "framx",
+      "verdict_for": "framx",
       "why": "A delivers a clear exchange between two panelists. The handoff is quick, the detail about companies recruiting GPU talent from gaming gives viewers a reason to keep watching, and the reply lands on a clear takeaway about why SRE matters more. B has a strong anecdote, but it plays as a monologue and ends on the speaker’s earlier expectation."
      }
     ]
    },
    "mandarin-vertical": {
-    "winner": "vidx",
+    "winner": "framx",
     "votes": [
      {
       "first_shown": "bare",
-      "verdict_for": "vidx",
+      "verdict_for": "framx",
       "why": "B introduces 规则怪谈 so a new viewer can follow, then uses the eerie zoo rule to create suspense and ends on a complete takeaway. A opens with a section heading that assumes prior context and cuts off after introducing the first of two forms."
      },
      {
-      "first_shown": "vidx",
-      "verdict_for": "vidx",
+      "first_shown": "framx",
+      "verdict_for": "framx",
       "why": "A introduces 规则怪谈 so a new viewer can follow the eerie zoo excerpt, then closes with a takeaway about conflicting rules. B opens with a section heading that assumes prior context and ends after introducing only the first of two forms."
      }
     ]
@@ -2808,8 +2808,8 @@
     "winner": "split",
     "votes": [
      {
-      "first_shown": "vidx",
-      "verdict_for": "vidx",
+      "first_shown": "framx",
+      "verdict_for": "framx",
       "why": "A hooks viewers immediately with 90 pages in 72 hours, then delivers a self-contained story with a clear comic payoff. Its final pivot to Urban’s writing career is abrupt, but the thesis story is already complete. B closes cleanly, but “one last thing” opens like a continuation of the talk, and the point lands best when viewers can see the calendar."
      },
      {
@@ -2822,12 +2822,12 @@
   }
  },
  "visual_review": {
-  "vidx_vs_bare": [
+  "framx_vs_bare": [
    {
     "task": "greta-square",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions are boxed TV-subtitle style and small for a phone feed: the text is about 45px tall on the 1080 frame, about 4% of the height, in a regular weight. Readable, but it looks like broadcast subtitles, not a social caption.",
       "Two-line captions break in awkward places and leave a dangling word at the end of a line: frame 6 (12.5s) 'You have stolen / my dreams and my', frame 14 (32.5s) 'And all you can talk / about is money and'. Frame 3 (5s) 'Yet, you all come to us' also ends mid-thought.",
@@ -2860,7 +2860,7 @@
     "task": "greta-square",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions are fairly small for a phone feed. Cap height is about 3.5% of frame height (roughly 40px at 1080), in a boxed lower-third on every frame. Readable, but noticeably smaller than B's.",
       "Caption line breaks end on dangling words: frame 6 (12.5s) 'You have stolen / my dreams and my' and frame 14 (32.5s) 'And all you can talk / about is money and'. These are harder to read at a glance.",
@@ -2890,7 +2890,7 @@
     "task": "mandarin-vertical",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "No people in any frame (audio-only reading), and nothing replaces them: all 16 frames are the same flat navy card with no moving element, so only the caption text changes for 40 s. It reads as a placeholder, not a finished post.",
       "Frames 9-10 (about 20-22.5 s): no caption at all, just the static title on an empty card. That is about 5 s of dead screen where viewers will swipe.",
@@ -2925,7 +2925,7 @@
     "task": "mandarin-vertical",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions missing in frames 9 and 10 (about t=20.0s and 22.5s): two samples in a row with no caption, so there is a gap of at least 2.5s and up to about 7.5s with no caption. I can't hear the audio, so it is either speech without captions or a long dead pause in a 40s clip.",
       "The picture never changes in any of the 16 frames: the same flat dark card, the same title and the same subtitle, with only the caption text changing. Nothing moves on screen for 40 seconds.",
@@ -2971,7 +2971,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "The blur fill is a giant blurred copy of the frame. It shows a large out-of-focus forehead behind the title in every frame (e.g. frames 1-8) and a light-grey blurred shirt column under the captions. It reads as a smudge and makes the clip look like a low-effort repost.",
       "Hard horizontal seams where the sharp 4:3 window (about y 555-1365) meets the blur fill, visible above the speaker's head and below his chest in every frame, e.g. frame 6 (12.5 s).",
@@ -3004,7 +3004,7 @@
      "captions": 3,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "Blurred bars: about 58% of the frame is a blurred, enlarged copy of the shot, about 29% at the top and 29% at the bottom. The sharp picture is only a band of about 42% in the middle. This shows in all 18 frames.",
       "The top blurred band shows a large out-of-focus 'ghost' of the speaker's head behind the title card, which reads as a double image. Clearest in frames 1-8 and 13-18.",
@@ -3024,8 +3024,8 @@
    {
     "task": "tim-tiktok",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frames 5-7 (row 1, about 10-16 s, roughly a quarter of the clip): naive center crop of the wide stage shot. The speaker is a small figure about 20% of frame height, the top half is dark empty screen, and the slide is sliced at the left edge with its 'Thesis Due' label cut off.",
       "Frame 3 (cut at 5.2 s to 6.33 s): a 1.1 s back-of-hall wide shot with the speaker a speck and the red TED logo clipped at the left edge. It reads as a flash insert between two close-ups.",
@@ -3062,7 +3062,7 @@
     "task": "tim-tiktok",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Wide stage shots are center-cropped from 16:9 and upscaled. In frames 5-7 (10.0s, 12.5s, 15.0s) the image is soft and the speaker is a tiny figure (about 15% of frame height) for roughly 7.5 seconds.",
       "The crop cuts the slide at the left edge: only a sliver showing 'Thesis Due' is left in frames 5-7 (10.0-15.0s) and frame 12 (27.5s). It also cuts the red TED logo at the left edge in frame 3 (5.0s).",
@@ -3110,7 +3110,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "Framing (all 24 frames): the same unchanged program feed as A, with the speaker tiny in the lower-left picture-in-picture and the slide dominant. Nothing is punched in.",
       "Captions are a single line centred on the full 1920 frame, not on the free area to the right of the speaker inset, so long lines run into the inset. The left words sit on the inset border or over the cream lectern in frames 3 and 4 (t=5, 7.5, 'I'm incredibly'), frame 5 (t=10, 'For nearly'), frame 6 (t=12.5), frame 8 (t=17.5), frames 11 to 14 (t=25 to 32.5), frames 17 to 24 (t=40 to 57.5).",
@@ -3143,7 +3143,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "The captions are one-line strings centred on the full 1920 frame, with no allowance for the speaker inset. Longer lines run left into the speaker inset and its podium: frame 3 (5s) 'I'm incredibly...', frame 4 (7.5s), frame 5 (10s) 'For nearly...', frame 11 (25s) 'But as React...', frame 12 (27.5s), frame 13 (30s) 'software history...', frame 14 (32.5s) 'built for...', frame 17 (40s) 'It gives...', frame 18 (42.5s) 'any one...', frames 19-20 (45-47.5s) 'longer just...', frames 21-22 (50-52.5s) 'and now with you...', frame 24 (57.5s) 'intuitive...'.",
       "Frames 3 and 22 (5s and 52.5s): the first letters ('I'm', 'and') sit on the bright cream podium. White on cream has poor contrast there, and those words are hard to read.",
@@ -3163,7 +3163,7 @@
     "task": "panel-exchange",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions sit too low in every frame. The box is at about 82-89% of frame height (roughly y 1575-1710 px of 1920), and two-line cards reach up to about y 1490 (frames 9, 12, 13, 14, 18). That is where TikTok, Reels and Shorts draw the username, description and audio line, so the captions will be covered on all three platforms.",
       "Wide one-line caption boxes run to about x 970 px, under the right-hand button rail: frame 1 (0s) 'And I think like a lot', frame 15 (35s) and frame 16 (37.5s).",
@@ -3198,7 +3198,7 @@
     "task": "panel-exchange",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions sit low, at about 78-89% of frame height (y about 1500-1700 of 1920) in every frame, inside the band that Reels, TikTok and Shorts cover with the username, description and buttons. On a phone feed the captions would be partly hidden.",
       "Shot scale changes across the only cut (7.53 s). Jerry (frames 1-3) is framed loose with a lot of headroom, so his head is about 25-30% smaller than Mike's after the cut (cut frame, frames 4-18). The two shots do not match.",
@@ -3249,7 +3249,7 @@
      "captions": 4,
      "overall": 3
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "7.5 s: a corrupted frame. An extreme close-up of the helmet and face breaks into orange blotches and heavy blocking. The face is unreadable, and the frame would not pass as intentional.",
       "The 4:3 skate footage is cropped and enlarged to fill 16:9, which is a heavy enlargement of SD material. Frame 0 and the 1.0 s cut show the skater as a motion-blurred blob, and 15 s shows him as a smeared figure on a brown ramp.",
@@ -3283,7 +3283,7 @@
      "captions": 5,
      "overall": 3
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "7.5s: the 4:3 archive footage is cropped and over-zoomed into an extreme close-up of a helmet and cheek. The picture breaks into large posterized, blocky compression mush and the face is cut by the frame edges, with no eyes visible. It looks like a broken frame and is the worst single frame in either clip.",
       "12.5s: a tight face close-up. The chin and lower mouth are cut by the bottom edge, the top of the helmet by the top edge, and the ear by the left edge. The upscale is soft.",
@@ -3304,8 +3304,8 @@
    {
     "task": "tim-short-music",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "0.0s (frame 1, until the cut at 2.33s): the Short opens on a letterboxed slide, an almost empty graph on a grey blur band. The axis labels ('Thesis Assigned', 'Thesis Due', 'WORK PER DAY') are far too small to read on a phone, there is no speaker and no caption. It is a weak first frame for a Short.",
       "25.3s to 25.57s (cuts-A frames 2 and 3): a 0.27s flash of a far-back wide auditorium shot sits between two near-identical close-ups. The caption disappears during the flash, and 'That did not happen.' (already on screen at 25.0s) is back on screen after it. This reads as a glitch.",
@@ -3338,8 +3338,8 @@
    {
     "task": "tim-short-music",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "0.27 s flash shot at 25.30-25.57 s (cuts-A): the 25.0 s close-up ('That did not happen.') cuts to a letterboxed wide audience shot with blurred fill and no caption, then cuts back to the same close-up and the same caption. It reads as a flicker.",
       "Mixed framing modes across shots: tight full-bleed crop for most of the clip, but 16:9 letterbox on blurred fill at 0.0 s (slide) and at 27.5 s and 30.0 s (wide stage shots). The picture occupies only about 32% of the frame height there, and the speaker is a few pixels tall at 27.5 s and 30.0 s.",
@@ -3371,12 +3371,12 @@
     "why": "A uses the vertical frame properly: in about 14 of its 16 content samples the speaker fills the 1080x1920 frame, with a clear face and legible, consistent caption boxes. B is a horizontal video dropped into a vertical frame. For the whole clip the picture is a strip about one third of the frame height between blurred bars, and the speaker is tiny in most shots, which is the main failure for a Short. B does have a better end card and captions placed higher, safely clear of the Shorts overlay, but that does not outweigh the framing. A still needs fixes before posting: the 0.27 s flash shot at 25.3 s, the letterboxed wide shots and slide at 0.0 s, 27.5 s and 30.0 s, the missing caption on the opening slide, the soft upscaled picture and the tiny end-card subtitle. Even so, it is the clearly better one to post."
    }
   ],
-  "vidx_after_fixes_vs_bare": [
+  "framx_after_fixes_vs_bare": [
    {
     "task": "greta-square",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions are small and thin for a 1080x1080 feed post: about 40 px tall, roughly 14 pt on a phone, with a light outline (all frames, e.g. frame 1 at 0 s, frame 8 at 17.5 s)",
       "Single caption lines run almost edge to edge with only about 3% side margin: frame 6 at 12.5 s ('You have stolen my dreams and my'), frame 7 at 15 s, frame 8 at 17.5 s",
@@ -3407,7 +3407,7 @@
     "task": "greta-square",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions are small and in regular weight: about 40px type on a 1080 frame, roughly two thirds the size of B's. They will read small in a phone feed (every frame).",
       "Long single-line captions run almost the full width, leaving about 9% side margins: frame 6 (12.5s) 'You have stolen my dreams and my' and frames 11-12 (25-27.5s) 'Entire ecosystems are collapsing.'",
@@ -3452,7 +3452,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "Framing (all 24 frames): the same uncropped broadcast layout as A, with the speaker as a small bottom-left inset and no punch-in.",
       "Frames 1-3 (0-5s): the opening 7.5s shows an empty dark slide area across most of the picture. The logo does not appear until frame 4, which makes for a weak first impression.",
@@ -3484,7 +3484,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "0.0, 2.5 and 5.0 s (frames 1-3): the slide panel is completely blank, so the first ~7.5 s are dominated by an empty black rectangle",
       "5.0 s and 7.5 s (frames 3-4): the caption 'I'm incredibly excited to announce that we' starts inside the speaker inset, butting against the podium",
@@ -3506,7 +3506,7 @@
     "task": "mandarin-vertical",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "All 16 frames: neither clip shows any people. It is an audio-only reading on a flat dark-slate card. In A, about 80% of the frame stays empty for all 40 s, with no waveform, image, progress cue or motion in any frame, so it looks like a placeholder or an unfinished render.",
       "All frames: the top title '规则怪谈' is tiny, about 35 px tall at 1080 wide, and sits at y≈225. That is too small to read on a phone, and it falls inside the TikTok/Reels top tab-bar zone, so the overlay would cover it.",
@@ -3536,7 +3536,7 @@
     "task": "mandarin-vertical",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Frames 1 to 16 (whole 40.2 s): the picture is an empty flat slate. Nothing moves except the caption text, so it plays as one frozen frame with nothing to look at for a vertical feed.",
       "Frames 1 to 16: the top label 規則怪谈 / 规则怪谈 is tiny (about 20 px tall at 1080x1920). It is barely readable on a phone and does not work as a title.",
@@ -3568,7 +3568,7 @@
     "task": "panel-exchange",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Wide, loose framing for the whole clip: Tuhin's face is only about 13% of frame width (frames 4-18) and the bottom quarter is busy black-and-white zigzag rug. Faces read small on a phone, and one static wide shot runs for about 37 s.",
       "A sliver of the neighbouring panelist (dark trouser leg and white sneaker) sits on the right edge in frames 4-18. A dark shoe from another panelist cuts in at bottom-left in frames 1-3.",
@@ -3603,7 +3603,7 @@
     "task": "panel-exchange",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Frames 4-18 (about 9-44s): another panelist's dark leg and white sneaker are cut by the right edge, bottom-right corner, all through Tuhin's 37-second shot.",
       "Frames 1-3 (Jerry): a neighbour's dark shoe or leg is cut by the left edge, bottom-left corner.",
@@ -3652,7 +3652,7 @@
      "captions": 5,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "The 4:3 skate footage is punched in to fill 16:9, which magnifies already soft SD video. The skate shots look muddy and blocky (5s, 12.5s, 15s, cuts at 2.0 and 4.0).",
       "17.5s: an extreme crop of an inverted skater. Knee pads and legs fill the frame, the faces of the rider and a second person are chopped by the edges, and the subject can't be read. This is the worst frame in either clip, and it falls in the closing seconds.",
@@ -3672,7 +3672,7 @@
    {
     "task": "sports-montage",
     "lens": "qa",
-    "better": "vidx",
+    "better": "framx",
     "bare": {
      "defects": [
       "Blurred side bars (pillarbox): the skate footage is a 4:3 picture inside the 1920x1080 frame with blurred fill on both sides. This shows in 6 of the 8 contact frames (0, 2.5, 7.5, 12.5, 15 and 17.5 s) and in every skate tile of cuts-A (tiles 1, 4, 6, 8, 10 and 12), so roughly a quarter of the frame width is blur for about half the montage, including the whole last 7.5 s.",
@@ -3688,7 +3688,7 @@
      "captions": 5,
      "overall": 2
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "At 17.5 s the skate shot is cropped into an extreme close-up. The skater's knee pads, arms and face are cut off by the top and right edges, and the picture is very soft from the zoom.",
       "In cuts-B tile 8 (the skate shot after a cut near 7 to 7.5 s) the skater's head and body touch the top edge and are cut, with heavy motion blur.",
@@ -3721,7 +3721,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "Blurred-fill layout. The top band (y 0-418) is a heavily magnified, blurred crop of the top of his own hair. On every frame (1-18) it shows as a large orange-brown smudge floating above his real head, like a second blurry head or a thumb over the lens. It is the most distracting element in the clip.",
       "There are hard horizontal seams with no feather where the sharp band meets the blurred bands (y~418 and y~1494) on every frame. The bottom band is a blurred column of shirt, which looks unfinished.",
@@ -3752,7 +3752,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "All 18 frames: the top ~22% and bottom ~22% of the frame are blurred, heavily magnified copies of the shot. The top band shows an out-of-focus orange hair blob and the bottom band a grey shirt smear. Both meet the sharp middle band at hard horizontal edges (about y 22% and y 78%). These are blurred bars, they read as a rendering artifact, and they take up nearly half the vertical frame.",
       "Frames 3 (~5s) and 5 (~10s): skin-coloured blobs from the hand also appear in the blurred bottom band, which adds to the visual noise.",
@@ -3772,8 +3772,8 @@
    {
     "task": "tim-tiktok",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frame 3 (5.0s): the crop pushes the speaker against the right edge. The back of his head and his ear are cut off, and the left 40% of the frame is empty red and blue backdrop.",
       "Frame 10 (22.5s): the right side of his head is clipped by the right edge, his outstretched hand is cut off at the left edge, and the caption sits across his forearm.",
@@ -3807,8 +3807,8 @@
    {
     "task": "tim-tiktok",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frame 3 (5.0s): speaker pushed against the right edge; the back of his head and ear touch the right border while the left half of the frame is empty red backdrop",
       "Frames 4 (7.5s) and 6 (12.5s): top of the speaker's head cut by the top edge (no headroom in the tight crop)",
@@ -3847,7 +3847,7 @@
     "task": "tim-short-music",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "2.5s: the crop misses the speaker. Most of the frame is empty blue curtain, and only the back of his head, an ear and a shoulder sit on the right edge. His face is out of frame.",
       "5.0s: his face is in profile and pushed hard to the right edge, with no room in front of where he is looking.",
@@ -3883,8 +3883,8 @@
    {
     "task": "tim-short-music",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frame 2 (2.5s): speaker's face cut by the right frame edge. Only a cheek, ear and hair show.",
       "Frame 7 (15s): profile close-up with his nose at or past the left frame edge. No caption on screen.",
@@ -3919,12 +3919,12 @@
     "why": "Both clips have real framing defects, but B's problem runs through the whole clip. Every speech frame in B is a letterboxed 16:9 band with blurred bars over about two thirds of the screen, and the speaker is a small figure in most of it, so it reads as a horizontal talk pasted into a phone frame. A fills the 9:16 frame with close and medium shots for most of its length. Its defects are local: the speaker's face is cut by the frame edge in about 4 of 18 frames (2.5s, 15s, 37.5s, 42.5s), and the end card is weak, at about 1.5s of dim grey text. B is stronger on captions (bold, stroked, word-highlighted and always clear of faces) and has a proper end card of about 5s. Those strengths do not make up for a letterboxed Short. A's face crops and end card would need a fix before posting, but A is the better base to post."
    }
   ],
-  "vidx_new_captions_vs_bare": [
+  "framx_new_captions_vs_bare": [
    {
     "task": "ted-linkedin",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "The top of the head is cut by the frame edge at t=5 (row 1 frame 3), t=15 (frame 7), t=17.5 (frame 8), t=35 (row 2 frame 7) and on the frame just after the 4.57 s cut.",
       "The crop doesn't follow the speaker. At t=17.5 the face is jammed against the right edge with the ear and hair clipped. At t=32.5 and t=35 the face sits in the right half with dead dark space on the left, and at t=0 it is pushed to the left edge.",
@@ -3958,7 +3958,7 @@
     "task": "ted-linkedin",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "The punch-in is too tight. The head touches or is clipped by the side frame edge at frame 1 (0s, left), frame 8 (17.5s, right side of head and ear cut), frame 13 (30s, left), frame 14 (32.5s, right), frame 15 (35s, right) and frame 17 (40s, left).",
       "Almost no headroom: the top of the hair touches the top edge at frame 3 (5s), frame 7 (15s) and frame 15 (35s), and in the cut frame at 4.57s.",
@@ -3991,8 +3991,8 @@
    {
     "task": "tim-tiktok",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frame 4 (7.5s): the 9:16 crop misses the face. The speaker is jammed against the right edge, the side of his head is cut off, and about 60% of the frame is empty red wall on the left.",
       "Frame 2 (2.5s): in this wide stage shot the speaker is a tiny figure, the top ~35% of the frame is a dark stage screen, and a truncated 'Tim' lower-third fragment from that screen shows at the top-right edge.",
@@ -4024,8 +4024,8 @@
    {
     "task": "tim-tiktok",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Every frame is soft and slightly blurry. A 16:9 source was cropped hard and scaled up to fill 1080x1920, and it shows most on the close-ups at 0s and 10s and on the audience shot at 22.5s.",
       "2.5s: the speaker is a tiny figure in a wide shot of the hall. The top third of the frame is the venue screen, where a torso is cut by the right edge and the 'Tim' name text is cut off at the right edge.",
@@ -4059,7 +4059,7 @@
     "task": "greta-square",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Frame 3 (5.0s): unbalanced line break, 'Yet,' sits alone on the top line over a much longer 'you all come to us'; 'us' also runs over the mic stem",
       "Frames 15-16 (35.0-37.5s): one phrase is split across two caption cards ('and fairytales / of eternal' then 'economic growth.'), so 'of eternal' hangs on screen on its own for a beat",
@@ -4092,8 +4092,8 @@
    {
     "task": "greta-square",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frame 3 (5.0s): the caption line break is uneven. 'Yet,' sits alone on line 1 and 'you all come to us' fills line 2.",
       "Frames 15-16 (35.0-37.5s): one phrase is split across two caption cards. 'and fairytales / of eternal' ends on a dangling word, and 'economic growth.' finishes it on the next card.",
@@ -4123,8 +4123,8 @@
    {
     "task": "keynote-exact",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Framing (all 24 frames, same as A): the source wide layout is unchanged. The speaker is a tiny box in the lower left, his face around 50 px tall, with no cuts or reframing on the key moment.",
       "t=0, 2.5 and 5.0: the slide is empty black for about the first 6 to 7 seconds, and the React Foundation logo only appears by t=7.5. That is a weak visual hook for a highlight, where A reveals the logo by t=2.5.",
@@ -4156,8 +4156,8 @@
    {
     "task": "keynote-exact",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frames 1-3 (t=0-5s): the slide panel is empty black, so about half the frame is blank for the first ~7s. This makes a slow opening for a highlight.",
       "All frames: the speaker appears only as a small inset at bottom-left (face about 60 px tall), the same as A. Nothing was reframed for a highlight.",
@@ -4191,8 +4191,8 @@
    {
     "task": "panel-exchange",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Name labels in frames 1-9 ('Jerry Liu - LlamaIndex', 'Tuhin Srivastava - Baseten') are tiny, about 20px cap height at 1080 wide. They are white with a heavy outline on a pale wall, and the outline fills the letter counters, so they will not read on a phone and look unfinished.",
       "Wide shot in every frame. About the top 25% of the frame is blank wall above the speaker's head, and faces fill only about 10% of the frame height, small for vertical video.",
@@ -4225,7 +4225,7 @@
     "task": "panel-exchange",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Jump cut at 20.6 s (frame 8 at about 18.75 s to frame 9 at about 21.25 s, and cuts-A right): Tuhin to Tuhin from the same angle and framing, so his pose visibly jumps. The name label fading back in on frame 9 makes the jump more obvious.",
       "Loose wide framing in all 18 frames: full-body shots with the head starting about 21-25% down the frame, leaving the top quarter as empty wall. Faces are small for a vertical clip (roughly 130 px wide at 1080).",
@@ -4259,7 +4259,7 @@
     "task": "mandarin-vertical",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "No people and no moving element: all 16 frames are the same static slate (title, small grey section label, caption), with an empty band from about 15% to 48% of the height and another across the bottom 30%. It reads as a placeholder, not a designed frame.",
       "Frame 11 (t=25 s) is a dead frame with only the title on screen: no caption and no section label.",
@@ -4291,7 +4291,7 @@
     "task": "mandarin-vertical",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Static picture across the whole clip: a flat dark slate with text only and nothing moving in any of the 16 frames (0 to 37.5s). It reads as a frozen slide, not video.",
       "About half the frame is unused in every frame. The bands between the title and the section label (about 15% to 48% of the height) and below the caption (about 70% to 100%) are empty.",
@@ -4323,7 +4323,7 @@
     "task": "sports-montage",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Skate shots are cropped to fill 16:9 from low-res 4:3 footage: heavy upscale softness and blockiness, worst at 10s and the 11.0s cut (smeared, blocky skater)",
       "Thin black vertical bars stay on the frame edges of the skate shots: right edge at 5s, both edges at 7.5s, left edge at 10s and at the 12.0s cut",
@@ -4357,8 +4357,8 @@
    {
     "task": "sports-montage",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frames 3, 4, 5 and 7 on the sheet and the cut frames after 4.0, 6.0, 8.0, 10.0, 11.0 and 12.0 s: the skate shots are cropped to fill 16:9 but keep the source's black border. That leaves a hard black strip about 25 px wide on the left edge and a dark strip about 15 px wide on the right edge.",
       "Cropping and upscaling the low-res 4:3 skate footage makes it soft and blocky. Frame 5 (about 10 s) is a heavy motion smear of the skater on the ramp. The cut frame after 11.0 s is a blocky smear, and the cut frame after 4.0 s shows visible macroblocking.",
@@ -4391,8 +4391,8 @@
    {
     "task": "tim-short-music",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frame 10 (row 2, col 2, 'pulling not one but two'): the head is pushed into the upper-right corner, and the top and right of the hair are clipped. The crop is off balance.",
       "Frame 14 (row 2, col 6, 'are procrastinators.'): profile facing left with the nose about 10% from the left edge, so there is no room in front of the face.",
@@ -4427,8 +4427,8 @@
    {
     "task": "tim-short-music",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frame 1 (0.0s) vs cut at 0.3s: the opening shot lasts only 0.3s, then a jump to a different pose of the same angle (cuts-A panel 1). This reads as a flicker or jump right at the start.",
       "Cut at 18.2s: a speaker-to-speaker jump cut on the same angle, with the same caption ('and so I did the only thing I could.') running across the join. Compare frame 8 (17.5s) with cuts-A panel 4.",
@@ -4461,7 +4461,7 @@
     "why": "A is post-ready apart from small things. It fills the 1080x1920 frame, keeps the speaker large and mostly well framed, places the captions on his chest clear of his face, and ends on a card naming Tim Urban. Its defects are minor: a 0.3s jump at the start, a jump cut at 18.2s, captions colliding with the chart, a few soft or head-cropped close-ups, and a small end card. B has a clean, well-designed end card and readable captions, but every frame is a letterboxed 16:9 band with blurred bars. About half its frames are wide shots where the speaker is a speck, and the life-calendar slide is illegible, so as a vertical Short it fails on framing."
    }
   ],
-  "vidx_own_looks_vs_bare": [
+  "framx_own_looks_vs_bare": [
    {
     "task": "ted-linkedin",
     "lens": "editor",
@@ -4478,7 +4478,7 @@
      "captions": 3,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "Tight full-frame crop of the 16:9 source blown up roughly 2-3x; picture looks soft and smeary on hair and skin (every frame)",
       "Top of the head cut off from 7.5 to 17.5 s (frames 4-8); at 10 s (frame 5) the head is pushed into the top-left corner and the gesturing hand is cut off at bottom left",
@@ -4511,7 +4511,7 @@
      "captions": 4,
      "overall": 4
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "Almost no headroom anywhere; hair touches top edge at 10.0s and 22.5s",
       "Over-zoomed crop: soft picture with visible blocky compression on the face (e.g. 10.0s, 20.0s)",
@@ -4530,8 +4530,8 @@
    {
     "task": "tim-tiktok",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Cuts at 15.3 s and 15.4 s leave a 0.1 s (about 3 frame) sliver of the same close-up under the caption 'That did not happen.', which plays as a stutter (cuts-A frames 1-2)",
       "Frames 9-10 (around 20-24 s): the wide stage shot falls back to a 16:9 letterbox and the speaker is a tiny figure for several seconds",
@@ -4563,8 +4563,8 @@
    {
     "task": "tim-tiktok",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Blurred/dark bars of about 350 px above and below a 1080x1215 picture band in every frame (about 36% of the canvas); the top bar shows blurred skin and hand shapes (frames 7, 11)",
       "Frames 9-10 (~20-25 s): the wide shot drops to a short letterboxed strip of about 1080x600 at y 530-1130, the speaker is only about 250 px tall, and the layout jumps against the 1215 px band in the frames around it",
@@ -4596,7 +4596,7 @@
     "task": "greta-square",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Frame 3 (5.0s): unbalanced line break 'Yet,' / 'you all come to us', one word over a long second line",
       "Frames 15-16 (35.0-37.5s): 'eternal economic growth' split across two caption pages, leaving 'of eternal' hanging",
@@ -4627,8 +4627,8 @@
    {
     "task": "greta-square",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "5.0s: a hand enters at the bottom-left corner, cut by the frame edge (minor)",
       "All frames: picture soft from enlarging a low-resolution source"
@@ -4654,7 +4654,7 @@
    {
     "task": "keynote-exact",
     "lens": "editor",
-    "better": "vidx",
+    "better": "framx",
     "bare": {
      "defects": [
       "Speaker shown only in the source's small bottom-left inset (about 13% of frame height) the whole time; never reframed or punched in",
@@ -4668,7 +4668,7 @@
      "captions": 3,
      "overall": 3
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "Opening 0 to 5 s shows the slide area as an empty black box (about 40% of the frame); the logo only appears at 7.5 s, so the hook is visually dead",
       "Speaker shown only in the source's small bottom-left inset the whole time; never reframed or punched in",
@@ -4686,7 +4686,7 @@
    {
     "task": "keynote-exact",
     "lens": "qa",
-    "better": "vidx",
+    "better": "framx",
     "bare": {
      "defects": [
       "0.0s: slide panel is an empty black rectangle",
@@ -4701,7 +4701,7 @@
      "captions": 2,
      "overall": 3
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "0-5s (about 7.5s on screen): slide panel is an empty black rectangle covering about 60% of the frame, a dead-looking opening",
       "52.5s: awkward caption break leaves 'crazy,' alone on the second line",
@@ -4717,7 +4717,7 @@
     "task": "panel-exchange",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Wide two-shot cropped to about 4:5 with blurred fill above and below (about 32% of the frame) for the whole 45 s; small subjects, faces about 5% of the frame height",
       "Single static shot with no cuts and nothing marking the active speaker",
@@ -4750,7 +4750,7 @@
     "task": "panel-exchange",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Blurred fill bars top and bottom (about 300 px each, about 31% of the 1920 height) in every frame; the real picture is a band about 1080x1320",
       "Subjects small: wide full-body two-shot, faces about 90 px wide, a lot of empty wall above the heads",
@@ -4779,7 +4779,7 @@
     "task": "mandarin-vertical",
     "lens": "editor",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions split by character count instead of phrase: frames 4-5 (7.5-10s) '兔子不会发出笑声 / 如果您在参观兔子' straddles two sentences; frame 6 (12.5s) '园区时听见明显 / 不来自游客方向的' starts and ends mid-phrase; frames 7-8 (15-17.5s) '笑声离开园区前请 / 把地图上的虚线撕' runs two sentences together with no punctuation and splits 撕|下来, and the highlighted '笑声' belongs to the previous sentence; frames 9-10 (20-22.5s) open on a stray '下来'; frames 11-12 (25-27.5s) end on '没有' mid-clause; frame 14 (32.5s) splits '并/没有' across lines",
       "All frames: one static card for 40s with nothing moving but the captions; about 60% of the frame empty (y~430-1150 and below y~1330)",
@@ -4808,7 +4808,7 @@
     "task": "mandarin-vertical",
     "lens": "qa",
     "better": "bare",
-    "vidx": {
+    "framx": {
      "defects": [
       "Captions split without regard to phrases: frames 4-5 (7.5-10s) put two sentences together and stop mid-phrase at '如果您在参观兔子'",
       "Frame 6 (12.5s) caption starts mid-phrase '园区时…' and ends on a dangling '的'",
@@ -4841,7 +4841,7 @@
    {
     "task": "sports-montage",
     "lens": "editor",
-    "better": "vidx",
+    "better": "framx",
     "bare": {
      "defects": [
       "Skate footage pillarboxed with blurred side fill on about half the shots (0, 2.5, 7.5, 12.5, 15, 17.5 s and 6 of 12 cut frames), so roughly a quarter of the 16:9 frame is blur",
@@ -4854,7 +4854,7 @@
      "captions": 5,
      "overall": 3
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "12.5 s: extreme close-up cropped through the top of the helmet and through the mouth, chin lost to the crop-to-fill",
       "15 s: soft, heavily enlarged crop of a helmeted person whose raised arms hide the face, with a pale vertical strip at the right edge, a red light flare and stray heads at the bottom",
@@ -4871,7 +4871,7 @@
    {
     "task": "sports-montage",
     "lens": "qa",
-    "better": "vidx",
+    "better": "framx",
     "bare": {
      "defects": [
       "Blurred bars on both sides of every skate shot: 4:3 footage inside a 16:9 frame (frames at 0s, 2.5s, 7.5s, 12.5s, 15s, 17.5s and after the cuts at 1.0, 5.0, 7.0, 8.5, 9.5, 10.5), about half the clip",
@@ -4885,7 +4885,7 @@
      "captions": 5,
      "overall": 3
     },
-    "vidx": {
+    "framx": {
      "defects": [
       "10s: extreme close-up of a face cut by the frame: helmet cut at the top edge, mouth and chin at the bottom edge, very soft",
       "15s: messy crop of a celebrating skater; head and raised hands cut by the top edge, spectators' heads cut at the bottom, grey vertical band down the right edge",
@@ -4901,8 +4901,8 @@
    {
     "task": "tim-short-music",
     "lens": "editor",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "16:9 source in a narrow band across the middle with blurred fill; speaker is a speck in audience wides at 25, 27.5, 30s and small in stage wides at 15-20s",
       "life-calendar slide at 7.5-12.5s: grid unreadable at phone size, whole frame flat light grey",
@@ -4934,8 +4934,8 @@
    {
     "task": "tim-short-music",
     "lens": "qa",
-    "better": "vidx",
-    "vidx": {
+    "better": "framx",
+    "framx": {
      "defects": [
       "Frames 1-17: the 16:9 talk sits in a strip about 600 px tall with blurred zoomed fill covering about two thirds of the 9:16 frame; the blur shows large smeared hands and faces (frames 1, 10, 16)",
       "Frames 4-6 (about 6.8-14.4 s): the life-calendar slide is an unreadable tiny grid on flat grey blur, with no person on screen for about 7.5 s",

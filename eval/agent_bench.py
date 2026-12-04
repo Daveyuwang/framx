@@ -1,16 +1,16 @@
-"""The same agent on the same briefs, with vidx and without it, or with vidx and its optional generator.
+"""The same agent on the same briefs, with framx and without it, or with framx and its optional generator.
 
-Each brief runs on Claude Code (`claude -p`, the subscription login) once per arm: "vidx" has vidx's MCP server and
-the vidx skill, "bare" has neither, and "vidx-gen" is "vidx" with the generator (generate) set up from the VIDX_GEN_*
-variables of the environment the benchmark runs in, never from its command line or prompt. Its limits (VIDX_GEN_LIMIT)
-hold per run, daily ones included: each run keeps its own VIDX_DATA, so a benchmark of N runs may spend N times a day's
+Each brief runs on Claude Code (`claude -p`, the subscription login) once per arm: "framx" has framx's MCP server and
+the framx skill, "bare" has neither, and "framx-gen" is "framx" with the generator (generate) set up from the FRAMX_GEN_*
+variables of the environment the benchmark runs in, never from its command line or prompt. Its limits (FRAMX_GEN_LIMIT)
+hold per run, daily ones included: each run keeps its own FRAMX_DATA, so a benchmark of N runs may spend N times a day's
 limit. Everything else is the same: model, effort, the shell, ffmpeg on PATH, a Python
-with mlx-whisper (the same Whisper model vidx uses, already downloaded) and numpy, the web, and full permission,
-as a run from the vidx app has. Neither run starts with an index or a profile. The two runs of a brief go at the
+with mlx-whisper (the same Whisper model framx uses, already downloaded) and numpy, the web, and full permission,
+as a run from the framx app has. Neither run starts with an index or a profile. The two runs of a brief go at the
 same time, so they share the machine's load.
 
 Every output is then measured the same way, as a plain file: it is remuxed first, so check_video cannot use a
-vidx render record for either arm. What is measured: whether the file exists at the asked path, its size and
+framx render record for either arm. What is measured: whether the file exists at the asked path, its size and
 length against the brief, check_video's findings (caption words against the speech, captions past a cut, speech
 cut mid-word, captions out of time, distortion, dead air), people or faces cut by the frame's edge in crops, the
 loudness, and for the montage how far each cut sits from the music's beat. A blind pairwise judge from another
@@ -18,10 +18,10 @@ model family (Codex) compares the two clips' transcripts for each spoken brief, 
 
 The recordings are the sources of AgenticVBench's Repurpose tasks (a TED talk, two more talks, a conference
 keynote, a panel, boxing and skateboarding footage) and a Mandarin reading from Wikimedia Commons; put them, under
-the names TASKS uses, in the folder VIDX_BENCH_SOURCES names.
+the names TASKS uses, in the folder FRAMX_BENCH_SOURCES names.
 
-Usage (vidx's environment):
-  agent_bench.py run OUT [--only TASK ...] [--arms vidx bare vidx-gen] [--parallel 4]
+Usage (framx's environment):
+  agent_bench.py run OUT [--only TASK ...] [--arms framx bare framx-gen] [--parallel 4]
   agent_bench.py score OUT     measures every output, writes OUT/scores.json
   agent_bench.py judge OUT     the pairwise editorial judge of the first two --arms, writes OUT/judge.json
   agent_bench.py report OUT    writes OUT/results.json and prints the tables
@@ -43,11 +43,11 @@ from statistics import median
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-VIDX_PY = REPO / ".venv" / "bin" / "python"
-SOURCES = Path(os.environ.get("VIDX_BENCH_SOURCES", ".")).expanduser()  # the recordings TASKS names
-MODEL, EFFORT = "claude-sonnet-5-5", "xhigh"  # EFFORT as the vidx app runs agents
+FRAMX_PY = REPO / ".venv" / "bin" / "python"
+SOURCES = Path(os.environ.get("FRAMX_BENCH_SOURCES", ".")).expanduser()  # the recordings TASKS names
+MODEL, EFFORT = "claude-sonnet-5-5", "xhigh"  # EFFORT as the framx app runs agents
 JUDGE = "gpt-6.2-sol"
-CODEX = os.environ.get("VIDX_EVAL_CODEX") or shutil.which("codex") or \
+CODEX = os.environ.get("FRAMX_EVAL_CODEX") or shutil.which("codex") or \
     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
 WHISPER = "mlx-community/whisper-large-v3-turbo"
 
@@ -86,8 +86,8 @@ TASKS = {
                            "girl who could not sit still at school, with captions burned in. Shots of the places and moments "
                            "the story describes, between the speaker's shots, are welcome."},
 }
-ARMS = ("vidx", "bare")  # the default pair
-GEN = ("With this session you also have vidx's generate tool, which makes pictures and short video shots with an API. "
+ARMS = ("framx", "bare")  # the default pair
+GEN = ("With this session you also have framx's generate tool, which makes pictures and short video shots with an API. "
        "It counts against a limit for this video's material folder: {limit}, drafts included. Make a 480p draft of a shot "
        "and look at it with shots before you make the finished shot from it (from_draft, 1080p on this API). The video API "
        "takes no picture with a real person's face, so never start a shot from a frame of the speaker. Shots come at 24 "
@@ -96,7 +96,7 @@ GEN = ("With this session you also have vidx's generate tool, which makes pictur
 
 def material(out: Path, name: str) -> Path:
     """A source by name: its copy in OUT/material if there is one (setup makes the synthetic 120 BPM song there with
-    check_bench), else the file of that name in VIDX_BENCH_SOURCES."""
+    check_bench), else the file of that name in FRAMX_BENCH_SOURCES."""
     own = out / "material" / name
     return own if own.exists() else SOURCES / name
 
@@ -113,42 +113,42 @@ def prompt(task: dict, files: list[Path], music: Path | None, output: Path) -> s
 
 
 def skill(brief: str) -> str:
-    """The vidx skill as the plugin gives it, minus the review step: nobody is there to review."""
-    text = (REPO / "plugins" / "claude-code" / "skills" / "vidx" / "SKILL.md").read_text()
+    """The framx skill as the plugin gives it, minus the review step: nobody is there to review."""
+    text = (REPO / "plugins" / "claude-code" / "skills" / "framx" / "SKILL.md").read_text()
     body = text.split("---", 2)[2].replace("$ARGUMENTS", brief)
     return body + ("\n\nIn this session nobody reviews the video: skip `review` and `feedback`, and hand the video "
                    "over when check_video says READY or you have said which problem you leave and why.")
 
 
-def env_for(run: Path, tools: Path, arm: str = "vidx") -> dict:
+def env_for(run: Path, tools: Path, arm: str = "framx") -> dict:
     keep = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME") if k in os.environ}
-    if arm == "vidx-gen":  # inherited by name, so the key is in no command line or prompt; the agent's shell has it,
+    if arm == "framx-gen":  # inherited by name, so the key is in no command line or prompt; the agent's shell has it,
         # so run_one blanks it out of the log if the agent prints its environment
-        keep |= {k: v for k, v in os.environ.items() if k.startswith("VIDX_GEN_")}
+        keep |= {k: v for k, v in os.environ.items() if k.startswith("FRAMX_GEN_")}
     path = f"{tools / 'bin'}:{tools / 'venv' / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb", "VIDX_NONINTERACTIVE": "1",
-                   "VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache")}
+    return keep | {"PATH": path, "LANG": "en_US.UTF-8", "TERM": "dumb", "FRAMX_NONINTERACTIVE": "1",
+                   "FRAMX_DATA": str(run / ".framx-data"), "FRAMX_CACHE": str(run / ".framx-cache")}
 
 
 def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
-    if arm in ("vidx", "vidx-gen"):
-        server = {"type": "stdio", "command": str(VIDX_PY), "args": ["-m", "vidx", "mcp"],
-                  "env": {"VIDX_DATA": str(run / ".vidx-data"), "VIDX_CACHE": str(run / ".vidx-cache"),
-                          "VIDX_NONINTERACTIVE": "1"}}
-        mcp = {"mcpServers": {"vidx": server}}
+    if arm in ("framx", "framx-gen"):
+        server = {"type": "stdio", "command": str(FRAMX_PY), "args": ["-m", "framx", "mcp"],
+                  "env": {"FRAMX_DATA": str(run / ".framx-data"), "FRAMX_CACHE": str(run / ".framx-cache"),
+                          "FRAMX_NONINTERACTIVE": "1"}}
+        mcp = {"mcpServers": {"framx": server}}
     else:
         mcp = {"mcpServers": {}}
     cmd = ["claude", "-p", text, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
            "--permission-mode", "bypassPermissions", "--setting-sources", "project", "--disable-slash-commands",
            "--no-session-persistence", "--strict-mcp-config", "--mcp-config", json.dumps(mcp)]
-    if arm in ("vidx", "vidx-gen"):
-        system = skill(brief) + ("\n\n" + GEN.format(limit=limit_text()) if arm == "vidx-gen" else "")
-        cmd += ["--append-system-prompt", system, "--disallowedTools", "mcp__vidx__review", "mcp__vidx__app"]
+    if arm in ("framx", "framx-gen"):
+        system = skill(brief) + ("\n\n" + GEN.format(limit=limit_text()) if arm == "framx-gen" else "")
+        cmd += ["--append-system-prompt", system, "--disallowedTools", "mcp__framx__review", "mcp__framx__app"]
     return cmd
 
 
 def limit_text() -> str:
-    from vidx import generate
+    from framx import generate
     lim = generate.config()["limits"]
     return f"{lim['images']:g} pictures and {lim['video_seconds']:g} seconds of video"
 
@@ -157,7 +157,7 @@ def setup(out: Path) -> Path:
     """The shared tools: ffmpeg on PATH, a Python with mlx-whisper and numpy, and the material made here."""
     tools = out / "tools"
     (tools / "bin").mkdir(parents=True, exist_ok=True)
-    ff = subprocess.run([str(VIDX_PY), "-c", "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"],
+    ff = subprocess.run([str(FRAMX_PY), "-c", "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"],
                         capture_output=True, text=True, check=True).stdout.strip()
     link = tools / "bin" / "ffmpeg"
     if not link.exists():
@@ -172,7 +172,7 @@ def setup(out: Path) -> Path:
     if not song.exists():  # check_bench's synthetic song: 120 BPM, 4/4, 24 bars, beats at exact multiples of 0.5 s
         code = (f"import sys; sys.argv = ['check_bench', {str(out / 'check-bench')!r}]; sys.path.insert(0, {str(HERE)!r}); "
                 f"import check_bench; from pathlib import Path; check_bench.make_song(Path({str(song)!r}))")
-        subprocess.run([str(VIDX_PY), "-c", code], check=True)
+        subprocess.run([str(FRAMX_PY), "-c", code], check=True)
     return tools
 
 
@@ -195,9 +195,9 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
     if run.exists():
         shutil.rmtree(run)
     run.mkdir(parents=True)
-    cache = run / ".vidx-cache"
+    cache = run / ".framx-cache"
     cache.mkdir()
-    (cache / "models").symlink_to(Path("~/.cache/vidx/models").expanduser())  # the quantized model, made once per Mac
+    (cache / "models").symlink_to(Path("~/.cache/framx/models").expanduser())  # the quantized model, made once per Mac
     files = [material(out, f) for f in task["sources"]]
     music = material(out, task["music"]) if task.get("music") else None
     output = run / "clip.mp4"
@@ -220,7 +220,7 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
         except ValueError:
             continue
         if ev.get("type") == "system" and ev.get("subtype") == "init" and offered is None:
-            offered = ev.get("tools") or []  # whether the vidx server reached the session, and with generate
+            offered = ev.get("tools") or []  # whether the framx server reached the session, and with generate
         if ev.get("type") == "result":
             result = ev
         for block in (ev.get("message") or {}).get("content") or [] if ev.get("type") == "assistant" else []:
@@ -236,8 +236,8 @@ def run_one(out: Path, tools: Path, name: str, arm: str) -> dict:
          "tokens_in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
          "tokens_out": u.get("output_tokens"), "summary": (result.get("result") or "")[-1500:],
          "output": str(output) if output.exists() else None,
-         "vidx_tools": sum(t.startswith("mcp__vidx__") for t in offered or []),
-         "generate_offered": "mcp__vidx__generate" in (offered or []),
+         "framx_tools": sum(t.startswith("mcp__framx__") for t in offered or []),
+         "generate_offered": "mcp__framx__generate" in (offered or []),
          "generated": [{k: v for k, v in json.loads(f.read_text()).items() if k in ("images", "video_seconds")}
                        | {"tasks": len(json.loads(f.read_text()).get("tasks", {}))} for f in run.rglob(".gen-usage.json")]}
     done.write_text(json.dumps(r, indent=1))
@@ -275,15 +275,15 @@ def edge_seconds(rows: list[dict], every: float, faces_only=False) -> float:
 
 def beat_offsets(video: Path, cuts: list[float]) -> list[float]:
     """How far each picture cut sits from the nearest beat of the music in the output's own sound."""
-    from vidx import sound
+    from framx import sound
     m = sound.music(str(video))
     beats = m.get("beats") or []
     return [round(min(abs(c - b) for b in beats), 3) for c in cuts if beats]
 
 
 def score_one(out: Path, name: str, arm: str) -> dict:
-    from vidx import capcheck, follow, sound
-    from vidx.media import ffmpeg, probe
+    from framx import capcheck, follow, sound
+    from framx.media import ffmpeg, probe
     task = TASKS[name]
     run = out / "runs" / f"{name}-{arm}"
     clip = run / "clip.mp4"
@@ -328,7 +328,7 @@ def score_one(out: Path, name: str, arm: str) -> dict:
 
 def transcript(video: Path) -> str:
     import mlx_whisper
-    from vidx.media import load_audio
+    from framx.media import load_audio
     r = mlx_whisper.transcribe(load_audio(video), path_or_hf_repo=WHISPER, condition_on_previous_text=False, temperature=0)
     return " ".join(seg["text"].strip() for seg in r["segments"])
 
@@ -363,17 +363,17 @@ def main():
     ap.add_argument("step", choices=["run", "score", "judge", "report"])
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", nargs="*")
-    ap.add_argument("--arms", nargs="*", default=list(ARMS), choices=["vidx", "bare", "vidx-gen"])
+    ap.add_argument("--arms", nargs="*", default=list(ARMS), choices=["framx", "bare", "framx-gen"])
     ap.add_argument("--parallel", type=int, default=4)
     a = ap.parse_args()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     names = [n for n in TASKS if not a.only or n in a.only]
     if a.step == "run":
-        if "vidx-gen" in a.arms:
-            from vidx import generate
+        if "framx-gen" in a.arms:
+            from framx import generate
             if not generate.config():
-                sys.exit("the vidx-gen arm needs VIDX_GEN_API_KEY (and VIDX_GEN_LIMIT) in this environment")
+                sys.exit("the framx-gen arm needs FRAMX_GEN_API_KEY (and FRAMX_GEN_LIMIT) in this environment")
         tools = setup(out)
         zh = out / "material" / "zh-reading.mp4"
         if not zh.exists() and not (SOURCES / "zh-reading.mp4").exists():
@@ -382,11 +382,11 @@ def main():
         with ThreadPoolExecutor(a.parallel) as pool:
             list(pool.map(lambda j: run_one(out, tools, *j), jobs))
     elif a.step == "score":
-        os.environ["VIDX_DATA"], os.environ["VIDX_CACHE"] = str(out / "score-data"), str(out / "score-cache")
+        os.environ["FRAMX_DATA"], os.environ["FRAMX_CACHE"] = str(out / "score-data"), str(out / "score-cache")
         cache = out / "score-cache"
         cache.mkdir(exist_ok=True)
         if not (cache / "models").exists():
-            (cache / "models").symlink_to(Path("~/.cache/vidx/models").expanduser())
+            (cache / "models").symlink_to(Path("~/.cache/framx/models").expanduser())
         path = out / "scores.json"
         scores = json.loads(path.read_text()) if path.exists() else {}
         for n in names:
@@ -439,7 +439,7 @@ def report(out: Path, arms=ARMS):
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         s = r["score"]
-        renders = r["tools"].get("mcp__vidx__render", 0) if r["arm"] != "bare" else ""  # the shell's ffmpeg calls mix renders and probes
+        renders = r["tools"].get("mcp__framx__render", 0) if r["arm"] != "bare" else ""  # the shell's ffmpeg calls mix renders and probes
         j = judged.get(r["task"], {}).get("winner", "")
         print(f"| {r['task']} | {r['arm']} | {r['seconds'] / 60:.1f} | {r['tool_calls']} | {renders} | "
               f"{'yes' if s.get('delivered') else 'no'} | {'ok' if s.get('size_ok') else s.get('size')} | "

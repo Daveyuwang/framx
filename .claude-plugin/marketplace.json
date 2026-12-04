@@ -1,11 +1,11 @@
 {
-  "name": "vidx",
-  "owner": {"name": "vidx"},
+  "name": "framx",
+  "owner": {"name": "framx"},
   "plugins": [
     {
-      "name": "vidx",
+      "name": "framx",
       "source": "./plugins/claude-code",
-      "description": "An editing bench for agents: cut clips by what is said, lay music under them, cut footage to the beat. /vidx opens the vidx app; /vidx with a request makes the clip in this session."
+      "description": "An editing bench for agents: cut clips by what is said, lay music under them, cut footage to the beat. /framx opens the framx app; /framx with a request makes the clip in this session."
     }
   ]
 }

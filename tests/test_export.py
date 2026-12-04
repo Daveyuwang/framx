@@ -4,8 +4,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-from vidx import media, render
-from vidx.export import export
+from framx import media, render
+from framx.export import export
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -95,7 +95,7 @@ class TestExport(IsolatedTestCase):
                       {"source": str(self.talk), "in": 1.5, "out": 2.5, "fit": "pad", "background": "#204060"},
                       {"title": ["End"], "duration": 0.5, "background": "blur"}],
         }, out)
-        from vidx import review
+        from framx import review
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-i", str(out), "-vf", "hue=s=0", "-c:a", "copy",
                         str(self.root / "grey.mp4")], check=True)
         out.write_bytes((self.root / "grey.mp4").read_bytes())

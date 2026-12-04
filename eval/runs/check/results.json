@@ -2,7 +2,7 @@
  {
   "case": "teams/clean",
   "defect": null,
-  "via": "vidx",
+  "via": "framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -14,7 +14,7 @@
  {
   "case": "teams/external-clean",
   "defect": null,
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -26,7 +26,7 @@
  {
   "case": "teams/clipped",
   "defect": "clipped_word",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -42,7 +42,7 @@
  {
   "case": "teams/external-clipped",
   "defect": "clipped_word",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -58,7 +58,7 @@
  {
   "case": "teams/wrong-caption",
   "defect": "caption_words",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -74,7 +74,7 @@
  {
   "case": "teams/external-wrong-caption",
   "defect": "caption_words",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -83,14 +83,14 @@
   "caption_errors_vs_script": null,
   "check_s": 6.9,
   "problems": [
-   "wrong caption words: 6.20-9.00 \"The first week, we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
+   "wrong caption words: 6.20-9.00 \"The first week, we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "teams/external-wrong-caption.mp4"
  },
  {
   "case": "teams/late-captions",
   "defect": "caption_timing",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_timing"
@@ -106,7 +106,7 @@
  {
   "case": "teams/loud",
   "defect": "clipped_sound",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_sound"
@@ -115,14 +115,14 @@
   "caption_errors_vs_script": null,
   "check_s": 6.7,
   "problems": [
-   "the sound is clipped: 514 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+   "the sound is clipped: 514 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing"
   ],
   "video": "teams/loud.mp4"
  },
  {
   "case": "teams/dead-air",
   "defect": "dead_air",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word",
@@ -140,7 +140,7 @@
  {
   "case": "garden/clean",
   "defect": null,
-  "via": "vidx",
+  "via": "framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -152,7 +152,7 @@
  {
   "case": "garden/external-clean",
   "defect": null,
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -164,7 +164,7 @@
  {
   "case": "garden/clipped",
   "defect": "clipped_word",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -180,7 +180,7 @@
  {
   "case": "garden/external-clipped",
   "defect": "clipped_word",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -196,7 +196,7 @@
  {
   "case": "garden/wrong-caption",
   "defect": "caption_words",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -212,7 +212,7 @@
  {
   "case": "garden/external-wrong-caption",
   "defect": "caption_words",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -221,14 +221,14 @@
   "caption_errors_vs_script": null,
   "check_s": 5.9,
   "problems": [
-   "wrong caption words: 8.40-11.00 \"Her tomatoes were the only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
+   "wrong caption words: 8.40-11.00 \"Her tomatoes were the only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "garden/external-wrong-caption.mp4"
  },
  {
   "case": "garden/late-captions",
   "defect": "caption_timing",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_timing"
@@ -244,7 +244,7 @@
  {
   "case": "garden/loud",
   "defect": "clipped_sound",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_sound"
@@ -253,14 +253,14 @@
   "caption_errors_vs_script": null,
   "check_s": 6.0,
   "problems": [
-   "the sound is clipped: 972 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+   "the sound is clipped: 972 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing"
   ],
   "video": "garden/loud.mp4"
  },
  {
   "case": "garden/dead-air",
   "defect": "dead_air",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word",
@@ -278,7 +278,7 @@
  {
   "case": "ocean/clean",
   "defect": null,
-  "via": "vidx",
+  "via": "framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -290,7 +290,7 @@
  {
   "case": "ocean/external-clean",
   "defect": null,
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -302,7 +302,7 @@
  {
   "case": "ocean/clipped",
   "defect": "clipped_word",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -318,7 +318,7 @@
  {
   "case": "ocean/external-clipped",
   "defect": "clipped_word",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -334,7 +334,7 @@
  {
   "case": "ocean/wrong-caption",
   "defect": "caption_words",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -350,7 +350,7 @@
  {
   "case": "ocean/external-wrong-caption",
   "defect": "caption_words",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -359,14 +359,14 @@
   "caption_errors_vs_script": null,
   "check_s": 6.5,
   "problems": [
-   "wrong caption words: 5.90-9.00 \"Lighthouse have mapped less of the sea floor than the moon.\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
+   "wrong caption words: 5.90-9.00 \"Lighthouse have mapped less of the sea floor than the moon.\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "ocean/external-wrong-caption.mp4"
  },
  {
   "case": "ocean/late-captions",
   "defect": "caption_timing",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_timing"
@@ -382,7 +382,7 @@
  {
   "case": "ocean/loud",
   "defect": "clipped_sound",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_sound"
@@ -391,14 +391,14 @@
   "caption_errors_vs_script": null,
   "check_s": 6.7,
   "problems": [
-   "the sound is clipped: 230 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing"
+   "the sound is clipped: 230 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing"
   ],
   "video": "ocean/loud.mp4"
  },
  {
   "case": "ocean/dead-air",
   "defect": "dead_air",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word",
@@ -416,7 +416,7 @@
  {
   "case": "zh/clean",
   "defect": null,
-  "via": "vidx",
+  "via": "framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -428,7 +428,7 @@
  {
   "case": "zh/external-clean",
   "defect": null,
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -440,7 +440,7 @@
  {
   "case": "zh/clipped",
   "defect": "clipped_word",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -456,7 +456,7 @@
  {
   "case": "zh/external-clipped",
   "defect": "clipped_word",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word"
@@ -472,7 +472,7 @@
  {
   "case": "zh/wrong-caption",
   "defect": "caption_words",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -488,7 +488,7 @@
  {
   "case": "zh/external-wrong-caption",
   "defect": "caption_words",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_words"
@@ -497,14 +497,14 @@
   "caption_errors_vs_script": null,
   "check_s": 16.2,
   "problems": [
-   "wrong caption words: 15.80-20.70 \"灰周，我们取消了大部分会议 没有人觉得少了什么\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if vidx drew it) and render again, or tell the user if it is part of the source footage"
+   "wrong caption words: 15.80-20.70 \"灰周，我们取消了大部分会议 没有人觉得少了什么\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
   "video": "zh/external-wrong-caption.mp4"
  },
  {
   "case": "zh/late-captions",
   "defect": "caption_timing",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "caption_timing"
@@ -520,7 +520,7 @@
  {
   "case": "zh/loud",
   "defect": "clipped_sound",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_sound",
@@ -530,7 +530,7 @@
   "caption_errors_vs_script": null,
   "check_s": 17.1,
   "problems": [
-   "the sound is clipped: 1056 stretches hit full scale, which is heard as distortion; render it again with the level vidx sets, or turn it down before mixing",
+   "the sound is clipped: 1056 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing",
    "speech stops abruptly at 15.62 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
   ],
   "video": "zh/loud.mp4"
@@ -538,7 +538,7 @@
  {
   "case": "zh/dead-air",
   "defect": "dead_air",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "clipped_word",
@@ -556,7 +556,7 @@
  {
   "case": "mixed/subtitled",
   "defect": null,
-  "via": "vidx",
+  "via": "framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -568,7 +568,7 @@
  {
   "case": "mixed/no-subtitle",
   "defect": "missing_subtitle",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "missing_subtitle"
@@ -584,7 +584,7 @@
  {
   "case": "music/on-bar",
   "defect": null,
-  "via": "vidx",
+  "via": "framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,
@@ -596,7 +596,7 @@
  {
   "case": "music/off-bar",
   "defect": "music_off_bar",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "music_off_bar"
@@ -612,7 +612,7 @@
  {
   "case": "still/card",
   "defect": "still_picture",
-  "via": "vidx",
+  "via": "framx",
   "verdict": "NOT READY",
   "kinds": [
    "still_picture"
@@ -628,7 +628,7 @@
  {
   "case": "still/external-card",
   "defect": "still_picture",
-  "via": "after vidx",
+  "via": "after framx",
   "verdict": "NOT READY",
   "kinds": [
    "still_picture"
@@ -644,7 +644,7 @@
  {
   "case": "still/waveform",
   "defect": null,
-  "via": "vidx",
+  "via": "framx",
   "verdict": "READY",
   "kinds": [],
   "right": true,

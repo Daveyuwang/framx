@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "vidx": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/vidx-mcp"
+    "framx": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/framx-mcp"
     }
   }
 }

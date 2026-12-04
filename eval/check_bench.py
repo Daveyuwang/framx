@@ -3,12 +3,12 @@
 All material is made on this Mac, so the truth is known: talks read by system voices from fixed scripts (three
 English voices, one Mandarin, one English talk with a French sentence in it) over a plain picture with a square
 moving across its upper half, a synthetic song at 120 BPM in 4/4, and test-pattern footage. Each case renders a clip from them and then leaves it as it is or puts in one known
-defect, either through vidx (an agent's mistake in the edit) or after vidx (another tool changed the file, so
-vidx's render record no longer matches it). The check should say READY on clean clips and NOT READY, naming the
+defect, either through framx (an agent's mistake in the edit) or after framx (another tool changed the file, so
+framx's render record no longer matches it). The check should say READY on clean clips and NOT READY, naming the
 defect, on the others. Clean clips' captions are also compared with the script, so a flag on a clean clip can be
 told apart from a real transcription error.
 
-Usage (vidx's environment): check_bench.py OUT_DIR [--only CASE ...]
+Usage (framx's environment): check_bench.py OUT_DIR [--only CASE ...]
 It uses OUT_DIR/data and OUT_DIR/cache, never the user's profile, and writes OUT_DIR/results.json and RESULTS.md.
 """
 import argparse
@@ -26,14 +26,14 @@ ap.add_argument("out", type=Path)
 ap.add_argument("--only", nargs="*", help="run only cases whose name contains one of these")
 A = ap.parse_args()
 OUT = A.out.resolve()
-os.environ["VIDX_DATA"], os.environ["VIDX_CACHE"] = str(OUT / "data"), str(OUT / "cache")
-for k in ("VIDX_CLOUD_BASE_URL", "VIDX_CLOUD_API_KEY", "VIDX_CLOUD_MODEL"):
+os.environ["FRAMX_DATA"], os.environ["FRAMX_CACHE"] = str(OUT / "data"), str(OUT / "cache")
+for k in ("FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY", "FRAMX_CLOUD_MODEL"):
     os.environ.pop(k, None)  # every check runs on this Mac
 
 import numpy as np  # noqa: E402
 
-from vidx import capcheck, edit, index, lessons, render, voice  # noqa: E402
-from vidx.media import ffmpeg, probe  # noqa: E402
+from framx import capcheck, edit, index, lessons, render, voice  # noqa: E402
+from framx.media import ffmpeg, probe  # noqa: E402
 
 SCRIPTS = {
     "teams": ["Good morning, everyone.", "Today I want to talk about small teams.",
@@ -152,7 +152,7 @@ def make_footage(path: Path, seconds=30):
 # --- edits ---
 
 def cuts_for(idx: edit.Index) -> list:
-    """Two passages of two sentences each, planned into the pauses as vidx plans them."""
+    """Two passages of two sentences each, planned into the pauses as framx plans them."""
     S = idx.sentences
     for k in range(len(S) // 2, len(S) - 1):  # the second passage starts after the first ends, once planned
         cuts = edit.plan(idx, [[S[1]["s"], S[2]["e"]], [S[k]["s"], S[k + 1]["e"]]])["cuts"]
@@ -180,7 +180,7 @@ def timeline_render(tl: dict, out: Path) -> Path:
 
 
 def remux(src: Path, out: Path, *filters: str) -> Path:
-    """The file as another tool would leave it: re-encoded or remuxed, so vidx's record no longer matches."""
+    """The file as another tool would leave it: re-encoded or remuxed, so framx's record no longer matches."""
     args = [ffmpeg(), "-v", "error", "-y", "-i", str(src)]
     args += (["-af", ",".join(filters), "-c:v", "copy"] if filters else ["-c", "copy"])
     subprocess.run(args + [str(out)], check=True)
@@ -262,15 +262,15 @@ def cases(talks: dict, song: Path, footage: Path) -> list:
             if variant == "dead-air":
                 return dead_air(clean, d / "dead-air.mp4", round(probe(clean)["duration"] / 2, 2)), None, None
             raise ValueError(variant)
-        out += [(f"{name}/clean", None, "vidx", lambda b=build: b()),
-                (f"{name}/external-clean", None, "after vidx", lambda b=build: b(variant="external-clean")),
-                (f"{name}/clipped", "clipped_word", "vidx", lambda b=build: b(variant="clipped")),
-                (f"{name}/external-clipped", "clipped_word", "after vidx", lambda b=build: b(variant="external-clipped")),
-                (f"{name}/wrong-caption", "caption_words", "vidx", lambda b=build: b(variant="wrong-caption")),
-                (f"{name}/external-wrong-caption", "caption_words", "after vidx", lambda b=build: b(variant="external-wrong-caption")),
-                (f"{name}/late-captions", "caption_timing", "after vidx", lambda b=build: b(variant="late-captions")),
-                (f"{name}/loud", "clipped_sound", "after vidx", lambda b=build: b(variant="loud")),
-                (f"{name}/dead-air", "dead_air", "after vidx", lambda b=build: b(variant="dead-air"))]
+        out += [(f"{name}/clean", None, "framx", lambda b=build: b()),
+                (f"{name}/external-clean", None, "after framx", lambda b=build: b(variant="external-clean")),
+                (f"{name}/clipped", "clipped_word", "framx", lambda b=build: b(variant="clipped")),
+                (f"{name}/external-clipped", "clipped_word", "after framx", lambda b=build: b(variant="external-clipped")),
+                (f"{name}/wrong-caption", "caption_words", "framx", lambda b=build: b(variant="wrong-caption")),
+                (f"{name}/external-wrong-caption", "caption_words", "after framx", lambda b=build: b(variant="external-wrong-caption")),
+                (f"{name}/late-captions", "caption_timing", "after framx", lambda b=build: b(variant="late-captions")),
+                (f"{name}/loud", "clipped_sound", "after framx", lambda b=build: b(variant="loud")),
+                (f"{name}/dead-air", "dead_air", "after framx", lambda b=build: b(variant="dead-air"))]
 
     def mixed(subtitled: bool):
         v, lines = talks["mixed"]["video"], talks["mixed"]["lines"]
@@ -284,8 +284,8 @@ def cases(talks: dict, song: Path, footage: Path) -> list:
                                 "text": "Good morning my friends, the coffee is ready and the weather is fine today."}]
         f = timeline_render(tl, OUT / "clips" / "mixed" / ("subtitled.mp4" if subtitled else "unsubtitled.mp4"))
         return f, None, None
-    out += [("mixed/subtitled", None, "vidx", lambda: mixed(True)),
-            ("mixed/no-subtitle", "missing_subtitle", "vidx", lambda: mixed(False))]
+    out += [("mixed/subtitled", None, "framx", lambda: mixed(True)),
+            ("mixed/no-subtitle", "missing_subtitle", "framx", lambda: mixed(False))]
 
     def montage(offbar: bool):
         clips = [{"source": str(footage), "in": 2.0 * k, "out": 2.0 * k + 4.0} for k in range(4)]
@@ -294,8 +294,8 @@ def cases(talks: dict, song: Path, footage: Path) -> list:
             music["fade_out"] = 1.0
         tl = {"video": clips, "size": "1280x720", "audio": [music]}
         return timeline_render(tl, OUT / "clips" / "music" / ("offbar.mp4" if offbar else "onbar.mp4")), None, None
-    out += [("music/on-bar", None, "vidx", lambda: montage(False)),
-            ("music/off-bar", "music_off_bar", "vidx", lambda: montage(True))]
+    out += [("music/on-bar", None, "framx", lambda: montage(False)),
+            ("music/off-bar", "music_off_bar", "framx", lambda: montage(True))]
 
     def card(variant: str):
         """Six sentences of a talk over one still card: as it is, after another tool, and with a waveform of the voice."""
@@ -307,9 +307,9 @@ def cases(talks: dict, song: Path, footage: Path) -> list:
             tl["overlays"] = [{"waveform": "voices", "box": [0.1, 0.3, 0.8, 0.2]}]
         f = timeline_render(tl, OUT / "clips" / "card" / ("waveform.mp4" if variant == "waveform" else "card.mp4"))
         return (remux(f, OUT / "clips" / "card" / "external-card.mp4") if variant == "external" else f), None, None
-    out += [("still/card", "still_picture", "vidx", lambda: card("card")),
-            ("still/external-card", "still_picture", "after vidx", lambda: card("external")),
-            ("still/waveform", None, "vidx", lambda: card("waveform"))]
+    out += [("still/card", "still_picture", "framx", lambda: card("card")),
+            ("still/external-card", "still_picture", "after framx", lambda: card("external")),
+            ("still/waveform", None, "framx", lambda: card("waveform"))]
     return out
 
 

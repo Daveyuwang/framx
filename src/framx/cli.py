@@ -1,0 +1,323 @@
+"""The framx command line: the MCP tools as commands, plus `framx mcp` to serve them."""
+import argparse
+import json
+import sys
+import threading
+from pathlib import Path
+
+from . import __version__, edit
+
+
+def progress(frac: float, msg: str):
+    print(f"\r{100 * frac:5.1f}% {msg[:70]:<70}", end="", file=sys.stderr, flush=True)
+    if frac >= 1:
+        print(file=sys.stderr)
+
+
+def _is_file(arg: str) -> bool:
+    try:
+        return Path(arg).is_file()
+    except OSError:
+        return False
+
+
+def cut_list(arg: str) -> list:
+    """A cut list given as JSON text or as the path of a JSON file."""
+    if _is_file(arg):
+        return json.loads(Path(arg).read_text())
+    return json.loads(arg)
+
+
+def main():
+    p = argparse.ArgumentParser(prog="framx", description="An editing bench for agents on a Mac: by what is said, to music, "
+                                                         "from one file or several.")
+    p.add_argument("--version", action="version", version=f"framx {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    i = sub.add_parser("index", help="transcribe a video with word timing and find its shots (cached)")
+    i.add_argument("video")
+    i.add_argument("--names", nargs="*", help="names and terms, spelled as captions should show them "
+                                               "(replaces the earlier list; give none to clear it)")
+    i.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None,
+                   help="check disagreements with the configured cloud listener (default: on when configured)")
+    i.add_argument("--no-speech", action="store_true", help="footage without talk: find the shots only, in seconds")
+    i.add_argument("--language", help="main spoken language code (such as en, zh, ja) when detection is wrong")
+    i.add_argument("--other-languages", action=argparse.BooleanOptionalAction, default=None,
+                   help="scan between main-language words for other languages (default: sample first)")
+    md = sub.add_parser("media", help="what a file is, or the video, sound and picture files in a folder")
+    md.add_argument("path")
+    sh = sub.add_parser("shots", help="contact sheets of a video's shots, saved as JPEG files")
+    sh.add_argument("video")
+    sh.add_argument("--start", type=edit.secs)
+    sh.add_argument("--end", type=edit.secs)
+    sh.add_argument("--every", type=float, help="one picture every this many seconds instead of one per shot")
+    sh.add_argument("--out", default=".", help="folder for the sheets (default: here)")
+    mu = sub.add_parser("music", help="a track's tempo, beats, bars, sections and how it ends")
+    mu.add_argument("file")
+    mu.add_argument("--length", type=float, help="plan how to play the track in this many seconds with whole phrases")
+    mu.add_argument("--start", type=edit.secs, help="with --length: where in the track to begin")
+    sn = sub.add_parser("snap", help="move times to the nearest beat, bar, shot change or pause")
+    sn.add_argument("file", help="the music file (beats, bars) or the indexed video (shots, pauses)")
+    sn.add_argument("to", choices=["beats", "bars", "shots", "pauses"])
+    sn.add_argument("times", nargs="+", type=edit.secs)
+    sn.add_argument("--offset", type=float, default=0.0, help="where the music's 0 s falls in the output")
+    fx = sub.add_parser("fix-words", help="correct words the transcript got wrong")
+    fx.add_argument("video")
+    fx.add_argument("fixes", help='JSON list of {"wrong", "right", optional "at"} objects, or a file holding one')
+    nr = sub.add_parser("narrate", help="speak a script with a voice on this Mac into a .wav file")
+    nr.add_argument("text", help="the script as text, or the path of a text file")
+    nr.add_argument("output", help="path of the .wav file to write")
+    nr.add_argument("--voice", help="macOS voice name (default: best installed for the script's language)")
+    nr.add_argument("--speed", type=float, default=1.0, help="speaking speed, 0.6 to 1.6 (default 1.0)")
+    t = sub.add_parser("transcript", help="what is said, by sentence or by word")
+    t.add_argument("video")
+    t.add_argument("--start", type=edit.secs)
+    t.add_argument("--end", type=edit.secs)
+    t.add_argument("--words", action="store_true")
+    s = sub.add_parser("search", help="find sentences by keywords or a phrase")
+    s.add_argument("video")
+    s.add_argument("query")
+    s.add_argument("--top", type=int, default=8)
+    s.add_argument("--context", type=int, default=0)
+    f = sub.add_parser("frames", help="save pictures of a video at given times as JPEG files")
+    f.add_argument("video")
+    f.add_argument("times", nargs="+", type=edit.secs)
+    f.add_argument("--width", type=int, default=640)
+    f.add_argument("--out", default=".", help="folder for the pictures (default: here)")
+    pl = sub.add_parser("plan", help="snap a cut list to quiet points and whole sentences, fit a length, check it")
+    pl.add_argument("video")
+    pl.add_argument("cuts", help="JSON list of [start, end] pairs in output order, or a file holding one")
+    pl.add_argument("--target", type=float)
+    pl.add_argument("--word", action="store_true", help="snap to word gaps only, not whole sentences")
+    pl.add_argument("--purpose", help="warn when the cuts run over twice the length you keep for this purpose")
+    r = sub.add_parser("render", help="render a cut list with captions")
+    r.add_argument("video")
+    r.add_argument("cuts")
+    r.add_argument("output")
+    r.add_argument("--no-captions", action="store_true")
+    r.add_argument("--size", help='such as 1080x1920, or "source" (default: your profile, else the source size)')
+    r.add_argument("--fit", choices=["crop", "pad", "blur"], help="default: your profile, else crop")
+    r.add_argument("--focus", nargs="+", metavar="FOCUS",
+                   help='with --fit crop: "follow", or two fractions X Y (default 0.5 0.5)')
+    r.add_argument("--end-card", nargs="+", metavar="LINE", help="lines of a closing title card")
+    r.add_argument("--card-seconds", type=float, default=2.0)
+    r.add_argument("--length", type=float, help="total length with the end card; the card takes what the cuts leave")
+    r.add_argument("--purpose", help="who the video is for and where it goes, such as 'LinkedIn reel for managers'")
+    tl = sub.add_parser("timeline", help="render any edit from a timeline: several files, music, text, transitions")
+    tl.add_argument("timeline", help="the timeline as JSON text or the path of a JSON file (see the README)")
+    tl.add_argument("output")
+    tl.add_argument("--draft", action="store_true", help="fast, low quality, for a look")
+    tl.add_argument("--dry-run", action="store_true", help="render nothing: check it and say what would play")
+    c = sub.add_parser("check", help="a video's burned-in captions against its speech, and its sound")
+    c.add_argument("video")
+    c.add_argument("--source", help="the source video, if framx did not render this one")
+    c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
+    ex = sub.add_parser("export", help="write a rendered edit as a project for Final Cut Pro, DaVinci Resolve or Premiere Pro")
+    ex.add_argument("video")
+    g = sub.add_parser("generate", help="make a picture or a video shot with the generation API set up in FRAMX_GEN_*, "
+                                        "into a material folder with a record of how it was made")
+    g.add_argument("folder", help="the material folder to save into")
+    g.add_argument("prompt", nargs="?", help="what to make")
+    g.add_argument("--video", action="store_true", help="a video shot instead of a picture")
+    g.add_argument("--size", help="a picture's size, WIDTHxHEIGHT")
+    g.add_argument("--transparent", action="store_true", help="a picture on a transparent background (PNG)")
+    g.add_argument("--seconds", type=int, default=5, help="a shot's length, 4 to 30 s")
+    g.add_argument("--ratio", help="a shot's shape, such as 9:16")
+    g.add_argument("--draft", action="store_true", help="a quick 480p draft of the shot")
+    g.add_argument("--from-draft", help="the task id of a draft: the finished shot from it")
+    g.add_argument("--image", help="a picture to start the shot from")
+    g.add_argument("--resolution", help="480p, 720p or 1080p")
+    g.add_argument("--name", help="the file's name")
+    g.add_argument("--task", help="fetch a shot that was still being made")
+    ad = sub.add_parser("adopt", help="keep a change made with other tools to a video framx rendered, as that render")
+    ad.add_argument("video")
+    ad.add_argument("change", help="what you changed, in a few words, such as 'colour grade with a LUT'")
+    ap = sub.add_parser("app", help="open the framx app in your browser (serves until Ctrl-C)")
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--model", help="the model clips started in the app run on, such as claude-opus-5-5 "
+                                    "(default: your Claude Code or Codex setting)")
+    v = sub.add_parser("review", help="open a rendered video in the framx app (serves until Ctrl-C)")
+    v.add_argument("video")
+    v.add_argument("--port", type=int, default=0)
+    fb = sub.add_parser("feedback", help="what changed in reviews of a rendered video (or recent videos) since last asked")
+    fb.add_argument("video", nargs="?")
+    fb.add_argument("--purpose")
+    sub.add_parser("lessons", help="which kinds of problems agents leave unfixed, from every check_video run")
+    pr = sub.add_parser("profile", help="your preferences: setting defaults, rules, reference cuts and spellings")
+    pr.add_argument("--purpose")
+    rf = sub.add_parser("reference", help="save a finished clip as an approved reference cut for a purpose")
+    rf.add_argument("video")
+    rf.add_argument("--purpose")
+    rf.add_argument("--note", default="")
+    rm = sub.add_parser("remember", help="add a rule to your preferences (it applies at once)")
+    rm.add_argument("rule")
+    rm.add_argument("--purpose")
+    rm.add_argument("--replaces", nargs="+", default=(), metavar="ID", help="rules it merges or replaces")
+    fo = sub.add_parser("forget", help="remove a preference by the id profile shows")
+    fo.add_argument("item")
+    it = sub.add_parser("init", help="register framx's MCP server and skill with the agent harnesses on this Mac")
+    it.add_argument("--harness", nargs="+", choices=["claude", "codex", "opencode", "antigravity", "dsh", "generic"],
+                    help="which ones (default: every one installed)")
+    it.add_argument("--dry-run", action="store_true", help="say what would change, change nothing")
+    it.add_argument("--json", action="store_true")
+    dr = sub.add_parser("doctor", help="check that framx works here and is set up in your agent harnesses")
+    dr.add_argument("--json", action="store_true")
+    dr.add_argument("--no-live", action="store_true", help="skip starting the MCP server")
+    sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
+    sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
+    sk.add_argument("--install", metavar="DIR", help="write it as DIR/framx/SKILL.md (and references/), such as ~/.agents/skills")
+    sk.add_argument("--ref", help="print one bundled reference file (such as timelines, captions, material, review-memory)")
+    sk.add_argument("--list", action="store_true", help="list bundled skill files")
+    mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
+    mc.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
+    mc.add_argument("--http", action="store_true", help="shorthand for --transport streamable-http on 127.0.0.1")
+    mc.add_argument("--host", default="127.0.0.1", help="loopback bind host for HTTP mode (default 127.0.0.1)")
+    mc.add_argument("--port", type=int, default=8765, help="port for HTTP mode (default 8765)")
+    mc.add_argument("--token", help="explicit Bearer token for HTTP mode (default: ~/.config/framx/http-token)")
+    mc.add_argument("--no-auth", action="store_true", help="disable Bearer auth on localhost HTTP mode")
+    a = p.parse_args()
+
+    try:
+        if a.cmd == "index":
+            from .index import build, summary
+            print(summary(build(a.video, a.names, a.cloud, progress, False if a.no_speech else None,
+                                a.other_languages, a.language)))
+        elif a.cmd in ("media", "shots", "music", "snap", "fix-words", "narrate"):
+            from . import server  # the same code the agent's tools run
+            if a.cmd == "media":
+                print(server.media(a.path))
+            elif a.cmd == "music":
+                print(server.music(a.file, a.length, a.start))
+            elif a.cmd == "snap":
+                print(server.snap(a.times, a.to, a.file, a.offset))
+            elif a.cmd == "fix-words":
+                print(server.fix_words(a.video, cut_list(a.fixes)))
+            elif a.cmd == "narrate":
+                script_text = Path(a.text).read_text() if _is_file(a.text) else a.text
+                print(server.narrate(script_text, a.output, a.voice, a.speed))
+            else:
+                text, *sheets = server.shots(a.video, a.start, a.end, a.every)
+                print(text)
+                Path(a.out).mkdir(parents=True, exist_ok=True)
+                for k, sheet in enumerate(sheets, 1):
+                    path = Path(a.out) / f"{Path(a.video).stem}-shots-{k}.jpg"
+                    path.write_bytes(sheet.data)
+                    print(path)
+        elif a.cmd == "transcript":
+            print(edit.transcript(edit.Index(a.video), a.start, a.end, a.words, limit=10 ** 9))
+        elif a.cmd == "search":
+            print(edit.search(edit.Index(a.video), a.query, a.top, a.context))
+        elif a.cmd == "frames":
+            from .media import frames
+            Path(a.out).mkdir(parents=True, exist_ok=True)
+            for t, jpeg in frames(a.video, a.times, a.width):
+                path = Path(a.out) / f"{Path(a.video).stem}-{t:.2f}.jpg"
+                path.write_bytes(jpeg)
+                print(path)
+        elif a.cmd == "plan":
+            from . import feedback
+            p = edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)
+            if not a.target and (why := feedback.too_long(a.purpose, p["length"])):
+                p["problems"].append(why)
+            print(edit.plan_report(p))
+        elif a.cmd == "render":
+            from .render import render, report
+            focus = None
+            if a.focus:
+                if a.focus == ["follow"]:
+                    focus = "follow"
+                elif len(a.focus) == 2:
+                    focus = [float(a.focus[0]), float(a.focus[1])]
+                else:
+                    raise ValueError('--focus takes "follow" or two numbers X Y')
+            print(report(render(edit.Index(a.video), cut_list(a.cuts), a.output, False if a.no_captions else None,
+                                a.size, a.fit, focus, a.end_card, a.card_seconds, a.length, a.purpose)))
+        elif a.cmd == "timeline":
+            from .render import render_timeline, report
+            print(report(render_timeline(cut_list(a.timeline), a.output, a.draft, a.dry_run)))
+        elif a.cmd == "check":
+            from .capcheck import check_text
+            print(check_text(a.video, a.source, progress, a.cloud))
+        elif a.cmd == "export":
+            from .export import export_text
+            print(export_text(a.video))
+        elif a.cmd == "generate":
+            from . import generate as gen
+            cfg = gen.config()
+            if not cfg:
+                raise ValueError("no generator is set up: set FRAMX_GEN_API_KEY (and FRAMX_GEN_BASE_URL, FRAMX_GEN_IMAGE_MODEL, "
+                                 "FRAMX_GEN_VIDEO_MODEL, FRAMX_GEN_LIMIT for other than the defaults; see the README)")
+            if a.task:
+                r = gen.fetch(cfg, a.folder, a.task)
+            elif a.video or a.from_draft:
+                r = gen.video(cfg, a.folder, a.prompt, a.seconds, a.ratio, a.draft, a.from_draft, a.image, a.resolution, a.name)
+            elif not a.prompt:
+                raise ValueError("give a prompt")
+            else:
+                r = gen.picture(cfg, a.folder, a.prompt, a.size, a.transparent, a.name)
+            print(gen.report(r, a.folder, cfg))
+        elif a.cmd == "init":
+            from . import init
+            r = init.run(a.harness, a.dry_run)
+            print(json.dumps(r, indent=1) if a.json else init.report(r))
+            if any(h["status"] == "failed" for h in r["harnesses"]):
+                sys.exit(1)
+        elif a.cmd == "doctor":
+            from . import doctor
+            r = doctor.run(live=not a.no_live)
+            print(json.dumps(r, indent=1) if a.json else doctor.report(r))
+            if not r["ok"]:
+                sys.exit(1)
+        elif a.cmd == "skill":
+            from . import skill
+            if a.list:
+                print("\n".join(skill.bundle(a.harness)))
+            elif a.ref:
+                print(skill.reference(a.ref), end="")
+            else:
+                print(f"wrote {skill.install(a.install, a.harness)}" if a.install else skill.text(a.harness), end="" if not a.install else "\n")
+        elif a.cmd == "adopt":
+            from .review import adopt
+            print(adopt(a.video, a.change))
+        elif a.cmd in ("app", "review"):
+            from .app import App, open_page
+            page = App()
+            if a.cmd == "app" and a.model:
+                page.use_model(a.model)
+            url = page.url(port=a.port) if a.cmd == "app" else page.clip_url(a.video, a.port)
+            page.publish()
+            print(url, flush=True)
+            open_page(url)
+            print("serving the framx app; Ctrl-C stops it", file=sys.stderr)
+            try:
+                threading.Event().wait()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                page.unpublish()
+        elif a.cmd in ("feedback", "profile", "reference", "remember", "forget", "lessons"):
+            from . import feedback
+            if a.cmd == "feedback":
+                print(feedback.feedback_text(a.video, a.purpose))
+            elif a.cmd == "lessons":
+                from . import lessons
+                print(lessons.report())
+            elif a.cmd == "profile":
+                print(feedback.profile_text(a.purpose))
+            elif a.cmd == "reference":
+                item = feedback.add_reference(a.video, a.purpose, a.note, report=progress)
+                print(f"remembered [{item['id']}] {feedback.describe(item)}")
+            elif a.cmd == "remember":
+                item = feedback.remember(a.rule, a.purpose, None, a.replaces, confirmed=True)
+                print(f"remembered [{item['id']}] {feedback.describe(item)}")
+            else:
+                print(feedback.forget(a.item))
+        else:
+            from .server import serve
+            transport = "streamable-http" if a.http else a.transport
+            serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth)
+    except (OSError, LookupError, ValueError, RuntimeError) as e:
+        sys.exit(f"framx: {e}")
+    except Exception as e:  # a tool's own error, raised for the agent: its message is the whole story
+        if type(e).__name__ != "ToolError":
+            raise
+        sys.exit(f"framx: {e}")

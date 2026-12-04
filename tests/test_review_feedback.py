@@ -5,7 +5,7 @@ import subprocess
 import threading
 import unittest
 
-from vidx import app, edit, feedback, media, proposals, render, review, runs, timeline
+from framx import app, edit, feedback, media, proposals, render, review, runs, timeline
 from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
@@ -195,7 +195,7 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertEqual([r["id"] for r in active], [r2["id"]])
         self.assertEqual(tentative, [])
 
-    def test_the_app_and_feedback_with_a_render_changed_outside_vidx(self):
+    def test_the_app_and_feedback_with_a_render_changed_outside_framx(self):
         """Before adopt the app says the file changed and will not render over it, in words for the user; after it,
         a save renders from the timeline, and the review tells the agent the change is gone."""
         src = make_video(self.media_dir / "talk.mp4", duration=3.0)
@@ -213,7 +213,7 @@ class TestReviewAndFeedback(IsolatedTestCase):
         for attempt in (lambda: review.save(str(out), body, threading.Lock()),
                         lambda: review.revert(str(out), st["history"][0]["id"], threading.Lock()),
                         lambda: proposals.Proposal(str(out), body, "Shorter", "codex", None)):
-            with self.assertRaisesRegex(ValueError, "^This video changed outside vidx after it was rendered.*Ask the agent"):
+            with self.assertRaisesRegex(ValueError, "^This video changed outside framx after it was rendered.*Ask the agent"):
                 attempt()
 
         review.adopt(out, "grey grade")
@@ -227,18 +227,18 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertNotIn("outside", rec)
         self.assertEqual(review.state(str(out))["history"][0]["outside"], ["grey grade"])
         self.assertEqual(feedback.edits(out)[-1]["outside"], ["grey grade"])
-        self.assertIn("this save replaced the changes made outside vidx (grey grade), which are not in the new render: "
+        self.assertIn("this save replaced the changes made outside framx (grey grade), which are not in the new render: "
                       "make them again and adopt it", feedback.feedback_text(out))
         # an Ask proposal's agent may not adopt, as it may not render; a run's agent may
-        self.assertIn("mcp__vidx__adopt", runs.command("claude", "claude", "x", None, self.root, proposal=True))
-        self.assertNotIn("mcp__vidx__adopt", runs.command("claude", "claude", "x", None, self.root))
+        self.assertIn("mcp__framx__adopt", runs.command("claude", "claude", "x", None, self.root, proposal=True))
+        self.assertNotIn("mcp__framx__adopt", runs.command("claude", "claude", "x", None, self.root))
         self.assertEqual(runs.outcome("adopt", f"adopted {out}: grey grade. check_video checks it with its timeline"),
                          ("grey grade", [("clip", {"output": str(out), "id": runs.uid(out), "cuts": None})]))
         # trimmed in place, it is no longer the edit: no adopt can keep it, and the user is told to ask for a new render
         rework(out, "-t", "1.0", "-c", "copy")
         st = review.state(str(out))
         self.assertEqual((st["changed"], st["replaced"]), (False, True))
-        with self.assertRaisesRegex(ValueError, "^This video was changed outside vidx to another length or size"):
+        with self.assertRaisesRegex(ValueError, "^This video was changed outside framx to another length or size"):
             review.save(str(out), {**body, "version": str(st["version"])}, threading.Lock())
 
 
@@ -479,7 +479,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
 
     def test_external_video_import_as_reference(self):
         import subprocess
-        from vidx import media
+        from framx import media
         ext = self.media_dir / "external-favorite.mp4"
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
                         "-i", "color=c=0x1f2b40:s=640x360:r=30:d=2.5",
@@ -770,7 +770,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual(edit.Index(src).fixes(), {})
 
     def test_proposal_note_instruction_final_duration_rejected_feedback_and_simusers(self):
-        from vidx import server
+        from framx import server
         # Both note and instruction emit a rule proposal for note AND an opt-in revision for instruction.
         props = feedback.proposals(
             None, [{"op": "drop", "s": 0.2, "text": "Hello world."}],
@@ -831,7 +831,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
     def test_memory_review_server_and_eval_regressions(self):
         import importlib.util
         from unittest import mock
-        from vidx import server
+        from framx import server
 
         # 1. Read-only edits() does not create data_dir when absent.
         fresh_dir = self.root / "uncreated-data"
@@ -967,7 +967,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
             with mock.patch.object(sim_mod, "one_round", side_effect=_boom), \
                     mock.patch.object(sim_mod, "tasks", return_value=[{"id": "t1", "purpose": "LinkedIn reel"}]):
                 with self.assertRaises(RuntimeError):
-                    sim_mod.chain("vidx", chain_out, self.root, None, 1)
+                    sim_mod.chain("framx", chain_out, self.root, None, 1)
             self.assertEqual((chain_data / "marker.txt").read_text(), "original")
             self.assertFalse((chain_out / ".round-backup").exists())
             link_data = self.root / "symlink-data"
@@ -975,7 +975,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
             feedback.DATA = link_data
             with mock.patch.object(sim_mod, "tasks", return_value=[]):
                 with self.assertRaisesRegex(RuntimeError, "symlink"):
-                    sim_mod.chain("vidx", chain_out, self.root, None, 1)
+                    sim_mod.chain("framx", chain_out, self.root, None, 1)
         finally:
             feedback.DATA = prev_data
 
@@ -1033,7 +1033,7 @@ class TestCaptionLook(IsolatedTestCase):
         self.assertEqual([s for s in feedback.suggestions() if s["kind"] == "default"], [])
 
     def test_defaults_refuse_keys_that_belong_to_one_video(self):
-        from vidx import server
+        from framx import server
         with self.assertRaisesRegex(ValueError, "one video"):
             feedback.set_defaults("TikTok post", {"caption_style": {"keywords": ["asteroid"]}})
         with self.assertRaisesRegex(Exception, "one video"):  # the tool reports the ValueError as a tool error
@@ -1074,7 +1074,7 @@ class TestCaptionLook(IsolatedTestCase):
         render.render_timeline({"size": "640x360", "fps": 30, "video": [{"source": str(src)}], "caption_file": str(own)}, out)
         st = review.state(str(out))
         self.assertEqual(st["caption_file"], {"name": "own.ass", "captions": 2})
-        self.assertFalse(st["settings"]["captions"])  # vidx's own are off; the app shows the file's lines as cues
+        self.assertFalse(st["settings"]["captions"])  # framx's own are off; the app shows the file's lines as cues
         self.assertEqual([t for _, _, t in st["cues"]], ["Hello world.", "Build fast."])
         saved = review.save(str(out), {"version": str(st["version"]), "settings": st["settings"],
                                        "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"]}]},

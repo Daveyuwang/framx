@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-from vidx import generate as gen, media, runs, timeline
+from framx import generate as gen, media, runs, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
 PNG = subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x3080c0:s=64x96", "-frames:v", "1",
@@ -67,10 +67,10 @@ class TestGenerate(IsolatedTestCase):
 
     def setUp(self):
         super().setUp()
-        self.env = mock.patch.dict(os.environ, {"VIDX_GEN_API_KEY": "test-key", "VIDX_GEN_LIMIT": ""})
+        self.env = mock.patch.dict(os.environ, {"FRAMX_GEN_API_KEY": "test-key", "FRAMX_GEN_LIMIT": ""})
         self.env.start()
         self.addCleanup(self.env.stop)
-        for k in [k for k in os.environ if k.startswith("VIDX_GEN_") and k not in ("VIDX_GEN_API_KEY", "VIDX_GEN_LIMIT")]:
+        for k in [k for k in os.environ if k.startswith("FRAMX_GEN_") and k not in ("FRAMX_GEN_API_KEY", "FRAMX_GEN_LIMIT")]:
             del os.environ[k]  # the shell's own generator settings stay out; patch.dict puts them back
         self.folder = self.root / "out" / "material"
         self.clip = make_video(self.media_dir / "shot.mp4", duration=1.0, silent=True).read_bytes()
@@ -152,7 +152,7 @@ class TestGenerate(IsolatedTestCase):
         self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 10)
 
     def test_limits_per_folder_and_per_day_and_failures_give_back(self):
-        os.environ["VIDX_GEN_LIMIT"] = "images=2,video_seconds=8,daily_images=4"
+        os.environ["FRAMX_GEN_LIMIT"] = "images=2,video_seconds=8,daily_images=4"
         fake = self.ark()
         cfg = gen.config()
         self.assertEqual(cfg["limits"]["daily_video_seconds"], gen.LIMITS["daily_video_seconds"])
@@ -172,8 +172,8 @@ class TestGenerate(IsolatedTestCase):
             gen.picture(cfg, self.root / "fourth" / "material", "five")
         with self.assertRaisesRegex(ValueError, "video seconds 0 used of 8, this asks 10"):
             gen.video(cfg, self.folder, "too long", seconds=10)
-        with self.assertRaisesRegex(ValueError, "VIDX_GEN_LIMIT: 'pictures'"):
-            with mock.patch.dict(os.environ, {"VIDX_GEN_LIMIT": "pictures=3"}):
+        with self.assertRaisesRegex(ValueError, "FRAMX_GEN_LIMIT: 'pictures'"):
+            with mock.patch.dict(os.environ, {"FRAMX_GEN_LIMIT": "pictures=3"}):
                 gen.config()
 
     def test_a_shot_still_running_is_fetched_by_its_task_once(self):
@@ -279,8 +279,8 @@ class TestGenerate(IsolatedTestCase):
         self.assertIsNone(gen.provenance(timeline.normalize({"size": "320x568", "video": [{"color": "#000000", "duration": 1}]})))
 
         # a render of them: the app, the export, the check and media all say where each came from
-        from vidx import capcheck, render, review, server
-        from vidx.export import export
+        from framx import capcheck, render, review, server
+        from framx.export import export
         out = self.root / "out" / "clip.mp4"
         render.render_timeline({"size": "320x568", "captions": False, "video": [
             {"image": str(card), "duration": 1}, {"image": str(found), "duration": 1}, {"image": str(drawn), "duration": 1}]}, out)
@@ -294,15 +294,15 @@ class TestGenerate(IsolatedTestCase):
         self.assertIn("chart.png: picture, 64x96, png, made with a Python script", listed)
 
     def test_the_tool_shows_only_with_a_key_and_never_in_a_proposal(self):
-        code = ("import asyncio; from vidx import server; "
+        code = ("import asyncio; from framx import server; "
                 "print('generate' in [t.name for t in asyncio.run(server.mcp.list_tools())], 'generate' in server.mcp.instructions)")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("VIDX_GEN_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("FRAMX_GEN_")}
         off = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout.split()
-        on = subprocess.run([sys.executable, "-c", code], env={**env, "VIDX_GEN_API_KEY": "k"}, capture_output=True, text=True,
+        on = subprocess.run([sys.executable, "-c", code], env={**env, "FRAMX_GEN_API_KEY": "k"}, capture_output=True, text=True,
                             check=True).stdout.split()
         self.assertEqual((off, on), (["False", "False"], ["True", "True"]))
         cmd = runs.command("claude", "claude", "brief", None, self.root, proposal=True)
-        self.assertIn("mcp__vidx__generate", cmd[cmd.index("--disallowedTools") + 1:])
-        self.assertNotIn("mcp__vidx__generate", runs.command("claude", "claude", "brief", None, self.root))
+        self.assertIn("mcp__framx__generate", cmd[cmd.index("--disallowedTools") + 1:])
+        self.assertNotIn("mcp__framx__generate", runs.command("claude", "claude", "brief", None, self.root))
         codex = next(x for x in runs.command("codex", "codex", "brief", None, self.root, proposal=True) if "disabled_tools=" in x)
         self.assertIn("generate", json.loads(codex.split("disabled_tools=", 1)[1]))

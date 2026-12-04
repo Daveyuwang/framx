@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from vidx import edit, media, render, sound, timeline
+from framx import edit, media, render, sound, timeline
 from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
@@ -74,7 +74,7 @@ class TestCorePipeline(IsolatedTestCase):
     def test_a_waveform_of_the_voices_moves_where_the_voice_does_and_the_picture_is_not_still(self):
         """A voice over one plain card, with music under it: the waveform of the voices moves in its box while the voice
         speaks and lies flat where only the music plays, and the still check, which flags the card alone, passes it."""
-        from vidx import capcheck
+        from framx import capcheck
         rate = sound.RATE
         t = np.arange(12 * rate) / rate
         speech = (0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 1.5 * t)) * (t < 9)).astype(np.float32)
@@ -429,7 +429,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertGreater(render.caption_box(high, render.caption_look(high), 2)[0], 0)
 
     def test_profile_caption_look_sits_under_the_agents(self):
-        from vidx import feedback
+        from framx import feedback
         feedback.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.25, "background": "#000000AA"}})
         tl, applied = render._defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, True)
         self.assertEqual(tl["caption_style"], {"size": 1.25, "keywords": ["x"], "background": None})
@@ -481,7 +481,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertGreaterEqual(edge["left"], 0.03 * 1080)
 
     def test_an_older_records_caption_size_is_no_change_when_saved_again(self):
-        from vidx import feedback
+        from framx import feedback
         self.assertEqual(feedback.kept_look({"size": 0.065, "position": None, "background": None}, "1920x1080"),
                          feedback.kept_look({"size": 1.17}, "1920x1080"))
         self.assertEqual(feedback.show("caption_style", None), "standard")
@@ -607,7 +607,7 @@ class TestCorePipeline(IsolatedTestCase):
             self.assertLess(abs(got - want), 8, margin)
 
     def test_split_passage_is_not_a_cut_inside_a_word(self):
-        from vidx import timeline
+        from framx import timeline
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         clip = lambda a, b, fx: {"source": str(src), "in": a, "out": b, "fit": "crop", "focus": [fx, 0.5]}
@@ -634,7 +634,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
 
     def test_a_clip_edge_a_few_frames_from_a_shot_change_flashes(self):
-        from vidx import capcheck, index
+        from framx import capcheck, index
         src = self.media_dir / "two-shots.mp4"  # a hard cut at 2.0 s, from dark blue to orange, found as the index finds shots
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1f2b40:s=160x90:r=30:d=2",
                         "-f", "lavfi", "-i", "color=c=0xc08030:s=160x90:r=30:d=2", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
@@ -673,7 +673,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(flash((2.5, 3.3), (1.9, 3.5, {"transition": "fade"})), [])
 
     def test_caption_check_reads_captions_under_a_name_tag(self):
-        from vidx.capcheck import FPS, without_text_on_screen
+        from framx.capcheck import FPS, without_text_on_screen
         line = lambda text, y=0.2: {"text": text, "conf": 0.9, "y": y}
         frames = [[line("Jerry Liu - LlamaIndex", 0.6), line("we shipped it last week")] for _ in range(int(2 * FPS))]
         rec = {"timeline": {"overlays": [{"kind": "text", "text": "Jerry Liu · LlamaIndex", "start": 0.0, "end": 2.0}]},
@@ -683,7 +683,7 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(kept[-1], [])  # nothing is read under the card
 
     def test_caption_fonts_outside_the_table_are_measured_and_missing_ones_refused(self):
-        from vidx import feedback
+        from framx import feedback
         self.assertEqual(timeline.caption_style({"font": "Menlo"}), {"font": "Menlo"})  # kept as given
         self.assertEqual(timeline.caption_style({"font": "arial black"}), {"font": "Arial Black"})
         # the probe measures the table's fonts as the table has them, so other fonts break into rows the same way.
@@ -781,7 +781,7 @@ class TestCorePipeline(IsolatedTestCase):
             self.assertIn(says, str(e.exception))
 
     def test_a_caption_file_is_burned_in_recorded_and_checked(self):
-        from vidx import feedback
+        from framx import feedback
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         feedback.set_defaults("reel", {"captions": True, "caption_style": {"size": 1.25}})
@@ -824,14 +824,14 @@ class TestCorePipeline(IsolatedTestCase):
         found = render.render_timeline({**tl, "caption_file": str(own), "video": [{"source": str(src)}, {"source": str(other)}]},
                                        out, dry_run=True)["clipped"]
         self.assertEqual([x for x in found if "Second speaker" in x], [])
-        # vidx's own captions as well: refused where both caption the same speech, drawn where the file only translates
+        # framx's own captions as well: refused where both caption the same speech, drawn where the file only translates
         with self.assertRaises(ValueError) as e:
             render.render_timeline({**tl, "caption_file": str(own), "captions": True}, out, dry_run=True)
         self.assertIn("captions is true and caption_file has Caption lines at 0.30-1.10 s", str(e.exception))
         own.write_text(ass(640, 360, [lines[1]]))
         r = render.render_timeline({**tl, "caption_file": str(own), "captions": True}, out, draft=True)
         rec = json.loads(render.record_path(out).read_text())
-        self.assertEqual([t for _, _, t in rec["cues"]], ["Hello world.", "Build fast."])  # vidx's, as before
+        self.assertEqual([t for _, _, t in rec["cues"]], ["Hello world.", "Build fast."])  # framx's, as before
         self.assertEqual(rec["timeline"]["caption_file"]["captions"], [])
         self.assertTrue(rec["settings"]["captions"])
         # a file with no Caption lines over speech gets a note: nothing in it is compared with the speech
@@ -874,7 +874,7 @@ class TestCorePipeline(IsolatedTestCase):
         rows = [x for c in got["cues"] for row in c["rows"] for x in row]
         self.assertEqual([x["w"] for x in rows], ["Hello", "world.", "fast."])
         self.assertTrue(all((x["w"], x["s"], x["e"]) in timed for x in rows))
-        # with vidx's captions off the grouping is the same; a real render writes it too
+        # with framx's captions off the grouping is the same; a real render writes it too
         render.render_timeline({**tl, "captions": False}, out, draft=True)
         self.assertEqual(json.loads(path.read_text())["cues"], got["cues"])
         # with nothing indexed playing, the file says so rather than keeping the words of an earlier timeline
@@ -883,14 +883,14 @@ class TestCorePipeline(IsolatedTestCase):
                          {"words": [], "cues": [], "sources": []})
 
     def test_a_render_changed_in_place_is_adopted_and_a_new_render_says_it_left_the_change_out(self):
-        from vidx import review
+        from framx import review
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         out = (self.root / "clip.mp4").resolve()
         tl = {"size": "640x360", "fps": 30, "captions": False, "video": [{"source": str(src), "in": 0.0, "out": 2.0}]}
         render.render_timeline(tl, out)
         rework(out)  # a grey grade written over the render
         self.assertEqual(render.changed_after(out)["output"], str(out))
-        with self.assertRaisesRegex(ValueError, "changed after vidx rendered it.*call adopt"):
+        with self.assertRaisesRegex(ValueError, "changed after framx rendered it.*call adopt"):
             render.render_timeline(tl, out)
         with self.assertRaisesRegex(ValueError, "say what you changed"):
             review.adopt(out, "  ")
@@ -902,14 +902,14 @@ class TestCorePipeline(IsolatedTestCase):
         with self.assertRaisesRegex(ValueError, "nothing to adopt"):
             review.adopt(out, "grey grade")
         r = render.render_timeline(tl, out)
-        self.assertIn("this replaced a version with changes made outside vidx (grey grade), which are not in this render",
+        self.assertIn("this replaced a version with changes made outside framx (grey grade), which are not in this render",
                       render.report(r))
         rec = json.loads(render.record_path(out).read_text())
         self.assertNotIn("outside", rec)
         self.assertEqual([h["outside"] for h in rec["history"]], [["grey grade"]])
 
     def test_adopt_refuses_a_file_that_is_no_longer_the_edit(self):
-        from vidx import review
+        from framx import review
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         out = (self.root / "clip.mp4").resolve()
         tl = {"size": "640x360", "fps": 30, "captions": False, "video": [{"source": str(src), "in": 0.0, "out": 2.0}]}
@@ -920,8 +920,8 @@ class TestCorePipeline(IsolatedTestCase):
             rework(out, *args)
             with self.assertRaisesRegex(ValueError, refusal):
                 review.adopt(out, "my cut")
-            self.assertIsNone(render.changed_after(out))  # treated as a file vidx did not render
-            with self.assertRaisesRegex(ValueError, "already exists and vidx did not render it"):
+            self.assertIsNone(render.changed_after(out))  # treated as a file framx did not render
+            with self.assertRaisesRegex(ValueError, "already exists and framx did not render it"):
                 render.render_timeline(tl, out)
         # sound a tenth of a second longer, as ffmpeg's loudnorm can leave it, is still the edit
         out.unlink()
@@ -929,11 +929,11 @@ class TestCorePipeline(IsolatedTestCase):
         rework(out, "-c:v", "copy", "-af", "apad=pad_dur=0.12", "-c:a", "aac")
         self.assertAlmostEqual(media.probe(out)["duration"], 2.12, delta=0.02)
         self.assertIn("adopted", review.adopt(out, "loudness evened out"))
-        with self.assertRaisesRegex(LookupError, "not rendered by vidx"):
+        with self.assertRaisesRegex(LookupError, "not rendered by framx"):
             review.adopt(src, "a grade")
 
     def test_framing_counts_cut_faces_not_cropped_shoulders(self):
-        from vidx.capcheck import cut_side
+        from framx.capcheck import cut_side
         face_in = [0.35, 0.45, 0.3, 0.35]
         # a close-up: the speaker's body runs past the left edge, the face is whole
         self.assertIsNone(cut_side({"people": [[0.0, 0.0, 0.8, 0.9, 0.9]], "faces": [face_in]}))
@@ -952,7 +952,7 @@ class TestCorePipeline(IsolatedTestCase):
     def test_media_follow_sound_index_capcheck_lessons_edge_cases(self):
         import subprocess
         import numpy as np
-        from vidx import capcheck, follow, index, lessons, voice
+        from framx import capcheck, follow, index, lessons, voice
 
         # capcheck.listen_tool compiles via compile_swift without NameError.
         try:
@@ -1036,7 +1036,7 @@ class TestCorePipeline(IsolatedTestCase):
         import wave
         from unittest import mock
         import numpy as np
-        from vidx import capcheck, cloud, follow, index
+        from framx import capcheck, cloud, follow, index
 
         # 1. Non-decomposing Latin characters fold cleanly without splitting or apostrophe-gluing.
         self.assertEqual(capcheck.tokens("ma sœur"), ["ma", "soeur"])
@@ -1135,21 +1135,21 @@ class TestCorePipeline(IsolatedTestCase):
             text = ""
             def json(self):
                 return {"choices": [{"message": {"content": [{"type": "text", "text": None}, {"type": "text", "text": "hello"}]}}]}
-        with mock.patch("vidx.cloud.httpx.post", return_value=_FakeResp()):
+        with mock.patch("framx.cloud.httpx.post", return_value=_FakeResp()):
             got = cloud.listen({"base": "https://example.invalid", "host": "example.invalid", "key": "k", "model": "m", "extra": {}},
                                np.zeros(1600, dtype=np.float32))
             self.assertEqual(got, "hello")
 
         # 9. Rebuilding a speech=False index with speech=True runs language detection instead of forcing 'en'.
         shot_vid = make_video(self.media_dir / "non_en.mp4", duration=1.5)
-        with mock.patch("vidx.index.shots_with_tags", return_value=[]):
+        with mock.patch("framx.index.shots_with_tags", return_value=[]):
             meta0 = index.build(shot_vid, speech=False, use_cloud=False)
         self.assertFalse(meta0["speech"])
         called_detect = []
-        with mock.patch("vidx.index.detect_language", side_effect=lambda a, r: (called_detect.append(True), "fr")[1]), \
-                mock.patch("vidx.index.decode", return_value=[{"w": "Bonjour.", "s": 0.1, "e": 0.5, "p": 0.9}]), \
-                mock.patch("vidx.index.other_languages", return_value=([], {})), \
-                mock.patch("vidx.index.shots_with_tags", return_value=[]):
+        with mock.patch("framx.index.detect_language", side_effect=lambda a, r: (called_detect.append(True), "fr")[1]), \
+                mock.patch("framx.index.decode", return_value=[{"w": "Bonjour.", "s": 0.1, "e": 0.5, "p": 0.9}]), \
+                mock.patch("framx.index.other_languages", return_value=([], {})), \
+                mock.patch("framx.index.shots_with_tags", return_value=[]):
             meta = index.build(shot_vid, speech=True, use_cloud=False)
             self.assertEqual(len(called_detect), 1)
             self.assertEqual(meta["language"], "fr")

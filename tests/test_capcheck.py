@@ -5,10 +5,10 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from vidx import capcheck, checks, lessons, media, render, voice
-from vidx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
+from framx import capcheck, checks, lessons, media, render, voice
+from framx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
                             unread, verdict)
-from vidx.index import dictionary, name_targets
+from framx.index import dictionary, name_targets
 from tests.helpers import IsolatedTestCase, ass, make_index, make_video, rework, sample_words
 
 line = lambda text, y: {"text": text, "conf": 0.9, "y": y}
@@ -110,7 +110,7 @@ class TestCaptionCheck(IsolatedTestCase):
                   checked(words=12, subtitles=True)):  # no speech, captions read, unread found, subtitles blanked on purpose
             self.assertFalse(any("no text on screen" in d for d in caption_findings(r)[1]))
 
-    def test_a_wrong_line_vidx_did_not_draw_is_not_sent_to_fix_words(self):
+    def test_a_wrong_line_framx_did_not_draw_is_not_sent_to_fix_words(self):
         flag = {"t0": 1.0, "t1": 2.5, "text": "we spent the winter", "shown": "winter", "said": "summer", "p": [0.9],
                 "verdict": "caption wrong"}
         for x, fix in ((flag, "correct them with fix_words"),
@@ -124,7 +124,7 @@ class TestCaptionCheck(IsolatedTestCase):
             self.assertEqual("fix_words" in problem["detail"], "where" not in x)
 
     def test_captions_the_agent_burned_in_itself_are_checked(self):
-        """A render with vidx's captions off, the agent's own lines burned in through "filters": a wrong word is found
+        """A render with framx's captions off, the agent's own lines burned in through "filters": a wrong word is found
         and sent back to the agent's captions, not to fix_words. Without lines drawn, the same render is READY."""
         if not voice.voices("en"):
             self.skipTest("no English voice installed on this Mac")
@@ -230,7 +230,7 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertEqual([lessons.kind(x["detail"]) for x in (bottom, seam)], ["subject_cut", "subject_cut"])
 
     def test_each_crop_of_a_split_is_checked_where_it_trims_the_source(self):
-        from vidx.capcheck import half_window
+        from framx.capcheck import half_window
         shown = lambda c, point, size: tuple(round(v, 3) for v in half_window(c, point, size, (1920, 1080)))
         # a square frame's 2:1 crop of 16:9 footage keeps the whole width and trims rows: checked at the top and bottom
         self.assertEqual(shown({"zoom": None}, [0.5, 0.5], (1080, 540)), (0.0, 0.056, 1.0, 0.944))
@@ -252,7 +252,7 @@ class TestCaptionCheck(IsolatedTestCase):
                       seam["detail"])
 
     def test_vision_looks_at_one_crop_of_a_split_on_its_own(self):
-        from vidx import follow
+        from framx import follow
         src = make_video(self.media_dir / "wide.mp4", duration=1.5)
         whole = follow.subjects(src, 0.0, 1.0, every=0.5)
         top = follow.subjects(src, 0.0, 1.0, every=0.5, region=(0, 0, 1, 0.5))
@@ -304,9 +304,9 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertIn('"focus" [x, y] with y toward the top (y = 0 is the top) or a smaller "zoom", or split', zoomed["detail"])
         self.assertEqual(lessons.kind(zoomed["detail"]), "subject_cut")
 
-    def test_a_crop_in_a_clips_own_filters_is_what_vidx_frames_and_checks(self):
+    def test_a_crop_in_a_clips_own_filters_is_what_framx_frames_and_checks(self):
         # a 4:3 talk the agent cropped to 9:16 itself, panning, in the clip's "filters", with no focus
-        from vidx import timeline
+        from framx import timeline
         src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="960x720")
         tall = lambda **c: {"size": "360x640", "fps": 30, "captions": False,
                             "video": [{"source": str(src), "in": 0.0, "out": 1.5, **c}]}
@@ -378,7 +378,7 @@ class TestCaptionCheck(IsolatedTestCase):
     def test_a_render_changed_in_place_is_not_ready_until_adopted(self):
         """A grade written over a render: the check says so and keeps nothing for the app; the app's own check asks for
         the agent. Once adopted, the check uses the timeline again, says what changed and keeps its result."""
-        from vidx import checks, review
+        from framx import checks, review
         src = make_video(self.media_dir / "talk.mp4", duration=3.0)
         out = (self.root / "clip.mp4").resolve()
         render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
@@ -386,24 +386,24 @@ class TestCaptionCheck(IsolatedTestCase):
         rendered = review.record(out)["mtime"]
         rework(out)
         r = capcheck.check_video(out, use_cloud=False)
-        self.assertEqual(r["findings"][0]["title"], "Changed after vidx rendered it")
+        self.assertEqual(r["findings"][0]["title"], "Changed after framx rendered it")
         self.assertIn("call adopt with what you changed and check again; otherwise remove the file and render it again",
                       checks.as_text(r))
         self.assertIsNone(checks.latest(render.record_path(out), r["version"]))
-        with self.assertRaisesRegex(ValueError, "changed outside vidx after it was rendered. Ask the agent"):
+        with self.assertRaisesRegex(ValueError, "changed outside framx after it was rendered. Ask the agent"):
             capcheck.check_video(out, use_cloud=False, expected_version=str(rendered))
 
         review.adopt(out, "grey grade")
         r = capcheck.check_video(out, use_cloud=False)
         self.assertEqual(r["findings"], [])
-        self.assertIn("changed outside vidx after the render: grey grade. Cut edges, sound timing and caption placement "
+        self.assertIn("changed outside framx after the render: grey grade. Cut edges, sound timing and caption placement "
                       "are checked from the render's timeline", " ".join(r["measurements"]))
         self.assertEqual(checks.latest(render.record_path(out), str(out.stat().st_mtime_ns)), r)  # the app shows it
 
-        # a file at that path that is no longer the edit is checked as one vidx did not render
+        # a file at that path that is no longer the edit is checked as one framx did not render
         rework(out, "-t", "1.0", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")
         r = capcheck.check_video(out, use_cloud=False)
-        self.assertFalse(any(p["title"] == "Changed after vidx rendered it" for p in r["findings"]))
+        self.assertFalse(any(p["title"] == "Changed after framx rendered it" for p in r["findings"]))
 
 
 
@@ -445,7 +445,7 @@ class TestStillPicture(IsolatedTestCase):
         # the agent's own caption_file is read over the whole frame (caption_box [0, 1]): measured from what OCR reads
         problems, _ = self.check(self.picture("own.mp4", 12), {"caption_box": [0.0, 1.0]})
         self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
-        # vidx's own caption band, from its record, is left out the same way
+        # framx's own caption band, from its record, is left out the same way
         problems, _ = capcheck.still_picture(self.picture("band.mp4", 12), {"caption_box": [0.8, 0.95]}, {})
         self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
 
@@ -478,7 +478,7 @@ class TestStillPicture(IsolatedTestCase):
         bad_helper.write_text("#!/bin/sh\necho 'Vision framework boom' >&2\nexit 2\n")
         bad_helper.chmod(0o755)
         src = make_video(self.media_dir / "tiny.mp4", duration=0.6)
-        with mock.patch("vidx.capcheck.ocr_tool", return_value=str(bad_helper)):
+        with mock.patch("framx.capcheck.ocr_tool", return_value=str(bad_helper)):
             with self.assertRaisesRegex(RuntimeError, "Apple Vision OCR helper failed.*Vision framework boom"):
                 capcheck.ocr_lines(src)
 
@@ -499,7 +499,7 @@ class TestStillPicture(IsolatedTestCase):
         }, out)
         rec = json.loads(render.record_path(out).read_text())
         fake_rows = [row_top_cut] * 4
-        with mock.patch("vidx.follow.subjects", return_value=fake_rows):
+        with mock.patch("framx.follow.subjects", return_value=fake_rows):
             found = capcheck.framing(out, rec)
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["title"], "Subject is cut off at the top")

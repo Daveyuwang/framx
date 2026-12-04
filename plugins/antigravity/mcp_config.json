@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "vidx": {
-      "command": "${PLUGIN_ROOT}/scripts/vidx-mcp",
+    "framx": {
+      "command": "${PLUGIN_ROOT}/scripts/framx-mcp",
       "timeoutSeconds": 1800
     }
   }

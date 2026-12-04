@@ -1,4 +1,4 @@
-"""Synthetic media and isolated environment helpers for vidx tests.
+"""Synthetic media and isolated environment helpers for framx tests.
 
 Every fixture produces real files with bundled imageio-ffmpeg and numpy so tests exercise
 actual probing, rendering, audio mixing, indexing reads, review saves, and HTTP endpoints.
@@ -13,23 +13,23 @@ from pathlib import Path
 
 import numpy as np
 
-from vidx import edit, media, render, runs, sound
+from framx import edit, media, render, runs, sound
 
 
 class IsolatedTestCase(unittest.TestCase):
-    """Run each test with isolated VIDX_DATA and VIDX_CACHE directories."""
+    """Run each test with isolated FRAMX_DATA and FRAMX_CACHE directories."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="vidx-test-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="framx-test-")
         self.root = Path(self._tmp.name)
         self.data_dir = self.root / "data"
         self.cache_dir = self.root / "cache"
         self.media_dir = self.root / "media"
         for d in (self.data_dir, self.cache_dir, self.media_dir):
             d.mkdir(parents=True, exist_ok=True)
-        self._old_env = {k: os.environ.get(k) for k in ("VIDX_DATA", "VIDX_CACHE")}
-        os.environ["VIDX_DATA"] = str(self.data_dir)
-        os.environ["VIDX_CACHE"] = str(self.cache_dir)
+        self._old_env = {k: os.environ.get(k) for k in ("FRAMX_DATA", "FRAMX_CACHE")}
+        os.environ["FRAMX_DATA"] = str(self.data_dir)
+        os.environ["FRAMX_CACHE"] = str(self.cache_dir)
         runs.LIVE.clear()
         render._plan.cache_clear()
 
@@ -131,7 +131,7 @@ def make_index(video: Path, words: list[dict], shots: list[dict] | None = None,
         **info,
         "source": str(video.resolve()),
         "version": edit.VERSION,
-        "vidx": "test",
+        "framx": "test",
         "language": language,
         "language_detected": True,
         "other_languages": {},

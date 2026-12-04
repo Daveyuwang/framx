@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   buildSaveBody, createDraft, createHistory, deriveTimeline, fieldHistory, findingTargets, highlighted,
   isDirty, playbackTarget, pushHistory, redoHistory, restyle, setHighlight, undoHistory,
-} from "../src/vidx/ui/draft.js";
+} from "../src/framx/ui/draft.js";
 
 function sampleClip() {
   return {
@@ -251,7 +251,7 @@ test("a size change keeps the rest of the agent's caption look, highlight off in
   assert.deepEqual(st.settings.caption_style, look); // the draft's lists are its own
 });
 
-test("the highlight box shows what vidx draws and turns it on and off without losing other keys", () => {
+test("the highlight box shows what framx draws and turns it on and off without losing other keys", () => {
   const st = sampleClip();
   st.settings.caption_style = { font: "Arial", keywords: ["fast"] };
   st.settings.caption_highlight_default = false; // Chinese speech: the spoken word is not coloured
@@ -276,7 +276,7 @@ test("the highlight box shows what vidx draws and turns it on and off without lo
   assert.equal(own.set.caption_style.highlight, "#00E5FF"); // the agent's colour comes back
 
   st.settings.caption_style = null;
-  delete st.settings.caption_highlight_default; // a render from before the setting: vidx colours the spoken word
+  delete st.settings.caption_highlight_default; // a render from before the setting: framx colours the spoken word
   const plain = createDraft(st);
   assert.equal(highlighted(plain.set), true);
   setHighlight(st, plain.set, false);
@@ -313,7 +313,7 @@ test("held frames, pictures, clips from other files and picture overlays save as
   assert.equal(isDirty(st, d), true);
 });
 
-test("the agent's own captions show on the timeline while vidx's are off, until the speech is re-cut", () => {
+test("the agent's own captions show on the timeline while framx's are off, until the speech is re-cut", () => {
   const st = sampleClip();
   st.settings.captions = false;
   assert.equal(deriveTimeline(st, createDraft(st)).cues.length, 0);
