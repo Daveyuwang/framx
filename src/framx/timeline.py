@@ -564,7 +564,12 @@ def normalize(tl: dict) -> dict:
             a, b = (v, c["out"]) if key == "in" else (c["in"], v)
             if not (0 <= v <= c["have"] + 0.02 and b - a >= 0.02):
                 return False
-            c[key] = round(v, 3)
+            v = round(v, 3)
+            if c["kind"] == "sequence":
+                first, stop = sequence.source_range({**c, key: v})
+                if first >= stop:
+                    return False
+            c[key] = v
         c["exact"] += d if end else -d
         return True
 

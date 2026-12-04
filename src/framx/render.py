@@ -291,8 +291,11 @@ def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from."""
     if c["kind"] == "sequence":
         seq = c["sequence"]
-        t = c["in"] if c["reverse"] else max(c["in"], c["out"] - c["speed"] / float(fps))
-        frame = min(seq["count"] - 1, int(t * float(Fraction(seq["fps"])) + 1e-8))
+        first, stop = sequence.source_range(c)
+        output = 0 if c["reverse"] else c["frames"] - 1
+        # fps keeps the last input whose timestamp rounds to this output tick or earlier.
+        boundary = (output + Fraction(1, 2)) * sequence.playback_rate(seq, c["speed"]) / fps
+        frame = min(stop - 1, first + math.ceil(boundary) - 1)
         return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "zoom": None}
     if c["kind"] == "clip":
         return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(1 / fps)), "zoom": None}
@@ -467,7 +470,9 @@ def picture_window(n, first, end):
                 seekable = True
     if skip and (still or numbered or seekable) and plain:
         if numbered:
-            head["in"] = float(Fraction(str(head["in"])) + skip / fps)
+            start, stop = sequence.source_range(head)
+            # Cumulative timeline rounding can leave one more output frame holding the last source frame.
+            head["in"] = float(min(start + skip, stop - 1) / fps)
         origin += skip
         head["frames"] -= skip
     head["transition"] = None
@@ -482,13 +487,15 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
     w, h = n["size"]
     fps = timeline.rate(n)
     rate, sec = n["fps"], lambda f: f"{float(f / fps):.6f}"
+    clock = f"settb={fps.denominator}/{fps.numerator}"
     ins, parts, count = [], [], [0]
 
     def source(c: dict) -> str:
         k = count[0]
         count[0] += 1
         if c["kind"] == "sequence":
-            ins.extend(sequence.inputs(c["sequence"], sequence.boundary(c["sequence"], c["in"])))
+            first, stop = sequence.source_range(c)
+            ins.extend(sequence.inputs(c["sequence"], first, stop - first, c["speed"]))
         elif c["kind"] == "clip":
             seek = c.get("seek") or f"{c['in']:.3f}"
             ins.extend(["-ss", seek, "-t", f"{c['out'] - float(seek) + 0.5:.6f}", *video_input(c["source"], c)])
@@ -567,7 +574,11 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         base = {**(c.get("title_base") or _title_base(n["video"], k, fps)), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
             else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         label = source(base)
-        if base["kind"] in ("clip", "sequence"):
+        if base["kind"] == "sequence":
+            # The selected source frames already have their playback rate. Extend the last one before fps
+            # so even a selection shorter than half an output frame has a picture to show.
+            head = f"tpad=stop_mode=clone:stop=-1,fps={rate},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
+        elif base["kind"] == "clip":
             timing = (f"setpts=PTS-STARTPTS+{base['offset_pts']},fps={rate},trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS"
                       if "seek" in base else f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate}")
             head = f"{timing},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}" \
@@ -598,7 +609,9 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             tail.append(zoomed(c["zoom"], fx, fy, w, h, frames))
         if grade and not over:
             tail.append(grade)
-        parts.append(f"{label}{','.join(tail + ['setsar=1', 'format=yuv420p', 'settb=AVTB'])}[{tag}]")
+        if c["filters"]:  # retain the timing of custom filters on the output frame grid
+            tail.append(f"fps={rate}")
+        parts.append(f"{label}{','.join(tail + ['setsar=1', 'format=yuv420p', clock])}[{tag}]")
         labels.append(tag)
 
     groups = []  # runs of clips joined by straight cuts; a transition starts a new run
@@ -612,13 +625,14 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         if len(g) == 1:
             names.append(labels[g[0]])
         else:
-            parts.append("".join(f"[{labels[k]}]" for k in g) + f"concat=n={len(g)}:v=1:a=0,settb=AVTB[g{j}]")
+            # concat estimates a one-frame segment as zero duration. Number the joined CFR frames
+            # directly so hard cuts and subsequent transitions keep their timeline frame numbers.
+            parts.append("".join(f"[{labels[k]}]" for k in g) + f"concat=n={len(g)}:v=1:a=0,{clock},setpts=N[g{j}]")
             names.append(f"g{j}")
     cur, have = names[0], sum(n["video"][k]["frames"] for k in groups[0])
     for j, g in enumerate(groups[1:], 1):
         t = n["video"][g[0]]["transition"]
-        parts.append(f"[{cur}][{names[j]}]xfade=transition={XFADE.get(t['type'], t['type'])}:duration={sec(t['frames'])}:offset={sec(have - t['frames'])},"
-                     f"settb=AVTB[x{j}]")
+        parts.append(f"[{cur}][{names[j]}]xfade=transition={XFADE.get(t['type'], t['type'])}:duration={sec(t['frames'])}:offset={sec(have - t['frames'])}[x{j}]")
         cur, have = f"x{j}", have - t["frames"] + sum(n["video"][k]["frames"] for k in g)
     # xfade works in 4:4:4. Keep its chroma conversion even if this window falls between transitions.
     working = "format=yuv444p," if n.get("has_transition") or any(c["transition"] for c in n["video"]) else ""
@@ -650,9 +664,10 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         skip = 0
         if seq := o.get("sequence"):
             offset = sequence.boundary(seq, o["in"])
+            stop = max(offset + 1, sequence.boundary(seq, o["in"] + dur))
             if origin and not o["filters"] and not o["fade"] and Fraction(seq["fps"]) == fps:
-                skip = min(seq["count"] - offset - 1, max(0, origin - math.ceil(o["start"] * fps) - 1))
-            ins.extend(sequence.inputs(seq, offset + skip))
+                skip = min(stop - offset - 1, max(0, origin - math.ceil(o["start"] * fps) - 1))
+            ins.extend(sequence.inputs(seq, offset + skip, stop - offset - skip))
         elif o["still"] and o["path"].lower().endswith(".gif"):
             ins.extend(["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif o["still"]:
@@ -661,6 +676,8 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             ins.extend(["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", *video_input(o["path"], o)])
         bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
         f = [f"fps={rate}"]
+        if seq:
+            f = ["tpad=stop_mode=clone:stop=-1", *f, f"trim=end_frame={max(1, math.ceil(dur * fps) - skip)}"]
         if o["still"] and o["path"].lower().endswith(".gif"):
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
         if o.get("filters"):
@@ -1221,7 +1238,7 @@ def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None) -> dic
     tl, _ = _defaults(tl, False)
     n = timeline.normalize(tl)
     bounds = frame_range(n, preview_frames) if preview_frames is not None else None
-    speech = speech_of(n, require_word_times=True) if n["captions"] is not False else []
+    speech = speech_of(n, require_word_times=n["captions"] is not False)
     _preview_spellings(speech, fixes)
     _encode(n, out, _caption_cues(n, speech), draft=True, preview_frames=bounds)
     return {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
@@ -1299,7 +1316,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         result = {"output": str(out), "preview_frames": [first, end], "fps": n["fps"], "dry_run": dry_run,
                   "duration": float((end - first) / timeline.rate(n))}
         if not dry_run:
-            speech = speech_of(n, require_word_times=True) if n["captions"] is not False else []
+            speech = speech_of(n, require_word_times=n["captions"] is not False)
             _preview_spellings(speech, fixes)
             result.update(_encode(n, out, _caption_cues(n, speech, cancel=cancel), draft=True, report=report, cancel=cancel,
                                   preview_frames=(first, end)))

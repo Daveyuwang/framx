@@ -185,9 +185,6 @@ def export(output) -> dict:
     n = rec["timeline"]
     folder = out.with_name(f"{out.stem} project")
     stills_dir = folder / "stills"
-    stills_dir.mkdir(parents=True, exist_ok=True)
-    for old in stills_dir.glob("*.png"):  # from an earlier export of an older version
-        old.unlink()
     # ProRes 4444 carries the matte and rational frame rate into editors using AVFoundation.
     # Give each source revision its own name so existing projects keep their referenced media.
     assets = {}
@@ -199,7 +196,7 @@ def export(output) -> dict:
         if key not in assets:
             sequence.check_current(seq)
             path = folder / "sequences" / f"{sequence.frame_path(seq, 0).stem}-{key[:16]}-4444.mov"
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
                 movie = Path(tmp) / "sequence.mov"
                 r = subprocess.run([ffmpeg(), "-v", "error", "-xerror", "-y", *sequence.inputs(seq), "-frames:v",
@@ -218,6 +215,10 @@ def export(output) -> dict:
             item.update(kind="clip", source=assets[key])
         else:
             item["path"] = assets[key]
+    # A rejected or failed sequence conversion must leave the previous project's stills usable.
+    stills_dir.mkdir(parents=True, exist_ok=True)
+    for old in stills_dir.glob("*.png"):
+        old.unlink()
     fps, items = timeline.rate(n), placed(n)
     stills = {}
     for k, it in enumerate(items):

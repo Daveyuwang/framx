@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from framx import export, media, render, sound, timeline
-from tests.helpers import IsolatedTestCase, make_music
+from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
 def decoded(movie, fmt="yuv420p"):
@@ -42,6 +42,9 @@ class TestSequences(IsolatedTestCase):
                     project = export.export(out)
                     xml = ET.parse(project["fcpxml"])
                     mov = next(unquote(urlparse(x.get("src")).path) for x in xml.iter("media-rep") if x.get("src").endswith(".mov"))
+                    stills = {p: p.read_bytes() for p in (Path(project["folder"]) / "stills").glob("*.png")}
+                    if layer == "overlay":  # the exported background colour card
+                        self.assertTrue(stills)
                     self.assertIn(mov, Path(project["otio"]).read_text())
                     with Image.open(file) as im:
                         target = np.array(im.convert("RGBA"))
@@ -65,6 +68,7 @@ class TestSequences(IsolatedTestCase):
                     self.assertEqual([i for i in range(9) if before[i] != after[i]], [5])
                     with self.assertRaisesRegex(ValueError, "sequence changed"):
                         export.export(out)
+                    self.assertEqual({p: p.read_bytes() for p in stills}, stills)
             file.unlink()
             with self.assertRaisesRegex(ValueError, "frame 15"):
                 timeline.normalize(tl)
@@ -119,6 +123,99 @@ class TestSequences(IsolatedTestCase):
         render.render_timeline(tl, part, preview_frames=[start, end])
         stride = 128 * 80 * 3 // 2
         self.assertTrue(decoded(part) == decoded(full)[start * stride:end * stride])
+
+    def test_range_keeps_the_cut_and_transition_on_the_output_grid(self):
+        for fps, second, start, end in [(30, {}, 29, 35), (24, {"transition": {"duration": 0.3}}, 16, 23)]:
+            tl = {"size": "64x48", "fps": fps, "video": [
+                {"color": "#313bf2", "duration": 1}, {"color": "#021733", "duration": 1, **second}]}
+            full, part = self.root / f"whole-{fps}.mov", self.root / f"cut-{fps}.mov"
+            render.render_timeline(tl, full, preview_frames=[0, timeline.normalize(tl)["frames"]])
+            render.render_timeline(tl, part, preview_frames=[start, end])
+            stride = 64 * 48 * 3 // 2
+            raw = decoded(full)
+            self.assertNotEqual(raw[start * stride:(start + 1) * stride], raw[(end - 1) * stride:end * stride])
+            self.assertTrue(decoded(part) == raw[start * stride:end * stride])
+
+    def test_resampled_sequence_uses_only_selected_frames_and_holds_the_displayed_frame(self):
+        seq = self.sequence("png", 8, "120")
+        for i in range(8):
+            Image.new("RGB", (64, 48), (22 + 30 * i,) * 3).save(seq["pattern"] % (10 + i))
+        for k, (limits, indices) in enumerate([
+            ({"out": 1 / 120}, [0]), ({"in": 7 / 120}, [7]), ({}, [1, 5]),
+            ({"reverse": True}, [5, 1]), ({"in": 1 / 120, "speed": 1.5}, [3]),
+        ]):
+            tl = {"size": "64x48", "fps": 30, "video": [
+                {"sequence": seq, **limits}, {"title": "End", "background": "blur", "duration": 0.5}]}
+            n = timeline.normalize(tl)
+            out = self.root / f"hold-{k}.mov"
+            render.render_timeline(tl, out, preview_frames=[0, n["frames"]])
+            frames = np.frombuffer(decoded(out, "rgb24"), np.uint8).reshape(-1, 48, 64, 3)
+            np.testing.assert_allclose(frames[:len(indices), 0, 0, 0], [22 + 30 * i for i in indices], atol=2)
+            # A card after the same static image provides the expected darkened, blurred frame.
+            still = seq["pattern"] % (10 + indices[-1])
+            reference = {**tl, "video": [{"image": still, "duration": max(0.04, len(indices) / 30)}, tl["video"][1]]}
+            hold = self.root / f"expected-{k}.mov"
+            render.render_timeline(reference, hold, preview_frames=[len(indices), len(indices) + 1])
+            self.assertTrue(np.array_equal(frames[len(indices)], np.frombuffer(decoded(hold, "rgb24"), np.uint8).reshape(48, 64, 3)))
+
+        for index in (0, 7):
+            tl = {"size": "64x48", "fps": 30, "video": [{"color": "#000000", "duration": 1}],
+                  "overlays": [{"sequence": seq, "box": [0, 0, 1, 1], "in": index / 120, "end": 1 / 120}]}
+            out = self.root / f"inset-{index}.mov"
+            render.render_timeline(tl, out, preview_frames=[0, 2])
+            frames = np.frombuffer(decoded(out, "rgb24"), np.uint8).reshape(2, 48, 64, 3)
+            np.testing.assert_allclose(frames[:, 0, 0, 0], [22 + 30 * index, 0], atol=2)
+
+        tl = {"size": "64x48", "fps": 20, "video": [{"sequence": seq, "speed": 0.6666666666666667, "reverse": True}]}
+        n = timeline.normalize(tl)
+        held = render.last_frame(n["video"][0], timeline.rate(n))
+        out = self.root / "fractional-speed.mov"
+        render.render_timeline(tl, out, preview_frames=[n["frames"] - 1, n["frames"]])
+        with Image.open(held["image"]) as img:
+            np.testing.assert_allclose(np.frombuffer(decoded(out, "rgb24"), np.uint8)[:3], img.getpixel((0, 0)), atol=2)
+
+        # The preceding cut rounds down at 2.5 output frames and this sequence ends at 3.5, rounded up.
+        tl = {"size": "64x48", "fps": 20, "video": [{"color": "#000000", "duration": 0.125},
+              {"sequence": {**seq, "fps": 20, "count": 1}}]}
+        tail = self.root / "held-tail.mov"
+        render.render_timeline(tl, tail, preview_frames=[3, 4])
+        np.testing.assert_allclose(np.frombuffer(decoded(tail, "rgb24"), np.uint8), 22, atol=2)
+
+    def test_manual_cjk_subtitles_look_the_same_on_both_preview_paths(self):
+        src = make_video(self.media_dir / "voice.mp4", duration=1, size="320x180")
+        make_index(src, [{**sample_words()[0], "w": "你好"}], language="zh")
+        tl = {"size": "320x180", "fps": 30, "video": [{"source": str(src)}], "captions": False,
+              "subtitles": [{"start": 0, "end": 1, "text": "東京 Tokyo 上海"}]}
+        whole, part, draft = [self.root / f"{name}.mp4" for name in ("whole", "part", "draft")]
+        render.render_timeline(tl, whole, draft=True)
+        render.render_timeline(tl, part, preview_frames=[0, 30])
+        render.render_preview(tl, draft, [], preview_frames=[0, 30])
+        expected = decoded(whole)
+        self.assertTrue(decoded(part) == expected)
+        self.assertTrue(decoded(draft) == expected)
+
+    def test_snapping_preserves_the_only_selected_source_frame(self):
+        seq = self.sequence("png", 1, "1")
+        music = make_music(self.media_dir / "beat.wav")
+        cut = sound.music(music)["beats"][2] - 0.1
+        tl = {"size": "64x48", "fps": 30, "snap": "beats", "audio": [{"source": str(music)}],
+              "video": [{"color": "#000000", "duration": cut}, {"sequence": seq}]}
+        n = timeline.normalize(tl)
+        self.assertEqual(n["video"][1]["in"], 0)
+        self.assertEqual(n["video"][1]["start"], round(cut * 30))
+
+    def test_audio_cache_reuses_visual_overlay_edits_and_invalidates_a_gain_change(self):
+        src = make_video(self.media_dir / "inset.mp4", duration=1, size="64x48")
+        overlay = {"source": str(src), "mute": False}
+        tl = {"size": "64x48", "fps": 30, "video": [{"color": "#112233", "duration": 1}], "loudness": None}
+        def pcm(**changes):
+            return sound.preview_pcm(timeline.normalize({**tl, "overlays": [{**overlay, **changes}]}), self.root)
+        first, _, made = pcm()
+        again, _, reused = pcm(box=[0, 0, 0.4, 0.4], fit="cover", opacity=0.4, filters="hflip")
+        quieter, _, remixed = pcm(gain=-10)
+        self.assertEqual((made, reused, remixed), ("full mix", "cached full mix", "full mix"))
+        self.assertEqual(again, first)
+        self.assertNotEqual(first.read_bytes(), quieter.read_bytes())
 
     def test_fractional_trim_and_one_frame_sequence(self):
         seq = self.sequence("png", 5, "120")

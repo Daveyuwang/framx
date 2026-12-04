@@ -266,7 +266,8 @@ def preview_pcm(n, directory, voices=False, *, cancel=None):
     """Full-clock stereo PCM for a range preview. Picture-only edits can reuse an exact finished mix."""
     clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition")}
              if c["kind"] == "clip" and not c["mute"] else {"transition": c["transition"]} for c in n["video"]]
-    overlays = [o for o in n["overlays"] if o["kind"] == "media" and not o["mute"] and not o["still"]]
+    overlays = [{k: o[k] for k in ("path", "in", "start", "end", "gain", "fade")} for o in n["overlays"]
+                if o["kind"] == "media" and not o["mute"] and not o["still"]]
     paths = {c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in overlays}
     if not paths:
         # A sparse file also supplies silence on the original clock to waveform overlays.

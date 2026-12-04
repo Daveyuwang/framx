@@ -18,6 +18,12 @@ def boundary(seq, seconds):
     return min(seq["count"], math.ceil(Fraction(str(seconds)) * Fraction(seq["fps"]) - Fraction(1, 10**8)))
 
 
+def source_range(clip):
+    """The selected half-open range of source frame indices."""
+    seq = clip["sequence"]
+    return boundary(seq, clip["in"]), boundary(seq, clip["out"])
+
+
 def frame_at(seq, seconds):
     return frame_path(seq, max(0, min(seq["count"] - 1, math.floor(Fraction(str(seconds)) * Fraction(seq["fps"]) + Fraction(1, 10**8)))))
 
@@ -78,11 +84,21 @@ def inspect(spec, *, headers=True):
     return seq
 
 
-def inputs(seq, start=0, count=None):
+def playback_rate(seq, speed):
+    """Use the same representable AVRational in image2 and in held-frame selection."""
+    rate = Fraction(seq["fps"]) * Fraction(str(speed))
+    limit = 2**31 - 1
+    if max(rate.numerator, rate.denominator) <= limit:
+        return rate
+    return rate.limit_denominator(limit // max(1, rate))
+
+
+def inputs(seq, start=0, count=None, speed=1):
     remaining = seq["count"] - start
     frames = remaining if count is None else min(count, remaining)
-    duration = Fraction(frames) / Fraction(seq["fps"])
-    return ["-f", "image2", "-pattern_type", "sequence", "-framerate", seq["fps"], "-start_number",
+    rate = playback_rate(seq, speed)
+    duration = frames / rate
+    return ["-f", "image2", "-pattern_type", "sequence", "-framerate", str(rate), "-start_number",
             str(seq["start_number"] + start), "-start_number_range", "1", "-t", f"{float(duration):.9f}", "-i", seq["pattern"]]
 
 
