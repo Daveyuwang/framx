@@ -24,6 +24,12 @@ dependencies = [
     "scenedetect>=0.7",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Daveyuwang/framx"
+Repository = "https://github.com/Daveyuwang/framx"
+Issues = "https://github.com/Daveyuwang/framx/issues"
+Changelog = "https://github.com/Daveyuwang/framx/blob/main/CHANGELOG.md"
+
 [project.scripts]
 framx = "framx.cli:main"
 
