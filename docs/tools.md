@@ -48,7 +48,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `snap` | `snap` | Move times to a beat, bar, shot change or pause. |
 | `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
-| `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). |
+| `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation), optionally from reference pictures or a first and last frame, and a shot with sound on request. |
 | `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. |
 | `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound and music timing. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |

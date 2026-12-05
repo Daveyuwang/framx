@@ -101,7 +101,7 @@ During English indexing, two local transcriptions are compared. The listener rec
 
 ### Image and video generation
 
-Set `FRAMX_GEN_API_KEY` to enable the agent’s `generate` tool. The tested provider is Volcengine Ark. It can make still images and silent video shots, including shots based on a starting image.
+Set `FRAMX_GEN_API_KEY` to enable the agent’s `generate` tool. The tested provider is Volcengine Ark. It makes still images and video shots from a prompt. Input pictures can set a shot’s first and last frames, or serve as references whose subject or look a picture or shot keeps. A shot has sound only when the agent asks for it.
 
 | Variable | Default or purpose |
 | --- | --- |
@@ -111,6 +111,10 @@ Set `FRAMX_GEN_API_KEY` to enable the agent’s `generate` tool. The tested prov
 | `FRAMX_GEN_LIMIT` | `images=8,video_seconds=15,daily_images=30,daily_video_seconds=60` |
 | `FRAMX_GEN_EXTRA` | JSON with `image` and `video` request options |
 
-The limits count pictures and video seconds per material folder and per day. Draft seconds count toward the same allowance. A shot still running after five minutes returns a task ID to fetch later. Draft-based final shots on Ark use 1080p.
+framx knows what each current Ark picture and video model takes, such as the number of references, the sizes, lengths and resolutions, and drafts. It refuses a request the model cannot take before counting or sending anything. A model it does not know gets the request as asked, with a note that framx could not check it.
 
-Generated assets go in the clip’s material folder. Each has a `.made.json` record with its prompt, model, source image if used, usage and terms. The editor displays provenance and exports list AI-generated material. Proposal-only runs in the app have generation disabled. [Generation benchmark](../eval/runs/AGENTS.md#with-a-generator-for-pictures-and-shots)
+The limits count pictures and video seconds per material folder and per day. Draft seconds count toward the same allowance. A shot still running after five minutes returns a task ID to fetch later. Draft-based final shots on Ark use 1080p or 4K. Drafts are made without sound, because no test has yet shown that a final shot keeps a draft’s sound.
+
+Ark offers no way to send a request twice safely, so a shot request that gets no reply stays counted. Before framx sends another shot for that folder, it looks in Ark’s free task list for a task it did not start from around that time. It takes over a single match and names several for the agent to choose from. If none appears within ten minutes, the seconds come back. A picture request that gets no reply also stays counted, since Ark may have charged for it.
+
+Generated assets go in the clip’s material folder. Each has a `.made.json` record with its prompt, model, input pictures and their roles, usage and terms, and for a shot whether it has sound. The editor displays provenance and exports list AI-generated material. Proposal-only runs in the app have generation disabled. [Generation benchmark](../eval/runs/AGENTS.md#with-a-generator-for-pictures-and-shots)
