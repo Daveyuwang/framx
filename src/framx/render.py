@@ -493,8 +493,21 @@ PREMULTIPLY = "format=gbrap16le,premultiply=inplace=1:planes=7"
 UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
 
 
-def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tuple) -> str:
-    """Blend the fitted foreground into the intersecting region of the active backdrop frames."""
+def fitted_size(src: tuple, box: tuple, cover: bool = False, div: int = 1) -> tuple[int, int]:
+    """The size ffmpeg's scale gives a picture of size `src` brought to `box` with its aspect kept: inside it
+    (force_original_aspect_ratio=decrease), or covering it (increase), a multiple of `div` (force_divisible_by)."""
+    (iw, ih), (bw, bh) = src, box
+    near = lambda a, b, c: (a * b + c // 2) // c  # av_rescale: a * b / c rounded to the nearest
+    tw, th = near(bh, iw, ih * div) * div, near(bw, ih, iw * div) * div
+    if cover:
+        return -(-max(tw, bw) // div) * div, -(-max(th, bh) // div) * div
+    return min(tw, bw) // div * div, min(th, bh) // div * div
+
+
+def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tuple, moving: tuple | None = None) -> str:
+    """Blend the fitted foreground into the intersecting region of the active backdrop frames. A moving foreground
+    has a patch `box` that holds every place it goes, and `moving`, the x and y expressions that put the top left
+    of the foreground there each frame."""
     bx, by, bw, bh = box
     w, h = size
     # Match the 4:2:0 overlay's placement on even coordinates, including a centred contain fit.
@@ -509,6 +522,9 @@ def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tupl
     parts.append(f"[{cur}]split[under{k}][region{k}]")
     bg = f"[region{k}]crop={cw}:{ch}:{left}:{top},scale=flags=neighbor,format=yuv444p"
     fg = f"[o{k}]pad={pw}:{ph}:'{px}':'{py}':color=black@0,crop={cw}:{ch}:0:0:exact=1"
+    if moving:  # drawn on a clear patch, which copies its straight colour and coverage exactly
+        fg = (f"[o{k}]split[o{k}a][o{k}b];[o{k}a]lutrgb=r=0:g=0:b=0:a=0,scale={cw}:{ch}:flags=neighbor[canvas{k}];"
+              f"[canvas{k}][o{k}b]overlay=x='{moving[0]}':y='{moving[1]}':format=rgb")
     if mode == "normal":
         parts += [f"{bg}[patch{k}]", f"{fg}[covered{k}]"]
     else:
@@ -525,9 +541,10 @@ def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tupl
     return f"b{k}"
 
 
-def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], str]:
+def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) -> tuple[list[str], str]:
     """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text. A picture that
-    leaves part of the frame is placed clear of the caption block `block` (lifted)."""
+    leaves part of the frame is placed clear of the caption block `block` (lifted). The `text` filters draw the
+    words between the overlays below them and those above_captions. A looped sequence links its frames in `tmp`."""
     w, h = n["size"]
     fps = timeline.rate(n)
     rate, sec = n["fps"], lambda f: f"{float(f / fps):.6f}"
@@ -622,7 +639,7 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         parts.append(f"{label}{cropped(fx, fy, w, h)}[{tag}f]")
         return f"[{tag}f]"
 
-    def blend_window(cur, k, mode, box, first, end):
+    def blend_window(cur, k, mode, box, first, end, moving=None):
         # segment routes frames in order. Trimming a second copy of the backdrop would queue
         # its whole lead-in while the final overlay waits for the first blended frame.
         start, stop = max(0, first - origin), min(n["frames"], end - origin)
@@ -631,11 +648,11 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             return cur
         cuts = [frame for frame in (start, stop) if 0 < frame < n["frames"]]
         if not cuts:
-            return blend_patch(parts, cur, k, mode, box, (w, h))
+            return blend_patch(parts, cur, k, mode, box, (w, h), moving)
         segments = [f"s{k}_{j}" for j in range(len(cuts) + 1)]
         parts.append(f"[{cur}]segment=frames={'|'.join(map(str, cuts))}" + "".join(f"[{s}]" for s in segments))
         active = 1 if start else 0
-        segments[active] = blend_patch(parts, segments[active], k, mode, box, (w, h))
+        segments[active] = blend_patch(parts, segments[active], k, mode, box, (w, h), moving)
         for j, segment in enumerate(segments):
             parts.append(f"[{segment}]setpts=PTS-STARTPTS[part{k}_{j}]")
         joined = "".join(f"[part{k}_{j}]" for j in range(len(segments)))
@@ -718,7 +735,36 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
     parts.append(f"[{cur}]{working}format=yuv420p,fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS+{origin}[base]")
     cur = "base"
     sound_at = count[0] + sum(o["kind"] == "media" for o in n["overlays"])  # the mix, then the voices: _encode adds them
-    for k, o in enumerate(n["overlays"]):
+
+    def pixels(box) -> tuple[int, int, int, int]:
+        return round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h)
+
+    def track(o, lo, hi) -> list:
+        """A moving overlay's box in pixels at frame lo, then at each later frame before hi where it changes."""
+        a, b = timeline.overlay_frames({"start": o["move"]["during"][0], "end": o["move"]["during"][1]}, fps)
+        out = [(lo, pixels(timeline.box_at(o, lo, fps)))]
+        for f in range(max(lo + 1, a), min(hi, b)):
+            box = pixels(timeline.box_at(o, f, fps))
+            if box != out[-1][1]:
+                out.append((f, box))
+        return out
+
+    def stepped(steps, pick, zero: int) -> str:
+        """An expression of t, on a clock that reads 0 at timeline frame `zero`, holding pick(value) from the frame of
+        each (frame, value) step on."""
+        expr, was = str(pick(steps[0][1])), pick(steps[0][1])
+        for f, value in steps[1:]:
+            if pick(value) != was:
+                expr += f"+gte(t,{float((f - zero - Fraction(1, 2)) / fps):.6f})*({pick(value) - was})"
+                was = pick(value)
+        return expr
+
+    texted = not text
+    for k in sorted(range(len(n["overlays"])), key=lambda k: bool(n["overlays"][k].get("above_captions"))):
+        o = n["overlays"][k]
+        if not texted and o.get("above_captions"):  # the words go over the overlays listed below them
+            parts.append(f"[{cur}]{','.join(text)}[texted]")
+            cur, texted = "texted", True
         first, end = timeline.overlay_frames(o, fps)
         enable = f"gte(n,{first - origin})*lt(n,{end - origin})"
         if o["kind"] == "waveform":
@@ -742,23 +788,41 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             continue
         i, dur = count[0], o["end"] - o["start"]
         count[0] += 1
-        skip = 0
+        skip, speed, loop = 0, o.get("speed", 1), o.get("loop", False)
+        played = dur * speed  # seconds of the source on screen
         if seq := o.get("sequence"):
             offset = sequence.boundary(seq, o["in"])
-            stop = max(offset + 1, sequence.boundary(seq, o["in"] + dur))
-            if origin and not o["filters"] and not o["fade"] and Fraction(seq["fps"]) == fps:
-                skip = min(stop - offset - 1, max(0, origin - first - 1))
-            ins.extend(sequence.inputs(seq, offset + skip, stop - offset - skip))
+            if loop:  # one pass of its frames from the in point, which image2 reads again from the first
+                folder = Path(tmp) / f"loop{k}"
+                folder.mkdir()
+                ext = Path(seq["pattern"]).suffix
+                for j in range(seq["count"] - offset):
+                    (folder / f"{j:08d}{ext}").symlink_to(sequence.frame_path(seq, offset + j))
+                pace = sequence.playback_rate(seq, speed)
+                ins.extend(["-f", "image2", "-pattern_type", "sequence", "-framerate", str(pace), "-loop", "1",
+                            "-start_number", "0", "-start_number_range", "1",
+                            "-t", f"{float((math.ceil(Fraction(str(dur)) * pace) + 1) / pace):.9f}", "-i", str(folder / f"%08d{ext}")])
+            else:
+                stop = max(offset + 1, sequence.boundary(seq, o["in"] + played))
+                if origin and speed == 1 and not o["filters"] and not o["fade"] and Fraction(seq["fps"]) == fps:
+                    skip = min(stop - offset - 1, max(0, origin - first - 1))
+                ins.extend(sequence.inputs(seq, offset + skip, stop - offset - skip, speed))
         elif o["still"] and o["path"].lower().endswith(".gif"):
             ins.extend(["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif o["still"]:
             ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
-        else:
-            ins.extend(["-ss", f"{o['in']:.3f}", "-t", f"{dur + 0.5:.3f}", *video_input(o["path"], o)])
-        bx, by, bw, bh = (round(o["box"][0] * w), round(o["box"][1] * h), round(o["box"][2] * w), round(o["box"][3] * h))
+        elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
+            ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
+        else:  # a loop from a later in point: the loop filter below holds one pass, which normalize keeps small
+            ins.extend(["-ss", f"{o['in']:.3f}", *([] if loop else ["-t", f"{played + 0.5:.3f}"]), *video_input(o["path"], o)])
+        bx, by, bw, bh = pixels(o["box"])
         f = [f"fps={rate}"]
         if seq:
             f = ["tpad=stop_mode=clone:stop=-1", *f, f"trim=end_frame={max(1, math.ceil(dur * fps) - skip)}"]
+        elif not o["still"]:  # a loop from a later in point keeps one pass of the video and plays it again
+            f = [*(["loop=loop=-1:size=32767"] if loop and o["in"] else []),
+                 *([f"setpts=(PTS-STARTPTS)/{speed:g}"] if speed != 1 else []), *f,
+                 *([f"trim=end_frame={math.ceil(dur * fps)}"] if loop else [])]
         if o["still"] and o["path"].lower().endswith(".gif"):
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
         input_label = f"[{i}:v:0]"
@@ -777,25 +841,43 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
         cover = o.get("fit") == "cover"
         aspect = "increase" if cover else "decrease"
         even = ":force_divisible_by=2" if o.get("hdr") else ""  # zscale needs even dimensions for 4:2:0
-        scale = f"scale={bw}:{bh}:force_original_aspect_ratio={aspect}{even}"
+        moves = track(o, first, end) if o.get("move") else None  # over all its frames: a preview cuts the same patch
+        sizes = {box[2:] for _, box in moves} if moves else {(bw, bh)}
+        resized = len(sizes) > 1
+        sw, sh = (bw, bh) if resized else next(iter(sizes))
+        if resized:  # each picture resized for its own frame, on a clock that starts at frame first + skip
+            scale = (f"scale=w='{stepped(moves, lambda b: b[2], first + skip)}':h='{stepped(moves, lambda b: b[3], first + skip)}'"
+                     f":force_original_aspect_ratio={aspect}{even}:eval=frame")
+        else:
+            scale = f"scale={sw}:{sh}:force_original_aspect_ratio={aspect}{even}"
+        local = ["setpts=PTS-STARTPTS"] if resized else []
         mode = o.get("blend", "normal")
         opaque_normal = mode == "normal" and not (o.get("alpha", True) or o["filters"])
         if opaque_normal:
-            f += [scale + sdr(o.get("hdr"), alpha=True), "format=rgba"]
+            if resized and o.get("hdr"):  # zscale keeps the size it starts with: bring the picture to SDR, then resize it
+                f += [sdr(o["hdr"], alpha=True).lstrip(","), *local, scale, "format=rgba"]
+            else:
+                f += [*local, scale + sdr(o.get("hdr"), alpha=True), "format=rgba"]
         else:
             # Resize associated colour and coverage together so invisible source RGB cannot tint a visible edge.
             if o.get("hdr"):
                 f.append(sdr(o["hdr"], alpha=True, rgb=True).lstrip(","))
-            f += [PREMULTIPLY, scale, UNPREMULTIPLY]
+            # A resized picture fills a fixed frame from its top left, so the filters after it see one size.
+            fixed = [f"pad={max(x for x, _ in sizes)}:{max(y for _, y in sizes)}:0:0:eval=frame:color=black@0"] if resized else []
+            f += [*local, PREMULTIPLY, scale, *fixed, UNPREMULTIPLY]
         if cover:
-            f.append(f"crop={bw}:{bh}")
+            f.append(f"crop={sw}:{sh}")
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         if o["fade"]:
             f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
+        if opaque_normal and resized:  # the converter ffmpeg would add for overlay keeps the first size
+            f += ["scale=w=iw:h=ih:eval=frame", "format=yuva420p"]
         foreground = f"{input_label}{','.join(f)},{clock}"
         if opaque_normal:
             parts.append(f"{foreground},setpts=PTS-STARTPTS+{first + skip}[o{k}]")
+            if moves:  # the backdrop's clock reads timeline frames
+                bx, by, bw, bh = (f"({stepped(moves, lambda b, c=c: b[c], 0)})" for c in range(4))
             parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='{enable}'"
                          f":eof_action=pass[b{k}]")
             cur = f"b{k}"
@@ -804,7 +886,30 @@ def graph(n: dict, block: list | None = None, *, origin=0) -> tuple[list[str], s
             # Put a transparent frame before the timeline, then retain the filtered frame spacing.
             parts.append(f"{foreground},tpad=start=1:color=black@0,"
                          f"setpts='if(eq(N,0),-1,if(eq(N,1),{first + skip},PREV_OUTPTS+(PTS-PREV_INPTS)))'[o{k}]")
-            cur = blend_window(cur, k, mode, (bx, by, bw, bh), first, end)
+            if not moves:
+                cur = blend_window(cur, k, mode, (bx, by, bw, bh), first, end)
+                continue
+            # One patch holds every place the picture goes. Each frame puts the picture where the static
+            # path would centre it in that frame's box, with ffmpeg's own fitted size.
+            if o["filters"]:
+                src = filtered_size(str(sequence.frame_path(seq, offset)) if seq else o["path"], o["filters"], 0 if seq else o["in"])
+            else:
+                src = (seq["width"], seq["height"]) if seq else (lambda info: (info["width"], info["height"]))(probe(o["path"]))
+            div = 2 if o.get("hdr") else 1
+
+            def spot(b):
+                iw, ih = (sw, sh) if cover else fitted_size(src, b[2:], div=div)
+                return (b[0] // 2 * 2 + math.trunc((b[0] % 2 + (b[2] - iw) / 2) / 2) * 2,
+                        b[1] // 2 * 2 + math.trunc((b[1] % 2 + (b[3] - ih) / 2) / 2) * 2)
+            left, top = min(b[0] // 2 * 2 for _, b in moves), min(b[1] // 2 * 2 for _, b in moves)
+            right = max(b[0] // 2 * 2 + (b[2] + 1) // 2 * 2 for _, b in moves)
+            bottom = max(b[1] // 2 * 2 + (b[3] + 1) // 2 * 2 for _, b in moves)
+            spots = [(f, spot(b)) for f, b in moves]
+            cur = blend_window(cur, k, mode, (left, top, right - left, bottom - top), first, end,
+                               (stepped(spots, lambda p: p[0] - left, 0), stepped(spots, lambda p: p[1] - top, 0)))
+    if not texted:
+        parts.append(f"[{cur}]{','.join(text)}[texted]")
+        cur = "texted"
     parts.append(f"[{cur}]null[vout]")
     return ins, ";".join(parts)
 
@@ -1236,16 +1341,18 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         raise RuntimeError("render cancelled")
     first, end = preview_frames or (0, n["frames"])
     pic, origin = picture_window(n, first, end) if preview_frames else (n, 0)
-    ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin)
     text = script(n, *captioned)
+    words = ([f"subtitles=filename=text.ass:fontsdir={FONTS}"] if text else []) \
+        + (["subtitles=filename=own.ass"] if n.get("caption_file") else [])  # the agent's own script, over framx's text
+    above = any(o.get("above_captions") for o in pic["overlays"])  # then graph draws the words under those overlays
     with tempfile.TemporaryDirectory() as tmp:
-        post = []
+        ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
+                             text=words if above else (), tmp=tmp)
         if text:
             (Path(tmp) / "text.ass").write_text(text)
-            post.append(f"subtitles=filename=text.ass:fontsdir={FONTS}")
-        if n.get("caption_file"):  # the agent's own script, over framx's text
+        if n.get("caption_file"):
             (Path(tmp) / "own.ass").write_bytes(Path(n["caption_file"]["path"]).read_bytes())
-            post.append("subtitles=filename=own.ass")
+        post = [] if above else words
         if n["fade_in"]:
             post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
         if n["fade_out"]:

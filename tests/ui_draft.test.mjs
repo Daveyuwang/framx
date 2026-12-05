@@ -323,6 +323,20 @@ test("held frames, pictures, clips from other files and picture overlays save as
   assert.equal(isDirty(st, d), true);
 });
 
+test("saving keeps an overlay's moving box, captions order, loop and speed unless its box is moved", () => {
+  const st = sampleClip();
+  // the app shows a moving box at its first place; the timeline keeps the move, above_captions, loop and speed
+  st.overlays.push({ i: 1, kind: "media", name: "lower-third-%04d.png", path: "/tmp/lower-third-%04d.png", start: 2, end: 8,
+    box: [0.05, 0.7, 0.3, 0.2], still: false, blend: "normal" });
+  const d = createDraft(st);
+  assert.equal(isDirty(st, d), false);
+  d.overlays[1].end = 7;
+  assert.deepEqual(buildSaveBody(st, d).overlays[1], { i: 1, start: 2, end: 7 },
+    "no box in the body, so the save merges the timeline's own overlay with its four fields");
+  d.overlays[1].box = [0.6, 0.1, 0.3, 0.2];
+  assert.deepEqual(buildSaveBody(st, d).overlays[1].box, [0.6, 0.1, 0.3, 0.2], "a box the user moves replaces the move");
+});
+
 test("picture blend changes can be previewed, reset and saved from an older render", () => {
   const st = sampleClip();
   const picture = { i: 1, kind: "media", path: "/tmp/logo.png", start: 1, end: 3, box: [0, 0, 1, 1] };

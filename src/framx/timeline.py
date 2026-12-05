@@ -38,6 +38,7 @@ IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif")
 DUCK = {"by": 12.0, "attack": 0.15, "release": 0.6}
 LOUDNESS = -14.0  # LUFS, what YouTube, TikTok and Spotify play back at
 UNDER = 18.0      # dB a music track sits under the voices when the timeline does not say
+EASES = ("linear", "ease_out", "ease_in_out")  # how a moving overlay box gets from one place to the other (cubic)
 
 
 def keeps_audio_timing(filters: str | None) -> bool:
@@ -666,6 +667,8 @@ def normalize(tl: dict) -> dict:
                "opacity": num(o.get("opacity", 1), f"{what} opacity", 0, 1)}
         if "blend" in o and (o.get("text") or o.get("waveform")):
             raise ValueError(f"{what}: blend applies to image, video and sequence overlays")
+        if (o.get("text") or o.get("waveform")) and any(key in o for key in ("above_captions", "loop", "speed")):
+            raise ValueError(f"{what}: above_captions, loop and speed apply to image, video and sequence overlays")
         if o.get("text"):
             pos = o.get("position", "center")
             if pos not in ("top", "center", "bottom"):
@@ -699,12 +702,24 @@ def normalize(tl: dict) -> dict:
             filters = o.get("filters")
             if filters is not None and not isinstance(filters, str):
                 raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
-            out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"], box=box_of(o, what, [0.6, 0.6, 0.35, 0.35]),
+            path = o["box"] if isinstance(o.get("box"), dict) else None
+            if path is not None and (set(path) - {"from", "to", "ease", "during"} or "from" not in path or "to" not in path):
+                raise ValueError(f'{what}: a moving box is {{"from": [x, y, width, height], "to": [x, y, width, height]}}, '
+                                 'with "ease" and "during" if you want them')
+            out.update(kind="media", path=src["path"], hdr=src["hdr"], still=src["still"],
+                       box=box_of({"box": path["from"]} if path else o, what, [0.6, 0.6, 0.35, 0.35]),
                        fit=fit, filters=filters, blend=blend, alpha=src["alpha"],
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
+            speed, loop = num(o.get("speed", 1), f"{what} speed", 0.25, 4), bool(o.get("loop"))
+            if (loop or speed != 1) and src["still"]:
+                raise ValueError(f"{what}: loop and speed apply to video and sequence overlays")
+            if (loop or speed != 1) and not out["mute"]:
+                raise ValueError(f'{what}: an overlay that loops or changes speed shows its picture only: set "mute": true '
+                                 "and put its sound on an audio track, which takes speed and loop too")
             out["in"] = num(o.get("in", 0), f"{what} in", 0, None if src["still"] else src["duration"])
+            have = (src["duration"] - out["in"]) / speed  # output seconds the source lasts from its in point
             if "sequence" in src:
                 out["sequence"] = src["sequence"]
                 begin = sequence.boundary(src["sequence"], out["in"])
@@ -712,7 +727,41 @@ def normalize(tl: dict) -> dict:
                     raise ValueError(f"{what}: in is past the last sequence frame")
                 native = Fraction(src["fps"])
                 out["in"] = float(begin / native)
-                out["end"] = min(out["end"], out["start"] + float((src["count"] - begin) / native))
+                have = float((src["count"] - begin) / sequence.playback_rate(src["sequence"], speed))
+                if not loop:
+                    out["end"] = min(out["end"], out["start"] + have)
+            if speed != 1:
+                out["speed"] = speed
+            if loop and have < 1 / fps:
+                raise ValueError(f"{what}: in leaves less than a frame of the source to loop")
+            if loop and out["end"] - out["start"] > have:
+                out["loop"] = True
+                if out["in"] and "sequence" not in src:  # ffmpeg's loop filter holds one pass of decoded frames in memory
+                    held = (src["duration"] - out["in"]) * (src["fps"] or 30) * src["width"] * src["height"] \
+                        * (2 if src["hdr"] else 1) * (4 if src["alpha"] else 1.5)
+                    if held > 2**31:
+                        raise ValueError(f"{what}: a loop from in {out['in']:g} s keeps one pass of the video in memory, about "
+                                         f"{held / 2**30:.1f} GB here. Cut the part to loop into its own file and loop that "
+                                         "from its start")
+            if o.get("above_captions"):
+                out["above_captions"] = True
+            if path:
+                to = box_of({"box": path["to"]}, f"{what} box to", None)
+                ease = path.get("ease", "linear")
+                if ease not in EASES:
+                    raise ValueError(f'{what}: box ease: give "linear", "ease_out" or "ease_in_out"')
+                during = path.get("during", [out["start"], out["end"]])
+                if not isinstance(during, (list, tuple)) or len(during) != 2:
+                    raise ValueError(f"{what}: box during: give [start, end] in seconds of the output")
+                t0, t1 = (num(t, f"{what} box during", 0) for t in during)
+                a, b = overlay_frames({"start": t0, "end": t1}, fps)
+                if b - a < 2:
+                    raise ValueError(f"{what}: box during [{t0:g}, {t1:g}] must last at least two frames")
+                if fit == "cover" and to[2:] != out["box"][2:]:
+                    raise ValueError(f"{what}: fit cover keeps one box size: give from and to the same width and height, "
+                                     "or use fit contain")
+                if to != out["box"]:
+                    out["move"] = {"to": to, "ease": ease, "during": [t0, t1]}
         else:
             raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
         overlays.append(out)
@@ -781,6 +830,19 @@ def overlay_frames(o: dict, fps: Fraction) -> tuple[int, int]:
         # Frame times and computed sequence ends can round-trip through float seconds.
         return nearest if abs(ticks - nearest) <= 2 * math.ulp(ticks) else math.ceil(ticks)
     return boundary(o["start"]), boundary(o["end"])
+
+
+def box_at(o: dict, frame: int, fps: Fraction) -> list[float]:
+    """An overlay's box at an output frame. A moving box is its box up to the move's first frame and its `to` from
+    the move's last frame on, eased in between."""
+    move = o.get("move")
+    if not move:
+        return o["box"]
+    a, b = overlay_frames({"start": move["during"][0], "end": move["during"][1]}, fps)
+    p = min(1.0, max(0.0, (frame - a) / (b - 1 - a)))
+    e = 1 - (1 - p) ** 3 if move["ease"] == "ease_out" else p if move["ease"] == "linear" \
+        else 4 * p ** 3 if p < 0.5 else 1 - (2 - 2 * p) ** 3 / 2
+    return [(1 - e) * f + e * t for f, t in zip(o["box"], move["to"])]
 
 
 def times(n: dict) -> list[tuple[float, float]]:
@@ -880,8 +942,13 @@ def describe(n: dict) -> str:
     for k, o in enumerate(n["overlays"], 1):
         what = f'text "{o["text"]}"' if o["kind"] == "text" else f"waveform of the {o['waveform']} in box {o['box']}" \
             if o["kind"] == "waveform" else f"{name(o['path'])} in box {o['box']}"
+        if o.get("move"):
+            m = o["move"]
+            what += f", moving to box {m['to']} {m['during'][0]:.2f}-{m['during'][1]:.2f} ({m['ease'].replace('_', ' ')})"
         if o.get("blend", "normal") != "normal":
             what += f", {o['blend']} blend"
+        what += "".join(x for x in (f", {o['speed']:g}x speed" if o.get("speed") else "", ", looped" if o.get("loop") else "",
+                                    ", above the captions" if o.get("above_captions") else ""))
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
     own = n.get("caption_file")
     if own:

@@ -269,7 +269,9 @@ export function buildSaveBody(st, draft) {
     overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
       ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position }
-        : { start: o.start, end: o.end, box: o.box,
+        : { start: o.start, end: o.end,
+          // a box left as it was stays the timeline's own, which may move between two boxes
+          ...(o.i === null || o.i === undefined || JSON.stringify(o.box) !== JSON.stringify(st.overlays[o.i]?.box) ? { box: o.box } : {}),
           ...(o.kind === "media" && (o.blend || "normal") !== (st.overlays[o.i]?.blend || "normal") ? { blend: o.blend || "normal" } : {}),
           ...(o.i === null || o.i === undefined ? { image: o.path } : {}) }),
     })),
