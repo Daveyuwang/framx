@@ -931,14 +931,27 @@ CONTROLS = [  # (damage, run): "same" is one clip under two names; each damage i
 ]
 
 
-def first_word(video: Path) -> tuple[float, float]:
-    """Start and end of the first word Whisper hears in the first 20 s."""
+def attack(audio, sr: int, start: float) -> float:
+    """Where the first loud syllable at or after `start` begins: the first 20 ms at most 12 dB below the loudest
+    20 ms of the second that follows."""
+    import numpy as np
+    win = sr // 50
+    seg = np.asarray(audio[int(start * sr):int(start * sr) + sr], dtype=float)
+    blocks = seg[: len(seg) // win * win].reshape(-1, win)
+    db = 10 * np.log10(np.mean(blocks ** 2, axis=1) + 1e-12)
+    return round(float(start) + 0.02 * int(np.argmax(db >= db.max() - 12)), 3)
+
+
+def first_word(video: Path) -> tuple[float, float, float]:
+    """The first word Whisper hears in the first 20 s, as Whisper times it, and where its sound begins. Whisper
+    often starts that word at 0.0 after a quiet lead-in, so the sound decides where it is heard."""
     import mlx_whisper
     from framx.media import SR, load_audio
-    r = mlx_whisper.transcribe(load_audio(video)[: SR * 20], path_or_hf_repo=WHISPER, word_timestamps=True,
+    audio = load_audio(video)[: SR * 20]
+    r = mlx_whisper.transcribe(audio, path_or_hf_repo=WHISPER, word_timestamps=True,
                                condition_on_previous_text=False, temperature=0)
     w = next(w for s in r["segments"] for w in s.get("words") or [])
-    return w["start"], w["end"]
+    return float(w["start"]), float(w["end"]), attack(audio, SR, w["start"])
 
 
 def damage(kind: str, clip: Path) -> dict:
@@ -959,9 +972,9 @@ def damage(kind: str, clip: Path) -> dict:
     if kind == "360p":
         small = (round(w * 360 / h / 2) * 2, 360) if w >= h else (360, round(h * 360 / w / 2) * 2)
         return {"vf": f"scale={small[0]}:{small[1]}:flags=bilinear,scale={w}:{h}:flags=bilinear"}
-    if kind == "first-word-cut":
-        a, b = first_word(clip)
-        return {"start": round((a + b) / 2, 3), "word": [round(a, 3), round(b, 3)]}
+    if kind == "first-word-cut":  # the copy starts 50 ms into the first word's sound
+        a, b, heard = first_word(clip)
+        return {"start": round(heard + 0.05, 3), "word": [round(a, 3), round(b, 3)], "heard": heard}
     raise ValueError(kind)
 
 

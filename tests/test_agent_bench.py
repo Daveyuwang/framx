@@ -395,6 +395,14 @@ class TestAgentBench(unittest.TestCase):
         self.assertEqual((r["order_differs"], r["same_position"]), (1, 1))
         self.assertEqual(r["errors"], ["c99"])
 
+    def test_a_first_word_cut_starts_inside_the_sound(self):
+        import numpy as np
+        sr = 16000
+        quiet = np.random.default_rng(1).normal(0, 0.001, int(0.16 * sr))  # a lead-in Whisper counts as the word
+        voice = 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(0.5 * sr)) / sr)
+        self.assertEqual(bench.attack(np.concatenate([quiet, voice]), sr, 0.0), 0.16)
+        self.assertEqual(bench.attack(voice, sr, 0.0), 0.0)
+
     def test_render_counts_match_successful_results_to_each_mode(self):
         log = self.out / "log.jsonl"
         tools = [
