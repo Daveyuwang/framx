@@ -1427,6 +1427,7 @@ def _blocks_captions(o: dict) -> bool:
 
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
+LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
 PICTURE_ONLY = ("fit", "focus", "zoom", "look", "filters", "background", "hdr", "alpha_decoder")  # clip fields no sound uses
 
 
@@ -1530,7 +1531,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
-    also says which of its frames this timeline changes ("changed")."""
+    also says which of its frames this timeline changes ("changed"); a dry run of a long edit to a file framx has not
+    rendered says how to look at part of it first."""
     began = time.monotonic()
     tl, applied = _defaults(tl, use_defaults)
     n = timeline.normalize(tl)
@@ -1600,6 +1602,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if prev and prev.get("layout"):  # the last render to this file, by a framx that keeps its layout
         result["changed"] = {"frames": changed_frames(prev, layout, n["frames"]), "of": n["frames"], "fps": n["fps"],
                              "took": prev["took"]}
+    elif dry_run and not prev and n["duration"] >= LONG:  # its first full render is still to come
+        notes.append(f"a full render encodes all {n['frames']} frames: to look at a part you changed before rendering them "
+                     f"all, render preview_frames: [start, end] in output frames ({n['fps']} per second) to a new output path")
     if dry_run:
         return result
     rec = private_record or record_path(out)

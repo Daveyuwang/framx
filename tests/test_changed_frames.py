@@ -33,8 +33,12 @@ class TestChangedFrames(IsolatedTestCase):
               "overlays": [{"text": "First draft", "start": 598.5, "end": 599.5, "size": 0.3}]}
         revised = {**tl, "overlays": [{**tl["overlays"][0], "text": "Revised ending"}]}
         out = self.root / "final.mp4"
-        self.assertIsNone(render.render_timeline(tl, out)["changed"])  # nothing rendered to this file before
+        first = "a full render encodes all 18000 frames: to look at a part you changed before rendering them all, render " \
+                "preview_frames: [start, end] in output frames (30 per second) to a new output path"
+        self.assertIn(first, render.report(render.render_timeline(tl, out, dry_run=True)))  # framx has not rendered it yet
+        self.assertIsNone(render.render_timeline(tl, out)["changed"])
         dry = render.render_timeline(revised, out, dry_run=True)
+        self.assertNotIn(first, render.report(dry))  # the changed frames instead
         a, b = dry["changed"]["frames"]
         self.assertEqual(render.render_timeline(revised, out)["changed"]["frames"], [a, b])
         differ = self.assert_covers(self.frames(tl, "first"), revised, [a, b], "revised")
@@ -47,6 +51,7 @@ class TestChangedFrames(IsolatedTestCase):
               "overlays": [{"text": "Hello", "start": 2.5, "end": 3}]}
         local = {**tl, "overlays": [{**tl["overlays"][0], "text": "Hi"}]}
         out = self.root / "edit.mp4"
+        self.assertNotIn("a full render encodes", render.report(render.render_timeline(tl, out, dry_run=True)))  # 4 s
         render.render_timeline(tl, out)
         rec = render.record_path(out)
         self.assertLess(json.loads(rec.read_text())["took"], render.SLOW)
