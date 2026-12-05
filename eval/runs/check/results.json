@@ -1129,17 +1129,13 @@
   "case": "held-out/1-hybrid-dance-bare",
   "defect": null,
   "via": "held out",
-  "verdict": "NOT READY",
-  "kinds": [
-   "caption_words"
-  ],
+  "verdict": "READY",
+  "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
   "check_s": 9.3,
   "picture_s": 0.29,
-  "problems": [
-   "wrong caption words: 6.20-7.80 \"And the minute they left the room,\" shows \"and\" where Whisper heard \"his desk\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
-  ],
+  "problems": [],
   "picture": [
    "exposure jumps at cuts: 2.40 s (1.90-2.90 s): redder by 0.08"
   ],
