@@ -183,9 +183,12 @@ class TestCaptionCheck(IsolatedTestCase):
         lines = voice.narrate("We spent the whole summer building this tool. It reads every caption on the screen. "
                               "Then it listens to the speech once more.", self.media_dir / "talk.wav")["lines"]
         talk = self.media_dir / "talk.mp4"
+        # a box moves across the card: a slower voice makes the clip longer than 10 s, and a picture that stands still
+        # that long is a problem of its own
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x22313f:s=640x360:r=30",
-                        "-i", str(self.media_dir / "talk.wav"), "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                        "-c:a", "aac", str(talk)], check=True)
+                        "-f", "lavfi", "-i", "color=c=0xd0a040:s=80x80:r=30", "-i", str(self.media_dir / "talk.wav"),
+                        "-filter_complex", "[0][1]overlay=x='mod(t*60,560)':y=40[v]", "-map", "[v]", "-map", "2:a",
+                        "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(talk)], check=True)
         ts = lambda t: f"{int(t // 3600)}:{int(t // 60 % 60):02d}:{t % 60:05.2f}"
         own = self.root / "own.ass"
         own.write_text("\n".join([
