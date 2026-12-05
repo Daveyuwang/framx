@@ -1,5 +1,5 @@
-"""Tests for the caption check: where it reads, two-line captions, captions it cannot read, captions the agent drew
-itself, and framing hints; and for sound that a cut stops while it is still loud."""
+"""Tests for the caption check: where it reads, two-line captions, other text on screen, captions it cannot read,
+captions the agent drew itself, and framing hints; and for sound that a cut stops while it is still loud."""
 import json
 import subprocess
 import unittest
@@ -16,6 +16,14 @@ from tests.helpers import IsolatedTestCase, ass, make_index, make_video, rework,
 line = lambda text, y: {"text": text, "conf": 0.9, "y": y}
 spoken = lambda text, start, step=0.3: [{"w": w, "s": start + k * step, "e": start + k * step + 0.25, "p": 0.9}
                                         for k, w in enumerate(text.split())]
+
+
+def on_screen(*lines) -> list[list[dict]]:
+    """OCR frames reading each (text, t0, t1, box) line from t0 to t1, with its box as ocr_lines gives it: [x, y, w, h]
+    shares of the part read, y up from its bottom."""
+    end = max(t1 for _, _, t1, _ in lines)
+    return [[{"text": text, "conf": 0.9, "y": box[1], "box": box} for text, t0, t1, box in lines if t0 <= k / FPS < t1]
+            for k in range(int(round(end * FPS)) + 1)]
 
 
 def checked(**r) -> dict:
@@ -79,6 +87,48 @@ class TestCaptionCheck(IsolatedTestCase):
         # the cue as the render stored it, with its line break, counts as read
         cues = [[0.0, 1.5, "that is why\nwe built it"], [1.5, 3.0, "and it\nworks"], [3.0, 4.5, "every single\nday"]]
         self.assertEqual(unread(events, cues), [])
+
+    def test_other_text_on_screen_is_not_checked_as_a_caption(self):
+        # the narration's second line sits 0.8 of a line's height below its first, the talk's caption 1.0 above it
+        caption, second, above = [0.2, 0.2, 0.6, 0.05], [0.25, 0.11, 0.5, 0.05], [0.3, 0.3, 0.4, 0.05]
+        # a step title stays up while more is said than it shows
+        title = on_screen(("Remove a passage", 0.0, 3.0, [0.05, 0.8, 0.3, 0.05]))
+        r = find(ocr_events(title), spoken("now we remove the passage that was said twice", 0.0), [])
+        self.assertEqual((r["captions"], r["text"]), (0, []))
+        # a recorded talk's own caption, a line height above the narration's and changing with it, is not joined to it
+        talk = on_screen(("so I want to talk about education", 1.0, 3.0, above),
+                         ("your draft plays right", 1.0, 3.0, caption), ("in the app", 1.0, 3.0, second))
+        events = ocr_events(talk)
+        self.assertEqual(sorted(e["text"] for e in events), ["so I want to talk about education", "your draft plays right in the app"])
+        r = find(events, spoken("save them your draft plays right in the app", 0.4), [])
+        self.assertEqual((r["captions"], r["text"]), (1, []))
+        # a button OCR reads into the caption's line is not compared with the next caption's words
+        button = on_screen(("pick a larger caption look Check again", 0.0, 1.8, caption),
+                           ("the preview shows your changes", 1.8, 3.3, caption))
+        r = find(ocr_events(button), spoken("pick a larger caption look the preview shows your changes", 0.0), [])
+        self.assertEqual((r["captions"], r["text"]), (2, []))
+        # a headline that echoes the narration is up while words no caption shows are said
+        headline = on_screen(("Every 12 min is now every", 0.0, 2.5, caption))
+        r = find(ocr_events(headline), spoken("the bus used to come every 12 minutes now it comes every 4", 0.0), [])
+        self.assertEqual((r["captions"], r["text"]), (0, []))
+
+    def test_captions_shown_late_are_still_captions(self):
+        box = [0.2, 0.2, 0.6, 0.05]
+        frames = on_screen(("small teams ship faster", 1.2, 2.4, box), ("than big ones", 2.4, 3.3, box),
+                           ("because they decide fast", 3.3, 4.5, box))
+        r = find(ocr_events(frames), spoken("small teams ship faster than big ones because they decide fast", 0.0), [])
+        self.assertEqual((r["captions"], r["lags"], r["lag"], r["text"]), (3, 3, 1.2, []))
+
+    def test_a_caption_ocr_reads_in_pieces_is_still_checked(self):
+        # OCR loses the second line before the first leaves: the lines are read apart, and each keeps pace with the
+        # speech together with the other
+        frames = on_screen(("and the boy said", 0.0, 3.0, [0.3, 0.2, 0.4, 0.05]),
+                           ("you can do it if you try", 0.0, 2.5, [0.2, 0.13, 0.6, 0.05]))
+        events = ocr_events(frames)
+        self.assertEqual(len(events), 2)
+        r = find(events, spoken("and the girl said you can do it if you try", 0.0), [])
+        self.assertEqual(r["captions"], 2)
+        self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("boy", "girl")])
 
     def test_captions_it_cannot_read_make_the_video_not_ready(self):
         cues = [[0.0, 1.2, "Hello world."], [1.2, 2.6, "we built it\ntogether"], [2.6, 4.0, "and it works"],

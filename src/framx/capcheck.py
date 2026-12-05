@@ -6,11 +6,15 @@ visual cuts. Reported:
   wrong words  caption words that differ from the words spoken while the line is on screen
   carryover    a caption still on screen after a cut although all its words were spoken before it
   unread       a video framx captioned in which the check read none of its captions
-An OCR line counts as a caption when it has at least two words, stays on screen 0.3 to 8 s, and at
-least half of its words are spoken around it; other text on screen is ignored. Captions framx did not
-draw (the agent's own, burned in with framx's captions off, or another tool's) are read and compared the
-same way. With a cloud listener configured, every flagged line gets a second listen, and the three
-transcripts decide.
+An OCR line counts as a caption when it has at least two words, stays on screen 0.3 to 8 s, at least
+half of its words are spoken around it, and it keeps pace with the speech: at least half of what is said
+while it is up is on it or on the lines stacked with it, and shown by captions. Other text on screen is
+ignored: a label, a step title or an app's own text stays up while more is said than it shows, a
+headline that echoes the narration is up while words no caption shows are said, and text that changes
+with a caption is joined to it only when stacked with it. A caption's words are not compared with words
+another caption shows. Captions framx did not draw (the agent's own, burned in with framx's captions
+off, or another tool's) are read and compared the same way. With a cloud listener configured, every
+flagged line gets a second listen, and the three transcripts decide.
 """
 import difflib
 import json
@@ -21,8 +25,10 @@ import subprocess
 import tempfile
 import threading
 import unicodedata
+from collections import Counter
 from fractions import Fraction
 from functools import partial
+from itertools import takewhile
 from pathlib import Path
 
 import cv2
@@ -155,18 +161,31 @@ def ocr_lines(video: Path, lang: str = "en", top: float = BAND, cancel=None, *, 
              for l in json.loads(line)["lines"] if "text" in l] for line in out]
 
 
+def stacked(a: list, b: list) -> bool:
+    """Whether two OCR boxes (as ocr_lines gives them) read as lines of one caption: one above the other, less than
+    nine tenths of the smaller line's height apart, and the narrower within the wider across. Other text that
+    changes with a caption, such as a recorded talk's own caption a line's height above it, sits further away."""
+    (ax, ay, aw, ah), (bx, by, bw, bh) = a, b
+    return (max(ay, by) - min(ay + ah, by + bh) <= 0.9 * min(ah, bh)
+            and min(ax + aw, bx + bw) - max(ax, bx) >= 0.8 * min(aw, bw))
+
+
 def ocr_events(frames: list[list[dict]]) -> list[dict]:
-    """Caption candidates: runs of the same OCR line, with lines shown together joined top to bottom, and where
-    each line was read (boxes, as ocr_lines gives them)."""
+    """Caption candidates: runs of the same OCR line, with lines shown together and stacked as one caption joined top
+    to bottom, and where each line was read (boxes, as ocr_lines gives them, each line's median over its run: the
+    frame a line appears in can read it smaller)."""
     open_runs, events = {}, []
     for i, lines in enumerate(frames + [[]]):
         t = i / FPS
         now = {" ".join(tokens(l["text"])): l for l in lines if l["conf"] >= 0.5 and tokens(l["text"])}
         for key in list(open_runs):
             if key not in now:
-                events.append({**open_runs.pop(key), "t1": round(t, 2)})
+                run = open_runs.pop(key)
+                seen = run.pop("seen")
+                events.append({**run, "t1": round(t, 2), "box": [float(v) for v in np.median(seen, axis=0)] if seen else None})
         for key, l in now.items():
-            open_runs.setdefault(key, {"t0": round(t, 2), "text": l["text"], "key": key, "y": l["y"], "box": l.get("box")})
+            run = open_runs.setdefault(key, {"t0": round(t, 2), "text": l["text"], "key": key, "y": l["y"], "seen": []})
+            run["seen"] += [l["box"]] if l.get("box") else []
     merged = []  # OCR flicker splits one line into runs a frame or two apart
     for e in sorted(events, key=lambda e: e["t0"]):
         prev = next((m for m in reversed(merged[-4:]) if m["key"] == e["key"]), None)
@@ -174,9 +193,11 @@ def ocr_events(frames: list[list[dict]]) -> list[dict]:
             prev["t1"] = e["t1"]
         else:
             merged.append(e)
-    grouped = []  # a two-line caption appears and leaves as one
+    grouped = []  # a two-line caption appears and leaves as one; other text that changes with it stays apart
     for e in merged:
-        g = next((g for g in grouped[-3:] if abs(g["t0"] - e["t0"]) <= 0.15 and abs(g["t1"] - e["t1"]) <= 0.15), None)
+        recent = takewhile(lambda g: g["t0"] >= e["t0"] - 0.15, reversed(grouped))
+        g = next((g for g in recent if abs(g["t1"] - e["t1"]) <= 0.15
+                  and (not e["box"] or any(l["box"] and stacked(l["box"], e["box"]) for l in g["lines"]))), None)
         if g:
             g["lines"].append(e)
         else:
@@ -215,52 +236,77 @@ def scene_cuts(video: Path, cancel=None) -> list[float]:
 
 def find(events: list[dict], words: list[dict], cut_times: list[float], joins: list[float] | None = None) -> dict:
     """`joins` are the edit's own cuts, when framx rendered the video: a caption held through a pause may stay
-    over a camera change inside one clip, but not past a join, where the picture moves to other speech."""
-    text_issues, carry, n_captions, lags = [], [], 0, []
+    over a camera change inside one clip, but not past a join, where the picture moves to other speech.
+    A line is a caption when at least half its words are spoken around it, or it shows them away from where they are
+    spoken (which the timing measures), it keeps pace with the speech, and at least half of what is said while it is
+    up is shown by captions: a caption shown early or late is up while its neighbours' words are said, and a headline
+    that echoes the narration is up while words no caption shows are said. Its words are compared with the speech
+    around it, but not with words another caption shows: those are the next or the last caption's, and what the line
+    has in their place is other text read with it, such as a button OCR joined to the caption's line."""
+    text_issues, carry, lines = [], [], []
     for ev in events:
         cap = tokens(ev["text"])
         if len(cap) < 2:
             continue
-        lag = offset(cap, ev, words)
-        if lag is not None:
-            lags.append(lag)
-        near = [w for w in words if w["e"] > ev["t0"] - WINDOW and w["s"] < ev["t1"] + WINDOW]
-        spoken = [tokens(w["w"]) for w in near]
-        flat = [t for ts in spoken for t in ts]
-        owner = [k for k, ts in enumerate(spoken) for _ in ts]
+        lag, placed = offset(cap, ev, words)
+        near = [k for k, w in enumerate(words) if w["e"] > ev["t0"] - WINDOW and w["s"] < ev["t1"] + WINDOW]
+        spoken = [(k, n) for k in near for n, _ in enumerate(tokens(words[k]["w"]))]  # each token: its word, its place
+        flat = [t for k in near for t in tokens(words[k]["w"])]
         sm = difflib.SequenceMatcher(None, cap, flat, autojunk=False)
-        if sum(b.size for b in sm.get_matching_blocks()) * 2 < len(cap):
-            if lag is not None:
-                n_captions += 1  # a caption, shown away from its words: counted in the timing, not compared here
-            continue  # otherwise not a caption: text on screen that is not being spoken
-        n_captions += 1
+        shown = {spoken[j] for b in sm.get_matching_blocks() for j in range(b.b, b.b + b.size)}
+        if (2 * len(shown) >= len(cap) or lag is not None) and follows(ev, cap, lag, words, events):
+            lines.append((ev, cap, lag, spoken, flat, sm, shown, shown | placed))  # otherwise: other text on screen
+    captioned = {t for *_, found in lines for t in found}  # where the lines are shown, and at their lag
+
+    def covered(ev: dict) -> bool:
+        said = [(k, n) for k, w in enumerate(words) if ev["t0"] <= (w["s"] + w["e"]) / 2 <= ev["t1"]
+                for n, _ in enumerate(tokens(w["w"]))]
+        return 2 * sum(t in captioned for t in said) >= len(said)
+    lines = [x for x in lines if covered(x[0])]
+    on_captions = {t for *_, shown, _ in lines for t in shown}
+    for ev, cap, lag, spoken, flat, sm, shown, _ in lines:
+        if 2 * len(shown) < len(cap):
+            continue  # a caption shown away from its words: counted in the timing, not compared here
         for op, i1, i2, j1, j2 in sm.get_opcodes():
-            if op == "replace" and not variant(cap[i1:i2], flat[j1:j2]):
-                p = [round(near[k]["p"], 2) for k in sorted({owner[j] for j in range(j1, j2)})]
+            if op == "replace" and not variant(cap[i1:i2], flat[j1:j2]) and not all(spoken[j] in on_captions
+                                                                                     for j in range(j1, j2)):
+                p = [round(words[k]["p"], 2) for k in sorted({spoken[j][0] for j in range(j1, j2)})]
                 text_issues.append({**ev, "shown": " ".join(cap[i1:i2]), "said": " ".join(flat[j1:j2]), "p": p})
-        heard = [near[owner[j]] for b in sm.get_matching_blocks() for j in range(b.b, b.b + b.size)]
+        heard = [words[spoken[j][0]] for b in sm.get_matching_blocks() for j in range(b.b, b.b + b.size)]
         for c in cut_times if joins is None else joins:
             if ev["t0"] < c - 0.05 and ev["t1"] - c >= 0.1 and heard and max(w["e"] for w in heard) < c:
                 carry.append({**ev, "cut": c, "overhang": round(ev["t1"] - c, 2)})
+    lags = [lag for _, _, lag, *_ in lines if lag is not None]
     late = float(np.median(lags)) if len(lags) >= 2 else 0.0
-    return {"captions": n_captions, "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry,
+    return {"captions": len(lines), "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry,
             "lag": round(late, 2) if abs(late) >= LATE else None, "lags": len(lags)}
 
 
-def offset(cap: list[str], ev: dict, words: list[dict]) -> float | None:
-    """How far a caption is shown after (positive) or before its words start: its tokens found in order among
-    the words within WIDE seconds, most of them in one run; None when they are not found there."""
-    near = [w for w in words if w["e"] > ev["t0"] - WIDE and w["s"] < ev["t1"] + WIDE]
-    spoken = [tokens(w["w"]) for w in near]
-    flat = [t for ts in spoken for t in ts]
-    owner = [k for k, ts in enumerate(spoken) for _ in ts]
+def follows(ev: dict, cap: list[str], lag: float | None, words: list[dict], events: list[dict]) -> bool:
+    """Whether a line keeps pace with the speech as a caption does: at least half the words said while it is up (at its
+    lag) are on it, or on lines stacked with it then, which OCR reads apart when one of them flickers. A label, a step
+    title, a counter or an app's own text stays up while more is said than it shows."""
+    shift = lag or 0.0
+    said = Counter(t for w in words if ev["t0"] - shift <= (w["s"] + w["e"]) / 2 <= ev["t1"] - shift for t in tokens(w["w"]))
+    block = [o for o in events if o is not ev and o["t0"] < ev["t1"] and o["t1"] > ev["t0"]
+             and any(stacked(a, b) for a in ev.get("boxes") or [] for b in o.get("boxes") or [])]
+    shown = Counter(cap + [t for o in block for t in tokens(o["text"])])
+    return 2 * sum((said & shown).values()) >= sum(said.values())
+
+
+def offset(cap: list[str], ev: dict, words: list[dict]) -> tuple[float | None, set]:
+    """How far a caption is shown after (positive) or before its words start, and the spoken tokens it shows (word
+    index, place in the word): its tokens found in order among the words within WIDE seconds, most of them in one
+    run; (None, empty) when they are not found there."""
+    near = [k for k, w in enumerate(words) if w["e"] > ev["t0"] - WIDE and w["s"] < ev["t1"] + WIDE]
+    spoken = [(k, n) for k in near for n, _ in enumerate(tokens(words[k]["w"]))]
+    flat = [t for k in near for t in tokens(words[k]["w"])]
     blocks = [b for b in difflib.SequenceMatcher(None, cap, flat, autojunk=False).get_matching_blocks() if b.size]
     if not blocks or sum(b.size for b in blocks) < max(2, 0.6 * len(cap)):
-        return None
-    first = blocks[0]
-    if first.a > 1:
-        return None  # the start of the line is not among the words: no time to measure from
-    return ev["t0"] - near[owner[first.b]]["s"]
+        return None, set()
+    if blocks[0].a > 1:
+        return None, set()  # the start of the line is not among the words: no time to measure from
+    return ev["t0"] - words[spoken[blocks[0].b][0]]["s"], {spoken[j] for b in blocks for j in range(b.b, b.b + b.size)}
 
 
 def unread_fix(rec: dict, spans: list) -> str | None:
