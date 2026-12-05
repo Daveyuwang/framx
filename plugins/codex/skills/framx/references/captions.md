@@ -18,4 +18,4 @@
 ## Post-render changes (`adopt`)
 
 - Put custom cards, grades, filters, overlays and captions into the timeline whenever possible so `render`, `check_video` and the framx app preserve them.
-- Modify a rendered file in place outside framx only as a last resort, then call `adopt` with a short description of what you changed (keeping the same dimensions and duration). Remember that a later render starts again from the timeline without that post-render change.
+- Modify a rendered file in place outside framx only as a last resort, then call `adopt` with a short description of what you changed (keeping the same dimensions and duration). Remember that a later render starts again from the timeline without that post-render change. `check_video` then reports frames the change dropped and overlay areas it made opaque where they were transparent.

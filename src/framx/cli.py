@@ -59,7 +59,8 @@ def main():
     sn.add_argument("file", help="the music file (beats, bars) or the indexed video (shots, pauses)")
     sn.add_argument("to", choices=["beats", "bars", "shots", "pauses"])
     sn.add_argument("times", nargs="+", type=edit.secs)
-    sn.add_argument("--offset", type=float, default=0.0, help="where the music's 0 s falls in the output")
+    sn.add_argument("--offset", type=float, default=0.0,
+                    help="for music at speed 1: where its 0 s falls in the output (its start minus its in)")
     fx = sub.add_parser("fix-words", help="correct words the transcript got wrong")
     fx.add_argument("video")
     fx.add_argument("fixes", help='JSON list of {"wrong", "right", optional "at"} objects, or a file holding one')
@@ -174,7 +175,7 @@ def main():
     sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
     sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
     sk.add_argument("--install", metavar="DIR", help="write it as DIR/framx/SKILL.md (and references/), such as ~/.agents/skills")
-    sk.add_argument("--ref", help="print one bundled reference file (such as timelines, captions, material, review-memory)")
+    sk.add_argument("--ref", help="print one bundled reference file (timelines, graphics, captions, material, review-memory)")
     sk.add_argument("--list", action="store_true", help="list bundled skill files")
     mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
     mc.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")

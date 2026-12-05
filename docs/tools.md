@@ -50,7 +50,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
 | `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). `references` (`--references`) keeps the subject or look of other pictures, `image` and `last_image` (`--image`, `--last-image`) set a shot's first and last frames, and `audio` (`--audio`) gives a shot sound made with it. |
 | `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` renders a range of output frames (`framx timeline --dry-run` and `--preview-frames`). A render or dry run to a file framx rendered before names the frames that may differ from it. |
-| `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound and music timing. |
+| `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound, music timing, and frames or transparency lost in a change after the render. Measure stretches of one colour, exposure jumps at cuts, flicker, text contrast and text in AI-generated pictures. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |
 | `export` | `export` | Write FCPXML, OTIO and available captions. [Export details](README.md#export-to-another-editor) |
 

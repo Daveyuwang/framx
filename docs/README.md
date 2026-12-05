@@ -39,7 +39,7 @@ The timeline aligns the video, captions, titles, original audio, voice-overs and
 3. Expand the issue. **Show clip** opens the affected clip, with a choice of sides at a cut. **Show audio track** opens the controls for a named track.
 4. Choose **Save and check** to render and check the revised version. Home shows that result, including checks run from a terminal or chat.
 
-The check reports **READY** or **NOT READY** with findings about caption text and timing, clipped words, framing, still pictures, music joins, distortion and dead air. A disputed caption may need a human listen. The [check evaluation](../eval/runs/CHECK.md) includes a real transcription error that both speech models missed.
+The check reports **READY** or **NOT READY** with findings about caption text and timing, clipped words, framing, still pictures, music joins, distortion, dead air, and frames or transparency lost in a change after the render. Its measurements, which do not hold a video back, point at stretches of one colour, exposure jumps at cuts, flicker, hard-to-read text and text inside AI-generated pictures. A disputed caption may need a human listen. The [check evaluation](../eval/runs/CHECK.md) includes a real transcription error that both speech models missed.
 
 ## Keep preferences for later edits
 

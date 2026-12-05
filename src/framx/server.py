@@ -64,9 +64,10 @@ Render:
   or time graphics from.
 Check and hand over:
 - check_video: READY or NOT READY with the problems to fix (captions, clipped words, flash frames, missing
-  subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice), then loudness,
-  silences and cuts against the beats. It reads the captions on screen whoever drew them. frames and shots also
-  work on the result.
+  subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice, frames or
+  transparency lost in a change after the render), then measurements: loudness, silences, cuts against the beats,
+  stretches of one colour, exposure jumps at cuts, flicker, text contrast and text inside AI-made pictures. It
+  reads the captions on screen whoever drew them. frames and shots also work on the result.
 - review opens the result in the framx app for the user. After they are done, feedback says what they changed and
   how to remember it. app opens the app itself. export writes the edit as a project for Final Cut Pro, DaVinci
   Resolve or Premiere Pro, to finish it there.
@@ -442,8 +443,10 @@ def snap(
     to: Annotated[Literal["beats", "bars", "shots", "pauses"], Field(description="beats or bars of a music file; shot "
                                                                                  "changes or pauses between words of an indexed video")],
     file: Annotated[str, Field(description="absolute path of the music file or the video")],
-    offset: Annotated[float, Field(description="for music: where the track's 0 s falls in the output, that is its "
-                                               "start minus its in; the times are then output times")] = 0.0,
+    offset: Annotated[float, Field(description="for music at speed 1: where the track's 0 s falls in the output, "
+                                               "that is its start minus its in; the times are then output times. For "
+                                               "a track at another speed, give times in the music file with offset 0: "
+                                               "each result plays at start + (time - in) / speed")] = 0.0,
 ) -> str:
     """Move each time to the nearest beat, bar, shot change or pause, and say how far it moved, so cuts land
     exactly without arithmetic by hand."""
@@ -628,9 +631,11 @@ async def check_video(
     problems: caption words that differ from the speech, captions that stay past a cut, cut edges that clip a
     word, lines in another language without subtitles, music joined between bar lines or inside a sung line,
     a subject cut by the frame's edge in a cropped clip, a picture that stands still for over half the video while
-    only the captions change, and a render you changed in place without adopt. Fix each and render again, or tell
-    the user which one you leave and why. Then the measurements: still stretches of the picture, loudness, peaks,
-    silent stretches and cuts against the beat.
+    only the captions change, a render you changed in place without adopt, frames the render made that the file
+    lacks, and, after adopt, an overlay's transparent parts drawn opaque. Fix each and render again, or tell the user
+    which one you leave and why. Then the measurements, with where: still stretches of the picture, stretches of a
+    single colour, exposure and tint jumps at cuts, flicker, the contrast of text overlays, text inside AI-generated
+    pictures, opaque overlays on a flat ground, loudness, peaks, silent stretches and cuts against the beat.
     It reads the captions on screen whoever drew them, framx or you, so it takes about a minute per minute of video."""
     from .capcheck import check_text
     rep = progress(ctx)
