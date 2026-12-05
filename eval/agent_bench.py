@@ -14,11 +14,20 @@ repeat (the first repeat of every brief before the second), and shuffles the arm
 keeps the seed and the order. OUT/versions.json records what runs: Claude Code, the model and effort, the commit and
 `git status --short` of this tree, the baseline's version, macOS and the chip. A later `run` into the same OUT refuses
 to start if any of them changed. Each run.json has the 1-minute load average at the run's start and end. A run that
-ends on a usage limit, a login failure or an error of the agent service is no result: its folder moves to
-OUT/invalid with the reason, it runs again on resume, and a usage limit or login failure stops the batch. A timeout,
-or an agent that stops without a file, is a result. The first repeat of a brief and arm runs in runs/<task>-<arm>, so
-earlier result folders still load, and repeat k in runs/<task>-<arm>-r<k>. A file a run adds to OUT/material moves
-into that run's folder, so the next run finds the material as it was.
+ends on a usage limit, a login failure or an error of the agent service is no result, and so is a run of a tool arm
+whose server offered no tools: its folder moves to OUT/invalid with the reason and it runs again on resume. A usage
+limit or a login failure stops the batch; a 429 counts as a usage limit only when Claude Code or its message says so.
+After a run the service failed, the batch waits FRAMX_BENCH_SERVICE_PAUSE seconds (300), and three such runs in a
+row, or three runs of one arm without its tools, stop it. A timeout, or an agent that stops without a file, is a
+result. When the agent ends, so does its process group, and any process left without a parent that names the run's
+folder. The first repeat of a brief and arm runs in runs/<task>-<arm>, so earlier result folders still load, and
+repeat k in runs/<task>-<arm>-r<k>.
+
+OUT/material-pristine keeps OUT/material as the batch's first run found it. After each run, a file the run added to
+OUT/material moves into the run's material-added folder, a file it changed into material-changed, and the pristine
+copy puts back what it changed or removed, so the next run finds the material as it was. A new `run` first puts back
+what a stopped run left, keeping that in OUT/invalid. To change the material of a batch under way, change both
+folders.
 
 Every output is then measured the same way, as a plain file: it is remuxed first, so check_video cannot use a
 framx render record for any arm. What is measured: whether the file exists at the asked path, its size and length
@@ -33,7 +42,9 @@ orders agree; otherwise the pair is "split", or "same" when both orders say so. 
 what two clips cut from one spoken recording say. The audiovisual judge (--av) gets both clips in one request with
 the brief and nothing else, as copies that one fixed re-encode under random names keeps from telling the arm
 (OUT/judge/clips; the key, OUT/judge/key.json, goes into no request). `controls` builds its control pairs from an
-earlier round's clips: a clip under two names, and clips against copies that ffmpeg damaged.
+earlier round's clips: a clip under two names, and clips against copies that ffmpeg damaged. Each audiovisual judge
+model and picture rate keeps its own results file. A pair a judge could not answer (an API error, a clip over the
+size the route takes) is saved with the error and asked again by the next judge run.
 
 The recordings are the sources of AgenticVBench's Repurpose tasks (a TED talk, two more talks, a conference
 keynote, a panel, boxing and skateboarding footage), a football final, and a Mandarin reading from Wikimedia
@@ -48,10 +59,12 @@ Usage (framx's environment):
   agent_bench.py run OUT [--only TASK ...] [--arms bare v0.3.0 framx] [--repeats N] [--parallel 1] [--seed N]
   agent_bench.py score OUT       measures every output, writes OUT/scores.json
   agent_bench.py judge OUT       the transcript judge, writes OUT/judge.json
-  agent_bench.py judge OUT --av --judge-model M [--judge-fps F] [--dry-run]   writes OUT/judge-av.json
+  agent_bench.py judge OUT --av --judge-model M [--judge-fps F] [--dry-run]   writes OUT/judge-av-M[-Ffps].json
   agent_bench.py controls OUT --clips RUNS     control pairs for the audiovisual judge from RUNS/<run>/clip.mp4
-  agent_bench.py judge OUT --av --controls --judge-model M    writes OUT/judge-controls.json
+  agent_bench.py judge OUT --av --controls --judge-model M [--judge-fps F]     writes OUT/judge-controls-M[-Ffps].json
   agent_bench.py report OUT      writes OUT/results.json and prints the tables
+--dry-run writes each request to OUT/judge/requests/M[-Ffps], its clips replaced by their sizes, sends none and
+saves no verdict.
 The audiovisual judge reads its key from FRAMX_JUDGE_API_KEY, and FRAMX_JUDGE_URL replaces the provider's endpoint.
 OUT holds the runs; keep it outside any repository, since Claude Code reads CLAUDE.md files above its folder.
 """
@@ -64,6 +77,7 @@ import random
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -88,6 +102,7 @@ CODEX = os.environ.get("FRAMX_EVAL_CODEX") or shutil.which("codex") or \
     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
 WHISPER = "mlx-community/whisper-large-v3-turbo"
 LOADED = 4  # the report lists runs that started above this 1-minute load average (an idle Mac with apps open: 2 to 3)
+SERVICE_PAUSE = float(os.environ.get("FRAMX_BENCH_SERVICE_PAUSE", 300))  # seconds to wait after a run the service failed
 
 SCREEN = "screen-recording.mp4"  # the framx app, recorded in a browser
 SONG = "kevin-macleod-living-voyage.ogg"  # CC BY: a steady beat and sections that differ in energy
@@ -409,13 +424,16 @@ LOGIN_TEXT = re.compile(r"/login|not logged in|login expired|invalid api key|oau
 LOGIN_KINDS = {"authentication_failed", "oauth_org_not_allowed", "account_on_hold", "verification_required",
                "cloud_credential_error"}
 SERVICE_KINDS = {"overloaded", "server_error", "unknown", "model_not_found"}
+USAGE_KINDS = {"usage_limit_reached", "model_requires_usage_credits", "long_context_credits_required",  # the result's
+               "consent_unanswered", "no_allowed_fallback", "model_substitution_disabled"}  # api_error: limits, credits
 AGENT_KINDS = {"invalid_request", "max_output_tokens"}  # such as a prompt too long: the run's own failure
 
 
 def invalid_reason(code, result: dict, error: str | None) -> str | None:
     """Why a run is no result, or None when it is one. A run that ended on a usage limit, a login failure or an error
     of the agent service is none, judged by Claude Code's error category, then the HTTP status, then the message.
-    A timeout is a result, and so is an agent that stopped, with or without a file."""
+    A timeout is a result, and so is an agent that stopped, with or without a file. Only a usage limit or a login
+    failure stops the batch; a 429 that names no usage limit is the service's capacity and passes."""
     if code == "timeout":
         return None
     if not result:
@@ -427,14 +445,14 @@ def invalid_reason(code, result: dict, error: str | None) -> str | None:
     text = " ".join(str(x) for x in [result.get("result") or "", *(result.get("errors") or [])]).strip()
     detail = text[:300] or str(result.get("subtype"))
     status = result.get("api_error_status") or 0
-    if error in ("rate_limit", "billing_error") or result.get("api_error") == "usage_limit_reached" \
-            or status == 429 or LIMIT_TEXT.search(text):
+    if error == "billing_error" or result.get("api_error") in USAGE_KINDS or LIMIT_TEXT.search(text):
         return f"usage limit: {detail}"
     if error in LOGIN_KINDS or status in (401, 403) or LOGIN_TEXT.search(text):
         return f"login: {detail}"
-    if error in SERVICE_KINDS or status >= 500 or result.get("subtype") == "error_during_execution" \
+    if error in SERVICE_KINDS or error == "rate_limit" or status == 429 or status >= 500 \
+            or result.get("subtype") == "error_during_execution" \
             or result.get("terminal_reason") in ("api_error", "turn_setup_failed") or text.startswith("API Error"):
-        return f"service: {detail}"
+        return f"service: {detail}"  # a 429 without a usage limit is a capacity limit that passes
     return None
 
 
@@ -450,15 +468,67 @@ def listing(folder: Path) -> dict:
     return {p.name: [p.stat().st_size, p.stat().st_mtime_ns] for p in folder.iterdir()} if folder.is_dir() else {}
 
 
-def keep_material(out: Path, frozen: dict, run: Path) -> list[str]:
-    """Move what a run added to OUT/material into its own folder, and name any file it changed there."""
-    folder = out / "material"
+def clone(src: Path, dst: Path):
+    """A copy that shares its blocks with the original on APFS, with times kept."""
+    if subprocess.run(["cp", "-cpR", str(src), str(dst)], capture_output=True).returncode:
+        (shutil.copytree if src.is_dir() else shutil.copy2)(src, dst)
+
+
+def freeze_material(out: Path) -> dict:
+    """OUT/material as the batch found it: a copy in OUT/material-pristine, made before the first run, and its
+    listing. To change the material of a batch under way, change both folders."""
+    keep = out / "material-pristine"
+    if not keep.exists():
+        clone(out / "material", keep)
+    return listing(keep)
+
+
+def keep_material(out: Path, frozen: dict, into: Path) -> list[str]:
+    """Put OUT/material back as it was: what a run added moves into `into`/material-added, a file it changed into
+    `into`/material-changed, and a changed or removed file comes back from the pristine copy."""
+    folder, keep = out / "material", out / "material-pristine"
     now_ = listing(folder)
-    added = sorted(set(now_) - set(frozen))
-    for name in added:
-        (run / "material-added").mkdir(exist_ok=True)
-        shutil.move(str(folder / name), str(run / "material-added" / name))
-    return added + [f"{n} (changed)" for n, v in now_.items() if n in frozen and frozen[n] != v]
+    notes = []
+    for name in sorted(set(now_) - set(frozen)):
+        (into / "material-added").mkdir(parents=True, exist_ok=True)
+        shutil.move(str(folder / name), str(into / "material-added" / name))
+        notes.append(name)
+    for name, was in sorted(frozen.items()):
+        if now_.get(name) == was:
+            continue
+        if name in now_:
+            (into / "material-changed").mkdir(parents=True, exist_ok=True)
+            shutil.move(str(folder / name), str(into / "material-changed" / name))
+        notes.append(f"{name} ({'changed' if name in now_ else 'removed'})")
+        clone(keep / name, folder / name)
+    return notes
+
+
+def end_group(p: subprocess.Popen, run: Path):
+    """Stop what the agent started (shells, its tools' server, ffmpeg, python), so nothing writes to the run or loads
+    the Mac once it has ended: first its process group, then what was left without a parent and names the run, such
+    as an ffmpeg that framx started in a session of its own."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(p.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            break
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(1)
+    ps = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,command="], capture_output=True, text=True).stdout
+    for line in ps.splitlines():
+        pid, ppid, pgid, *cmd = line.split(None, 3)
+        if ppid == "1" and cmd and f"{run}/" in cmd[0]:
+            try:
+                if pgid == pid:  # it leads a group of its own: the group goes with it
+                    os.killpg(int(pgid), signal.SIGKILL)
+                else:
+                    os.kill(int(pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
 
 
 def run_one(out: Path, tools: Path, name: str, arm: str, k: int = 1, stop: threading.Event | None = None,
@@ -487,12 +557,13 @@ def run_one(out: Path, tools: Path, name: str, arm: str, k: int = 1, stop: threa
     (run / "prompt.txt").write_text(text)
     started, load0, t0 = now(), os.getloadavg()[0], time.time()
     with open(run / "log.jsonl", "w") as log:
+        p = subprocess.Popen(command(arm, text, run, task["brief"]), cwd=run, env=env_for(run, tools, arm),
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            p = subprocess.run(command(arm, text, run, task["brief"]), cwd=run, env=env_for(run, tools, arm),
-                               stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=TIMEOUT)
-            code = p.returncode
+            code = p.wait(timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             code = "timeout"
+        end_group(p, run)
     seconds, load1 = round(time.time() - t0, 1), os.getloadavg()[0]
     redact(run / "log.jsonl")
     got = parse_log(run / "log.jsonl")
@@ -509,6 +580,8 @@ def run_one(out: Path, tools: Path, name: str, arm: str, k: int = 1, stop: threa
          "generated": [{f: v for f, v in json.loads(g.read_text()).items() if f in ("images", "video_seconds")}
                        | {"tasks": len(json.loads(g.read_text()).get("tasks", {}))} for g in run.rglob(".gen-usage.json")]}
     reason = invalid_reason(code, result, got["error"])
+    if not reason and arm != "bare" and r["framx_tools"] == 0:
+        reason = f"tools: the {arm} arm's server offered no tools, so the run was a bare one"
     if reason:
         r["invalid"] = reason
     elif result.get("is_error"):
@@ -518,7 +591,7 @@ def run_one(out: Path, tools: Path, name: str, arm: str, k: int = 1, stop: threa
     done.write_text(json.dumps(r, indent=1))
     print(f"{run.name}: {seconds:.0f} s, exit {code}, output {'yes' if output.exists() else 'NO'}"
           + (f", INVALID ({reason})" if reason else ""), flush=True)
-    if reason and not reason.startswith("service") and stop is not None:
+    if reason and reason.startswith(("usage limit", "login")) and stop is not None:
         stop.set()  # the next runs would end the same way
     return r
 
@@ -559,18 +632,20 @@ def beat_offsets(video: Path, cuts: list[float]) -> list[float]:
     return [round(min(abs(c - b) for b in beats), 3) for c in cuts if beats]
 
 
-AMOUNT = re.compile(r"(\d{1,3}(?:[,.\s]\d{3})+|\d+(?:\.\d+)?)(?:\s*(k|m|thousand|million)(?![a-z]))?", re.I)
+AMOUNT = re.compile(r"(\d{1,3}(?:[,.]\d{3})+|\d+(?:\.\d+)?)(?:\s*(k|m|thousand|million)(?![a-z]))?", re.I)
+SPACED = re.compile(r"(?<![\d,.])\d{1,3}(?:\s\d{3})+(?!\d|[,.]\d)")  # 398 298: one number or two
 
 
 def amounts(text: str) -> list[float]:
-    """Numbers of a thousand or more in a line of text: 398,298, 398 298, 398.3K, $0.4M, 1.2 million."""
+    """Numbers of a thousand or more in a line of text: 398,298, 398.3K, $0.4M, 1.2 million. Groups parted by
+    spaces (398 298) are read as one number as well, since a space also parts two numbers."""
     found = []
     for m in AMOUNT.finditer(text):
-        grouped = re.fullmatch(r"\d{1,3}(?:[,.\s]\d{3})+", m[1])
-        value = float(re.sub(r"[,.\s]", "", m[1]) if grouped else m[1]) * {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6}.get((m[2] or "").lower(), 1)
+        grouped = re.fullmatch(r"\d{1,3}(?:[,.]\d{3})+", m[1])
+        value = float(re.sub(r"[,.]", "", m[1]) if grouped else m[1]) * {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6}.get((m[2] or "").lower(), 1)
         if value >= 1000:
             found.append(value)
-    return found
+    return found + [float(re.sub(r"\s", "", m[0])) for m in SPACED.finditer(text)]
 
 
 def totals_on_screen(video: Path, totals, every: float = 0.5) -> dict:
@@ -678,6 +753,28 @@ def outcome(votes: list[dict]) -> str:
     return w.pop() if len(w) == 1 else "split"
 
 
+def judged(rng: random.Random, pair: list, ask) -> dict:
+    """Both orders' votes and the winner, or the error that stopped this pair, which the next judge run asks again."""
+    try:
+        votes = both_orders(rng, pair, ask)
+    except (RuntimeError, ValueError, LookupError, OSError, subprocess.SubprocessError) as e:
+        return {"error": str(e)[:500]}
+    return {"votes": votes, "winner": outcome(votes)}
+
+
+def transcript_ask(brief: str, said: dict):
+    """A function that asks the transcript judge about two arms' transcripts, A first."""
+    def ask(first, second):
+        with tempfile.TemporaryDirectory() as tmp:
+            return judge_pair(brief, said[first], said[second], Path(tmp))
+    return ask
+
+
+def judge_tag(model: str, fps: float | None) -> str:
+    """The name of an audiovisual judge's results: one file per model and picture rate, so they never mix."""
+    return model + (f"-{fps:g}fps" if fps else "")
+
+
 def both_orders(rng: random.Random, pair: list, ask) -> list[dict]:
     """Ask in both orders, the first chosen at random; each vote says which of the pair it picked."""
     order = list(pair)
@@ -708,7 +805,6 @@ AV_PROMPT = ("Two editors each made a video for the brief below: video A and vid
              "Answer with JSON only: {{\"better\": \"A\", \"B\" or \"same\", \"picture\": one sentence, "
              "\"sound\": one sentence, \"brief\": one sentence}}")
 JUDGE_ENCODE = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
                 "-c:a", "aac", "-b:a", "192k", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart"]
 
@@ -720,7 +816,8 @@ def judge_encode(src: Path, dst: Path, vf: str = "", af: str = "", start: float 
     tags = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(src)], capture_output=True, text=True).stderr
     m = re.search(r"Video: .*?, (?:yuvj?\d+p\w*)\(([^)]*)\)", tags)
     tagged = m and re.search(r"\b(bt709|smpte170m|bt470bg|bt2020nc|smpte240m|fcc)\b", m[1].split("/")[0])
-    matrix = "scale=in_color_matrix=" + ("auto" if tagged else "bt709") + ":out_color_matrix=bt709:out_range=tv,format=yuv420p"
+    matrix = ("scale=in_color_matrix=" + ("auto" if tagged else "bt709") + ":out_color_matrix=bt709:out_range=tv,"
+              "format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv")
     cmd = [ffmpeg(), "-v", "error", "-y", *(["-ss", f"{start:.3f}"] if start else []), "-i", str(src),
            "-map", "0:v:0", "-map", "0:a:0?", "-vf", ",".join(x for x in (vf, matrix) if x), *(["-af", af] if af else []),
            *JUDGE_ENCODE, str(dst)]
@@ -905,16 +1002,13 @@ def build_controls(out: Path, clips: Path):
         p.unlink(missing_ok=True)
 
 
-def control_results(out: Path) -> dict:
-    """The pass rule for the audiovisual judge: the clean clip in both orders in at least 12 of the 14 damaged pairs,
-    and never one file in both orders of an identical pair. Also: the pairs whose answer depends on the order."""
-    path = out / "judge-controls.json"
-    if not path.exists():
-        return {}
-    saved = json.loads(path.read_text())
+def control_results(out: Path, saved: dict) -> dict:
+    """The pass rule for one audiovisual judge: the clean clip in both orders in at least 12 of the 14 damaged pairs,
+    and never one file in both orders of an identical pair. Also: the pairs whose answer depends on the order, and
+    those not judged for an error."""
     key = json.loads((out / "judge" / "key.json").read_text())
     rows, kinds = [], {}
-    for pid, j in sorted(saved.items()):
+    for pid, j in sorted((pid, j) for pid, j in saved.items() if "winner" in j):
         kind = key[j["votes"][0]["A"]]["kind"]
         clean = next((f for f in j["files"] if key[f]["role"] == "clean"), None)
         ok = j["winner"] in ("same", "split") if kind == "same" else j["winner"] == clean
@@ -931,7 +1025,7 @@ def control_results(out: Path) -> dict:
             and all(r["ok"] for r in same),
             "blind_to": sorted(k for k, oks in kinds.items() if k != "same" and len(oks) == 2 and not any(oks)),
             "order_differs": sum(r["differs"] for r in rows), "same_position": sum(r["position"] for r in rows),
-            "of": len(rows)}
+            "of": len(rows), "errors": sorted(pid for pid, j in saved.items() if "winner" not in j)}
 
 
 def previous_arms(out: Path) -> list[str]:
@@ -940,6 +1034,21 @@ def previous_arms(out: Path) -> list[str]:
         return json.loads(path.read_text())
     # Runs made before arms were recorded still have a directory per task and arm.
     return [arm for arm in ALL_ARMS if any((out / "runs" / f"{n}-{arm}").is_dir() for n in TASKS)]
+
+
+def finished(run: Path) -> dict | None:
+    """The run's record when it ended with a result; None while it runs, after it was stopped, or when it was none."""
+    path = run / "run.json"
+    r = json.loads(path.read_text()) if path.exists() else None
+    return None if not r or r.get("invalid") else r
+
+
+def put_back(out: Path, frozen: dict, why: str):
+    """Put OUT/material back as `frozen` lists it, keeping what was there in OUT/invalid."""
+    aside = out / "invalid" / f"material-{time.strftime('%Y%m%d-%H%M%S')}"
+    if left := keep_material(out, frozen, aside):
+        print(f"{why}: {', '.join(left)}. OUT/material is back as the batch found it; what was there is in {aside}",
+              flush=True)
 
 
 def repeats_of(out: Path, task: str, arm: str) -> set[int]:
@@ -972,6 +1081,8 @@ def main():
         ap.error(f"judge compares {CANDIDATE} with each other arm: pass --arms with it and at least one more")
     if a.av and not a.judge_model:
         ap.error("--av needs --judge-model")
+    if a.step == "judge" and (a.controls or a.dry_run) and not a.av:
+        ap.error("--controls and --dry-run are for the audiovisual judge: pass --av and --judge-model")
     names = a.only or DEFAULT_TASKS
     if not a.only and a.step in ("score", "judge"):
         names = list(dict.fromkeys(t for _, t, arm, _ in run_folders(out) if arm in a.arms))
@@ -986,6 +1097,8 @@ def main():
             from framx import generate
             if not generate.config():
                 sys.exit("the framx-gen arm needs FRAMX_GEN_API_KEY (and FRAMX_GEN_LIMIT) in this environment")
+        if (out / "material-pristine").is_dir():  # a batch under way: undo what an interrupted run left
+            put_back(out, listing(out / "material-pristine"), "OUT/material differed from the batch's start")
         for name in names:
             for source in [*TASKS[name]["sources"], *filter(None, [TASKS[name].get("music")])]:
                 if source != "song.wav" and not material(out, source).is_file():
@@ -998,13 +1111,36 @@ def main():
             json.dump(order, manifest)
         Path(manifest.name).replace(out / "arms.json")
         jobs = job_order(out, names, a.arms, a.repeats, a.seed)
-        stop, frozen = threading.Event(), listing(out / "material")
+        frozen, stop = freeze_material(out), threading.Event()
+        failing = {}  # runs in a row without a result: for the service, or for an arm's missing tools
+
+        def job(j):
+            # side by side, one run's changes to OUT/material cannot be told from another's: put back after the batch
+            r = run_one(out, tools, *j, stop=stop, frozen=frozen if a.parallel == 1 else None)
+            why = (r or {}).get("invalid", "")
+            what = "service" if why.startswith("service") else r["arm"] if why.startswith("tools") else None
+            if what:
+                failing[what] = failing.get(what, 0) + 1
+                if failing[what] >= 3:
+                    stop.set()  # the next runs would end the same way
+                elif not stop.is_set():
+                    time.sleep(SERVICE_PAUSE)
+            elif r and not why:
+                failing.pop("service", None)
+                failing.pop(r["arm"], None)
+            return r
         with ThreadPoolExecutor(a.parallel) as pool:
-            results = list(pool.map(lambda j: run_one(out, tools, *j, stop=stop, frozen=frozen), jobs))
+            results = list(pool.map(job, jobs))
+        if a.parallel > 1:
+            put_back(out, frozen, "runs side by side changed OUT/material")
         left = [run_dir(out, n, arm, k).name for (n, arm, k), r in zip(jobs, results) if not r or r.get("invalid")]
         if left:
+            down = ["the service works" if w == "service" else f"the {w} arm's tools work"
+                    for w, n in failing.items() if n >= 3]
+            why = (f" once {down[0]} again: three runs in a row failed on it" if down else
+                   " once the limit resets or the login works" if stop.is_set() else "")
             print(f"{len(left)} of {len(jobs)} runs have no result yet: {' '.join(left)}. Run the same command again "
-                  "to run them" + (" once the limit resets or the login works." if stop.is_set() else "."), flush=True)
+                  f"to run them{why}.", flush=True)
             sys.exit(3 if stop.is_set() else 0)
     elif a.step == "score":
         os.environ["FRAMX_DATA"], os.environ["FRAMX_CACHE"] = str(out / "score-data"), str(out / "score-cache")
@@ -1015,72 +1151,68 @@ def main():
             if n not in names or arm not in a.arms:
                 continue
             run = out / "runs" / key
-            info = json.loads((run / "run.json").read_text()) if (run / "run.json").exists() else None
             delivered = (run / "clip.mp4").exists()
-            if (info or {}).get("invalid") or (not delivered and not info):
+            if not finished(run) or (key in scores and not scores[key].get("error")
+                                     and (scores[key].get("delivered") or not delivered)):
                 continue
-            if key not in scores or (delivered and not scores[key].get("delivered")):
+            try:
                 scores[key] = score_one(out, n, arm, k)
-                path.write_text(json.dumps(scores, indent=1))
-                print(key, json.dumps({f: v for f, v in scores[key].items() if f not in ("findings", "measurements")}),
-                      flush=True)
+            except Exception as e:  # one clip that cannot be measured stops no other; the next score tries it again
+                scores[key] = {"error": f"{type(e).__name__}: {e}"[:500]}
+            path.write_text(json.dumps(scores, indent=1))
+            print(key, json.dumps({f: v for f, v in scores[key].items() if f not in ("findings", "measurements")}),
+                  flush=True)
     elif a.step == "controls":
         if not a.clips:
             ap.error("controls needs --clips, the folder of an earlier round's runs")
         build_controls(out, a.clips.expanduser().resolve())
     elif a.step == "judge" and a.controls:
-        judge = JUDGES[a.judge_model]
+        judge, tag = JUDGES[a.judge_model], judge_tag(a.judge_model, a.judge_fps)
         pairs = json.loads((out / "judge" / "controls.json").read_text())
-        path = out / "judge-controls.json"
+        path = out / f"judge-controls-{tag}.json"
         got = json.loads(path.read_text()) if path.exists() and not a.dry_run else {}
+        dry = out / "judge" / "requests" / tag if a.dry_run else None
         rng = random.Random(7)
         for pid, pair in pairs.items():
-            if pid in got:
+            if "winner" in got.get(pid, {}):
                 continue
             files = {f: out / "judge" / "clips" / f for f in pair["files"]}
-            dry = out / "judge" / "requests" if a.dry_run else None
-            votes = both_orders(rng, pair["files"], av_ask(judge, TASKS[pair["task"]]["brief"], files, dry, a.judge_fps))
-            got[pid] = {"files": pair["files"], "votes": votes, "winner": outcome(votes), "model": a.judge_model,
-                        "fps": a.judge_fps}
+            ask = av_ask(judge, TASKS[pair["task"]]["brief"], files, dry, a.judge_fps)
+            entry = {"files": pair["files"], "model": a.judge_model, "fps": a.judge_fps}
+            got[pid] = entry | judged(rng, pair["files"], ask)
             if not a.dry_run:
                 path.write_text(json.dumps(got, indent=1))
-            print(pid, got[pid]["winner"], flush=True)
+            print(pid, got[pid].get("winner") or f"error: {got[pid]['error']}", flush=True)
     elif a.step == "judge":
-        path = out / ("judge-av.json" if a.av else "judge.json")
+        tag = judge_tag(a.judge_model, a.judge_fps) if a.av else None
+        path = out / (f"judge-av-{tag}.json" if a.av else "judge.json")
         got = json.loads(path.read_text()) if path.exists() and not a.dry_run else {}
+        asked = {(j["task"], j["repeat"], frozenset(j["pair"])) for j in judgements(got)}
+        dry = out / "judge" / "requests" / tag if a.dry_run else None
         rng = random.Random(7)
         for n in names:
             if not a.av and (not TASKS[n].get("speech", True) or TASKS[n].get("narrator") or not TASKS[n]["sources"]):
                 continue  # the transcript judge reads what clips cut from one spoken recording say
             for other in [arm for arm in a.arms if arm != CANDIDATE]:
                 for k in sorted(repeats_of(out, n, CANDIDATE) & repeats_of(out, n, other)):
-                    key = f"{n}:{other}:r{k}"
-                    pair = [CANDIDATE, other]
+                    key, pair = f"{n}:{other}:r{k}", [CANDIDATE, other]
                     runs = {arm: run_dir(out, n, arm, k) for arm in pair}
-                    if key in got or not all((r / "clip.mp4").exists() for r in runs.values()) or any(
-                            json.loads((r / "run.json").read_text()).get("invalid") for r in runs.values()
-                            if (r / "run.json").exists()):
+                    if (n, k, frozenset(pair)) in asked or not all(
+                            finished(r) and (r / "clip.mp4").exists() for r in runs.values()):
                         continue
                     entry = {"task": n, "repeat": k, "pair": pair}
                     if a.av:
                         files = {arm: judge_copy(out, runs[arm].name) for arm in pair}
-                        dry = out / "judge" / "requests" if a.dry_run else None
-                        votes = both_orders(rng, pair, av_ask(JUDGES[a.judge_model], TASKS[n]["brief"], files, dry,
-                                                              a.judge_fps))
+                        ask = av_ask(JUDGES[a.judge_model], TASKS[n]["brief"], files, dry, a.judge_fps)
                         entry |= {"files": {arm: f.name for arm, f in files.items()}, "model": a.judge_model,
                                   "fps": a.judge_fps}
                     else:
-                        said = {arm: transcript(r / "clip.mp4") for arm, r in runs.items()}
-
-                        def ask(first, second, said=said):
-                            with tempfile.TemporaryDirectory() as tmp:
-                                return judge_pair(TASKS[n]["brief"], said[first], said[second], Path(tmp))
-                        votes = both_orders(rng, pair, ask)
-                        entry["transcripts"] = said
-                    got[key] = entry | {"votes": votes, "winner": outcome(votes)}
+                        entry["transcripts"] = {arm: transcript(r / "clip.mp4") for arm, r in runs.items()}
+                        ask = transcript_ask(TASKS[n]["brief"], entry["transcripts"])
+                    got[key] = entry | judged(rng, pair, ask)
                     if not a.dry_run:
                         path.write_text(json.dumps(got, indent=1, ensure_ascii=False))
-                    print(key, got[key]["winner"], flush=True)
+                    print(key, got[key].get("winner") or f"error: {got[key]['error']}", flush=True)
     else:
         report(out, a.arms)
 
@@ -1117,9 +1249,17 @@ def render_calls(log):
 
 
 def judgements(saved: dict) -> list[dict]:
-    """Every pair a judge compared; files from before repeats name one pair per task."""
-    return [{"task": j.get("task") or key.split("+")[0], "repeat": j.get("repeat", 1),
-             "pair": j.get("pair") or sorted(j.get("transcripts", {})), "winner": j["winner"]} for key, j in saved.items()]
+    """Every pair a judge gave a verdict on, once. Files from before repeats keyed a task's pair by the task alone;
+    where a later key judged the same pair, the later one counts."""
+    found, seen = [], set()
+    for key, j in sorted(saved.items(), key=lambda kv: ":" not in kv[0]):
+        task, k = j.get("task") or key.split("+")[0], j.get("repeat", 1)
+        pair = j.get("pair") or sorted(j.get("transcripts", {}))
+        if "winner" not in j or (task, k, frozenset(pair)) in seen:
+            continue
+        seen.add((task, k, frozenset(pair)))
+        found.append({"task": task, "repeat": k, "pair": pair, "winner": j["winner"]})
+    return found
 
 
 def tally(found: list[dict], arms) -> dict:
@@ -1157,8 +1297,14 @@ def report(out: Path, arms=None):
                          "renders": calls})
     invalid += [{"run": p.parent.name, "reason": json.loads(p.read_text()).get("invalid")}
                 for p in sorted((out / "invalid").glob("*/run.json"))]
-    transcript_judge = judgements(json.loads((out / "judge.json").read_text())) if (out / "judge.json").exists() else []
-    av_judge = judgements(json.loads((out / "judge-av.json").read_text())) if (out / "judge-av.json").exists() else []
+    by_transcript = json.loads((out / "judge.json").read_text()) if (out / "judge.json").exists() else {}
+    transcript_judge = judgements(by_transcript)
+    av_runs = {p.stem.removeprefix("judge-av-"): json.loads(p.read_text()) for p in sorted(out.glob("judge-av-*.json"))}
+    av_controls = {p.stem.removeprefix("judge-controls-"): json.loads(p.read_text())
+                   for p in sorted(out.glob("judge-controls-*.json"))}
+    av_judge = {tag: judgements(saved) for tag, saved in av_runs.items()}
+    judge_errors = [f"{tag} {key}: {j['error']}" for files in ({"transcript": by_transcript}, av_runs, av_controls)
+                    for tag, saved in files.items() for key, j in saved.items() if "error" in j]
     print("| run | minutes | input tokens (k) | full renders | range previews | dry runs | delivered | size | length (s) "
           "| READY | findings | LUFS | load at start |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -1197,7 +1343,10 @@ def report(out: Path, arms=None):
     for title, items in (("No result, run again on resume or set aside", [f"{x['run']}: {x['reason']}" for x in invalid]),
                          (f"Started above a load of {LOADED}", loaded),
                          ("Agent failures (results)", [f"{r['run']}: {r.get('agent_error') or r['exit']}" for r in rows
-                                                       if r.get("agent_error") or r.get("exit") == "timeout"])):
+                                                       if r.get("agent_error") or r.get("exit") == "timeout"]),
+                         ("Not scored, for an error (score again)", [f"{r['run']}: {r['score']['error']}" for r in rows
+                                                                     if r["score"].get("error")]),
+                         ("Not judged, for an error (judge again)", judge_errors)):
         if items:
             print(f"\n{title}:\n" + "\n".join(f"- {x}" for x in items))
     summary = {}
@@ -1215,19 +1364,21 @@ def report(out: Path, arms=None):
             "tokens_in": sum(r["tokens_in"] for r in mine), "tokens_out": sum(r["tokens_out"] or 0 for r in mine),
             "notional_usd": round(sum(r["notional_usd"] or 0 for r in mine), 2),
         }
-    judged = {"transcript": tally(transcript_judge, arms), "audiovisual": tally(av_judge, arms)}
-    controls = control_results(out)
-    for name, t in judged.items():
+    tallies = {"transcript": tally(transcript_judge, arms)} | {tag: tally(f, arms) for tag, f in av_judge.items()}
+    controls = {tag: control_results(out, saved) for tag, saved in av_controls.items()}
+    for name, t in tallies.items():
         for other, c in t.items():
             print(f"\n{name} judge, {CANDIDATE} against {other}: " + ", ".join(f"{k} {v}" for k, v in c.items()))
-    if controls:
-        print(f"\ncontrols: clean clip picked in {controls['damaged_ok']} of {controls['damaged']} damaged pairs, "
-              f"{controls['identical_ok']} of {controls['identical']} identical pairs never one file in both orders: "
-              f"{'passed' if controls['passed'] else 'failed'}; answer differs with the order in "
-              f"{controls['order_differs']} of {controls['of']}; blind to: {', '.join(controls['blind_to']) or 'none'}")
+    for tag, c in controls.items():
+        print(f"\n{tag} on the controls: clean clip picked in {c['damaged_ok']} of {c['damaged']} damaged pairs, "
+              f"{c['identical_ok']} of {c['identical']} identical pairs never one file in both orders: "
+              f"{'passed' if c['passed'] else 'failed'}; answer differs with the order in {c['order_differs']} of "
+              f"{c['of']}; blind to: {', '.join(c['blind_to']) or 'none'}"
+              + (f"; not judged: {', '.join(c['errors'])}" if c["errors"] else ""))
     (out / "results.json").write_text(json.dumps({
         "runs": rows, "cells": cells, "summary": summary, "invalid": invalid, "loaded": loaded,
-        "judge": {"transcript": transcript_judge, "audiovisual": av_judge, "tally": judged, "controls": controls},
+        "judge": {"transcript": transcript_judge, "audiovisual": av_judge, "tally": tallies, "controls": controls,
+                  "errors": judge_errors},
         "versions": json.loads((out / "versions.json").read_text()) if (out / "versions.json").exists() else None,
     }, indent=1, ensure_ascii=False))
     print(json.dumps(summary, indent=1))

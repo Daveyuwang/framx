@@ -22,9 +22,10 @@ if [ -f "$canned/$run.clip" ]; then cp "$canned/$run.clip" clip.mp4; fi
 """
 
 
-def events(result: dict, error: str | None = None, version="9.9.9") -> str:
+def events(result: dict, error: str | None = None, version="9.9.9",
+           tools=("Bash", "Read", "mcp__framx__render", "mcp__vidx__render")) -> str:
     """A stream-json log as `claude -p --output-format stream-json --verbose` writes it."""
-    init = {"type": "system", "subtype": "init", "claude_code_version": version, "tools": ["Bash", "Read"]}
+    init = {"type": "system", "subtype": "init", "claude_code_version": version, "tools": list(tools)}
     said = {"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ffmpeg -i in.mp4 clip.mp4"}}]}}
     last = {"type": "assistant", "message": {"content": [{"type": "text", "text": result.get("result", "")}]}}
@@ -37,8 +38,8 @@ def events(result: dict, error: str | None = None, version="9.9.9") -> str:
 
 
 DONE = events({"result": "Saved the clip."})
-LIMIT = events({"is_error": True, "api_error_status": 429, "result": "You've hit your limit · resets 3am (UTC)"},
-               error="rate_limit")
+LIMIT = events({"is_error": True, "api_error_status": 429, "api_error": "usage_limit_reached",
+                "result": "You've hit your limit · resets 3am (UTC)"}, error="rate_limit")
 LOGIN = events({"is_error": True, "result": "Not logged in · Please run /login"}, error="authentication_failed")
 OVERLOADED = events({"is_error": True, "api_error_status": 529, "terminal_reason": "api_error",
                      "result": "API Error: 529 Overloaded"}, error="overloaded")
@@ -49,6 +50,9 @@ class TestAgentBench(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.out = Path(tmp.name)
+        pause = patch.dict(os.environ, FRAMX_BENCH_SERVICE_PAUSE="0")
+        pause.start()
+        self.addCleanup(pause.stop)
 
     def cli(self, step, *args, check=True):
         return subprocess.run([sys.executable, bench.__file__, step, self.out, *args],
@@ -126,7 +130,7 @@ class TestAgentBench(unittest.TestCase):
         r = self.cli("run", "--only", task, "--arms", *arms, "--repeats", "2", check=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("claude_code", r.stderr)
-        # score and report read every repeat.
+        # The report reads every repeat. Their scores are written here: measuring needs real clips.
         scores = {name: {"delivered": True, "findings": []} for name in ran}
         (self.out / "scores.json").write_text(json.dumps(scores))
         self.cli("score")
@@ -192,18 +196,48 @@ class TestAgentBench(unittest.TestCase):
             self.assertTrue(bench.invalid_reason(1, failed, error).startswith(want), text)
         ended = ok | {"subtype": "error_during_execution", "is_error": True}
         self.assertTrue(bench.invalid_reason(1, ended, None).startswith("service"))
+        # A 429 is a usage limit only when it says so; otherwise a capacity limit that passes.
+        busy = ok | {"is_error": True, "api_error_status": 429,
+                     "result": "API Error: Request rejected (429) · this may be a temporary capacity issue."}
+        self.assertTrue(bench.invalid_reason(1, busy, "rate_limit").startswith("service"))
+        for limited in ({"api_error": "usage_limit_reached"}, {"api_error": "model_requires_usage_credits"},
+                        {"result": "You've hit your limit · resets 3am (UTC)"}):
+            self.assertTrue(bench.invalid_reason(1, busy | limited, "rate_limit").startswith("usage limit"), limited)
+
+    def test_a_tool_arm_without_its_tools_or_service_runs_again(self):
+        self.bench_home()
+        task = "kinetic-data"
+        self.can(f"{task}-framx", events({"result": "Saved the clip."}, tools=["Bash", "Read"]), clip=True)
+        self.can(f"{task}-bare", events({"result": "Saved the clip."}, tools=["Bash", "Read"]), clip=True)
+        self.assertEqual(self.cli("run", "--only", task, "--arms", "bare", "framx").returncode, 0)
+        record = lambda name: json.loads((self.out / "runs" / name / "run.json").read_text())  # noqa: E731
+        self.assertTrue(record(f"{task}-framx")["invalid"].startswith("tools: the framx arm"))
+        self.assertNotIn("invalid", record(f"{task}-bare"))
+        # Three runs in a row without a result from the service (or the tools) stop the batch.
+        r = self.cli("run", "--only", task, "--arms", "bare", "framx", "--repeats", "3", check=False)
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("three runs in a row", r.stdout)
+        self.assertIn(f"{task}-framx-r3", r.stdout)
 
     def test_material_a_run_adds_moves_into_its_folder(self):
         self.bench_home()
         task = "kinetic-data"
         self.can(f"{task}-bare", DONE, clip=True)
         fake = self.out / "tools/bin/claude"
-        fake.write_text(FAKE_CLAUDE + 'echo "notes" > ../../material/notes.txt\n')
+        fake.write_text(FAKE_CLAUDE + 'echo "notes" > ../../material/notes.txt\necho "x" >> ../../material/song.wav\n')
         self.cli("run", "--only", task, "--arms", "bare")
-        r = json.loads((self.out / "runs" / f"{task}-bare" / "run.json").read_text())
-        self.assertEqual(r["material_added"], ["notes.txt"])
-        self.assertFalse((self.out / "material/notes.txt").exists())
-        self.assertTrue((self.out / "runs" / f"{task}-bare" / "material-added/notes.txt").exists())
+        run = self.out / "runs" / f"{task}-bare"
+        self.assertEqual(json.loads((run / "run.json").read_text())["material_added"], ["notes.txt", "song.wav (changed)"])
+        self.assertEqual(sorted(p.name for p in (self.out / "material").iterdir()), ["song.wav"])
+        self.assertEqual((self.out / "material/song.wav").read_text(), "")
+        self.assertEqual((run / "material-added/notes.txt").read_text(), "notes\n")
+        self.assertEqual((run / "material-changed/song.wav").read_text(), "x\n")
+        # What a stopped run left is put back when the batch starts again.
+        (self.out / "material/stray.txt").write_text("left")
+        (self.out / "material/song.wav").unlink()
+        self.cli("run", "--only", task, "--arms", "bare")
+        self.assertEqual(sorted(p.name for p in (self.out / "material").iterdir()), ["song.wav"])
+        self.assertEqual([p.name for p in self.out.glob("invalid/material-*/material-added/*")], ["stray.txt"])
 
     def test_report_gives_each_brief_and_arm_its_median_and_range(self):
         task = "montage-song"
@@ -272,16 +306,16 @@ class TestAgentBench(unittest.TestCase):
             bench.main()
             bench.main()  # judged pairs are kept
         asked = [call.args[1:3] for call in vote.call_args_list]
-        self.assertEqual(len(asked), 8)  # two arms, two repeats, two orders
+        self.assertEqual(len(asked), 6)  # two arms, two repeats, two orders, less the pair the old file judged
         for k in (1, 2):
             for other in ("bare", "v0.3.0"):
-                self.assertCountEqual([a for a in asked if f"{other} {k}" in a],
+                self.assertCountEqual([a for a in asked if f"{other} {k}" in a], [] if (k, other) == (1, "bare") else
                                       [(f"framx {k}", f"{other} {k}"), (f"{other} {k}", f"framx {k}")])
         saved = json.loads((self.out / "judge.json").read_text())
         self.assertEqual(saved[f"{task}:bare:r2"]["winner"], "framx")
         self.cli("report")
         tally = json.loads((self.out / "results.json").read_text())["judge"]["tally"]["transcript"]
-        self.assertEqual(tally["bare"], {"framx": 3, "bare": 0, "split": 0, "same": 0})
+        self.assertEqual(tally["bare"], {"framx": 2, "bare": 0, "split": 0, "same": 0})
         self.assertEqual(tally["v0.3.0"], {"framx": 2, "v0.3.0": 0, "split": 0, "same": 0})
 
     def test_both_orders_must_agree_for_a_win(self):
@@ -310,7 +344,8 @@ class TestAgentBench(unittest.TestCase):
             tags = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(self.out / "judge/clips" / name)],
                                   capture_output=True, text=True).stderr
             self.assertNotRegex(tags, r"framx|bare|title|Lavf|edit")
-        requests = sorted((self.out / "judge/requests").glob("*.json"))
+            self.assertRegex(tags, r"yuv420p\(tv, bt709[,)]")  # primaries, transfer and matrix all BT.709
+        requests = sorted((self.out / "judge/requests/doubao-seed-2-1-lite-2fps").glob("*.json"))
         self.assertEqual(len(requests), 2)
         for path in requests:
             text = path.read_text()
@@ -320,7 +355,19 @@ class TestAgentBench(unittest.TestCase):
             self.assertEqual({p["video_url"]["fps"] for p in parts if p["type"] == "video_url"}, {2})
             self.assertIn(bench.TASKS[task]["brief"], parts[-1]["text"])
             self.assertNotRegex(text, r"framx|bare|runs/|/Users|" + re.escape(str(self.out)))
-        self.assertFalse((self.out / "judge-av.json").exists())
+        self.assertEqual(list(self.out.glob("judge-av*.json")), [])
+        # A clip over the route's limit is that pair's error, which the next judge run asks again.
+        with patch("sys.argv", [bench.__file__, "judge", str(self.out), "--av", "--arms", "framx", "bare",
+                                "--judge-model", "qwen3.8-omni-flash"]), \
+                patch.dict(bench.JUDGES["qwen3.8-omni-flash"], mb=1e-6), patch.object(bench, "av_send") as send:
+            bench.main()
+        send.assert_not_called()
+        saved = json.loads((self.out / "judge-av-qwen3.8-omni-flash.json").read_text())
+        self.assertIn("over the", saved[f"{task}:bare:r1"]["error"])
+        self.assertEqual(bench.judgements(saved), [])
+        # --dry-run and --controls belong to the audiovisual judge.
+        for flag in ("--dry-run", "--controls"):
+            self.assertIn("--av", self.cli("judge", flag, check=False).stderr)
 
     def test_control_pairs_pass_on_twelve_damaged_and_every_identical(self):
         key, saved = {}, {}
@@ -340,12 +387,13 @@ class TestAgentBench(unittest.TestCase):
             saved[pid] = {"files": [a, b], "votes": votes, "winner": bench.outcome(votes)}
         (self.out / "judge").mkdir()
         (self.out / "judge/key.json").write_text(json.dumps(key))
-        (self.out / "judge-controls.json").write_text(json.dumps(saved))
-        r = bench.control_results(self.out)
+        saved["c99"] = {"files": ["x", "y"], "error": "the judge's API answered 500"}
+        r = bench.control_results(self.out, saved)
         self.assertEqual((r["damaged_ok"], r["damaged"], r["identical_ok"], r["identical"]), (12, 14, 6, 6))
         self.assertTrue(r["passed"])
         self.assertEqual(r["blind_to"], ["louder-8db"])
         self.assertEqual((r["order_differs"], r["same_position"]), (1, 1))
+        self.assertEqual(r["errors"], ["c99"])
 
     def test_render_counts_match_successful_results_to_each_mode(self):
         log = self.out / "log.jsonl"
@@ -388,6 +436,7 @@ class TestAgentBench(unittest.TestCase):
     def test_amounts_on_screen_and_the_savings_totals(self):
         self.assertEqual([round(t) for t in bench.TASKS["explainer-savings"]["totals"]], [398298, 184816])
         read = {"$398,298": [398298], "Total: $185K": [185000], "$0.4M by 65": [400000], "1.2 million": [1.2e6],
-                "age 25 to 65": [], "$184,816.43": [184816]}
+                "age 25 to 65": [], "$184,816.43": [184816], "398 298": [398298],
+                "398,298 184,816": [398298, 184816], "At 65 398,298": [398298]}
         for text, want in read.items():
             self.assertEqual(bench.amounts(text), want, text)
