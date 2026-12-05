@@ -73,10 +73,10 @@ def main():
     t.add_argument("--start", type=edit.secs)
     t.add_argument("--end", type=edit.secs)
     t.add_argument("--words", action="store_true")
-    s = sub.add_parser("search", help="find sentences by keywords or a phrase")
-    s.add_argument("video")
-    s.add_argument("query")
-    s.add_argument("--top", type=int, default=8)
+    s = sub.add_parser("search", help="find the sentences and shots that match, in a video or a folder of them")
+    s.add_argument("video", help="an indexed video, or a folder: every indexed video in it")
+    s.add_argument("query", help="keywords or an exact phrase, or what a shot shows")
+    s.add_argument("--top", type=int, default=8, help="how many sentences, and how many shots that look like the query")
     s.add_argument("--context", type=int, default=0)
     f = sub.add_parser("frames", help="save pictures of a video at given times as JPEG files")
     f.add_argument("video")
@@ -214,7 +214,8 @@ def main():
         elif a.cmd == "transcript":
             print(edit.transcript(edit.Index(a.video), a.start, a.end, a.words, limit=10 ** 9))
         elif a.cmd == "search":
-            print(edit.search(edit.Index(a.video), a.query, a.top, a.context))
+            from . import server  # the same code the agent's tool runs
+            print(server.search(a.video, a.query, a.top, a.context, progress))
         elif a.cmd == "frames":
             from .media import frames
             Path(a.out).mkdir(parents=True, exist_ok=True)

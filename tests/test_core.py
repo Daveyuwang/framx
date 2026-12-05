@@ -32,6 +32,15 @@ class TestCorePipeline(IsolatedTestCase):
         finally:
             timer.cancel()
 
+    def test_search_takes_a_folder_on_the_command_line(self):
+        for name in ("a.mp4", "b.mp4"):
+            make_index(make_video(self.media_dir / name), sample_words())
+        (self.media_dir / "c.mp4").write_bytes((self.media_dir / "a.mp4").read_bytes())  # not indexed
+        run = subprocess.run([sys.executable, "-m", "framx", "search", str(self.media_dir), "build fast"],
+                             capture_output=True, text=True, check=True)
+        self.assertTrue(run.stdout.startswith("a.mp4:\n[1.70-2.50] Build fast.\n\nb.mp4:\n[1.70-2.50] Build fast.\n"))
+        self.assertTrue(run.stdout.endswith("\n\nnot indexed, so not searched: c.mp4\n"))
+
     def test_source_timed_audio_rejects_delayed_words_and_beats(self):
         from framx import review
         src = make_video(self.media_dir / "talk.mp4")

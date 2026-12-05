@@ -244,8 +244,23 @@ def fix_words(
     return "\n".join(done)
 
 
-@tool(annotations=READ)
-async def search(
+def search(video: str, query: str, top=8, context=0, report=lambda frac, msg: None, cancel=None) -> str:
+    """The search tool's work, which the command line runs too: one video, or every indexed video of a folder,
+    naming the folder's video and sound files that are not indexed."""
+    p = Path(video).expanduser()
+    if not p.is_dir():
+        return edit.search(edit.Index(video), query, top, context, report, cancel)
+    found = edit.indexed(p)
+    have = {Path(i.source).name for i in found}
+    left = [f.name for f in sorted(p.iterdir()) if MEDIA.get(f.suffix.lower()) in ("video", "sound")
+            and not f.name.startswith(".") and f.name not in have]
+    more = f" and {len(left) - 20} more" if len(left) > 20 else ""
+    return edit.search(found, query, top, context, report, cancel) + (
+        f"\n\nnot indexed, so not searched: {', '.join(left[:20])}{more}" if left else "")
+
+
+@tool(annotations=READ, name="search")
+async def _mcp_search(
     video: Annotated[str, Field(description="absolute path of an indexed video, or of a folder: every indexed "
                                             "video in it")],
     query: Annotated[str, Field(description="keywords or an exact phrase, or what a shot shows")],
@@ -261,20 +276,8 @@ async def search(
     order of their scores carries meaning. The extra's first use downloads its model (about 1.5 GB), and a video
     indexed before it was installed reads its pictures on its first search (up to about half a minute for ten
     minutes of 1080p H.264, longer for AV1)."""
-    p = Path(video).expanduser()
     rep, cancel = progress(ctx), current_cancel()
-
-    def run():
-        if not p.is_dir():
-            return edit.search(edit.Index(video), query, top, context, rep, cancel)
-        found = edit.indexed(p)
-        have = {Path(i.source).name for i in found}
-        left = [f.name for f in sorted(p.iterdir()) if MEDIA.get(f.suffix.lower()) in ("video", "sound")
-                and not f.name.startswith(".") and f.name not in have]
-        more = f" and {len(left) - 20} more" if len(left) > 20 else ""
-        return edit.search(found, query, top, context, rep, cancel) + (
-            f"\n\nnot indexed, so not searched: {', '.join(left[:20])}{more}" if left else "")
-    return await anyio.to_thread.run_sync(run)
+    return await anyio.to_thread.run_sync(lambda: search(video, query, top, context, rep, cancel))
 
 
 @tool(annotations=READ)

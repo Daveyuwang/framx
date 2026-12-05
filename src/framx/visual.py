@@ -360,11 +360,16 @@ def of(idx, cancel=None, report=lambda frac, msg: None):
 def rank(indexes: list, query: str, top: int, report=lambda frac, msg: None, cancel=None) -> list[tuple]:
     """The shots of these indexed videos whose closest keyframe looks most like the query, best first, as (score,
     index, shot, time of that keyframe). Videos without a picture are left out; a video without vectors gets them
-    here."""
-    q = embed_text([query], report)[0]
+    here, and progress, once reported, ends at 1."""
+    last = [1.0]
+
+    def note(frac, msg):
+        last[0] = frac
+        report(frac, msg)
+    q = embed_text([query], note)[0]
     found = []
     for k, idx in enumerate(indexes):
-        got = of(idx, cancel, lambda f, msg, k=k: report((k + f) / len(indexes), msg))
+        got = of(idx, cancel, lambda f, msg, k=k: note((k + f) / len(indexes), msg))
         if got is None:
             continue
         vectors, record = got
@@ -373,4 +378,6 @@ def rank(indexes: list, query: str, top: int, report=lambda frac, msg: None, can
             if i in shots and (i not in best or score > best[i][0]):
                 best[i] = (float(score), t)
         found += [(score, idx, shots[i], t) for i, (score, t) in best.items()]
+    if last[0] < 1:
+        report(1.0, "done")
     return sorted(found, key=lambda x: -x[0])[:top]
