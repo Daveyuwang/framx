@@ -25,7 +25,7 @@ flowchart LR
 
 **Languages.** Three 30-second samples establish the main language. An explicit `language` overrides detection. Chinese and Japanese captions use character timings and Apple’s NaturalLanguage word breaks. Dialogue detected in another language appears separately in the transcript so the agent can subtitle it. Cloud verification during indexing and supplied name spellings are English-only. The pipeline has no speaker labels. Accuracy measurements cover two English talks and a synthetic Mandarin reading. Japanese coverage comes from unit tests.
 
-**Shots.** PySceneDetect finds shot boundaries on the CPU while the GPU transcribes. Grayscale footage uses brightness changes to detect cuts. Apple Vision tags each shot’s midpoint with scene labels, visible text, people and faces. An agent can find the slide that names a product or inspect a contact sheet before choosing B-roll. One decoding pass also measures each shot: camera pan and shake from dense optical flow, sharpness ranked against the video’s other shots, and exposure. The shot list states these in words, for choices a contact sheet cannot settle.
+**Shots.** PySceneDetect finds shot boundaries on the CPU while the GPU transcribes. Grayscale footage uses brightness changes to detect cuts. Apple Vision tags each shot’s midpoint with scene labels, visible text, people and faces. An agent can find the slide that names a product or inspect a contact sheet before choosing B-roll. One decoding pass also measures each shot: camera pan and shake from dense optical flow, sharpness ranked against the video’s other shots, and exposure. The shot list states these in words, for choices a contact sheet cannot settle. With the optional `visual` extra, indexing also turns a few frames of each shot into vectors with Google's SigLIP 2, run with MLX on this Mac, so `search` can rank shots by a description in English or Chinese, in one video or across a folder.
 
 **Music.** Spectral flux, tempo estimation and bass and chord changes locate beats and likely downbeats. Bar comparisons in harmony, timbre and level identify sections that recur. The tracker supports 3/4 and 4/4. Tests cover four released tracks and three synthetic tracks. Section and chorus estimates have synthetic ground truth only.
 
@@ -59,7 +59,7 @@ The local browser app, CLI and MCP server call the same editing code. MCP suppor
 
 | Area | Source |
 | --- | --- |
-| Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [motion.py](../src/framx/motion.py), [edit.py](../src/framx/edit.py) |
+| Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [motion.py](../src/framx/motion.py), [visual.py](../src/framx/visual.py), [edit.py](../src/framx/edit.py) |
 | Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [sequence.py](../src/framx/sequence.py), [render.py](../src/framx/render.py), [sound.py](../src/framx/sound.py) |
 | Checks and preferences | [capcheck.py](../src/framx/capcheck.py), [feedback.py](../src/framx/feedback.py), [lessons.py](../src/framx/lessons.py) |
 | Agent and terminal interfaces | [server.py](../src/framx/server.py), [cli.py](../src/framx/cli.py), [init.py](../src/framx/init.py), [doctor.py](../src/framx/doctor.py) |

@@ -42,8 +42,10 @@ Start with profile, the user's preferences for this purpose (size, fit, captions
 follow them.
 See and hear the material:
 - media: what a file or folder holds. index_video, once per video: the transcript with word timing and the
-  shots (speech=false for footage without talk). transcript and search: what is said and when. fix_words
-  corrects words the transcript got wrong, so captions show them right.
+  shots (speech=false for footage without talk). transcript and search: what is said and when. search, in one
+  video or a folder of indexed videos, also finds shots by their labels and on-screen text, and with the optional
+  visual extra the shots that look like a description. fix_words corrects words the transcript got wrong, so
+  captions show them right.
 - shots: contact sheets of a video's shots, or of a frame every few seconds, with what framx measured in each shot
   of an indexed video (a steady or shaky camera, pan speed, sharpness or exposure that stands out). frames: full
   pictures at given times; with grid, labelled lines in the fractions that box, position and focus use.

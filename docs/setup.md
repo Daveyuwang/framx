@@ -14,7 +14,7 @@ framx doctor
 
 Use `uv tool upgrade framx` for an existing installation. To try the development version, use `uv tool install git+https://github.com/Daveyuwang/framx`, or `uv tool install .` from a clone. Some timeline features in the repository documentation are available first in the development version.
 
-To let `search` find shots by what they show, install the optional `visual` extra: `uv tool install 'framx[visual]'`. Its first use downloads Google's SigLIP 2 model (about 1.5 GB), which then runs on this Mac. Indexing then also reads a few pictures of each shot: up to about half a minute for ten minutes of 1080p H.264, and longer for AV1.
+To let `search` find shots by what they show, install the optional `visual` extra: `uv tool install 'framx[visual]'`. Its first use downloads Google's SigLIP 2 model (about 1.5 GB), which then runs on this Mac. Indexing then also reads a few pictures of each shot: up to about half a minute for ten minutes of 1080p H.264, and longer for AV1. A video indexed before the extra was installed reads them on its first search. With the extra, `framx doctor` adds a picture model line that says whether the model is downloaded.
 
 The first speech index downloads Whisper large-v3-turbo (about 1.6 GB). After that, local transcription, rendering and checks work offline. The agent’s model provider still receives the material you share through its tools, such as transcripts or frames. A second independent listen for disputed captions uses Apple’s speech model on macOS 26. On earlier macOS, disputed lines remain flagged unless you configure a [cloud listener](#cloud-listener).
 
