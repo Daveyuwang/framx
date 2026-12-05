@@ -617,7 +617,7 @@ class TestGenerate(IsolatedTestCase):
             gen.picture(cfg, self.folder, "a card")
         self.assertEqual(gen.usage(self.folder, cfg)["images"], 1)
         refused = [{"error": {"code": "OutputImageSensitive"}}]
-        for data, made, kept in ((refused, 1, 2), ([None], 1, 3), (refused, 0, 3)):  # a picture the reply counts as made
+        for data, made, kept in ((refused, 1, 2), ([None], 1, 3), (1, 1, 4), (refused, 0, 4)):  # a picture counted as made
             gen.httpx.request = lambda method, url, data=data, made=made, **kw: Resp(  # stays counted, even with none in it
                 200, {"data": data, "usage": {"generated_images": made}})
             with self.assertRaisesRegex(gen.GenError, "counted a picture as made but sent none" if made else
@@ -682,7 +682,8 @@ class TestGenerate(IsolatedTestCase):
         fake.lost = None
         for reply, says in (({"error": "busy"}, "sent a task list framx cannot read"),
                             ({"items": [], "total": 1}, "sent 0 of the 1 tasks it lists"),
-                            ({"items": [{"id": "cgt-9", "status": "running"}], "total": 1}, "cannot read")):
+                            ({"items": [{"id": "cgt-9", "status": "running"}], "total": 1}, "cannot read"),
+                            ({"items": [{"id": "", "created_at": int(time.time())}], "total": 1}, "cannot read")):
             gen.httpx.request = lambda method, url, reply=reply, **kw: Resp(200, reply) if "?" in url else fake.request(
                 method, url, **kw)
             with self.assertRaisesRegex(gen.GenError, f"{says}.*framx could not look for the task of the shot request sent at"):
@@ -728,6 +729,9 @@ class TestGenerate(IsolatedTestCase):
         self.assertIn(f"(it lists {tall} (created", gen.fetch(cfg, self.folder, "pending")["note"])
         self.assertLess(abs(time.time() - json.loads(ledger.read_text())["pending"]["failed"]), 60)  # framx's first look
         gen.fetch(cfg, self.folder, tall)  # the agent's pick settles it
+        pend = {"seconds": 5, "request": {"resolution": "480p", "ratio": "16:9", "generate_audio": False}}
+        self.assertTrue(gen._fits({"duration": 5, "resolution": "480p", "ratio": "54:31"}, pend))  # 864x496, Seedance 2.0
+        self.assertFalse(gen._fits({"duration": 5, "resolution": "480p", "ratio": "7:3"}, pend))  # 21:9
 
         a = gen.video(cfg, self.folder, "a quiet street", seconds=4, draft=True)["task"]
         b = gen.video(cfg, self.folder, "a busy street", seconds=4, draft=True)["task"]
@@ -739,24 +743,46 @@ class TestGenerate(IsolatedTestCase):
         self.assertEqual(gen.fetch(cfg, self.folder, "pending")["task"], mine)
         self.assertEqual(self.posts(fake), 5)  # no request went out twice
 
-    def test_a_task_the_index_gives_to_one_folder_is_never_taken_by_another(self):
+    def test_a_booking_cut_short_keeps_its_task_for_its_own_folder(self):
+        os.environ["FRAMX_GEN_LIMIT"] = "video_seconds=60,daily_video_seconds=60"
         fake = self.ark()
         cfg = gen.config()
-        first, second = self.root / "out" / "first", self.root / "out" / "second"
+        first, second, drafts = (self.root / "out" / x for x in ("first", "second", "drafts"))
         write = gen.feedback._write
 
-        def stops(path, data):
-            if Path(path) == first.resolve() / gen.LEDGER and data.get("tasks"):
-                raise SystemExit("framx stopped")  # after the index got the task, before the folder did
-            write(path, data)
-        with mock.patch.object(gen.feedback, "_write", stops), self.assertRaises(SystemExit):
+        def cut(folder: Path):  # framx stops after the index got a task, before the folder's ledger did
+            def stops(path, data):
+                if Path(path) == folder.resolve() / gen.LEDGER and data.get("tasks"):
+                    raise SystemExit("framx stopped")
+                write(path, data)
+            return mock.patch.object(gen.feedback, "_write", stops)
+
+        with cut(first), self.assertRaises(SystemExit):
             gen.video(cfg, first, "rain on a window", seconds=5)  # cgt-1
         fake.lost = "before"
         with self.assertRaises(gen.GenError):
             gen.video(cfg, second, "rain on a window", seconds=5)  # the same shot, which never reached the provider
-        fake.lost = None
-        self.assertIn("lists no task for it yet", gen.fetch(cfg, second, "pending")["note"])
+        self.assertIn("lists no task for it yet", gen.fetch(cfg, second, "pending")["note"])  # not first's task
         self.assertEqual(gen.fetch(cfg, first, "pending")["task"], "cgt-1")
+
+        with self.assertRaises(gen.GenError):
+            gen.video(cfg, first, "waves on rocks", seconds=5)  # never reached the provider
+        fake.lost = None
+        chosen = fake.made_elsewhere(duration=8, generate_audio=False)  # the agent says this one is the shot
+        with cut(first), self.assertRaises(SystemExit):
+            gen.fetch(cfg, first, chosen)
+        fake.made_elsewhere(generate_audio=False)  # a task that fits as well
+        self.assertEqual(gen.fetch(cfg, first, "pending")["task"], chosen)  # the choice stands
+
+        with cut(drafts), self.assertRaises(SystemExit):
+            gen.video(cfg, drafts, "a quiet street", seconds=4, draft=True)
+        draft, posts = list(fake.tasks)[-1], self.posts(fake)
+        with self.assertRaisesRegex(ValueError, f"the booking of {draft} for .* was cut short"):
+            gen.video(cfg, first, "a busy street", from_draft=draft)
+        gen.fetch(cfg, drafts, "pending")  # finishes the booking
+        with self.assertRaisesRegex(ValueError, "keeps the draft's prompt"):
+            gen.video(cfg, first, "a busy street", from_draft=draft)
+        self.assertEqual(self.posts(fake), posts)
 
     def test_a_picture_given_back_after_midnight_goes_back_to_the_day_it_was_taken(self):
         fake = self.ark(picture_status=400)

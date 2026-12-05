@@ -288,8 +288,8 @@ def _listed(cfg: dict, model: str, since: float) -> list[dict]:
         j = _call(cfg, "GET", "/contents/generations/tasks?" + urlencode(
             {"page_num": page, "page_size": 500, "filter.model": model}))
         got, total = (j.get("items"), j.get("total")) if isinstance(j, dict) else (None, None)
-        if not isinstance(got, list) or not all(isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(
-                t.get("created_at"), (int, float)) for t in got):
+        if not isinstance(got, list) or not all(isinstance(t, dict) and isinstance(t.get("id"), str) and t["id"].strip()
+                                                and isinstance(t.get("created_at"), (int, float)) for t in got):
             raise GenError(f"{cfg['host']} sent a task list framx cannot read: {json.dumps(j)[:200]}")
         items += got
         if len(got) < 500 and isinstance(total, int) and len(items) < total:
@@ -319,10 +319,10 @@ def _fits(t: dict, pend: dict) -> bool:
     want = {"duration": pend["seconds"], "resolution": str(req.get("resolution") or "").lower() or None,
             "draft": bool(req.get("draft")), "generate_audio": req.get("generate_audio")}
     got = {**t, "resolution": str(t.get("resolution") or "").lower() or None}
-    shape, listed = _shape(req.get("ratio")), _shape(t.get("ratio"))
+    shape, listed = _shape(req.get("ratio")), _shape(t.get("ratio"))  # Ark's sizes stray up to 2.1% from their ratio
     return (t.get("draft_task_id") or None) == parent \
         and all(got.get(k) is None or v is None or got[k] == v for k, v in want.items()) \
-        and (shape is None or listed is None or abs(listed / shape - 1) < 0.02)
+        and (shape is None or listed is None or abs(listed / shape - 1) < 0.1)  # its ratios are 25% or more apart
 
 
 def _described(t: dict) -> str:
@@ -352,14 +352,15 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
     known, mine = _read(feedback.data_dir() / KNOWN), own.get("tasks", {})
     near = [t for t in listed if known.get(t["id"], {}).get("folder", str(folder)) == str(folder)  # not another folder's
             and t["id"] not in mine and sent - EARLY <= t["created_at"] <= last + LATE]
+    claimed = [t["id"] for t in near if t["id"] in known]  # given to this folder, whose write a crash then cut short
     found = [t for t in near if _fits(t, pend)]
     other = [t for t in near if t not in found]
     if pick and pick not in [t["id"] for t in near]:
         raise ValueError(f"task {pick} was not started for {folder}, and it is not one of the tasks the provider lists from "
                          f"around the shot request sent at {at}, which got no reply: "
                          + (", ".join(map(_described, near)) if near else "it lists none"))
-    if pick or len(found) == 1:
-        tid = pick or found[0]["id"]
+    if pick or claimed or len(found) == 1:
+        tid = pick or (claimed[0] if claimed else found[0]["id"])
         with feedback.locked():
             _book_held(folder, 0, 0, None, {**{k: v for k, v in pend.items() if k not in ("sent", "failed")}, "id": tid,
                                             "submitted": sent, "status": "submitted", "adopted": True}, pending={})
@@ -545,8 +546,8 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
         j = _call(cfg, "POST", "/images/generations", body, timeout=180)
         if not isinstance(j, dict):
             raise Unknown(f"unexpected reply from {cfg['host']}: {json.dumps(j)[:300]}")
-        d = next(iter(j.get("data") or []), None)
-        d = d if isinstance(d, dict) else {}
+        data = j.get("data")
+        d = data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else {}
         if d.get("error") or not (d.get("b64_json") or d.get("url")):
             usage = j.get("usage")
             if isinstance(usage, dict) and usage.get("generated_images"):
@@ -596,6 +597,9 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
                              "for a shot with sound, ask for it without draft")
         where = _read(feedback.data_dir() / KNOWN).get(from_draft, {}).get("folder")  # a draft made for another folder
         mine = _task(folder, from_draft) or (where and _task(Path(where), from_draft)) or {}
+        if where and not mine and _read(Path(where) / LEDGER).get("pending"):
+            raise ValueError(f"from_draft: the booking of {from_draft} for {where} was cut short: call generate with that "
+                             'folder and task="pending" to finish it, then ask for the finished shot')
         if prompt and mine.get("prompt") and prompt != mine["prompt"]:
             raise ValueError("from_draft: the finished shot keeps the draft's prompt: for another prompt, make a new draft")
         model = (mine.get("request") or {}).get("model") or cfg["video_model"]
