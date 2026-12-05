@@ -97,6 +97,7 @@ Draw the frames with any tool and save them as numbered PNG or WebP files, one s
 {
   "size": "1080x1920",
   "fps": 30,
+  "captions": true,
   "video": [
     {"sequence": {"pattern": "/graphics/chart-%04d.png", "count": 150, "fps": 30}},
     {"source": "/videos/talk.mp4", "in": 62.31, "out": 72.31}
@@ -121,4 +122,4 @@ framx timeline longer-edit.json preview.mp4 --preview-frames 180 240
 
 An MCP `render` takes the same interval as `preview_frames: [180, 240]`. MP4 is suitable for playback. MOV stores lossless H.264 4:2:0 frames and 48 kHz float PCM for comparisons. Use a full render for delivery.
 
-A render or dry run to a file framx rendered before names the output frames that changed since then, such as `frames [90, 105) of 120 (3.00-3.50 s) changed since the last render to this path`. If that render took 20 seconds or more and the change covers less than a fifth of the edit, the line ends with the `preview_frames` call for those frames. A dry run of an edit of 60 seconds or more to a new file says how to preview a part before the first full render.
+A render or dry run to a file framx rendered before names the output frames that may differ from that render, such as `frames [90, 105) of 120 (3.00-3.50 s) changed since the last render to this path`. If that render took 20 seconds or more and the change covers less than a fifth of the edit, the line ends with the `preview_frames` call for those frames. A dry run of an edit of 60 seconds or more to a new file says how to preview a part before the first full render.

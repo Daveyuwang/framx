@@ -16,4 +16,4 @@
 ## Finishing in another editor (`export`)
 
 - When the user wants to finish grading, titles or editing in Final Cut Pro, DaVinci Resolve or Premiere Pro, call `export` on the rendered video.
-- `export` writes `<clip> project/` next to the clip containing `.fcpxml`, `.otio`, `.srt` and any required stills, pointing back to the original source recordings. Pass on what `export` reports differs from the render (such as text overlays exported as markers).
+- `export` writes `<clip> project/` next to the clip containing `.fcpxml`, `.otio`, `.srt` when the edit has captions, and any required stills, pointing back to the original source recordings. Pass on what `export` reports differs from the render (such as text overlays exported as markers).

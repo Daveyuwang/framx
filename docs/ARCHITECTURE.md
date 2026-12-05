@@ -37,11 +37,11 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 | --- | --- |
 | Framing | A fixed crop uses the agent’s focus point. A following crop tracks people, faces and saliency, moves smoothly inside a shot, and widens when the subject would otherwise leave the frame. |
 | Captions | Word times become cues of up to two rows, broken at pauses and phrase boundaries. Rows are measured with the selected font. Cues end with their clip. Custom ASS scripts can use the rendered word timings. |
-| Graphics | Numbered PNG or WebP frames play as clips or overlays with their alpha, read at their declared rate and brought to the output rate. An overlay can move along an eased path, loop, change speed or draw above the captions. Blend modes and alpha are composited at full chroma resolution before the 4:2:0 output. |
+| Graphics | Numbered PNG or WebP frames play as clips or overlays with their alpha, read at their declared rate and brought to the output rate. An overlay can move along an eased path, loop, change speed or draw above the captions. Blend modes and pictures with alpha are composited at full chroma resolution before the 4:2:0 output. |
 | Color | HLG and PQ inputs are converted to SDR BT.709 for rendering, thumbnails and Vision analysis. The conversion was compared with Apple’s on HDR test material derived from SDR footage. Native iPhone HDR captures and HDR output are outside that coverage. |
 | Sound | framx measures loudness using EBU R 128, sets music a chosen number of decibels under speech and ducks it as requested. A look-ahead limiter reduces peaks. The render report gives the shortfall when peak limiting prevents reaching the target loudness. |
 
-`dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. Each render record keeps digests of what each clip, overlay and line of text draws over its span of output frames, so the next render or dry run to that file names the frames that changed. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
+`dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. Each render record keeps digests of what each clip, overlay and line of text draws over its span of output frames, so the next render or dry run to that file names the frames that may differ. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
 
 ## Check the rendered file
 

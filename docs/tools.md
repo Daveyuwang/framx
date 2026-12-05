@@ -36,7 +36,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `index_video` | `index` | Cached word times, quiet cut points, tagged shots and each shot's measurements. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
 | `search` | `search` | Matching passages, shot labels and text visible on screen. With the optional `visual` extra, also the shots that look like a description in English or Chinese, each at its closest frame. Given a folder, it searches every indexed video in it and ranks those shots across them in one list. |
-| `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. The shot list gives each shot's camera shake and pan, sharpness rank and exposure. |
+| `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. For an indexed video, the shot list gives each shot's camera shake and pan, and sharpness or exposure that stands out among its shots. |
 | `frames` | `frames` | Full pictures at selected times, including from a rendered clip. `grid` (`--grid`) labels a line every 0.1 of the width and height, in the fractions `box`, `position` and `focus` use. `instagram-reels` also outlines Meta's safe zone for Reels ads. |
 | `music` | `music` | Tempo, beats, bars, repeated sections and ending. Supply a target length for a phrase-aligned arrangement. |
 
@@ -48,8 +48,8 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `snap` | `snap` | Move times to a beat, bar, shot change or pause. |
 | `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
-| `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation), optionally from reference pictures or a first and last frame, and a shot with sound on request. |
-| `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` (`--preview-frames`) renders a range of output frames. A render or dry run to a file framx rendered before names the frames that changed. |
+| `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). `references` (`--references`) keeps the subject or look of other pictures, `image` and `last_image` (`--image`, `--last-image`) set a shot's first and last frames, and `audio` (`--audio`) gives a shot sound made with it. |
+| `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` renders a range of output frames (`framx timeline --dry-run` and `--preview-frames`). A render or dry run to a file framx rendered before names the frames that may differ from it. |
 | `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound and music timing. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |
 | `export` | `export` | Write FCPXML, OTIO and available captions. [Export details](README.md#export-to-another-editor) |

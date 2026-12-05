@@ -33,8 +33,8 @@ from .mcp_app import APP_ONLY_META, REVIEW_META, make_apps_extension, review_car
 from .mcp_skills import FramxSkillsExtension
 from .mcp_tasks import FramxTasksExtension, disabled_tools
 
-INSTRUCTIONS = """framx is an editing bench on this Mac for any mix of footage, graphics you render with code, generated
-or found material, narration and music. You are the editor: you choose what plays and why, and make what the
+INSTRUCTIONS = """framx is an editing bench on this Mac for any mix of footage, graphics you render with code, AI-made or
+found material, narration and music. You are the editor: you choose what plays and why, and make what the
 edit needs with any tool you have; framx shows you the material, renders exactly what you ask and measures the
 result. Times are seconds. Detailed guides are also available as MCP resources under skill://framx/ (SKILL.md and
 references/*.md), and the user's preferences as framx://profile.
@@ -45,8 +45,8 @@ See and hear the material:
   shots (speech=false for footage without talk). transcript and search: what is said and when. fix_words
   corrects words the transcript got wrong, so captions show them right.
 - shots: contact sheets of a video's shots, or of a frame every few seconds, with what framx measured in each shot
-  (a steady or shaky camera, pan speed, sharpness against the video's other shots, exposure). frames: full pictures
-  at given times; with grid, labelled lines in the fractions that box, position and focus use.
+  of an indexed video (a steady or shaky camera, pan speed, sharpness or exposure that stands out). frames: full
+  pictures at given times; with grid, labelled lines in the fractions that box, position and focus use.
 - music: a track's tempo, beats, bars, sections by energy and how it ends. You cannot hear it; cut to these.
 Plan exactly:
 - plan_cuts: for speech, moves cut edges into the pauses, clear of the words' sound, and fits a length.
@@ -71,7 +71,8 @@ Check and hand over:
   how to remember it. app opens the app itself. export writes the edit as a project for Final Cut Pro, DaVinci
   Resolve or Premiere Pro, to finish it there.
 Use your own tools too: when the edit needs material nobody gave you (footage, pictures, music, sounds, a voice),
-find or make it, save it next to the output, and read it with media and index_video. Say where each piece came
+find or make it, save it in a material folder next to the output with a <file>.made.json record of where it came
+from, and read it with media and index_video. Say where each piece came
 from and under what licence. Put what you make into the timeline, where render, check_video and the app keep it:
 a card as an image clip or a clip's background, a grade as a clip's look or filters, graphics as a sequence of
 frames or an overlay, a moving picture for speech with none (a reading, a podcast) as a waveform overlay or
