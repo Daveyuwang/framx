@@ -40,7 +40,7 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 | Color | HLG and PQ inputs are converted to SDR BT.709 for rendering, thumbnails and Vision analysis. The conversion was compared with Apple’s on HDR test material derived from SDR footage. Native iPhone HDR captures and HDR output are outside that coverage. |
 | Sound | framx measures loudness using EBU R 128, sets music a chosen number of decibels under speech and ducks it as requested. A look-ahead limiter reduces peaks. The render report gives the shortfall when peak limiting prevents reaching the target loudness. |
 
-`dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](v0.4.0-plan.md)
+`dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
 
 ## Check the rendered file
 

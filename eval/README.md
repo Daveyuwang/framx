@@ -30,4 +30,4 @@ A simulated user reviewed 15 briefs in each of two task orders. Saved settings a
 
 ## Renderer experiments
 
-Development measurements cover numbered image sequences, alpha blending, frame-range previews and the cost of revising the ending of a ten-minute edit. The engineering notes include input sizes, machine details, decoded-frame comparisons and timing tables. [Renderer experiments](../docs/v0.4.0-plan.md) · [Sequence benchmark](sequence_bench.py) · [Preview benchmark](range_bench.py)
+Development measurements cover numbered image sequences, alpha blending, frame-range previews and the cost of revising the ending of a ten-minute edit. The engineering notes include input sizes, machine details, decoded-frame comparisons and timing tables. [Renderer experiments](../docs/renderer-notes.md) · [Sequence benchmark](sequence_bench.py) · [Preview benchmark](range_bench.py)
