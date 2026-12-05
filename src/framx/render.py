@@ -751,13 +751,17 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
 
     def stepped(steps, pick, zero: int) -> str:
         """An expression of t, on a clock that reads 0 at timeline frame `zero`, holding pick(value) from the frame of
-        each (frame, value) step on."""
-        expr, was = str(pick(steps[0][1])), pick(steps[0][1])
-        for f, value in steps[1:]:
-            if pick(value) != was:
-                expr += f"+gte(t,{float((f - zero - Fraction(1, 2)) / fps):.6f})*({pick(value) - was})"
-                was = pick(value)
-        return expr
+        each (frame, value) step on. It searches the steps by halves: ffmpeg refuses an expression 99 terms deep."""
+        held = [(f, pick(value)) for f, value in steps]
+        held = held[:1] + [step for step, before in zip(held[1:], held) if step[1] != before[1]]
+
+        def search(lo: int, hi: int) -> str:
+            if hi - lo == 1:
+                return str(held[lo][1])
+            mid = (lo + hi) // 2
+            return (f"if(lt(t,{float((held[mid][0] - zero - Fraction(1, 2)) / fps):.6f}),"
+                    f"{search(lo, mid)},{search(mid, hi)})")
+        return search(0, len(held))
 
     texted = not text
     for k in sorted(range(len(n["overlays"])), key=lambda k: bool(n["overlays"][k].get("above_captions"))):

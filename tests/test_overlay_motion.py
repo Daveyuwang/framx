@@ -86,6 +86,34 @@ class TestOverlayMotion(IsolatedTestCase):
                     centre = np.nonzero(mask)[1].mean()
                     self.assertLessEqual(abs(centre - (16 + 31.5 + 256 * curve(p))), 1, f"{ease} at {p:.3f} of the move")
 
+    def test_a_box_that_changes_on_more_than_98_frames_renders_each_frame_at_its_box(self):
+        card = np.full((36, 64, 4), 255, np.uint8)  # a white ground round a red block, then the block alone
+        card[9:27, 16:48, :3] = [220, 30, 30]
+        Image.fromarray(card[..., :3]).save(self.media_dir / "card.png")
+        card[..., 3] = 0
+        card[9:27, 16:48, 3] = 255
+        Image.fromarray(card).save(self.media_dir / "block.png")
+        tl = {"size": "320x96", "fps": 30, "video": [{"color": "#26384d", "duration": 5}]}
+        slide = {"from": [0, 0.25, 0.2, 0.375], "to": [0.75, 0.25, 0.2, 0.375], "during": [0.5, 4.5]}  # 240 px in 120 frames
+        grow = {"from": [0, 0, 0.1, 0.1875], "to": [0.45, 0.25, 0.55, 0.75], "during": [0.5, 4.5]}  # 32 to 176 px wide
+        for name, picture, move, changing in [("opaque, sliding", "card.png", slide, 0), ("opaque, growing", "card.png", grow, 2),
+                                              ("alpha, growing", "block.png", grow, 2)]:
+            with self.subTest(name):
+                o = {"image": str(self.media_dir / picture), "start": 0, "end": 5, "box": move}
+                n = timeline.normalize({**self.tl, **tl, "overlays": [o]})
+                at = lambda f: timeline.box_at(n["overlays"][0], f, timeline.rate(n))
+                boxes = [[round(v * s) for v, s in zip(at(f), (320, 96, 320, 96))] for f in range(150)]
+                self.assertGreater(len({b[changing] for b in boxes}), 98)
+                moving = self.frames(name, [o], (0, 150), **tl)
+                if changing == 0:  # the white ground's top left is the box's, on even pixels as 4:2:0 places it
+                    for f in range(150):
+                        rows, cols = np.nonzero(moving[f, :320 * 96].reshape(96, 320) > 150)
+                        self.assertEqual((cols.min(), rows.min()), (boxes[f][0] // 2 * 2, boxes[f][1] // 2 * 2), f"frame {f}")
+                for f in (10, 70, 120, 134, 140):  # before the move, inside it past its 98th change, its last frame, after it
+                    still = self.frames(f"{name} at {f}", [{**o, "box": at(f)}], (f, f + 1), **tl)
+                    np.testing.assert_array_equal(moving[f], still[0], f"frame {f}")
+                np.testing.assert_array_equal(self.frames(f"{name} preview", [o], (100, 125), **tl), moving[100:125])
+
     def test_above_captions_draws_over_the_words(self):
         red = self.media_dir / "red.png"
         Image.fromarray(np.full((48, 64, 3), [220, 30, 30], np.uint8)).save(red)
