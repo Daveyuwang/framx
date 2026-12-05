@@ -103,7 +103,7 @@ def main():
     r.add_argument("--length", type=float, help="total length with the end card; the card takes what the cuts leave")
     r.add_argument("--purpose", help="who the video is for and where it goes, such as 'LinkedIn reel for managers'")
     tl = sub.add_parser("timeline", help="render any edit from a timeline: several files, music, text, transitions")
-    tl.add_argument("timeline", help="the timeline as JSON text or the path of a JSON file (see the README)")
+    tl.add_argument("timeline", help="the timeline as JSON text or the path of a JSON file (see 'framx skill --ref timelines')")
     tl.add_argument("output")
     tl.add_argument("--draft", action="store_true", help="fast, low quality, for a look")
     tl.add_argument("--preview-frames", type=int, nargs=2, metavar=("START", "END"), help="preview output frames [START, END) in a new file")
@@ -246,7 +246,8 @@ def main():
             cfg = gen.config()
             if not cfg:
                 raise ValueError("no generator is set up: set FRAMX_GEN_API_KEY (and FRAMX_GEN_BASE_URL, FRAMX_GEN_IMAGE_MODEL, "
-                                 "FRAMX_GEN_VIDEO_MODEL, FRAMX_GEN_LIMIT for other than the defaults; see the README)")
+                                 "FRAMX_GEN_VIDEO_MODEL, FRAMX_GEN_LIMIT for other than the defaults). "
+                                 "See https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#image-and-video-generation")
             if a.task:
                 r = gen.fetch(cfg, a.folder, a.task)
             elif a.video or a.from_draft:
