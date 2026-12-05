@@ -33,15 +33,20 @@ from .mcp_app import APP_ONLY_META, REVIEW_META, make_apps_extension, review_car
 from .mcp_skills import FramxSkillsExtension
 from .mcp_tasks import FramxTasksExtension, disabled_tools
 
-INSTRUCTIONS = """framx is an editing bench on this Mac. You are the editor: you choose what plays and why; framx
-shows you the material, renders exactly what you ask and measures the result. Times are seconds.
-Detailed guides are also available as MCP resources under skill://framx/ (SKILL.md and references/*.md), and
-the user's preferences as framx://profile.
+INSTRUCTIONS = """framx is an editing bench on this Mac for any mix of footage, graphics you render with code, generated
+or found material, narration and music. You are the editor: you choose what plays and why, and make what the
+edit needs with any tool you have; framx shows you the material, renders exactly what you ask and measures the
+result. Times are seconds. Detailed guides are also available as MCP resources under skill://framx/ (SKILL.md and
+references/*.md), and the user's preferences as framx://profile.
+Start with profile, the user's preferences for this purpose (size, fit, captions, end card, length, rules), and
+follow them.
 See and hear the material:
 - media: what a file or folder holds. index_video, once per video: the transcript with word timing and the
   shots (speech=false for footage without talk). transcript and search: what is said and when. fix_words
   corrects words the transcript got wrong, so captions show them right.
-- shots: contact sheets of a video's shots, or of a frame every few seconds. frames: full pictures at given times.
+- shots: contact sheets of a video's shots, or of a frame every few seconds, with what framx measured in each shot
+  (a steady or shaky camera, pan speed, sharpness against the video's other shots, exposure). frames: full pictures
+  at given times; with grid, labelled lines in the fractions that box, position and focus use.
 - music: a track's tempo, beats, bars, sections by energy and how it ends. You cannot hear it; cut to these.
 Plan exactly:
 - plan_cuts: for speech, moves cut edges into the pauses, clear of the words' sound, and fits a length.
@@ -50,27 +55,29 @@ Plan exactly:
   each sentence falls, so pictures can follow the lines.
 Render:
 - render: parts of one video back to back (video and cuts), or any edit as a timeline: clips from several
-  files, stills, title cards, speed, transitions, overlays, text, a waveform of the voice, music and other sound
-  with ducking under voices, captions, loudness. dry_run says what would play; draft renders fast for a look. render and dry_run
-  write a .words.json next to the video (clip.words.json for clip.mp4): every word at its time in the output, to
-  write your own captions from.
-- profile first: the user's preferences for this purpose (size, fit, captions, end card, length, rules). Follow them.
+  files, stills, title cards, numbered PNG or WebP frames you render with code (sequence), speed, transitions,
+  overlays that can move, loop or sit above the captions, text, a waveform of the voice, music and other sound
+  with ducking under voices, captions, loudness. dry_run says what would play; draft renders fast for a look;
+  preview_frames renders only the output frames you changed, to look at them before the whole edit. A render or
+  dry_run to a file framx rendered before says which frames changed. render and dry_run write a .words.json next
+  to the video (clip.words.json for clip.mp4): every word at its time in the output, to write your own captions
+  or time graphics from.
 Check and hand over:
 - check_video: READY or NOT READY with the problems to fix (captions, clipped words, flash frames, missing
-  subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice), then loudness, silences and
-  cuts against the beats. It reads the captions
-  on screen whoever drew them. frames and shots also work on the result.
+  subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice), then loudness,
+  silences and cuts against the beats. It reads the captions on screen whoever drew them. frames and shots also
+  work on the result.
 - review opens the result in the framx app for the user. After they are done, feedback says what they changed and
   how to remember it. app opens the app itself. export writes the edit as a project for Final Cut Pro, DaVinci
   Resolve or Premiere Pro, to finish it there.
 Use your own tools too: when the edit needs material nobody gave you (footage, pictures, music, sounds, a voice),
 find or make it, save it next to the output, and read it with media and index_video. Say where each piece came
 from and under what licence. Put what you make into the timeline, where render, check_video and the app keep it:
-a card as an image clip or a clip's background, a grade as a clip's look or filters, graphics as overlays, a
-moving picture for speech with none (a reading, a podcast) as a waveform overlay or pictures you find or make, your
-own captions as a caption_file (an .ass script whose speech lines have the style Caption). Change a rendered file
-in place only as a last resort, then call adopt with what you changed. Everything the user can do in the framx
-app you can do with these tools.
+a card as an image clip or a clip's background, a grade as a clip's look or filters, graphics as a sequence of
+frames or an overlay, a moving picture for speech with none (a reading, a podcast) as a waveform overlay or
+pictures you find or make, your own captions as a caption_file (an .ass script whose speech lines have the style
+Caption). Change a rendered file in place only as a last resort, then call adopt with what you changed. Everything
+the user can do in the framx app you can do with these tools.
 Always pass absolute paths."""
 
 def tools_line() -> str:

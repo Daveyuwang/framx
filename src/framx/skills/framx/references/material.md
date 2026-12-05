@@ -10,7 +10,7 @@ framx's tools sit alongside your other tools (web search, download, code, script
   ```json
   {"how": "code", "ai_generated": false, "tool": "what made it", "source": "page URL if downloaded", "license": "its licence"}
   ```
-  (`"how"` is `"code"` or `"download"`.)
+  (`"how"` is `"code"` or `"download"`.) A numbered frame sequence takes one record named after its pattern, such as `chart-%04d.png.made.json`.
 - `media`, `check_video`, the framx app and `export` read these records, and `check_video` flags files in `material/` that have no `.made.json`.
 
 ## Optional `generate` tool

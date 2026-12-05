@@ -75,7 +75,7 @@ An overlay’s `start` is inclusive and its `end` exclusive. For a media overlay
 - **Blend and opacity.** An image, video or sequence overlay supports `normal`, `multiply`, `screen` and `add`. Additive blending clips each summed SDR channel at its maximum. Source alpha, `opacity` and `fade` control the strength.
 - **Moving boxes.** A media overlay's `box` can be `{"from": [x, y, width, height], "to": [x, y, width, height], "ease": "ease_out", "during": [2, 3.5]}`. The overlay stays at `from` until `during` starts, reaches `to` on the last frame of the move, and is placed frame by frame between them. `ease` is `linear` (the default), `ease_out` or `ease_in_out`. `during` is in output seconds and defaults to the overlay's span. With `"fit": "cover"`, `from` and `to` need the same size. Export keys the move on every frame in the FCPXML and keeps it in the OTIO clip's `framx` metadata.
 - **Above the captions.** `"above_captions": true` draws an image, video or sequence overlay over text overlays, captions and the `caption_file`. Within each group, list order sets the stacking. Editing apps draw captions over every picture, so the export notes name such an overlay.
-- **Loop and speed.** A video or sequence overlay can repeat from its `in` with `"loop": true` and play at a `speed` from 0.25 to 4. Either needs `"mute": true`. Put the sound on an audio track, which also takes `loop` and `speed`. A video looped from a later `in` keeps one pass in memory, so framx refuses a pass of more than about 2 GB of frames. Cut that part into its own file and loop it from its start.
+- **Loop and speed.** A video or sequence overlay can repeat from its `in` with `"loop": true` and play at a `speed` from 0.25 to 4. Either requires the overlay to stay muted, as overlays are unless they set `"mute": false`. Put the sound on an audio track, which also takes `loop` and `speed`. A video looped from a later `in` keeps one pass in memory, so framx refuses a pass of more than about 2 GB of frames. Cut that part into its own file and loop it from its start.
 - **Text and waveforms.** Text at `bottom` sits above framx captions. A `waveform` of `"voices"` draws the clips’ sound and narration, while `"mix"` includes music. Use a `box` to keep it clear of the captions.
 - **Caption styling.** `caption_style` accepts `font`, relative `size`, `color`, `background`, `position`, `area`, `keywords` and `highlight`. The default uses up to two rows. Highlight a few key phrases or set `highlight` to `false`.
 - **Subtitles.** Use `subtitles` for lines you supply, including translations of dialogue outside the recording’s main language. Give each line `start`, `end` and `text` in output time.
@@ -89,6 +89,28 @@ Use audio `start`, `in` and `speed` (0.25 to 4) to place or retime tracks. FFmpe
 
 Set timeline `snap` to `"beats"` or `"bars"` to align cuts with the first music track. framx moves a cut by at most half a beat. The final mix targets `loudness` (default −14 LUFS) and limits peaks before AAC encoding.
 
+## Add graphics rendered with code
+
+Draw the frames with any tool and save them as numbered PNG or WebP files, one still image per frame, all with the same size and pixel format. Frames drawn at the timeline’s rate map one to one onto output frames. Keep an alpha channel where the picture underneath should show. This timeline opens on a full-frame chart, then cuts to the speaker. A transparent label slides up over the footage, repeats its 30 frames until it ends and sits above the captions, which come from the talk’s index.
+
+```json
+{
+  "size": "1080x1920",
+  "fps": 30,
+  "video": [
+    {"sequence": {"pattern": "/graphics/chart-%04d.png", "count": 150, "fps": 30}},
+    {"source": "/videos/talk.mp4", "in": 62.31, "out": 72.31}
+  ],
+  "overlays": [
+    {"sequence": {"pattern": "/graphics/label-%04d.png", "count": 30, "fps": 30},
+     "start": 5.5, "end": 15, "loop": true, "above_captions": true,
+     "box": {"from": [0.05, 0.8, 0.5, 0.08], "to": [0.05, 0.62, 0.5, 0.08], "ease": "ease_out", "during": [5.5, 6.2]}}
+  ]
+}
+```
+
+framx reads every numbered frame before it renders, so a missing file stops the render and names its path. Read where a graphic sits with `framx frames clip.mp4 6 --grid`, which labels a line every 0.1 of the width and height in the fractions `box` uses. In a `material` folder, record how the frames were made in one file named after the pattern, such as `chart-%04d.png.made.json`.
+
 ## Preview a frame range
 
 For an edit at least eight seconds long, use a fresh path to preview a local change. At 30 fps this renders seconds 6 through 8, including frame 180 and ending before frame 240.
@@ -98,3 +120,5 @@ framx timeline longer-edit.json preview.mp4 --preview-frames 180 240
 ```
 
 An MCP `render` takes the same interval as `preview_frames: [180, 240]`. MP4 is suitable for playback. MOV stores lossless H.264 4:2:0 frames and 48 kHz float PCM for comparisons. Use a full render for delivery.
+
+A render or dry run to a file framx rendered before names the output frames that changed since then, such as `frames [90, 105) of 120 (3.00-3.50 s) changed since the last render to this path`. If that render took 20 seconds or more and the change covers less than a fifth of the edit, the line ends with the `preview_frames` call for those frames. A dry run of an edit of 60 seconds or more to a new file says how to preview a part before the first full render.

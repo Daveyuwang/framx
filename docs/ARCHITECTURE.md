@@ -25,7 +25,7 @@ flowchart LR
 
 **Languages.** Three 30-second samples establish the main language. An explicit `language` overrides detection. Chinese and Japanese captions use character timings and Apple’s NaturalLanguage word breaks. Dialogue detected in another language appears separately in the transcript so the agent can subtitle it. Cloud verification during indexing and supplied name spellings are English-only. The pipeline has no speaker labels. Accuracy measurements cover two English talks and a synthetic Mandarin reading. Japanese coverage comes from unit tests.
 
-**Shots.** PySceneDetect finds shot boundaries on the CPU while the GPU transcribes. Grayscale footage uses brightness changes to detect cuts. Apple Vision tags each shot’s midpoint with scene labels, visible text, people and faces. An agent can find the slide that names a product or inspect a contact sheet before choosing B-roll.
+**Shots.** PySceneDetect finds shot boundaries on the CPU while the GPU transcribes. Grayscale footage uses brightness changes to detect cuts. Apple Vision tags each shot’s midpoint with scene labels, visible text, people and faces. An agent can find the slide that names a product or inspect a contact sheet before choosing B-roll. One decoding pass also measures each shot: camera pan and shake from dense optical flow, sharpness ranked against the video’s other shots, and exposure. The shot list states these in words, for choices a contact sheet cannot settle.
 
 **Music.** Spectral flux, tempo estimation and bass and chord changes locate beats and likely downbeats. Bar comparisons in harmony, timbre and level identify sections that recur. The tracker supports 3/4 and 4/4. Tests cover four released tracks and three synthetic tracks. Section and chorus estimates have synthetic ground truth only.
 
@@ -37,10 +37,11 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 | --- | --- |
 | Framing | A fixed crop uses the agent’s focus point. A following crop tracks people, faces and saliency, moves smoothly inside a shot, and widens when the subject would otherwise leave the frame. |
 | Captions | Word times become cues of up to two rows, broken at pauses and phrase boundaries. Rows are measured with the selected font. Cues end with their clip. Custom ASS scripts can use the rendered word timings. |
+| Graphics | Numbered PNG or WebP frames play as clips or overlays with their alpha, read at their declared rate and brought to the output rate. An overlay can move along an eased path, loop, change speed or draw above the captions. Blend modes and alpha are composited at full chroma resolution before the 4:2:0 output. |
 | Color | HLG and PQ inputs are converted to SDR BT.709 for rendering, thumbnails and Vision analysis. The conversion was compared with Apple’s on HDR test material derived from SDR footage. Native iPhone HDR captures and HDR output are outside that coverage. |
 | Sound | framx measures loudness using EBU R 128, sets music a chosen number of decibels under speech and ducks it as requested. A look-ahead limiter reduces peaks. The render report gives the shortfall when peak limiting prevents reaching the target loudness. |
 
-`dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
+`dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. Each render record keeps digests of what each clip, overlay and line of text draws over its span of output frames, so the next render or dry run to that file names the frames that changed. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
 
 ## Check the rendered file
 
@@ -54,12 +55,12 @@ The review log records which words, clips, captions and settings changed. Prefer
 
 ## Runtime and source map
 
-The local browser app, CLI and MCP server call the same editing code. MCP supports stdio and loopback Streamable HTTP. Transcription, rendering and checks run on the Mac. Agent tool results go to the agent’s model provider. The optional cloud listener receives short audio stretches and spelling hints. The optional generator receives a prompt and any input image supplied for that request. [Integration settings](setup.md#optional-services)
+The local browser app, CLI and MCP server call the same editing code. MCP supports stdio and loopback Streamable HTTP. Transcription, rendering and checks run on the Mac. Agent tool results go to the agent’s model provider. The optional cloud listener receives short audio stretches and spelling hints. The optional generator receives a prompt and any input pictures supplied for that request. [Integration settings](setup.md#optional-services)
 
 | Area | Source |
 | --- | --- |
-| Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [edit.py](../src/framx/edit.py) |
-| Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [render.py](../src/framx/render.py), [sound.py](../src/framx/sound.py) |
+| Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [motion.py](../src/framx/motion.py), [edit.py](../src/framx/edit.py) |
+| Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [sequence.py](../src/framx/sequence.py), [render.py](../src/framx/render.py), [sound.py](../src/framx/sound.py) |
 | Checks and preferences | [capcheck.py](../src/framx/capcheck.py), [feedback.py](../src/framx/feedback.py), [lessons.py](../src/framx/lessons.py) |
 | Agent and terminal interfaces | [server.py](../src/framx/server.py), [cli.py](../src/framx/cli.py), [init.py](../src/framx/init.py), [doctor.py](../src/framx/doctor.py) |
 | App, agent runs and review | [app.py](../src/framx/app.py), [runs.py](../src/framx/runs.py), [review.py](../src/framx/review.py), [browser UI](../src/framx/ui/) |

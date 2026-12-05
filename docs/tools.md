@@ -33,7 +33,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | MCP tool | CLI | Returns |
 | --- | --- | --- |
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
-| `index_video` | `index` | Cached word times, quiet cut points and tagged shots. Use `--no-speech` for B-roll or `--language` to override detection. |
+| `index_video` | `index` | Cached word times, quiet cut points, tagged shots and each shot's measurements. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
 | `search` | `search` | Matching passages, shot labels and text visible on screen. With the optional `visual` extra, also the shots that look like a description in English or Chinese, each at its closest frame. Given a folder, it searches every indexed video in it and ranks those shots across them in one list. |
 | `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. The shot list gives each shot's camera shake and pan, sharpness rank and exposure. |
@@ -49,7 +49,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
 | `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation), optionally from reference pictures or a first and last frame, and a shot with sound on request. |
-| `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. |
+| `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` (`--preview-frames`) renders a range of output frames. A render or dry run to a file framx rendered before names the frames that changed. |
 | `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound and music timing. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |
 | `export` | `export` | Write FCPXML, OTIO and available captions. [Export details](README.md#export-to-another-editor) |

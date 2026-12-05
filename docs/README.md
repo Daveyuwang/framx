@@ -5,7 +5,7 @@
 ## Make your first cut
 
 1. Run `framx app` and choose a recording. Add other footage or a music track if the edit needs them.
-2. Describe the audience, the length, and what to keep. For a talk, name the argument and the example you want to hear. For a montage, describe the action and where the pace should change.
+2. Describe the audience, the length, and what to keep. For a talk, name the argument and the example you want to hear. For a montage, describe the action and where the pace should change. For an explainer, give the figures and what the viewer should take away. The agent can draw graphics with code, add a narrator with a Mac voice, find music, and make pictures and short shots with a [generation service](setup.md#image-and-video-generation).
 3. Pick a signed-in agent and start the edit. Follow its choices in the transcript and timeline. Ask for up to five candidates to get cuts from different parts of the recording.
 4. Open the result in the editor. New clips are saved in `~/Movies/framx`. To return to a particular render, run `framx review /path/to/clip.mp4`.
 
