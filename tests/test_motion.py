@@ -1,4 +1,4 @@
-"""Shot measurements (motion.json), the action snap and the frames grid, on clips made here with ffmpeg."""
+"""Shot measurements (motion.json) and the frames grid, on clips made here with ffmpeg."""
 import json
 import subprocess
 import unittest
@@ -6,7 +6,7 @@ import unittest
 import cv2
 import numpy as np
 
-from framx import edit, index, media, motion, render, server
+from framx import index, media, motion, render, server
 from tests.helpers import IsolatedTestCase, make_index
 
 FPS, W, H = 30, 640, 360
@@ -129,15 +129,6 @@ class TestMotion(IsolatedTestCase):
         self.assertEqual((clipped["black"], clipped["white"]), (0.25, 0.1))
         self.assertIn("25% at black, 10% at white", motion.phrase(clipped, 2))
 
-    def test_snap_to_action_moves_times_to_the_nearest_peak(self):
-        path = square_clip(self.media_dir / "square.mp4")
-        make_index(path, [])
-        out = server.snap([0.9, 3.0, 5.5], "action", str(path))
-        found = [p["t"] for p in json.loads((edit.Index(path).dir / "motion.json").read_text())["peaks"]]
-        want = [min(found, key=lambda p: abs(p - t)) for t in (0.9, 3.0, 5.5)]
-        self.assertEqual(json.loads(out.rsplit("snapped: ", 1)[1]), want)
-        self.assertIn(f"0.9 -> {want[0]:g} ({want[0] - 0.9:+.3f} s)", out)
-
     def test_an_index_from_before_the_measurements_gains_them_on_first_use(self):
         path = square_clip(self.media_dir / "square.mp4")
         idx = make_index(path, [])
@@ -148,7 +139,7 @@ class TestMotion(IsolatedTestCase):
         self.assertEqual(json.loads(folder.read_text())["version"], motion.VERSION)
         folder.unlink()
         listing = server.shots(str(path))[0]  # or measured by the shots listing
-        self.assertRegex(listing, r"\n1\. 0\.00-5\.60 5\.6 s \[action peak 3\.(38|42) s, steady\]$")  # 3.4 s lies between two frames
+        self.assertRegex(listing, r"\n1\. 0\.00-5\.60 5\.6 s \[steady\]$")
         self.assertTrue(folder.exists())
 
 

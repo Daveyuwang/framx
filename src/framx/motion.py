@@ -286,9 +286,9 @@ def of(idx, cancel=None, report=None) -> dict | None:
 
 
 def phrase(shot: dict, ranked: int) -> str:
-    """A shot's measurements in a few words: its strongest action peak, the camera, sharpness among the video's
-    shots (1 is the sharpest), and exposure."""
-    bits = [f"action peak {shot['peak']:.2f} s"] if shot.get("peak") is not None else []
+    """A shot's measurements in a few words: the camera, sharpness among the video's shots (1 is the sharpest),
+    and exposure."""
+    bits = []
     if shot.get("shake") is not None:
         bits.append(("shaky" if shot["shake"] >= SHAKY else "steady")
                     + (f", pans {shot['pan']:.2f} frame widths/s" if shot["pan"] >= PAN else ""))

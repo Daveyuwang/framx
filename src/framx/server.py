@@ -328,9 +328,9 @@ def shots(
     """Look over a video quickly: contact sheets with one small labelled picture per shot (its number, start
     and length), up to 60 per call, with the list of shots. Use it to pick shots for an edit without speech,
     then frames for a closer look. Shots come from the index; an unindexed video is sampled every few seconds.
-    The list gives what framx measured in each shot, in brackets: when its action peaks (things in the picture
-    move fastest then), whether the camera is steady or shaky and how fast it pans, whether it is among the
-    sharpest or softest of the video's shots, and exposure (dark, bright, clipped to black or white, tinted)."""
+    The list gives what framx measured in each shot, in brackets: whether the camera is steady or shaky and how
+    fast it pans, whether the shot is among the sharpest or softest of the video's shots, and exposure (dark,
+    bright, clipped to black or white, tinted)."""
     from . import motion
     from .media import probe, sheet
     if every is not None and (not math.isfinite(every) or every <= 0):
@@ -407,26 +407,17 @@ def narrate(
 @tool(annotations=READ)
 def snap(
     times: Annotated[list[float], Field(description="times in seconds to move")],
-    to: Annotated[Literal["beats", "bars", "shots", "pauses", "action"], Field(
-        description="beats or bars of a music file; shot changes, pauses between words, or action peaks (the moments "
-                    "things in the picture move fastest) of an indexed video")],
+    to: Annotated[Literal["beats", "bars", "shots", "pauses"], Field(description="beats or bars of a music file; shot "
+                                                                                 "changes or pauses between words of an indexed video")],
     file: Annotated[str, Field(description="absolute path of the music file or the video")],
     offset: Annotated[float, Field(description="for music: where the track's 0 s falls in the output, that is its "
                                                "start minus its in; the times are then output times")] = 0.0,
 ) -> str:
-    """Move each time to the nearest beat, bar, shot change, pause or action peak, and say how far it moved, so
-    cuts land exactly without arithmetic by hand."""
+    """Move each time to the nearest beat, bar, shot change or pause, and say how far it moved, so cuts land
+    exactly without arithmetic by hand."""
     from . import sound
     if to in ("beats", "bars"):
         marks = [m + offset for m in sound.music(file)[to]]
-    elif to == "action":
-        from . import motion
-        m = motion.of(edit.Index(file), current_cancel())
-        if m is None:
-            raise ValueError(f"{Path(file).name} has no picture to measure")
-        marks = [p["t"] for p in m["peaks"]]
-        if not marks:
-            raise ValueError(f"{Path(file).name} has no action peaks: nothing in it moves enough to stand out")
     else:
         idx = edit.Index(file)
         marks = [s["s"] for s in idx.shots] + [idx.meta["duration"]] if to == "shots" else [w["cut_after"] for w in idx.words]

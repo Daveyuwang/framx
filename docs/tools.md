@@ -36,7 +36,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `index_video` | `index` | Cached word times, quiet cut points and tagged shots. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
 | `search` | `search` | Matching passages, shot labels and text visible on screen. |
-| `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. The shot list gives each shot's action peak, camera shake and pan, sharpness rank and exposure. |
+| `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. The shot list gives each shot's camera shake and pan, sharpness rank and exposure. |
 | `frames` | `frames` | Full pictures at selected times, including from a rendered clip. `grid` (`--grid`) labels a line every 0.1 of the width and height, in the fractions `box`, `position` and `focus` use. `instagram-reels` also outlines Meta's safe zone for Reels ads. |
 | `music` | `music` | Tempo, beats, bars, repeated sections and ending. Supply a target length for a phrase-aligned arrangement. |
 
@@ -45,7 +45,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | MCP tool | CLI | Use |
 | --- | --- | --- |
 | `plan_cuts` | `plan` | Move speech cuts clear of spoken words and fit the target length. |
-| `snap` | `snap` | Move times to a beat, bar, shot change, pause or action peak. |
+| `snap` | `snap` | Move times to a beat, bar, shot change or pause. |
 | `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
 | `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). |
