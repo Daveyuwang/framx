@@ -24,6 +24,10 @@ The check caught **36 of 36 planted defects** and passed all 23 clean test clips
 
 On two English TED talks, the local 8-bit Whisper model had **3.4% and 5.3% word error rates**. On the 14-minute talk, quantization and reusing the encoder output reduced indexing time from 56 to 37 seconds and peak memory from 2.1 to 1.5 GB. A 55-minute talk indexed in 112 seconds on an M5. Accuracy measurements for other languages are limited to a synthetic Mandarin reading. [ASR methods, timings and precision sweep](runs/ASR.md)
 
+## Finding shots by description
+
+Sixty descriptions of shots in ten videos, written in English and in Chinese, compared framx's keyword match on Vision labels and on-screen text with the SigLIP 2 image-text model. Each description names one to five shots in its video. A second labeller, working blind on 20 of the descriptions, agreed with a Cohen's kappa of 0.90. Within a video, SigLIP 2 placed on average **86% of the described shots in its top five for English queries and 69% for Chinese**, against 15% and 7% for the keyword match. The English gap is 71 points (95% interval 61 to 80). Ranking the shots of all ten videos at once, SigLIP 2 placed 80% and 53%. The keyword match did best on text shown on screen, at 56% for English queries, where SigLIP 2 placed 94%. [Benchmark script](retrieval_bench.py)
+
 ## Review memory
 
 A simulated user reviewed 15 briefs in each of two task orders. Saved settings and rules requiring evidence from a second video cut total edit cost by 37% against no memory. A later three-order comparison measured a further 9% reduction with pinned references and revised prompts, concentrated in one order (*p* = 0.23). These runs measure the simulated user’s revision effort. [Evaluation script](simusers.py) · [Simulated preferences](preferences.json)
