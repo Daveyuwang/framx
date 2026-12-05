@@ -117,7 +117,7 @@ The 43 earlier cases give the same verdicts and name the same problems as before
 | dance, run 1, framx | READY | a tint change of 0.07 at a cut; title contrast 4.6:1; 3 marks read in the radio picture | 2.72 s |
 | motion graphic, run 1, without framx | READY | nothing | 0.16 s |
 | motion graphic, run 1, framx | READY | nothing | 0.15 s |
-| dance, run 2, without framx | NOT READY: possibly wrong caption words | tint changes of 0.07 at two cuts | 0.27 s |
+| dance, run 2, without framx | NOT READY: wrong caption words | tint changes of 0.07 at two cuts | 0.27 s |
 | dance, run 2, framx | READY | a tint change of 0.06 at a cut; title contrast 13.7 and 5.5:1; 7 marks read in the radio picture | 3.89 s |
 | dance, run 2, framx 0.3.0 | READY | a tint change of 0.08 at a cut, and a cut from a dark shot to a brighter one (mean luma 0.13 to 0.38); 6 marks read in the radio picture | 3.13 s |
 | motion graphic, run 2, without framx | READY | nothing | 0.32 s |
