@@ -542,7 +542,7 @@ async def render(
       overlay's span by default), at "to" from its end on, and eased frame by frame between (fit cover keeps one size).
       "above_captions": true draws a media overlay over the text overlays, captions and caption_file. A video or
       sequence overlay takes "loop": true (it plays again from "in" until it ends) and "speed" (0.25 to 4); either
-      needs "mute": true, so put its sound on an audio track.
+      needs it muted, as overlays are unless they set "mute": false, so put its sound on an audio track.
       Or {"waveform": "voices"|"mix",
       "box": [0.1, 0.52, 0.8, 0.14], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
       drawn as it plays, the voices alone (clip sound and voice tracks, without the music) or all of it, in its box,
