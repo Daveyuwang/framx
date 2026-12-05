@@ -1696,6 +1696,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         notes.append(f"video clip {stacked[0]} stacks two crops and other clips show one picture, so the captions keep their "
                      f"usual place, over the lower crop: give caption_style \"position\": {look['seam']:g} to put them on "
                      "the seam between the crops, for the whole video")
+    from .capcheck import flat_grounds  # capcheck imports this module
+    if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
+        notes.append(ground)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(drawn),
               "clipped": clipped, "widened": widened(n), "notes": notes, "applied": applied, "described": timeline.describe(n),
               "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}

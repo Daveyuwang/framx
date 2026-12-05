@@ -1,5 +1,5 @@
 """Overlays that move, sit above the captions, loop and change speed, rendered by the bundled FFmpeg and checked on
-decoded frames."""
+decoded frames, and the render's note on an opaque overlay that sits on a flat ground."""
 import itertools
 import json
 import subprocess
@@ -193,3 +193,18 @@ class TestOverlayMotion(IsolatedTestCase):
                                ({"sequence": seq, "box": {"from": MOVE["from"]}}, "a moving box is")]:
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 timeline.normalize({**self.tl, "overlays": [wrong]})
+
+    def test_a_render_notes_an_opaque_overlay_on_a_flat_ground(self):
+        card = np.full((36, 64, 3), 255, np.uint8)  # a red block on white, saved without transparency
+        card[9:27, 16:48] = [220, 30, 30]
+        Image.fromarray(card).save(self.media_dir / "card.png")
+        Image.fromarray(np.dstack([card, np.where((card == 255).all(axis=2), 0, 255).astype(np.uint8)])).save(self.media_dir / "cut.png")
+        Image.fromarray(np.random.default_rng(2).integers(0, 256, (36, 64, 3), np.uint8)).save(self.media_dir / "photo.png")
+        flat = "opaque overlay with a flat border, no blend and no key: overlay 1 (card.png) at 0.20-1.80 s sits on a flat white ground"
+        for name, extra, said in [("opaque", {}, True), ("with alpha", {"image": str(self.media_dir / "cut.png")}, False),
+                                  ("blended", {"blend": "screen"}, False), ("keyed", {"filters": "colorkey=white:0.1"}, False),
+                                  ("no flat border", {"image": str(self.media_dir / "photo.png")}, False)]:
+            with self.subTest(name):
+                o = {"image": str(self.media_dir / "card.png"), "start": 0.2, "end": 1.8, "box": [0.1, 0.1, 0.4, 0.4], **extra}
+                notes = render.render_timeline({**self.tl, "overlays": [o]}, self.root / f"{name}.mp4", dry_run=True)["notes"]
+                self.assertEqual([x.startswith(flat) for x in notes if "flat border" in x], [True] if said else [])
