@@ -3,9 +3,13 @@ import json
 import subprocess
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
 
 from framx import media, render
-from framx.export import export
+from framx.export import box_place, export
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -118,6 +122,54 @@ class TestExport(IsolatedTestCase):
         seq = ET.parse(r["fcpxml"]).getroot().find("library/event/project/sequence")
         self.assertEqual(len(seq.findall(".//*[@lane='1']")), 0)  # nothing drawn over the clip
         self.assertEqual([t["name"] for t in json.loads(open(r["otio"]).read())["tracks"]["children"]], ["V1", "A1"])
+
+    def test_a_moving_looped_retimed_overlay_exports_and_what_an_editor_cannot_show_is_named(self):
+        folder = self.media_dir / "badge"
+        folder.mkdir()
+        for k in range(6):
+            Image.fromarray(np.full((40, 60, 4), [40 * k, 90, 200, 255], np.uint8)).save(folder / f"b-{k:04d}.png")
+        move = {"from": [0.05, 0.7, 0.3, 0.2], "to": [0.6, 0.1, 0.3, 0.2], "ease": "ease_out", "during": [0.5, 1.0]}
+        out = self.root / "moving.mp4"
+        render.render_timeline({"size": "320x180", "fps": 30, "captions": True, "video": [{"source": str(self.talk), "in": 0.2, "out": 2.7}],
+                                "overlays": [{"sequence": {"pattern": str(folder / "b-%04d.png"), "count": 6, "fps": 10},
+                                              "start": 0.2, "end": 2.2, "box": move, "above_captions": True, "loop": True, "speed": 0.5},
+                                             {"source": str(self.talk), "start": 1.0, "end": 2.0, "box": [0.7, 0.7, 0.25, 0.25],
+                                              "speed": 2, "mute": True}]}, out)
+        r = export(out)
+
+        root = ET.parse(r["fcpxml"]).getroot()
+        # six frames at half speed play 1.2 s, then again from the first: 36 and 24 of the timeline's frames from frame 6
+        passes = root.findall(".//asset-clip[@lane='1']")
+        self.assertEqual([seconds(e.get("duration")) for e in passes], [Fraction(36, 30), Fraction(24, 30)])
+        for e in passes:  # retimed, in the order the DTD asks for
+            self.assertEqual([c.tag for c in e][:3], ["timeMap", "adjust-conform", "adjust-transform"])
+        # a key on each of the move's frames 15 to 29, in the clip's own time; it ends where a static box at `to` sits
+        place = lambda box: box_place({"box": box}, {"width": 60, "height": 40}, (320, 180))
+        keys = passes[0].findall("adjust-transform/param[@name='position']/keyframeAnimation/keyframe")
+        self.assertEqual([seconds(k.get("time")) for k in keys], [Fraction(f - 6, 30) for f in range(15, 30)])
+        (s0, x0, y0), (s1, x1, y1) = place(move["from"]), place(move["to"])
+        self.assertEqual([keys[0].get("value"), keys[-1].get("value")], [f"{x0:.4f} {y0:.4f}", f"{x1:.4f} {y1:.4f}"])
+        scales = passes[0].findall("adjust-transform/param[@name='scale']/keyframeAnimation/keyframe")
+        self.assertEqual([scales[0].get("value"), scales[-1].get("value")], [f"{s0:.4f} {s0:.4f}", f"{s1:.4f} {s1:.4f}"])
+        self.assertEqual(passes[0].find("adjust-transform").get("position"), f"{x0:.4f} {y0:.4f}")
+        self.assertEqual(passes[1].find("adjust-transform").get("position"), f"{x1:.4f} {y1:.4f}")
+        self.assertIsNone(passes[1].find("adjust-transform/param"))
+        fast = root.find(".//asset-clip[@lane='2']")
+        self.assertIsNotNone(fast.find("timeMap"))
+        self.assertEqual(seconds(fast.get("duration")), 1)
+
+        tracks = json.loads(Path(r["otio"]).read_text())["tracks"]["children"]
+        looped = [c for c in tracks[1]["children"] if c["OTIO_SCHEMA"] == "Clip.1"]
+        self.assertEqual(len(looped), 2)
+        self.assertEqual({k: looped[0]["metadata"]["framx"].get(k) for k in ("box", "move", "above_captions", "loop", "speed")},
+                         {"box": move["from"], "move": {k: move[k] for k in ("to", "ease", "during")}, "above_captions": True,
+                          "loop": True, "speed": 0.5})
+        self.assertEqual(looped[1]["effects"][0]["time_scalar"], 0.5)
+        self.assertEqual(tracks[2]["children"][-1]["effects"][0]["time_scalar"], 2.0)
+        notes = "\n".join(r["notes"])
+        self.assertIn("Overlay 1 moves to another box", notes)
+        self.assertIn("Overlay 1 covers the captions in the render", notes)
+        self.assertNotIn("Overlay 2", notes)
 
     def test_an_older_render_without_track_levels_gets_them_again(self):
         rec_path = render.record_path(self.out)

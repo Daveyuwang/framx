@@ -101,6 +101,16 @@ def box_place(o: dict, src: dict, size) -> tuple[float, float, float]:
     return inside / fit, (x + bw / 2 - 0.5) * W / H * 100, -(y + bh / 2 - 0.5) * 100
 
 
+def passes(o: dict, first: int, end: int, files: Files, fps: Fraction) -> list[tuple[int, int]]:
+    """The output frames [f0, f1) of each pass of a media overlay: one, or for a looped overlay one each time it plays
+    from its in point again."""
+    if not o.get("loop"):
+        return [(first, end)]
+    have = (files(o["path"])["length"] - files.grid(o["path"], Fraction(str(o["in"])))) / Fraction(str(o.get("speed", 1))) * fps
+    starts = list(itertools.takewhile(lambda f: f < end, (first + round(j * have) for j in itertools.count())))
+    return list(zip(starts, starts[1:] + [end]))
+
+
 def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = None) -> list[str]:
     """What the project holds differently from the render, for the person finishing it."""
     video, out = n["video"], []
@@ -144,6 +154,12 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
             out.append(f"Reapply overlay {k}'s ffmpeg filters in the editor: {o['filters']}.")
         if o.get("fit") == "cover":
             out.append(f"Scale and crop overlay {k} to fill its box as it does in the render.")
+        if o.get("move"):
+            out.append(f"Overlay {k} moves to another box: the .fcpxml keys its position and scale on every frame of the move; "
+                       "the .otio holds the move only in the clip's framx metadata.")
+        if o.get("above_captions"):
+            out.append(f"Overlay {k} covers the captions in the render, but an editor draws captions over every picture: "
+                       "to keep it on top, set the captions as titles under it.")
     for k, a in enumerate(n["audio"], 1):
         if a.get("filters"):
             out.append(f"Reapply audio track {k}'s ffmpeg filters in the editor: {a['filters']}.")
@@ -363,35 +379,50 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
         return e, e[2] + (t - e[1])
 
     for k, o in enumerate(n["overlays"]):
-        s, e = (min(f, n["frames"]) / fps for f in timeline.overlay_frames(o, fps))
-        if e <= s:
+        first, end = (min(f, n["frames"]) for f in timeline.overlay_frames(o, fps))
+        if end <= first:
             continue
-        host, local = anchor(s)
         if o["kind"] == "text":
-            host[4].append(ET.Element("marker", start=secs(local), duration=secs(e - s), value=o["text"] or "text"))
+            host, local = anchor(frame(first))
+            host[4].append(ET.Element("marker", start=secs(local), duration=secs(frame(end - first)), value=o["text"] or "text"))
             continue
         if o["kind"] == "waveform":  # nothing in the project draws it: notes_for lists it
             continue
-        f = files(o["path"])
-        inner = None
-        if o["still"]:
-            el, inner = still(o["path"], e - s, lane=str(k + 1), offset=secs(local), name=Path(o["path"]).name)
-        else:
-            el = ET.Element("asset-clip", ref=asset(o["path"]), lane=str(k + 1), offset=secs(local), name=Path(o["path"]).name,
-                            start=secs(files.grid(o["path"], Fraction(str(o["in"])))), duration=secs(e - s), tcFormat="NDF")
-            if o["mute"]:
-                el.set("srcEnable", "video")
-        scale, x, y = box_place(o, f, (W, H))
-        ET.SubElement(el, "adjust-conform", type="fit")
-        ET.SubElement(el, "adjust-transform", position=f"{x:.4f} {y:.4f}", scale=f"{scale:.4f} {scale:.4f}")
-        mode = {"multiply": "4", "screen": "10", "add": "8"}.get(o.get("blend"))
-        if mode or o["opacity"] < 1:
-            ET.SubElement(el, "adjust-blend", amount=f"{o['opacity']:g}", **({"mode": mode} if mode else {}))
-        if not o["still"] and not o["mute"] and o["gain"]:
-            ET.SubElement(el, "adjust-volume", amount=f"{o['gain']:g}dB")
-        if inner is not None:
-            el.append(inner)
-        host[3].append(el)
+        f, speed = files(o["path"]), Fraction(str(o.get("speed", 1)))
+        move = timeline.overlay_frames(dict(zip(("start", "end"), o["move"]["during"])), fps) if o.get("move") else (0, 0)
+        for f0, f1 in passes(o, first, end, files, fps):
+            host, local = anchor(frame(f0))
+            inner, start = None, Fraction(0)
+            if o["still"]:
+                el, inner = still(o["path"], frame(f1 - f0), lane=str(k + 1), offset=secs(local), name=Path(o["path"]).name)
+            else:
+                src_in = Fraction(str(o["in"]))
+                start = files.grid(o["path"], src_in) if speed == 1 else on_frames(src_in / speed)
+                el = ET.Element("asset-clip", ref=asset(o["path"]), lane=str(k + 1), offset=secs(local), name=Path(o["path"]).name,
+                                start=secs(start), duration=secs(frame(f1 - f0)), tcFormat="NDF")
+                if o["mute"]:
+                    el.set("srcEnable", "video")
+                if speed != 1:
+                    retime(el, f, speed)
+            place = lambda t: box_place({**o, "box": timeline.box_at(o, t, fps)}, f, (W, H))
+            scale, x, y = place(f0)
+            ET.SubElement(el, "adjust-conform", type="fit")
+            transform = ET.SubElement(el, "adjust-transform", position=f"{x:.4f} {y:.4f}", scale=f"{scale:.4f} {scale:.4f}")
+            keys = range(max(move[0], f0), min(move[1], f1))
+            if len(keys) > 1:  # a key on every frame of the move, so the editor shows the render's easing
+                places = [place(t) for t in keys]
+                for name, value in (("position", lambda p: f"{p[1]:.4f} {p[2]:.4f}"), ("scale", lambda p: f"{p[0]:.4f} {p[0]:.4f}")):
+                    anim = ET.SubElement(ET.SubElement(transform, "param", name=name), "keyframeAnimation")
+                    for t, p in zip(keys, places):
+                        ET.SubElement(anim, "keyframe", time=secs(start + frame(t - f0)), value=value(p), curve="linear")
+            mode = {"multiply": "4", "screen": "10", "add": "8"}.get(o.get("blend"))
+            if mode or o["opacity"] < 1:
+                ET.SubElement(el, "adjust-blend", amount=f"{o['opacity']:g}", **({"mode": mode} if mode else {}))
+            if not o["still"] and not o["mute"] and o["gain"]:
+                ET.SubElement(el, "adjust-volume", amount=f"{o['gain']:g}dB")
+            if inner is not None:
+                el.append(inner)
+            host[3].append(el)
 
     for k, (a, level, dips) in enumerate(zip(n["audio"], levels, ducks)):
         f, speed = files(a["source"]), Fraction(str(a["speed"]))
@@ -516,7 +547,8 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
             markers.append(_marker(" / ".join(c["title"]), frame(it["at"]), dur, fps))
     tracks = [_track("V1", "Video", v1)]
     for k, o in enumerate(n["overlays"]):
-        s, e = (min(f, n["frames"]) / fps for f in timeline.overlay_frames(o, fps))
+        first, end = (min(f, n["frames"]) for f in timeline.overlay_frames(o, fps))
+        s, e = frame(first), frame(end)
         if e <= s:
             continue
         if o["kind"] == "text":
@@ -524,11 +556,17 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
             continue
         if o["kind"] == "waveform":
             continue
-        clip = _clip(Path(o["path"]).name, o["path"], 0 if o["still"] else files.grid(o["path"], Fraction(str(o["in"]))), e - s, fps, files)
-        clip["metadata"]["framx"] = {"box": o["box"], "opacity": o["opacity"]}
+        meta = {"box": o["box"], "opacity": o["opacity"]}
         if o.get("blend", "normal") != "normal":
-            clip["metadata"]["framx"]["blend"] = o["blend"]
-        tracks.append(_track(f"V{len(tracks) + 1}", "Video", ([_gap(s, fps)] if s else []) + [clip]))
+            meta["blend"] = o["blend"]
+        meta.update({key: o[key] for key in ("move", "above_captions", "loop", "speed") if key in o})
+        clips = []
+        for f0, f1 in passes(o, first, end, files, fps):
+            clip = _clip(Path(o["path"]).name, o["path"], 0 if o["still"] else files.grid(o["path"], Fraction(str(o["in"]))),
+                         frame(f1 - f0), fps, files, Fraction(str(o.get("speed", 1))))
+            clip["metadata"]["framx"] = meta
+            clips.append(clip)
+        tracks.append(_track(f"V{len(tracks) + 1}", "Video", ([_gap(s, fps)] if s else []) + clips))
     tracks.append(_track("A1", "Audio", a1))
     for k, (a, level) in enumerate(zip(n["audio"], levels)):
         s, e, speed = Fraction(str(a["start"])), Fraction(str(a["end"])), Fraction(str(a["speed"]))
