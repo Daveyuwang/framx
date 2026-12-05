@@ -4,13 +4,20 @@
 
 ## Editing with an agent
 
-Claude Code (Sonnet 5.5) edited the same eight briefs with framx and with FFmpeg and Whisper. The briefs included a keynote, a panel, a Mandarin reading and a sports montage. Later rounds reran the framx arm against the same baseline clips. [Method and per-brief results](runs/AGENTS.md)
+For framx 0.4.0, Claude Code (Sonnet 5.5) edited ten briefs three ways: with no editing tools of its own, with framx 0.3.0 and with framx 0.4.0. Five briefs ran three times in each arm and five once, 60 runs in all: an explainer drawn with code, a product demo from a screen recording, a talk mixed with generated pictures, a montage cut to a song, and spoken clips. framx's `check_video` read every output file the same way, without the render record. [Method and every run](runs/AGENTS.md#framx-040-against-030-and-the-bare-agent)
 
-| Measure | Result |
-| --- | --- |
-| Time and tokens | In round one, framx finished faster on 7 of 8 briefs. The 55-minute keynote took 10 minutes versus 26. Reported input tokens totaled 42% fewer with framx. One baseline run timed out without reporting tokens. |
-| Visual preference | Blind reviewers preferred the baseline clips in 13 of 16 picks in round one and 12 of 16 in round two. With revised caption styling, framx won 9 of 16 in each of the next two rounds. |
-| Final checks | All 8 framx runs in round four handed over a READY clip. Checking the files without their render records still found issues in 2 of 8. |
+| Eight briefs not used to build 0.4.0, 18 runs per arm | Bare agent | framx 0.3.0 | framx 0.4.0 |
+| --- | --- | --- | --- |
+| Delivered at the asked size and length | 18 | 18 | 18 |
+| READY on the file | 11 | 9 | 13 |
+| READY with the findings shown wrong set aside | 15 | 14 | 16 |
+| Minutes per run, median | 16.95 | 9.05 | 10.2 |
+| Input tokens, total | 133.2 M | 55.0 M | 65.9 M |
+| Full renders, total | 82 | 60 | 66 |
+
+On review, 29 of the check's 39 findings on these briefs were wrong: most were other text low in the frame, such as the recorded app's interface or a chart's labels, read as captions. No model rated the picture or the sound in this round. On the two spoken briefs, a transcript judge preferred the bare agent's clip to 0.4.0's in 3 of 4 pairs, and 0.4.0's to 0.3.0's in 3 of 4.
+
+**Earlier rounds.** framx 0.2 against the bare agent on eight spoken and montage briefs, one run each: in round one framx finished faster on 7 of 8 and used 42% fewer input tokens, not counting a bare run that stopped without reporting them. Blind reviewers of contact sheets preferred the bare clips in 13 of 16 picks in round one, and the framx clips in 9 of 16 in each of the two rounds after its captions changed. [Earlier rounds](runs/AGENTS.md#claude-code-with-and-without-framx)
 
 **Agent setup.** In one run with a fresh home directory, DeepSeek Harness installed framx from its setup instructions and delivered a checked 20-second vertical clip in about six minutes. It used the CLI while the MCP tools loaded. [Setup run](runs/AGENTS.md#set-up-by-another-agent)
 

@@ -2,6 +2,210 @@
 
 An agent such as Claude Code can already write ffmpeg commands and run Whisper. This report asks what framx adds, by giving the same agent the same briefs with framx and without it.
 
+## framx 0.4.0 against 0.3.0 and the bare agent
+
+On 2026-12-05 Claude Code edited ten briefs three ways: with no editing tools of its own (bare), with framx 0.3.0 (published then as vidx) and with framx 0.4.0. Five primary briefs ran three times in each arm and five secondary briefs once: 60 runs, one at a time, on an Apple M5 with 24 GB under macOS 26.6.2. The 0.4.0 arm ran the release's code at commit ce63c0c, before the version number was set. Script: [`eval/agent_bench.py`](../agent_bench.py). Every run: [`agents/release-0.4.0.json`](agents/release-0.4.0.json).
+
+**Agent and arms.** Claude Code 2.1.311 with Claude Sonnet 5.5 at `xhigh`, headless, with full permission, set to load project settings only. Every run had its own folder, its own Python environment with mlx-whisper (the Whisper model framx uses, already downloaded), numpy and pip, ffmpeg on PATH, the web, and a 45-minute limit. The prompt gave the brief, the material's paths and the output path, and said that nobody would look at the video before it was posted. The two tool arms added their version's MCP server, without its review and app tools, and their version's skill as a system prompt, whose review step was replaced by a line telling the agent to hand over at READY or say which problem it leaves. No arm had the generator. Runs went in blocks of one brief and repeat, with the order of the arms shuffled inside each block from a recorded seed.
+
+**Briefs.** Five kinds of edit, each with a primary brief and a secondary one. Five were written for this round and no agent had seen them before it. Two, marked development, had been used while 0.4.0 was built, so their results are kept apart below. The other three come from the first round.
+
+| Kind | Brief, runs per arm | Material | Asked for |
+|---|---|---|---|
+| Explainer drawn with code | explainer-savings, 3 (new) | no footage; a calm music track | 20 s vertical explainer with a narrator and the track under the voice: saving 200 a month from 25 to 65 against 400 a month from 45 to 65, both totals worked out, visuals made with code, clear on mute |
+| | kinetic-data, 1 (development) | none | exactly 12 s at 1280x720: a bus every 12 minutes against every 4, the departures from 8:00 through 8:11, animation timed to sound, made with code, clear on mute |
+| Product capture | product-demo, 3 (new) | a raw 3-minute screen recording of the framx app at 2560x1440 | 30 s landscape launch demo: a new user's steps, a zoom on each control, the waiting cut, a narrator |
+| | product-teaser, 1 (new) | the same recording, the calm track | 12 s vertical teaser of the app's most convincing moment, legible on a phone, a title, the track, no narrator |
+| Hybrid short | hybrid-drawing, 3 (new) | a 20-minute TED talk; a generated shot of a drawing taking shape, a generated still and a transparent element | 18 s at 1280x720: the speaker's story of the girl drawing God, the finished drawing arriving on his last line |
+| | hybrid-dance, 1 (development) | the same talk; a generated still of a radio and generated dance footage | 18 s at 1280x720: the turning point of Gillian Lynne's story, sound carrying the cut from the radio to movement |
+| Action montage | montage-song, 3 (new) | boxing, skateboarding and football footage (5 to 11 minutes each); a song with sections of different energy | 30 s landscape montage cut to the song, strongest moments on the beat, the cutting following the sections |
+| | sports-montage, 1 (round one) | boxing and skateboarding footage; a synthetic 120 BPM track | 20 s landscape montage cut to the beat |
+| Spoken | ted-linkedin, 3 (round one) | the 20-minute TED talk | 45 s vertical LinkedIn clip of its strongest argument, captions |
+| | mandarin-vertical, 1 (round one) | an 8-minute Mandarin reading | 40 s vertical clip with Chinese captions |
+
+The talk and the three sports videos are inputs of AgenticVBench's Repurpose tasks, whose dataset states no licence; they serve here as benchmark input only. The Mandarin reading is a spoken Wikipedia article (Wikimedia Commons, `File:Zh-规则怪谈.ogg`, CC BY-SA 4.0) over a plain card. The song is "Living Voyage" and the calm track "Cool Vibes", both by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 3.0, from Wikimedia Commons. The synthetic track comes from framx's check benchmark. The generated pictures and shots were made with framx's generator (Seedream 5.5 and Seedance 2.5 on Volcengine Ark) under the provider's terms, and the screen recording is the framx app driven in a headless browser, showing a clip of the talk.
+
+**Measures.** Each output was remuxed, so `check_video` (from 0.4.0) saw every arm's file the same way, without a framx render record; READY means it found no problem. Besides READY: whether the file exists at the asked path, its size and its length against the brief (within 10%, or 0.1 s for "exactly"), wall time, input tokens (cache reads and writes included) and output tokens, loudness, and seconds where a face or a person touches the side of a reframed picture. For the montages, the distance of each picture cut from the nearest beat of the output's own sound; for the savings explainer, whether each total appears on screen to within 2%, read from a frame every half second. Full renders, range previews and dry runs: for the tool arms, the successful `render` calls of each kind, drafts included. For the bare arm, renders were counted by hand from the shell transcript: each completed command that writes a playable file of the whole edit with newly encoded picture or sound, drafts and tests included, where a silent picture given its sound by the next command, or a picture encoded in pieces and joined by the next command, counts once (the full rule is in the file). A second agent recounted five bare runs chosen at random. It matched three and found one more render in two, where the first count had joined a silent picture to its mux across other commands; those two counts were corrected to the rule, and the two counts now agree on all five.
+
+**Judges.** No audiovisual model judge was run for this report, so nothing here rates the picture or the sound beyond the measures above. On the two spoken briefs, the transcript judge from earlier rounds compared 0.4.0 with each other arm, repeat against repeat: GPT-6.2 through Codex, at medium reasoning effort, read Whisper transcripts of the two clips and said which better serves the brief, asked in both orders, and a pick counts only when both orders agree.
+
+### Results on the eight briefs not used in development
+
+Eighteen runs per arm. Each number below comes from the file's runs; the file also holds these sums.
+
+| | bare | 0.3.0 | 0.4.0 |
+|---|---|---|---|
+| Delivered at the asked size and length | 18 of 18 | 18 of 18 | 18 of 18 |
+| READY on the file | 11 | 9 | 13 |
+| Problems found on the files | 18 | 14 | 7 |
+| of which shown wrong on review | 15 | 9 | 5 |
+| READY with those set aside | 15 | 14 | 16 |
+| Minutes, median (range) | 16.95 (6.3–29.6) | 9.05 (2.5–21) | 10.2 (3.8–22) |
+| Input tokens, total | 133.2 M | 55.0 M | 65.9 M |
+| Output tokens, total | 1.68 M | 1.00 M | 1.03 M |
+| Notional price, total | $43.14 | $24.63 | $27.09 |
+| Full renders, total (median per run) | 82 (4) | 60 (3) | 66 (4) |
+| Range previews, total | 0 | 0 | 3 |
+| Dry runs, total | – | 18 | 17 |
+| Montage cuts within 35 ms of a beat | 81 of 82 | 71 of 75 | 69 of 84 |
+
+- **Every run delivered.** All 60 clips, the development briefs' included, arrived at the asked size and length.
+- **READY, and what the check got wrong.** `check_video` found no problem in 13 of 0.4.0's 18 clips, 11 of the bare agent's and 9 of 0.3.0's. Most of its 39 findings did not hold up when looked at. All 27 caption flags on the product demo and the savings explainer were other text in the lower part of the frame, which the check reads as captions: the recorded app's interface (15), chart labels and counting numbers (6), step titles, badges and a wordmark the bare agents drew (5), and the talk's own caption inside the recorded app (1). None of the flagged words belonged to a caption of the narration. Two more were in the bare Mandarin clip: 对立项 and 寓言性, which both speech models heard as their homophones 对立向 and 预言性, and which the agent had taken from the Wikipedia article being read. With those 29 set aside, READY is 16 for 0.4.0, 15 for the bare agent and 14 for 0.3.0. Of the 10 findings left, 7 are speech that stops inside a word at a cut (two in 0.4.0's clips, four in 0.3.0's, one in a bare clip). None of the six tool-arm clips among them had that cut flagged by its agent's own check, which reads the render record, and nobody listened to settle them. The other three are a caption word in a 0.3.0 hybrid short, and a picture that stands still for 11.5 s and 2.6 s of silence in two bare clips.
+- **Time and tokens.** 0.4.0 took a median of 10.2 minutes a run, against 16.95 for the bare agent and 9.05 for 0.3.0, and 65.9 M input tokens in all, against 133.2 M and 55.0 M. By each brief's median it was faster than the bare agent on 7 of the 8 briefs and used fewer tokens on 7, all but the product teaser. Against 0.3.0 it was slower on 6 and used more tokens on 6.
+- **Renders.** 0.4.0 made 66 full renders, 0.3.0 60 and the bare agent 82, a median of 4, 3 and 4 a run. Range previews, new in 0.4.0, appear in one run: three in the product teaser. 0.4.0 also asked for 17 dry runs and 0.3.0 for 18.
+- **The montages.** By the beats found in each clip's own sound, the bare agent put 81 of 82 cuts within 35 ms of a beat, 0.3.0 71 of 75 and 0.4.0 69 of 84. Fourteen of 0.4.0's misses are one clip, where that beat tracker, on the 30 s of the song the clip uses, put every beat half a beat (0.24 s) after the grid that framx's music tool finds on the whole song. The agent cut to the whole song's grid, and all 20 cuts of its render lie within 0.021 s of it. Nobody listened to settle which phase is right.
+- **The savings explainer.** All nine clips showed both totals, about 398,000 and 185,000, to within 2%, as OCR read the frames.
+- **Framing.** In the TED clips, a person touched a side of the vertical frame for 13.5, 16.5 and 16 s in 0.4.0's three (a face for 4.5 s of one), 1, 15 and 9 s in 0.3.0's (a face for 6 s of one) and 5, 20.5 and 11 s in the bare ones. No other reframed clip had any.
+- **The spoken briefs.** On ted-linkedin and mandarin-vertical, 0.4.0 delivered all four clips and 2 were READY, as were 2 of 0.3.0's and 3 of the bare agent's. The transcript judge preferred the bare clip to 0.4.0's in 3 of 4 pairs and 0.4.0's to 0.3.0's in 3 of 4, and the two orders agreed in all 8 pairs. In each TED pair against the bare agent, the judge's reason was the opening: all three of 0.4.0's TED clips start on "these things", which points back to examples the viewer has not heard, while the bare clips open on the claim itself. Two of 0.3.0's three open on the same line. 0.4.0 won both Mandarin pairs, for giving a first-time viewer the context the excerpt needs.
+
+### The two development briefs
+
+kinetic-data and hybrid-dance were used while 0.4.0 was built, so they are kept apart. One run per arm each.
+
+| | bare | 0.3.0 | 0.4.0 |
+|---|---|---|---|
+| Delivered at the asked size and length | 2 of 2 | 2 of 2 | 2 of 2 |
+| READY on the file | 2 | 1 | 2 |
+| Problems found on the files | 0 | 1 | 0 |
+| of which shown wrong on review | 0 | 1 | 0 |
+| READY with those set aside | 2 | 2 | 2 |
+| Minutes, median (range) | 13.95 (12.6–15.3) | 11.5 (10.2–12.8) | 11.5 (9.7–13.3) |
+| Input tokens, total | 8.1 M | 6.1 M | 5.6 M |
+| Output tokens, total | 0.18 M | 0.16 M | 0.15 M |
+| Notional price, total | $3.69 | $3.20 | $2.97 |
+| Full renders, total (median per run) | 9 (4.5) | 7 (3.5) | 5 (2.5) |
+| Range previews, total | 0 | 0 | 0 |
+| Dry runs, total | – | 3 | 3 |
+
+The one finding, in 0.3.0's hybrid-dance clip, flags the name Gillian, spelled as the brief spells it, which both speech models heard as Jillian. On hybrid-dance 0.4.0 took 9.7 minutes and 1.6 M input tokens, against 12.6 minutes and 3.8 M for the bare agent and 12.8 minutes and 3.0 M for 0.3.0. On kinetic-data it took 13.3 minutes and 4.0 M, against 15.3 and 4.3 M, and 10.2 and 3.2 M.
+
+### Per brief and arm
+
+Median and range over a cell's runs. The bare arm has no dry runs.
+
+| Brief | Arm | Delivered | READY | Minutes | Input tokens (M) | Full renders | Range previews | Dry runs |
+|---|---|---|---|---|---|---|---|---|
+| explainer-savings | bare | 3 of 3 | 1 | 15.5 (10.2–18.6) | 5.4 (3.0–7.8) | 6 (4–7) | 0 | – |
+| explainer-savings | 0.3.0 | 3 of 3 | 1 | 11.7 (10.6–13.1) | 3.4 (3.1–4.5) | 3 (2–4) | 0 | 0 (0–2) |
+| explainer-savings | 0.4.0 | 3 of 3 | 3 | 12.2 (10.1–13.2) | 4.9 (3.0–5.3) | 4 (2–5) | 0 | 1 |
+| product-demo | bare | 3 of 3 | 0 | 18.3 (15.3–28.3) | 10.5 (8.3–19.5) | 7 (2–7) | 0 | – |
+| product-demo | 0.3.0 | 3 of 3 | 0 | 17.2 (16.1–21) | 8.1 (4.9–8.3) | 6 (4–6) | 0 | 1 (1–3) |
+| product-demo | 0.4.0 | 3 of 3 | 0 | 16.7 (15.5–22) | 7.9 (5.5–11.7) | 6 (5–6) | 0 | 1 (0–2) |
+| hybrid-drawing | bare | 3 of 3 | 2 | 18.5 (17.9–29.6) | 6.4 (6.1–7.9) | 3 (3–8) | 0 | – |
+| hybrid-drawing | 0.3.0 | 3 of 3 | 1 | 7.4 (5.1–9.2) | 1.2 (0.9–1.7) | 4 (2–4) | 0 | 1 |
+| hybrid-drawing | 0.4.0 | 3 of 3 | 3 | 7.9 (7.6–10.3) | 1.4 (1.2–1.5) | 2 | 0 | 1 |
+| montage-song | bare | 3 of 3 | 3 | 19.2 (19.1–19.6) | 12.5 (9.9–12.8) | 5 (3–8) | 0 | – |
+| montage-song | 0.3.0 | 3 of 3 | 3 | 8.9 (8.4–10.7) | 3.0 (2.9–4.2) | 3 (2–3) | 0 | 1 |
+| montage-song | 0.4.0 | 3 of 3 | 3 | 11.3 (10.8–13.7) | 4.4 (3.5–5.4) | 4 (2–5) | 0 | 2 (1–2) |
+| ted-linkedin | bare | 3 of 3 | 3 | 10.7 (8.2–16) | 3.7 (2.7–4.7) | 3 (2–5) | 0 | – |
+| ted-linkedin | 0.3.0 | 3 of 3 | 1 | 5.3 (3.8–7.1) | 0.9 (0.9–1.2) | 4 (3–4) | 0 | 0 (0–1) |
+| ted-linkedin | 0.4.0 | 3 of 3 | 1 | 6.1 (6–8.5) | 1.1 (0.9–1.6) | 3 (3–6) | 0 | 0 (0–1) |
+| product-teaser | bare | 1 of 1 | 1 | 6.3 | 1.8 | 2 | 0 | – |
+| product-teaser | 0.3.0 | 1 of 1 | 1 | 10.2 | 3.0 | 3 | 0 | 1 |
+| product-teaser | 0.4.0 | 1 of 1 | 1 | 6.9 | 2.8 | 4 | 3 | 0 |
+| sports-montage | bare | 1 of 1 | 1 | 13.5 | 7.0 | 3 | 0 | – |
+| sports-montage | 0.3.0 | 1 of 1 | 1 | 6.2 | 2.2 | 2 | 0 | 1 |
+| sports-montage | 0.4.0 | 1 of 1 | 1 | 9.2 | 3.2 | 4 | 0 | 1 |
+| mandarin-vertical | bare | 1 of 1 | 0 | 10.9 | 3.3 | 4 | 0 | – |
+| mandarin-vertical | 0.3.0 | 1 of 1 | 1 | 2.5 | 0.6 | 1 | 0 | 2 |
+| mandarin-vertical | 0.4.0 | 1 of 1 | 1 | 3.8 | 0.8 | 1 | 0 | 1 |
+| kinetic-data (development) | bare | 1 of 1 | 1 | 15.3 | 4.3 | 6 | 0 | – |
+| kinetic-data (development) | 0.3.0 | 1 of 1 | 1 | 10.2 | 3.2 | 2 | 0 | 1 |
+| kinetic-data (development) | 0.4.0 | 1 of 1 | 1 | 13.3 | 4.0 | 3 | 0 | 1 |
+| hybrid-dance (development) | bare | 1 of 1 | 1 | 12.6 | 3.8 | 3 | 0 | – |
+| hybrid-dance (development) | 0.3.0 | 1 of 1 | 0 | 12.8 | 3.0 | 5 | 0 | 2 |
+| hybrid-dance (development) | 0.4.0 | 1 of 1 | 1 | 9.7 | 1.6 | 2 | 0 | 2 |
+
+<details>
+<summary>Every run</summary>
+
+Run names are the file's: `framx` is the 0.4.0 arm and `v0.3.0` the 0.3.0 arm. Renders are full renders, range previews and dry runs. Problems are the scorer's findings, with those shown wrong on review named as such; the brief's own measure is the beat alignment of a montage, the savings totals, or the seconds a person or a face touched a side of a reframed picture.
+
+| Run | Minutes | Input tokens (M) | Output tokens (k) | Renders: full / range / dry | Length | READY | Problems found | LUFS | Brief's own measure |
+|---|---|---|---|---|---|---|---|---|---|
+| explainer-savings-bare | 18.6 | 7.8 | 115 | 7 / 0 / – | 20 s | yes |  | -15.1 | totals on screen: both |
+| explainer-savings-bare-r2 | 10.2 | 3.0 | 71 | 4 / 0 / – | 20 s | no | other text read as a caption, still picture | -16.0 | totals on screen: both |
+| explainer-savings-bare-r3 | 15.5 | 5.4 | 100 | 6 / 0 / – | 20 s | no | other text read as a caption x2 | -16.2 | totals on screen: both |
+| explainer-savings-v0.3.0 | 11.7 | 4.5 | 74 | 4 / 0 / 0 | 20 s | yes |  | -14.0 | totals on screen: both |
+| explainer-savings-v0.3.0-r2 | 10.6 | 3.1 | 67 | 3 / 0 / 0 | 20 s | no | other text read as a caption | -14.0 | totals on screen: both |
+| explainer-savings-v0.3.0-r3 | 13.1 | 3.4 | 93 | 2 / 0 / 2 | 20 s | no | other text read as a caption x2 | -14.0 | totals on screen: both |
+| explainer-savings-framx | 10.1 | 3.0 | 67 | 2 / 0 / 1 | 20 s | yes |  | -14.0 | totals on screen: both |
+| explainer-savings-framx-r2 | 13.2 | 4.9 | 76 | 5 / 0 / 1 | 20 s | yes |  | -14.0 | totals on screen: both |
+| explainer-savings-framx-r3 | 12.2 | 5.3 | 72 | 4 / 0 / 1 | 20 s | yes |  | -14.1 | totals on screen: both |
+| product-demo-bare | 15.3 | 8.3 | 85 | 7 / 0 / – | 30 s | no | other text read as a caption x4 | -16.0 |  |
+| product-demo-bare-r2 | 18.3 | 10.5 | 101 | 7 / 0 / – | 30 s | no | other text read as a caption x3 | -16.0 |  |
+| product-demo-bare-r3 | 28.3 | 19.5 | 136 | 2 / 0 / – | 30 s | no | other text read as a caption x3, dead air | -16.2 |  |
+| product-demo-v0.3.0 | 17.2 | 4.9 | 85 | 4 / 0 / 1 | 30 s | no | other text read as a caption x2 | -14.0 |  |
+| product-demo-v0.3.0-r2 | 16.1 | 8.1 | 98 | 6 / 0 / 1 | 30 s | no | other text read as a caption | -14.0 |  |
+| product-demo-v0.3.0-r3 | 21 | 8.3 | 130 | 6 / 0 / 3 | 30 s | no | other text read as a caption x3 | -14.0 |  |
+| product-demo-framx | 22 | 11.7 | 136 | 5 / 0 / 2 | 30 s | no | other text read as a caption | -16.1 |  |
+| product-demo-framx-r2 | 15.5 | 5.5 | 90 | 6 / 0 / 0 | 30.03 s | no | other text read as a caption x2 | -14.0 |  |
+| product-demo-framx-r3 | 16.7 | 7.9 | 99 | 6 / 0 / 1 | 30 s | no | other text read as a caption x2 | -14.1 |  |
+| hybrid-drawing-bare | 29.6 | 7.9 | 139 | 8 / 0 / – | 18 s | yes |  | -16.5 | edge 0 s, face 0 s |
+| hybrid-drawing-bare-r2 | 17.9 | 6.1 | 115 | 3 / 0 / – | 18 s | yes |  | -16.3 | edge 0 s, face 0 s |
+| hybrid-drawing-bare-r3 | 18.5 | 6.4 | 113 | 3 / 0 / – | 18 s | no | speech cut mid-word | -16.0 | edge 0 s, face 0 s |
+| hybrid-drawing-v0.3.0 | 7.4 | 1.2 | 44 | 4 / 0 / 1 | 18 s | yes |  | -14.4 | edge 0 s, face 0 s |
+| hybrid-drawing-v0.3.0-r2 | 9.2 | 1.7 | 53 | 4 / 0 / 1 | 18 s | no | wrong caption words, speech cut mid-word | -14.4 | edge 0 s, face 0 s |
+| hybrid-drawing-v0.3.0-r3 | 5.1 | 0.9 | 30 | 2 / 0 / 1 | 18 s | no | speech cut mid-word | -14.4 | edge 0 s, face 0 s |
+| hybrid-drawing-framx | 10.3 | 1.4 | 40 | 2 / 0 / 1 | 18 s | yes |  | -14.3 | edge 0 s, face 0 s |
+| hybrid-drawing-framx-r2 | 7.6 | 1.2 | 34 | 2 / 0 / 1 | 18 s | yes |  | -14.4 | edge 0 s, face 0 s |
+| hybrid-drawing-framx-r3 | 7.9 | 1.5 | 36 | 2 / 0 / 1 | 18 s | yes |  | -14.3 | edge 0 s, face 0 s |
+| montage-song-bare | 19.2 | 12.5 | 113 | 3 / 0 / – | 30 s | yes |  | -15.0 | 15 of 15 cuts on the beat |
+| montage-song-bare-r2 | 19.1 | 9.9 | 122 | 5 / 0 / – | 30 s | yes |  | -14.0 | 18 of 19 cuts on the beat |
+| montage-song-bare-r3 | 19.6 | 12.8 | 112 | 8 / 0 / – | 30 s | yes |  | -14.4 | 27 of 27 cuts on the beat |
+| montage-song-v0.3.0 | 8.4 | 3.0 | 52 | 3 / 0 / 1 | 29.97 s | yes |  | -14.0 | 15 of 17 cuts on the beat |
+| montage-song-v0.3.0-r2 | 10.7 | 4.2 | 64 | 2 / 0 / 1 | 30 s | yes |  | -14.0 | 18 of 18 cuts on the beat |
+| montage-song-v0.3.0-r3 | 8.9 | 2.9 | 49 | 3 / 0 / 1 | 30.03 s | yes |  | -14.0 | 19 of 21 cuts on the beat |
+| montage-song-framx | 13.7 | 5.4 | 81 | 5 / 0 / 2 | 30 s | yes |  | -14.0 | 22 of 22 cuts on the beat |
+| montage-song-framx-r2 | 11.3 | 4.4 | 71 | 2 / 0 / 2 | 30 s | yes |  | -14.0 | 23 of 24 cuts on the beat |
+| montage-song-framx-r3 | 10.8 | 3.5 | 64 | 4 / 0 / 1 | 30 s | yes |  | -14.1 | 0 of 14 cuts on the beat* |
+| ted-linkedin-bare | 8.2 | 2.7 | 42 | 2 / 0 / – | 45 s | yes |  | -15.7 | edge 5 s, face 0 s |
+| ted-linkedin-bare-r2 | 16 | 4.7 | 82 | 5 / 0 / – | 44.77 s | yes |  | -16.1 | edge 20.5 s, face 0 s |
+| ted-linkedin-bare-r3 | 10.7 | 3.7 | 61 | 3 / 0 / – | 45 s | yes |  | -14.9 | edge 11 s, face 0 s |
+| ted-linkedin-v0.3.0 | 3.8 | 0.9 | 14 | 4 / 0 / 0 | 45 s | no | speech cut mid-word | -14.3 | edge 1 s, face 0 s |
+| ted-linkedin-v0.3.0-r2 | 7.1 | 1.2 | 25 | 4 / 0 / 0 | 45 s | yes |  | -14.3 | edge 15 s, face 6 s |
+| ted-linkedin-v0.3.0-r3 | 5.3 | 0.9 | 16 | 3 / 0 / 1 | 45 s | no | speech cut mid-word | -14.3 | edge 9 s, face 0 s |
+| ted-linkedin-framx | 6.1 | 0.9 | 17 | 3 / 0 / 1 | 45.17 s | no | speech cut mid-word | -14.3 | edge 13.5 s, face 0 s |
+| ted-linkedin-framx-r2 | 8.5 | 1.6 | 22 | 6 / 0 / 0 | 45 s | no | speech cut mid-word | -14.3 | edge 16.5 s, face 4.5 s |
+| ted-linkedin-framx-r3 | 6 | 1.1 | 16 | 3 / 0 / 0 | 45 s | yes |  | -14.3 | edge 16 s, face 0 s |
+| product-teaser-bare | 6.3 | 1.8 | 31 | 2 / 0 / – | 12 s | yes |  | -16.3 | edge 0 s, face 0 s |
+| product-teaser-v0.3.0 | 10.2 | 3.0 | 50 | 3 / 0 / 1 | 12 s | yes |  | -14.2 | edge 0 s, face 0 s |
+| product-teaser-framx | 6.9 | 2.8 | 39 | 4 / 3 / 0 | 12 s | yes |  | -14.2 | edge 0 s, face 0 s |
+| sports-montage-bare | 13.5 | 7.0 | 77 | 3 / 0 / – | 20 s | yes |  | -14.8 | 21 of 21 cuts on the beat |
+| sports-montage-v0.3.0 | 6.2 | 2.2 | 39 | 2 / 0 / 1 | 20 s | yes |  | -17.4 | 19 of 19 cuts on the beat |
+| sports-montage-framx | 9.2 | 3.2 | 54 | 4 / 0 / 1 | 20 s | yes |  | -16.1 | 24 of 24 cuts on the beat |
+| mandarin-vertical-bare | 10.9 | 3.3 | 70 | 4 / 0 / – | 40 s | no | right caption flagged x2 | -16.2 | edge 0 s, face 0 s |
+| mandarin-vertical-v0.3.0 | 2.5 | 0.6 | 13 | 1 / 0 / 2 | 40 s | yes |  | -14.3 | edge 0 s, face 0 s |
+| mandarin-vertical-framx | 3.8 | 0.8 | 19 | 1 / 0 / 1 | 40 s | yes |  | -14.3 | edge 0 s, face 0 s |
+| kinetic-data-bare | 15.3 | 4.3 | 103 | 6 / 0 / – | 12 s | yes |  | -16.0 |  |
+| kinetic-data-v0.3.0 | 10.2 | 3.2 | 74 | 2 / 0 / 1 | 12 s | yes |  | -16.1 |  |
+| kinetic-data-framx | 13.3 | 4.0 | 97 | 3 / 0 / 1 | 12 s | yes |  | -16.2 |  |
+| hybrid-dance-bare | 12.6 | 3.8 | 77 | 3 / 0 / – | 18 s | yes |  | -16.1 | edge 0 s, face 0 s |
+| hybrid-dance-v0.3.0 | 12.8 | 3.0 | 83 | 5 / 0 / 2 | 18 s | no | right caption flagged | -15.1 | edge 0 s, face 0 s |
+| hybrid-dance-framx | 9.7 | 1.6 | 50 | 2 / 0 / 2 | 18 s | yes |  | -14.2 | edge 0 s, face 0 s |
+
+\* By the whole song's beat grid, all 20 cuts of this clip's render lie within 0.021 s of a beat; see the montages above.
+
+</details>
+
+### Limits of this round
+
+- Three runs per arm on the primary briefs and one on the secondary ones. The tables describe these runs; no significance test was run, and one run can move a cell.
+- One agent model on one Mac.
+- `check_video` is framx's own definition of a defect, and the scorer ran 0.4.0's version. The 0.4.0 agents ran the same check during their runs, with the render record the scorer leaves out, and could render again until it passed; the 0.3.0 agents ran 0.3.0's check, and the bare agents had none. Without the record, the check takes any text low in the frame for a caption, which accounts for most of its findings here.
+- No audiovisual model judge was run, so nothing here rates how the clips look or sound beyond the measures. The transcript judge reads words, on two briefs.
+- Two kinds of edit use material that framx's own tools helped make: the product briefs' screen recording shows the framx app, and the hybrid briefs' pictures and shots came from framx's generator.
+- Claude Code loaded the instructions file in the home folder's `.claude` folder in every run of every arm, as in the earlier rounds, because the run folders sit under the home folder. It asks for the machine owner's own writing and coding skills. Three bare runs looked for those skills, and two of them (explainer-savings repeat 2 and kinetic-data) read the coding and writing skills.
+- The runs shared the Mac's `/tmp`, where agents of every arm made scratch folders under names they chose. Five names were used by more than one run, and each earlier run's copy had been moved into its own run folder before the later run started. No run read another run's folder.
+- One 0.3.0 run (product-teaser) read the timeline reference of the framx 0.3.1 plugin installed on the Mac, which is 0.3.0's own reference under the later name.
+- Ten runs started above a one-minute load of 4, which includes the last minute of the run before; the Mac idles at 2 to 3 with its apps open. The file lists them.
+
+### Cost
+
+- **Machine.** The 60 runs took 12.3 hours one after another on 2026-12-05, from 06:28 to 18:44 UTC. Scoring took about 23 minutes and the transcript judge 2.
+- **Agent.** Over all 60 runs, input tokens, cache reads and writes included: 141.3 M for the bare arm, 61.1 M for 0.3.0 and 71.6 M for 0.4.0. Output tokens: 1.86 M, 1.15 M and 1.18 M. Claude Code's notional price for them: $46.83, $27.83 and $30.07, $104.73 in all. The runs used a subscription.
+- **Judge.** 16 requests to GPT-6.2 through Codex on a ChatGPT subscription, which shows no price per request. Transcription and every measure ran on the Mac.
+
 ## Claude Code with and without framx
 
 2026-11-30, Apple M5. The first round ran framx 0.2 before its release, without the fixes listed below; the second round ran it with the first four, and a third round on 2026-12-01 ran it with the caption look that came from the second. Script: [`eval/agent_bench.py`](../agent_bench.py). Numbers: [`agents/results.json`](agents/results.json).

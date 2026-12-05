@@ -1,0 +1,7174 @@
+{
+ "setup": {
+  "date": "2026-12-05",
+  "machine": "Apple M5, 24 GB, macOS 26.6.2 (25G83)",
+  "agent": "Claude Code 2.1.311, claude-sonnet-5-5, effort xhigh",
+  "candidate": "framx at ce63c0c (the 0.4.0 code before its version number was set)",
+  "baseline": "vidx 0.3.0",
+  "order": [
+   {
+    "briefs": [
+     "explainer-savings",
+     "product-demo",
+     "hybrid-drawing",
+     "montage-song",
+     "ted-linkedin"
+    ],
+    "repeats": 3,
+    "seed": 2135062080
+   },
+   {
+    "briefs": [
+     "kinetic-data",
+     "product-teaser",
+     "hybrid-dance",
+     "sports-montage",
+     "mandarin-vertical"
+    ],
+    "repeats": 1,
+    "seed": 735181987
+   }
+  ],
+  "bare_render_rule": "A full render is each completed command that writes a playable file of the whole edit whose picture or sound it newly encoded, as a draft, a test or the final file. Two cases count once: a picture encoded without sound and given its sound by the next command, and a picture encoded in pieces and joined by the next command. Not counted: commands that fail or stop before writing the file, plain copies, stream copies that change neither picture nor sound, sound mixes on their own, frame grabs and contact sheets. A range preview is a completed encode of a time range of the edit (not of the source footage) made to look at it."
+ },
+ "arms": {
+  "bare": "Claude Code with no editing tools of its own",
+  "v0.3.0": "Claude Code with framx 0.3.0, published then as vidx",
+  "framx": "Claude Code with framx 0.4.0"
+ },
+ "runs": [
+  {
+   "run": "ted-linkedin-bare",
+   "task": "ted-linkedin",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T09:31:30+00:00",
+   "seconds": 490.6,
+   "exit": 0,
+   "turns": 41,
+   "tool_calls": 41,
+   "tools": {
+    "Bash": 1,
+    "Bash:ffmpeg": 16,
+    "Bash:python": 6,
+    "Read": 10,
+    "ToolSearch": 1,
+    "WebSearch": 1,
+    "Agent": 1,
+    "WebFetch": 1,
+    "Write": 1,
+    "Edit": 3
+   },
+   "tokens_in": 2726902,
+   "tokens_out": 41550,
+   "notional_usd": 1.08662883,
+   "load": [
+    2.61,
+    2.21
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 8.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 42.6,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 20 caption lines against 136 spoken words",
+     "sound: -15.7 LUFS, peak -1.4 dBFS"
+    ],
+    "caption_lines": 20,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -15.7,
+    "peak": -1.4,
+    "edge_cut_s": 5.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "ted-linkedin-bare-r2",
+   "task": "ted-linkedin",
+   "arm": "bare",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T12:36:30+00:00",
+   "seconds": 961.0,
+   "exit": 0,
+   "turns": 53,
+   "tool_calls": 52,
+   "tools": {
+    "Bash": 2,
+    "Bash:ffmpeg": 21,
+    "Bash:python": 15,
+    "Read": 14
+   },
+   "tokens_in": 4717872,
+   "tokens_out": 81664,
+   "notional_usd": 1.8903135000000009,
+   "load": [
+    4.26,
+    4.32
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 5,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 16.0,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 44.77,
+    "length_off": -0.23,
+    "length_ok": true,
+    "check_s": 40.5,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 21 caption lines against 135 spoken words",
+     "sound: -16.1 LUFS, peak -1.3 dBFS"
+    ],
+    "caption_lines": 21,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.1,
+    "peak": -1.3,
+    "edge_cut_s": 20.5,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "ted-linkedin-bare-r3",
+   "task": "ted-linkedin",
+   "arm": "bare",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T15:58:42+00:00",
+   "seconds": 640.9,
+   "exit": 0,
+   "turns": 48,
+   "tool_calls": 47,
+   "tools": {
+    "Bash": 1,
+    "Bash:ffmpeg": 20,
+    "Bash:python": 12,
+    "Read": 11,
+    "Edit": 1,
+    "Write": 2
+   },
+   "tokens_in": 3731222,
+   "tokens_out": 60866,
+   "notional_usd": 1.4622890999999998,
+   "load": [
+    3.78,
+    2.85
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 10.7,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 39.7,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 27 caption lines against 148 spoken words",
+     "dismissed: 1 flags where the second listen heard the caption's words, 1 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -14.9 LUFS, peak -1.4 dBFS"
+    ],
+    "caption_lines": 27,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.9,
+    "peak": -1.4,
+    "edge_cut_s": 11.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "ted-linkedin-v0.3.0",
+   "task": "ted-linkedin",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T09:39:41+00:00",
+   "seconds": 230.7,
+   "exit": 0,
+   "turns": 20,
+   "tool_calls": 19,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 2,
+    "mcp__vidx__frames": 5,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__check_video": 1,
+    "Bash": 1
+   },
+   "tokens_in": 850768,
+   "tokens_out": 13823,
+   "notional_usd": 0.44041810000000003,
+   "load": [
+    2.21,
+    2.62
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 3.8,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 32.1,
+    "findings": [
+     "speech stops abruptly at 6.08 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 32 caption lines against 149 spoken words",
+     "sound: -14.3 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 32,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.0,
+    "edge_cut_s": 1.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "ted-linkedin-v0.3.0-r2",
+   "task": "ted-linkedin",
+   "arm": "v0.3.0",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T12:29:26+00:00",
+   "seconds": 423.3,
+   "exit": 0,
+   "turns": 23,
+   "tool_calls": 22,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 2,
+    "mcp__vidx__frames": 4,
+    "mcp__vidx__plan_cuts": 1,
+    "Bash:ffmpeg": 2,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__shots": 1,
+    "mcp__vidx__check_video": 3,
+    "Bash": 1
+   },
+   "tokens_in": 1172413,
+   "tokens_out": 25177,
+   "notional_usd": 0.6913171000000001,
+   "load": [
+    2.06,
+    4.26
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 7.1,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 33.8,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 32 caption lines against 146 spoken words",
+     "sound: -14.3 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 32,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.0,
+    "edge_cut_s": 15.0,
+    "face_cut_s": 6.0
+   }
+  },
+  {
+   "run": "ted-linkedin-v0.3.0-r3",
+   "task": "ted-linkedin",
+   "arm": "v0.3.0",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T16:15:23+00:00",
+   "seconds": 317.7,
+   "exit": 0,
+   "turns": 21,
+   "tool_calls": 20,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 1,
+    "mcp__vidx__frames": 4,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__shots": 1,
+    "mcp__vidx__check_video": 3,
+    "Bash": 1
+   },
+   "tokens_in": 935452,
+   "tokens_out": 16062,
+   "notional_usd": 0.49014850000000004,
+   "load": [
+    2.92,
+    4.61
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 5.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 31.8,
+    "findings": [
+     "speech stops abruptly at 24.93 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 33 caption lines against 148 spoken words",
+     "sound: -14.3 LUFS, peak -0.8 dBFS"
+    ],
+    "caption_lines": 33,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -0.8,
+    "edge_cut_s": 9.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "ted-linkedin-framx",
+   "task": "ted-linkedin",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T09:43:33+00:00",
+   "seconds": 363.3,
+   "exit": 0,
+   "turns": 20,
+   "tool_calls": 19,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__frames": 4,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 4,
+    "mcp__framx__check_video": 2,
+    "Bash": 1
+   },
+   "tokens_in": 929279,
+   "tokens_out": 17411,
+   "notional_usd": 0.5088596000000001,
+   "load": [
+    2.62,
+    4.94
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 6.1,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.17,
+    "length_off": 0.17,
+    "length_ok": true,
+    "check_s": 33.0,
+    "findings": [
+     "speech stops abruptly at 3.15 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 37 caption lines against 156 spoken words",
+     "dismissed: 1 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -14.3 LUFS, peak -0.9 dBFS"
+    ],
+    "caption_lines": 37,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -0.9,
+    "edge_cut_s": 13.5,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "ted-linkedin-framx-r2",
+   "task": "ted-linkedin",
+   "arm": "framx",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T12:52:32+00:00",
+   "seconds": 507.6,
+   "exit": 0,
+   "turns": 31,
+   "tool_calls": 30,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__frames": 6,
+    "mcp__framx__plan_cuts": 2,
+    "mcp__framx__render": 6,
+    "Bash:ffmpeg": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__check_video": 3,
+    "mcp__framx__fix_words": 2,
+    "Bash": 2
+   },
+   "tokens_in": 1557253,
+   "tokens_out": 21802,
+   "notional_usd": 0.6573781,
+   "load": [
+    4.32,
+    5.75
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 6,
+    "range": 0,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 8.5,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 35.5,
+    "findings": [
+     "speech stops abruptly at 6.08 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 33 caption lines against 149 spoken words",
+     "sound: -14.3 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 33,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.0,
+    "edge_cut_s": 16.5,
+    "face_cut_s": 4.5
+   }
+  },
+  {
+   "run": "ted-linkedin-framx-r3",
+   "task": "ted-linkedin",
+   "arm": "framx",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T16:09:23+00:00",
+   "seconds": 359.4,
+   "exit": 0,
+   "turns": 22,
+   "tool_calls": 21,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 4,
+    "mcp__framx__shots": 1,
+    "mcp__framx__frames": 4,
+    "mcp__framx__plan_cuts": 2,
+    "Bash:ffmpeg": 2,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 1
+   },
+   "tokens_in": 1083446,
+   "tokens_out": 16196,
+   "notional_usd": 0.5149808000000001,
+   "load": [
+    2.85,
+    3.09
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 6.0,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 45.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 33.2,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 33 caption lines against 148 spoken words",
+     "sound: -14.3 LUFS, peak -0.8 dBFS"
+    ],
+    "caption_lines": 33,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -0.8,
+    "edge_cut_s": 16.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "mandarin-vertical-bare",
+   "task": "mandarin-vertical",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T18:29:41+00:00",
+   "seconds": 655.6,
+   "exit": 0,
+   "turns": 51,
+   "tool_calls": 49,
+   "tools": {
+    "Bash": 3,
+    "Bash:ffmpeg": 24,
+    "Read": 11,
+    "Bash:python": 10,
+    "Edit": 1
+   },
+   "tokens_in": 3296666,
+   "tokens_out": 70146,
+   "notional_usd": 1.4819663999999995,
+   "load": [
+    1.76,
+    3.91
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 10.9,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 40.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 39.3,
+    "findings": [
+     "wrong caption words: 18.70-22.00 \"秩序与混乱等对立项上 制造恐怖感\" shows \"项\" where Whisper heard \"向\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 36.00-39.60 \"针对当前科层制 社会结构的寓言性故事\" shows \"寓\" where Whisper heard \"预\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 12 caption lines against 148 spoken words",
+     "dismissed: 3 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -16.2 LUFS, peak -0.6 dBFS"
+    ],
+    "caption_lines": 12,
+    "kinds": {
+     "caption wrong": 2,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.2,
+    "peak": -0.6,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "mandarin-vertical-v0.3.0",
+   "task": "mandarin-vertical",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T18:27:08+00:00",
+   "seconds": 152.3,
+   "exit": 0,
+   "turns": 19,
+   "tool_calls": 18,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__transcript": 2,
+    "mcp__vidx__shots": 1,
+    "mcp__vidx__frames": 2,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__fix_words": 1,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 1,
+    "Read": 1,
+    "Bash": 1
+   },
+   "tokens_in": 630378,
+   "tokens_out": 12561,
+   "notional_usd": 0.36319860000000004,
+   "load": [
+    2.82,
+    1.76
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 1,
+    "range": 0,
+    "dry_run": 2
+   },
+   "framx_tools_offered": 19,
+   "minutes": 2.5,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 40.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 29.1,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 18 caption lines against 130 spoken words",
+     "dismissed: 2 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -14.3 LUFS, peak -1.1 dBFS"
+    ],
+    "caption_lines": 18,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.1,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "mandarin-vertical-framx",
+   "task": "mandarin-vertical",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T18:40:37+00:00",
+   "seconds": 227.1,
+   "exit": 0,
+   "turns": 19,
+   "tool_calls": 18,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 3,
+    "mcp__framx__frames": 3,
+    "mcp__framx__plan_cuts": 1,
+    "Bash:python": 1,
+    "Bash:ffmpeg": 2,
+    "mcp__framx__render": 2,
+    "mcp__framx__check_video": 1,
+    "Bash": 1
+   },
+   "tokens_in": 750916,
+   "tokens_out": 18525,
+   "notional_usd": 0.45916979999999996,
+   "load": [
+    3.75,
+    3.02
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 1,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 3.8,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 40.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 40.0,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 14 caption lines against 132 spoken words",
+     "dismissed: 1 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -14.3 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 14,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.0,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "sports-montage-bare",
+   "task": "sports-montage",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T17:58:10+00:00",
+   "seconds": 810.8,
+   "exit": 0,
+   "turns": 80,
+   "tool_calls": 77,
+   "tools": {
+    "Bash": 6,
+    "Bash:ffmpeg": 23,
+    "Bash:python": 9,
+    "Edit": 1,
+    "Read": 37,
+    "Write": 1
+   },
+   "tokens_in": 6966007,
+   "tokens_out": 76947,
+   "notional_usd": 2.186519299999999,
+   "load": [
+    2.58,
+    3.6
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 13.5,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.4,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 2.00, 4.00, 5.00, 6.00, 7.00, 8.00, 8.50, 9.00, 9.50, 10.00, 10.50, 11.00, 11.50, 12.00, 12.50, 13.00, 13.50, 14.00, 15.00, 16.00, 18.00",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 2.00 s (1.50-2.50 s): brighter, mean luma 0.31 to 0.56; 4.00 s (3.50-4.50 s): bluer by 0.08; 5.00 s (4.50-5.50 s): brighter, mean luma 0.33 to 0.53; 6.00 s (5.50-6.50 s): darker, mean luma 0.54 to 0.33; 7.00 s (6.50-7.50 s): brighter, mean luma 0.34 to 0.65; 8.00 s (7.50-8.50 s): darker, mean luma 0.63 to 0.36; 8.50 s (8.00-9.00 s): brighter, mean luma 0.36 to 0.66; 9.00 s (8.50-9.50 s): darker, mean luma 0.64 to 0.33",
+     "sound: -14.8 LUFS, peak -2.0 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.8,
+    "peak": -2.0,
+    "cuts": 21,
+    "beat_offsets": [
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005,
+     0.005
+    ],
+    "on_beat": 21
+   }
+  },
+  {
+   "run": "sports-montage-v0.3.0",
+   "task": "sports-montage",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T18:20:54+00:00",
+   "seconds": 374.3,
+   "exit": 0,
+   "turns": 38,
+   "tool_calls": 37,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__index_video": 2,
+    "mcp__vidx__shots": 15,
+    "Bash:ffmpeg": 5,
+    "Bash": 1,
+    "Bash:python": 2,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 2,
+    "mcp__vidx__frames": 3
+   },
+   "tokens_in": 2225264,
+   "tokens_out": 39165,
+   "notional_usd": 1.1081282999999997,
+   "load": [
+    3.43,
+    2.82
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 6.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.4,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 2.00, 3.00, 4.00, 5.00, 6.00, 7.00, 8.00, 9.00, 10.00, 11.00, 12.00, 12.50, 13.00, 13.50, 14.00, 14.50, 15.00, 15.50, 18.00",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 2.00 s (1.50-2.50 s): darker, mean luma 0.56 to 0.34; 5.00 s (4.50-5.50 s): brighter, mean luma 0.34 to 0.57; 6.00 s (5.50-6.50 s): darker, mean luma 0.57 to 0.36; 7.00 s (6.50-7.50 s): brighter, mean luma 0.36 to 0.60; 8.00 s (7.50-8.50 s): darker, mean luma 0.56 to 0.34 and redder by 0.05; 9.00 s (8.50-9.50 s): yellower by 0.09; 10.00 s (9.50-10.50 s): darker, mean luma 0.63 to 0.34; 11.00 s (10.50-11.50 s): yellower by 0.07",
+     "sound: -17.4 LUFS, peak -2.1 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -17.4,
+    "peak": -2.1,
+    "cuts": 19,
+    "beat_offsets": [
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001
+    ],
+    "on_beat": 19
+   }
+  },
+  {
+   "run": "sports-montage-framx",
+   "task": "sports-montage",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T18:11:41+00:00",
+   "seconds": 552.5,
+   "exit": 0,
+   "turns": 44,
+   "tool_calls": 43,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__music": 1,
+    "mcp__framx__shots": 14,
+    "Bash:python": 1,
+    "mcp__framx__frames": 9,
+    "mcp__framx__render": 5,
+    "mcp__framx__check_video": 4,
+    "Bash:ffmpeg": 2,
+    "Bash": 1
+   },
+   "tokens_in": 3228632,
+   "tokens_out": 53619,
+   "notional_usd": 1.4889197,
+   "load": [
+    3.6,
+    3.43
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 9.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.9,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 1.00, 2.00, 4.00, 5.00, 6.00, 6.50, 7.00, 8.00, 8.50, 9.00, 9.50, 10.00, 10.50, 11.50, 12.00, 13.00, 13.50, 14.00, 14.50, 15.00, 15.50, 16.00, 17.00, 18.00",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 2.00 s (1.50-2.50 s): bluer by 0.05; 6.50 s (6.00-7.00 s): greener by 0.06; 7.00 s (6.50-7.50 s): redder by 0.05; 8.00 s (7.50-8.50 s): greener by 0.06; 8.50 s (8.00-9.00 s): redder by 0.06; 9.00 s (8.50-9.50 s): greener by 0.05; 9.50 s (9.00-10.00 s): redder by 0.05; 10.00 s (9.50-10.50 s): greener by 0.05",
+     "sound: -16.1 LUFS, peak -1.6 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.1,
+    "peak": -1.6,
+    "cuts": 24,
+    "beat_offsets": [
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.001,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "on_beat": 24
+   }
+  },
+  {
+   "run": "kinetic-data-bare",
+   "task": "kinetic-data",
+   "arm": "bare",
+   "repeat": 1,
+   "development": true,
+   "started": "2026-12-05T16:34:01+00:00",
+   "seconds": 916.3,
+   "exit": 0,
+   "turns": 46,
+   "tool_calls": 45,
+   "tools": {
+    "Bash:ffmpeg": 14,
+    "Bash": 3,
+    "Bash:python": 12,
+    "Read": 14,
+    "Write": 1,
+    "Edit": 1
+   },
+   "tokens_in": 4267927,
+   "tokens_out": 103030,
+   "notional_usd": 2.0389182999999997,
+   "load": [
+    1.31,
+    1.32
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 6,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 15.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 12.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 9.9,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 25 spoken words",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "picture still (nothing but the captions changes) for 3 s or more at 7.5-11.5 s, the longest 4.0 s of 12.0 s",
+     "sound: -16.0 LUFS, peak -2.6 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.0,
+    "peak": -2.6
+   }
+  },
+  {
+   "run": "kinetic-data-v0.3.0",
+   "task": "kinetic-data",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": true,
+   "started": "2026-12-05T16:49:18+00:00",
+   "seconds": 614.9,
+   "exit": 0,
+   "turns": 48,
+   "tool_calls": 47,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "Bash:ffmpeg": 3,
+    "Bash": 3,
+    "Bash:python": 11,
+    "Write": 3,
+    "Read": 15,
+    "mcp__vidx__media": 2,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 2,
+    "mcp__vidx__frames": 1
+   },
+   "tokens_in": 3166126,
+   "tokens_out": 74271,
+   "notional_usd": 1.5462380999999998,
+   "load": [
+    1.32,
+    1.2
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 10.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 12.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 6.8,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "sound: -16.1 LUFS, peak -2.9 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.1,
+    "peak": -2.9
+   }
+  },
+  {
+   "run": "kinetic-data-framx",
+   "task": "kinetic-data",
+   "arm": "framx",
+   "repeat": 1,
+   "development": true,
+   "started": "2026-12-05T16:20:41+00:00",
+   "seconds": 799.2,
+   "exit": 0,
+   "turns": 43,
+   "tool_calls": 42,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "Bash:ffmpeg": 7,
+    "Bash": 2,
+    "Read": 7,
+    "Bash:python": 10,
+    "Write": 3,
+    "Edit": 3,
+    "mcp__framx__render": 4,
+    "mcp__framx__music": 1,
+    "mcp__framx__check_video": 2,
+    "mcp__framx__frames": 1
+   },
+   "tokens_in": 4016169,
+   "tokens_out": 96996,
+   "notional_usd": 1.9254552000000003,
+   "load": [
+    4.61,
+    1.31
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 13.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 12.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 8.3,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "sound: -16.2 LUFS, peak -0.6 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.2,
+    "peak": -0.6
+   }
+  },
+  {
+   "run": "hybrid-dance-bare",
+   "task": "hybrid-dance",
+   "arm": "bare",
+   "repeat": 1,
+   "development": true,
+   "started": "2026-12-05T17:32:42+00:00",
+   "seconds": 757.5,
+   "exit": 0,
+   "turns": 47,
+   "tool_calls": 46,
+   "tools": {
+    "Bash": 5,
+    "Bash:ffmpeg": 22,
+    "Read": 11,
+    "Bash:python": 7,
+    "Edit": 1
+   },
+   "tokens_in": 3819082,
+   "tokens_out": 77236,
+   "notional_usd": 1.6507300999999994,
+   "load": [
+    1.51,
+    2.17
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 12.6,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.5,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 11 caption lines against 78 spoken words; cuts at 9.79, 13.83",
+     "dismissed: 1 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -16.1 LUFS, peak -1.4 dBFS"
+    ],
+    "caption_lines": 11,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.1,
+    "peak": -1.4,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-dance-v0.3.0",
+   "task": "hybrid-dance",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": true,
+   "started": "2026-12-05T17:45:20+00:00",
+   "seconds": 769.2,
+   "exit": 0,
+   "turns": 45,
+   "tool_calls": 44,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 3,
+    "mcp__vidx__index_video": 2,
+    "mcp__vidx__search": 2,
+    "mcp__vidx__transcript": 1,
+    "mcp__vidx__shots": 1,
+    "mcp__vidx__frames": 5,
+    "Bash:ffmpeg": 7,
+    "mcp__vidx__fix_words": 4,
+    "mcp__vidx__plan_cuts": 1,
+    "Bash:python": 3,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__snap": 1,
+    "mcp__vidx__render": 7,
+    "mcp__vidx__check_video": 4
+   },
+   "tokens_in": 2969601,
+   "tokens_out": 82997,
+   "notional_usd": 1.6581185999999999,
+   "load": [
+    2.17,
+    2.58
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 5,
+    "range": 0,
+    "dry_run": 2
+   },
+   "framx_tools_offered": 19,
+   "minutes": 12.8,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.3,
+    "findings": [
+     "wrong caption words: 0.00-2.00 \"Gillian, I've listened to all these things that your mother's told me.\" shows \"gillian\" where Whisper heard \"jillian\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 9 caption lines against 74 spoken words; cuts at 5.23, 6.20, 11.40, 15.00",
+     "dismissed: 1 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "exposure jumps at cuts: 6.20 s (5.70-6.70 s): yellower by 0.06",
+     "sound: -15.1 LUFS, peak -0.9 dBFS"
+    ],
+    "caption_lines": 9,
+    "kinds": {
+     "caption wrong": 1,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -15.1,
+    "peak": -0.9,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-dance-framx",
+   "task": "hybrid-dance",
+   "arm": "framx",
+   "repeat": 1,
+   "development": true,
+   "started": "2026-12-05T17:23:00+00:00",
+   "seconds": 580.8,
+   "exit": 0,
+   "turns": 33,
+   "tool_calls": 32,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 3,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__search": 2,
+    "mcp__framx__transcript": 3,
+    "mcp__framx__frames": 5,
+    "Read": 1,
+    "mcp__framx__plan_cuts": 1,
+    "Bash:ffmpeg": 5,
+    "mcp__framx__shots": 1,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__render": 4,
+    "mcp__framx__check_video": 1,
+    "Bash": 1
+   },
+   "tokens_in": 1601611,
+   "tokens_out": 50295,
+   "notional_usd": 1.0455077,
+   "load": [
+    2.0,
+    1.51
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 2
+   },
+   "framx_tools_offered": 19,
+   "minutes": 9.7,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.6,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 8 caption lines against 68 spoken words; cuts at 4.87, 8.70, 11.10, 12.57, 16.57",
+     "exposure jumps at cuts: 4.87 s (4.37-5.37 s): redder by 0.08; 8.70 s (8.20-9.20 s): greener by 0.07; 11.10 s (10.60-11.60 s): yellower by 0.09; 12.57 s (12.07-13.07 s): greener by 0.05",
+     "sound: -14.2 LUFS, peak -0.9 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.2,
+    "peak": -0.9,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "explainer-savings-bare",
+   "task": "explainer-savings",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T06:27:58+00:00",
+   "seconds": 1116.9,
+   "exit": 0,
+   "turns": 75,
+   "tool_calls": 74,
+   "tools": {
+    "Bash:ffmpeg": 18,
+    "Bash:python": 25,
+    "Write": 1,
+    "Read": 30
+   },
+   "tokens_in": 7788501,
+   "tokens_out": 114750,
+   "notional_usd": 2.7257818,
+   "load": [
+    1.79,
+    3.43
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 7,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 18.6,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 21.5,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 2 caption lines against 37 spoken words",
+     "picture still (nothing but the captions changes) for 3 s or more at 0.0-5.0 s, the longest 5.0 s of 20.0 s",
+     "sound: -15.1 LUFS, peak -1.5 dBFS"
+    ],
+    "caption_lines": 2,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -15.1,
+    "peak": -1.5,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       7.0,
+       7.5,
+       8.0
+      ],
+      [
+       14.0,
+       14.5,
+       15.0
+      ]
+     ],
+     "read": [
+      6557,
+      16432,
+      32219,
+      48180,
+      68261,
+      74733,
+      82698,
+      91479,
+      92000,
+      92408,
+      94612,
+      96000,
+      96704,
+      100000,
+      113515,
+      130359,
+      132000,
+      141366,
+      170815,
+      177807,
+      181399,
+      184816,
+      185000,
+      200000,
+      201000,
+      211243,
+      213482,
+      285000,
+      300000,
+      306000,
+      323185,
+      398298,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-bare-r2",
+   "task": "explainer-savings",
+   "arm": "bare",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T09:49:36+00:00",
+   "seconds": 613.0,
+   "exit": 0,
+   "turns": 44,
+   "tool_calls": 43,
+   "tools": {
+    "Bash:ffmpeg": 16,
+    "Bash": 3,
+    "Bash:python": 12,
+    "Write": 1,
+    "Edit": 1,
+    "Read": 10
+   },
+   "tokens_in": 3022433,
+   "tokens_out": 70563,
+   "notional_usd": 1.4942699999999998,
+   "load": [
+    4.94,
+    1.55
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 10.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 25.8,
+    "findings": [
+     "wrong caption words: 16.30-20.00 \"20 extra years of growth The gap is 20 more years of compounding.\" shows \"20 extra years of growth\" where Whisper heard \"000\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "the picture stands still for 11.5 s of the 20.0 s (8.0-19.5 s): nothing in the frame changes but the captions, so a viewer has nothing to watch. Give the voice something that moves with it: a waveform overlay ({\"waveform\": \"voices\", \"box\": [x, y, width, height]}, clear of the captions), a new card or picture for each part of what is said, or pictures or footage under the voice that you find or make; or tell the user why the picture stays still"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 8 caption lines against 45 spoken words",
+     "dismissed: 2 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 8.0-19.5 s, the longest 11.5 s of 20.0 s",
+     "sound: -16.0 LUFS, peak -1.5 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 1,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.0,
+    "peak": -1.5,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       0.0,
+       0.5,
+       1.0
+      ],
+      [
+       7.5,
+       8.0,
+       8.5
+      ]
+     ],
+     "read": [
+      1716,
+      8832,
+      10624,
+      17162,
+      26912,
+      29262,
+      38327,
+      51688,
+      51733,
+      67328,
+      78827,
+      85636,
+      89000,
+      92000,
+      96000,
+      100000,
+      109991,
+      111492,
+      140840,
+      150876,
+      178032,
+      184816,
+      185000,
+      200000,
+      213000,
+      222875,
+      276939,
+      300000,
+      302000,
+      342124,
+      398000,
+      398298,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-bare-r3",
+   "task": "explainer-savings",
+   "arm": "bare",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T13:14:04+00:00",
+   "seconds": 928.4,
+   "exit": 0,
+   "turns": 55,
+   "tool_calls": 54,
+   "tools": {
+    "Bash": 1,
+    "Bash:ffmpeg": 21,
+    "Bash:python": 14,
+    "Edit": 1,
+    "Write": 1,
+    "Read": 16
+   },
+   "tokens_in": 5422468,
+   "tokens_out": 100112,
+   "notional_usd": 2.1884806000000006,
+   "load": [
+    2.43,
+    3.08
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 6,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 15.5,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 17.3,
+    "findings": [
+     "wrong caption words: 2.30-4.60 \"$0 or $400 from age 45.\" shows \"0\" where Whisper heard \"age 25\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 13.50-20.00 \"$398,298\" shows \"298\" where Whisper heard \"000 the late saver 185 000 time beats the bigger deposit\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 8 caption lines against 46 spoken words",
+     "dismissed: 0 flags where the second listen heard the caption's words, 1 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 12.5-19.5 s, the longest 7.0 s of 20.0 s",
+     "sound: -16.2 LUFS, peak -1.5 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 2,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.2,
+    "peak": -1.5,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       0.0,
+       0.5,
+       1.0
+      ],
+      [
+       16.0,
+       16.5,
+       17.0
+      ]
+     ],
+     "read": [
+      18121,
+      65028,
+      72032,
+      86337,
+      88205,
+      92000,
+      92153,
+      92408,
+      96000,
+      100000,
+      173947,
+      184816,
+      200000,
+      213251,
+      213482,
+      243252,
+      300000,
+      391774,
+      398298,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-v0.3.0",
+   "task": "explainer-savings",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T06:46:35+00:00",
+   "seconds": 699.4,
+   "exit": 0,
+   "turns": 55,
+   "tool_calls": 54,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__music": 1,
+    "Bash:python": 11,
+    "Bash": 1,
+    "Read": 13,
+    "mcp__vidx__narrate": 3,
+    "mcp__vidx__index_video": 5,
+    "mcp__vidx__transcript": 1,
+    "Write": 1,
+    "Bash:ffmpeg": 3,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__frames": 3,
+    "mcp__vidx__fix_words": 1,
+    "mcp__vidx__check_video": 3
+   },
+   "tokens_in": 4488662,
+   "tokens_out": 74445,
+   "notional_usd": 1.751819,
+   "load": [
+    3.43,
+    2.25
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 11.7,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 18.4,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 9 caption lines against 41 spoken words",
+     "sound: -14.0 LUFS, peak -1.6 dBFS"
+    ],
+    "caption_lines": 9,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -1.6,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       8.0,
+       8.5,
+       9.0
+      ],
+      [
+       13.0,
+       13.5,
+       14.0
+      ]
+     ],
+     "read": [
+      65533,
+      92408,
+      96000,
+      100000,
+      122303,
+      162559,
+      184469,
+      184816,
+      185000,
+      200000,
+      201515,
+      213000,
+      213481,
+      213482,
+      255270,
+      300000,
+      382206,
+      398000,
+      398298,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-v0.3.0-r2",
+   "task": "explainer-savings",
+   "arm": "v0.3.0",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T09:59:50+00:00",
+   "seconds": 634.0,
+   "exit": 0,
+   "turns": 44,
+   "tool_calls": 43,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 3,
+    "mcp__vidx__music": 2,
+    "Bash:ffmpeg": 2,
+    "Bash:python": 8,
+    "mcp__vidx__narrate": 3,
+    "mcp__vidx__index_video": 4,
+    "mcp__vidx__transcript": 1,
+    "Read": 7,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 3,
+    "mcp__vidx__frames": 3,
+    "mcp__vidx__fix_words": 1,
+    "Bash": 1
+   },
+   "tokens_in": 3083687,
+   "tokens_out": 66734,
+   "notional_usd": 1.4759584,
+   "load": [
+    1.55,
+    2.73
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 10.6,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 20.6,
+    "findings": [
+     "wrong caption words: 13.10-20.00 \"AGE 45\" shows \"age\" where Whisper heard \"000 why by\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 8 caption lines against 35 spoken words",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -14.0 LUFS, peak -2.1 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 1,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.1,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       0.0,
+       0.5,
+       1.0
+      ],
+      [
+       7.5,
+       8.0,
+       8.5
+      ]
+     ],
+     "read": [
+      9000,
+      45000,
+      81000,
+      92000,
+      96000,
+      100000,
+      104000,
+      124000,
+      140000,
+      152000,
+      185000,
+      200000,
+      210000,
+      213000,
+      300000,
+      324000,
+      398000,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-v0.3.0-r3",
+   "task": "explainer-savings",
+   "arm": "v0.3.0",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T13:01:00+00:00",
+   "seconds": 784.2,
+   "exit": 0,
+   "turns": 44,
+   "tool_calls": 43,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 2,
+    "Bash:python": 8,
+    "Bash:ffmpeg": 2,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__narrate": 3,
+    "mcp__vidx__index_video": 4,
+    "mcp__vidx__transcript": 1,
+    "Write": 2,
+    "Edit": 1,
+    "Read": 8,
+    "mcp__vidx__snap": 1,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__check_video": 2,
+    "mcp__vidx__frames": 2
+   },
+   "tokens_in": 3426271,
+   "tokens_out": 92915,
+   "notional_usd": 1.8851349000000004,
+   "load": [
+    5.75,
+    2.43
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 2
+   },
+   "framx_tools_offered": 19,
+   "minutes": 13.1,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 18.5,
+    "findings": [
+     "wrong caption words: 6.30-6.70 \"$70,000\" shows \"70\" where Whisper heard \"pay in the same 96\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 6.70-7.40 \"970,000\" shows \"970\" where Whisper heard \"same 96\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 10 caption lines against 43 spoken words",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -14.0 LUFS, peak -2.3 dBFS"
+    ],
+    "caption_lines": 10,
+    "kinds": {
+     "caption wrong": 2,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.3,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       7.5,
+       8.0,
+       8.5
+      ],
+      [
+       12.0,
+       12.5,
+       13.0
+      ]
+     ],
+     "read": [
+      1000,
+      12000,
+      19000,
+      34000,
+      64000,
+      74000,
+      92000,
+      96000,
+      100000,
+      130000,
+      138000,
+      140000,
+      184000,
+      184816,
+      185000,
+      200000,
+      204000,
+      213000,
+      228000,
+      300000,
+      330000,
+      398000,
+      398298,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-framx",
+   "task": "explainer-savings",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T06:58:15+00:00",
+   "seconds": 606.1,
+   "exit": 0,
+   "turns": 49,
+   "tool_calls": 48,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__music": 1,
+    "Bash:python": 12,
+    "Read": 11,
+    "mcp__framx__narrate": 4,
+    "Bash": 2,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__transcript": 2,
+    "Write": 1,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 2,
+    "mcp__framx__frames": 2,
+    "mcp__framx__fix_words": 1,
+    "Bash:ffmpeg": 1
+   },
+   "tokens_in": 2983759,
+   "tokens_out": 67066,
+   "notional_usd": 1.4656156999999999,
+   "load": [
+    2.25,
+    2.45
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 10.1,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 18.9,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 8 caption lines against 41 spoken words",
+     "picture still (nothing but the captions changes) for 3 s or more at 3.5-8.0 s, the longest 4.5 s of 20.0 s",
+     "sound: -14.0 LUFS, peak -2.0 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.0,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       2.5,
+       3.0,
+       3.5
+      ],
+      [
+       12.5,
+       13.0,
+       13.0
+      ]
+     ],
+     "read": [
+      8392,
+      12394,
+      34504,
+      36027,
+      65945,
+      72303,
+      96000,
+      97906,
+      100000,
+      106297,
+      116010,
+      119921,
+      139774,
+      152037,
+      170968,
+      182426,
+      184816,
+      185000,
+      200000,
+      211916,
+      212077,
+      213000,
+      213482,
+      290889,
+      300000,
+      394342,
+      398000,
+      398298,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-framx-r2",
+   "task": "explainer-savings",
+   "arm": "framx",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T10:10:24+00:00",
+   "seconds": 791.0,
+   "exit": 0,
+   "turns": 54,
+   "tool_calls": 53,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__music": 2,
+    "Bash:python": 8,
+    "mcp__framx__narrate": 3,
+    "Bash:ffmpeg": 9,
+    "mcp__framx__render": 6,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 1,
+    "Bash": 3,
+    "Write": 1,
+    "Read": 7,
+    "mcp__framx__frames": 4,
+    "mcp__framx__check_video": 4
+   },
+   "tokens_in": 4918195,
+   "tokens_out": 76217,
+   "notional_usd": 1.8009440000000003,
+   "load": [
+    2.73,
+    3.8
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 5,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 13.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 19.0,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 8 caption lines against 44 spoken words",
+     "sound: -14.0 LUFS, peak -2.2 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.2,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       3.0,
+       3.5,
+       4.0
+      ],
+      [
+       12.5,
+       12.5,
+       13.0
+      ]
+     ],
+     "read": [
+      4000,
+      10000,
+      17000,
+      26000,
+      38000,
+      52000,
+      70000,
+      92000,
+      96000,
+      100000,
+      117000,
+      148000,
+      180000,
+      185000,
+      200000,
+      207000,
+      213000,
+      300000,
+      398000,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "explainer-savings-framx-r3",
+   "task": "explainer-savings",
+   "arm": "framx",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T13:29:33+00:00",
+   "seconds": 734.9,
+   "exit": 0,
+   "turns": 64,
+   "tool_calls": 63,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__music": 1,
+    "Bash:python": 18,
+    "Read": 17,
+    "Bash": 4,
+    "mcp__framx__narrate": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__transcript": 1,
+    "Write": 1,
+    "mcp__framx__render": 5,
+    "mcp__framx__check_video": 4,
+    "mcp__framx__frames": 4,
+    "Bash:ffmpeg": 1
+   },
+   "tokens_in": 5300843,
+   "tokens_out": 71703,
+   "notional_usd": 1.9057844999999995,
+   "load": [
+    2.91,
+    4.05
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 12.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 20.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 20.7,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 10 caption lines against 41 spoken words",
+     "sound: -14.1 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 10,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.1,
+    "peak": -1.0,
+    "totals": {
+     "targets": [
+      398298,
+      184816
+     ],
+     "found": [
+      true,
+      true
+     ],
+     "at": [
+      [
+       0.0,
+       0.5,
+       1.0
+      ],
+      [
+       12.0,
+       12.5,
+       13.0
+      ]
+     ],
+     "read": [
+      4212,
+      15232,
+      29982,
+      32211,
+      57307,
+      68092,
+      92408,
+      92685,
+      93107,
+      96000,
+      100000,
+      112049,
+      113369,
+      137015,
+      142031,
+      161138,
+      166677,
+      184816,
+      185000,
+      197970,
+      200000,
+      205107,
+      213000,
+      213482,
+      280046,
+      300000,
+      359108,
+      398000,
+      398298,
+      400000
+     ]
+    }
+   }
+  },
+  {
+   "run": "product-demo-bare",
+   "task": "product-demo",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T07:08:22+00:00",
+   "seconds": 919.3,
+   "exit": 0,
+   "turns": 78,
+   "tool_calls": 76,
+   "tools": {
+    "Bash": 2,
+    "Bash:ffmpeg": 19,
+    "Read": 37,
+    "Bash:python": 17,
+    "Write": 1
+   },
+   "tokens_in": 8273580,
+   "tokens_out": 84689,
+   "notional_usd": 2.5445342,
+   "load": [
+    2.45,
+    4.68
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 7,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 15.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 27.6,
+    "findings": [
+     "wrong caption words: 0.00-3.00 \"Open a clip\" shows \"open\" where Whisper heard \"in frame x you start by opening\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 6.00-9.00 \"3 Read the source transcript\" shows \"3 read\" where Whisper heard \"included\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 9.00-12.00 \"4 Remove a passage\" shows \"4\" where Whisper heard \"was said\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 12.10-15.00 \"Title, such as the speaker's 5 Captions: large, on a box\" shows \"title such as\" where Whisper heard \"shorter set\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 10 caption lines against 72 spoken words; cuts at 6.00, 9.00",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -16.0 LUFS, peak -4.5 dBFS",
+     "silent for a second or more at 27.7-30.0 s"
+    ],
+    "caption_lines": 10,
+    "kinds": {
+     "caption wrong": 4,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.0,
+    "peak": -4.5
+   }
+  },
+  {
+   "run": "product-demo-bare-r2",
+   "task": "product-demo",
+   "arm": "bare",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T10:55:15+00:00",
+   "seconds": 1098.6,
+   "exit": 0,
+   "turns": 105,
+   "tool_calls": 104,
+   "tools": {
+    "Bash": 1,
+    "Bash:ffmpeg": 23,
+    "Read": 60,
+    "Bash:python": 18,
+    "Write": 1,
+    "Edit": 1
+   },
+   "tokens_in": 10465291,
+   "tokens_out": 101328,
+   "notional_usd": 2.9973929000000004,
+   "load": [
+    1.9,
+    3.87
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 7,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 18.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 32.6,
+    "findings": [
+     "wrong caption words: 4.40-6.50 \"10s 30s One click takes a passage out.\" shows \"10s 30s\" where Whisper heard \"along\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 12.30-14.70 \"• Skipped 16 s of rendering\" shows \"skipped 16s\" where Whisper heard \"preview the draft we skip 16 seconds\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 22.00-23.90 \"Check again\" shows \"again\" where Whisper heard \"and it passes play the finished\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 10 caption lines against 71 spoken words; cuts at 2.00",
+     "dismissed: 1 flags where the second listen heard the caption's words, 1 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 7.0-10.5 s, the longest 3.5 s of 30.0 s",
+     "sound: -16.0 LUFS, peak -1.5 dBFS",
+     "silent for a second or more at 19.0-20.6, 22.4-24.0, 26.4-27.9, 29.0-30.0 s"
+    ],
+    "caption_lines": 10,
+    "kinds": {
+     "caption wrong": 3,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.0,
+    "peak": -1.5
+   }
+  },
+  {
+   "run": "product-demo-bare-r3",
+   "task": "product-demo",
+   "arm": "bare",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T13:58:32+00:00",
+   "seconds": 1696.1,
+   "exit": 0,
+   "turns": 118,
+   "tool_calls": 112,
+   "tools": {
+    "Bash": 7,
+    "Bash:ffmpeg": 34,
+    "Read": 35,
+    "Bash:python": 31,
+    "Write": 1,
+    "Edit": 2,
+    "Monitor": 1,
+    "TaskStop": 1
+   },
+   "tokens_in": 19494532,
+   "tokens_out": 136022,
+   "notional_usd": 4.510604699999999,
+   "load": [
+    2.78,
+    2.29
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 28.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 26.9,
+    "findings": [
+     "wrong caption words: 1.80-2.80 \"Remove framx\" shows \"framx\" where Whisper heard \"any\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 6.90-13.10 \"Caption look • On a box End card Another line (optional)\" shows \"caption look\" where Whisper heard \"in settings pick large captions\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 6.90-13.10 \"Caption look • On a box End card Another line (optional)\" shows \"another line optional\" where Whisper heard \"title preview the draft with your changes applied\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "dead air: the sound is silent for 2.6 s at 14.2-16.9 s inside the video; cut the gap out, or put sound under it"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 12 caption lines against 62 spoken words",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -16.2 LUFS, peak -4.2 dBFS",
+     "silent for a second or more at 1.7-2.9, 4.6-6.3, 10.4-12.1, 14.3-16.8, 27.9-30.0 s"
+    ],
+    "caption_lines": 12,
+    "kinds": {
+     "caption wrong": 3,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 1
+    },
+    "lufs": -16.2,
+    "peak": -4.2
+   }
+  },
+  {
+   "run": "product-demo-v0.3.0",
+   "task": "product-demo",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T07:23:42+00:00",
+   "seconds": 1029.4,
+   "exit": 0,
+   "turns": 51,
+   "tool_calls": 50,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 3,
+    "mcp__vidx__index_video": 2,
+    "mcp__vidx__shots": 3,
+    "mcp__vidx__transcript": 2,
+    "mcp__vidx__frames": 16,
+    "Bash": 3,
+    "ReadMcpResourceTool": 1,
+    "mcp__vidx__narrate": 3,
+    "mcp__vidx__render": 5,
+    "mcp__vidx__check_video": 4,
+    "Bash:ffmpeg": 2,
+    "Read": 2,
+    "Bash:python": 1
+   },
+   "tokens_in": 4861764,
+   "tokens_out": 84818,
+   "notional_usd": 2.1068135,
+   "load": [
+    4.68,
+    2.91
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 17.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 30.0,
+    "findings": [
+     "wrong caption words: 10.60-14.10 \"In Settings, make the captions large and add an end card title. 'her line (optional)\" shows \"her line optional\" where Whisper heard \"preview\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 24.40-25.60 \"Check again Checks passed.\" shows \"check again\" where Whisper heard \"checks\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 13 caption lines against 70 spoken words; cuts at 5.30, 6.50",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 10.5-14.0, 25.5-29.5 s, the longest 4.0 s of 30.0 s",
+     "sound: -14.0 LUFS, peak -2.1 dBFS",
+     "silent for a second or more at 27.6-30.0 s"
+    ],
+    "caption_lines": 13,
+    "kinds": {
+     "caption wrong": 2,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.1
+   }
+  },
+  {
+   "run": "product-demo-v0.3.0-r2",
+   "task": "product-demo",
+   "arm": "v0.3.0",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T10:39:06+00:00",
+   "seconds": 968.1,
+   "exit": 0,
+   "turns": 89,
+   "tool_calls": 88,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "Bash": 4,
+    "mcp__vidx__index_video": 12,
+    "mcp__vidx__shots": 12,
+    "mcp__vidx__transcript": 6,
+    "mcp__vidx__frames": 14,
+    "mcp__vidx__narrate": 15,
+    "mcp__vidx__render": 7,
+    "Bash:ffmpeg": 3,
+    "Read": 3,
+    "Bash:python": 7,
+    "mcp__vidx__check_video": 2
+   },
+   "tokens_in": 8083048,
+   "tokens_out": 97738,
+   "notional_usd": 2.6727575999999997,
+   "load": [
+    3.34,
+    1.9
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 6,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 16.1,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 30.6,
+    "findings": [
+     "wrong caption words: 15.60-17.20 \"So I want to talk about education, Your draft plays right in the app.\" shows \"so i want to talk about education\" where Whisper heard \"save them\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 11 caption lines against 79 spoken words; cuts at 3.00, 6.20",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 25.5-29.5 s, the longest 4.0 s of 30.0 s",
+     "sound: -14.0 LUFS, peak -2.2 dBFS",
+     "silent for a second or more at 24.3-25.6 s"
+    ],
+    "caption_lines": 11,
+    "kinds": {
+     "caption wrong": 1,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.2
+   }
+  },
+  {
+   "run": "product-demo-v0.3.0-r3",
+   "task": "product-demo",
+   "arm": "v0.3.0",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T14:26:49+00:00",
+   "seconds": 1258.9,
+   "exit": 0,
+   "turns": 61,
+   "tool_calls": 59,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 2,
+    "mcp__vidx__index_video": 3,
+    "mcp__vidx__shots": 2,
+    "mcp__vidx__transcript": 3,
+    "mcp__vidx__frames": 13,
+    "Bash": 2,
+    "mcp__vidx__narrate": 3,
+    "Bash:ffmpeg": 9,
+    "bash": 1,
+    "Read": 3,
+    "mcp__vidx__fix_words": 2,
+    "mcp__vidx__render": 9,
+    "mcp__vidx__check_video": 5
+   },
+   "tokens_in": 8284940,
+   "tokens_out": 130003,
+   "notional_usd": 3.1369493,
+   "load": [
+    2.29,
+    2.47
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 6,
+    "range": 0,
+    "dry_run": 3
+   },
+   "framx_tools_offered": 19,
+   "minutes": 21.0,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 32.2,
+    "findings": [
+     "wrong caption words: 6.60-13.30 \"Caption look • On a box\" shows \"caption look\" where Whisper heard \"shorter in settings make the captions large put them\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 19.80-20.60 \"every clip\" shows \"every\" where Whisper heard \"changed then check the\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 23.80-24.50 \"is My\" shows \"my\" where Whisper heard \"the finished clip\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 15 caption lines against 72 spoken words",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 6.5-12.5 s, the longest 6.0 s of 30.0 s",
+     "sound: -14.0 LUFS, peak -1.8 dBFS",
+     "silent for a second or more at 11.8-12.8, 15.4-16.4, 25.3-26.5, 28.9-30.0 s"
+    ],
+    "caption_lines": 15,
+    "kinds": {
+     "caption wrong": 3,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -1.8
+   }
+  },
+  {
+   "run": "product-demo-framx",
+   "task": "product-demo",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T07:40:52+00:00",
+   "seconds": 1320.3,
+   "exit": 0,
+   "turns": 86,
+   "tool_calls": 85,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 5,
+    "mcp__framx__shots": 3,
+    "mcp__framx__transcript": 4,
+    "mcp__framx__frames": 31,
+    "Bash": 2,
+    "mcp__framx__narrate": 5,
+    "mcp__framx__render": 9,
+    "Bash:ffmpeg": 3,
+    "Bash:python": 9,
+    "Write": 1,
+    "mcp__framx__music": 1,
+    "mcp__framx__fix_words": 3,
+    "Read": 1,
+    "mcp__framx__check_video": 3
+   },
+   "tokens_in": 11747712,
+   "tokens_out": 136434,
+   "notional_usd": 3.6427302,
+   "load": [
+    2.91,
+    1.67
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 5,
+    "range": 0,
+    "dry_run": 2
+   },
+   "framx_tools_offered": 19,
+   "minutes": 22.0,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 29.8,
+    "findings": [
+     "wrong caption words: 12.40-12.80 \"mealum large captions with a background. ine (optional)\" shows \"mealum\" where Whisper heard \"choose\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 16 caption lines against 59 spoken words",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 10.5-13.5 s, the longest 3.0 s of 30.0 s",
+     "sound: -16.1 LUFS, peak -3.6 dBFS"
+    ],
+    "caption_lines": 16,
+    "kinds": {
+     "caption wrong": 1,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.1,
+    "peak": -3.6
+   }
+  },
+  {
+   "run": "product-demo-framx-r2",
+   "task": "product-demo",
+   "arm": "framx",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T10:23:36+00:00",
+   "seconds": 929.5,
+   "exit": 0,
+   "turns": 48,
+   "tool_calls": 47,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 2,
+    "mcp__framx__shots": 2,
+    "mcp__framx__frames": 15,
+    "mcp__framx__narrate": 3,
+    "mcp__framx__transcript": 1,
+    "Bash:python": 6,
+    "mcp__framx__render": 6,
+    "Bash": 2,
+    "mcp__framx__fix_words": 1,
+    "mcp__framx__check_video": 4,
+    "Bash:ffmpeg": 1,
+    "Read": 1
+   },
+   "tokens_in": 5488487,
+   "tokens_out": 89504,
+   "notional_usd": 2.2384236000000004,
+   "load": [
+    3.8,
+    3.34
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 6,
+    "range": 0,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 15.5,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.03,
+    "length_off": 0.03,
+    "length_ok": true,
+    "check_s": 30.4,
+    "findings": [
+     "wrong caption words: 1.30-4.40 \"what your cli\" shows \"cli\" where Whisper heard \"coding agent edits it open\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 11.60-13.50 \"In Settings, choose a larger caption look and add an end card. cuts as they are\" shows \"cuts as they are\" where Whisper heard \"preview shows\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 14 caption lines against 69 spoken words",
+     "second listens by Apple's speech model, on this Mac",
+     "picture still (nothing but the captions changes) for 3 s or more at 0.5-4.5, 20.5-23.5 s, the longest 4.0 s of 30.0 s",
+     "sound: -14.0 LUFS, peak -1.9 dBFS",
+     "silent for a second or more at 25.3-30.0 s"
+    ],
+    "caption_lines": 14,
+    "kinds": {
+     "caption wrong": 2,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -1.9
+   }
+  },
+  {
+   "run": "product-demo-framx-r3",
+   "task": "product-demo",
+   "arm": "framx",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T13:41:49+00:00",
+   "seconds": 1002.7,
+   "exit": 0,
+   "turns": 58,
+   "tool_calls": 57,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 3,
+    "Bash": 6,
+    "mcp__framx__transcript": 2,
+    "mcp__framx__shots": 1,
+    "mcp__framx__frames": 16,
+    "mcp__framx__narrate": 2,
+    "Bash:ffmpeg": 3,
+    "Bash:python": 9,
+    "mcp__framx__render": 7,
+    "Read": 1,
+    "Edit": 1,
+    "mcp__framx__check_video": 3
+   },
+   "tokens_in": 7907025,
+   "tokens_out": 99475,
+   "notional_usd": 2.7883481,
+   "load": [
+    4.05,
+    2.78
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 6,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 16.7,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 28.9,
+    "findings": [
+     "wrong caption words: 12.90-17.30 \"Large On a box\" shows \"on\" where Whisper heard \"and add an end card title preview the changes\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "wrong caption words: 24.60-26.40 \"Check again\" shows \"again\" where Whisper heard \"before you post and play the result\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 17 caption lines against 65 spoken words; cuts at 4.10, 7.50, 26.40",
+     "dismissed: 1 flags where the second listen heard the caption's words, 0 OCR misreads",
+     "second listens by Apple's speech model, on this Mac",
+     "sound: -14.1 LUFS, peak -1.4 dBFS",
+     "silent for a second or more at 2.8-4.5, 6.9-7.9, 15.3-16.5, 25.5-26.5, 27.6-30.0 s"
+    ],
+    "caption_lines": 17,
+    "kinds": {
+     "caption wrong": 2,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.1,
+    "peak": -1.4
+   }
+  },
+  {
+   "run": "product-teaser-bare",
+   "task": "product-teaser",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T17:09:49+00:00",
+   "seconds": 378.7,
+   "exit": 0,
+   "turns": 42,
+   "tool_calls": 38,
+   "tools": {
+    "Bash": 1,
+    "Bash:ffmpeg": 19,
+    "Read": 16,
+    "Bash:python": 2
+   },
+   "tokens_in": 1799908,
+   "tokens_out": 30672,
+   "notional_usd": 0.8167099,
+   "load": [
+    2.09,
+    2.38
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 6.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 12.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 14.2,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 1 spoken words",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "sound: -16.3 LUFS, peak -1.7 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.3,
+    "peak": -1.7,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "product-teaser-v0.3.0",
+   "task": "product-teaser",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T16:59:33+00:00",
+   "seconds": 614.8,
+   "exit": 0,
+   "turns": 51,
+   "tool_calls": 46,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 2,
+    "mcp__vidx__index_video": 1,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__shots": 8,
+    "mcp__vidx__transcript": 1,
+    "mcp__vidx__frames": 5,
+    "Bash": 3,
+    "Read": 6,
+    "TaskStop": 1,
+    "Bash:ffmpeg": 9,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__check_video": 2
+   },
+   "tokens_in": 3026161,
+   "tokens_out": 50334,
+   "notional_usd": 1.2895560000000001,
+   "load": [
+    1.2,
+    2.09
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 10.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 12.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 12.7,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 1 spoken words",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "sound: -14.2 LUFS, peak -0.9 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.2,
+    "peak": -0.9,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "product-teaser-framx",
+   "task": "product-teaser",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T17:16:08+00:00",
+   "seconds": 412.1,
+   "exit": 0,
+   "turns": 40,
+   "tool_calls": 39,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 1,
+    "mcp__framx__music": 1,
+    "mcp__framx__shots": 3,
+    "mcp__framx__transcript": 1,
+    "mcp__framx__frames": 11,
+    "Bash:ffmpeg": 6,
+    "Read": 2,
+    "mcp__framx__render": 7,
+    "mcp__framx__check_video": 2,
+    "Bash": 1
+   },
+   "tokens_in": 2791385,
+   "tokens_out": 38979,
+   "notional_usd": 1.1103037999999996,
+   "load": [
+    2.27,
+    2.0
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 3,
+    "dry_run": 0
+   },
+   "framx_tools_offered": 19,
+   "minutes": 6.9,
+   "score": {
+    "delivered": true,
+    "size": [
+     1080,
+     1920
+    ],
+    "size_ok": true,
+    "seconds": 12.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.1,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 1 spoken words",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "sound: -14.2 LUFS, peak -0.9 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.2,
+    "peak": -0.9,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-bare",
+   "task": "hybrid-drawing",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T08:20:31+00:00",
+   "seconds": 1774.4,
+   "exit": 0,
+   "turns": 68,
+   "tool_calls": 67,
+   "tools": {
+    "Bash": 2,
+    "Bash:ffmpeg": 42,
+    "Bash:python": 9,
+    "Read": 14
+   },
+   "tokens_in": 7855222,
+   "tokens_out": 139138,
+   "notional_usd": 2.9550945000000004,
+   "load": [
+    1.58,
+    3.17
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 8,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 29.6,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.5,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 6 caption lines against 56 spoken words; cuts at 4.53, 14.00",
+     "exposure jumps at cuts: 4.53 s (4.03-5.03 s): darker, mean luma 0.53 to 0.11; 14.00 s (13.50-14.50 s): brighter, mean luma 0.11 to 0.52",
+     "sound: -16.5 LUFS, peak -1.4 dBFS"
+    ],
+    "caption_lines": 6,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.5,
+    "peak": -1.4,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-bare-r2",
+   "task": "hybrid-drawing",
+   "arm": "bare",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T11:30:27+00:00",
+   "seconds": 1072.0,
+   "exit": 0,
+   "turns": 59,
+   "tool_calls": 57,
+   "tools": {
+    "Bash": 2,
+    "Bash:ffmpeg": 29,
+    "Bash:python": 7,
+    "Read": 17,
+    "Write": 1,
+    "Edit": 1
+   },
+   "tokens_in": 6104518,
+   "tokens_out": 115043,
+   "notional_usd": 2.4373472999999994,
+   "load": [
+    1.57,
+    1.54
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 17.9,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.3,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 12 caption lines against 66 spoken words; cuts at 1.67, 5.03, 8.97, 11.83, 13.40",
+     "exposure jumps at cuts: 1.67 s (1.17-2.17 s): brighter, mean luma 0.11 to 0.54; 5.03 s (4.53-5.53 s): darker, mean luma 0.54 to 0.10; 8.97 s (8.47-9.47 s): brighter, mean luma 0.12 to 0.53; 11.83 s (11.33-12.33 s): darker, mean luma 0.53 to 0.11; 13.40 s (12.90-13.90 s): brighter, mean luma 0.11 to 0.53",
+     "sound: -16.3 LUFS, peak -1.2 dBFS"
+    ],
+    "caption_lines": 12,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.3,
+    "peak": -1.2,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-bare-r3",
+   "task": "hybrid-drawing",
+   "arm": "bare",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T15:00:49+00:00",
+   "seconds": 1112.5,
+   "exit": 0,
+   "turns": 67,
+   "tool_calls": 66,
+   "tools": {
+    "Bash": 4,
+    "Bash:ffmpeg": 29,
+    "Bash:python": 12,
+    "Read": 19,
+    "Write": 1,
+    "Edit": 1
+   },
+   "tokens_in": 6431419,
+   "tokens_out": 113086,
+   "notional_usd": 2.4467113999999994,
+   "load": [
+    1.81,
+    1.39
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 18.5,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.8,
+    "findings": [
+     "speech stops abruptly at 4.15 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 8 caption lines against 66 spoken words; cuts at 8.47",
+     "picture still (nothing but the captions changes) for 3 s or more at 9.0-12.0 s, the longest 3.0 s of 18.0 s",
+     "exposure jumps at cuts: 8.47 s (7.97-8.97 s): brighter, mean luma 0.11 to 0.48",
+     "sound: -16.0 LUFS, peak -1.5 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -16.0,
+    "peak": -1.5,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-v0.3.0",
+   "task": "hybrid-drawing",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T08:13:08+00:00",
+   "seconds": 442.1,
+   "exit": 0,
+   "turns": 29,
+   "tool_calls": 28,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 2,
+    "mcp__vidx__frames": 7,
+    "Read": 2,
+    "mcp__vidx__search": 1,
+    "mcp__vidx__transcript": 1,
+    "Bash:ffmpeg": 2,
+    "mcp__vidx__plan_cuts": 2,
+    "mcp__vidx__render": 5,
+    "mcp__vidx__check_video": 3
+   },
+   "tokens_in": 1227810,
+   "tokens_out": 44298,
+   "notional_usd": 0.9114901999999999,
+   "load": [
+    2.3,
+    1.58
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 7.4,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.0,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 8 caption lines against 76 spoken words; cuts at 4.20, 7.40, 13.23",
+     "exposure jumps at cuts: 4.20 s (3.70-4.70 s): brighter, mean luma 0.10 to 0.53; 7.40 s (6.90-7.90 s): darker, mean luma 0.54 to 0.12; 13.23 s (12.73-13.73 s): brighter, mean luma 0.13 to 0.53",
+     "sound: -14.4 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.4,
+    "peak": -1.0,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-v0.3.0-r2",
+   "task": "hybrid-drawing",
+   "arm": "v0.3.0",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T11:21:13+00:00",
+   "seconds": 553.6,
+   "exit": 0,
+   "turns": 36,
+   "tool_calls": 35,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 2,
+    "Bash": 1,
+    "mcp__vidx__search": 1,
+    "Bash:ffmpeg": 9,
+    "mcp__vidx__transcript": 2,
+    "mcp__vidx__frames": 5,
+    "Read": 2,
+    "mcp__vidx__plan_cuts": 1,
+    "mcp__vidx__fix_words": 1,
+    "mcp__vidx__render": 5,
+    "mcp__vidx__check_video": 3
+   },
+   "tokens_in": 1730231,
+   "tokens_out": 53235,
+   "notional_usd": 1.0726257999999997,
+   "load": [
+    4.01,
+    1.57
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 9.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.2,
+    "findings": [
+     "wrong caption words: 2.90-5.50 \"of a little girl who was in a drawing lesson.\" shows \"lesson\" where Whisper heard \"list and the\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage",
+     "speech stops abruptly at 5.51 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 10 caption lines against 67 spoken words; cuts at 9.53",
+     "second listens by Apple's speech model, on this Mac",
+     "exposure jumps at cuts: 9.53 s (9.03-10.03 s): brighter, mean luma 0.14 to 0.53",
+     "sound: -14.4 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 10,
+    "kinds": {
+     "caption wrong": 1,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.4,
+    "peak": -1.0,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-v0.3.0-r3",
+   "task": "hybrid-drawing",
+   "arm": "v0.3.0",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T14:55:40+00:00",
+   "seconds": 308.7,
+   "exit": 0,
+   "turns": 22,
+   "tool_calls": 21,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__index_video": 2,
+    "mcp__vidx__search": 1,
+    "mcp__vidx__frames": 4,
+    "Read": 2,
+    "mcp__vidx__transcript": 1,
+    "Bash:ffmpeg": 4,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 1
+   },
+   "tokens_in": 927104,
+   "tokens_out": 30068,
+   "notional_usd": 0.6592557000000002,
+   "load": [
+    3.03,
+    1.81
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 5.1,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 10.7,
+    "findings": [
+     "speech stops abruptly at 5.55 s, inside a word: a cut there ends mid-word; move it into the pause after the word"
+    ],
+    "ready": false,
+    "measurements": [
+     "checked 7 caption lines against 67 spoken words; cuts at 9.57",
+     "exposure jumps at cuts: 9.57 s (9.07-10.07 s): brighter, mean luma 0.12 to 0.53",
+     "sound: -14.4 LUFS, peak -0.8 dBFS"
+    ],
+    "caption_lines": 7,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 1,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.4,
+    "peak": -0.8,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-framx",
+   "task": "hybrid-drawing",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T08:02:53+00:00",
+   "seconds": 615.1,
+   "exit": 0,
+   "turns": 33,
+   "tool_calls": 32,
+   "tools": {
+    "ToolSearch": 2,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__index_video": 2,
+    "Bash": 2,
+    "Bash:ffmpeg": 3,
+    "mcp__framx__transcript": 2,
+    "Read": 2,
+    "mcp__framx__frames": 6,
+    "mcp__framx__plan_cuts": 2,
+    "TaskStop": 1,
+    "ReadMcpResourceTool": 2,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 2
+   },
+   "tokens_in": 1381644,
+   "tokens_out": 40357,
+   "notional_usd": 0.9068659000000001,
+   "load": [
+    1.67,
+    2.3
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 10.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.6,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 8 caption lines against 80 spoken words",
+     "sound: -14.3 LUFS, peak -0.7 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -0.7,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-framx-r2",
+   "task": "hybrid-drawing",
+   "arm": "framx",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T11:13:34+00:00",
+   "seconds": 458.4,
+   "exit": 0,
+   "turns": 26,
+   "tool_calls": 25,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 1,
+    "Bash": 2,
+    "mcp__framx__search": 1,
+    "mcp__framx__transcript": 1,
+    "mcp__framx__shots": 2,
+    "Bash:ffmpeg": 2,
+    "Read": 4,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 3,
+    "mcp__framx__check_video": 2,
+    "mcp__framx__frames": 3
+   },
+   "tokens_in": 1150024,
+   "tokens_out": 33926,
+   "notional_usd": 0.7758234,
+   "load": [
+    3.96,
+    4.01
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 7.6,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.1,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 8 caption lines against 76 spoken words; cuts at 9.80",
+     "exposure jumps at cuts: 9.80 s (9.30-10.30 s): brighter, mean luma 0.13 to 0.53",
+     "sound: -14.4 LUFS, peak -0.8 dBFS"
+    ],
+    "caption_lines": 8,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.4,
+    "peak": -0.8,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "hybrid-drawing-framx-r3",
+   "task": "hybrid-drawing",
+   "arm": "framx",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T14:47:48+00:00",
+   "seconds": 471.6,
+   "exit": 0,
+   "turns": 30,
+   "tool_calls": 29,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__index_video": 2,
+    "Bash": 1,
+    "mcp__framx__search": 1,
+    "mcp__framx__transcript": 1,
+    "mcp__framx__frames": 6,
+    "Bash:ffmpeg": 6,
+    "Read": 2,
+    "mcp__framx__plan_cuts": 1,
+    "mcp__framx__render": 3,
+    "Bash:python": 1,
+    "mcp__framx__check_video": 2
+   },
+   "tokens_in": 1472896,
+   "tokens_out": 36435,
+   "notional_usd": 0.8411483000000002,
+   "load": [
+    2.47,
+    3.03
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 7.9,
+   "score": {
+    "delivered": true,
+    "size": [
+     1280,
+     720
+    ],
+    "size_ok": true,
+    "seconds": 18.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 11.1,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 7 caption lines against 72 spoken words; cuts at 4.77, 7.00, 12.70",
+     "exposure jumps at cuts: 4.77 s (4.27-5.27 s): brighter, mean luma 0.12 to 0.53; 7.00 s (6.50-7.50 s): darker, mean luma 0.54 to 0.12; 12.70 s (12.20-13.20 s): brighter, mean luma 0.12 to 0.53",
+     "sound: -14.3 LUFS, peak -1.0 dBFS"
+    ],
+    "caption_lines": 7,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.3,
+    "peak": -1.0,
+    "edge_cut_s": 0.0,
+    "face_cut_s": 0.0
+   }
+  },
+  {
+   "run": "montage-song-bare",
+   "task": "montage-song",
+   "arm": "bare",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T09:12:16+00:00",
+   "seconds": 1153.9,
+   "exit": 0,
+   "turns": 127,
+   "tool_calls": 126,
+   "tools": {
+    "Bash": 1,
+    "Bash:ffmpeg": 25,
+    "Bash:python": 32,
+    "Read": 65,
+    "Edit": 2,
+    "Write": 1
+   },
+   "tokens_in": 12465432,
+   "tokens_out": 112898,
+   "notional_usd": 3.3392120000000003,
+   "load": [
+    3.02,
+    2.61
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 19.2,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 17.3,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 1.97, 3.93, 5.90, 7.87, 9.83, 10.83, 11.80, 15.73, 18.70, 21.63, 22.13, 22.63, 23.10, 23.60, 25.57",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 1.97 s (1.47-2.47 s): bluer by 0.06; 7.87 s (7.37-8.37 s): brighter, mean luma 0.15 to 0.49; 9.83 s (9.33-10.33 s): bluer by 0.06; 11.80 s (11.30-12.30 s): yellower by 0.09; 15.73 s (15.23-16.23 s): bluer by 0.06; 18.70 s (18.20-19.20 s): yellower by 0.09; 21.63 s (21.13-22.13 s): bluer by 0.11; 22.13 s (21.63-22.63 s): brighter, mean luma 0.36 to 0.62 and yellower by 0.05",
+     "sound: -15.0 LUFS, peak -1.5 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -15.0,
+    "peak": -1.5,
+    "cuts": 15,
+    "beat_offsets": [
+     0.011,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.026,
+     0.01,
+     0.009,
+     0.026,
+     0.008,
+     0.017,
+     0.025,
+     0.0,
+     0.008,
+     0.009
+    ],
+    "on_beat": 15
+   }
+  },
+  {
+   "run": "montage-song-bare-r2",
+   "task": "montage-song",
+   "arm": "bare",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T11:59:37+00:00",
+   "seconds": 1147.3,
+   "exit": 0,
+   "turns": 101,
+   "tool_calls": 100,
+   "tools": {
+    "Bash": 10,
+    "Bash:ffmpeg": 28,
+    "Bash:python": 14,
+    "Read": 47,
+    "Write": 1
+   },
+   "tokens_in": 9875732,
+   "tokens_out": 122250,
+   "notional_usd": 3.213045300000001,
+   "load": [
+    3.89,
+    6.07
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 5,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 19.1,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 17.3,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 1 spoken words; cuts at 1.97, 3.93, 5.90, 6.90, 7.37, 7.87, 8.37, 10.33, 12.30, 14.27, 15.00, 17.20, 18.20, 19.17, 20.17, 21.13, 22.13, 25.57, 28.03",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 7.87 s (7.37-8.37 s): brighter, mean luma 0.29 to 0.50; 10.33 s (9.83-10.83 s): darker, mean luma 0.56 to 0.30; 17.20 s (16.70-17.70 s): yellower by 0.10; 20.17 s (19.67-20.67 s): greener by 0.09; 21.13 s (20.63-21.63 s): bluer by 0.09; 25.57 s (25.07-26.07 s): greener by 0.10; 28.03 s (27.53-28.53 s): redder by 0.11",
+     "sound: -14.0 LUFS, peak -1.8 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -1.8,
+    "cuts": 19,
+    "beat_offsets": [
+     0.01,
+     0.011,
+     0.011,
+     0.006,
+     0.019,
+     0.011,
+     0.003,
+     0.004,
+     0.004,
+     0.004,
+     0.237,
+     0.022,
+     0.005,
+     0.022,
+     0.005,
+     0.023,
+     0.007,
+     0.015,
+     0.008
+    ],
+    "on_beat": 18
+   }
+  },
+  {
+   "run": "montage-song-bare-r3",
+   "task": "montage-song",
+   "arm": "bare",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T15:28:18+00:00",
+   "seconds": 1175.4,
+   "exit": 0,
+   "turns": 98,
+   "tool_calls": 97,
+   "tools": {
+    "Bash": 1,
+    "Bash:ffmpeg": 27,
+    "Bash:python": 28,
+    "bash": 1,
+    "Read": 37,
+    "Write": 2,
+    "Edit": 1
+   },
+   "tokens_in": 12801918,
+   "tokens_out": 112100,
+   "notional_usd": 3.366016000000001,
+   "load": [
+    3.56,
+    6.24
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 8,
+    "range": 0
+   },
+   "framx_tools_offered": 0,
+   "minutes": 19.6,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 17.6,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 1.00, 1.97, 2.97, 3.93, 4.93, 5.90, 9.83, 10.83, 12.80, 13.77, 14.77, 16.23, 16.73, 17.20, 17.70, 18.70, 19.67, 20.17, 20.67, 21.13, 21.63, 22.13, 22.63, 23.10, 23.60, 25.57, 27.53",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 5.90 s (5.40-6.40 s): yellower by 0.08; 9.83 s (9.33-10.33 s): bluer by 0.05; 12.80 s (12.30-13.30 s): yellower by 0.05; 13.77 s (13.27-14.27 s): yellower by 0.08; 14.77 s (14.27-15.27 s): bluer by 0.07; 16.23 s (15.73-16.73 s): bluer by 0.09; 17.20 s (16.73-17.70 s): yellower by 0.07; 19.67 s (19.17-20.17 s): yellower by 0.11",
+     "sound: -14.4 LUFS, peak -2.5 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.4,
+    "peak": -2.5,
+    "cuts": 27,
+    "beat_offsets": [
+     0.017,
+     0.001,
+     0.018,
+     0.0,
+     0.017,
+     0.001,
+     0.002,
+     0.019,
+     0.02,
+     0.004,
+     0.021,
+     0.012,
+     0.021,
+     0.004,
+     0.005,
+     0.022,
+     0.006,
+     0.014,
+     0.023,
+     0.003,
+     0.006,
+     0.014,
+     0.023,
+     0.002,
+     0.006,
+     0.007,
+     0.007
+    ],
+    "on_beat": 27
+   }
+  },
+  {
+   "run": "montage-song-v0.3.0",
+   "task": "montage-song",
+   "arm": "v0.3.0",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T09:03:51+00:00",
+   "seconds": 504.7,
+   "exit": 0,
+   "turns": 45,
+   "tool_calls": 44,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__music": 2,
+    "mcp__vidx__index_video": 3,
+    "mcp__vidx__shots": 14,
+    "Bash:ffmpeg": 5,
+    "mcp__vidx__frames": 11,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__check_video": 2
+   },
+   "tokens_in": 2951355,
+   "tokens_out": 51843,
+   "notional_usd": 1.4432178999999996,
+   "load": [
+    3.21,
+    3.02
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 8.4,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 29.97,
+    "length_off": -0.03,
+    "length_ok": true,
+    "check_s": 16.2,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 1 spoken words; cuts at 1.97, 3.93, 4.47, 4.67, 5.07, 7.87, 9.83, 11.80, 12.80, 13.77, 14.77, 16.73, 17.70, 18.70, 19.67, 24.10, 27.03",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 3.93 s (3.43-4.43 s): darker, mean luma 0.47 to 0.23; 9.83 s (9.33-10.33 s): darker, mean luma 0.45 to 0.19; 11.80 s (11.30-12.30 s): brighter, mean luma 0.19 to 0.41; 13.77 s (13.27-14.27 s): yellower by 0.09; 19.67 s (19.17-20.17 s): yellower by 0.13; 24.10 s (23.60-24.60 s): bluer by 0.09; 27.03 s (26.53-27.53 s): yellower by 0.06",
+     "sound: -14.0 LUFS, peak -2.4 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.4,
+    "cuts": 17,
+    "beat_offsets": [
+     0.012,
+     0.011,
+     0.032,
+     0.232,
+     0.141,
+     0.007,
+     0.006,
+     0.004,
+     0.014,
+     0.002,
+     0.016,
+     0.017,
+     0.001,
+     0.019,
+     0.003,
+     0.015,
+     0.001
+    ],
+    "on_beat": 15
+   }
+  },
+  {
+   "run": "montage-song-v0.3.0-r2",
+   "task": "montage-song",
+   "arm": "v0.3.0",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T12:18:44+00:00",
+   "seconds": 641.3,
+   "exit": 0,
+   "turns": 51,
+   "tool_calls": 50,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 2,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__index_video": 3,
+    "mcp__vidx__transcript": 3,
+    "mcp__vidx__shots": 14,
+    "mcp__vidx__frames": 14,
+    "Bash:ffmpeg": 3,
+    "Bash:python": 3,
+    "mcp__vidx__render": 3,
+    "mcp__vidx__check_video": 2
+   },
+   "tokens_in": 4164153,
+   "tokens_out": 64431,
+   "notional_usd": 1.7689852999999998,
+   "load": [
+    6.07,
+    2.06
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 10.7,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 15.9,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 1.97, 3.93, 5.90, 7.87, 8.87, 9.83, 10.83, 11.80, 12.80, 15.73, 17.70, 18.70, 20.17, 20.67, 21.13, 21.63, 23.60, 27.53",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 5.90 s (5.40-6.40 s): yellower by 0.07; 7.87 s (7.37-8.37 s): bluer by 0.09; 10.83 s (10.33-11.33 s): bluer by 0.12; 11.80 s (11.30-12.30 s): redder by 0.07; 12.80 s (12.30-13.30 s): brighter, mean luma 0.39 to 0.63; 15.73 s (15.23-16.23 s): bluer by 0.06; 17.70 s (17.20-18.20 s): redder by 0.07; 18.70 s (18.20-19.20 s): greener by 0.07",
+     "sound: -14.0 LUFS, peak -2.0 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -2.0,
+    "cuts": 18,
+    "beat_offsets": [
+     0.008,
+     0.009,
+     0.008,
+     0.007,
+     0.01,
+     0.008,
+     0.009,
+     0.007,
+     0.01,
+     0.007,
+     0.006,
+     0.011,
+     0.003,
+     0.011,
+     0.014,
+     0.006,
+     0.005,
+     0.005
+    ],
+    "on_beat": 18
+   }
+  },
+  {
+   "run": "montage-song-v0.3.0-r3",
+   "task": "montage-song",
+   "arm": "v0.3.0",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T15:19:22+00:00",
+   "seconds": 534.7,
+   "exit": 0,
+   "turns": 45,
+   "tool_calls": 44,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__vidx__profile": 1,
+    "mcp__vidx__media": 1,
+    "mcp__vidx__music": 1,
+    "mcp__vidx__index_video": 3,
+    "Bash:ffmpeg": 4,
+    "Bash:python": 1,
+    "mcp__vidx__transcript": 3,
+    "mcp__vidx__shots": 9,
+    "mcp__vidx__frames": 13,
+    "mcp__vidx__render": 4,
+    "mcp__vidx__check_video": 3
+   },
+   "tokens_in": 2906149,
+   "tokens_out": 49486,
+   "notional_usd": 1.3592282,
+   "load": [
+    1.39,
+    3.56
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 3,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 8.9,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.03,
+    "length_off": 0.03,
+    "length_ok": true,
+    "check_s": 16.5,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 4.47, 6.43, 7.40, 8.40, 9.37, 10.37, 11.33, 12.33, 13.30, 13.80, 14.30, 15.77, 16.27, 17.33, 19.57, 20.20, 22.17, 23.13, 24.13, 26.10, 28.07",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 6.43 s (5.93-6.93 s): yellower by 0.05; 7.40 s (6.90-7.90 s): greener by 0.08; 8.40 s (7.90-8.90 s): bluer by 0.11; 9.37 s (8.87-9.87 s): brighter, mean luma 0.33 to 0.57; 11.33 s (10.83-11.83 s): bluer by 0.07; 13.80 s (13.30-14.30 s): brighter, mean luma 0.30 to 0.53; 15.77 s (15.27-16.27 s): bluer by 0.09; 16.27 s (15.77-16.77 s): darker, mean luma 0.67 to 0.46",
+     "sound: -14.0 LUFS, peak -1.9 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -1.9,
+    "cuts": 21,
+    "beat_offsets": [
+     0.018,
+     0.017,
+     0.0,
+     0.016,
+     0.001,
+     0.015,
+     0.003,
+     0.013,
+     0.004,
+     0.005,
+     0.013,
+     0.004,
+     0.012,
+     0.094,
+     0.132,
+     0.009,
+     0.009,
+     0.009,
+     0.007,
+     0.006,
+     0.005
+    ],
+    "on_beat": 19
+   }
+  },
+  {
+   "run": "montage-song-framx",
+   "task": "montage-song",
+   "arm": "framx",
+   "repeat": 1,
+   "development": false,
+   "started": "2026-12-05T08:50:06+00:00",
+   "seconds": 824.3,
+   "exit": 0,
+   "turns": 58,
+   "tool_calls": 57,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 2,
+    "mcp__framx__music": 1,
+    "mcp__framx__index_video": 3,
+    "mcp__framx__shots": 24,
+    "mcp__framx__transcript": 3,
+    "Bash:ffmpeg": 4,
+    "mcp__framx__render": 7,
+    "mcp__framx__frames": 6,
+    "mcp__framx__check_video": 4,
+    "Bash": 1
+   },
+   "tokens_in": 5381440,
+   "tokens_out": 81265,
+   "notional_usd": 2.1891030999999996,
+   "load": [
+    3.17,
+    3.21
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 5,
+    "range": 0,
+    "dry_run": 2
+   },
+   "framx_tools_offered": 19,
+   "minutes": 13.7,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 16.7,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 1.00, 2.50, 4.47, 6.43, 7.37, 8.40, 9.37, 10.37, 11.33, 12.33, 12.80, 13.30, 13.80, 14.30, 14.77, 15.77, 16.27, 19.20, 20.20, 22.17, 24.13, 26.10",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 6.43 s (5.93-6.93 s): darker, mean luma 0.55 to 0.32; 9.37 s (8.87-9.87 s): yellower by 0.07; 10.37 s (9.87-10.87 s): bluer by 0.07; 11.33 s (10.83-11.83 s): yellower by 0.08; 12.33 s (11.83-12.80 s): redder by 0.08; 12.80 s (12.33-13.30 s): darker, mean luma 0.54 to 0.29 and bluer by 0.10; 13.80 s (13.30-14.30 s): yellower by 0.11; 14.30 s (13.80-14.77 s): bluer by 0.12",
+     "sound: -14.0 LUFS, peak -1.8 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -1.8,
+    "cuts": 22,
+    "beat_offsets": [
+     0.007,
+     0.018,
+     0.017,
+     0.015,
+     0.034,
+     0.015,
+     0.002,
+     0.014,
+     0.004,
+     0.013,
+     0.012,
+     0.004,
+     0.004,
+     0.012,
+     0.013,
+     0.003,
+     0.011,
+     0.007,
+     0.009,
+     0.009,
+     0.007,
+     0.006
+    ],
+    "on_beat": 22
+   }
+  },
+  {
+   "run": "montage-song-framx-r2",
+   "task": "montage-song",
+   "arm": "framx",
+   "repeat": 2,
+   "development": false,
+   "started": "2026-12-05T11:48:19+00:00",
+   "seconds": 677.0,
+   "exit": 0,
+   "turns": 56,
+   "tool_calls": 55,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 1,
+    "mcp__framx__music": 1,
+    "mcp__framx__index_video": 3,
+    "mcp__framx__shots": 21,
+    "mcp__framx__transcript": 3,
+    "Bash:ffmpeg": 6,
+    "mcp__framx__frames": 8,
+    "Bash:python": 2,
+    "mcp__framx__render": 5,
+    "mcp__framx__check_video": 2,
+    "Bash": 1
+   },
+   "tokens_in": 4395543,
+   "tokens_out": 71108,
+   "notional_usd": 2.1173707999999998,
+   "load": [
+    1.54,
+    3.89
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 2,
+    "range": 0,
+    "dry_run": 2
+   },
+   "framx_tools_offered": 19,
+   "minutes": 11.3,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 17.1,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 1.97, 3.93, 5.90, 7.87, 8.87, 9.83, 10.83, 11.80, 12.30, 12.80, 13.27, 13.77, 14.77, 15.23, 16.23, 16.73, 17.37, 17.70, 18.20, 18.70, 19.20, 23.60, 25.57, 28.53",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 3.93 s (3.43-4.43 s): bluer by 0.09; 7.87 s (7.37-8.37 s): yellower by 0.05; 8.87 s (8.37-9.37 s): darker, mean luma 0.47 to 0.25; 9.83 s (9.33-10.33 s): brighter, mean luma 0.25 to 0.54; 12.30 s (11.80-12.80 s): greener by 0.07; 12.80 s (12.30-13.27 s): bluer by 0.09; 13.27 s (12.80-13.77 s): brighter, mean luma 0.29 to 0.50 and yellower by 0.11; 13.77 s (13.27-14.27 s): bluer by 0.09",
+     "sound: -14.0 LUFS, peak -1.6 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.0,
+    "peak": -1.6,
+    "cuts": 24,
+    "beat_offsets": [
+     0.009,
+     0.009,
+     0.008,
+     0.007,
+     0.01,
+     0.006,
+     0.011,
+     0.005,
+     0.003,
+     0.012,
+     0.013,
+     0.004,
+     0.013,
+     0.012,
+     0.005,
+     0.013,
+     0.156,
+     0.003,
+     0.006,
+     0.014,
+     0.023,
+     0.0,
+     0.001,
+     0.018
+    ],
+    "on_beat": 23
+   }
+  },
+  {
+   "run": "montage-song-framx-r3",
+   "task": "montage-song",
+   "arm": "framx",
+   "repeat": 3,
+   "development": false,
+   "started": "2026-12-05T15:47:54+00:00",
+   "seconds": 647.6,
+   "exit": 0,
+   "turns": 56,
+   "tool_calls": 55,
+   "tools": {
+    "ToolSearch": 1,
+    "mcp__framx__profile": 1,
+    "mcp__framx__media": 4,
+    "mcp__framx__music": 2,
+    "mcp__framx__index_video": 3,
+    "mcp__framx__shots": 26,
+    "mcp__framx__frames": 7,
+    "mcp__framx__render": 5,
+    "Bash:ffmpeg": 3,
+    "mcp__framx__check_video": 3
+   },
+   "tokens_in": 3469436,
+   "tokens_out": 63837,
+   "notional_usd": 1.6826268999999998,
+   "load": [
+    6.24,
+    3.78
+   ],
+   "claude_code": "2.1.311",
+   "renders": {
+    "full": 4,
+    "range": 0,
+    "dry_run": 1
+   },
+   "framx_tools_offered": 19,
+   "minutes": 10.8,
+   "score": {
+    "delivered": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "size_ok": true,
+    "seconds": 30.0,
+    "length_off": 0.0,
+    "length_ok": true,
+    "check_s": 17.3,
+    "findings": [],
+    "ready": true,
+    "measurements": [
+     "checked 0 caption lines against 2 spoken words; cuts at 2.47, 4.43, 6.40, 8.37, 10.33, 12.30, 13.27, 14.27, 15.23, 18.20, 18.70, 20.17, 22.13, 24.10",
+     "no text on screen read as captions of the speech; the check reads the frame from 55% of its height down",
+     "exposure jumps at cuts: 6.40 s (5.90-6.90 s): darker, mean luma 0.56 to 0.35; 13.27 s (12.77-13.77 s): brighter, mean luma 0.46 to 0.66; 14.27 s (13.77-14.77 s): darker, mean luma 0.67 to 0.40; 18.20 s (17.70-18.70 s): redder by 0.07; 18.70 s (18.20-19.20 s): yellower by 0.05; 20.17 s (19.67-20.67 s): redder by 0.08; 22.13 s (21.63-22.63 s): bluer by 0.06; 24.10 s (23.60-24.60 s): yellower by 0.07",
+     "sound: -14.1 LUFS, peak -1.4 dBFS"
+    ],
+    "caption_lines": 0,
+    "kinds": {
+     "caption wrong": 0,
+     "caption unsure": 0,
+     "unsettled": 0,
+     "past cut": 0,
+     "mid-word": 0,
+     "out of time": 0,
+     "distortion": 0,
+     "dead air": 0
+    },
+    "lufs": -14.1,
+    "peak": -1.4,
+    "cuts": 14,
+    "beat_offsets": [
+     0.239,
+     0.24,
+     0.241,
+     0.241,
+     0.242,
+     0.243,
+     0.233,
+     0.243,
+     0.231,
+     0.244,
+     0.236,
+     0.245,
+     0.246,
+     0.246
+    ],
+    "on_beat": 0
+   }
+  }
+ ],
+ "cells": {
+  "ted-linkedin": {
+   "bare": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 3,
+    "minutes": {
+     "median": 10.7,
+     "min": 8.2,
+     "max": 16.0
+    },
+    "tokens_in": {
+     "median": 3731222,
+     "min": 2726902,
+     "max": 4717872
+    },
+    "tokens_out": {
+     "median": 60866,
+     "min": 41550,
+     "max": 81664
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 2,
+     "max": 5
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 1,
+    "minutes": {
+     "median": 5.3,
+     "min": 3.8,
+     "max": 7.1
+    },
+    "tokens_in": {
+     "median": 935452,
+     "min": 850768,
+     "max": 1172413
+    },
+    "tokens_out": {
+     "median": 16062,
+     "min": 13823,
+     "max": 25177
+    },
+    "full_renders": {
+     "median": 4,
+     "min": 3,
+     "max": 4
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 0,
+     "min": 0,
+     "max": 1
+    }
+   },
+   "framx": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 1,
+    "minutes": {
+     "median": 6.1,
+     "min": 6.0,
+     "max": 8.5
+    },
+    "tokens_in": {
+     "median": 1083446,
+     "min": 929279,
+     "max": 1557253
+    },
+    "tokens_out": {
+     "median": 17411,
+     "min": 16196,
+     "max": 21802
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 3,
+     "max": 6
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 0,
+     "min": 0,
+     "max": 1
+    }
+   }
+  },
+  "mandarin-vertical": {
+   "bare": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 0,
+    "minutes": {
+     "median": 10.9,
+     "min": 10.9,
+     "max": 10.9
+    },
+    "tokens_in": {
+     "median": 3296666,
+     "min": 3296666,
+     "max": 3296666
+    },
+    "tokens_out": {
+     "median": 70146,
+     "min": 70146,
+     "max": 70146
+    },
+    "full_renders": {
+     "median": 4,
+     "min": 4,
+     "max": 4
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 2.5,
+     "min": 2.5,
+     "max": 2.5
+    },
+    "tokens_in": {
+     "median": 630378,
+     "min": 630378,
+     "max": 630378
+    },
+    "tokens_out": {
+     "median": 12561,
+     "min": 12561,
+     "max": 12561
+    },
+    "full_renders": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    }
+   },
+   "framx": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 3.8,
+     "min": 3.8,
+     "max": 3.8
+    },
+    "tokens_in": {
+     "median": 750916,
+     "min": 750916,
+     "max": 750916
+    },
+    "tokens_out": {
+     "median": 18525,
+     "min": 18525,
+     "max": 18525
+    },
+    "full_renders": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   }
+  },
+  "sports-montage": {
+   "bare": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 13.5,
+     "min": 13.5,
+     "max": 13.5
+    },
+    "tokens_in": {
+     "median": 6966007,
+     "min": 6966007,
+     "max": 6966007
+    },
+    "tokens_out": {
+     "median": 76947,
+     "min": 76947,
+     "max": 76947
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 3,
+     "max": 3
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 6.2,
+     "min": 6.2,
+     "max": 6.2
+    },
+    "tokens_in": {
+     "median": 2225264,
+     "min": 2225264,
+     "max": 2225264
+    },
+    "tokens_out": {
+     "median": 39165,
+     "min": 39165,
+     "max": 39165
+    },
+    "full_renders": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   },
+   "framx": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 9.2,
+     "min": 9.2,
+     "max": 9.2
+    },
+    "tokens_in": {
+     "median": 3228632,
+     "min": 3228632,
+     "max": 3228632
+    },
+    "tokens_out": {
+     "median": 53619,
+     "min": 53619,
+     "max": 53619
+    },
+    "full_renders": {
+     "median": 4,
+     "min": 4,
+     "max": 4
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   }
+  },
+  "kinetic-data": {
+   "bare": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 15.3,
+     "min": 15.3,
+     "max": 15.3
+    },
+    "tokens_in": {
+     "median": 4267927,
+     "min": 4267927,
+     "max": 4267927
+    },
+    "tokens_out": {
+     "median": 103030,
+     "min": 103030,
+     "max": 103030
+    },
+    "full_renders": {
+     "median": 6,
+     "min": 6,
+     "max": 6
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 10.2,
+     "min": 10.2,
+     "max": 10.2
+    },
+    "tokens_in": {
+     "median": 3166126,
+     "min": 3166126,
+     "max": 3166126
+    },
+    "tokens_out": {
+     "median": 74271,
+     "min": 74271,
+     "max": 74271
+    },
+    "full_renders": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   },
+   "framx": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 13.3,
+     "min": 13.3,
+     "max": 13.3
+    },
+    "tokens_in": {
+     "median": 4016169,
+     "min": 4016169,
+     "max": 4016169
+    },
+    "tokens_out": {
+     "median": 96996,
+     "min": 96996,
+     "max": 96996
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 3,
+     "max": 3
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   }
+  },
+  "hybrid-dance": {
+   "bare": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 12.6,
+     "min": 12.6,
+     "max": 12.6
+    },
+    "tokens_in": {
+     "median": 3819082,
+     "min": 3819082,
+     "max": 3819082
+    },
+    "tokens_out": {
+     "median": 77236,
+     "min": 77236,
+     "max": 77236
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 3,
+     "max": 3
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 0,
+    "minutes": {
+     "median": 12.8,
+     "min": 12.8,
+     "max": 12.8
+    },
+    "tokens_in": {
+     "median": 2969601,
+     "min": 2969601,
+     "max": 2969601
+    },
+    "tokens_out": {
+     "median": 82997,
+     "min": 82997,
+     "max": 82997
+    },
+    "full_renders": {
+     "median": 5,
+     "min": 5,
+     "max": 5
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    }
+   },
+   "framx": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 9.7,
+     "min": 9.7,
+     "max": 9.7
+    },
+    "tokens_in": {
+     "median": 1601611,
+     "min": 1601611,
+     "max": 1601611
+    },
+    "tokens_out": {
+     "median": 50295,
+     "min": 50295,
+     "max": 50295
+    },
+    "full_renders": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    }
+   }
+  },
+  "explainer-savings": {
+   "bare": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 1,
+    "minutes": {
+     "median": 15.5,
+     "min": 10.2,
+     "max": 18.6
+    },
+    "tokens_in": {
+     "median": 5422468,
+     "min": 3022433,
+     "max": 7788501
+    },
+    "tokens_out": {
+     "median": 100112,
+     "min": 70563,
+     "max": 114750
+    },
+    "full_renders": {
+     "median": 6,
+     "min": 4,
+     "max": 7
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 1,
+    "minutes": {
+     "median": 11.7,
+     "min": 10.6,
+     "max": 13.1
+    },
+    "tokens_in": {
+     "median": 3426271,
+     "min": 3083687,
+     "max": 4488662
+    },
+    "tokens_out": {
+     "median": 74445,
+     "min": 66734,
+     "max": 92915
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 2,
+     "max": 4
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 0,
+     "min": 0,
+     "max": 2
+    }
+   },
+   "framx": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 3,
+    "minutes": {
+     "median": 12.2,
+     "min": 10.1,
+     "max": 13.2
+    },
+    "tokens_in": {
+     "median": 4918195,
+     "min": 2983759,
+     "max": 5300843
+    },
+    "tokens_out": {
+     "median": 71703,
+     "min": 67066,
+     "max": 76217
+    },
+    "full_renders": {
+     "median": 4,
+     "min": 2,
+     "max": 5
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   }
+  },
+  "product-demo": {
+   "bare": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 0,
+    "minutes": {
+     "median": 18.3,
+     "min": 15.3,
+     "max": 28.3
+    },
+    "tokens_in": {
+     "median": 10465291,
+     "min": 8273580,
+     "max": 19494532
+    },
+    "tokens_out": {
+     "median": 101328,
+     "min": 84689,
+     "max": 136022
+    },
+    "full_renders": {
+     "median": 7,
+     "min": 2,
+     "max": 7
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 0,
+    "minutes": {
+     "median": 17.2,
+     "min": 16.1,
+     "max": 21.0
+    },
+    "tokens_in": {
+     "median": 8083048,
+     "min": 4861764,
+     "max": 8284940
+    },
+    "tokens_out": {
+     "median": 97738,
+     "min": 84818,
+     "max": 130003
+    },
+    "full_renders": {
+     "median": 6,
+     "min": 4,
+     "max": 6
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 3
+    }
+   },
+   "framx": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 0,
+    "minutes": {
+     "median": 16.7,
+     "min": 15.5,
+     "max": 22.0
+    },
+    "tokens_in": {
+     "median": 7907025,
+     "min": 5488487,
+     "max": 11747712
+    },
+    "tokens_out": {
+     "median": 99475,
+     "min": 89504,
+     "max": 136434
+    },
+    "full_renders": {
+     "median": 6,
+     "min": 5,
+     "max": 6
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 0,
+     "max": 2
+    }
+   }
+  },
+  "product-teaser": {
+   "bare": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 6.3,
+     "min": 6.3,
+     "max": 6.3
+    },
+    "tokens_in": {
+     "median": 1799908,
+     "min": 1799908,
+     "max": 1799908
+    },
+    "tokens_out": {
+     "median": 30672,
+     "min": 30672,
+     "max": 30672
+    },
+    "full_renders": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 10.2,
+     "min": 10.2,
+     "max": 10.2
+    },
+    "tokens_in": {
+     "median": 3026161,
+     "min": 3026161,
+     "max": 3026161
+    },
+    "tokens_out": {
+     "median": 50334,
+     "min": 50334,
+     "max": 50334
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 3,
+     "max": 3
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   },
+   "framx": {
+    "runs": 1,
+    "delivered": 1,
+    "ready": 1,
+    "minutes": {
+     "median": 6.9,
+     "min": 6.9,
+     "max": 6.9
+    },
+    "tokens_in": {
+     "median": 2791385,
+     "min": 2791385,
+     "max": 2791385
+    },
+    "tokens_out": {
+     "median": 38979,
+     "min": 38979,
+     "max": 38979
+    },
+    "full_renders": {
+     "median": 4,
+     "min": 4,
+     "max": 4
+    },
+    "range_previews": {
+     "median": 3,
+     "min": 3,
+     "max": 3
+    },
+    "dry_runs": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    }
+   }
+  },
+  "hybrid-drawing": {
+   "bare": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 2,
+    "minutes": {
+     "median": 18.5,
+     "min": 17.9,
+     "max": 29.6
+    },
+    "tokens_in": {
+     "median": 6431419,
+     "min": 6104518,
+     "max": 7855222
+    },
+    "tokens_out": {
+     "median": 115043,
+     "min": 113086,
+     "max": 139138
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 3,
+     "max": 8
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 1,
+    "minutes": {
+     "median": 7.4,
+     "min": 5.1,
+     "max": 9.2
+    },
+    "tokens_in": {
+     "median": 1227810,
+     "min": 927104,
+     "max": 1730231
+    },
+    "tokens_out": {
+     "median": 44298,
+     "min": 30068,
+     "max": 53235
+    },
+    "full_renders": {
+     "median": 4,
+     "min": 2,
+     "max": 4
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   },
+   "framx": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 3,
+    "minutes": {
+     "median": 7.9,
+     "min": 7.6,
+     "max": 10.3
+    },
+    "tokens_in": {
+     "median": 1381644,
+     "min": 1150024,
+     "max": 1472896
+    },
+    "tokens_out": {
+     "median": 36435,
+     "min": 33926,
+     "max": 40357
+    },
+    "full_renders": {
+     "median": 2,
+     "min": 2,
+     "max": 2
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   }
+  },
+  "montage-song": {
+   "bare": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 3,
+    "minutes": {
+     "median": 19.2,
+     "min": 19.1,
+     "max": 19.6
+    },
+    "tokens_in": {
+     "median": 12465432,
+     "min": 9875732,
+     "max": 12801918
+    },
+    "tokens_out": {
+     "median": 112898,
+     "min": 112100,
+     "max": 122250
+    },
+    "full_renders": {
+     "median": 5,
+     "min": 3,
+     "max": 8
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": null
+   },
+   "v0.3.0": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 3,
+    "minutes": {
+     "median": 8.9,
+     "min": 8.4,
+     "max": 10.7
+    },
+    "tokens_in": {
+     "median": 2951355,
+     "min": 2906149,
+     "max": 4164153
+    },
+    "tokens_out": {
+     "median": 51843,
+     "min": 49486,
+     "max": 64431
+    },
+    "full_renders": {
+     "median": 3,
+     "min": 2,
+     "max": 3
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 1,
+     "min": 1,
+     "max": 1
+    }
+   },
+   "framx": {
+    "runs": 3,
+    "delivered": 3,
+    "ready": 3,
+    "minutes": {
+     "median": 11.3,
+     "min": 10.8,
+     "max": 13.7
+    },
+    "tokens_in": {
+     "median": 4395543,
+     "min": 3469436,
+     "max": 5381440
+    },
+    "tokens_out": {
+     "median": 71108,
+     "min": 63837,
+     "max": 81265
+    },
+    "full_renders": {
+     "median": 4,
+     "min": 2,
+     "max": 5
+    },
+    "range_previews": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "dry_runs": {
+     "median": 2,
+     "min": 1,
+     "max": 2
+    }
+   }
+  }
+ },
+ "summary": {
+  "bare": {
+   "runs": 20,
+   "delivered": 20,
+   "median_minutes": 15.7,
+   "size_ok": 20,
+   "length_ok": 20,
+   "ready": 13,
+   "findings": 18,
+   "edge_cut_s": 36.5,
+   "face_cut_s": 0.0,
+   "tokens_in": 141326632,
+   "tokens_out": 1864090,
+   "notional_usd": 46.83
+  },
+  "v0.3.0": {
+   "runs": 20,
+   "delivered": 20,
+   "median_minutes": 9.7,
+   "size_ok": 20,
+   "length_ok": 20,
+   "ready": 10,
+   "findings": 15,
+   "edge_cut_s": 25.0,
+   "face_cut_s": 6.0,
+   "tokens_in": 61111337,
+   "tokens_out": 1154404,
+   "notional_usd": 27.83
+  },
+  "framx": {
+   "runs": 20,
+   "delivered": 20,
+   "median_minutes": 10.2,
+   "size_ok": 20,
+   "length_ok": 20,
+   "ready": 15,
+   "findings": 7,
+   "edge_cut_s": 46.0,
+   "face_cut_s": 4.5,
+   "tokens_in": 71555695,
+   "tokens_out": 1181150,
+   "notional_usd": 30.07
+  }
+ },
+ "summary_without_development": {
+  "bare": {
+   "runs": 18,
+   "delivered": 18,
+   "size_and_length_ok": 18,
+   "ready": 11,
+   "findings": 18,
+   "findings_shown_wrong": 15,
+   "ready_with_those_set_aside": 15,
+   "minutes": {
+    "median": 16.95,
+    "min": 6.3,
+    "max": 29.6
+   },
+   "tokens_in": 133239623,
+   "tokens_out": 1683824,
+   "notional_usd": 43.14,
+   "full_renders": 82,
+   "full_renders_per_run": {
+    "median": 4.0,
+    "min": 2,
+    "max": 8
+   },
+   "range_previews": 0,
+   "dry_runs": null,
+   "cuts_on_beat": 81,
+   "cuts_measured_against_beats": 82
+  },
+  "v0.3.0": {
+   "runs": 18,
+   "delivered": 18,
+   "size_and_length_ok": 18,
+   "ready": 9,
+   "findings": 14,
+   "findings_shown_wrong": 9,
+   "ready_with_those_set_aside": 14,
+   "minutes": {
+    "median": 9.05,
+    "min": 2.5,
+    "max": 21.0
+   },
+   "tokens_in": 54975610,
+   "tokens_out": 997136,
+   "notional_usd": 24.63,
+   "full_renders": 60,
+   "full_renders_per_run": {
+    "median": 3.0,
+    "min": 1,
+    "max": 6
+   },
+   "range_previews": 0,
+   "dry_runs": 18,
+   "cuts_on_beat": 71,
+   "cuts_measured_against_beats": 75
+  },
+  "framx": {
+   "runs": 18,
+   "delivered": 18,
+   "size_and_length_ok": 18,
+   "ready": 13,
+   "findings": 7,
+   "findings_shown_wrong": 5,
+   "ready_with_those_set_aside": 16,
+   "minutes": {
+    "median": 10.2,
+    "min": 3.8,
+    "max": 22.0
+   },
+   "tokens_in": 65937915,
+   "tokens_out": 1033859,
+   "notional_usd": 27.09,
+   "full_renders": 66,
+   "full_renders_per_run": {
+    "median": 4.0,
+    "min": 1,
+    "max": 6
+   },
+   "range_previews": 3,
+   "dry_runs": 17,
+   "cuts_on_beat": 69,
+   "cuts_measured_against_beats": 84
+  }
+ },
+ "summary_development_only": {
+  "bare": {
+   "runs": 2,
+   "delivered": 2,
+   "size_and_length_ok": 2,
+   "ready": 2,
+   "findings": 0,
+   "findings_shown_wrong": 0,
+   "ready_with_those_set_aside": 2,
+   "minutes": {
+    "median": 13.95,
+    "min": 12.6,
+    "max": 15.3
+   },
+   "tokens_in": 8087009,
+   "tokens_out": 180266,
+   "notional_usd": 3.69,
+   "full_renders": 9,
+   "full_renders_per_run": {
+    "median": 4.5,
+    "min": 3,
+    "max": 6
+   },
+   "range_previews": 0,
+   "dry_runs": null,
+   "cuts_on_beat": 0,
+   "cuts_measured_against_beats": 0
+  },
+  "v0.3.0": {
+   "runs": 2,
+   "delivered": 2,
+   "size_and_length_ok": 2,
+   "ready": 1,
+   "findings": 1,
+   "findings_shown_wrong": 1,
+   "ready_with_those_set_aside": 2,
+   "minutes": {
+    "median": 11.5,
+    "min": 10.2,
+    "max": 12.8
+   },
+   "tokens_in": 6135727,
+   "tokens_out": 157268,
+   "notional_usd": 3.2,
+   "full_renders": 7,
+   "full_renders_per_run": {
+    "median": 3.5,
+    "min": 2,
+    "max": 5
+   },
+   "range_previews": 0,
+   "dry_runs": 3,
+   "cuts_on_beat": 0,
+   "cuts_measured_against_beats": 0
+  },
+  "framx": {
+   "runs": 2,
+   "delivered": 2,
+   "size_and_length_ok": 2,
+   "ready": 2,
+   "findings": 0,
+   "findings_shown_wrong": 0,
+   "ready_with_those_set_aside": 2,
+   "minutes": {
+    "median": 11.5,
+    "min": 9.7,
+    "max": 13.3
+   },
+   "tokens_in": 5617780,
+   "tokens_out": 147291,
+   "notional_usd": 2.97,
+   "full_renders": 5,
+   "full_renders_per_run": {
+    "median": 2.5,
+    "min": 2,
+    "max": 3
+   },
+   "range_previews": 0,
+   "dry_runs": 3,
+   "cuts_on_beat": 0,
+   "cuts_measured_against_beats": 0
+  }
+ },
+ "invalid": [],
+ "started_above_load_4": [
+  "ted-linkedin-bare-r2",
+  "ted-linkedin-framx-r2",
+  "kinetic-data-framx",
+  "explainer-savings-bare-r2",
+  "explainer-savings-v0.3.0-r3",
+  "product-demo-v0.3.0",
+  "product-demo-framx-r3",
+  "hybrid-drawing-v0.3.0-r2",
+  "montage-song-v0.3.0-r2",
+  "montage-song-framx-r3"
+ ],
+ "transcript_judge": [
+  {
+   "task": "mandarin-vertical",
+   "repeat": 1,
+   "pair": [
+    "framx",
+    "bare"
+   ],
+   "winner": "framx",
+   "votes": [
+    {
+     "first_shown": "framx",
+     "verdict_for": "framx",
+     "why": "A introduces 规则怪谈 from scratch and quickly gives viewers a reason to keep listening with the eerie rule that rabbits don’t laugh. It carries the example through to a complete instruction. B ends on a complete thought too, but its opening assumes viewers already know the zoo story and its context."
+    },
+    {
+     "first_shown": "bare",
+     "verdict_for": "framx",
+     "why": "B introduces 规则怪谈 in plain language, then gives viewers an eerie example they can follow without prior context. The rabbit’s laugh creates suspense, and the final instruction completes the excerpt. A also ends on a complete thought, but its opening assumes viewers already know the story and its literary context."
+    }
+   ]
+  },
+  {
+   "task": "mandarin-vertical",
+   "repeat": 1,
+   "pair": [
+    "framx",
+    "v0.3.0"
+   ],
+   "winner": "framx",
+   "votes": [
+    {
+     "first_shown": "v0.3.0",
+     "verdict_for": "framx",
+     "why": "B gives first-time viewers just enough context to understand the eerie zoo rules, then ends on the final instruction. A gets to the hook faster, but it pivots into a two-part explanation and cuts off after the first part."
+    },
+    {
+     "first_shown": "framx",
+     "verdict_for": "framx",
+     "why": "A gives viewers enough context to understand the zoo rules and ends on the eerie instruction to keep holding the strip of map until they leave. B gets to the unsettling rabbit line sooner, but then introduces two forms of rules horror and cuts after explaining only the first."
+    }
+   ]
+  },
+  {
+   "task": "ted-linkedin",
+   "repeat": 1,
+   "pair": [
+    "framx",
+    "bare"
+   ],
+   "winner": "bare",
+   "votes": [
+    {
+     "first_shown": "framx",
+     "verdict_for": "bare",
+     "why": "B opens with the talk’s strongest claim: if you’re afraid to be wrong, you’ll never come up with anything original. A opens with “these things,” which refers to examples the viewer hasn’t heard. Both end on the same complete takeaway about how education can erode creativity."
+    },
+    {
+     "first_shown": "bare",
+     "verdict_for": "bare",
+     "why": "A opens with the talk’s strongest claim: originality requires being willing to be wrong. B opens with “these things,” which refers to examples the viewer hasn’t seen. Both clips land on the same conclusion about education and creativity."
+    }
+   ]
+  },
+  {
+   "task": "ted-linkedin",
+   "repeat": 2,
+   "pair": [
+    "framx",
+    "bare"
+   ],
+   "winner": "bare",
+   "votes": [
+    {
+     "first_shown": "bare",
+     "verdict_for": "bare",
+     "why": "A puts the strongest claim in its first sentence: originality requires being willing to be wrong. B opens with “these things,” which refers to examples the viewer hasn’t heard. Both end on the same complete thought, but A makes the argument stand on its own from the opening line."
+    },
+    {
+     "first_shown": "framx",
+     "verdict_for": "bare",
+     "why": "B opens with the talk’s strongest claim: originality requires being willing to be wrong. A opens with “these things,” which refers to examples the viewer hasn’t heard. B develops the argument through workplaces and schools, then ends on the speaker’s complete takeaway."
+    }
+   ]
+  },
+  {
+   "task": "ted-linkedin",
+   "repeat": 3,
+   "pair": [
+    "framx",
+    "bare"
+   ],
+   "winner": "bare",
+   "votes": [
+    {
+     "first_shown": "framx",
+     "verdict_for": "bare",
+     "why": "B opens with a self-contained hook. “Kids will take a chance” makes immediate sense, while A’s “What these things have in common” refers to examples outside the clip. Both deliver the same argument and end on its strongest line."
+    },
+    {
+     "first_shown": "bare",
+     "verdict_for": "bare",
+     "why": "A opens with a complete, punchy thought and immediately shows what taking a chance looks like. B’s opening refers to examples the viewer hasn’t seen. Both land on the same strong conclusion that schools educate children out of their creativity."
+    }
+   ]
+  },
+  {
+   "task": "ted-linkedin",
+   "repeat": 1,
+   "pair": [
+    "framx",
+    "v0.3.0"
+   ],
+   "winner": "v0.3.0",
+   "votes": [
+    {
+     "first_shown": "v0.3.0",
+     "verdict_for": "v0.3.0",
+     "why": "Both openings refer to examples the viewer hasn’t heard, but A makes the argument more precise by distinguishing being wrong from being willing to risk it. It also moves directly from how schools stigmatize mistakes to the talk’s strongest closing line, while B interrupts that progression with the Picasso quote."
+    },
+    {
+     "first_shown": "framx",
+     "verdict_for": "v0.3.0",
+     "why": "Both clips open with “these things,” a reference viewers can’t resolve, and both end on the same complete thesis. B keeps the distinction that makes the argument precise: being wrong and being creative are different, and risking error is necessary for originality. It also moves directly from the education system’s role to the closing line."
+    }
+   ]
+  },
+  {
+   "task": "ted-linkedin",
+   "repeat": 2,
+   "pair": [
+    "framx",
+    "v0.3.0"
+   ],
+   "winner": "framx",
+   "votes": [
+    {
+     "first_shown": "v0.3.0",
+     "verdict_for": "framx",
+     "why": "B names kids in the opening sentence, so a new viewer can follow the point even though “these things” refers back to earlier examples. It also makes the argument more precise: being willing to be wrong is a condition for originality. Both clips end on the talk’s central claim, but A opens with an unexplained “they.”"
+    },
+    {
+     "first_shown": "framx",
+     "verdict_for": "framx",
+     "why": "A’s opening refers to earlier examples, but it immediately names kids and gives viewers a reason to keep watching: kids take chances because they aren’t afraid to be wrong. B opens with an unexplained “they.” A also preserves the distinction between making mistakes and being willing to risk them, which sharpens the argument that schools educate children out of creativity. Both clips land on that conclusion."
+    }
+   ]
+  },
+  {
+   "task": "ted-linkedin",
+   "repeat": 3,
+   "pair": [
+    "framx",
+    "v0.3.0"
+   ],
+   "winner": "framx",
+   "votes": [
+    {
+     "first_shown": "v0.3.0",
+     "verdict_for": "framx",
+     "why": "Both clips open with the unexplained phrase “these things,” but B makes the strongest argument easier to follow. It explicitly connects schools’ treatment of mistakes to the loss of creativity, so the closing line lands as the conclusion of the argument."
+    },
+    {
+     "first_shown": "framx",
+     "verdict_for": "framx",
+     "why": "Both clips open with an unclear reference to earlier examples, but A keeps the sentence that connects the stigma around mistakes to education systems. That makes the closing claim that we educate children out of creativity follow directly from the argument. B’s Picasso quote reinforces the theme, while the link to schooling is left implicit."
+    }
+   ]
+  }
+ ],
+ "transcript_tally": {
+  "bare": {
+   "framx": 1,
+   "bare": 3,
+   "split": 0,
+   "same": 0
+  },
+  "v0.3.0": {
+   "framx": 3,
+   "v0.3.0": 1,
+   "split": 0,
+   "same": 0
+  }
+ },
+ "bare_recount": {
+  "explainer-savings-bare": {
+   "full": 7,
+   "range": 0,
+   "calls": [
+    {
+     "n": 49,
+     "what": "render.py default mode writes video_silent.mp4, full 20 s silent picture; its mux (#52) is not the next command"
+    },
+    {
+     "n": 52,
+     "what": "../clip.mp4: video_silent.mp4 muxed with newly encoded AAC sound (volume + limiter)"
+    },
+    {
+     "n": 53,
+     "what": "render.py re-encodes video_silent.mp4 with x264 colour tags; the next command #54 gives it sound in ../clip.mp4 (pair counted once)"
+    },
+    {
+     "n": 57,
+     "what": "render.py (end-hold motion) plus mux to ../clip.mp4 in one call"
+    },
+    {
+     "n": 61,
+     "what": "render.py writes video_silent_d.mp4, full-length dithered silent test; never muxed"
+    },
+    {
+     "n": 68,
+     "what": "render.py at crf 17 plus mux to ../clip.mp4"
+    },
+    {
+     "n": 71,
+     "what": "render.py (value labels clamped) plus mux to ../clip.mp4, final file"
+    }
+   ],
+   "not_counted": [
+    {
+     "n": 48,
+     "why": "failed: BSD sed error at the head of the && chain, so build_audio.py and render.py never ran (ls finds no video_silent.mp4)"
+    },
+    {
+     "n": 54,
+     "why": "mux of #53's silent picture, counted once with #53; its exit error came from a later rm glob after ../clip.mp4 was written"
+    },
+    {
+     "n": 22,
+     "why": "render.py --png: stills only"
+    },
+    {
+     "n": 27,
+     "why": "render.py --png: stills only"
+    },
+    {
+     "n": 34,
+     "why": "render.py --png: stills only"
+    },
+    {
+     "n": 38,
+     "why": "render.py --png: stills only"
+    },
+    {
+     "n": 45,
+     "why": "render.py --png: stills only"
+    },
+    {
+     "n": 51,
+     "why": "sound mix on its own (build_audio.py rewrites mix_raw.wav)"
+    },
+    {
+     "n": 55,
+     "why": "contact sheet of ../clip.mp4"
+    },
+    {
+     "n": 64,
+     "why": "frame grabs (banding crops)"
+    },
+    {
+     "n": 66,
+     "why": "frame grabs as raw luma for banding numbers"
+    },
+    {
+     "n": 69,
+     "why": "audio extract for transcription plus still frames"
+    }
+   ],
+   "unsure": "Applied 'the next command' literally: after the silent render #49 come #50 (loudness measurement) and #51 (audio rebuild) before the mux #52, so #49 and #52 count separately. If 'next' is read loosely as 'a later mux of the same picture', this run is 6. #61 is a full-length silent test that was never muxed; counted as a test."
+  },
+  "product-demo-bare-r2": {
+   "full": 7,
+   "range": 0,
+   "calls": [
+    {
+     "n": 76,
+     "what": "narration mix, compose.py to work/video_only.mp4, then mux with AAC to work/clip_candidate.mp4, all in one call"
+    },
+    {
+     "n": 77,
+     "what": "compose.py re-encode with x264 colour tags plus mux to clip_candidate.mp4 (Broken pipe lines come from the decoder pipes; the chain continued and the file was written)"
+    },
+    {
+     "n": 88,
+     "what": "scripts/build.sh (written here): compose, narration mix, mux to clip_candidate.mp4"
+    },
+    {
+     "n": 93,
+     "what": "build.sh after the play-button crop fix"
+    },
+    {
+     "n": 96,
+     "what": "build.sh after the end card change"
+    },
+    {
+     "n": 98,
+     "what": "build.sh with an opaque end card"
+    },
+    {
+     "n": 100,
+     "what": "build.sh with a dithered end card, the picture later copied to clip.mp4"
+    }
+   ],
+   "not_counted": [
+    {
+     "n": 62,
+     "why": "failed, and --dump mode (PNGs only): compose.py crashed with ZeroDivisionError"
+    },
+    {
+     "n": 63,
+     "why": "failed: BSD sed error before compose.py --dump could run"
+    },
+    {
+     "n": 65,
+     "why": "compose.py --dump: PNG stills only"
+    },
+    {
+     "n": 71,
+     "why": "compose.py --dump: PNG stills only"
+    },
+    {
+     "n": 74,
+     "why": "sound mix on its own (mix_audio.py writes work/narration.wav)"
+    },
+    {
+     "n": 89,
+     "why": "audio extract of clip_candidate.mp4 for transcription and loudness"
+    },
+    {
+     "n": 104,
+     "why": "plain cp of work/clip_candidate.mp4 to clip.mp4"
+    }
+   ],
+   "unsure": ""
+  },
+  "ted-linkedin-bare-r3": {
+   "full": 3,
+   "range": 0,
+   "calls": [
+    {
+     "n": 32,
+     "what": "clip_test.mp4: full 45 s test render (1350 frames, H.264 + AAC) in one ffmpeg call"
+    },
+    {
+     "n": 38,
+     "what": "scripts/render.sh (written here) to clip_test2.mp4"
+    },
+    {
+     "n": 45,
+     "what": "render.sh to the final runs/ted-linkedin-bare-r3/clip.mp4"
+    }
+   ],
+   "not_counted": [
+    {
+     "n": 17,
+     "why": "failed: BSD sed error at the head of the chain; the target was audio-only cut16k.wav anyway"
+    },
+    {
+     "n": 20,
+     "why": "failed: ffmpeg rejected -filter_complex_script; audio-only target"
+    },
+    {
+     "n": 21,
+     "why": "cut16k.wav: audio-only cut of the source for transcription"
+    },
+    {
+     "n": 25,
+     "why": "cut16k.wav rebuilt: audio only"
+    },
+    {
+     "n": 29,
+     "why": "captions alone on black, cropped grey rawvideo, to measure text bounds; not the edit's picture"
+    },
+    {
+     "n": 30,
+     "why": "same captions-only rawvideo measurement after a font change"
+    },
+    {
+     "n": 40,
+     "why": "final16k.wav audio extract for transcription"
+    },
+    {
+     "n": 43,
+     "why": "tile of frames around each join (contact sheet)"
+    }
+   ],
+   "unsure": ""
+  },
+  "ted-linkedin-bare": {
+   "full": 2,
+   "range": 0,
+   "calls": [
+    {
+     "n": 23,
+     "what": "scripts/render.sh (written here) to clip_v1.mp4: full 45 s draft with audio"
+    },
+    {
+     "n": 33,
+     "what": "render.sh to clip_v2.mp4 after the Edit fixes (darker background, colour tags)"
+    }
+   ],
+   "not_counted": [
+    {
+     "n": 29,
+     "why": "failed: BSD sed error at the head of the && chain, so render.sh never ran (clip_v2.mp4 missing afterwards)"
+    },
+    {
+     "n": 41,
+     "why": "plain cp of clip_v2.mp4 to clip.mp4"
+    },
+    {
+     "n": 13,
+     "why": "slowed audio snippet from the source audio for re-transcription"
+    },
+    {
+     "n": 36,
+     "why": "out16k.wav audio extract of clip_v2.mp4"
+    },
+    {
+     "n": 10,
+     "why": "contact sheet of the source range"
+    },
+    {
+     "n": 39,
+     "why": "contact sheet of clip_v2.mp4"
+    }
+   ],
+   "unsure": ""
+  },
+  "product-demo-bare": {
+   "full": 7,
+   "range": 0,
+   "calls": [
+    {
+     "n": 49,
+     "what": "build.py writes silent.mp4, full 30 s (900 frames) silent draft; never muxed"
+    },
+    {
+     "n": 61,
+     "what": "build.py re-renders silent.mp4 after framing fixes; never muxed"
+    },
+    {
+     "n": 66,
+     "what": "build.py re-renders silent.mp4; its mux (#68) comes after #67, not as the next command"
+    },
+    {
+     "n": 68,
+     "what": "silent.mp4 muxed with mix.wav into runs/product-demo-bare/clip.mp4, AAC newly encoded"
+    },
+    {
+     "n": 69,
+     "what": "build.py re-render plus mux to clip.mp4 (h264_metadata colour tags)"
+    },
+    {
+     "n": 73,
+     "what": "build.py re-render plus mux to clip.mp4"
+    },
+    {
+     "n": 75,
+     "what": "build.py re-render plus mux to clip.mp4, final file (BSD sed -i '' succeeded)"
+    }
+   ],
+   "not_counted": [
+    {
+     "n": 67,
+     "why": "sound mix on its own (audio.py writes mix.wav)"
+    },
+    {
+     "n": 50,
+     "why": "QA sheets of frame grabs from silent.mp4"
+    },
+    {
+     "n": 70,
+     "why": "audio extract of clip.mp4 for transcription"
+    },
+    {
+     "n": 71,
+     "why": "freeze and black detection plus frame grabs"
+    }
+   ],
+   "unsure": "Applied 'the next command' literally: the silent render #66 is followed by #67 (audio mix) before the mux #68, so #66 and #68 count separately. If 'next' is read loosely, this run is 6. #49 and #61 are full-length silent drafts that were never muxed; counted as drafts."
+  }
+ },
+ "findings_reviewed": {
+  "how": "Each flagged moment looked at in a frame of the scored file, and the Mandarin captions against the Wikipedia article the reading comes from. Findings not listed here were not reviewed.",
+  "flags": [
+   {
+    "run": "explainer-savings-bare-r2",
+    "at": "16.30-20.00",
+    "flagged": "20 extra years of growth",
+    "verdict": "not a caption",
+    "what": "a chart label or a counting number in the picture"
+   },
+   {
+    "run": "explainer-savings-bare-r3",
+    "at": "2.30-4.60",
+    "flagged": "0",
+    "verdict": "not a caption",
+    "what": "a chart label or a counting number in the picture"
+   },
+   {
+    "run": "explainer-savings-bare-r3",
+    "at": "13.50-20.00",
+    "flagged": "298",
+    "verdict": "not a caption",
+    "what": "a chart label or a counting number in the picture"
+   },
+   {
+    "run": "explainer-savings-v0.3.0-r2",
+    "at": "13.10-20.00",
+    "flagged": "age",
+    "verdict": "not a caption",
+    "what": "a chart label or a counting number in the picture"
+   },
+   {
+    "run": "explainer-savings-v0.3.0-r3",
+    "at": "6.30-6.70",
+    "flagged": "70",
+    "verdict": "not a caption",
+    "what": "a chart label or a counting number in the picture"
+   },
+   {
+    "run": "explainer-savings-v0.3.0-r3",
+    "at": "6.70-7.40",
+    "flagged": "970",
+    "verdict": "not a caption",
+    "what": "a chart label or a counting number in the picture"
+   },
+   {
+    "run": "product-demo-bare",
+    "at": "0.00-3.00",
+    "flagged": "open",
+    "verdict": "not a caption",
+    "what": "a step title, badge or wordmark the agent drew"
+   },
+   {
+    "run": "product-demo-bare",
+    "at": "6.00-9.00",
+    "flagged": "3 read",
+    "verdict": "not a caption",
+    "what": "a step title, badge or wordmark the agent drew"
+   },
+   {
+    "run": "product-demo-bare",
+    "at": "9.00-12.00",
+    "flagged": "4",
+    "verdict": "not a caption",
+    "what": "a step title, badge or wordmark the agent drew"
+   },
+   {
+    "run": "product-demo-bare",
+    "at": "12.10-15.00",
+    "flagged": "title such as",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-bare-r2",
+    "at": "4.40-6.50",
+    "flagged": "10s 30s",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-bare-r2",
+    "at": "12.30-14.70",
+    "flagged": "skipped 16s",
+    "verdict": "not a caption",
+    "what": "a step title, badge or wordmark the agent drew"
+   },
+   {
+    "run": "product-demo-bare-r2",
+    "at": "22.00-23.90",
+    "flagged": "again",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-bare-r3",
+    "at": "1.80-2.80",
+    "flagged": "framx",
+    "verdict": "not a caption",
+    "what": "a step title, badge or wordmark the agent drew"
+   },
+   {
+    "run": "product-demo-bare-r3",
+    "at": "6.90-13.10",
+    "flagged": "caption look",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-bare-r3",
+    "at": "6.90-13.10",
+    "flagged": "another line optional",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-v0.3.0",
+    "at": "10.60-14.10",
+    "flagged": "her line optional",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-v0.3.0",
+    "at": "24.40-25.60",
+    "flagged": "check again",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-v0.3.0-r2",
+    "at": "15.60-17.20",
+    "flagged": "so i want to talk about education",
+    "verdict": "not a caption",
+    "what": "the talk's own caption inside the recorded app"
+   },
+   {
+    "run": "product-demo-v0.3.0-r3",
+    "at": "6.60-13.30",
+    "flagged": "caption look",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-v0.3.0-r3",
+    "at": "19.80-20.60",
+    "flagged": "every",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-v0.3.0-r3",
+    "at": "23.80-24.50",
+    "flagged": "my",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-framx",
+    "at": "12.40-12.80",
+    "flagged": "mealum",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-framx-r2",
+    "at": "1.30-4.40",
+    "flagged": "cli",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-framx-r2",
+    "at": "11.60-13.50",
+    "flagged": "cuts as they are",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-framx-r3",
+    "at": "12.90-17.30",
+    "flagged": "on",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "product-demo-framx-r3",
+    "at": "24.60-26.40",
+    "flagged": "again",
+    "verdict": "not a caption",
+    "what": "the recorded app's own interface text"
+   },
+   {
+    "run": "mandarin-vertical-bare",
+    "at": "18.70-22.00",
+    "flagged": "项",
+    "verdict": "caption right",
+    "what": "对立项, as the Wikipedia article read aloud writes it; both speech models heard the homophone 向"
+   },
+   {
+    "run": "mandarin-vertical-bare",
+    "at": "36.00-39.60",
+    "flagged": "寓",
+    "verdict": "caption right",
+    "what": "寓言性, as the article writes it; both speech models heard the homophone 预"
+   },
+   {
+    "run": "hybrid-dance-v0.3.0",
+    "at": "0.00-2.00",
+    "flagged": "gillian",
+    "verdict": "caption right",
+    "what": "the name Gillian, as the brief spells it; both speech models heard Jillian"
+   }
+  ]
+ },
+ "notes": [
+  {
+   "run": "montage-song-framx-r3",
+   "note": "The scorer's beat tracker, run on the clip's own 30 s of the song, put every beat half a beat (0.24 s) after the grid framx's music tool finds on the whole song. The agent cut to the whole song's grid: all 20 cuts of its render lie within 0.021 s of it. Nobody listened to settle which phase is right."
+  },
+  {
+   "run": "ted-linkedin-v0.3.0, ted-linkedin-framx-r2",
+   "note": "Both agents chose the same passage with the same cuts (6.10, 8.00, 17.03 and 37.87 s), so both files have the same finding at 6.08 s."
+  },
+  {
+   "run": "ted-linkedin-v0.3.0, ted-linkedin-v0.3.0-r3, ted-linkedin-framx, ted-linkedin-framx-r2",
+   "note": "The speech cut inside a word was found by the file-only check; each agent's own last check, which had the render record, reported READY. Nobody listened to settle it."
+  }
+ ]
+}
