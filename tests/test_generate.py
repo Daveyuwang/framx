@@ -466,6 +466,12 @@ class TestGenerate(IsolatedTestCase):
              lambda: gen.video(cfg, folder, from_draft="cgt-9", references=[str(ok)])),
             ("resolution 720p: a draft's finished shot is 1080p or 4k",
              lambda: gen.video(cfg, folder, from_draft="cgt-9", resolution="720p")),
+            ("from_draft: the finished shot keeps the draft's prompt, pictures, length and shape",
+             lambda: gen.video(cfg, folder, from_draft="cgt-9", ratio="9:16")),
+            ("from_draft: the finished shot keeps the draft's prompt: for another prompt, make a new draft",
+             lambda: gen.video(cfg, folder, "a new idea", from_draft="cgt-9")),
+            ("transparent: doubao-seedream-4-0-20260415 makes no transparent pictures",
+             lambda: gen.picture(dict(cfg, image_model="doubao-seedream-4-0-20260415"), folder, "x", transparent=True)),
         ]
         for message, call in cases:
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
@@ -473,6 +479,15 @@ class TestGenerate(IsolatedTestCase):
         with mock.patch.object(gen, "REQUEST_MB", 0.0001), self.assertRaisesRegex(
                 ValueError, "the pictures come to 0 MB as sent, and ark.cn-beijing.volces.com takes a request of up to 0.0001 MB"):
             gen.video(cfg, folder, "x", references=[str(ok)])
+        with mock.patch.object(gen, "PICTURE_MB", ok.stat().st_size / 1e6), self.assertRaisesRegex(
+                ValueError, "image: ok.png is 0.0 MB; doubao-seedance-2-5-260628 takes pictures under"):
+            gen.video(cfg, folder, "x", image=str(ok))  # a shot's pictures must be under the size, a picture's up to it
+        for extra, kind, keys in (('{"video": {"duration": 30, "seed": 7}}', "video", "duration"),
+                                  ('{"image": {"sequential_image_generation": "auto", "model": "m"}}', "image",
+                                   "model, sequential_image_generation")):
+            with mock.patch.dict(os.environ, {"FRAMX_GEN_EXTRA": extra}), self.assertRaisesRegex(
+                    ValueError, f"FRAMX_GEN_EXTRA: the {kind} options {keys} come from generate's own parameters"):
+                gen.config()
         self.assertEqual((self.folder / gen.LEDGER).read_bytes(), ledger)  # nothing counted
         self.assertEqual(fake.sent, sent)  # and nothing sent
 
@@ -489,6 +504,7 @@ class TestGenerate(IsolatedTestCase):
         self.assertEqual((pending["model"], pending["seconds"], pending["request"]["duration"], pending["prompt"]),
                          (gen.MODELS["video"], 5, 5, "rain on a window"))
         self.assertLess(abs(time.time() - pending["sent"]), 60)
+        self.assertLessEqual(pending["sent"], pending["failed"])  # when framx saw no reply
         self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
         fake.lost = None
         r = gen.video(cfg, self.folder, "rain on a window", seconds=5)  # asked again: the lost task is found, not paid again
@@ -519,7 +535,8 @@ class TestGenerate(IsolatedTestCase):
         gen.picture(cfg, self.folder, "a card")  # a picture cannot be that shot, so it goes out
         ledger = self.folder / gen.LEDGER
         own = json.loads(ledger.read_text())
-        own["pending"]["sent"] -= gen.GIVE_UP  # ten minutes on
+        own["pending"]["sent"] -= gen.GIVE_UP  # ten minutes after the reply was lost
+        own["pending"]["failed"] -= gen.GIVE_UP
         ledger.write_text(json.dumps(own))
         r = gen.video(cfg, self.folder, "rain on a window", seconds=5)
         self.assertIn("no task appeared for the shot request sent at", gen.report(r, self.folder, cfg))
@@ -532,6 +549,7 @@ class TestGenerate(IsolatedTestCase):
             gen.video(cfg, self.folder, "waves on rocks", seconds=4)
         own = json.loads(ledger.read_text())
         own["pending"]["sent"] -= gen.GIVE_UP
+        own["pending"]["failed"] -= gen.GIVE_UP
         ledger.write_text(json.dumps(own))
         self.assertIn("its 4 s were given back", gen.fetch(cfg, self.folder, "pending")["note"])
         self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
@@ -543,9 +561,9 @@ class TestGenerate(IsolatedTestCase):
         with self.assertRaises(gen.GenError):
             gen.video(cfg, self.folder, "rain on a window", seconds=5)  # cgt-1
         fake.lost = None
-        fake.made_elsewhere(duration=8, resolution="1080p")  # cgt-2: another tool, the same key, the same moment
+        fake.made_elsewhere(generate_audio=False)  # cgt-2: another tool, the same key, the same moment and settings
         with self.assertRaisesRegex(gen.GenError, "lists 2 tasks framx did not start from around then: cgt-2 \\(created "
-                                                  "[0-9:]+, 8 s at 1080p, with sound, running\\), cgt-1 \\(created [0-9:]+, "
+                                                  "[0-9:]+, 5 s at 720p, running\\), cgt-1 \\(created [0-9:]+, "
                                                   "5 s at 720p, running\\). Call generate with folder and task=<id>"):
             gen.video(cfg, self.folder, "a different shot", seconds=5)
         with self.assertRaisesRegex(gen.GenError, "lists 2 tasks"):
@@ -587,3 +605,81 @@ class TestGenerate(IsolatedTestCase):
                                                   "counted"):
             gen.picture(cfg, self.folder, "a card")
         self.assertEqual(gen.usage(self.folder, cfg)["images"], 1)
+        for made, kept in ((1, 2), (0, 2)):  # a picture the reply counts as made stays counted, even with none in it
+            gen.httpx.request = lambda method, url, **kw: Resp(200, {"data": [{"error": {"code": "OutputImageSensitive"}}],
+                                                                     "usage": {"generated_images": made}})
+            with self.assertRaisesRegex(gen.GenError, "counted a picture as made but sent none" if made else
+                                        "no picture came back from ark.cn-beijing.volces.com"):
+                gen.picture(cfg, self.folder, "a card")
+            self.assertEqual(gen.usage(self.folder, cfg)["images"], kept)
+
+    def test_the_lost_shot_is_found_however_long_its_request_took_and_only_by_its_settings(self):
+        fake = self.ark()
+        cfg = gen.config()
+        ledger = self.folder / gen.LEDGER
+        fake.lost = "after"
+        with self.assertRaises(gen.GenError):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)  # cgt-1
+        fake.lost = None
+        own = json.loads(ledger.read_text())
+        own["pending"]["sent"] -= 300  # the request took five minutes to go out, and the task was made at its end
+        ledger.write_text(json.dumps(own))
+        other = fake.made_elsewhere(duration=8, generate_audio=False)  # cgt-2: another tool's shot, other settings
+        r = gen.fetch(cfg, self.folder, "pending")
+        self.assertEqual(r["task"], "cgt-1")
+        self.assertIn("as task cgt-1: framx took that task over", gen.report(r, self.folder, cfg))
+
+        fake.lost = "before"  # this one never reached the provider: only the other tool's task is listed
+        with self.assertRaises(gen.GenError):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        fake.lost = None
+        note = gen.fetch(cfg, self.folder, "pending")["note"]
+        self.assertIn(f"lists no task for it yet (it lists {other} (created", note)
+        self.assertIn("8 s at 720p, running) with other settings: if one is this shot, call generate with folder and "
+                      "task=<id>)", note)
+        r = gen.fetch(cfg, self.folder, other)  # the agent's word goes: it takes that task
+        self.assertEqual(r["task"], other)
+        self.assertEqual(self.posts(fake), 2)
+
+    def test_a_folder_never_takes_over_its_own_task_and_gives_back_to_the_day_it_took(self):
+        fake = self.ark()
+        cfg = gen.config()
+        ledger, days = self.folder / gen.LEDGER, gen.feedback.data_dir() / "gen-usage.json"
+        fake.lost = "after"
+        with self.assertRaises(gen.GenError):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)  # cgt-1, its reply lost
+        fake.lost = None
+        own = json.loads(ledger.read_text())
+        own["tasks"] = {"cgt-1": {"id": "cgt-1", "status": "saved", "path": "old.mp4"}}  # booked by an older framx
+        yesterday = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+        for k in ("sent", "failed"):
+            own["pending"][k] -= 86400  # sent yesterday, and nothing found since
+        ledger.write_text(json.dumps(own))
+        books = json.loads(days.read_text())
+        books[yesterday] = books.pop(time.strftime("%Y-%m-%d"))
+        books[time.strftime("%Y-%m-%d")] = {"images": 0, "video_seconds": 12}  # another folder's shots today
+        days.write_text(json.dumps(books))
+        self.assertIn("its 5 s were given back", gen.fetch(cfg, self.folder, "pending")["note"])
+        books = json.loads(days.read_text())
+        self.assertEqual((books[yesterday]["video_seconds"], books[time.strftime("%Y-%m-%d")]["video_seconds"]), (0, 12))
+        self.assertEqual(json.loads(ledger.read_text())["tasks"]["cgt-1"]["path"], "old.mp4")
+
+        fake.lost = "after"
+        with self.assertRaises(gen.GenError):
+            gen.video(cfg, self.folder, "waves on rocks", seconds=4)
+        fake.lost = None
+        gen.httpx.request = lambda method, url, **kw: Resp(200, {"error": "busy"}) if "?" in url else fake.request(
+            method, url, **kw)
+        with self.assertRaisesRegex(gen.GenError, "sent a task list framx cannot read: .*framx could not look for the task "
+                                                  "of the shot request sent at"):
+            gen.video(cfg, self.folder, "waves on rocks", seconds=4)
+        self.assertIn("pending", json.loads(ledger.read_text()))  # no answer is not "no task"
+        self.assertEqual(self.posts(fake), 2)
+
+    def test_sound_is_heard_on_any_channel(self):
+        wav = self.media_dir / "wide.wav"  # two channels in opposite phase: a mono mix of them is silent
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
+                        "aevalsrc=0.5*sin(440*2*PI*t)|-0.5*sin(440*2*PI*t):s=48000:d=1", str(wav)], check=True)
+        self.assertLess(float(abs(media.load_audio(wav)).max()), 1e-3)
+        self.assertTrue(gen._sound(wav))
+        self.assertFalse(gen._sound(make_video(self.media_dir / "quiet.mp4", duration=1.0, silent=True)))

@@ -51,6 +51,7 @@ PICTURE_MODELS = {
     "doubao-seedream-4-0-260415": {"references": 14, "sizes": ("1K", "2K", "4K"), "pixels": (921_600, 16_777_216),
                                    "transparent": False},
 }
+PICTURE_MODELS["doubao-seedream-4-0-20260415"] = PICTURE_MODELS["doubao-seedream-4-0-260415"]  # its other documented id
 # Every shot model makes sound on request and takes either a first frame, a first and a last frame, or reference
 # pictures (one of the three in a request); only Seedance 2.5 makes drafts.
 VIDEO_MODELS = {
@@ -72,10 +73,16 @@ DRAFT_SOUND = False      # no real call has shown that a draft's finished shot k
 # as wide as high or as high as wide; for a shot, sides of 300 to 6000 pixels and 0.4 to 2.5 times as wide as high.
 INPUT = {"picture": {"sides": (15, None), "aspect": (1 / 16, 16), "pixels": 36_000_000},
          "shot": {"sides": (300, 6000), "aspect": (0.4, 2.5), "pixels": None}}
-PICTURE_MB, REQUEST_MB = 30, 64
+PICTURE_MB, REQUEST_MB = 30, 64  # a picture for a picture up to 30 MB, for a shot under 30 MB; a shot request up to 64 MB
+# Request fields framx sets from generate's own parameters, checks and counts by: FRAMX_GEN_EXTRA may not change them.
+MANAGED = {"image": ("model", "prompt", "image", "size", "output_format", "background", "response_format", "stream",
+                     "sequential_image_generation", "sequential_image_generation_options", "layer_decomposition",
+                     "layer_decomposition_options"),
+           "video": ("model", "content", "duration", "resolution", "ratio", "draft", "generate_audio", "output_format")}
 ROLES = {"image": "first_frame", "last_image": "last_frame", "references": "reference"}
-EARLY, LATE, GIVE_UP = 5, 180, 600  # a listed task created from 5 s before to 3 minutes after a shot request that got
-#                                     no reply may be that request's; with none ten minutes on, its seconds come back
+EARLY, LATE, GIVE_UP = 5, 180, 600  # a listed task created from 5 s before a shot request that got no reply was sent
+#                                     to 3 minutes after framx saw no reply may be its task; with none ten minutes after
+#                                     that, its seconds come back. A request with pictures can take minutes to go out.
 
 
 class GenError(RuntimeError):
@@ -98,6 +105,11 @@ def config() -> dict | None:
         raise ValueError(f"FRAMX_GEN_EXTRA is not JSON: {e}") from None
     if not isinstance(extra, dict) or not all(isinstance(extra.get(k, {}), dict) for k in ("image", "video")):
         raise ValueError('FRAMX_GEN_EXTRA must be a JSON object such as {"image": {...}, "video": {...}}')
+    for kind, keys in MANAGED.items():
+        clash = sorted(set(extra.get(kind, {})) & set(keys))
+        if clash:
+            raise ValueError(f"FRAMX_GEN_EXTRA: the {kind} options {', '.join(clash)} come from generate's own parameters, "
+                             "which framx checks and counts: remove them")
     limits = dict(LIMITS)
     for part in filter(None, (x.strip() for x in (os.environ.get("FRAMX_GEN_LIMIT") or "").split(","))):
         k, _, v = part.partition("=")
@@ -202,21 +214,20 @@ def left(folder: Path, cfg: dict) -> str:
 
 
 def _book(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None,
-          pending: dict | None = None):
+          pending: dict | None = None, at: float | None = None):
     """Add (or, negative, give back) to both books under framx's lock; with cfg, refuse what would pass a limit."""
     with feedback.locked():
-        _book_held(folder, images, seconds, cfg, task, pending)
+        _book_held(folder, images, seconds, cfg, task, pending, at)
 
 
 def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None,
-               pending: dict | None = None):
+               pending: dict | None = None, at: float | None = None):
     """_book for a caller that already holds framx's lock (it does not nest). A task is also noted in framx's data
     folder as one this Mac started. pending is the folder's shot request whose outcome is not known yet: an entry to
-    keep, or {} once it is settled."""
+    keep, or {} once it is settled. at is when a share given back was taken, so that day's book gets it back."""
     own_path, day_path = folder / LEDGER, feedback.data_dir() / "gen-usage.json"
     own, days = _read(own_path), _read(day_path)
-    today = time.strftime("%Y-%m-%d")
-    day = days.setdefault(today, {})
+    day = days.setdefault(time.strftime("%Y-%m-%d", time.localtime(at)) if at else time.strftime("%Y-%m-%d"), {})
     if cfg:
         want = {"images": images, "video_seconds": seconds, "daily_images": images, "daily_video_seconds": seconds}
         used = {"images": own.get("images", 0), "video_seconds": own.get("video_seconds", 0),
@@ -231,18 +242,19 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
         book["video_seconds"] = max(0, book.get("video_seconds", 0) + seconds)
     if task:
         own.setdefault("tasks", {})[task["id"]] = {**own.get("tasks", {}).get(task["id"], {}), **task}
-        known_path = feedback.data_dir() / KNOWN
-        known = _read(known_path)
-        if task["id"] not in known:  # kept 30 days: the provider lists a task for 7
-            known = {k: v for k, v in known.items() if v.get("at", 0) > time.time() - 30 * 86400}
-            feedback._write(known_path, {**known, task["id"]: {"folder": str(folder), "at": time.time()}})
     if pending is not None:
         if pending:
             own["pending"] = pending
         else:
             own.pop("pending", None)
     folder.mkdir(parents=True, exist_ok=True)
-    feedback._write(own_path, own)
+    feedback._write(own_path, own)  # first: a crash before the next write leaves the folder's task and pending right
+    if task:
+        known_path = feedback.data_dir() / KNOWN
+        known = _read(known_path)
+        if task["id"] not in known:  # kept 30 days: the provider lists a task for 7
+            known = {k: v for k, v in known.items() if v.get("at", 0) > time.time() - 30 * 86400}
+            feedback._write(known_path, {**known, task["id"]: {"folder": str(folder), "at": time.time()}})
     feedback._write(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
 
 
@@ -265,17 +277,33 @@ def _sending():
         yield
 
 
-def _listed(cfg: dict, model: str) -> list[dict]:
-    """The provider's shot tasks for a model, newest first (it lists each for 7 days). Listing is free."""
+def _listed(cfg: dict, model: str, since: float) -> list[dict]:
+    """The provider's shot tasks for a model back to a time, newest first as Ark lists them (each for 7 days). Listing
+    is free. A reply framx cannot read, or a list too long to reach that time, raises: it does not say a task is not
+    there."""
     items, page = [], 1
     while True:
         j = _call(cfg, "GET", "/contents/generations/tasks?" + urlencode(
             {"page_num": page, "page_size": 500, "filter.model": model}))
-        got = j.get("items") or []
+        got, total = (j.get("items"), j.get("total")) if isinstance(j, dict) else (None, None)
+        if not isinstance(got, list) or not all(isinstance(t, dict) for t in got):
+            raise GenError(f"{cfg['host']} sent a task list framx cannot read: {json.dumps(j)[:200]}")
         items += got
-        if len(got) < 500 or len(items) >= (j.get("total") or 0) or page == 20:
+        if len(got) < 500 or (isinstance(total, int) and len(items) >= total) \
+                or min((t.get("created_at") or 0) for t in got) < since:  # the rest is older
             return items
+        if page == 20:
+            raise GenError(f"{cfg['host']} lists more than 10,000 tasks since then")
         page += 1
+
+
+def _fits(t: dict, pend: dict) -> bool:
+    """Whether a listed task's settings (length, resolution, draft, sound) agree with a shot request's, where both say."""
+    req = pend["request"]
+    want = {"duration": pend["seconds"], "resolution": str(req.get("resolution") or "").lower() or None,
+            "draft": bool(req.get("draft")), "generate_audio": req.get("generate_audio")}
+    got = {**t, "resolution": str(t.get("resolution") or "").lower() or None}
+    return all(got.get(k) is None or v is None or got[k] == v for k, v in want.items())
 
 
 def _described(t: dict) -> str:
@@ -287,28 +315,31 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
     """What became of the folder's shot request that got no reply, looked up in the provider's task list. The caller
     holds _sending. Returns the task taken over for it (or None), a note for the agent, and whether the folder must
     wait. Several candidates, or a pick that is not one of them, raise: the agent or the user picks one."""
-    pend = _read(folder / LEDGER).get("pending")
+    own = _read(folder / LEDGER)
+    pend = own.get("pending")
     if not pend:
         return None, None, False
     sent, at = pend["sent"], _clock(pend["sent"])
+    last = pend.get("failed") or sent  # when framx saw no reply; a process stopped on the way leaves only the sending
     try:
-        listed = _listed(cfg, pend["model"])
+        listed = _listed(cfg, pend["model"], sent - EARLY)
     except GenError as e:
         raise GenError(f"{e}. framx could not look for the task of the shot request sent at {at}, which got no reply, "
                        "and sends no other shot for this folder until it knows, so it never pays twice: try again") from None
-    known = _read(feedback.data_dir() / KNOWN)
-    found = [t for t in listed if t.get("id") and t["id"] not in known
-             and sent - EARLY <= (t.get("created_at") or 0) <= sent + LATE]
-    ids = [t["id"] for t in found]
-    if pick and pick not in ids:
+    known, mine = _read(feedback.data_dir() / KNOWN), own.get("tasks", {})
+    near = [t for t in listed if t.get("id") and t["id"] not in known and t["id"] not in mine
+            and sent - EARLY <= (t.get("created_at") or 0) <= last + LATE]
+    found = [t for t in near if _fits(t, pend)]
+    other = [t for t in near if t not in found]
+    if pick and pick not in [t["id"] for t in near]:
         raise ValueError(f"task {pick} was not started for {folder}, and it is not one of the tasks the provider lists from "
                          f"around the shot request sent at {at}, which got no reply: "
-                         + (", ".join(map(_described, found)) if found else "it lists none"))
+                         + (", ".join(map(_described, near)) if near else "it lists none"))
     if pick or len(found) == 1:
-        tid = pick or ids[0]
+        tid = pick or found[0]["id"]
         with feedback.locked():
-            _book_held(folder, 0, 0, None, {**{k: v for k, v in pend.items() if k != "sent"}, "id": tid, "submitted": sent,
-                                            "status": "submitted", "adopted": True}, pending={})
+            _book_held(folder, 0, 0, None, {**{k: v for k, v in pend.items() if k not in ("sent", "failed")}, "id": tid,
+                                            "submitted": sent, "status": "submitted", "adopted": True}, pending={})
         return tid, (f"the shot request sent at {at} got no reply but reached {cfg['host']} as task {tid}: framx took that "
                      "task over, so nothing is paid twice"), False
     if found:
@@ -317,13 +348,15 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
                        f"{len(found)} tasks framx did not start from around then: {', '.join(map(_described, found))}. Call "
                        "generate with folder and task=<id> to take the one that is this shot; framx sends no other shot "
                        "for this folder until then")
-    if time.time() < sent + GIVE_UP:
+    aside = (f" (it lists {', '.join(map(_described, other))} with other settings: if one is this shot, call generate "
+             "with folder and task=<id>)") if other else ""
+    if time.time() < last + GIVE_UP:
         return None, (f"the shot request sent at {at} for this folder got no reply, and {cfg['host']} lists no task for "
-                      "it yet. framx sends no other shot for this folder until it knows, so it never pays twice: call "
-                      f'generate with folder and task="pending" to look again. If none appears by '
-                      f"{_clock(sent + GIVE_UP)}, its {pend['seconds']:g} s come back"), True
+                      f"it yet{aside}. framx sends no other shot for this folder until it knows, so it never pays twice: "
+                      f'call generate with folder and task="pending" to look again. If none appears by '
+                      f"{_clock(last + GIVE_UP)}, its {pend['seconds']:g} s come back"), True
     with feedback.locked():
-        _book_held(folder, 0, -pend["seconds"], None, pending={})
+        _book_held(folder, 0, -pend["seconds"], None, pending={}, at=sent)
     return None, (f"no task appeared for the shot request sent at {at}, which got no reply: its {pend['seconds']:g} s "
                   "were given back"), False
 
@@ -410,8 +443,9 @@ def _pictures(given: list[tuple[str, str]], kind: str, model: str | None) -> lis
         if model:
             mb = path.stat().st_size / 1e6
             (lo, hi), (narrow, wide), most = rules["sides"], rules["aspect"], rules["pixels"]
-            if mb > PICTURE_MB:
-                raise ValueError(f"{param}: {path.name} is {mb:.1f} MB; {model} takes pictures up to {PICTURE_MB} MB")
+            if mb > PICTURE_MB or (kind == "shot" and mb >= PICTURE_MB):
+                raise ValueError(f"{param}: {path.name} is {mb:.1f} MB; {model} takes pictures "
+                                 f"{'under' if kind == 'shot' else 'up to'} {PICTURE_MB} MB")
             if min(w, h) < lo or (hi and max(w, h) > hi):
                 raise ValueError(f"{param}: {path.name} is {w}x{h}; {model} takes pictures with sides of "
                                  + (f"{lo} to {hi} pixels" if hi else f"at least {lo} pixels"))
@@ -439,14 +473,17 @@ def _size(size: str, spec: dict, model: str) -> str:
 def _sound(path) -> bool | None:
     """Whether a file has sound to hear: an audio track that is not silent. None when ffmpeg cannot read the file,
     which is saved all the same."""
-    from .media import load_audio, probe
+    import numpy as np
+
+    from .media import capture, ffmpeg, probe
     try:
         if not probe(path)["audio"]:
             return False
-        a = load_audio(path)
-    except (ValueError, RuntimeError, OSError):
+        r = capture([ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-ar", "16000", "-f", "f32le", "-"])
+    except (ValueError, OSError):
         return None
-    return bool(a.size) and float(abs(a).max()) > 1e-3
+    a = np.frombuffer(r.stdout, np.float32)  # every channel's samples, not mixed down
+    return None if r.returncode else bool(a.size) and float(np.abs(a).max()) > 1e-3
 
 
 def _inputs(mine: dict) -> list[dict]:
@@ -485,6 +522,8 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
         j = _call(cfg, "POST", "/images/generations", body, timeout=180)
         d = (j.get("data") or [{}])[0]
         if d.get("error") or not (d.get("b64_json") or d.get("url")):
+            if (j.get("usage") or {}).get("generated_images"):
+                raise Unknown(f"{cfg['host']} counted a picture as made but sent none: {json.dumps(d)[:300]}")
             raise GenError(f"no picture came back from {cfg['host']}: {json.dumps(d)[:300]}")
     except Unknown as e:
         raise GenError(f"{e} after the picture request went out: the provider may have made the picture and charged for "
@@ -522,13 +561,15 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
     folder = Path(folder).expanduser().resolve()
     refs = list(references or [])
     if from_draft:
-        if image or last_image or refs or draft:
+        if image or last_image or refs or draft or ratio:
             raise ValueError("from_draft: the finished shot keeps the draft's prompt, pictures, length and shape: pass only "
                              "from_draft, and resolution for 4k")
         if audio:
             raise ValueError("audio: a draft's finished shot keeps the draft's sound, and framx makes drafts without sound: "
                              "for a shot with sound, ask for it without draft")
         mine = _task(folder, from_draft) or {}
+        if prompt and prompt != mine.get("prompt"):
+            raise ValueError("from_draft: the finished shot keeps the draft's prompt: for another prompt, make a new draft")
         model = (mine.get("request") or {}).get("model") or cfg["video_model"]
         spec, res = VIDEO_MODELS.get(model), (resolution or "1080p").lower()
         if spec and not spec["draft"]:
@@ -608,16 +649,18 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
                 if not tid:
                     raise Unknown(f"{cfg['host']} sent no task id ({json.dumps(reply)[:200]})")
             except Unknown as e:
+                _book(folder, 0, 0, None, pending={**entry, "sent": sent, "failed": time.time()})
                 raise GenError(f"{e} after the shot request went out: the provider may be making the shot, so its "
                                f"{seconds} s stay counted. framx looks for its task before it sends another shot for this "
                                'folder: call generate with folder and task="pending" to look now') from None
             except Exception:
-                _book(folder, 0, -seconds, None, pending={})
+                _book(folder, 0, -seconds, None, pending={}, at=sent)
                 raise
             _book(folder, 0, 0, None, {**entry, "id": tid, "submitted": sent, "status": "submitted"}, pending={})
     if got:  # the earlier request's shot, not this one's
         same = (_task(folder, got) or {}).get("request") == shown
-        note += ": it is the shot this call asks for" if same else ". This call's own request was not sent: ask again for it"
+        note += (": it is the shot this call asks for (the same prompt, settings and picture paths)" if same
+                 else ". This call's own request was not sent: ask again for it")
         try:
             r = fetch(cfg, folder, got, wait, report=report, cancel=cancel)
         except GenError as e:
@@ -678,7 +721,7 @@ def _fetch(cfg: dict, folder: Path, task_id: str, wait: float, report, cancel) -
     if status != "succeeded":
         with feedback.locked():  # another fetch of this task may have given its seconds back already
             if (_task(folder, task_id) or {}).get("status") not in DONE:
-                _book_held(folder, 0, -mine["seconds"], None, {"id": task_id, "status": status})
+                _book_held(folder, 0, -mine["seconds"], None, {"id": task_id, "status": status}, at=mine.get("submitted"))
         err = j.get("error") or {}
         raise GenError(f"the shot was not made ({status}): {err.get('message') or err or 'no reason given'}; its "
                        f"{mine['seconds']} s were given back")
