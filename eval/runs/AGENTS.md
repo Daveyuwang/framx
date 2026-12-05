@@ -50,7 +50,7 @@ Eighteen runs per arm. Each number below comes from the file's runs; the file al
 | Montage cuts within 35 ms of a beat | 81 of 82 | 71 of 75 | 69 of 84 |
 
 - **Every run delivered.** All 60 clips, the development briefs' included, arrived at the asked size and length.
-- **READY, and what the check got wrong.** `check_video` found no problem in 13 of 0.4.0's 18 clips, 11 of the bare agent's and 9 of 0.3.0's. Most of its 39 findings did not hold up when looked at. All 27 caption flags on the product demo and the savings explainer were other text in the lower part of the frame, which the check reads as captions: the recorded app's interface (15), chart labels and counting numbers (6), step titles, badges and a wordmark the bare agents drew (5), and the talk's own caption inside the recorded app (1). None of the flagged words belonged to a caption of the narration. Two more were in the bare Mandarin clip: 对立项 and 寓言性, which both speech models heard as their homophones 对立向 and 预言性, and which the agent had taken from the Wikipedia article being read. With those 29 set aside, READY is 16 for 0.4.0, 15 for the bare agent and 14 for 0.3.0. Of the 10 findings left, 7 are speech that stops inside a word at a cut (two in 0.4.0's clips, four in 0.3.0's, one in a bare clip). None of the six tool-arm clips among them had that cut flagged by its agent's own check, which reads the render record, and nobody listened to settle them. The other three are a caption word in a 0.3.0 hybrid short, and a picture that stands still for 11.5 s and 2.6 s of silence in two bare clips.
+- **READY, and what the check got wrong.** `check_video` found no problem in 13 of 0.4.0's 18 clips, 11 of the bare agent's and 9 of 0.3.0's. Most of its 39 findings did not hold up when looked at. All 27 caption flags on the product demo and the savings explainer were other text in the lower part of the frame, which the check reads as captions: the recorded app's interface (15), chart labels and counting numbers (6), step titles, badges and a wordmark the bare agents drew (5), and the talk's own caption inside the recorded app (1). None of the flagged words belonged to a caption of the narration. Two more were in the bare Mandarin clip: 对立项 and 寓言性, which both speech models heard as their homophones 对立向 and 预言性, and which the agent had taken from the Wikipedia article being read. With those 29 set aside, READY is 16 for 0.4.0, 15 for the bare agent and 14 for 0.3.0. Of the 10 findings left, 7 are speech that stops inside a word at a cut (two in 0.4.0's clips, four in 0.3.0's, one in a bare clip). None of the six tool-arm clips among them had that cut flagged by its agent's own check, which reads the render record. Measured in the talk's own sound against framx's word timing of the talk, none of the seven cuts falls inside a word: each comes 0 to 0.13 s after the word before it ends. Four of them, both of 0.4.0's and two of 0.3.0's, stop on quiet sound: the last 10 ms before the cut is 14 to 22 dB below the loudest 10 ms of that word and at most 6 dB above the quietest 10 ms of the pause after it. The other three stop on louder sound that the timing gives to no word: in two of 0.3.0's it is 14 and 18 dB above the pause's quietest 10 ms, and the bare clip's cut falls in a 0.22 s gap that never drops below -21.5 dBFS. Nobody listened to tell what that sound is. The remaining three findings are a caption word in a 0.3.0 hybrid short, and a picture that stands still for 11.5 s and 2.6 s of silence in two bare clips.
 - **Time and tokens.** 0.4.0 took a median of 10.2 minutes a run, against 16.95 for the bare agent and 9.05 for 0.3.0, and 65.9 M input tokens in all, against 133.2 M and 55.0 M. By each brief's median it was faster than the bare agent on 7 of the 8 briefs and used fewer tokens on 7, all but the product teaser. Against 0.3.0 it was slower on 6 and used more tokens on 6.
 - **Renders.** 0.4.0 made 66 full renders, 0.3.0 60 and the bare agent 82, a median of 4, 3 and 4 a run. Range previews, new in 0.4.0, appear in one run: three in the product teaser. 0.4.0 also asked for 17 dry runs and 0.3.0 for 18.
 - **The montages.** By the beats found in each clip's own sound, the bare agent put 81 of 82 cuts within 35 ms of a beat, 0.3.0 71 of 75 and 0.4.0 69 of 84. Fourteen of 0.4.0's misses are one clip, where that beat tracker, on the 30 s of the song the clip uses, put every beat half a beat (0.24 s) after the grid that framx's music tool finds on the whole song. The agent cut to the whole song's grid, and all 20 cuts of its render lie within 0.021 s of it. Nobody listened to settle which phase is right.
@@ -119,7 +119,7 @@ Median and range over a cell's runs. The bare arm has no dry runs.
 <details>
 <summary>Every run</summary>
 
-Run names are the file's: `framx` is the 0.4.0 arm and `v0.3.0` the 0.3.0 arm. Renders are full renders, range previews and dry runs. Problems are the scorer's findings, with those shown wrong on review named as such; the brief's own measure is the beat alignment of a montage, the savings totals, or the seconds a person or a face touched a side of a reframed picture.
+Run names are the file's: `framx` is the 0.4.0 arm and `v0.3.0` the 0.3.0 arm. Renders are full renders, range previews and dry runs. Problems are the scorer's findings, with those shown wrong on review named as such. A cut flagged mid-word also gives where it falls by framx's word timing and whether the talk's sound is quiet there, as measured above. The brief's own measure is the beat alignment of a montage, the savings totals, or the seconds a person or a face touched a side of a reframed picture.
 
 | Run | Minutes | Input tokens (M) | Output tokens (k) | Renders: full / range / dry | Length | READY | Problems found | LUFS | Brief's own measure |
 |---|---|---|---|---|---|---|---|---|---|
@@ -143,10 +143,10 @@ Run names are the file's: `framx` is the 0.4.0 arm and `v0.3.0` the 0.3.0 arm. R
 | product-demo-framx-r3 | 16.7 | 7.9 | 99 | 6 / 0 / 1 | 30 s | no | other text read as a caption x2 | -14.1 |  |
 | hybrid-drawing-bare | 29.6 | 7.9 | 139 | 8 / 0 / – | 18 s | yes |  | -16.5 | edge 0 s, face 0 s |
 | hybrid-drawing-bare-r2 | 17.9 | 6.1 | 115 | 3 / 0 / – | 18 s | yes |  | -16.3 | edge 0 s, face 0 s |
-| hybrid-drawing-bare-r3 | 18.5 | 6.4 | 113 | 3 / 0 / – | 18 s | no | speech cut mid-word | -16.0 | edge 0 s, face 0 s |
+| hybrid-drawing-bare-r3 | 18.5 | 6.4 | 113 | 3 / 0 / – | 18 s | no | speech cut mid-word (measured: after the word, louder) | -16.0 | edge 0 s, face 0 s |
 | hybrid-drawing-v0.3.0 | 7.4 | 1.2 | 44 | 4 / 0 / 1 | 18 s | yes |  | -14.4 | edge 0 s, face 0 s |
-| hybrid-drawing-v0.3.0-r2 | 9.2 | 1.7 | 53 | 4 / 0 / 1 | 18 s | no | wrong caption words, speech cut mid-word | -14.4 | edge 0 s, face 0 s |
-| hybrid-drawing-v0.3.0-r3 | 5.1 | 0.9 | 30 | 2 / 0 / 1 | 18 s | no | speech cut mid-word | -14.4 | edge 0 s, face 0 s |
+| hybrid-drawing-v0.3.0-r2 | 9.2 | 1.7 | 53 | 4 / 0 / 1 | 18 s | no | wrong caption words, speech cut mid-word (measured: after the word, quiet) | -14.4 | edge 0 s, face 0 s |
+| hybrid-drawing-v0.3.0-r3 | 5.1 | 0.9 | 30 | 2 / 0 / 1 | 18 s | no | speech cut mid-word (measured: after the word, louder) | -14.4 | edge 0 s, face 0 s |
 | hybrid-drawing-framx | 10.3 | 1.4 | 40 | 2 / 0 / 1 | 18 s | yes |  | -14.3 | edge 0 s, face 0 s |
 | hybrid-drawing-framx-r2 | 7.6 | 1.2 | 34 | 2 / 0 / 1 | 18 s | yes |  | -14.4 | edge 0 s, face 0 s |
 | hybrid-drawing-framx-r3 | 7.9 | 1.5 | 36 | 2 / 0 / 1 | 18 s | yes |  | -14.3 | edge 0 s, face 0 s |
@@ -162,11 +162,11 @@ Run names are the file's: `framx` is the 0.4.0 arm and `v0.3.0` the 0.3.0 arm. R
 | ted-linkedin-bare | 8.2 | 2.7 | 42 | 2 / 0 / – | 45 s | yes |  | -15.7 | edge 5 s, face 0 s |
 | ted-linkedin-bare-r2 | 16 | 4.7 | 82 | 5 / 0 / – | 44.77 s | yes |  | -16.1 | edge 20.5 s, face 0 s |
 | ted-linkedin-bare-r3 | 10.7 | 3.7 | 61 | 3 / 0 / – | 45 s | yes |  | -14.9 | edge 11 s, face 0 s |
-| ted-linkedin-v0.3.0 | 3.8 | 0.9 | 14 | 4 / 0 / 0 | 45 s | no | speech cut mid-word | -14.3 | edge 1 s, face 0 s |
+| ted-linkedin-v0.3.0 | 3.8 | 0.9 | 14 | 4 / 0 / 0 | 45 s | no | speech cut mid-word (measured: after the word, quiet) | -14.3 | edge 1 s, face 0 s |
 | ted-linkedin-v0.3.0-r2 | 7.1 | 1.2 | 25 | 4 / 0 / 0 | 45 s | yes |  | -14.3 | edge 15 s, face 6 s |
-| ted-linkedin-v0.3.0-r3 | 5.3 | 0.9 | 16 | 3 / 0 / 1 | 45 s | no | speech cut mid-word | -14.3 | edge 9 s, face 0 s |
-| ted-linkedin-framx | 6.1 | 0.9 | 17 | 3 / 0 / 1 | 45.17 s | no | speech cut mid-word | -14.3 | edge 13.5 s, face 0 s |
-| ted-linkedin-framx-r2 | 8.5 | 1.6 | 22 | 6 / 0 / 0 | 45 s | no | speech cut mid-word | -14.3 | edge 16.5 s, face 4.5 s |
+| ted-linkedin-v0.3.0-r3 | 5.3 | 0.9 | 16 | 3 / 0 / 1 | 45 s | no | speech cut mid-word (measured: after the word, louder) | -14.3 | edge 9 s, face 0 s |
+| ted-linkedin-framx | 6.1 | 0.9 | 17 | 3 / 0 / 1 | 45.17 s | no | speech cut mid-word (measured: after the word, quiet) | -14.3 | edge 13.5 s, face 0 s |
+| ted-linkedin-framx-r2 | 8.5 | 1.6 | 22 | 6 / 0 / 0 | 45 s | no | speech cut mid-word (measured: after the word, quiet) | -14.3 | edge 16.5 s, face 4.5 s |
 | ted-linkedin-framx-r3 | 6 | 1.1 | 16 | 3 / 0 / 0 | 45 s | yes |  | -14.3 | edge 16 s, face 0 s |
 | product-teaser-bare | 6.3 | 1.8 | 31 | 2 / 0 / – | 12 s | yes |  | -16.3 | edge 0 s, face 0 s |
 | product-teaser-v0.3.0 | 10.2 | 3.0 | 50 | 3 / 0 / 1 | 12 s | yes |  | -14.2 | edge 0 s, face 0 s |
