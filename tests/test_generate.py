@@ -4,14 +4,24 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qs
+
+import httpx
+from PIL import Image
 
 from framx import generate as gen, media, runs, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
-PNG = subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x3080c0:s=64x96", "-frames:v", "1",
-                      "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, check=True).stdout
+
+def png(size: str) -> bytes:
+    return subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"color=c=0x3080c0:s={size}", "-frames:v", "1",
+                           "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, check=True).stdout
+
+
+PNG, FRAME = png("64x96"), png("320x480")  # a shot's input picture has sides of 300 px or more
 
 
 
@@ -28,24 +38,50 @@ class Resp:
 
 
 class FakeArk:
-    """Ark as the smoke test saw it: pictures come back as a link or base64, a video task runs, then succeeds or fails."""
+    """Ark as the smoke test and the real task list saw it: pictures come back as a link or base64, a video task runs,
+    then succeeds or fails, and the list shows tasks newest first. lost="before" drops a request before the provider
+    acts on it, lost="after" once it has: either way no reply comes. A shot asked with sound comes as the sound clip."""
 
-    def __init__(self, clip: bytes, polls_running=1, fail=None, picture_status=200):
+    def __init__(self, clip: bytes, polls_running=1, fail=None, picture_status=200, sound: bytes | None = None):
         self.sent, self.clip, self.polls, self.fail, self.picture_status = [], clip, polls_running, fail, picture_status
-        self.tasks, self.b64 = {}, False
+        self.tasks, self.b64, self.lost, self.sound = {}, False, None, sound
+
+    def made_elsewhere(self, **body) -> str:
+        """A task another tool started with the same key, now."""
+        tid = f"cgt-{len(self.tasks) + 1}"
+        self.tasks[tid] = {"polls": 0, "created_at": int(time.time()),
+                           "body": {"model": gen.MODELS["video"], "duration": 5, "resolution": "720p", **body}}
+        return tid
 
     def request(self, method, url, json=None, timeout=None, headers=None):
-        self.sent.append((method, url.split("/api/v3")[-1], json))
+        where = url.split("/api/v3")[-1]
+        self.sent.append((method, where, json))
         assert headers["Authorization"] == "Bearer test-key"
         if url.endswith("/images/generations"):
+            if self.lost:
+                raise httpx.ReadTimeout("The read operation timed out")
             if self.picture_status != 200:
                 return Resp(self.picture_status, {"error": {"code": "InvalidParameter", "message": "bad size"}})
             d = {"b64_json": base64.b64encode(PNG).decode()} if self.b64 else {"url": "https://files.example/p.png"}
             return Resp(200, {"data": [{**d, "output_format": "png"}], "usage": {"generated_images": 1, "output_tokens": 4096}})
         if method == "POST":
+            if self.lost == "before":
+                raise httpx.ReadTimeout("The read operation timed out")
             tid = f"cgt-{len(self.tasks) + 1}"
-            self.tasks[tid] = {"polls": 0, "body": json}
+            self.tasks[tid] = {"polls": 0, "body": json, "created_at": int(time.time())}
+            if self.lost == "after":
+                raise httpx.ReadTimeout("The read operation timed out")
             return Resp(200, {"id": tid})
+        path, _, query = where.partition("?")
+        if path == "/contents/generations/tasks":
+            q = parse_qs(query)
+            listed = sorted(([{"id": tid, "model": t["body"]["model"], "status": "running", "created_at": t["created_at"],
+                               "duration": t["body"].get("duration"), "resolution": t["body"].get("resolution"),
+                               "draft": bool(t["body"].get("draft")), "generate_audio": t["body"].get("generate_audio", True)}
+                              for tid, t in reversed(self.tasks.items()) if t["body"]["model"] == q["filter.model"][0]]),
+                            key=lambda t: -t["created_at"])
+            page, size = int(q["page_num"][0]), int(q["page_size"][0])
+            return Resp(200, {"items": listed[(page - 1) * size:page * size], "total": len(listed)})
         tid = url.rsplit("/", 1)[1]
         t = self.tasks[tid]
         t["polls"] += 1
@@ -60,7 +96,10 @@ class FakeArk:
                           "content": {"video_url": f"https://files.example/{tid}.mp4"}})
 
     def get(self, url, timeout=None, follow_redirects=True):
-        return Resp(200, content=PNG if url.endswith(".png") else self.clip)
+        if url.endswith(".png"):
+            return Resp(200, content=PNG)
+        body = self.tasks[url.rsplit("/", 1)[1].removesuffix(".mp4")]["body"]
+        return Resp(200, content=self.sound if self.sound and body.get("generate_audio") else self.clip)
 
 
 class TestGenerate(IsolatedTestCase):
@@ -127,13 +166,13 @@ class TestGenerate(IsolatedTestCase):
         fake = self.ark()
         cfg = gen.config()
         first = self.media_dir / "frame.png"
-        first.write_bytes(PNG)
+        first.write_bytes(FRAME)
         r = gen.video(cfg, self.folder, "the light shifts slowly", seconds=4, ratio="9:16", image=str(first))
         body = fake.sent[0][2]
         self.assertEqual(body["ratio"], "adaptive")  # with a first frame the shot takes its shape
         frame = body["content"][1]
         self.assertEqual((frame["type"], frame["role"]), ("image_url", "first_frame"))
-        self.assertEqual(frame["image_url"]["url"], "data:image/png;base64," + base64.b64encode(PNG).decode())
+        self.assertEqual(frame["image_url"]["url"], "data:image/png;base64," + base64.b64encode(FRAME).decode())
         rec = gen.made(r["path"])
         self.assertEqual(rec["references"], [str(first.resolve())])
         self.assertEqual(rec["request"]["content"][1]["image_url"]["url"], str(first.resolve()))  # not the picture's bytes
@@ -306,3 +345,245 @@ class TestGenerate(IsolatedTestCase):
         self.assertNotIn("mcp__framx__generate", runs.command("claude", "claude", "brief", None, self.root))
         codex = next(x for x in runs.command("codex", "codex", "brief", None, self.root, proposal=True) if "disabled_tools=" in x)
         self.assertIn("generate", json.loads(codex.split("disabled_tools=", 1)[1]))
+
+    def picture(self, name: str, w: int, h: int, alpha: bool = False) -> Path:
+        path = self.media_dir / name
+        Image.new("RGBA" if alpha else "RGB", (w, h), (200, 120, 40, 0) if alpha else (200, 120, 40)).save(path)
+        return path
+
+    def posts(self, fake) -> int:
+        return len([s for s in fake.sent if s[0] == "POST" and s[1] == "/contents/generations/tasks"])
+
+    def test_each_control_puts_its_fields_into_the_request_and_its_inputs_into_the_record(self):
+        os.environ["FRAMX_GEN_LIMIT"] = "video_seconds=60,daily_video_seconds=60"
+        fake = self.ark(sound=make_video(self.media_dir / "tone.mp4", duration=1.0).read_bytes())
+        cfg = gen.config()
+        a, b, c = self.picture("a.png", 320, 480), self.picture("b.png", 320, 480), self.picture("c.png", 400, 400)
+        gen.picture(cfg, self.folder, "the same desk at night", "1280x720", references=[str(a)])
+        body = fake.sent[-1][2]
+        self.assertEqual((body["image"], body["size"]), (gen.data_url(a), "1280x720"))  # one picture is sent as a string
+        two = gen.picture(cfg, self.folder, "a paper star in the same style", transparent=True, references=[str(a), str(b)])
+        body = fake.sent[-1][2]
+        self.assertEqual(body["image"], [gen.data_url(a), gen.data_url(b)])
+        self.assertEqual((body["background"], body["output_format"]), ("transparent", "png"))
+        rec = gen.made(two["path"])
+        paths = [str(a.resolve()), str(b.resolve())]
+        self.assertEqual(rec["inputs"], [{"role": "reference", "path": p} for p in paths])
+        self.assertEqual((rec["references"], rec["request"]["image"]), (paths, paths))  # the paths, not the pictures' bytes
+
+        shot = gen.video(cfg, self.folder, "the drawing fills in", seconds=5, ratio="16:9", image=str(a), last_image=str(b),
+                         audio=True)
+        body = [s for s in fake.sent if s[0] == "POST" and s[1].endswith("/tasks")][-1][2]
+        self.assertEqual([(x["role"], x["image_url"]["url"]) for x in body["content"][1:]],
+                         [("first_frame", gen.data_url(a)), ("last_frame", gen.data_url(b))])
+        self.assertEqual((body["ratio"], body["generate_audio"]), ("adaptive", True))
+        rec = gen.made(shot["path"])
+        self.assertEqual(rec["inputs"], [{"role": "first_frame", "path": paths[0]}, {"role": "last_frame", "path": paths[1]}])
+        self.assertEqual(rec["references"], paths)
+        self.assertEqual([x["image_url"]["url"] for x in rec["request"]["content"][1:]], paths)
+        self.assertTrue(rec["sound"])
+        self.assertIn("with sound", gen.report(shot, self.folder, cfg))
+
+        ref = gen.video(cfg, self.folder, "a child draws at the desk", seconds=4, ratio="16:9",
+                        references=[str(a), str(b), str(c)])
+        body = [s for s in fake.sent if s[0] == "POST" and s[1].endswith("/tasks")][-1][2]
+        self.assertEqual([x["role"] for x in body["content"][1:]], ["reference_image"] * 3)
+        self.assertEqual((body["ratio"], body["generate_audio"]), ("16:9", False))
+        rec = gen.made(ref["path"])
+        self.assertEqual(rec["inputs"], [{"role": "reference", "path": str(p.resolve())} for p in (a, b, c)])
+        self.assertFalse(rec["sound"])  # the clip's sound track is silent
+        self.assertIn("no sound", gen.report(ref, self.folder, cfg))
+
+        newer = dict(cfg, video_model="doubao-seedance-3-0-270101")  # a model framx does not know: sent as asked
+        tiny = self.media_dir / "tiny.png"
+        tiny.write_bytes(PNG)
+        r = gen.video(newer, self.folder, "a long take", seconds=40, image=str(tiny))
+        body = [s for s in fake.sent if s[0] == "POST" and s[1].endswith("/tasks")][-1][2]
+        self.assertEqual((body["model"], body["duration"]), ("doubao-seedance-3-0-270101", 40))
+        self.assertIn("framx does not know doubao-seedance-3-0-270101, so it sent the request as asked",
+                      gen.report(r, self.folder, cfg))
+
+    def test_what_a_model_cannot_take_is_refused_before_anything_is_counted_or_sent(self):
+        fake = self.ark()
+        cfg = gen.config()
+        gen.picture(cfg, self.folder, "a card")
+        ledger = (self.folder / gen.LEDGER).read_bytes()
+        sent = list(fake.sent)
+        ok, alpha = self.picture("ok.png", 320, 480), self.picture("alpha.png", 320, 480, alpha=True)
+        tiny, flat = self.picture("tiny.png", 10, 10), self.picture("flat.png", 1000, 40)
+        wide = self.picture("wide.png", 3000, 300)
+        notes = self.media_dir / "notes.png"
+        notes.write_text("not a picture")
+        pro, old = dict(cfg, image_model="doubao-seedream-5-0-pro-260628"), dict(cfg, image_model="doubao-seedream-4-0-260415")
+        flash, older = dict(cfg, video_model="doubao-seedance-2-5-flash-261115"), dict(cfg, video_model="doubao-seedance-2-0-260128")
+        folder = self.folder
+        cases = [
+            ("references: doubao-seedream-5-5-261028 takes up to 10 pictures, not 11",
+             lambda: gen.picture(cfg, folder, "x", references=[str(ok)] * 11)),
+            ("references: doubao-seedream-4-0-260415 takes up to 14 pictures, not 15",
+             lambda: gen.picture(old, folder, "x", references=[str(ok)] * 15)),
+            ("size 512x512: doubao-seedream-5-5-261028 makes 1K, 1.5K, 2K, or WIDTHxHEIGHT of 921,600 to 8,294,400 pixels",
+             lambda: gen.picture(cfg, folder, "x", "512x512")),
+            ("size 4K: doubao-seedream-5-5-261028 makes 1K, 1.5K, 2K", lambda: gen.picture(cfg, folder, "x", "4K")),
+            ("size 2560x1920: doubao-seedream-5-0-pro-260628 makes .* 921,600 to 4,624,220 pixels",
+             lambda: gen.picture(pro, folder, "x", "2560x1920")),
+            ("transparent: doubao-seedream-4-0-260415 makes no transparent pictures; doubao-seedream-5-5-261028 does",
+             lambda: gen.picture(old, folder, "x", transparent=True)),
+            ("transparent: doubao-seedream-5-0-pro-260628 makes a transparent picture only from one reference picture that "
+             "is transparent itself", lambda: gen.picture(pro, folder, "x", transparent=True, references=[str(ok)])),
+            ("transparent: doubao-seedream-5-0-pro-260628", lambda: gen.picture(pro, folder, "x", transparent=True)),
+            ("references: tiny.png is 10x10; doubao-seedream-5-5-261028 takes pictures with sides of at least 15 pixels",
+             lambda: gen.picture(cfg, folder, "x", references=[str(tiny)])),
+            ("references: flat.png is 1000x40, 25 times as wide as high; doubao-seedream-5-5-261028 takes 0.0625 to 16 times",
+             lambda: gen.picture(cfg, folder, "x", references=[str(flat)])),
+            ("references: notes.png is not a picture framx can read",
+             lambda: gen.picture(cfg, folder, "x", references=[str(notes)])),
+            ("references: .*missing.png does not exist",
+             lambda: gen.picture(cfg, folder, "x", references=[str(self.media_dir / "missing.png")])),
+            ("last_image: give image too, the picture the shot starts on",
+             lambda: gen.video(cfg, folder, "x", last_image=str(ok))),
+            ("references: a shot takes reference pictures or a first \\(and last\\) frame, not both",
+             lambda: gen.video(cfg, folder, "x", image=str(ok), references=[str(alpha)])),
+            ("references: doubao-seedance-2-5-260628 takes up to 30 pictures, not 31",
+             lambda: gen.video(cfg, folder, "x", references=[str(ok)] * 31)),
+            ("references: doubao-seedance-2-5-flash-261115 takes up to 10 pictures, not 11",
+             lambda: gen.video(flash, folder, "x", references=[str(ok)] * 11)),
+            ("image: tiny.png is 10x10; doubao-seedance-2-5-260628 takes pictures with sides of 300 to 6000 pixels",
+             lambda: gen.video(cfg, folder, "x", image=str(tiny))),
+            ("last_image: wide.png is 3000x300, 10 times as wide as high; doubao-seedance-2-5-260628 takes 0.4 to 2.5 times",
+             lambda: gen.video(cfg, folder, "x", image=str(ok), last_image=str(wide))),
+            ("seconds: doubao-seedance-2-5-260628 makes shots of 4 to 30 s", lambda: gen.video(cfg, folder, "x", seconds=31)),
+            ("seconds: doubao-seedance-2-0-260128 makes shots of 4 to 15 s", lambda: gen.video(older, folder, "x", seconds=20)),
+            ("resolution 1080p: doubao-seedance-2-5-flash-261115 makes 480p, 720p",
+             lambda: gen.video(flash, folder, "x", resolution="1080p")),
+            ("ratio 2:1: give one of 16:9", lambda: gen.video(cfg, folder, "x", ratio="2:1")),
+            ("draft: doubao-seedance-2-5-flash-261115 makes no drafts; doubao-seedance-2-5-260628 does",
+             lambda: gen.video(flash, folder, "x", draft=True)),
+            ("audio: framx makes drafts without sound", lambda: gen.video(cfg, folder, "x", draft=True, audio=True)),
+            ("audio: a draft's finished shot keeps the draft's sound",
+             lambda: gen.video(cfg, folder, from_draft="cgt-9", audio=True)),
+            ("from_draft: the finished shot keeps the draft's prompt, pictures, length and shape",
+             lambda: gen.video(cfg, folder, from_draft="cgt-9", references=[str(ok)])),
+            ("resolution 720p: a draft's finished shot is 1080p or 4k",
+             lambda: gen.video(cfg, folder, from_draft="cgt-9", resolution="720p")),
+        ]
+        for message, call in cases:
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                call()
+        with mock.patch.object(gen, "REQUEST_MB", 0.0001), self.assertRaisesRegex(
+                ValueError, "the pictures come to 0 MB as sent, and ark.cn-beijing.volces.com takes a request of up to 0.0001 MB"):
+            gen.video(cfg, folder, "x", references=[str(ok)])
+        self.assertEqual((self.folder / gen.LEDGER).read_bytes(), ledger)  # nothing counted
+        self.assertEqual(fake.sent, sent)  # and nothing sent
+
+    def test_a_shot_request_with_no_reply_keeps_its_seconds_and_its_task_is_taken_over(self):
+        fake = self.ark()
+        cfg = gen.config()
+        gen.video(cfg, self.root / "second" / "material", "a shot in another folder", seconds=4)  # cgt-1: framx knows it
+        fake.lost = "after"  # the provider makes the task, and its reply never comes
+        with self.assertRaisesRegex(gen.GenError, "no reply from ark.cn-beijing.volces.com \\(ReadTimeout: The read operation "
+                                                  "timed out\\) after the shot request went out: the provider may be making "
+                                                  "the shot, so its 5 s stay counted"):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        pending = json.loads((self.folder / gen.LEDGER).read_text())["pending"]
+        self.assertEqual((pending["model"], pending["seconds"], pending["request"]["duration"], pending["prompt"]),
+                         (gen.MODELS["video"], 5, 5, "rain on a window"))
+        self.assertLess(abs(time.time() - pending["sent"]), 60)
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
+        fake.lost = None
+        r = gen.video(cfg, self.folder, "rain on a window", seconds=5)  # asked again: the lost task is found, not paid again
+        self.assertEqual(self.posts(fake), 2)
+        self.assertEqual(r["task"], "cgt-2")
+        self.assertIn("reached ark.cn-beijing.volces.com as task cgt-2: framx took that task over, so nothing is paid twice: "
+                      "it is the shot this call asks for", gen.report(r, self.folder, cfg))
+        self.assertEqual(gen.made(r["path"])["task"], "cgt-2")
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
+        self.assertNotIn("pending", json.loads((self.folder / gen.LEDGER).read_text()))
+        self.assertEqual(gen.fetch(cfg, self.folder, "pending")["note"], "no shot request for this folder is waiting for a reply")
+
+    def test_with_no_task_listed_no_second_shot_goes_out_until_ten_minutes_have_passed(self):
+        fake = self.ark()
+        cfg = gen.config()
+        fake.lost = "before"  # the request never reached the provider, and no reply came
+        with self.assertRaisesRegex(gen.GenError, "its 5 s stay counted"):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        fake.lost = None
+        with self.assertRaisesRegex(gen.GenError, "lists no task for it yet. framx sends no other shot for this folder until it "
+                                                  "knows, so it never pays twice"):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        self.assertEqual(self.posts(fake), 1)
+        r = gen.fetch(cfg, self.folder, "pending")
+        self.assertIn('lists no task for it yet. framx sends no other shot for this folder until it knows, so it never pays '
+                      'twice: call generate with folder and task="pending" to look again', gen.report(r, self.folder, cfg))
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
+        gen.picture(cfg, self.folder, "a card")  # a picture cannot be that shot, so it goes out
+        ledger = self.folder / gen.LEDGER
+        own = json.loads(ledger.read_text())
+        own["pending"]["sent"] -= gen.GIVE_UP  # ten minutes on
+        ledger.write_text(json.dumps(own))
+        r = gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        self.assertIn("no task appeared for the shot request sent at", gen.report(r, self.folder, cfg))
+        self.assertIn("its 5 s were given back", gen.report(r, self.folder, cfg))
+        self.assertEqual(self.posts(fake), 2)
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)  # 5 given back, 5 for this shot
+
+        fake.lost = "before"  # the same, given back on request
+        with self.assertRaises(gen.GenError):
+            gen.video(cfg, self.folder, "waves on rocks", seconds=4)
+        own = json.loads(ledger.read_text())
+        own["pending"]["sent"] -= gen.GIVE_UP
+        ledger.write_text(json.dumps(own))
+        self.assertIn("its 4 s were given back", gen.fetch(cfg, self.folder, "pending")["note"])
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
+
+    def test_with_two_tasks_listed_both_are_named_and_the_one_picked_is_taken_over(self):
+        fake = self.ark()
+        cfg = gen.config()
+        fake.lost = "after"
+        with self.assertRaises(gen.GenError):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)  # cgt-1
+        fake.lost = None
+        fake.made_elsewhere(duration=8, resolution="1080p")  # cgt-2: another tool, the same key, the same moment
+        with self.assertRaisesRegex(gen.GenError, "lists 2 tasks framx did not start from around then: cgt-2 \\(created "
+                                                  "[0-9:]+, 8 s at 1080p, with sound, running\\), cgt-1 \\(created [0-9:]+, "
+                                                  "5 s at 720p, running\\). Call generate with folder and task=<id>"):
+            gen.video(cfg, self.folder, "a different shot", seconds=5)
+        with self.assertRaisesRegex(gen.GenError, "lists 2 tasks"):
+            gen.fetch(cfg, self.folder, "pending")
+        with self.assertRaisesRegex(ValueError, "task cgt-7 was not started for .*, and it is not one of the tasks the "
+                                                "provider lists from around the shot request sent at"):
+            gen.fetch(cfg, self.folder, "cgt-7")
+        self.assertEqual(self.posts(fake), 1)
+        r = gen.fetch(cfg, self.folder, "cgt-1")  # the agent or the user picks the one that is this shot
+        self.assertTrue(Path(r["path"]).exists())
+        self.assertIn("as task cgt-1: framx took that task over", gen.report(r, self.folder, cfg))
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 5)
+        r = gen.video(cfg, self.folder, "a different shot", seconds=5)  # nothing is pending now: it goes out
+        self.assertEqual((self.posts(fake), r["task"]), (2, "cgt-3"))
+
+    def test_a_reply_that_says_no_gives_back_and_a_picture_with_no_reply_stays_counted(self):
+        fake = self.ark()
+        cfg = gen.config()
+        real = fake.request
+
+        def refuse(method, url, **kw):
+            if method == "POST" and url.endswith("/tasks"):
+                return Resp(500, {"error": {"code": "InternalServiceError", "message": "try later"}})
+            return real(method, url, **kw)
+        gen.httpx.request = refuse
+        with self.assertRaisesRegex(gen.GenError, "HTTP 500 from ark.cn-beijing.volces.com: InternalServiceError: try later"):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+
+        def unreachable(method, url, **kw):
+            raise httpx.ConnectError("connection refused")
+        gen.httpx.request = unreachable
+        with self.assertRaisesRegex(gen.GenError, "ConnectError reaching ark.cn-beijing.volces.com"):
+            gen.video(cfg, self.folder, "rain on a window", seconds=5)
+        self.assertEqual(gen.usage(self.folder, cfg)["video_seconds"], 0)
+        self.assertNotIn("pending", json.loads((self.folder / gen.LEDGER).read_text()))
+        gen.httpx.request = real
+        fake.lost = "after"
+        with self.assertRaisesRegex(gen.GenError, "the provider may have made the picture and charged for it, so it stays "
+                                                  "counted"):
+            gen.picture(cfg, self.folder, "a card")
+        self.assertEqual(gen.usage(self.folder, cfg)["images"], 1)

@@ -5,19 +5,24 @@ FRAMX_GEN_IMAGE_MODEL and FRAMX_GEN_VIDEO_MODEL point elsewhere, and FRAMX_GEN_E
 {...}}) is merged into the request bodies. Material another tool makes gets the same support from framx when it
 lands in the folder with its own .made.json.
 
+A request is checked against what its model takes (PICTURE_MODELS, VIDEO_MODELS) before anything is counted or sent.
 Spending is capped in pictures and seconds of video, not money (FRAMX_GEN_LIMIT, such as
 "images=8,video_seconds=15,daily_images=30,daily_video_seconds=60"): per material folder in its .gen-usage.json,
 and per day across folders in framx's data folder. A request takes its share before it is sent and gives it back
-if it fails, so calls made at once cannot pass the cap together. Drafts count like any other seconds. The
-account's balance is the real limit; these books guard against spending by mistake, not against an agent that
-deletes them."""
+when the provider's reply says nothing was made, so calls made at once cannot pass the cap together. Drafts count
+like any other seconds. A shot request that went out and got no reply keeps its share, since the provider may be
+making it and Ark takes no key that would make sending it twice safe: framx sends no other shot for that folder
+until it has found the task in the provider's list, or seen none there for ten minutes. The account's balance is
+the real limit; these books guard against spending by mistake, not against an agent that deletes them."""
 import base64
+import fcntl
 import json
 import os
 import re
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import httpx
 
@@ -30,11 +35,55 @@ WAIT = 300      # seconds a call waits for a video before handing back its task 
 POLL = 5
 DONE = ("succeeded", "failed", "expired", "cancelled")
 LEDGER = ".gen-usage.json"
+KNOWN = "gen-tasks.json"  # in framx's data folder: every task framx started on this Mac
 IMAGES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".bmp": "bmp", ".gif": "gif"}
+
+# What each current Ark model takes, from Volcengine's API pages as read in December 2026. A model not listed here
+# gets the request as asked, and the result says that framx could not check it. transparent: True from a prompt or
+# with references, "one" only from a single reference that is transparent itself.
+PICTURE_MODELS = {
+    "doubao-seedream-5-5-261028": {"references": 10, "sizes": ("1K", "1.5K", "2K"), "pixels": (921_600, 8_294_400),
+                                   "transparent": True},
+    "doubao-seedream-5-0-pro-260628": {"references": 10, "sizes": ("1K", "1.5K", "2K"), "pixels": (921_600, 4_624_220),
+                                       "transparent": "one"},
+    "doubao-seedream-5-0-flash-260915": {"references": 10, "sizes": ("1K", "1.5K", "2K"), "pixels": (921_600, 4_624_220),
+                                         "transparent": "one"},
+    "doubao-seedream-4-0-260415": {"references": 14, "sizes": ("1K", "2K", "4K"), "pixels": (921_600, 16_777_216),
+                                   "transparent": False},
+}
+# Every shot model makes sound on request and takes either a first frame, a first and a last frame, or reference
+# pictures (one of the three in a request); only Seedance 2.5 makes drafts.
+VIDEO_MODELS = {
+    "doubao-seedance-2-5-260628": {"references": 30, "seconds": (4, 30), "resolutions": ("480p", "720p", "1080p", "4k"),
+                                   "draft": True},
+    "doubao-seedance-2-5-flash-261115": {"references": 10, "seconds": (4, 30), "resolutions": ("480p", "720p"),
+                                         "draft": False},
+    "doubao-seedance-2-0-260128": {"references": 9, "seconds": (4, 15), "resolutions": ("480p", "720p", "1080p", "4k"),
+                                   "draft": False},
+    "doubao-seedance-2-0-fast-260128": {"references": 9, "seconds": (4, 15), "resolutions": ("480p", "720p"),
+                                        "draft": False},
+    "doubao-seedance-2-0-mini-260615": {"references": 9, "seconds": (4, 15), "resolutions": ("480p", "720p"),
+                                        "draft": False},
+}
+RATIOS = ("16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive")
+FINAL = ("1080p", "4k")  # what a draft's finished shot can be
+DRAFT_SOUND = False      # no real call has shown that a draft's finished shot keeps the draft's sound
+# Input pictures as Ark takes them: for a picture, sides over 14 pixels, at most 36 megapixels and at most 16 times
+# as wide as high or as high as wide; for a shot, sides of 300 to 6000 pixels and 0.4 to 2.5 times as wide as high.
+INPUT = {"picture": {"sides": (15, None), "aspect": (1 / 16, 16), "pixels": 36_000_000},
+         "shot": {"sides": (300, 6000), "aspect": (0.4, 2.5), "pixels": None}}
+PICTURE_MB, REQUEST_MB = 30, 64
+ROLES = {"image": "first_frame", "last_image": "last_frame", "references": "reference"}
+EARLY, LATE, GIVE_UP = 5, 180, 600  # a listed task created from 5 s before to 3 minutes after a shot request that got
+#                                     no reply may be that request's; with none ten minutes on, its seconds come back
 
 
 class GenError(RuntimeError):
     pass
+
+
+class Unknown(GenError):
+    """The request went out and no reply that framx could read came back: the provider may have done what it asked."""
 
 
 def config() -> dict | None:
@@ -152,14 +201,18 @@ def left(folder: Path, cfg: dict) -> str:
             f"this folder; {lim['daily_images'] - u['daily_images']:g} and {lim['daily_video_seconds'] - u['daily_video_seconds']:g} s today")
 
 
-def _book(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None):
+def _book(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None,
+          pending: dict | None = None):
     """Add (or, negative, give back) to both books under framx's lock; with cfg, refuse what would pass a limit."""
     with feedback.locked():
-        _book_held(folder, images, seconds, cfg, task)
+        _book_held(folder, images, seconds, cfg, task, pending)
 
 
-def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None):
-    """_book for a caller that already holds framx's lock (it does not nest)."""
+def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None,
+               pending: dict | None = None):
+    """_book for a caller that already holds framx's lock (it does not nest). A task is also noted in framx's data
+    folder as one this Mac started. pending is the folder's shot request whose outcome is not known yet: an entry to
+    keep, or {} once it is settled."""
     own_path, day_path = folder / LEDGER, feedback.data_dir() / "gen-usage.json"
     own, days = _read(own_path), _read(day_path)
     today = time.strftime("%Y-%m-%d")
@@ -178,6 +231,16 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
         book["video_seconds"] = max(0, book.get("video_seconds", 0) + seconds)
     if task:
         own.setdefault("tasks", {})[task["id"]] = {**own.get("tasks", {}).get(task["id"], {}), **task}
+        known_path = feedback.data_dir() / KNOWN
+        known = _read(known_path)
+        if task["id"] not in known:  # kept 30 days: the provider lists a task for 7
+            known = {k: v for k, v in known.items() if v.get("at", 0) > time.time() - 30 * 86400}
+            feedback._write(known_path, {**known, task["id"]: {"folder": str(folder), "at": time.time()}})
+    if pending is not None:
+        if pending:
+            own["pending"] = pending
+        else:
+            own.pop("pending", None)
     folder.mkdir(parents=True, exist_ok=True)
     feedback._write(own_path, own)
     feedback._write(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
@@ -187,12 +250,98 @@ def _task(folder: Path, task_id: str) -> dict | None:
     return _read(folder / LEDGER).get("tasks", {}).get(task_id)
 
 
+def _clock(t: float) -> str:
+    return time.strftime("%H:%M:%S", time.localtime(t))
+
+
+@contextmanager
+def _sending():
+    """One shot request on its way at a time on this Mac, its outcome booked before the next: so a listed task whose id
+    framx does not know is never one whose reply is still coming."""
+    d = feedback.data_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / ".gen-send.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def _listed(cfg: dict, model: str) -> list[dict]:
+    """The provider's shot tasks for a model, newest first (it lists each for 7 days). Listing is free."""
+    items, page = [], 1
+    while True:
+        j = _call(cfg, "GET", "/contents/generations/tasks?" + urlencode(
+            {"page_num": page, "page_size": 500, "filter.model": model}))
+        got = j.get("items") or []
+        items += got
+        if len(got) < 500 or len(items) >= (j.get("total") or 0) or page == 20:
+            return items
+        page += 1
+
+
+def _described(t: dict) -> str:
+    return (f"{t['id']} (created {_clock(t.get('created_at') or 0)}, {t.get('duration')} s at {t.get('resolution')}"
+            f"{', a draft' if t.get('draft') else ''}{', with sound' if t.get('generate_audio') else ''}, {t.get('status')})")
+
+
+def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | None, str | None, bool]:
+    """What became of the folder's shot request that got no reply, looked up in the provider's task list. The caller
+    holds _sending. Returns the task taken over for it (or None), a note for the agent, and whether the folder must
+    wait. Several candidates, or a pick that is not one of them, raise: the agent or the user picks one."""
+    pend = _read(folder / LEDGER).get("pending")
+    if not pend:
+        return None, None, False
+    sent, at = pend["sent"], _clock(pend["sent"])
+    try:
+        listed = _listed(cfg, pend["model"])
+    except GenError as e:
+        raise GenError(f"{e}. framx could not look for the task of the shot request sent at {at}, which got no reply, "
+                       "and sends no other shot for this folder until it knows, so it never pays twice: try again") from None
+    known = _read(feedback.data_dir() / KNOWN)
+    found = [t for t in listed if t.get("id") and t["id"] not in known
+             and sent - EARLY <= (t.get("created_at") or 0) <= sent + LATE]
+    ids = [t["id"] for t in found]
+    if pick and pick not in ids:
+        raise ValueError(f"task {pick} was not started for {folder}, and it is not one of the tasks the provider lists from "
+                         f"around the shot request sent at {at}, which got no reply: "
+                         + (", ".join(map(_described, found)) if found else "it lists none"))
+    if pick or len(found) == 1:
+        tid = pick or ids[0]
+        with feedback.locked():
+            _book_held(folder, 0, 0, None, {**{k: v for k, v in pend.items() if k != "sent"}, "id": tid, "submitted": sent,
+                                            "status": "submitted", "adopted": True}, pending={})
+        return tid, (f"the shot request sent at {at} got no reply but reached {cfg['host']} as task {tid}: framx took that "
+                     "task over, so nothing is paid twice"), False
+    if found:
+        raise GenError(f"the shot request sent at {at} for this folder ({pend['seconds']} s at "
+                       f"{pend['request'].get('resolution')}: {pend.get('prompt')!r}) got no reply, and {cfg['host']} lists "
+                       f"{len(found)} tasks framx did not start from around then: {', '.join(map(_described, found))}. Call "
+                       "generate with folder and task=<id> to take the one that is this shot; framx sends no other shot "
+                       "for this folder until then")
+    if time.time() < sent + GIVE_UP:
+        return None, (f"the shot request sent at {at} for this folder got no reply, and {cfg['host']} lists no task for "
+                      "it yet. framx sends no other shot for this folder until it knows, so it never pays twice: call "
+                      f'generate with folder and task="pending" to look again. If none appears by '
+                      f"{_clock(sent + GIVE_UP)}, its {pend['seconds']:g} s come back"), True
+    with feedback.locked():
+        _book_held(folder, 0, -pend["seconds"], None, pending={})
+    return None, (f"no task appeared for the shot request sent at {at}, which got no reply: its {pend['seconds']:g} s "
+                  "were given back"), False
+
+
 # --- the API ---
 
+# Failures after the whole request went out: the provider may have acted on it. A connection never made, or a request
+# body cut short, leaves nothing for it to act on.
+NO_REPLY = (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError, httpx.CloseError, httpx.DecodingError)
+
+
 def _call(cfg: dict, method: str, path: str, body: dict | None = None, timeout: float = 120) -> dict:
+    """A reply's JSON. A reply that says no raises GenError; no reply, or a 200 that cannot be read, raises Unknown."""
     try:
         r = httpx.request(method, f"{cfg['base']}{path}", json=body, timeout=timeout,
                           headers={"Authorization": f"Bearer {cfg['key']}"})
+    except NO_REPLY as e:
+        raise Unknown(f"no reply from {cfg['host']} ({type(e).__name__}: {e or 'no detail'})") from None
     except httpx.HTTPError as e:
         raise GenError(f"{type(e).__name__} reaching {cfg['host']}: {e}") from None
     if r.status_code != 200:
@@ -205,7 +354,7 @@ def _call(cfg: dict, method: str, path: str, body: dict | None = None, timeout: 
     try:
         return r.json()
     except ValueError:
-        raise GenError(f"unexpected reply from {cfg['host']}: {r.text[:300]}") from None
+        raise Unknown(f"unexpected reply from {cfg['host']}: {r.text[:300]}") from None
 
 
 def _download(url: str) -> bytes:
@@ -238,12 +387,97 @@ def _record(path: Path, rec: dict):
                                       "made_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
 
 
+def _unchecked(model: str) -> str:
+    return f"framx does not know {model}, so it sent the request as asked, without checking what that model takes"
+
+
+def _pictures(given: list[tuple[str, str]], kind: str, model: str | None) -> list[dict]:
+    """The input pictures ([(parameter, path)]) with their role and data URL, refused before anything is counted when
+    the provider would refuse one. With model None, one framx does not know, only the file itself is checked."""
+    from PIL import Image
+    rules, out = INPUT[kind], []
+    for param, p in given:
+        path = Path(p).expanduser()
+        try:
+            with Image.open(path) as im:
+                w, h = im.size
+                alpha = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
+        except FileNotFoundError:
+            raise ValueError(f"{param}: {p} does not exist") from None
+        except OSError:
+            raise ValueError(f"{param}: {path.name} is not a picture framx can read") from None
+        url = data_url(path)
+        if model:
+            mb = path.stat().st_size / 1e6
+            (lo, hi), (narrow, wide), most = rules["sides"], rules["aspect"], rules["pixels"]
+            if mb > PICTURE_MB:
+                raise ValueError(f"{param}: {path.name} is {mb:.1f} MB; {model} takes pictures up to {PICTURE_MB} MB")
+            if min(w, h) < lo or (hi and max(w, h) > hi):
+                raise ValueError(f"{param}: {path.name} is {w}x{h}; {model} takes pictures with sides of "
+                                 + (f"{lo} to {hi} pixels" if hi else f"at least {lo} pixels"))
+            if not narrow <= w / h <= wide:
+                raise ValueError(f"{param}: {path.name} is {w}x{h}, {w / h:.3g} times as wide as high; {model} takes "
+                                 f"{narrow:.3g} to {wide:g} times")
+            if most and w * h > most:
+                raise ValueError(f"{param}: {path.name} is {w}x{h}; {model} takes up to {most / 1e6:g} megapixels")
+        out.append({"role": ROLES[param], "path": str(path.resolve()), "url": url, "alpha": alpha})
+    return out
+
+
+def _size(size: str, spec: dict, model: str) -> str:
+    """A picture size the model takes, as it spells it: a named size, or WIDTHxHEIGHT within its pixel range."""
+    named = {s.lower(): s for s in spec["sizes"]}
+    if size.strip().lower() in named:
+        return named[size.strip().lower()]
+    m, (lo, hi) = re.fullmatch(r"\s*(\d+)\s*[xX]\s*(\d+)\s*", size), spec["pixels"]
+    if m and lo <= int(m[1]) * int(m[2]) <= hi and 1 / 16 <= int(m[1]) / int(m[2]) <= 16:
+        return f"{int(m[1])}x{int(m[2])}"
+    raise ValueError(f"size {size}: {model} makes {', '.join(spec['sizes'])}, or WIDTHxHEIGHT of {lo:,} to {hi:,} pixels "
+                     "(such as 1280x720 or 2048x2048) at most 16 times as wide as high or as high as wide")
+
+
+def _sound(path) -> bool | None:
+    """Whether a file has sound to hear: an audio track that is not silent. None when ffmpeg cannot read the file,
+    which is saved all the same."""
+    from .media import load_audio, probe
+    try:
+        if not probe(path)["audio"]:
+            return False
+        a = load_audio(path)
+    except (ValueError, RuntimeError, OSError):
+        return None
+    return bool(a.size) and float(abs(a).max()) > 1e-3
+
+
+def _inputs(mine: dict) -> list[dict]:
+    """A task's input pictures with their roles (a task booked before roles were kept had at most a first frame)."""
+    return mine.get("inputs") or ([{"role": "first_frame", "path": mine["image"]}] if mine.get("image") else [])
+
+
 def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent: bool = False, name: str | None = None,
-            report=lambda frac, msg: None) -> dict:
-    """One picture. A transparent background needs a model that makes one (Seedream 5.5 does) and comes as a PNG."""
+            report=lambda frac, msg: None, references=None) -> dict:
+    """One picture, from a prompt and any reference pictures whose subject or look it keeps. A transparent background
+    needs a model that makes one (Seedream 5.5 does) and comes as a PNG."""
     folder = Path(folder).expanduser().resolve()
-    body = {"model": cfg["image_model"], "prompt": prompt, "watermark": False, **({"size": size} if size else {}),
+    model, refs = cfg["image_model"], list(references or [])
+    spec = PICTURE_MODELS.get(model)
+    if spec:
+        if len(refs) > spec["references"]:
+            raise ValueError(f"references: {model} takes up to {spec['references']} pictures, not {len(refs)}")
+        if size:
+            size = _size(size, spec, model)
+    given = _pictures([("references", r) for r in refs], "picture", spec and model)
+    if spec and transparent:
+        if not spec["transparent"]:
+            raise ValueError(f"transparent: {model} makes no transparent pictures; {MODELS['image']} does")
+        if spec["transparent"] == "one" and (len(given) != 1 or not given[0]["alpha"]):
+            raise ValueError(f"transparent: {model} makes a transparent picture only from one reference picture that is "
+                             f"transparent itself; {MODELS['image']} makes one from a prompt")
+    urls, paths = [g["url"] for g in given], [g["path"] for g in given]
+    body = {"model": model, "prompt": prompt, "watermark": False, **({"size": size} if size else {}),
+            **({"image": urls[0] if len(urls) == 1 else urls} if urls else {}),
             **({"output_format": "png", "background": "transparent"} if transparent else {}), **cfg["extra"].get("image", {})}
+    shown = {**body, **({"image": paths[0] if len(paths) == 1 else paths} if paths else {})}
     _book(folder, 1, 0, cfg)
     report(0.1, f"requesting picture from {cfg['host']}")
     t0 = time.time()
@@ -252,71 +486,168 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
         d = (j.get("data") or [{}])[0]
         if d.get("error") or not (d.get("b64_json") or d.get("url")):
             raise GenError(f"no picture came back from {cfg['host']}: {json.dumps(d)[:300]}")
-        report(0.8, "saving picture")
-        data = base64.b64decode(d["b64_json"]) if d.get("b64_json") else _download(d["url"])
+    except Unknown as e:
+        raise GenError(f"{e} after the picture request went out: the provider may have made the picture and charged for "
+                       "it, so it stays counted. A picture comes only in that reply, so there is nothing to fetch: ask "
+                       "again for it") from None
     except Exception:
         _book(folder, -1, 0, None)
         raise
+    report(0.8, "saving picture")
+    try:
+        data = base64.b64decode(d["b64_json"]) if d.get("b64_json") else _download(d["url"])
+    except (GenError, ValueError) as e:
+        raise GenError(f"{e}: the provider made the picture, so it stays counted; ask again for it") from None
     ext = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "webp" if data[8:12] == b"WEBP" else "jpg"
     path = _target(folder, name, prompt, ext)
     path.write_bytes(data)
     secs = round(time.time() - t0, 1)
-    _record(path, {"model": cfg["image_model"], "provider": cfg["host"], "prompt": prompt, "references": [], "request": body,
+    _record(path, {"model": model, "provider": cfg["host"], "prompt": prompt, "references": paths,
+                   "inputs": [{"role": g["role"], "path": g["path"]} for g in given], "request": shown,
                    "usage": j.get("usage"), "seconds": secs,
-                   "license": f"made with {cfg['image_model']} through {cfg['host']}; use under that provider's terms"})
+                   "license": f"made with {model} through {cfg['host']}; use under that provider's terms"})
     report(1.0, "done")
-    return {"path": str(path), "kind": "picture", "seconds": secs, "usage": j.get("usage"), "request": body}
+    return {"path": str(path), "kind": "picture", "seconds": secs, "usage": j.get("usage"), "request": shown,
+            "notes": [] if spec else [_unchecked(model)]}
 
 
 def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio: str | None = None, draft: bool = False,
           from_draft: str | None = None, image: str | None = None, resolution: str | None = None, name: str | None = None,
-          wait: float = WAIT, report=lambda frac, msg: None, cancel=None) -> dict:
-    """One shot, without sound. A draft is a quick 480p look; from_draft makes the finished shot from a draft the agent
-    liked (on Ark at 1080p only). image is the first frame (no real person's face), and the shot then takes its shape."""
+          wait: float = WAIT, report=lambda frac, msg: None, cancel=None, references=None, last_image: str | None = None,
+          audio: bool = False) -> dict:
+    """One shot. A draft is a quick 480p look without sound; from_draft makes the finished shot from a draft the agent
+    liked (on Ark at 1080p or 4k). image is the first frame and last_image the last (no real person's face), and the
+    shot then takes the first one's shape; references are pictures whose subject or look the shot keeps instead.
+    audio asks the model for sound made with the shot."""
     folder = Path(folder).expanduser().resolve()
+    refs = list(references or [])
     if from_draft:
+        if image or last_image or refs or draft:
+            raise ValueError("from_draft: the finished shot keeps the draft's prompt, pictures, length and shape: pass only "
+                             "from_draft, and resolution for 4k")
+        if audio:
+            raise ValueError("audio: a draft's finished shot keeps the draft's sound, and framx makes drafts without sound: "
+                             "for a shot with sound, ask for it without draft")
+        mine = _task(folder, from_draft) or {}
+        model = (mine.get("request") or {}).get("model") or cfg["video_model"]
+        spec, res = VIDEO_MODELS.get(model), (resolution or "1080p").lower()
+        if spec and not spec["draft"]:
+            raise ValueError(f"from_draft: {model} makes no drafts")
+        if spec and res not in FINAL:
+            raise ValueError(f"resolution {resolution}: a draft's finished shot is {' or '.join(FINAL)}")
         d = _call(cfg, "GET", f"/contents/generations/tasks/{from_draft}")
         if d.get("status") != "succeeded" or not d.get("draft"):
             raise ValueError(f"from_draft: {from_draft} is not a finished draft ({d.get('status')})")
         seconds = int(d.get("duration") or seconds)
-        mine = _task(folder, from_draft) or {}
-        prompt, image = mine.get("prompt"), mine.get("image")
-        body = {"model": cfg["video_model"], "content": [{"type": "draft_task", "draft_task": {"id": from_draft}}],
-                "resolution": resolution or "1080p", "watermark": False}
+        prompt, image, inputs, audio = mine.get("prompt"), mine.get("image"), _inputs(mine), bool(mine.get("audio"))
+        body = {"model": model, "content": [{"type": "draft_task", "draft_task": {"id": from_draft}}], "resolution": res,
+                "watermark": False}
+        shown = json.loads(json.dumps(body))
     else:
+        model = cfg["video_model"]
+        spec = VIDEO_MODELS.get(model)
         if not prompt:
             raise ValueError("give a prompt for the shot, or from_draft")
-        if not 4 <= int(seconds) <= 30:
-            raise ValueError("seconds: give 4 to 30")
-        seconds = int(seconds)
-        content = [{"type": "text", "text": prompt}]
-        if image:
-            content.append({"type": "image_url", "image_url": {"url": data_url(image)}, "role": "first_frame"})
-        body = {"model": cfg["video_model"], "content": content, "duration": seconds, "watermark": False,
-                "generate_audio": False, "resolution": "480p" if draft else resolution or "720p",
-                **({"ratio": "adaptive"} if image else {"ratio": ratio} if ratio else {}), **({"draft": True} if draft else {})}
+        if last_image and not image:
+            raise ValueError("last_image: give image too, the picture the shot starts on")
+        if refs and image:
+            raise ValueError("references: a shot takes reference pictures or a first (and last) frame, not both: keep the "
+                             "pictures in references, or start the shot from image")
+        if audio and draft and not DRAFT_SOUND:
+            raise ValueError("audio: framx makes drafts without sound, since no real call has shown that a draft's finished "
+                             "shot keeps it: leave out draft for a shot with sound")
+        seconds, res = int(seconds), "480p" if draft else (resolution or "720p").lower()
+        if spec:
+            lo, hi = spec["seconds"]
+            if draft and not spec["draft"]:
+                raise ValueError(f"draft: {model} makes no drafts; "
+                                 + ", ".join(m for m, s in VIDEO_MODELS.items() if s["draft"]) + " does")
+            if not lo <= seconds <= hi:
+                raise ValueError(f"seconds: {model} makes shots of {lo} to {hi} s")
+            if res not in spec["resolutions"]:
+                raise ValueError(f"resolution {resolution}: {model} makes {', '.join(spec['resolutions'])}")
+            if ratio and not image and ratio not in RATIOS:
+                raise ValueError(f"ratio {ratio}: give one of {', '.join(RATIOS)}")
+            if len(refs) > spec["references"]:
+                raise ValueError(f"references: {model} takes up to {spec['references']} pictures, not {len(refs)}")
+        elif seconds < 1:
+            raise ValueError("seconds: give the shot's length in whole seconds")
+        given = [("image", image)] * bool(image) + [("last_image", last_image)] * bool(last_image) \
+            + [("references", r) for r in refs]
+        pictures = _pictures(given, "shot", spec and model)
+        content = [{"type": "text", "text": prompt}] + [
+            {"type": "image_url", "image_url": {"url": x["url"]}, "role": "reference_image" if x["role"] == "reference"
+             else x["role"]} for x in pictures]
+        body = {"model": model, "content": content, "duration": seconds, "watermark": False, "generate_audio": bool(audio),
+                "resolution": res, **({"ratio": "adaptive"} if image else {"ratio": ratio} if ratio else {}),
+                **({"draft": True} if draft else {})}
+        shown = json.loads(json.dumps(body))
+        for item, x in zip(shown["content"][1:], pictures):
+            item["image_url"]["url"] = x["path"]
+        inputs = [{"role": x["role"], "path": x["path"]} for x in pictures]
+        image = image and inputs[0]["path"]
     body.update(cfg["extra"].get("video", {}))
-    shown = json.loads(json.dumps(body))
-    for item in shown["content"]:
-        if item.get("type") == "image_url":
-            item["image_url"]["url"] = str(Path(image).expanduser().resolve())
-    _book(folder, 0, seconds, cfg)
-    report(0.05, f"submitting video task to {cfg['host']}")
-    try:
-        tid = _call(cfg, "POST", "/contents/generations/tasks", body)["id"]
-    except Exception:
-        _book(folder, 0, -seconds, None)
-        raise
-    _book(folder, 0, 0, None, {"id": tid, "kind": "draft" if draft else "video", "prompt": prompt, "seconds": seconds,
-                               "image": image and str(Path(image).expanduser().resolve()), "name": name,
-                               "request": shown, "submitted": time.time(), "status": "submitted"})
-    return fetch(cfg, folder, tid, wait, report=report, cancel=cancel)
+    size = len(json.dumps(body)) if spec and len(body["content"]) > 1 else 0
+    if size > REQUEST_MB * 1e6:
+        raise ValueError(f"the pictures come to {size / 1e6:.0f} MB as sent, and {cfg['host']} takes a request of up to "
+                         f"{REQUEST_MB} MB: send fewer or smaller pictures")
+    entry = {"kind": "draft" if draft else "video", "model": model, "prompt": prompt, "seconds": seconds, "name": name,
+             "image": image, "inputs": inputs, "audio": bool(audio), "request": shown}
+    notes = [] if spec else [_unchecked(model)]
+    with _sending():
+        got, note, waiting = _settle(cfg, folder)
+        if waiting:
+            raise GenError(note)
+        if not got:
+            report(0.05, f"submitting video task to {cfg['host']}")
+            sent = time.time()
+            _book(folder, 0, seconds, cfg, pending={**entry, "sent": sent})
+            try:
+                reply = _call(cfg, "POST", "/contents/generations/tasks", body)
+                tid = reply.get("id") if isinstance(reply, dict) else None
+                if not tid:
+                    raise Unknown(f"{cfg['host']} sent no task id ({json.dumps(reply)[:200]})")
+            except Unknown as e:
+                raise GenError(f"{e} after the shot request went out: the provider may be making the shot, so its "
+                               f"{seconds} s stay counted. framx looks for its task before it sends another shot for this "
+                               'folder: call generate with folder and task="pending" to look now') from None
+            except Exception:
+                _book(folder, 0, -seconds, None, pending={})
+                raise
+            _book(folder, 0, 0, None, {**entry, "id": tid, "submitted": sent, "status": "submitted"}, pending={})
+    if got:  # the earlier request's shot, not this one's
+        same = (_task(folder, got) or {}).get("request") == shown
+        note += ": it is the shot this call asks for" if same else ". This call's own request was not sent: ask again for it"
+        try:
+            r = fetch(cfg, folder, got, wait, report=report, cancel=cancel)
+        except GenError as e:
+            raise GenError(f"{note}. {e}") from None
+        return {**r, "notes": [note]}
+    r = fetch(cfg, folder, tid, wait, report=report, cancel=cancel)
+    return {**r, "notes": [*([note] if note else []), *notes]}
 
 
 def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT, report=lambda frac, msg: None, cancel=None) -> dict:
     """The shot a task makes, waiting up to `wait` seconds: saved once it is done, its seconds given back if it failed,
-    or {"task": id, "status": ...} while it runs. Fetching it again never makes it again."""
+    or {"task": id, "status": ...} while it runs. Fetching it again never makes it again. task_id "pending" looks for
+    the task of the folder's shot request that got no reply; while the folder waits on that request, another task id
+    is taken over for it if the provider lists that task from around then."""
     folder = Path(folder).expanduser().resolve()
+    note = None
+    if task_id == "pending" or (_task(folder, task_id) is None and _read(folder / LEDGER).get("pending")):
+        with _sending():
+            got, note, _ = _settle(cfg, folder, None if task_id == "pending" else task_id)
+        if task_id == "pending" and not got:
+            return {"note": note or "no shot request for this folder is waiting for a reply"}
+        task_id = got or task_id
+    try:
+        r = _fetch(cfg, folder, task_id, wait, report, cancel)
+    except GenError as e:
+        raise GenError(f"{note}. {e}" if note else str(e)) from None
+    return {**r, "notes": [note]} if note else r
+
+
+def _fetch(cfg: dict, folder: Path, task_id: str, wait: float, report, cancel) -> dict:
     mine = _task(folder, task_id)
     if mine is None:
         raise ValueError(f"task {task_id} was not started for {folder}: give the folder it was started for")
@@ -360,36 +691,46 @@ def fetch(cfg: dict, folder, task_id: str, wait: float = WAIT, report=lambda fra
     except GenError as e:
         raise GenError(f"{e}{again}") from None
     secs = round(time.time() - mine["submitted"], 1)
+    inputs = _inputs(mine)
     with feedback.locked():  # two fetches of one task (a wait that ran out, then generate task=...) save it once
         now = _task(folder, task_id) or {}
         if now.get("status") == "saved":
             return {"path": now["path"], "kind": "video", "task": task_id, "saved_before": True}
         path = _target(folder, mine.get("name"), mine.get("prompt") or "shot", "mp4")
         path.write_bytes(data)
-        _record(path, {"model": j.get("model") or cfg["video_model"], "provider": cfg["host"], "prompt": mine.get("prompt"),
-                       "references": [mine["image"]] if mine.get("image") else [], "request": mine["request"], "task": task_id,
-                       "draft": bool(j.get("draft")), "from_draft": j.get("draft_task_id"), "usage": j.get("usage"),
-                       "seconds": secs, "license": f"made with {j.get('model') or cfg['video_model']} through {cfg['host']}; "
-                                                   "use under that provider's terms"})
+        sound = _sound(path)
+        _record(path, {"model": j.get("model") or mine.get("model") or cfg["video_model"], "provider": cfg["host"],
+                       "prompt": mine.get("prompt"), "references": [x["path"] for x in inputs], "inputs": inputs,
+                       "sound": sound, "request": mine["request"], "task": task_id, "draft": bool(j.get("draft")),
+                       "from_draft": j.get("draft_task_id"), "usage": j.get("usage"), "seconds": secs,
+                       "license": f"made with {j.get('model') or mine.get('model') or cfg['video_model']} through "
+                                  f"{cfg['host']}; use under that provider's terms"})
         _book_held(folder, 0, 0, None, {"id": task_id, "status": "saved", "path": str(path)})
     report(1.0, "done")
     return {"path": str(path), "kind": "video", "task": task_id, "seconds": secs, "usage": j.get("usage"),
-            "draft": bool(j.get("draft")), "resolution": j.get("resolution"), "request": mine["request"]}
+            "draft": bool(j.get("draft")), "resolution": j.get("resolution"), "sound": sound, "request": mine["request"]}
 
 
 def report(r: dict, folder, cfg: dict) -> str:
     """The result as the agent reads it."""
+    lines = list(r.get("notes") or [])
+    if "note" in r:
+        return "\n".join([*lines, r["note"], left(Path(folder), cfg)])
     if "path" not in r:
-        return (f"task {r['task']} is still {r['status']} after {r['waited']} s. Call generate with folder and task={r['task']} "
-                f"to fetch it when it is done; it is not made again or counted again. {left(Path(folder), cfg)}.")
+        return "\n".join([*lines, f"task {r['task']} is still {r['status']} after {r['waited']} s. Call generate with folder "
+                                  f"and task={r['task']} to fetch it when it is done; it is not made again or counted "
+                                  f"again. {left(Path(folder), cfg)}."])
     if r.get("saved_before"):
-        return f"task {r['task']} was saved before as {r['path']}"
+        return "\n".join([*lines, f"task {r['task']} was saved before as {r['path']}"])
     from .media import probe
     i = probe(r["path"])
-    what = (f"{i['width']}x{i['height']}" + (f", {i['duration']:.2f} s at {i['fps']:g} fps, no sound" if r["kind"] == "video" else ""))
+    what = f"{i['width']}x{i['height']}" + (
+        f", {i['duration']:.2f} s at {i['fps']:g} fps, "
+        + {True: "with sound", False: "no sound"}.get(r.get("sound"), "sound not checked")
+        if r["kind"] == "video" else "")
     tokens = (r.get("usage") or {}).get("completion_tokens") or (r.get("usage") or {}).get("total_tokens")
-    lines = [f"saved {r['path']} ({what}), made in {r['seconds']:g} s" + (f", {tokens:,} tokens" if tokens else ""),
-             f"how it was made is in {made_path(r['path']).name} beside it (AI-generated: say so when you hand the video over)"]
+    lines += [f"saved {r['path']} ({what}), made in {r['seconds']:g} s" + (f", {tokens:,} tokens" if tokens else ""),
+              f"how it was made is in {made_path(r['path']).name} beside it (AI-generated: say so when you hand the video over)"]
     if r["kind"] == "video" and r.get("draft"):
         lines.append(f"a 480p draft, task {r['task']}: look at it, then pass from_draft={r['task']} for the finished shot "
                      "(the same seconds count again), or change the prompt")

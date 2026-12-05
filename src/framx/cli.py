@@ -124,14 +124,19 @@ def main():
     g.add_argument("--video", action="store_true", help="a video shot instead of a picture")
     g.add_argument("--size", help="a picture's size, WIDTHxHEIGHT")
     g.add_argument("--transparent", action="store_true", help="a picture on a transparent background (PNG)")
+    g.add_argument("--references", nargs="+", metavar="PICTURE",
+                   help="pictures whose subject or look the result keeps (for a shot, instead of --image)")
     g.add_argument("--seconds", type=int, default=5, help="a shot's length, 4 to 30 s")
     g.add_argument("--ratio", help="a shot's shape, such as 9:16")
-    g.add_argument("--draft", action="store_true", help="a quick 480p draft of the shot")
+    g.add_argument("--draft", action="store_true", help="a quick 480p draft of the shot, without sound")
     g.add_argument("--from-draft", help="the task id of a draft: the finished shot from it")
     g.add_argument("--image", help="a picture to start the shot from")
-    g.add_argument("--resolution", help="480p, 720p or 1080p")
+    g.add_argument("--last-image", help="the picture the shot ends on (with --image)")
+    g.add_argument("--audio", action="store_true", help="a shot with sound made by the model")
+    g.add_argument("--resolution", help="480p, 720p, 1080p or 4k")
     g.add_argument("--name", help="the file's name")
-    g.add_argument("--task", help="fetch a shot that was still being made")
+    g.add_argument("--task", help="fetch a shot that was still being made, or 'pending' to look for the task of a "
+                                  "shot request that got no reply")
     ad = sub.add_parser("adopt", help="keep a change made with other tools to a video framx rendered, as that render")
     ad.add_argument("video")
     ad.add_argument("change", help="what you changed, in a few words, such as 'colour grade with a LUT'")
@@ -254,11 +259,15 @@ def main():
             if a.task:
                 r = gen.fetch(cfg, a.folder, a.task)
             elif a.video or a.from_draft:
-                r = gen.video(cfg, a.folder, a.prompt, a.seconds, a.ratio, a.draft, a.from_draft, a.image, a.resolution, a.name)
+                r = gen.video(cfg, a.folder, a.prompt, a.seconds, a.ratio, a.draft, a.from_draft, a.image, a.resolution, a.name,
+                              references=a.references, last_image=a.last_image, audio=a.audio)
             elif not a.prompt:
                 raise ValueError("give a prompt")
+            elif a.image or a.last_image or a.audio:
+                raise ValueError("--image, --last-image and --audio are for a shot (--video); a picture keeps the look of "
+                                 "pictures given with --references")
             else:
-                r = gen.picture(cfg, a.folder, a.prompt, a.size, a.transparent, a.name)
+                r = gen.picture(cfg, a.folder, a.prompt, a.size, a.transparent, a.name, references=a.references)
             print(gen.report(r, a.folder, cfg))
         elif a.cmd == "init":
             from . import init

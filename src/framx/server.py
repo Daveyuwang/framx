@@ -947,24 +947,35 @@ async def generate(
     size: Annotated[str | None, Field(description="a picture's size as WIDTHxHEIGHT, such as 1080x1920")] = None,
     transparent: Annotated[bool, Field(description="a picture on a transparent background, as a PNG, for a card or "
                                                    "an overlay")] = False,
+    references: Annotated[list[str] | None, Field(description="absolute paths of pictures whose subject or look the "
+                                                              "result keeps (a character, an object, a style): for a "
+                                                              "picture, or for a shot instead of image")] = None,
     seconds: Annotated[int, Field(description="a shot's length, 4 to 30 seconds")] = 5,
     ratio: Annotated[str | None, Field(description="a shot's shape: 9:16, 16:9, 1:1, 4:3, 3:4 or 21:9; with image, "
                                                    "the shot takes the picture's shape")] = None,
-    draft: Annotated[bool, Field(description="a quick 480p draft of the shot to look at first")] = False,
+    draft: Annotated[bool, Field(description="a quick 480p draft of the shot to look at first, without sound")] = False,
     from_draft: Annotated[str | None, Field(description="the task id of a draft you liked: the finished shot from it")] = None,
     image: Annotated[str | None, Field(description="absolute path of a picture to start the shot from (its first frame)")] = None,
-    resolution: Annotated[str | None, Field(description="480p, 720p (the default) or 1080p")] = None,
+    last_image: Annotated[str | None, Field(description="absolute path of the picture the shot ends on; needs image")] = None,
+    audio: Annotated[bool, Field(description="a shot with sound the model makes to go with it (voices, effects, "
+                                             "music); off by default")] = False,
+    resolution: Annotated[str | None, Field(description="480p, 720p (the default), 1080p or 4k, as the model takes")] = None,
     name: Annotated[str | None, Field(description="the file's name, without extension")] = None,
-    task: Annotated[str | None, Field(description="the task id of a shot that was still being made: fetch it")] = None,
+    task: Annotated[str | None, Field(description="the task id of a shot that was still being made: fetch it; or "
+                                                  "\"pending\" to look for the task of a shot request that got no "
+                                                  "reply")] = None,
 ) -> list[str | Image]:
     """Make a picture or a short video shot with the generation API the user set up, for material the edit needs
     and nobody gave you (a card, an illustration, an establishing shot): it is saved in folder with a record of how
-    it was made (<file>.made.json), and you get a look at it. Video has no sound, plays at 24 fps (render brings it
-    to the timeline's rate), and takes a minute or two; a draft is a cheaper 480p look, and from_draft makes the
-    finished shot of the same seconds from it. A shot still being made comes back as a task id: fetch it with task,
-    which never makes or counts it again. Each call counts against a limit in pictures and seconds of video, drafts
-    included, and says what is left. Look at what comes back before you use it, and say in your hand-over which
-    material is AI-generated."""
+    it was made (<file>.made.json), and you get a look at it. references keeps a subject or look across pictures and
+    shots; image and last_image start and end a shot on given pictures. A shot has sound only with audio, plays at
+    24 fps (render brings it to the timeline's rate), and takes a minute or two; a draft is a cheaper 480p look
+    without sound, and from_draft makes the finished shot of the same seconds from it. A request the model cannot
+    take is refused before anything is counted, with what it takes instead. A shot still being made comes back as a
+    task id: fetch it with task, which never makes or counts it again. A shot request that got no reply stays counted,
+    and the next shot request for the folder first looks for its task (or pass task="pending"), so nothing is paid
+    twice. Each call counts against a limit in pictures and seconds of video, drafts included, and says what is left.
+    Look at what comes back before you use it, and say in your hand-over which material is AI-generated."""
     from . import generate as gen
     from .media import probe, sheet
     cfg = gen.config()
@@ -977,12 +988,15 @@ async def generate(
     elif video or from_draft:
         r = await anyio.to_thread.run_sync(
             functools.partial(gen.video, cfg, folder, prompt, seconds, ratio, draft, from_draft, image, resolution, name,
-                              report=rep, cancel=cancel))
+                              report=rep, cancel=cancel, references=references, last_image=last_image, audio=audio))
     else:
         if not prompt:
             raise ValueError("give a prompt")
+        if image or last_image or audio:
+            raise ValueError("image, last_image and audio are for a shot (video=true); a picture keeps the look of "
+                             "pictures given as references")
         r = await anyio.to_thread.run_sync(
-            functools.partial(gen.picture, cfg, folder, prompt, size, transparent, name, report=rep))
+            functools.partial(gen.picture, cfg, folder, prompt, size, transparent, name, report=rep, references=references))
     out: list[str | Image] = [gen.report(r, folder, cfg)]
     if r.get("path"):
         d = probe(r["path"])["duration"]
