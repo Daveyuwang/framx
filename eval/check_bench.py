@@ -8,14 +8,22 @@ framx's render record no longer matches it). The check should say READY on clean
 defect, on the others. Clean clips' captions are also compared with the script, so a flag on a clean clip can be
 told apart from a real transcription error.
 
-Usage (framx's environment): check_bench.py OUT_DIR [--only CASE ...]
+The picture checks have cases of their own: frames a change after the render dropped and an overlay's transparent
+ground drawn opaque by one (problems), clean changes of the same kind (controls), and one planted case for each thing
+the check only measures, whose reported span must contain the planted one. Clips agents delivered in earlier runs can
+be added with --held-out: they are checked as clean clips, and no threshold was set on them.
+
+Usage (framx's environment): check_bench.py OUT_DIR [--only CASE ...] [--held-out FOLDER ...]
+A held-out folder holds runs/*/clip.mp4, each run with its framx cache (.framx-cache or .vidx-cache) beside it.
 It uses OUT_DIR/data and OUT_DIR/cache, never the user's profile, and writes OUT_DIR/results.json and RESULTS.md.
 """
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import wave
@@ -24,6 +32,7 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("out", type=Path)
 ap.add_argument("--only", nargs="*", help="run only cases whose name contains one of these")
+ap.add_argument("--held-out", nargs="*", type=Path, default=[], help="folders of earlier agent runs to check as clean clips")
 A = ap.parse_args()
 OUT = A.out.resolve()
 os.environ["FRAMX_DATA"], os.environ["FRAMX_CACHE"] = str(OUT / "data"), str(OUT / "cache")
@@ -32,7 +41,7 @@ for k in ("FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY", "FRAMX_CLOUD_MODEL"):
 
 import numpy as np  # noqa: E402
 
-from framx import capcheck, edit, index, lessons, render, voice  # noqa: E402
+from framx import capcheck, edit, index, lessons, render, review, voice  # noqa: E402
 from framx.media import ffmpeg, probe  # noqa: E402
 
 SCRIPTS = {
@@ -313,6 +322,185 @@ def cases(talks: dict, song: Path, footage: Path) -> list:
     return out
 
 
+# --- the picture ---
+
+def make_pictures(src: Path) -> dict:
+    """A badge on a transparent ground and the same badge flattened onto black, a logo saved on a white ground, test
+    footage with a second of black in it, a graphic that flashes, and a clip marked AI-generated with a misspelt sign."""
+    from PIL import Image, ImageDraw
+    p = {k: src / f for k, f in (("badge", "badge.png"), ("flat", "badge-flat.png"), ("logo", "logo-white.png"),
+                                 ("gap", "gap.mp4"), ("strobe", "strobe.mp4"), ("ai", "generated.mp4"))}
+    if not p["badge"].exists():
+        im = Image.new("RGBA", (480, 480), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.ellipse((60, 60, 420, 420), fill=(240, 60, 50, 255), outline=(255, 255, 255, 255), width=18)
+        d.rectangle((180, 200, 300, 280), fill=(255, 255, 255, 255))
+        im.save(p["badge"])
+    if not p["flat"].exists():  # opaque everywhere, black where the badge's ground was transparent
+        im = Image.open(p["badge"])
+        flat = Image.new("RGBA", im.size, (0, 0, 0, 255))
+        flat.paste(im, mask=im.split()[3])
+        flat.save(p["flat"])
+    if not p["logo"].exists():
+        im = Image.new("RGB", (480, 240), (255, 255, 255))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((40, 50, 440, 190), 30, fill=(30, 80, 200))
+        d.ellipse((70, 80, 150, 160), fill=(250, 200, 40))
+        im.save(p["logo"])
+
+    def lavfi(graph, out):
+        subprocess.run([ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        str(out)], check=True)
+    if not p["gap"].exists():  # black from 2 s to 3 s, as a bad export leaves it
+        lavfi("testsrc2=s=1280x720:r=30:d=6,drawbox=c=black:t=fill:enable='gte(t,2)*lt(t,3)'", p["gap"])
+    if not p["strobe"].exists():  # three frames on, three off
+        lavfi("color=c=white:s=240x240:r=30:d=8,geq=lum='if(lt(mod(N,6),3),235,16)':cb=128:cr=128", p["strobe"])
+    if not p["ai"].exists():
+        font = f"{render.FONTS}/Arial Bold.ttf"
+        lavfi(f"testsrc2=s=1280x720:r=30:d=5,drawtext=fontfile='{font}':text='OPEN 24 HUORS':fontsize=96:fontcolor=white:"
+              "box=1:boxcolor=0x202020@0.85:boxborderw=24:x=(w-tw)/2:y=h*0.3", p["ai"])
+        (src / "generated.mp4.made.json").write_text(json.dumps({"how": "generate", "ai_generated": True, "model": "a video model"}))
+    return p
+
+
+def in_place(video: Path, *args: str, change: str) -> Path:
+    """A framx render changed in place with ffmpeg `args`, as an agent's own pass over it does, and the change adopted."""
+    tmp = video.with_name(f".{video.stem}.change{video.suffix}")
+    subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(video), *args, str(tmp)], check=True)
+    tmp.replace(video)
+    review.adopt(video, change)
+    return video
+
+
+def picture_cases(footage: Path, pic: dict) -> list:
+    """(name, defect kind or None, via, build, measured): `measured` is (what the line starts with, start, end) of
+    the one thing planted for a measurement, whose reported span must contain it."""
+    d = OUT / "clips" / "picture"
+    clip = lambda a, b, **kw: {"source": str(footage), "in": a, "out": b, **kw}
+    edit_of = lambda *video, **kw: {"video": list(video), "size": "1280x720", "fps": 30, "captions": False, **kw}
+    badge = lambda image, box=(0.55, 0.12, 0.4, 0.6): {"image": str(image), "box": box, "start": 1.0, "end": 5.0}
+    moving = {"from": [0.05, 0.1, 0.3, 0.45], "to": [0.62, 0.42, 0.3, 0.45], "ease": "ease_in_out"}
+    encode = ("-c:v", "libx264", "-preset", "fast", "-crf", "18", "-c:a", "copy")
+    smaller = ("-c:v", "libx264", "-preset", "fast", "-crf", "30", "-c:a", "copy")
+    grade = ("-vf", "eq=contrast=1.15:saturation=0.6:gamma=1.1,colorbalance=rs=0.08:bs=-0.08", *encode)
+    made = lambda name, tl: timeline_render(tl, d / f"{name}.mp4")
+    changed = lambda name, tl, *args, change: in_place(made(name, tl), *args, change=change)
+
+    def flattened(name, box):
+        f = made(name, edit_of(clip(0, 6), overlays=[badge(pic["badge"], box)]))
+        shutil.copyfile(made(name + "-side", edit_of(clip(0, 6), overlays=[badge(pic["flat"], box)])), f)
+        review.adopt(f, "composited the badge again")
+        return f
+
+    case = lambda name, want, via, make, measured=None: (name, want, via, lambda: (make(), None, None), measured)
+    six = edit_of(clip(0, 6))
+    with_badge = lambda box=(0.55, 0.12, 0.4, 0.6): edit_of(clip(0, 6), overlays=[badge(pic["badge"], box)])
+    return [
+        case("picture/cut-short", "frames_missing", "after framx",
+             lambda: changed("cut-short", six, "-t", "5.8667", *encode, change="trimmed the end")),
+        case("picture/dropped-frames", "frames_missing", "after framx",
+             lambda: changed("dropped", six, "-vf", "select='not(between(n,90,93))'", "-fps_mode", "passthrough", *encode,
+                             change="took out a glitch")),
+        case("picture/flattened", "transparency_lost", "after framx", lambda: flattened("flattened", (0.55, 0.12, 0.4, 0.6))),
+        case("picture/flattened-moving", "transparency_lost", "after framx", lambda: flattened("flattened-moving", moving)),
+        case("picture/reencoded", None, "after framx", lambda: changed("reencoded", six, *smaller, change="made it smaller")),
+        case("picture/alpha-reencoded", None, "after framx",
+             lambda: changed("alpha-reencoded", with_badge(), *smaller, change="made it smaller")),
+        case("picture/alpha-graded", None, "after framx", lambda: changed("alpha-graded", with_badge(), *grade, change="a warm grade")),
+        case("picture/alpha-moving-graded", None, "after framx",
+             lambda: changed("alpha-moving-graded", with_badge(moving), *grade, change="a warm grade")),
+        case("measure/single-colour", None, "framx",
+             lambda: made("single-colour", edit_of({"source": str(pic["gap"]), "in": 0, "out": 6})), ("single colour", 2.0, 3.0)),
+        case("measure/exposure-jump", None, "framx",
+             lambda: made("exposure-jump", edit_of(clip(0, 3), clip(3, 6, filters="eq=brightness=0.3"))), ("exposure jumps", 3.0, 3.0)),
+        case("measure/flicker", None, "framx",
+             lambda: made("flicker", edit_of(clip(0, 6, filters="eq=brightness=0.06:enable='between(t,2,4)*mod(n,2)'"))),
+             ("flicker", 2.0, 4.0)),
+        case("measure/faint-text", None, "framx",
+             lambda: made("faint-text", edit_of(clip(0, 6, filters="eq=brightness=0.45:contrast=0.5"),
+                                                overlays=[{"text": "Summer sale", "start": 1, "end": 5, "size": 0.09, "opacity": 0.5}])),
+             ("text contrast", 1.0, 5.0)),
+        case("measure/dark-text", None, "framx",
+             lambda: made("dark-text", edit_of(clip(0, 6, filters="eq=brightness=-0.4:contrast=0.5"),
+                                               overlays=[{"text": "Night shift", "color": "#303030", "start": 1, "end": 5, "size": 0.09}])),
+             ("text contrast", 1.0, 5.0)),
+        case("measure/ai-text", None, "framx",
+             lambda: made("ai-text", edit_of({"source": str(pic["ai"]), "in": 0, "out": 4}, clip(4, 6))), ("text in AI-generated", 0.0, 4.0)),
+        case("measure/flat-ground", None, "framx",
+             lambda: made("flat-ground", edit_of(clip(0, 6), overlays=[{"image": str(pic["logo"]), "box": [0.66, 0.05, 0.3, 0.25],
+                                                                        "start": 1, "end": 5}])), ("opaque overlay with a flat", 1.0, 5.0)),
+        case("control/freeze-frame", None, "framx",
+             lambda: made("freeze-frame", edit_of(clip(0, 2), {"source": str(footage), "at": 2.0, "duration": 2.0}, clip(2, 4)))),
+        case("control/black-title", None, "framx",
+             lambda: made("black-title", edit_of(clip(0, 2), {"title": ["Part two"], "background": "#000000", "duration": 2.0}, clip(2, 4)))),
+        case("control/lighting-cut", None, "framx",
+             lambda: made("lighting-cut", edit_of(clip(0, 3), clip(3, 6, filters="eq=brightness=-0.35")))),
+        case("control/flashing-graphic", None, "framx",
+             lambda: made("flashing-graphic", edit_of(clip(0, 6), overlays=[{"source": str(pic["strobe"]), "box": [0.7, 0.05, 0.25, 0.3],
+                                                                              "start": 0, "end": 6}]))),
+        case("control/opaque-overlay", None, "framx",
+             lambda: made("opaque-overlay", edit_of(clip(0, 6), overlays=[{"source": str(footage), "in": 12, "box": [0, 0, 1, 1],
+                                                                            "start": 2, "end": 4}]))),
+        case("control/light-text", None, "framx",  # white on a light picture, kept readable by framx's black outline
+             lambda: made("light-text", edit_of(clip(0, 6, filters="eq=brightness=0.45:contrast=0.5"),
+                                                overlays=[{"text": "Summer sale", "start": 1, "end": 5, "size": 0.09}]))),
+        case("control/watermark", None, "framx",  # faint on purpose, as a handle in a corner often is
+             lambda: made("watermark", edit_of(clip(0, 6), overlays=[{"text": "@northfield", "position": [0.88, 0.93], "size": 0.04,
+                                                                      "opacity": 0.4, "start": 0, "end": 6}]))),
+        case("control/text-edge", None, "framx",
+             lambda: made("text-edge", edit_of(clip(0, 6), overlays=[{"text": "Follow for more", "position": [0.5, 0.03],
+                                                                       "start": 1, "end": 5}]))),
+    ]
+
+
+def held_out(folders: list[Path]) -> list:
+    """Clips agents delivered in earlier runs, copied here with framx's records of them (and the indexes, music and
+    framing those use), so the check reads them as it would have there."""
+    out = []
+    for k, folder in enumerate(folders, 1):
+        for clip in sorted(folder.resolve().glob("runs/*/clip.mp4")):
+            name = f"{k}-{clip.parent.name.replace('vidx', 'framx')}"
+
+            def build(clip=clip, name=name):
+                dest = OUT / "held-out" / f"{name}.mp4"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not dest.exists():
+                    shutil.copy2(clip, dest)  # the same modification time, which the record names
+                for cache in (clip.parent / ".framx-cache", clip.parent / ".vidx-cache"):
+                    rec = cache / "renders" / (hashlib.sha1(str(clip).encode()).hexdigest()[:12] + ".json")
+                    if rec.exists() and json.loads(rec.read_text()).get("mtime") == dest.stat().st_mtime_ns:
+                        render.record_path(dest).parent.mkdir(parents=True, exist_ok=True)
+                        render.record_path(dest).write_text(json.dumps({**json.loads(rec.read_text()), "output": str(dest)}))
+                        for kind in ("index", "music", "follow"):
+                            for item in (cache / kind).glob("*") if (cache / kind).is_dir() else []:
+                                target = edit.cache_dir() / kind / item.name
+                                if not target.exists():
+                                    target.parent.mkdir(parents=True, exist_ok=True)
+                                    (shutil.copytree if item.is_dir() else shutil.copy2)(item, target)
+                return dest, None, None
+            out.append((f"held-out/{name}", None, "held out", build, None))
+    return out
+
+
+PICTURE = ("frames:", "transparency:", "single colour", "exposure jumps", "flicker", "text contrast", "text in AI-generated",
+           "opaque overlay")
+TOLERANCE = 0.15  # s a reported span may fall short of the planted one at each end
+
+
+def measured_right(lines: list[str], measured) -> bool:
+    """Whether a measurement line starting as planted reports a span containing the planted one (and, for contrast,
+    reports it too low)."""
+    what, a, b = measured
+    for line in lines:
+        if not line.startswith(what):
+            continue
+        for part in line.split("; "):
+            for s, e in re.findall(r"(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?) s", part):
+                if float(s) <= a + TOLERANCE and float(e) >= b - TOLERANCE and (what != "text contrast" or "too low" in part):
+                    return True
+    return False
+
+
 def kinds_of(problems: list[str]) -> set[str]:
     return {lessons.kind(p) for p in problems}
 
@@ -329,26 +517,53 @@ def main():
     for t in talks.values():
         index.build(t["video"], use_cloud=False)
     index.build(footage, speech=False)
+    pictures = make_pictures(src)
+    took = []  # seconds the picture checks took in each check
+    checks = capcheck.picture_checks
+
+    def timed(*args, **kw):
+        t0 = time.time()
+        try:
+            return checks(*args, **kw)
+        finally:
+            took.append(time.time() - t0)
+    capcheck.picture_checks = timed
     rows = []
-    for name, want, via, build in cases(talks, song, footage):
+    every = [(*c, None) for c in cases(talks, song, footage)] + picture_cases(footage, pictures) + held_out(A.held_out)
+    kept = {r["case"]: r for r in json.loads((OUT / "results.json").read_text())} \
+        if A.only and (OUT / "results.json").exists() else {}  # a partial run keeps the rows of the cases it does not run
+
+    def save() -> list:
+        done = {r["case"]: r for r in rows}
+        merged = [r for c in every if (r := done.get(c[0]) or kept.get(c[0]))]
+        (OUT / "results.json").write_text(json.dumps(merged, indent=1, ensure_ascii=False))
+        return merged
+    for name, want, via, build, measured in every:
         if A.only and not any(o in name for o in A.only):
             continue
         video, source, truth = build()
-        t0 = time.time()
+        t0, took[:] = time.time(), []
         text = capcheck.check_text(video, source)
-        head = text.split("\n\nmeasurements:")[0]
+        head, _, tail = text.partition("\n\nmeasurements:")
         problems = [re.sub(r"^\d+\. ", "", ln) for ln in head.splitlines()[1:] if re.match(r"^\d+\. ", ln)]
+        lines = [ln for ln in tail.splitlines() if ln.startswith(PICTURE)]
         got = kinds_of(problems)
         ready = head.startswith("READY")
-        ok = ready if want is None else (not ready and want in got)
-        row = {"case": name, "defect": want, "via": via, "verdict": "READY" if ready else "NOT READY", "kinds": sorted(got),
-               "right": ok, "caption_errors_vs_script": truth, "check_s": round(time.time() - t0, 1), "problems": problems,
-               "video": str(video)}
+        if via == "held out":  # clean by assumption: the picture's two problems must not come up
+            ok = not got & {"frames_missing", "transparency_lost"}
+        else:
+            ok = (ready if want is None else (not ready and want in got)) and (measured is None or measured_right(lines, measured))
+        row = {"case": name, "defect": want or (f"measured: {measured[0]}" if measured else None), "via": via,
+               "verdict": "READY" if ready else "NOT READY", "kinds": sorted(got), "right": ok, "caption_errors_vs_script": truth,
+               "check_s": round(time.time() - t0, 1), "picture_s": round(sum(took), 2), "problems": problems, "picture": lines,
+               "video": str(video.relative_to(OUT / "clips") if video.is_relative_to(OUT / "clips") else video.relative_to(OUT))}
         rows.append(row)
         print(f"{'ok ' if ok else 'MISS'} {name:28} {row['verdict']:9} {','.join(row['kinds']) or '-':28} "
-              f"{'' if truth is None else f'script errors {truth}'}", flush=True)
-        (OUT / "results.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False))
-    summary(rows)
+              f"{'' if truth is None else f'script errors {truth}'} picture {row['picture_s']:.2f} s", flush=True)
+        for ln in lines:
+            print(f"     {ln[:200]}", flush=True)
+        save()
+    summary(save())
 
 
 def summary(rows: list):
@@ -358,12 +573,26 @@ def summary(rows: list):
         groups.setdefault((r["defect"] or "none (clean)", r["via"]), []).append(r)
     for (d, via), rs in sorted(groups.items()):
         lines.append(f"| {d} | {via} | {len(rs)} | {sum(r['right'] for r in rs)} |")
-    clean = [r for r in rows if r["defect"] is None]
+    clean = [r for r in rows if r["defect"] is None and r["via"] != "held out"]
     alarms = [r for r in clean if not r["right"]]
     lines += ["", f"False alarms: {len(alarms)} of {len(clean)} clean clips."]
     lines += [f"- {r['case']}: {'; '.join(r['problems'])[:300]} (caption errors against the script: {r['caption_errors_vs_script']})"
               for r in alarms]
-    lines += [f"Mean check time: {np.mean([r['check_s'] for r in rows]):.1f} s."]
+    if held := [r for r in rows if r["via"] == "held out"]:
+        lines += [f"Held-out clips with frames missing or a transparent region drawn opaque: {sum(not r['right'] for r in held)} "
+                  f"of {len(held)}; NOT READY for other problems: "
+                  + (", ".join(f"{r['case']} ({', '.join(r['kinds'])})" for r in held if r["right"] and r["verdict"] != "READY")
+                     or "none") + "."]
+    lines += [f"Mean check time: {np.mean([r['check_s'] for r in rows]):.1f} s, of which the picture checks "
+              f"{np.mean([r['picture_s'] for r in rows]):.2f} s (at most {max(r['picture_s'] for r in rows):.2f} s)."]
+    contrast = [(r["case"], r["defect"] == "measured: text contrast", float(c)) for r in rows for ln in r["picture"]
+                if ln.startswith("text contrast") for c in re.findall(r" (\d+(?:\.\d+)?):1 at", ln)]
+    planted, clean = [c for _, p, c in contrast if p], [(c, case) for case, p, c in contrast if not p]
+    if planted and clean:
+        low = min(clean)
+        lines += [f"Text contrast: planted {', '.join(f'{c:g}' for c in sorted(planted))}; every other text overlay "
+                  f"{low[0]:g} at the lowest ({low[1]}; {len(clean)} overlays): "
+                  + ("one threshold separates them." if max(planted) < low[0] else "they overlap, so contrast stays a measurement.")]
     (OUT / "RESULTS.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

@@ -505,5 +505,126 @@ class TestStillPicture(IsolatedTestCase):
         self.assertEqual(found[0]["title"], "Subject is cut off at the top")
 
 
+class TestPictureChecks(IsolatedTestCase):
+    """Frames a change after the render dropped and an overlay's transparent ground drawn opaque by one are problems;
+    a single colour, flicker, low text contrast and an opaque overlay on a flat ground are measured, with where."""
+
+    def footage(self, name="footage.mp4", seconds=3, vf="null") -> Path:
+        path = self.media_dir / name
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=640x360:r=30:d={seconds}",
+                        "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True)
+        return path
+
+    def picture_checks(self, out: Path) -> tuple[list, list]:
+        rec = capcheck._load_record(render.record_path(out), out.stat().st_mtime_ns)
+        return capcheck.picture_checks(out, rec, {"caption_boxes": []})
+
+    def test_frames_a_change_dropped_make_the_render_not_ready(self):
+        from framx import review
+        tl = {"size": "640x360", "fps": 30, "captions": False, "video": [{"source": str(self.footage()), "in": 0, "out": 2}]}
+        out = self.root / "clip.mp4"
+        render.render_timeline(tl, out)
+        self.assertEqual(self.picture_checks(out)[0], [])
+        rework(out, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-c:a", "copy")  # every frame kept
+        review.adopt(out, "made it smaller")
+        self.assertEqual(self.picture_checks(out)[0], [])
+        rework(out, "-t", "1.9", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")  # within the length adopt allows
+        review.adopt(out, "trimmed the end")
+        problems, _ = self.picture_checks(out)
+        self.assertEqual([p["title"] for p in problems], ["Frames missing"])
+        self.assertIn("the file has 57 of the 60 frames framx rendered, missing at 1.90-2.00 s", problems[0]["detail"])
+        self.assertEqual(lessons.kind(problems[0]["detail"]), "frames_missing")
+
+    def test_an_overlays_transparent_ground_drawn_opaque_is_not_ready_and_a_grade_is_not(self):
+        from PIL import Image, ImageDraw
+
+        from framx import review
+        badge = self.media_dir / "badge.png"
+        im = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        ImageDraw.Draw(im).ellipse((50, 50, 150, 150), fill=(240, 60, 50, 255))
+        im.save(badge)
+        flat = Image.new("RGB", im.size, (0, 0, 0))
+        flat.paste(im, mask=im.split()[3])
+        flat.save(self.media_dir / "flat.png")
+        footage = self.footage()
+        tl = lambda image: {"size": "640x360", "fps": 30, "captions": False,
+                            "video": [{"source": str(footage), "in": 0, "out": 2}],
+                            "overlays": [{"image": str(image), "box": [0.5, 0.1, 0.45, 0.8], "start": 0.2, "end": 1.8}]}
+        graded, out, side = self.root / "graded.mp4", self.root / "clip.mp4", self.root / "side.mp4"
+        render.render_timeline(tl(badge), graded)
+        rework(graded, "-vf", "eq=contrast=1.2:saturation=0.5", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")
+        review.adopt(graded, "a grade")
+        problems, lines = self.picture_checks(graded)
+        self.assertEqual(problems, [])
+        self.assertTrue(any(x.startswith("transparency: overlay 1 (badge.png) compared with the render in 3 frames") for x in lines))
+        render.render_timeline(tl(badge), out)
+        render.render_timeline(tl(self.media_dir / "flat.png"), side)
+        out.write_bytes(side.read_bytes())  # the badge composited again without its transparency
+        review.adopt(out, "composited the badge again")
+        problems, _ = self.picture_checks(out)
+        self.assertEqual([p["title"] for p in problems], ["Transparent region drawn opaque"])
+        self.assertIn("overlay 1 (badge.png) is drawn opaque where its picture is transparent", problems[0]["detail"])
+        self.assertIn("the file shows black there", problems[0]["detail"])
+        self.assertEqual((problems[0]["at"], problems[0]["end"]), (0.2, 1.8))
+        self.assertEqual(lessons.kind(problems[0]["detail"]), "transparency_lost")
+
+    def test_a_prores_4444_overlay_is_compared_too(self):
+        # ProRes 4444 decodes with 12-bit alpha; its transparent ground must still be found
+        from PIL import Image, ImageDraw
+
+        from framx import review
+        im = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        ImageDraw.Draw(im).ellipse((50, 50, 150, 150), fill=(240, 60, 50, 255))
+        im.save(self.media_dir / "badge.png")
+        clips = {}
+        for name, codec in (("badge.mov", ("4444", "yuva444p10le")), ("flat.mov", ("3", "yuv422p10le"))):  # flat: black ground
+            clips[name] = self.media_dir / name
+            subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-loop", "1", "-framerate", "30", "-i",
+                            str(self.media_dir / "badge.png"), "-t", "2", "-c:v", "prores_ks", "-profile:v", codec[0],
+                            "-pix_fmt", codec[1], str(clips[name])], check=True)
+        footage = self.footage()
+        tl = lambda source: {"size": "640x360", "fps": 30, "captions": False,
+                             "video": [{"source": str(footage), "in": 0, "out": 2}],
+                             "overlays": [{"source": str(source), "box": [0.5, 0.1, 0.45, 0.8], "start": 0.2, "end": 1.8}]}
+        out, side = self.root / "clip.mp4", self.root / "side.mp4"
+        render.render_timeline(tl(clips["badge.mov"]), out)
+        render.render_timeline(tl(clips["flat.mov"]), side)
+        out.write_bytes(side.read_bytes())
+        review.adopt(out, "composited the badge again")
+        problems, _ = self.picture_checks(out)
+        self.assertEqual([lessons.kind(p["detail"]) for p in problems], ["transparency_lost"])
+
+    def test_measurements_say_where(self):
+        video = self.footage("bad.mp4", 4, "drawbox=c=black:t=fill:enable='gte(t,1)*lt(t,2)',"
+                                           "eq=brightness=0.08:enable='between(t,2.5,3.5)*mod(n,2)'")
+        s = capcheck.scan(video, (160, 92), capcheck.np.ones((92, 160), bool))
+        self.assertEqual(len(s["times"]), 120)
+        self.assertEqual(capcheck.blank_spans(s, None), ["black for 1.0 s at 1.00-2.00 s"])
+        # from the frame before the first brightened one to the frame after the last
+        self.assertEqual(capcheck.flicker_spans(s), ["2.47-3.57 s (32 changes of 17 levels on average)"])
+
+        from PIL import Image
+        logo = self.media_dir / "logo.png"
+        im = Image.new("RGB", (200, 100), (255, 255, 255))  # a logo saved on a white ground, without transparency
+        im.paste((30, 80, 200), (40, 30, 160, 70))
+        im.save(logo)
+        out = self.root / "clip.mp4"
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
+                                "video": [{"source": str(self.footage("bright.mp4", 3, "eq=brightness=0.45:contrast=0.5")),
+                                           "in": 0, "out": 3}],
+                                "overlays": [{"text": "Summer sale", "start": 0.5, "end": 2.5, "size": 0.1},
+                                             {"text": "Last days", "position": [0.5, 0.8], "opacity": 0.5, "start": 0.5,
+                                              "end": 2.5, "size": 0.1},
+                                             {"image": str(logo), "box": [0.7, 0.05, 0.25, 0.25], "start": 1, "end": 2}]}, out)
+        problems, lines = self.picture_checks(out)
+        self.assertEqual(problems, [])
+        contrast = next(x for x in lines if x.startswith("text contrast"))
+        # white letters on a light picture stay readable inside framx's black outline; at half opacity both fade
+        self.assertRegex(contrast, r"'Summer sale' \d+\.\d:1 at 0\.50-2\.50 s; ")
+        self.assertRegex(contrast, r"'Last days' [12]\.\d:1 at 0\.50-2\.50 s, too low")
+        ground = next(x for x in lines if x.startswith("opaque overlay with a flat border"))
+        self.assertIn("overlay 3 (logo.png) at 1.00-2.00 s sits on a flat white ground", ground)
+
+
 if __name__ == "__main__":
     unittest.main()

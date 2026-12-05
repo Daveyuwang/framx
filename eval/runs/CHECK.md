@@ -47,6 +47,87 @@ Mean check time 8.8 s.
 
 How it decides, and where its thresholds came from: the picture is compared twice a second at 160 pixels across, leaving out the captions (the band a framx render drew them in, or every place OCR read a caption line in the agent's own captions or in a file framx did not render). A stretch stands still where no 4x4 block of the frame changes by a grey level on average, or where only a small part of it changes (under a tenth of the frame) for under 2 s, such as a label swapped on a card. A still stretch of 10 s that is over half the video is a problem; 3 s or more is measured. These numbers were set on 40 clips from four rounds of the agent benchmark ([`AGENTS.md`](AGENTS.md)): the four Mandarin readings an agent delivered as one card with changing captions stood still for 39 to 39.5 s of 40, one of them with a small chapter label swapped three times; a keynote with a small inset of its speaker, an audiogram with a thin waveform, talks, a panel and a montage never stood still for 3 s; end cards measured 2 to 8 s.
 
+### Frames, transparency and what a viewer may trip over
+
+2026-12-04. `check_video` now also decodes every frame of the picture once, at 160 pixels across, with each frame's time. Two new problems make a video NOT READY, and only on the evidence of framx's render record:
+
+- **Frames missing.** The file holds fewer frames than framx rendered. A change made after the render can cut the end short or drop frames and still pass `adopt`, which lets the length differ by up to 0.15 s. The check says how many frames are missing and where: a gap in the frames' times, or the end. A file with more frames than the render made is measured, not refused.
+- **A transparent region drawn opaque.** After an adopted change, the file must still show the picture under an overlay wherever the overlay's picture is transparent. For each overlay with transparency, three of its frames (just after it starts, its middle and just before it ends) are drawn again through framx's lossless range preview. The overlay is also drawn alone over black and made opaque: mid grey where its picture is transparent, after its own filters, so a glow counts as drawn. In blocks of 4x4 pixels, the rest of the picture is matched to the redrawn frame by a least-squares colour mapping, so a grade passes. The transparent part counts as drawn opaque when half its blocks differ by more than 12 levels and it differs, on average, 3 times as much as the rest of the picture. The check skips the comparison, and says so, when the timeline's filters apply to the whole picture or when a file the timeline draws has changed since the render.
+
+Six more things are measured. Each is reported with where it is, and none makes a video NOT READY:
+
+| Measurement | How |
+|---|---|
+| a single colour | 0.5 s or more where 99.5% of the frame, leaving out the captions, is within 8 levels of its median colour, with no colour clip, title card, fade or fade-through-black transition there |
+| exposure or tint jumps at cuts | over the frames 0.5 s either side of a cut between two pictures, past any transition, the mean luma ([`motion.exposure`](../../src/framx/motion.py), black 0 and white 1) changes by 0.2 or more, or the mean colour offset by 0.05 or more |
+| flicker | the mean luma goes up and down in turn by 4 levels or more, 8 times in a row |
+| text contrast | the WCAG contrast of a text overlay against the picture around its letters, in its middle frame drawn again without the text. Each point of the picture takes the better of the text's colour and the black outline framx draws around unboxed text, since WCAG counts a narrow border as part of the letter. The worst tenth is reported, and below 3:1 is marked too low. Text with its own background is left out |
+| text in AI-generated pictures | OCR reads, twice a second, the clips and overlays whose `.made.json` says AI-generated; lines framx drew are left out, and a line read twice or more is listed for review |
+| an opaque overlay on a flat ground | a picture overlay with no transparency, drawn with no blend mode or key filter, whose border is one flat colour around a picture that is not: it may have lost its alpha |
+
+The new cases are 6 s of the test-pattern footage (1280x720, 30 frames a second). The two problems are planted by changing the rendered file and calling `adopt`, as an agent's last-resort fix would; their controls are clean changes adopted the same way:
+
+| Case | Change adopted after the render | Result | Picture checks |
+|---|---|---|---|
+| end cut short | the file trimmed to 5.87 s | NOT READY: 177 of 180 frames, missing at 5.90-6.00 s | 0.15 s |
+| frames dropped | frames 90 to 93 removed | NOT READY: 176 of 180 frames, missing at 3.00-3.13 s | 0.15 s |
+| badge flattened | the file replaced by a render with a copy of the badge, a PNG with transparency, that is black where the badge is clear | NOT READY: drawn opaque, black, at 1.40, 3.00 and 4.57 s | 1.58 s |
+| moving badge flattened | the same, with the badge moving | NOT READY, the same | 1.68 s |
+| re-encoded | encoded again, smaller (CRF 30) | READY | 0.14 s |
+| badge, re-encoded | the same, with the badge | READY | 1.34 s |
+| badge, graded | a warm grade: contrast, saturation, gamma and colour balance | READY | 1.41 s |
+| moving badge, graded | the same grade, with the badge moving | READY | 1.61 s |
+
+Where the badge is transparent, the clean changes left the file within 1.6, 3.4 and 5.4 levels of the render drawn again, on average over that part, and the rest of the picture within 2.7. The flattened files differed there by 125 and 150. The threshold of 12 levels lies between them. The badge in these cases is a PNG. In a separate run, flattening the same badge as a ProRes 4444 clip, whose alpha ffmpeg decodes at 12 bits, and as a VP9 WebM clip with alpha was caught too, and a smaller re-encode of each passed, within 1.5 levels.
+
+Each measurement has a planted case. It counts as found when the measurement names a span containing the planted one, give or take 0.15 s at each end:
+
+| Planted | Reported | Picture checks |
+|---|---|---|
+| 1 s of black in the footage at 2-3 s | a single colour: black for 1.0 s at 2.00-3.00 s | 0.11 s |
+| a cut at 3 s to the same footage brightened | an exposure jump at 3.00 s (2.50-3.50 s): brighter, mean luma 0.50 to 0.82 | 0.11 s |
+| every other frame brightened at 2-4 s | flicker at 2.00-4.03 s, 60 changes of 12 levels on average | 0.13 s |
+| white "Summer sale" at half opacity over a washed-out picture, 1-5 s | contrast 1.8:1 at 1.00-5.00 s, too low | 0.32 s |
+| dark grey "Night shift" over a darkened picture, 1-5 s | contrast 2.0:1 at 1.00-5.00 s, too low | 0.35 s |
+| a clip whose `.made.json` says AI-generated, lettered "OPEN 24 HUORS", at 0-4 s | 'OPEN 24 HUORS' at 0.00-4.00 s | 1.00 s |
+| a logo saved on a white ground, as an overlay at 1-5 s | overlay 1 at 1.00-5.00 s sits on a flat white ground | 0.15 s |
+
+Eight clean controls are rendered by framx. All are READY:
+
+| Control | Measured | Picture checks |
+|---|---|---|
+| a freeze frame | nothing | 0.11 s |
+| a black title card | nothing | 0.11 s |
+| a hard lighting change at a cut | an exposure jump at 3.00 s: darker, mean luma 0.50 to 0.13 | 0.11 s |
+| a graphic flashing in a corner, three frames on and three off | nothing | 0.19 s |
+| a full-frame opaque overlay | nothing | 0.19 s |
+| white text at the top edge, over the colour bars | contrast 8.4:1 | 0.28 s |
+| white text over the washed-out picture, at full opacity | contrast 12.0:1 | 0.36 s |
+| a small handle at 40% opacity in a corner, faint on purpose as a watermark often is | contrast 1.6:1, too low | 0.35 s |
+
+The 43 earlier cases give the same verdicts and name the same problems as before: 32 of 32 defects caught, 11 of 11 clean clips READY. In 8 of them the caption or sound message places its problem up to 0.1 s differently, splits a caption line differently or counts slightly differently (494 clipped stretches against 514); the picture checks do not write those messages. They gained measurements only where the picture shows something: the four dead-air cases, whose 3 s gap is black, report black for 3.0 s and a tint change of 0.05 at each edge of it, and the two still-card cases report the card as one colour for 15.5 s. In all, the check caught 36 of 36 planted problems, passed all 23 clean clips and placed each of the 7 measured plants.
+
+**Contrast stays a measurement.** The planted cases measure 1.8 and 2.0:1, and the watermark control 1.6:1. The check cannot tell text that is faint on purpose from text that is faint by mistake, so no threshold refuses the planted cases and passes the watermark. Without the watermark, 3:1 would separate the planted cases from every other control and held-out title, the lowest of which measures 4.6:1. Counting framx's outline matters for light text: by the text's colour alone, the white text over the washed-out picture measured 1.1:1 and the text at the edge 1.2:1, though both are plainly readable.
+
+**Held out.** Ten clips that agents delivered in two earlier test runs were checked as clean clips, each with framx's records of it where framx made it. No threshold was set on them. There were two briefs: an 18-second short from a TED talk with an AI-generated radio still and AI-generated dance footage, and a 12-second motion graphic made with code. Each was edited without framx and with framx, and in the second run also with framx 0.3.0.
+
+| Clip | Verdict | Picture measurements | Picture checks |
+|---|---|---|---|
+| dance, run 1, without framx | NOT READY: possibly wrong caption words | a tint change of 0.08 at a cut | 0.30 s |
+| dance, run 1, framx | READY | a tint change of 0.07 at a cut; title contrast 4.6:1; 3 marks read in the radio picture | 2.72 s |
+| motion graphic, run 1, without framx | READY | nothing | 0.16 s |
+| motion graphic, run 1, framx | READY | nothing | 0.15 s |
+| dance, run 2, without framx | NOT READY: possibly wrong caption words | tint changes of 0.07 at two cuts | 0.27 s |
+| dance, run 2, framx | READY | a tint change of 0.06 at a cut; title contrast 13.7 and 5.5:1; 7 marks read in the radio picture | 3.89 s |
+| dance, run 2, framx 0.3.0 | READY | a tint change of 0.08 at a cut, and a cut from a dark shot to a brighter one (mean luma 0.13 to 0.38); 6 marks read in the radio picture | 3.13 s |
+| motion graphic, run 2, without framx | READY | nothing | 0.32 s |
+| motion graphic, run 2, framx | READY | nothing | 0.15 s |
+| motion graphic, run 2, framx 0.3.0 | READY | nothing | 0.15 s |
+
+Neither new problem came up. Both NOT READY verdicts come from the caption check that was already there. The marks in the radio picture are its dial numbers and a few letter-like shapes that OCR read as "BD", "BO", "TID" or "lID", listed for review as intended. The titles' contrast was measured again after the measurement began counting framx's outline, a change made for the bench's own text cases.
+
+**Check time.** On the 43 earlier cases the picture checks took 0.17 s on average and 0.30 s at most; the whole check took 8.6 s on average, against 8.8 s in the run before this change. Most of the added time goes to drawing frames again: 1.3 to 1.7 s to compare an overlay's transparency, about 0.3 s for text contrast, and about 1 s to read text in an AI-generated picture. On the three held-out dance edits whose framx records name AI-generated pictures, the picture checks took 2.7 to 3.9 s. Each clip's time is in [`check/results.json`](check/results.json) as `picture_s`.
+
 ## Real recordings
 
 Twelve clips cut from three recordings (a 14-minute TED talk, a 55-minute conference keynote and a 44-minute panel with people talking over each other), two passages each, planned by framx, captions from framx's transcript, then remuxed so the check has only the file. They are clean edits, so any NOT READY means the check found something in framx's own transcript.
@@ -69,6 +150,11 @@ Now 3 of 12 say NOT READY, and each of the three holds a real caption error from
 - The made material is cleaner than real speech, and the defects are ones I chose. Defects outside these classes are not measured.
 - The real-recording test is 12 clips from 3 recordings, and only the TED talk has a human transcript to settle disputes.
 - Captions that both Whisper and Apple's model get wrong pass.
+- Each planted picture case shows its defect plainly, in one test-pattern clip. Subtler defects, and other kinds, are not measured.
+- Frames missing and the transparency comparison need framx's render record, so they cover framx's renders and the changes adopted after them, not files framx did not render. The comparison looks at three frames of each overlay, so a change confined to other frames passes.
+- Text contrast assumes framx's own outline, black and 6% of the type size, and reads one frame per overlay. Over a picture that changes, the text may read better or worse at other times.
+- Text in AI-generated pictures is read only where framx's record names the picture, so the dance edits made without framx were not read. OCR misses stylised lettering and reads some marks as letters, and a line read only once is not listed.
+- Tint changes at cuts between different sources are common in montages, as the held-out dance edits show. They are reported for a look, not as problems.
 
 ## Agent runs through the app
 

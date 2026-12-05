@@ -18,7 +18,7 @@ Claude Code (Sonnet 5.5) edited the same eight briefs with framx and with FFmpeg
 
 ## Caption and video checks
 
-The check caught **32 of 32 planted defects** and passed all 11 clean test clips. The thresholds were tuned on these cases. A separate test used 12 edits from three real recordings. The check flagged three clips, all with genuine transcript errors, and missed another error where both speech models heard “a lot my index” for “LlamaIndex.” The real-recording set used uncropped clips. [Defects, controls and missed cases](runs/CHECK.md)
+The check caught **36 of 36 planted defects** and passed all 23 clean test clips. The thresholds were tuned on these cases. Two new picture checks make a video NOT READY only on evidence from framx's render record: frames missing, or an overlay's transparent part drawn opaque by a change made after the render. Six picture measurements, such as black stretches, flicker and text contrast, say where they occur without blocking the video, and each found its planted case at the right time. Neither new problem came up on ten earlier agent edits held out from tuning. A separate test used 12 edits from three real recordings. The check flagged three clips, all with genuine transcript errors, and missed another error where both speech models heard “a lot my index” for “LlamaIndex.” The real-recording set used uncropped clips. [Defects, controls and missed cases](runs/CHECK.md)
 
 ## Speech recognition
 
