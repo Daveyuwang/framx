@@ -245,15 +245,36 @@ def fix_words(
 
 
 @tool(annotations=READ)
-def search(
-    video: Video,
-    query: Annotated[str, Field(description="keywords or an exact phrase")],
-    top: int = 8,
+async def search(
+    video: Annotated[str, Field(description="absolute path of an indexed video, or of a folder: every indexed "
+                                            "video in it")],
+    query: Annotated[str, Field(description="keywords or an exact phrase, or what a shot shows")],
+    ctx: Context,
+    top: Annotated[int, Field(description="how many sentences, and how many shots that look like the query")] = 8,
     context: Annotated[int, Field(description="also show this many following sentences")] = 0,
 ) -> str:
     """Find the sentences that best match keywords or a phrase, with their times, and the shots whose picture
-    matches them: Vision's scene labels (such as people, car, beach, document) and the text on screen."""
-    return edit.search(edit.Index(video), query, top, context)
+    matches them: Vision's scene labels (such as people, car, beach, document) and the text on screen. With the
+    optional extra visual (framx[visual]), also the shots that look like the query, described in English or Chinese
+    ("a crowd cheering in the rain"), each with the time of its closest frame to look at with frames. For a folder,
+    sentences and labels come per video, and those shots are ranked across all its videos in one list. Only the
+    order of their scores carries meaning. The extra's first use downloads its model (about 1.5 GB), and a video
+    indexed before it was installed reads its pictures on its first search (up to about half a minute for ten
+    minutes of 1080p H.264, longer for AV1)."""
+    p = Path(video).expanduser()
+    rep, cancel = progress(ctx), current_cancel()
+
+    def run():
+        if not p.is_dir():
+            return edit.search(edit.Index(video), query, top, context, rep, cancel)
+        found = edit.indexed(p)
+        have = {Path(i.source).name for i in found}
+        left = [f.name for f in sorted(p.iterdir()) if MEDIA.get(f.suffix.lower()) in ("video", "sound")
+                and not f.name.startswith(".") and f.name not in have]
+        more = f" and {len(left) - 20} more" if len(left) > 20 else ""
+        return edit.search(found, query, top, context, rep, cancel) + (
+            f"\n\nnot indexed, so not searched: {', '.join(left[:20])}{more}" if left else "")
+    return await anyio.to_thread.run_sync(run)
 
 
 @tool(annotations=READ)

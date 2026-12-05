@@ -78,6 +78,15 @@ def folders() -> list[dict]:
                              "the first index_video downloads it (about 1.6 GB); nothing to do"))
     except Exception as e:  # noqa: BLE001
         out.append(check("speech model", None, f"could not look: {str(e)[:150]}"))
+    from . import visual
+    if visual.available():  # the optional extra visual: search by what shots show
+        try:
+            ok = visual.model_path(download=False) is not None
+            out.append(check("picture model", True if ok else None, f"{visual.MODEL} is "
+                             + ("downloaded" if ok else "not downloaded yet"),
+                             "" if ok else "the first index_video or search downloads it (about 1.5 GB); nothing to do"))
+        except Exception as e:  # noqa: BLE001
+            out.append(check("picture model", None, f"could not look: {str(e)[:150]}"))
     from . import cloud, generate
     for name, read in (("cloud listener", cloud.config), ("generator", generate.config)):
         try:

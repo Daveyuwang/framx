@@ -466,6 +466,17 @@ def measure_shots(src: Path, info: dict, out: Path, shots: list[dict], report=la
         pass
 
 
+def embed_shots(src: Path, info: dict, out: Path, shots: list[dict], report=lambda frac, msg: None, cancel=None):
+    """With the optional extra visual, the vectors of the shots' keyframes that let search find shots by what they
+    show, made into visual.npy unless that is done. Without a network for the model's first download, or with a
+    picture ffmpeg cannot decode, the index stays without them and search tries again."""
+    from . import visual
+    try:
+        visual.ensure(src, info, out, shots, cancel, report)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        pass
+
+
 def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> list[dict]:
     """shots_with_tags, then measure_shots."""
     shots = shots_with_tags(src, info, out / "shots.json", cancel)
@@ -969,6 +980,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         check_cancel(cancel)
         for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
             _write(out / f"{name}.json", obj)
+        embed_shots(src, info, out, shots, lambda f, msg: report(0.97 + 0.03 * f, msg), cancel)  # after Whisper, not beside it on the GPU
         report(1.0, "done")
         return meta
 
@@ -992,8 +1004,11 @@ def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
 
 
 def _measured(src: Path, out: Path, meta: dict, report, cancel) -> dict:
-    """A built index's meta, once its shots are measured (an index from before the measurements gains them here)."""
-    measure_shots(src, meta, out, _read(out / "shots.json") or [], report, cancel)
+    """A built index's meta, once its shots are measured and, with the optional extra visual, their pictures read
+    for search (an index from before either gains them here)."""
+    shots = _read(out / "shots.json") or []
+    measure_shots(src, meta, out, shots, report, cancel)
+    embed_shots(src, meta, out, shots, report, cancel)
     return meta
 
 

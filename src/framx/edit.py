@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import threading
 import unicodedata
 from pathlib import Path
@@ -250,7 +251,8 @@ def rank_shots(idx: Index, query: str, top=5) -> list[dict]:
     return [sh for _, sh in sorted(scored, key=lambda x: (-x[0], x[1]["s"]))[:top]]
 
 
-def search(idx: Index, query: str, top=8, context=0) -> str:
+def matches(idx: Index, query: str, top=8, context=0) -> list[str]:
+    """The sentences that match the query's keywords, and the shots whose Vision tags or on-screen text do."""
     sents, out = idx.sentences, []
     for s in rank(idx, query, top):
         out.append(f"[{fmt(s['s'])}-{fmt(s['e'])}] {s['text']}")
@@ -262,6 +264,50 @@ def search(idx: Index, query: str, top=8, context=0) -> str:
     if shots:
         out += ([""] if out else []) + ["shots whose picture matches (Vision's tags and text on screen):"]
         out += [f"shot {sh['i']} [{fmt(sh['s'])}-{fmt(sh['e'])}]: {seen(sh)}" for sh in shots]
+    return out
+
+
+def looks(idxs: list[Index], query: str, top: int, named: bool, report, cancel) -> list[str]:
+    """With the optional extra visual, the shots whose picture looks like the query, each at its closest frame."""
+    from . import visual  # numpy and MLX, loaded only here
+    if not visual.available():
+        return []
+    try:
+        found = visual.rank(idxs, query, top, report, cancel)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+        return [f"shots that look like the query: not available ({str(e)[:200]})"]
+    if not found:
+        return []
+    return ["shots that look like the query (an image-text model, best first):"] + [
+        f"{Path(i.source).name + ' ' if named else ''}shot {sh['i']} [{fmt(sh['s'])}-{fmt(sh['e'])}], "
+        f"closest frame at {fmt(t)} (score {score:.3f})" for score, i, sh, t in found]
+
+
+def indexed(folder) -> list[Index]:
+    """The indexed files of a folder (not of its subfolders), by name."""
+    out = []
+    for f in sorted(Path(folder).expanduser().iterdir()):
+        if f.is_file() and not f.name.startswith("."):
+            try:
+                out.append(Index(f))
+            except LookupError:
+                pass
+    if not out:
+        raise LookupError(f"{folder}: nothing in it is indexed yet: index its videos first (index_video, or framx index)")
+    return out
+
+
+def search(idx: Index | list[Index], query: str, top=8, context=0, report=lambda frac, msg: None, cancel=None) -> str:
+    """The `top` sentences that match the query's keywords, each with `context` sentences after it; the shots whose
+    Vision tags or on-screen text match them; and, with the optional extra visual, the `top` shots whose picture
+    looks like the query. For the videos of a folder (a list of indexes), the first two parts come per video and
+    the last ranks the shots of all of them in one list. Its scores only order the shots."""
+    named, out = isinstance(idx, list), []
+    for one in idx if named else [idx]:
+        if part := matches(one, query, top, context):
+            out += ([""] if out else []) + ([f"{Path(one.source).name}:"] if named else []) + part
+    if part := looks(idx if named else [idx], query, top, named, report, cancel):
+        out += ([""] if out else []) + part
     return "\n".join(out) or "no matching sentence or shot"
 
 

@@ -26,6 +26,9 @@ dependencies = [
     "scenedetect>=0.7",
 ]
 
+[project.optional-dependencies]
+visual = ["tokenizers>=0.23"]  # search finds shots by what they show, with SigLIP 2 run on MLX
+
 [project.urls]
 Homepage = "https://github.com/Daveyuwang/framx"
 Repository = "https://github.com/Daveyuwang/framx"
