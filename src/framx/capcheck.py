@@ -509,12 +509,24 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
 
 CLIPPED = 20    # stretches of three or more samples at full scale: more than this and the sound is distorted
 DEAD = 2.0      # seconds of digital silence inside a video that make dead air
-DROP = 30       # dB a voice falls within 10 ms where a cut ends inside a word; a word's own end fades slower
+DROP = 30       # dB the sound falls within 10 ms where a cut stops it; sound fades slower on its own
+FADED = 12      # dB below the loudest 5 ms of the half second before: a cut there stops a fading tail or a pause
+RISEN = 6       # dB above the quietest 10 ms just before: a sound (a word, a breath) starts before the cut
+
+
+def stop_shape(env, k: int) -> tuple[float, float]:
+    """(fall, rise) where the sound stops at 5 ms frame k: its last 20 ms (past the few ms of fade a renderer
+    puts at a join) below the loudest 5 ms of the half second before, and above the quietest 10 ms of the
+    185 ms before those 20 ms."""
+    tail = float(env[max(0, k - 4):k].max())
+    power = 10 ** (env[max(0, k - 41):max(0, k - 4)] / 10)
+    quiet = float(10 * np.log10((power[1:] + power[:-1]).min() / 2 + 1e-18)) if len(power) > 1 else tail
+    return float(env[max(0, k - 100):k].max()) - tail, tail - quiet
 
 
 def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     """What the sound itself shows is broken: distortion from clipping, dead air inside the video, and, for a
-    file framx did not render (whose cuts it cannot see), speech that stops inside a word."""
+    file framx did not render (whose cuts it cannot see), sound that a cut stops while it is still loud."""
     from . import sound
     if not probe(video, cancel=cancel)["audio"]:
         return []
@@ -544,13 +556,27 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
                                    "the gap out, or put sound under it", a, b))
             start = None
     if not rec:
+        # Without the record the cuts are unknown: find where the sound stops abruptly, and judge each stop by the
+        # sound just before it. A stop on a tail that has faded, with nothing starting again, is a cut in a pause.
         voiced = env[env > -45]
         level = float(np.median(voiced)) if len(voiced) else -60.0
-        drops = [k * 0.005 for k in range(2, n - 2) if env[k - 1] > level - 12 and env[k + 1] < env[k - 1] - DROP
+        drops = [k for k in range(2, n - 2) if env[k - 1] > level - 12 and env[k + 1] < env[k - 1] - DROP
                  and 0.1 < k * 0.005 < dur - 0.1]
-        for t in [t for k, t in enumerate(drops) if k == 0 or t - drops[k - 1] > 0.2][:6]:
-            out.append(finding("Speech cuts off mid-word", f"speech stops abruptly at {t:.2f} s, inside a word: "
-                               "a cut there ends mid-word; move it into the pause after the word", t))
+        loud = []
+        for i, k in enumerate(drops):
+            if i and k - drops[i - 1] <= 40:  # the same stop, within 0.2 s
+                continue
+            fall, rise = stop_shape(env, k)
+            if rise > RISEN:
+                loud.append((k * 0.005, f"{rise:.0f} dB above a quieter moment in the 0.2 s before: a cut there clips "
+                             "a sound that has just started, such as a word or a breath; end the cut in that "
+                             "quieter moment"))
+            elif fall < FADED:
+                loud.append((k * 0.005, f"{fall:.0f} dB below its peak in the half second before: a cut there clips "
+                             "a word or a sound before it fades; move it into a pause"))
+        for t, why in loud[:6]:
+            out.append(finding("Sound cut off while loud", f"the sound stops abruptly at {t:.2f} s while it is "
+                               f"still loud, {why}", t))
     return out
 
 

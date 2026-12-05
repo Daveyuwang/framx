@@ -128,6 +128,25 @@ Neither new problem came up. Both NOT READY verdicts come from the caption check
 
 **Check time.** On the 43 earlier cases the picture checks took 0.17 s on average and 0.30 s at most; the whole check took 8.6 s on average, against 8.8 s in the run before this change. Most of the added time goes to drawing frames again: 1.3 to 1.7 s to compare an overlay's transparency, about 0.3 s for text contrast, and about 1 s to read text in an AI-generated picture. On the three held-out dance edits whose framx records name AI-generated pictures, the picture checks took 2.7 to 3.9 s. Each clip's time is in [`check/results.json`](check/results.json) as `picture_s`.
 
+### Sound stopped while it is still loud
+
+2026-12-05. Without framx's record the check cannot see the cuts, so it looks for sound that stops abruptly: a fall of 30 dB within 10 ms, from no more than 12 dB below the voice's median level. Until this change each such stop was reported as speech cut inside a word. In the 0.4.0 release evaluation ([`AGENTS.md`](AGENTS.md)) that flagged seven cuts in clips of one TED talk. Measured on the talk, with each word's sound placed by framx's index, none of the seven falls inside a word (each cut's numbers are under `cuts_flagged_mid_word` in [`agents/release-0.4.0.json`](agents/release-0.4.0.json)). Four of them, at three cuts, stop on quiet sound: 14 to 22 dB below the loudest 10 ms of the word before and at most 6 dB above the quietest 10 ms of the pause after it, yet within 12 dB of the voice's median level, where the rule counted sound as voice. The other three stop on louder sound that framx's timing gives to no word. Nobody listened to tell what it is.
+
+Each stop is now judged by the sound just before it. Its last 20 ms, which reach past the few milliseconds of fade a renderer puts at a join, are compared with the loudest 5 ms of the half second before (the fall) and with the quietest 10 ms of the 185 ms before those 20 ms (the rise). A stop that has fallen 12 dB or more and risen 6 dB or less ends a tail that has faded, and passes. Any other is reported as sound stopped while it is still loud, with how far it fell or rose. The message no longer says a word was cut, which the sound alone cannot show.
+
+| Clip | Stop | What the talk has there | Fall (dB) | Rise (dB) | Now |
+|---|---|---|---|---|---|
+| ted-linkedin-framx | 3.15 s | 30 ms after the sound of "chance." ends | 14.3 | 1.3 | passes |
+| ted-linkedin-framx-r2 and ted-linkedin-v0.3.0 | 6.08 s | 83 ms after "go." | 18.4 | 1.8 | passes |
+| hybrid-drawing-v0.3.0-r2 | 5.51 s | the end of the sound of "lesson." | 14.0 | 4.0 | passes |
+| hybrid-drawing-bare-r3 | 4.15 s | 75 ms after "drawing,", in a 0.22 s gap that never drops below -21.5 dBFS, faded out by the agent over 30 ms | 8.0 | 2.8 | flagged |
+| hybrid-drawing-v0.3.0-r3 | 5.55 s | 60 ms after "lesson.", on sound 13.6 dB above the pause's quietest 10 ms | 3.8 | 15.2 | flagged |
+| ted-linkedin-v0.3.0-r3 | 24.93 s | 134 ms after "mistakes.", on sound 17.8 dB above the pause's quietest 10 ms | 11.6 | 14.8 | flagged |
+
+The thresholds were set on these seven stops and on the stops in the benchmark's planted cases; the nearest of the seven lies 2 dB from a threshold. They were then tried on cuts made at known places in the TED talk. For 425 words drawn at random, each with at least 80 ms of sound, there were four cuts inside the word's sound, up to six from the end of its sound to 250 ms after it (at least 30 ms before the next word), and two in the next word, each with no fade, a 5 ms fade and a 30 ms fade before digital silence. The old rule flagged 79% of the cuts inside a word and 12% of those after a word whose sound had faded (its last 10 ms at least 15 dB below the word and within 6 dB of the pause's quietest); the new rule flags 74% and 4%. It passes some cuts inside a word whose sound has already fallen, as at a closing consonant, and still flags some cuts just after a word, whose last 20 ms reach back into it. On the benchmark's own talks, read with no room, the two rules hardly differ: 68% of the cuts inside a word flagged by both, and 2% against 1% of those after a faded word.
+
+Run again with this change, every case keeps its verdict and the kinds of problem it reports: all 36 planted defects NOT READY, all 23 clean clips READY, the 7 measured plants placed, and the ten held-out clips as before. The nine stops that 0.4.0 called a cut inside a word are reported at the same times as loud stops: the four cuts inside a word after framx (three by a rise of 9 to 26 dB, one within 1 dB of its peak), the four places where dead air was put into the speech (a rise of 14 to 25 dB) and one in the Mandarin case with clipped sound (a rise of 11 dB). The check took 6.9 s on average over the 76 cases, against 7.8 s in the run before.
+
 ## Real recordings
 
 Twelve clips cut from three recordings (a 14-minute TED talk, a 55-minute conference keynote and a 44-minute panel with people talking over each other), two passages each, planned by framx, captions from framx's transcript, then remuxed so the check has only the file. They are clean edits, so any NOT READY means the check found something in framx's own transcript.
@@ -155,6 +174,7 @@ Now 3 of 12 say NOT READY, and each of the three holds a real caption error from
 - Text contrast assumes framx's own outline, black and 6% of the type size, and reads one frame per overlay. Over a picture that changes, the text may read better or worse at other times.
 - Text in AI-generated pictures is read only where framx's record names the picture, so the dance edits made without framx were not read. OCR misses stylised lettering and reads some marks as letters, and a line read only once is not listed.
 - Tint changes at cuts between different sources are common in montages, as the held-out dance edits show. They are reported for a look, not as problems.
+- In a file framx did not render, a cut is judged by its sound alone, and its thresholds rest on seven real stops from one talk. A cut inside a word whose sound has already fallen 12 dB passes, and a stop under music or noise that has not faded is reported.
 
 ## Agent runs through the app
 

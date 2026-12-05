@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Check**
+- In a file framx did not render, `check_video` no longer reports a cut in a pause as speech stopped inside a word. It still finds where the sound stops abruptly, and now judges each stop by the sound just before it. A stop whose last 20 ms are at least 12 dB below the loudest moment of the half second before, and at most 6 dB above the quietest moment of the 0.2 s before, ends a tail that has faded and passes. Any other stop cuts off sound that is still loud, as a cut inside a word or at the start of the next word does, and the message says just that: without framx's record the check cannot tell a word from a breath or the room's sound. In the 0.4.0 release evaluation the check flagged seven cuts in clips of a TED talk, none of them inside a word. The four on a faded tail now pass, and the three that stop loud sound are still reported. framx's check benchmark gives every case the verdict it gave with 0.4.0: all 36 planted defects NOT READY and all 23 clean clips READY.
+
 ## 0.4.0 (2026-12-05)
 
 **Graphics made with code**

@@ -693,7 +693,7 @@ def score_one(out: Path, name: str, arm: str, k: int = 1) -> dict:
     s["caption_lines"] = int(m[1]) if m else 0
     kinds = {"caption wrong": "wrong caption words", "caption unsure": "possibly wrong caption words",
              "unsettled": "could not settle", "past cut": "stays on screen past a cut",
-             "mid-word": "inside a word", "out of time": "out of time with the speech",
+             "loud stop": "while it is still loud", "out of time": "out of time with the speech",
              "distortion": "sound is clipped", "dead air": "dead air"}
     s["kinds"] = {k: sum(v in d for d in found) for k, v in kinds.items()}
     s["lufs"], s["peak"] = sound.measure(sound.decode(str(plain))) if p["audio"] else (None, None)

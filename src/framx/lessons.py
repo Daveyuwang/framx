@@ -15,7 +15,7 @@ from . import feedback
 KINDS = (  # (kind, how it reads, what a problem's text says)
     ("caption_words", "wrong caption words", r"wrong caption words|could not settle"),
     ("caption_carryover", "captions staying past a cut", r"stays on screen past a cut"),
-    ("clipped_word", "cut edges that clip a word", r"cuts into ['\"]|inside a word"),
+    ("clipped_word", "cut edges that clip a word", r"cuts into ['\"]|while it is still loud"),
     ("caption_timing", "captions out of time with the speech", r"out of time with the speech"),
     ("caption_unread", "captions the check could not read", r"could not read the captions"),
     ("clipped_sound", "distorted, clipped sound", r"the sound is clipped"),

@@ -1,11 +1,13 @@
 """Tests for the caption check: where it reads, two-line captions, captions it cannot read, captions the agent drew
-itself, and framing hints."""
+itself, and framing hints; and for sound that a cut stops while it is still loud."""
 import json
 import subprocess
 import unittest
 from pathlib import Path
 
-from framx import capcheck, checks, lessons, media, render, voice
+import numpy as np
+
+from framx import capcheck, checks, lessons, media, render, sound, voice
 from framx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
                             unread, verdict)
 from framx.index import dictionary, name_targets
@@ -624,6 +626,51 @@ class TestPictureChecks(IsolatedTestCase):
         self.assertRegex(contrast, r"'Last days' [12]\.\d:1 at 0\.50-2\.50 s, too low")
         ground = next(x for x in lines if x.startswith("opaque overlay with a flat border"))
         self.assertIn("overlay 3 (logo.png) at 1.00-2.00 s sits on a flat white ground", ground)
+
+
+class TestSoundStops(IsolatedTestCase):
+
+    def test_a_cut_on_a_fading_tail_passes_and_one_that_stops_loud_sound_is_flagged(self):
+        """A file framx did not render: a narrated line in a room with a 0.8 s reverb tail, cut once and joined to
+        the next line after 15 ms of digital silence, as a render joins two clips. Its sound is PCM, so the stop
+        stays as abrupt as the cut made it. Cut on the room's tail in the pause after "tool.", where the sound is
+        still loud enough that 0.4.0 took the stop for a word cut off, the file passes. Cut just after the loudest
+        5 ms of the line, inside a word, it is flagged."""
+        if not voice.voices("en"):
+            self.skipTest("no English voice installed on this Mac")
+        lines = voice.narrate("We spent the whole summer building this tool. It reads every caption on the screen.",
+                              self.media_dir / "talk.wav")["lines"]
+        dry = sound.decode(str(self.media_dir / "talk.wav"))[:, 0].astype(np.float64)
+        rate, hop = sound.RATE, int(0.005 * sound.RATE)
+        rng = np.random.default_rng(1)
+        ir = rng.standard_normal(int(0.96 * rate)) * np.exp(-6.9 * np.arange(int(0.96 * rate)) / rate / 0.8)
+        y = np.r_[dry, np.zeros(int(0.3 * rate))]
+        n = len(y) + len(ir)
+        y += 0.6 * np.fft.irfft(np.fft.rfft(dry, n) * np.fft.rfft(ir / np.sqrt(np.sum(ir ** 2)), n), n)[:len(y)]
+        y += 1e-3 * rng.standard_normal(len(y))
+        y *= 0.5 / np.abs(y).max()
+        env = 20 * np.log10(np.sqrt((y[:len(y) // hop * hop].reshape(-1, hop) ** 2).mean(axis=1)) + 1e-9)
+        level = np.median(env[env > -45])  # the check's voice level: 0.4.0 flagged abrupt stops within 12 dB of it
+        end, after = round(lines[0]["e"] / 0.005), round(lines[1]["s"] / 0.005)
+        tail = max(k for k in range(end - 20, after) if env[k - 1] > level - 12)  # the latest such stop in the pause
+        loud = int(np.argmax(env[:end])) + 1
+
+        def cut(k, name):
+            out = self.media_dir / f"{name}.mov"
+            joined = np.r_[y[:k * hop], np.zeros(int(0.015 * rate)), y[(after - 20) * hop:]]
+            subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x22313f:s=320x180:r=30",
+                            "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "-", "-shortest", "-c:v", "libx264",
+                            "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", str(out)],
+                           input=joined.astype(np.float32).tobytes(), check=True)
+            return capcheck.sound_problems(out, None)
+
+        self.assertEqual(cut(tail, "tail"), [])
+        found = cut(loud, "loud")
+        self.assertEqual(len(found), 1, found)
+        self.assertAlmostEqual(found[0]["at"], loud * 0.005, delta=0.011)
+        self.assertIn("stops abruptly", found[0]["detail"])
+        self.assertIn("while it is still loud", found[0]["detail"])
+        self.assertEqual(lessons.kind(found[0]["detail"]), "clipped_word")
 
 
 if __name__ == "__main__":
