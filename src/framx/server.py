@@ -499,6 +499,12 @@ async def render(
       "end": s, "box": [x, y, width, height], "fit": "contain"|"cover", "opacity": 1, "fade": 0.2, "mute": true,
       "blend": "normal"|"multiply"|"screen"|"add", "filters": ffmpeg video filter chain applied before fitting}.
       Media blend modes use SDR RGB and respect source alpha, opacity and fades. VP8/VP9 WebM overlays keep their alpha.
+      To move or resize a media overlay, give "box": {"from": [x, y, width, height], "to": [...], "ease": "linear"|
+      "ease_out"|"ease_in_out", "during": [s, s]}: it is at "from" until "during" starts (output seconds, the
+      overlay's span by default), at "to" from its end on, and eased frame by frame between (fit cover keeps one size).
+      "above_captions": true draws a media overlay over the text overlays, captions and caption_file. A video or
+      sequence overlay takes "loop": true (it plays again from "in" until it ends) and "speed" (0.25 to 4); either
+      needs "mute": true, so put its sound on an audio track.
       Or {"waveform": "voices"|"mix",
       "box": [0.1, 0.52, 0.8, 0.14], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
       drawn as it plays, the voices alone (clip sound and voice tracks, without the music) or all of it, in its box,
