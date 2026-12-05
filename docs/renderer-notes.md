@@ -1,6 +1,6 @@
 # Renderer notes
 
-These notes describe how framx composites transparent media, reads numbered frame sequences and renders frame-range previews. They also record the measurements and agent runs that tested these paths. In the agent runs, v0.3.0 means the v0.3.0 release, made before the package was renamed to framx in v0.3.1.
+These notes describe how framx composites transparent media, reads numbered frame sequences and renders frame-range previews. They also record the measurements and agent runs that tested these paths. In the agent runs, v0.3.0 means the v0.3.0 release, made before the package was renamed to framx.
 
 ## Rendering
 
