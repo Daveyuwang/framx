@@ -75,14 +75,15 @@ INPUT = {"picture": {"sides": (15, None), "aspect": (1 / 16, 16), "pixels": 36_0
          "shot": {"sides": (300, 6000), "aspect": (0.4, 2.5), "pixels": None}}
 PICTURE_MB, REQUEST_MB = 30, 64  # a picture for a picture up to 30 MB, for a shot under 30 MB; a shot request up to 64 MB
 # Request fields framx sets from generate's own parameters, checks and counts by: FRAMX_GEN_EXTRA may not change them.
-MANAGED = {"image": ("model", "prompt", "image", "size", "output_format", "background", "response_format", "stream",
+MANAGED = {"image": ("model", "prompt", "image", "size", "output_format", "background", "stream",
                      "sequential_image_generation", "sequential_image_generation_options", "layer_decomposition",
                      "layer_decomposition_options"),
            "video": ("model", "content", "duration", "resolution", "ratio", "draft", "generate_audio", "output_format")}
 ROLES = {"image": "first_frame", "last_image": "last_frame", "references": "reference"}
 EARLY, LATE, GIVE_UP = 5, 180, 600  # a listed task created from 5 s before a shot request that got no reply was sent
-#                                     to 3 minutes after framx saw no reply may be its task; with none ten minutes after
-#                                     that, its seconds come back. A request with pictures can take minutes to go out.
+#                                     to 3 minutes after framx saw no reply (or first looked, when the process that sent
+#                                     it stopped) may be its task; with none ten minutes after that, its seconds come
+#                                     back. A request with pictures can take minutes to go out.
 
 
 class GenError(RuntimeError):
@@ -224,7 +225,7 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
                pending: dict | None = None, at: float | None = None):
     """_book for a caller that already holds framx's lock (it does not nest). A task is also noted in framx's data
     folder as one this Mac started. pending is the folder's shot request whose outcome is not known yet: an entry to
-    keep, or {} once it is settled. at is when a share given back was taken, so that day's book gets it back."""
+    keep, or {} once it is settled. at is when a share was taken: that day's book takes it and gets it back."""
     own_path, day_path = folder / LEDGER, feedback.data_dir() / "gen-usage.json"
     own, days = _read(own_path), _read(day_path)
     day = days.setdefault(time.strftime("%Y-%m-%d", time.localtime(at)) if at else time.strftime("%Y-%m-%d"), {})
@@ -247,14 +248,15 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
             own["pending"] = pending
         else:
             own.pop("pending", None)
-    folder.mkdir(parents=True, exist_ok=True)
-    feedback._write(own_path, own)  # first: a crash before the next write leaves the folder's task and pending right
-    if task:
+    if task:  # the index first: after a crash before the folder's write, it gives the task to this folder alone,
+        #       whose pending entry then finds it
         known_path = feedback.data_dir() / KNOWN
         known = _read(known_path)
         if task["id"] not in known:  # kept 30 days: the provider lists a task for 7
             known = {k: v for k, v in known.items() if v.get("at", 0) > time.time() - 30 * 86400}
             feedback._write(known_path, {**known, task["id"]: {"folder": str(folder), "at": time.time()}})
+    folder.mkdir(parents=True, exist_ok=True)
+    feedback._write(own_path, own)
     feedback._write(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
 
 
@@ -286,24 +288,41 @@ def _listed(cfg: dict, model: str, since: float) -> list[dict]:
         j = _call(cfg, "GET", "/contents/generations/tasks?" + urlencode(
             {"page_num": page, "page_size": 500, "filter.model": model}))
         got, total = (j.get("items"), j.get("total")) if isinstance(j, dict) else (None, None)
-        if not isinstance(got, list) or not all(isinstance(t, dict) for t in got):
+        if not isinstance(got, list) or not all(isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(
+                t.get("created_at"), (int, float)) for t in got):
             raise GenError(f"{cfg['host']} sent a task list framx cannot read: {json.dumps(j)[:200]}")
         items += got
+        if len(got) < 500 and isinstance(total, int) and len(items) < total:
+            raise GenError(f"{cfg['host']} sent {len(items)} of the {total} tasks it lists")
         if len(got) < 500 or (isinstance(total, int) and len(items) >= total) \
-                or min((t.get("created_at") or 0) for t in got) < since:  # the rest is older
+                or min(t["created_at"] for t in got) < since:  # the rest is older
             return items
         if page == 20:
             raise GenError(f"{cfg['host']} lists more than 10,000 tasks since then")
         page += 1
 
 
+def _shape(ratio) -> float | None:
+    """A ratio such as 16:9, or 427:240 as Ark lists a 16:9 shot at 480p, as width over height; None for adaptive."""
+    w, _, h = str(ratio or "").partition(":")
+    try:
+        return float(w) / float(h)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
 def _fits(t: dict, pend: dict) -> bool:
-    """Whether a listed task's settings (length, resolution, draft, sound) agree with a shot request's, where both say."""
+    """Whether a listed task agrees with a shot request: made from the same draft (or from none), and with the same
+    length, resolution, draft flag, sound and shape where both say."""
     req = pend["request"]
+    parent = next((c["draft_task"]["id"] for c in req.get("content") or [] if c.get("type") == "draft_task"), None)
     want = {"duration": pend["seconds"], "resolution": str(req.get("resolution") or "").lower() or None,
             "draft": bool(req.get("draft")), "generate_audio": req.get("generate_audio")}
     got = {**t, "resolution": str(t.get("resolution") or "").lower() or None}
-    return all(got.get(k) is None or v is None or got[k] == v for k, v in want.items())
+    shape, listed = _shape(req.get("ratio")), _shape(t.get("ratio"))
+    return (t.get("draft_task_id") or None) == parent \
+        and all(got.get(k) is None or v is None or got[k] == v for k, v in want.items()) \
+        and (shape is None or listed is None or abs(listed / shape - 1) < 0.02)
 
 
 def _described(t: dict) -> str:
@@ -320,15 +339,19 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
     if not pend:
         return None, None, False
     sent, at = pend["sent"], _clock(pend["sent"])
-    last = pend.get("failed") or sent  # when framx saw no reply; a process stopped on the way leaves only the sending
+    last = pend.get("failed")  # when framx saw no reply
+    if not last:  # the process that sent it stopped before it saw one (it held _sending till then), so by now
+        last = time.time()
+        with feedback.locked():
+            _book_held(folder, 0, 0, None, pending={**pend, "failed": last})
     try:
         listed = _listed(cfg, pend["model"], sent - EARLY)
     except GenError as e:
         raise GenError(f"{e}. framx could not look for the task of the shot request sent at {at}, which got no reply, "
                        "and sends no other shot for this folder until it knows, so it never pays twice: try again") from None
     known, mine = _read(feedback.data_dir() / KNOWN), own.get("tasks", {})
-    near = [t for t in listed if t.get("id") and t["id"] not in known and t["id"] not in mine
-            and sent - EARLY <= (t.get("created_at") or 0) <= last + LATE]
+    near = [t for t in listed if known.get(t["id"], {}).get("folder", str(folder)) == str(folder)  # not another folder's
+            and t["id"] not in mine and sent - EARLY <= t["created_at"] <= last + LATE]
     found = [t for t in near if _fits(t, pend)]
     other = [t for t in near if t not in found]
     if pick and pick not in [t["id"] for t in near]:
@@ -479,7 +502,7 @@ def _sound(path) -> bool | None:
     try:
         if not probe(path)["audio"]:
             return False
-        r = capture([ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-ar", "16000", "-f", "f32le", "-"])
+        r = capture([ffmpeg(), "-v", "error", "-i", str(path), "-vn", "-f", "f32le", "-"])  # at the file's own rate
     except (ValueError, OSError):
         return None
     a = np.frombuffer(r.stdout, np.float32)  # every channel's samples, not mixed down
@@ -515,22 +538,26 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
             **({"image": urls[0] if len(urls) == 1 else urls} if urls else {}),
             **({"output_format": "png", "background": "transparent"} if transparent else {}), **cfg["extra"].get("image", {})}
     shown = {**body, **({"image": paths[0] if len(paths) == 1 else paths} if paths else {})}
-    _book(folder, 1, 0, cfg)
-    report(0.1, f"requesting picture from {cfg['host']}")
     t0 = time.time()
+    _book(folder, 1, 0, cfg, at=t0)
+    report(0.1, f"requesting picture from {cfg['host']}")
     try:
         j = _call(cfg, "POST", "/images/generations", body, timeout=180)
-        d = (j.get("data") or [{}])[0]
+        if not isinstance(j, dict):
+            raise Unknown(f"unexpected reply from {cfg['host']}: {json.dumps(j)[:300]}")
+        d = next(iter(j.get("data") or []), None)
+        d = d if isinstance(d, dict) else {}
         if d.get("error") or not (d.get("b64_json") or d.get("url")):
-            if (j.get("usage") or {}).get("generated_images"):
-                raise Unknown(f"{cfg['host']} counted a picture as made but sent none: {json.dumps(d)[:300]}")
-            raise GenError(f"no picture came back from {cfg['host']}: {json.dumps(d)[:300]}")
+            usage = j.get("usage")
+            if isinstance(usage, dict) and usage.get("generated_images"):
+                raise Unknown(f"{cfg['host']} counted a picture as made but sent none: {json.dumps(j.get('data'))[:300]}")
+            raise GenError(f"no picture came back from {cfg['host']}: {json.dumps(j.get('data'))[:300]}")
     except Unknown as e:
         raise GenError(f"{e} after the picture request went out: the provider may have made the picture and charged for "
                        "it, so it stays counted. A picture comes only in that reply, so there is nothing to fetch: ask "
                        "again for it") from None
     except Exception:
-        _book(folder, -1, 0, None)
+        _book(folder, -1, 0, None, at=t0)
         raise
     report(0.8, "saving picture")
     try:
@@ -567,8 +594,9 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
         if audio:
             raise ValueError("audio: a draft's finished shot keeps the draft's sound, and framx makes drafts without sound: "
                              "for a shot with sound, ask for it without draft")
-        mine = _task(folder, from_draft) or {}
-        if prompt and prompt != mine.get("prompt"):
+        where = _read(feedback.data_dir() / KNOWN).get(from_draft, {}).get("folder")  # a draft made for another folder
+        mine = _task(folder, from_draft) or (where and _task(Path(where), from_draft)) or {}
+        if prompt and mine.get("prompt") and prompt != mine["prompt"]:
             raise ValueError("from_draft: the finished shot keeps the draft's prompt: for another prompt, make a new draft")
         model = (mine.get("request") or {}).get("model") or cfg["video_model"]
         spec, res = VIDEO_MODELS.get(model), (resolution or "1080p").lower()
@@ -628,6 +656,7 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
         inputs = [{"role": x["role"], "path": x["path"]} for x in pictures]
         image = image and inputs[0]["path"]
     body.update(cfg["extra"].get("video", {}))
+    shown.update(json.loads(json.dumps(cfg["extra"].get("video", {}))))  # the request as sent, pictures as paths
     size = len(json.dumps(body)) if spec and len(body["content"]) > 1 else 0
     if size > REQUEST_MB * 1e6:
         raise ValueError(f"the pictures come to {size / 1e6:.0f} MB as sent, and {cfg['host']} takes a request of up to "
@@ -642,7 +671,7 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
         if not got:
             report(0.05, f"submitting video task to {cfg['host']}")
             sent = time.time()
-            _book(folder, 0, seconds, cfg, pending={**entry, "sent": sent})
+            _book(folder, 0, seconds, cfg, pending={**entry, "sent": sent}, at=sent)
             try:
                 reply = _call(cfg, "POST", "/contents/generations/tasks", body)
                 tid = reply.get("id") if isinstance(reply, dict) else None
