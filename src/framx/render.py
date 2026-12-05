@@ -12,12 +12,13 @@ import tempfile
 import threading
 import time
 import unicodedata
+from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
-from . import edit, feedback, sequence, sound, timeline
+from . import __version__, edit, feedback, sequence, sound, timeline
 from .checks import finding
 from .edit import cache_dir
 from .media import ffmpeg, filtered_size, first_video_pts, font as font_widths, probe, sdr, video_input
@@ -1425,12 +1426,112 @@ def _blocks_captions(o: dict) -> bool:
     return pos != "top" if isinstance(pos, str) else pos[1] >= 0.40
 
 
+SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
+PICTURE_ONLY = ("fit", "focus", "zoom", "look", "filters", "background", "hdr", "alpha_decoder")  # clip fields no sound uses
+
+
+def _stamp(path) -> list | None:
+    """A file's identity on disk, which changes when the file is rewritten or replaced; None for anything else."""
+    try:
+        st = Path(path).stat() if isinstance(path, str) and path.startswith("/") else None
+    except OSError:
+        return None
+    return st and [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def _digest(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _shown(s: str, e: str, fps: Fraction) -> tuple[int, int]:
+    """The output frames [a, b) on which libass draws a line of the script that runs from s to e (ASS times). FFmpeg's
+    subtitles filter times each frame as pts * time base * 1000 in doubles, cut to whole milliseconds, which puts some
+    frames a millisecond early."""
+    ms = lambda f: int(f * (fps.denominator / fps.numerator) * 1000)
+    start, end = (round(timeline.ass_seconds(t) * 1000) for t in (s, e))
+    a, b = (math.ceil(Fraction(t, 1000) * fps) for t in (start, end))
+    return a + (ms(a) < start), b + (ms(b) < end)
+
+
+def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
+    """What decides a render's frames, kept in its record so the next render to that output can say which frames
+    differ: a digest of what reaches every frame ("whole"), and each clip, overlay, fade and line of text as the output
+    frames [a, b) it covers with a digest of what it draws there ("parts"). Sound counts as reaching every frame, since
+    loudness, ducking and fades work across the whole mix. A part that overlaps an earlier one carries it, since the
+    order decides which shows on top, and lines of text drawn without a position on one layer that overlap in time are
+    one part, since libass moves them apart."""
+    fps, total = timeline.rate(n), n["frames"]
+    cues, look = captioned
+    clips = [{**({k: v for k, v in c.items() if k not in PICTURE_ONLY} if c["kind"] == "clip" and not c["mute"] else {}),
+              "transition": c["transition"] and c["transition"]["frames"]} for c in n["video"]]  # the mix ramps over its frames
+    voiced = [o for o in n["overlays"] if o["kind"] == "media" and not o["mute"] and not o["still"]]
+    heard = sorted({c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in voiced})
+    sound = heard and [clips, voiced, [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")],
+                       [_stamp(p) for p in heard]]
+    head, _, events = (script(n, cues, look) or "").partition("[Events]")
+    styles = dict(line[7:].split(",", 1) for line in head.splitlines() if line.startswith("Style: "))
+    own = n["caption_file"]
+    whole = [__version__, n["size"], n["fps"], n["filters"], n["caption_style"], sound,
+             any(c["transition"] for c in n["video"]),  # any transition sends every frame through 4:4:4
+             caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None,  # pictures are placed clear of it
+             [line for line in head.splitlines() if not line.startswith("Style: T")], own and [own, _stamp(own["path"])]]
+    parts = []
+    for k, c in enumerate(n["video"]):
+        base = _title_base(n["video"], k, fps) if c["kind"] == "title" and c["background"] == "blur" else {}
+        files = [_stamp(p) for p in (c.get("source"), c.get("image"), c.get("background"), base.get("source"), base.get("image"))]
+        parts.append([c["start"], c["start"] + c["frames"], _digest([c, base, files])])
+    drawn = []
+    for o in n["overlays"]:
+        if o["kind"] != "text":  # text overlays are lines of the script
+            a, b = timeline.overlay_frames(o, fps)
+            drawn.append([a, b, _digest([o, _stamp(o.get("path")), [d for x, y, d in drawn if x < b and a < y]])])
+    parts += drawn
+    if n["fade_in"]:
+        parts.append([0, math.ceil(n["fade_in"] * fps) + 1, _digest(["fade_in", n["fade_in"]])])
+    if n["fade_out"]:
+        parts.append([math.floor((n["duration"] - n["fade_out"]) * fps) - 1, total, _digest(["fade_out", n["fade_out"], total])])
+    lines = []
+    for line in events.splitlines():
+        if line.startswith("Dialogue: "):  # Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            layer, s, e, style, *rest = line[10:].split(",", 9)
+            lines.append([layer, *_shown(s, e, fps), "\\pos(" in rest[-1],
+                          [layer, s, e, styles[style] if style.startswith("T") else style, rest]])
+    for k, (layer, a, b, placed, key) in enumerate(lines):  # a line at a position: over the earlier ones it overlaps
+        if placed:
+            parts.append([a, b, _digest([key, [x[4] for x in lines[:k] if x[0] == layer and x[1] < b and a < x[2]]])])
+    runs = []  # lines without a position, by layer and start (ties in script order), grouped while they overlap
+    for layer, a, b, _, key in sorted((x for x in lines if not x[3]), key=lambda x: (x[0], x[1])):
+        if runs and runs[-1][0] == layer and a < runs[-1][2]:
+            runs[-1][2] = max(runs[-1][2], b)
+            runs[-1][3].append(key)
+        else:
+            runs.append([layer, a, b, [key]])
+    parts += [[a, b, _digest(keys)] for _, a, b, keys in runs]
+    return {"whole": _digest(whole), "parts": parts}
+
+
+def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
+    """The output frames [a, b) where a render with `layout` (frame_layout) can differ from the render in the record
+    `rec`: every frame when something that reaches every frame changed, or when the file was changed outside framx
+    since; None when nothing changed."""
+    if rec["layout"]["whole"] != layout["whole"] or rec.get("outside"):
+        return [0, total]
+    old, new = (Counter(tuple(p) for p in parts) for parts in (rec["layout"]["parts"], layout["parts"]))
+    spans = [p[:2] for p in (old - new) + (new - old)]
+    if not spans:
+        return None
+    a = min(max(0, min(s for s, _ in spans)), total - 1)
+    return [a, max(a + 1, min(total, max(e for _, e in spans)))]
+
+
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
-    nothing is rendered: the result says what would play."""
+    nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
+    also says which of its frames this timeline changes ("changed")."""
+    began = time.monotonic()
     tl, applied = _defaults(tl, use_defaults)
     n = timeline.normalize(tl)
     timeline.check_fonts(n)
@@ -1484,22 +1585,25 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                      "the seam between the crops, for the whole video")
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(drawn),
               "clipped": clipped, "widened": widened(n), "notes": notes, "applied": applied, "described": timeline.describe(n),
-              "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None}
+              "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
     grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True, cancel=cancel)[0]
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
     feedback._write(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
+    layout, prev = frame_layout(n, captioned), None
+    if not private_record:
+        try:
+            prev = json.loads(record_path(out).read_text())
+        except (OSError, ValueError):
+            prev = None
+    if prev and prev.get("layout"):  # the last render to this file, by a framx that keeps its layout
+        result["changed"] = {"frames": changed_frames(prev, layout, n["frames"]), "of": n["frames"], "fps": n["fps"],
+                             "took": prev["took"]}
     if dry_run:
         return result
     rec = private_record or record_path(out)
-    had_srt = False
-    if not private_record and rec.exists():
-        try:
-            prev = json.loads(rec.read_text())
-            had_srt = bool(prev.get("cues"))
-        except (OSError, ValueError):
-            had_srt = False
+    had_srt = bool(prev and prev.get("cues"))
     stats = _encode(n, out, captioned, draft, report=report, cancel=cancel)
     if drawn:
         result["srt"] = str(out.with_suffix(".srt"))
@@ -1523,7 +1627,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "caption_box": [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
         caption_box(n, look, max([len(rows) for _, _, rows in captioned[0]] + [look["rows"] if n["subtitles"] else 1]))
         if cues or n["subtitles"] else None,
-        "sound": stats, "settings": settings})
+        "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
     report(1.0, "done")
     return result
@@ -1550,6 +1654,18 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
     tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
     tl.update(length=length, audio=audio or [], caption_style=caption_style, caption_file=caption_file)
     return render_timeline(tl, output, draft=draft, dry_run=dry_run, report=report, cancel=cancel, preview_frames=preview_frames)
+
+
+def changed_line(ch: dict) -> str:
+    """What a render's "changed" says, with the call that previews the change when a full render is slow."""
+    if not ch["frames"]:
+        return "no frame changed since the last render to this path"
+    (a, b), total, fps = ch["frames"], ch["of"], Fraction(ch["fps"])
+    line = f"frames [{a}, {b}) of {total} ({float(a / fps):.2f}-{float(b / fps):.2f} s) changed since the last render to this path"
+    if ch["took"] >= SLOW and 5 * (b - a) < total:
+        line += (f", which took {ch['took']:.0f} s: to look at them before rendering the whole edit, render "
+                 f"preview_frames: [{a}, {b}] to a new output path")
+    return line
 
 
 def report(r: dict) -> str:
@@ -1580,6 +1696,8 @@ def report(r: dict) -> str:
                 if a["under"] is not None and t["under"] is None and a["role"] != "voice":
                     lines.append(f"{Path(a['source']).name}: the clips are silent, so there are no voices to sit under "
                                  "and it keeps its own level")
+    if r.get("changed"):
+        lines.insert(2, changed_line(r["changed"]))
     lines += (r.get("widened") or []) + (r.get("notes") or [])
     if r.get("replaced"):
         lines.append(f"this replaced a version with changes made outside framx ({'; '.join(r['replaced'])}), which are not "
