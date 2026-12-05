@@ -261,13 +261,17 @@ def frames(
     video: Annotated[str, Field(description="absolute path of a video, a source or a rendered one")],
     times: Annotated[list[float], Field(description="1 to 12 times in seconds of that video")],
     width: Annotated[int, Field(description="width of each picture in pixels, 160 to 1280")] = 640,
+    grid: Annotated[bool | Literal["instagram-reels"], Field(
+        description="draw a line every 0.1 of the width and height, labelled with the fractions box, position and "
+                    "focus use (from the top left); \"instagram-reels\" also outlines the safe zone Meta publishes "
+                    "for Reels ads, on a 9:16 video")] = False,
 ) -> list[str | Image]:
     """Look at a video: one picture per time. Use it to see who is on screen in a shot (shot starts are in the
     transcript), where the speaker sits before cropping to a new size, and whether a rendered video's framing
-    and captions look right."""
+    and captions look right. With grid, read positions off the picture instead of guessing them."""
     from .media import frames as grab
     out = []
-    for t, jpeg in grab(video, times, width):
+    for t, jpeg in grab(video, times, width, grid):
         out += [f"{Path(video).name} at {t:.2f} s", Image(data=jpeg, format="jpeg")]
     return out
 
@@ -323,27 +327,37 @@ def shots(
 ) -> list[str | Image]:
     """Look over a video quickly: contact sheets with one small labelled picture per shot (its number, start
     and length), up to 60 per call, with the list of shots. Use it to pick shots for an edit without speech,
-    then frames for a closer look. Shots come from the index; an unindexed video is sampled every few seconds."""
+    then frames for a closer look. Shots come from the index; an unindexed video is sampled every few seconds.
+    The list gives what framx measured in each shot, in brackets: when its action peaks (things in the picture
+    move fastest then), whether the camera is steady or shaky and how fast it pans, whether it is among the
+    sharpest or softest of the video's shots, and exposure (dark, bright, clipped to black or white, tinted)."""
+    from . import motion
     from .media import probe, sheet
     if every is not None and (not math.isfinite(every) or every <= 0):
         raise ValueError("every must be greater than 0")
     info = probe(video)
     a, b = max(0.0, start or 0.0), min(info["duration"], end if end is not None else info["duration"])
     try:
-        found = [] if every else edit.Index(video).shots
+        idx = None if every else edit.Index(video)
     except LookupError:
-        found, every = [], every or max(2.0, round((b - a) / 40, 1))
+        idx, every = None, every or max(2.0, round((b - a) / 40, 1))
     if every:
         total_marks = int((b - a) / every) + 1
         marks = [(a + k * every, f"{edit.fmt(a + k * every)}") for k in range(min(total_marks, 60))]
         listing = f"{Path(video).name}: a picture every {every:g} s from {edit.fmt(a)} to {edit.fmt(b)}"
     else:
-        inside = [s for s in found if s["e"] > a and s["s"] < b]
+        inside = [s for s in idx.shots if s["e"] > a and s["s"] < b]
         total_marks = len(inside)
         marks = [((s["s"] + s["e"]) / 2, f"{s['i'] + 1}  {edit.fmt(s['s'])}  {s['e'] - s['s']:.1f}s") for s in inside[:60]]
+        try:
+            m, unmeasured = motion.of(idx, current_cancel()), ""
+        except RuntimeError as e:
+            m, unmeasured = None, f"\nnot measured: {e}"
+        said = {x["i"]: motion.phrase(x, m["ranked"]) for x in m["shots"]} if m else {}
         listing = f"{Path(video).name}: {len(inside)} shots (number, start-end, length):\n" + "\n".join(
             f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s"
-            + (f": {edit.seen(s, 80)}" if s.get("tags") else "") for s in inside)
+            + (f" [{said[s['i']]}]" if said.get(s["i"]) else "")
+            + (f": {edit.seen(s, 80)}" if s.get("tags") else "") for s in inside) + unmeasured
     out = [listing + (f"\nshowing the first 60 of {total_marks}: call again with start for the rest" if total_marks > 60 else "")]
     for k in range(0, len(marks), 20):
         out.append(Image(data=sheet(video, marks[k:k + 20]), format="jpeg"))
@@ -393,17 +407,26 @@ def narrate(
 @tool(annotations=READ)
 def snap(
     times: Annotated[list[float], Field(description="times in seconds to move")],
-    to: Annotated[Literal["beats", "bars", "shots", "pauses"], Field(description="beats or bars of a music file; shot "
-                                                                                 "changes or pauses between words of an indexed video")],
+    to: Annotated[Literal["beats", "bars", "shots", "pauses", "action"], Field(
+        description="beats or bars of a music file; shot changes, pauses between words, or action peaks (the moments "
+                    "things in the picture move fastest) of an indexed video")],
     file: Annotated[str, Field(description="absolute path of the music file or the video")],
     offset: Annotated[float, Field(description="for music: where the track's 0 s falls in the output, that is its "
                                                "start minus its in; the times are then output times")] = 0.0,
 ) -> str:
-    """Move each time to the nearest beat, bar, shot change or pause, and say how far it moved, so cuts land
-    exactly without arithmetic by hand."""
+    """Move each time to the nearest beat, bar, shot change, pause or action peak, and say how far it moved, so
+    cuts land exactly without arithmetic by hand."""
     from . import sound
     if to in ("beats", "bars"):
         marks = [m + offset for m in sound.music(file)[to]]
+    elif to == "action":
+        from . import motion
+        m = motion.of(edit.Index(file), current_cancel())
+        if m is None:
+            raise ValueError(f"{Path(file).name} has no picture to measure")
+        marks = [p["t"] for p in m["peaks"]]
+        if not marks:
+            raise ValueError(f"{Path(file).name} has no action peaks: nothing in it moves enough to stand out")
     else:
         idx = edit.Index(file)
         marks = [s["s"] for s in idx.shots] + [idx.meta["duration"]] if to == "shots" else [w["cut_after"] for w in idx.words]

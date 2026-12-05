@@ -220,9 +220,40 @@ def rate(fps: float) -> str:
     return f"{fps:g}"
 
 
-def frames(path, times: list[float], width: int = 640) -> list[tuple[float, bytes]]:
+# Safe zones that platforms publish, as (x, y, width, height) fractions of the picture, for the grid of frames.
+ZONES = {
+    # Meta's ads guide for Instagram Reels (https://www.facebook.com/business/ads-guide/update/video/instagram-reels):
+    # keep the top 14%, the bottom 35% and 6% at each side of a 9:16 video free of text and logos.
+    "instagram-reels": (0.06, 0.14, 0.88, 0.51),
+}
+
+
+def grid_filters(width: int, zone: str | None = None) -> str:
+    """The filters, each after a comma, that draw a line every 0.1 of a picture's width and height, labelled with
+    its fraction from the top left as box, position and focus measure it: line f falls on pixel round(f * size),
+    where render puts a box edge at f. Lines are white with dark edges, to show on any picture. A zone from ZONES is
+    outlined in yellow."""
+    size, out = max(10, width // 48), ""
+    text = f"drawtext=fontfile={FONT}:fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=2"
+    for k in range(1, 10):
+        f = k / 10
+        out += (f",drawbox=x=round(iw*{f})-1:y=0:w=3:h=ih:color=black@0.5:t=fill"
+                f",drawbox=x=round(iw*{f}):y=0:w=1:h=ih:color=white@0.9:t=fill"
+                f",drawbox=x=0:y=round(ih*{f})-1:w=iw:h=3:color=black@0.5:t=fill"
+                f",drawbox=x=0:y=round(ih*{f}):w=iw:h=1:color=white@0.9:t=fill"
+                f",{text}:text='{f:.1f}':x=round(w*{f})+4:y=4,{text}:text='{f:.1f}':x=4:y=round(h*{f})+4")
+    if zone:
+        x, y, w, h = ZONES[zone]
+        out += (f",drawbox=x=round(iw*{x}):y=round(ih*{y}):w=round(iw*{x + w})-round(iw*{x})"
+                f":h=round(ih*{y + h})-round(ih*{y}):color=yellow@0.9:t=2"
+                f",{text}:fontcolor=yellow:text='{zone} safe zone':x=round(w*{x})+4:y=round(h*{y})+4")
+    return out
+
+
+def frames(path, times: list[float], width: int = 640, grid: bool | str = False) -> list[tuple[float, bytes]]:
     """(time, JPEG) pictures of a video at the given times (at most 12), `width` pixels wide. Near the end,
-    where the picture can stop before the sound does, the last picture before the time."""
+    where the picture can stop before the sound does, the last picture before the time. grid: True draws
+    the grid, a name from ZONES draws it with that platform's safe zone."""
     p = str(Path(path).expanduser().resolve())
     info = probe(p)
     if not info["width"]:
@@ -232,12 +263,17 @@ def frames(path, times: list[float], width: int = 640) -> list[tuple[float, byte
     outside = [t for t in times if not 0 <= t <= info["duration"]]
     if outside:
         raise ValueError(f"times outside the video, which runs 0 to {info['duration']:.2f} s: {outside}")
+    if grid not in (False, True, *ZONES):
+        raise ValueError(f"grid is true, false or one of these safe zones: {', '.join(ZONES)}")
+    if isinstance(grid, str) and abs(info["width"] / info["height"] - 9 / 16) > 0.01:
+        raise ValueError(f"the {grid} safe zone is for 9:16 video, and {Path(p).name} is {info['width']}x{info['height']}")
     width = max(160, min(1280, int(width))) // 2 * 2
+    lines = grid_filters(width, grid if isinstance(grid, str) else None) if grid else ""
     out = []
     for t in times:
         for seek in (t, t - 0.5, t - 2.0):
             r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", p, "-frames:v", "1",
-                                "-vf", f"scale={width}:-2{sdr(info['hdr'])}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
+                                "-vf", f"scale={width}:-2{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
                                capture_output=True)
             if not r.returncode and r.stdout:
                 out.append((round(max(0.0, seek), 2), r.stdout))

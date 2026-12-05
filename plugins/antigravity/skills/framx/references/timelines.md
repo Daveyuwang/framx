@@ -22,6 +22,7 @@ To inspect a change in a long edit, give `render` a fresh output path and `previ
 
 Image, video and waveform overlays use `"box": [x, y, width, height]`. Measure from the top left. Divide pixel x and width by the output width, and pixel y and height by the output height. The example above starts 10% from the left and 52% from the top and covers 80% of the output width and 14% of its height.
 
+- **Reading positions:** Call `frames` with `grid: true` to see a line every 0.1 of the width and height, labelled in these fractions. On a 9:16 video, `grid: "instagram-reels"` also outlines the safe zone Meta publishes for Reels ads.
 - **Transparent graphics:** PNG, GIF, VP8/VP9 WebM with alpha, and ProRes 4444 or QuickTime Animation MOV retain transparency over the clips below.
 - **Media overlays:** The default `"fit": "contain"` fits the whole graphic inside its box. Use `"fit": "cover"` for a centered crop that fills the box. Apply an FFmpeg filter chain to the original overlay picture before fitting, for example `"filters": "colorkey=0x00ff00:0.15:0.05"` for a green screen.
 - Use `"blend": "multiply"` on an image, video or sequence overlay to darken the picture below, or `"blend": "screen"` to lighten it. Use `"blend": "add"` for light effects. It adds each SDR colour channel and clips at its maximum before applying opacity. The default is `"normal"`. Source alpha, `opacity` and `fade` control the strength.
@@ -33,5 +34,6 @@ Image, video and waveform overlays use `"box": [x, y, width, height]`. Measure f
 - Use `start`, `in` and `speed` to retime indexed speech or snap cuts to retimed music. Simple chains of `volume`, `pan`, `afade`, `acompressor`, `anull` and EQ (`highpass`, `lowpass`, `equalizer`, `bass`, `treble` with default block size) keep source word and beat times. For other chains, apply the filters to a new file and use that file as the source. Index it for word times or use it as the first music track for beat snapping.
 - **Music levels:** You cannot hear the audio, so set music by `"under"` (dB under the voices: 18 is a quiet bed, 10 is present) and `"duck": true` to let it rise between spoken passages.
 - **Beat snapping:** Set `"snap": "beats"` or `"bars"` on the timeline so framx places every cut cleanly on the first music track's grid; use the `snap` tool to align individual timestamps such as overlay starts.
+- **Cutting on action:** `snap` with `to: "action"` moves a time to the nearest action peak of an indexed video, the moment things move most. The `shots` list gives each shot's strongest peak.
 - **Multiple candidates:** When the user asks for several options from one recording, render each candidate to its own file from a different part of the video and run `check_video` on each.
 - **Dry run:** Call `render` with `dry_run=true` to verify exact frame counts, timings and warnings before encoding.

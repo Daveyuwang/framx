@@ -55,9 +55,9 @@ def main():
     mu.add_argument("file")
     mu.add_argument("--length", type=float, help="plan how to play the track in this many seconds with whole phrases")
     mu.add_argument("--start", type=edit.secs, help="with --length: where in the track to begin")
-    sn = sub.add_parser("snap", help="move times to the nearest beat, bar, shot change or pause")
-    sn.add_argument("file", help="the music file (beats, bars) or the indexed video (shots, pauses)")
-    sn.add_argument("to", choices=["beats", "bars", "shots", "pauses"])
+    sn = sub.add_parser("snap", help="move times to the nearest beat, bar, shot change, pause or action peak")
+    sn.add_argument("file", help="the music file (beats, bars) or the indexed video (shots, pauses, action)")
+    sn.add_argument("to", choices=["beats", "bars", "shots", "pauses", "action"])
     sn.add_argument("times", nargs="+", type=edit.secs)
     sn.add_argument("--offset", type=float, default=0.0, help="where the music's 0 s falls in the output")
     fx = sub.add_parser("fix-words", help="correct words the transcript got wrong")
@@ -82,6 +82,9 @@ def main():
     f.add_argument("video")
     f.add_argument("times", nargs="+", type=edit.secs)
     f.add_argument("--width", type=int, default=640)
+    f.add_argument("--grid", nargs="?", const=True, default=False, choices=["instagram-reels"],
+                   help="draw a line every 0.1 of the width and height, labelled; --grid instagram-reels also "
+                        "outlines Meta's safe zone for Reels ads")
     f.add_argument("--out", default=".", help="folder for the pictures (default: here)")
     pl = sub.add_parser("plan", help="snap a cut list to quiet points and whole sentences, fit a length, check it")
     pl.add_argument("video")
@@ -210,7 +213,7 @@ def main():
         elif a.cmd == "frames":
             from .media import frames
             Path(a.out).mkdir(parents=True, exist_ok=True)
-            for t, jpeg in frames(a.video, a.times, a.width):
+            for t, jpeg in frames(a.video, a.times, a.width, a.grid):
                 path = Path(a.out) / f"{Path(a.video).stem}-{t:.2f}.jpg"
                 path.write_bytes(jpeg)
                 print(path)

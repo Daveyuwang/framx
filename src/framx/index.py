@@ -456,6 +456,23 @@ def shots_with_tags(src: Path, info: dict, path: Path, cancel=None) -> list[dict
     return shots
 
 
+def measure_shots(src: Path, info: dict, out: Path, shots: list[dict], report=lambda frac, msg: None, cancel=None):
+    """The shots' motion, sharpness and exposure, measured into motion.json unless that is done. A picture ffmpeg
+    cannot decode leaves the index without them; the shots listing then says why."""
+    from . import motion
+    try:
+        motion.ensure(src, info, out, shots, cancel, report)
+    except RuntimeError:
+        pass
+
+
+def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> list[dict]:
+    """shots_with_tags, then measure_shots."""
+    shots = shots_with_tags(src, info, out / "shots.json", cancel)
+    measure_shots(src, info, out, shots, cancel=cancel)
+    return shots
+
+
 def grayscale(path: Path, duration: float, hdr: str | None = None, cancel=None) -> bool:
     """Black-and-white picture: the mean colour saturation of eight frames across the video under 4%."""
     sats = []
@@ -856,7 +873,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     old = _read(out / "meta.json")
     want_speech = (old.get("speech", True) if old else True) if speech is None else speech
     if _reusable(old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
-        return {**old, "reused": True}
+        return _measured(src, out, {**old, "reused": True}, report, cancel)
     cfg = cloud.config()
     if use_cloud and cfg is None:
         raise ValueError("a cloud check needs FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY and FRAMX_CLOUD_MODEL")
@@ -866,8 +883,8 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         want_speech = (old.get("speech", True) if old else True) if speech is None else speech
         if _reusable(old, names, use_cloud, other_langs, want_speech, language):
             if old.get("glossary", []) == glossary:
-                return {**old, "reused": True}
-            return respell(out, old, glossary, cancel)
+                return _measured(src, out, {**old, "reused": True}, report, cancel)
+            return _measured(src, out, respell(out, old, glossary, cancel), report, cancel)
         use_cloud_eff = (cfg is not None) if use_cloud is None else use_cloud
         eff_names = old["names"] if (names is None and old) else (names or [])
         eff_names = list(dict.fromkeys(n.strip() for n in eff_names if n.strip()))
@@ -879,7 +896,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                     f.unlink()
             version_file.write_text(str(VERSION))
         with ThreadPoolExecutor(1) as pool:  # shots are found on the CPU and tagged by Vision while Whisper runs on the GPU
-            shots_job = pool.submit(shots_with_tags, src, info, out / "shots.json", cancel)
+            shots_job = pool.submit(shots_measured, src, info, out, cancel)
             a_end = 0.6 if use_cloud_eff else 0.95
             stage = lambda lo, hi, what: (lambda f, msg: report(lo + (hi - lo) * f, f"{what}: {msg}"))
             words, stats, vocab, other, languages, detected = [], {}, dictionary(), [], {}, False
@@ -935,7 +952,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             dur = info["duration"] or duration
             if words:
                 words = add_cut_points(words, db, dur)
-            report(0.97, "finding and tagging shots")
+            report(0.97, "finding, tagging and measuring shots")
             shots = shots_job.result()
         sentences = build_sentences(words)
         meta = {**info, "source": str(src), "version": VERSION, "framx": __version__,
@@ -972,6 +989,12 @@ def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
     for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
         _write(out / f"{name}.json", obj)
     return {**meta, "respelled": fixes + more}
+
+
+def _measured(src: Path, out: Path, meta: dict, report, cancel) -> dict:
+    """A built index's meta, once its shots are measured (an index from before the measurements gains them here)."""
+    measure_shots(src, meta, out, _read(out / "shots.json") or [], report, cancel)
+    return meta
 
 
 def _cached(path: Path, fn):
