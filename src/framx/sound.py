@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import timeline
+from . import timeline, usage
 from .edit import cache_dir
 from .media import capture, check_cancel, ffmpeg
 
@@ -525,6 +525,7 @@ def music(path, *, cancel=None) -> dict:
         raise FileNotFoundError(f"{path}: no such file")
     st = p.stat()
     cache = cache_dir() / "music" / (hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|8".encode()).hexdigest()[:16] + ".json")
+    usage.note("music", music_cache="hit" if cache.exists() else "miss")
     if cache.exists():
         try:
             return json.loads(cache.read_text())

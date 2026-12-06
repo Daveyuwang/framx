@@ -152,6 +152,15 @@ def main():
     fb.add_argument("video", nargs="?")
     fb.add_argument("--purpose")
     sub.add_parser("lessons", help="which kinds of problems agents leave unfixed, from every check_video run")
+    us = sub.add_parser("usage", help="how long framx's tool calls took and what they sent back to the agent, framx's "
+                                      "fixed footprint (--static), or a Claude Code log's tokens, price and time by tool")
+    us.add_argument("--since", type=float, metavar="DAYS", help="only the calls of the last DAYS days")
+    us.add_argument("--run", metavar="ID", help="only the calls of one run (FRAMX_RUN)")
+    us.add_argument("--static", action="store_true", help="what each tool definition, the instructions and the skill add")
+    us.add_argument("--without", metavar="TOOLS", help="with --static: the total with these tools hidden, as a,b")
+    us.add_argument("--log", metavar="FILE", help="a Claude Code stream-json log (claude -p --output-format stream-json "
+                                                  "--verbose) to attribute by tool")
+    us.add_argument("--json", action="store_true")
     pr = sub.add_parser("profile", help="your preferences: setting defaults, rules, reference cuts and spellings")
     pr.add_argument("--purpose")
     rf = sub.add_parser("reference", help="save a finished clip as an approved reference cut for a purpose")
@@ -310,6 +319,18 @@ def main():
                 pass
             finally:
                 page.unpublish()
+        elif a.cmd == "usage":
+            from . import usage
+            if a.static or a.without:
+                r = usage.static([t.strip() for t in (a.without or "").split(",") if t.strip()])
+                print(json.dumps(r, indent=1) if a.json else usage.static_text(r))
+            elif a.log:
+                r = usage.attribute(Path(a.log).expanduser(), usage.read())
+                print(json.dumps(r, indent=1) if a.json else usage.attribution_text(r))
+            else:
+                rows, where = usage.read(since_days=a.since, run=a.run), str(usage.log_path())
+                print(json.dumps({"log": where, "calls": len(rows), "tools": usage.summary(rows)}, indent=1) if a.json
+                      else usage.summary_text(rows, where))
         elif a.cmd in ("feedback", "profile", "reference", "remember", "forget", "lessons"):
             from . import feedback
             if a.cmd == "feedback":

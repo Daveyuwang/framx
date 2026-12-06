@@ -28,6 +28,7 @@ from pydantic import Field
 from . import __version__, edit
 from . import feedback as fb
 from . import interact
+from . import usage
 from .jobs import CURRENT_JOB, JobManager, current_cancel
 from .mcp_app import APP_ONLY_META, REVIEW_META, make_apps_extension, review_card_payload
 from .mcp_skills import FramxSkillsExtension
@@ -85,7 +86,7 @@ mcp = MCPServer(
     "framx",
     instructions=INSTRUCTIONS + tools_line() + (GENERATE if _generator() else ""),
     version=__version__,
-    extensions=[SKILLS_EXT, TASKS_EXT, APPS_EXT], middleware=[TASKS_EXT.middleware],
+    extensions=[SKILLS_EXT, TASKS_EXT, APPS_EXT], middleware=[TASKS_EXT.middleware, usage.middleware],
 )
 READ = ToolAnnotations(readOnlyHint=True)
 Video = Annotated[str, Field(description="absolute path of the source video")]
@@ -104,9 +105,10 @@ def profile_resource() -> str:
 
 
 def progress(ctx: Context | None):
-    job = CURRENT_JOB.get()
+    job, call = CURRENT_JOB.get(), usage.CURRENT.get()
 
     def _report(frac: float, msg: str):
+        usage.stage(call, msg)
         if job is not None:
             JOBS.update_progress(job, frac, msg)
         if ctx is not None:

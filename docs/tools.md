@@ -74,6 +74,21 @@ framx lessons
 
 `lessons` lists recurring issues from previous checks. A finding left unresolved on at least two videos and in at least half the videos where it appeared becomes a lesson for future edits.
 
+### What a run costs
+
+```bash
+framx usage --since 7
+framx usage --static --without export,adopt
+framx usage --log run.jsonl
+```
+
+For each tool call, the MCP server adds one line to `usage.jsonl` in framx's data folder (`~/Library/Application Support/framx`, or `FRAMX_DATA`). The line holds the tool, the client and the client's id for the call, how long the call took, the stages it reported, and how many characters and pictures it sent back. Arguments are kept as sizes: numbers and switches as given, the `video`, `output` and `path` arguments as the paths given, and anything else as its length. Prompts, transcripts, scripts, queries, caption text and pictures are not written. The file stays on this Mac. Set `FRAMX_USAGE_LOG=0` to stop recording.
+
+- `framx usage` summarizes the log by tool: calls, errors, wall time, the slowest stages, and an estimate of the tokens sent back (text characters / 3, and ceil(w/28) × ceil(h/28) + 39 per picture, as Sonnet 5.5 reads pictures). `--since DAYS` keeps the recent calls, and `--run ID` the calls of a server started with `FRAMX_RUN=ID`.
+- `--static` lists each tool definition as Claude Code sends it to the API, in characters and estimated tokens, with the instructions and the skill. It flags text past Claude Code's limits: 4,096 characters of instructions, and of a tool description when tools load upfront, or 16,384 through tool search. `--without a,b` gives the total with those tools hidden, as `FRAMX_DISABLED_TOOLS=a,b` hides them.
+- `--log FILE` reads a Claude Code stream-json log (`claude -p --output-format stream-json --verbose`): its API calls, input tokens and price at list prices. It splits what each call adds to the context between the agent's own output and the tool results, to show which tool's results later calls read again and what that cost. It separates the model's time from the tools' time, and adds framx's own time for the calls found in `usage.jsonl`.
+- `--json` prints any of them as JSON.
+
 ## Local files and help
 
 Indexes and render records live in `~/.cache/framx`. Set `FRAMX_CACHE` to move them. An index uses file path, size and modification time, so moving or editing the source requires a new index. A speech render writes its timed words to `clip.words.json` for `clip.mp4`. A dry run also writes word timings. Captions are available as an SRT beside the render when present.
