@@ -29,7 +29,6 @@ import unicodedata
 from collections import Counter
 from fractions import Fraction
 from functools import partial
-from itertools import takewhile
 from pathlib import Path
 
 import cv2
@@ -172,40 +171,48 @@ def stacked(a: list, b: list) -> bool:
 
 
 def ocr_events(frames: list[list[dict]]) -> list[dict]:
-    """Caption candidates: runs of the same OCR line, with lines shown together and stacked as one caption joined top
-    to bottom, and where each line was read (boxes, as ocr_lines gives them, each line's median over its run: the
-    frame a line appears in can read it smaller)."""
-    open_runs, events = {}, []
+    """Caption candidates: runs of the same OCR line, with the rows of a caption joined top to bottom, and where each
+    line was read (boxes, as ocr_lines gives them, each line's median over every frame it was read in: the frame a
+    line appears in can read it smaller). Lines that appear and leave together and are stacked are rows of one
+    caption, and so are rows linked through another row, as the top and bottom rows of three are, in whatever order
+    OCR reads them. Other text that changes with a caption stays apart. A caption keeps the times of its first row."""
+    open_runs, runs = {}, []
     for i, lines in enumerate(frames + [[]]):
         t = i / FPS
         now = {" ".join(tokens(l["text"])): l for l in lines if l["conf"] >= 0.5 and tokens(l["text"])}
         for key in list(open_runs):
             if key not in now:
-                run = open_runs.pop(key)
-                seen = run.pop("seen")
-                events.append({**run, "t1": round(t, 2), "box": [float(v) for v in np.median(seen, axis=0)] if seen else None})
+                runs.append({**open_runs.pop(key), "t1": round(t, 2)})
         for key, l in now.items():
             run = open_runs.setdefault(key, {"t0": round(t, 2), "text": l["text"], "key": key, "y": l["y"], "seen": []})
             run["seen"] += [l["box"]] if l.get("box") else []
     merged = []  # OCR flicker splits one line into runs a frame or two apart
-    for e in sorted(events, key=lambda e: e["t0"]):
+    for e in sorted(runs, key=lambda e: e["t0"]):
         prev = next((m for m in reversed(merged[-4:]) if m["key"] == e["key"]), None)
         if prev and e["t0"] - prev["t1"] <= 0.25:
             prev["t1"] = e["t1"]
+            prev["seen"] += e["seen"]
         else:
             merged.append(e)
-    grouped = []  # a two-line caption appears and leaves as one; other text that changes with it stays apart
     for e in merged:
-        recent = takewhile(lambda g: g["t0"] >= e["t0"] - 0.15, reversed(grouped))
-        g = next((g for g in recent if abs(g["t1"] - e["t1"]) <= 0.15
-                  and (not e["box"] or any(l["box"] and stacked(l["box"], e["box"]) for l in g["lines"]))), None)
-        if g:
-            g["lines"].append(e)
-        else:
-            grouped.append({"t0": e["t0"], "t1": e["t1"], "lines": [e]})
-    return [{"t0": g["t0"], "t1": g["t1"], "text": " ".join(l["text"] for l in sorted(g["lines"], key=lambda l: -l["y"])),
-             "boxes": [l["box"] for l in g["lines"] if l["box"]]}
-            for g in grouped if 0.3 <= g["t1"] - g["t0"] <= STATIC]
+        seen = e.pop("seen")
+        e["box"] = [float(v) for v in np.median(seen, axis=0)] if seen else None
+    rows = lambda a, b: (abs(a["t0"] - b["t0"]) <= 0.15 and abs(a["t1"] - b["t1"]) <= 0.15
+                         and (not a["box"] or not b["box"] or stacked(a["box"], b["box"])))
+    grouped = []  # each a caption's rows, in the order of their last row's start
+    for e in merged:
+        k = len(grouped)
+        while k and grouped[k - 1][-1]["t0"] >= e["t0"] - 0.15:  # the groups a line starting now can join
+            k -= 1
+        linked = [g for g in grouped[k:] if any(rows(l, e) for l in g)]
+        grouped[k:] = [g for g in grouped[k:] if all(g is not x for x in linked)] + [[l for g in linked for l in g] + [e]]
+    events = []
+    for g in grouped:
+        first = min(g, key=lambda l: (l["t0"], l["t1"]))
+        if 0.3 <= first["t1"] - first["t0"] <= STATIC:
+            events.append({"t0": first["t0"], "t1": first["t1"], "text": " ".join(l["text"] for l in sorted(g, key=lambda l: -l["y"])),
+                           "boxes": [l["box"] for l in g if l["box"]]})
+    return sorted(events, key=lambda e: (e["t0"], e["t1"]))
 
 
 def caption_boxes(events: list[dict], top: float) -> list[list[float]]:
@@ -293,7 +300,14 @@ def find(events: list[dict], words: list[dict], cut_times: list[float], joins: l
                 p = [round(words[k]["p"], 2) for k in sorted({spoken[j][0] for j in range(j1, j2)})]
                 text_issues.append({**ev, "shown": " ".join(cap[i1:i2]), "said": " ".join(flat[j1:j2]), "p": p})
         carry += [{**ev, "cut": c, "overhang": round(ev["t1"] - c, 2)} for c in x["held"]]
-    lags = [x["lag"] for x in lines if x["lag"] is not None]
+
+    def caption_lag(x: dict) -> float:
+        """A row OCR read apart from the rest of its caption is up while the rows above it are said: it is measured
+        from when the first of the caption lines stacked with it appeared to the first word any of them shows."""
+        with_x = [o for o in lines if o["lag"] is not None and o["ev"]["t0"] < x["ev"]["t1"] and o["ev"]["t1"] > x["ev"]["t0"]
+                  and any(stacked(a, b) for a in x["ev"].get("boxes") or [] for b in o["ev"].get("boxes") or [])] or [x]
+        return min(o["ev"]["t0"] for o in with_x) - min(o["ev"]["t0"] - o["lag"] for o in with_x)
+    lags = [caption_lag(x) for x in lines if x["lag"] is not None]
     late = float(np.median(lags)) if len(lags) >= 2 else 0.0
     return {"captions": len(lines), "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry,
             "lag": round(late, 2) if abs(late) >= LATE else None, "lags": len(lags)}
@@ -581,16 +595,38 @@ DEAD = 2.0      # seconds of digital silence inside a video that make dead air
 DROP = 30       # dB the sound falls within 10 ms where a cut stops it; sound fades slower on its own
 FADED = 12      # dB below the loudest 5 ms of the half second before: a cut there stops a fading tail or a pause
 RISEN = 6       # dB above the quietest 10 ms just before: a sound (a word, a breath) starts before the cut
+SILENT = -90    # dB: below the least step of 16-bit sound, digital silence, as at a join
 
 
-def stop_shape(env, k: int) -> tuple[float, float]:
-    """(fall, rise) where the sound stops at 5 ms frame k: its last 20 ms (past the few ms of fade a renderer
+def envelope(x: np.ndarray) -> np.ndarray:
+    """The level of decoded sound (as sound.decode gives it) every 5 ms, in dB over all its channels."""
+    from . import sound
+    hop = int(0.005 * sound.RATE)
+    n = len(x) // hop
+    return 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
+
+
+def stop_shape(env, k: int) -> tuple[float, float, float]:
+    """(fall, rise, quiet) where the sound stops at 5 ms frame k: its last 20 ms (past the few ms of fade a renderer
     puts at a join) below the loudest 5 ms of the half second before, and above the quietest 10 ms of the
-    185 ms before those 20 ms."""
+    185 ms before those 20 ms, whose level is `quiet`."""
     tail = float(env[max(0, k - 4):k].max())
     power = 10 ** (env[max(0, k - 41):max(0, k - 4)] / 10)
     quiet = float(10 * np.log10((power[1:] + power[:-1]).min() / 2 + 1e-18)) if len(power) > 1 else tail
-    return float(env[max(0, k - 100):k].max()) - tail, tail - quiet
+    return float(env[max(0, k - 100):k].max()) - tail, tail - quiet, quiet
+
+
+def stops(env: np.ndarray) -> list[tuple[float, float, float, float]]:
+    """Where the sound in an envelope (as `envelope` gives it) stops abruptly: it falls DROP dB within 10 ms from within
+    12 dB of the voice's median level, more than 0.1 s from either end. Each stop with stop_shape's measures, as
+    (time, fall, rise, quiet). Falls that start 10 ms or less apart are one stop; any later stop is judged on its own,
+    however soon it follows one that passed."""
+    voiced = env[env > -45]
+    level = float(np.median(voiced)) if len(voiced) else -60.0
+    n = len(env)
+    drops = [k for k in range(2, n - 2) if env[k - 1] > level - 12 and env[k + 1] < env[k - 1] - DROP
+             and 0.1 < k * 0.005 < n * 0.005 - 0.1]
+    return [(k * 0.005, *stop_shape(env, k)) for i, k in enumerate(drops) if not i or k - drops[i - 1] > 2]
 
 
 def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
@@ -610,10 +646,8 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
         out.append(finding("Audio is distorted",
                            f"the sound is clipped: {runs} stretches hit full scale, which is heard as distortion; render it again "
                            "with the level framx sets, or turn it down before mixing", float(np.argmax(three)) / sound.RATE))
-    hop = int(0.005 * sound.RATE)
-    n = len(x) // hop
-    env = 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
-    quiet, start, dur = env < -55, None, n * 0.005
+    env = envelope(x)
+    quiet, start, dur = env < -55, None, len(env) * 0.005
     for i, q in enumerate([*quiet, False]):
         if q and start is None:
             start = i
@@ -627,21 +661,15 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     if not rec:
         # Without the record the cuts are unknown: find where the sound stops abruptly, and judge each stop by the
         # sound just before it. A stop on a tail that has faded, with nothing starting again, is a cut in a pause.
-        voiced = env[env > -45]
-        level = float(np.median(voiced)) if len(voiced) else -60.0
-        drops = [k for k in range(2, n - 2) if env[k - 1] > level - 12 and env[k + 1] < env[k - 1] - DROP
-                 and 0.1 < k * 0.005 < dur - 0.1]
+        # The measures are rounded away from the level that passes, so a message never gives one that passes.
         loud = []
-        for i, k in enumerate(drops):
-            if i and k - drops[i - 1] <= 40:  # the same stop, within 0.2 s
-                continue
-            fall, rise = stop_shape(env, k)
+        for t, fall, rise, low in stops(env):
             if rise > RISEN:
-                loud.append((k * 0.005, f"{rise:.0f} dB above a quieter moment in the 0.2 s before: a cut there clips "
-                             "a sound that has just started, such as a word or a breath; end the cut in that "
-                             "quieter moment"))
+                after = "after digital silence" if low < SILENT else f"{math.ceil(rise)} dB above a quieter moment"
+                loud.append((t, f"{after} in the 0.2 s before: a cut there clips a sound that has just started, such as "
+                             f"a word or a breath; end the cut in that {'silence' if low < SILENT else 'quieter moment'}"))
             elif fall < FADED:
-                loud.append((k * 0.005, f"{fall:.0f} dB below its peak in the half second before: a cut there clips "
+                loud.append((t, f"{math.floor(fall)} dB below its peak in the half second before: a cut there clips "
                              "a word or a sound before it fades; move it into a pause"))
         for t, why in loud[:6]:
             out.append(finding("Sound cut off while loud", f"the sound stops abruptly at {t:.2f} s while it is "
