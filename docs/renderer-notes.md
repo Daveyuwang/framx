@@ -95,3 +95,26 @@ Randomization placed the standard brief first. The sessions ran serially on the 
 The first-image clock stopped when a tool returned an image showing “Revised ending”. The agent with the standard brief inspected the completed delivery at 599 s. The agent with the extra reminder inspected frames [17940, 18000) before starting its delivery render. Both timelines changed only the requested string. All 18,000 decoded video frames and the full silent PCM track of each delivery matched a fresh reference rendered from the original timeline with that substitution.
 
 In this pair, the agent with the extra reminder saw the revision 59.714 s earlier and finished 15.367 s later. The standard run retried QC on the delivery file alone. The reminder run indexed the source and repeated QC with it. Each brief ran once, and the agents chose different QC steps, so the timings describe these two sessions only.
+
+## DaVinci Resolve import
+
+DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML 1.9 and two OTIO timelines from framx. The larger edit was 640 × 480 at 30 fps. Both imports produced a 233-frame timeline. Ten frames from Resolve’s H.264 exports were compared with the same frames of the framx render. A and B below are numbers burned into the two source videos. These renders used the 0.4.3 exports with the SRT kept separate.
+
+| Output frame | framx render | Resolve FCPXML | Resolve OTIO |
+|---:|---|---|---|
+| 0 | A 30, padded | A 30, centered 12 px higher | A 30, same offset |
+| 15 | A 45, kite, subtitle | A 45, kite in its box, narration picture visible in the bars | A 45, large centered kite |
+| 38 | A 68, kite, subtitle | A 68, kite darker than the reference | A 68, large centered kite |
+| 75 | A 105, voice over music | A 105, narration picture in the bars | A 105, black bars |
+| 82 | A 112 and B 66 dissolve | Both source numbers present, framing differs | Dissolve present, with the source labels overlapping |
+| 90 | B 78, sequence frame 0 | B 78, sequence starts, crop leaves exposed edges | B 78, fitted picture, large overlay |
+| 106 | B 102, sequence frame 16 | B 102, overlay advances | B 102, large overlay advances |
+| 145 | B 161, music after speech | B 160, exposed edges | B 160, fitted picture |
+| 168 | Held A 150 fills the frame | A 150 with bars | A 150 with bars |
+| 208 | Title still | Title matches | Title matches |
+
+The FCPXML mix kept the voice and the music duck. Matching the source waveforms against the decoded mix gave a music gain of −5.3 dB at 0.90–1.25 s and +6.7 dB at 6.70–7.15 s. OTIO played both tracks at approximately 0 dB in those windows. The render also includes framx’s final loudness pass. Caption text and times are in a separate SRT.
+
+A second native FCPXML render used an audio element for narration taken from a video and an explicit scale on a fitted picture. The narration picture disappeared and the focused crop and held frame filled the canvas. The waveform comparison recovered the same voice and music gains as in the first FCPXML render. The export now writes that representation. For padded pictures it also writes the vertical shift used to clear captions. A decoded-frame test checks that shift against the framx render. The one-frame retiming difference and the overlay blend differences remain visible in the native comparison.
+
+The smaller edit used a gray PNG over two stills, with Multiply for the first second and Screen for the second. Its native size was 320 × 180 at 10 fps. All three original files were present. Resolve’s FCPXML render showed Media Offline in both halves. The OTIO render showed flat gray across the join, obscuring the title. With the importer defaults, the Quick Exports were 256 × 256, at 10 fps for FCPXML and 30 fps for OTIO. The cause of the offline stills is unresolved.

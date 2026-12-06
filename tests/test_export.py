@@ -58,7 +58,10 @@ class TestExport(IsolatedTestCase):
         self.assertEqual(seconds(clips[1].get("start")), Fraction(3, 2) + Fraction(4, 30))
         self.assertEqual(seconds(fade.get("offset")) + Fraction(4, 30), seconds(clips[1].get("offset")))
         # framing kept: filled to the tall frame and moved right to keep the left of the picture
-        self.assertEqual(clips[0].find("adjust-conform").get("type"), "fill")
+        self.assertEqual(clips[0].find("adjust-conform").get("type"), "fit")
+        scale = clips[0].find("adjust-transform").get("scale").split()
+        self.assertAlmostEqual(float(scale[0]), (640 / 360) / (360 / 640), places=6)
+        self.assertEqual(scale[0], scale[1])
         self.assertGreater(float(clips[0].find("adjust-transform").get("position").split()[0]), 0)
         # the fast clip is retimed and plays no sound; the music sits under the first clip on its own lane
         self.assertEqual(clips[2].get("srcEnable"), "video")
@@ -170,6 +173,32 @@ class TestExport(IsolatedTestCase):
         self.assertIn("Overlay 1 moves to another box", notes)
         self.assertIn("Overlay 1 covers the captions in the render", notes)
         self.assertNotIn("Overlay 2", notes)
+
+    def test_padded_picture_keeps_its_caption_clearance(self):
+        out = self.root / "pad.mp4"
+        render.render_timeline({"size": "640x480", "fps": 30, "captions": False,
+                                "video": [{"source": str(self.talk), "in": 0, "out": 1, "fit": "pad", "mute": True}],
+                                "subtitles": [{"text": "Title", "start": 0.2, "end": 0.7}]}, out)
+        transform = ET.parse(export(out)["fcpxml"]).find(".//spine/asset-clip/adjust-transform")
+        pixels = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(out), "-frames:v", "1",
+                                          "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        picture = np.frombuffer(pixels, np.uint8).reshape(480, 640, 3)
+        top = np.flatnonzero(picture.mean(axis=(1, 2)) > 12)[0]
+        self.assertEqual(top, 72)
+        self.assertEqual(transform.get("position"), f"0.0000 {(60 - top) / 480 * 100:.4f}")
+
+    def test_voice_from_a_video_uses_only_its_audio_stream(self):
+        out = self.root / "voice.mp4"
+        render.render_timeline({"size": "320x180", "fps": 30, "captions": False,
+                                "video": [{"color": "#202020", "duration": 1}],
+                                "audio": [{"source": str(self.talk), "role": "voice", "in": 0.5, "end": 1}]}, out)
+        root = ET.parse(export(out)["fcpxml"]).getroot()
+        voice = root.find(".//audio[@lane='-1']")
+        self.assertEqual(voice.get("role"), "dialogue")
+        self.assertEqual(seconds(voice.get("start")), Fraction(1, 2))
+        self.assertEqual(seconds(voice.get("duration")), 1)
+        self.assertIsNotNone(voice.find("adjust-volume"))
+        self.assertEqual(root.find(f".//asset[@id='{voice.get('ref')}']").get("hasVideo"), "1")
 
     def test_an_older_render_without_track_levels_gets_them_again(self):
         rec_path = render.record_path(self.out)

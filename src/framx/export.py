@@ -77,18 +77,31 @@ def grab(path: str, t: float, dest: Path):
         raise RuntimeError(f"could not take a still of {Path(path).name} at {t:.2f} s: {r.stderr[-300:]}")
 
 
-def crop_shift(c: dict, src: dict, size) -> tuple[float, float]:
-    """How far a clip filled to the frame moves from centred to keep its focus point in view, as Final Cut Pro
-    measures it: percent of the frame's height, right and up."""
+def picture_transform(c: dict, src: dict, size, caption_block) -> dict:
+    """Place a fitted picture clear of captions or scale it to fill the frame around its focus point.
+    FCPXML positions are percentages of the output height, right and up."""
     W, H = size
-    if c["fit"] != "crop" or not isinstance(c["focus"], list) or timeline.split(c) or not src["width"]:
-        return 0.0, 0.0
     sw, sh = src["width"], src["height"]
-    s = max(W / sw, H / sh)
-    ex, ey = sw * s - W, sh * s - H
-    left = min(max(c["focus"][0] * sw * s - W / 2, 0), ex)
-    top = min(max(c["focus"][1] * sh * s - H / 2, 0), ey)
-    return (ex / 2 - left) / H * 100, (top - ey / 2) / H * 100
+    if not sw or not sh:
+        return {}
+    if c["fit"] != "crop":
+        if caption_block and c["fit"] in ("pad", "blur"):
+            _, top, _, height = render.placed_region((sw, sh), size, caption_block)
+            dy = (0.5 - top - height / 2) * 100
+            if abs(dy) > 0.01:
+                return {"position": f"0.0000 {dy:.4f}"}
+        return {}
+    fill, fit = max(W / sw, H / sh), min(W / sw, H / sh)
+    scale = fill / fit
+    attrs = {"scale": f"{scale:.6f} {scale:.6f}"} if scale != 1 else {}
+    if isinstance(c["focus"], list) and not timeline.split(c):
+        ex, ey = sw * fill - W, sh * fill - H
+        left = min(max(c["focus"][0] * sw * fill - W / 2, 0), ex)
+        top = min(max(c["focus"][1] * sh * fill - H / 2, 0), ey)
+        dx, dy = (ex / 2 - left) / H * 100, (top - ey / 2) / H * 100
+        if abs(dx) > 0.01 or abs(dy) > 0.01:
+            attrs["position"] = f"{dx:.4f} {dy:.4f}"
+    return attrs
 
 
 def box_place(o: dict, src: dict, size) -> tuple[float, float, float]:
@@ -269,7 +282,14 @@ def export(output) -> dict:
     if srt:
         srt.write_text(edit.srt(lines))
     paths = {"fcpxml": folder / f"{out.stem}.fcpxml", "otio": folder / f"{out.stem}.otio"}
-    paths["fcpxml"].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files))
+    # The renderer reserves the configured caption rows even when a particular cue only uses one.
+    block = None
+    own_cues = (n.get("caption_file") or {}).get("captions") or []
+    if (n["subtitles"] or len(rec.get("cues") or []) > len(own_cues)) and any(
+            c["fit"] in ("pad", "blur") and c["kind"] not in ("title", "color") for c in n["video"]):
+        look = render.caption_look(n, render.spoken_cjk(render.speech_of(n)) if n["subtitles"] else False)
+        block = render.caption_box(n, look, look["rows"])
+    paths["fcpxml"].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files, block))
     paths["otio"].write_text(json.dumps(otio(n, items, stills, levels, out.stem, files), indent=1))
     return {"folder": str(folder), "fcpxml": str(paths["fcpxml"]), "otio": str(paths["otio"]),
             "srt": str(srt) if srt else None, "stills": len(stills), "notes": notes_for(n, srt, levels, rec.get("outside"))}
@@ -289,7 +309,7 @@ def export_text(output) -> str:
 
 # --- FCPXML ---
 
-def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: str, files: Files) -> str:
+def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: str, files: Files, caption_block=None) -> str:
     fps, (W, H) = timeline.rate(n), n["size"]
     frame = lambda f: Fraction(f) / fps
     on_frames = lambda t: Fraction(round(Fraction(t) * fps)) / fps
@@ -361,10 +381,9 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
             f, start = files(path), Fraction(0)
             el, inner = still(path, dur, offset=secs(at), name=timeline.name_of(c))
         drawn_by_framx = c["kind"] in ("title", "color")
-        ET.SubElement(el, "adjust-conform", type="fit" if drawn_by_framx or c["fit"] != "crop" else "fill")
-        dx, dy = (0.0, 0.0) if drawn_by_framx else crop_shift(c, f, (W, H))
-        if abs(dx) > 0.01 or abs(dy) > 0.01:
-            ET.SubElement(el, "adjust-transform", position=f"{dx:.4f} {dy:.4f}")
+        ET.SubElement(el, "adjust-conform", type="fit")
+        if not drawn_by_framx and (transform := picture_transform(c, f, (W, H), caption_block)):
+            ET.SubElement(el, "adjust-transform", transform)
         if c["kind"] == "clip" and not c["mute"] and c["gain"]:
             ET.SubElement(el, "adjust-volume", amount=f"{c['gain']:g}dB")
         if c["kind"] != "clip":
@@ -438,11 +457,11 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
             host, local = anchor(on_frames(p0))
             src_in = Fraction(str(a["in"]))
             start = src_in if speed == 1 else src_in / speed
-            el = ET.Element("asset-clip", ref=asset(a["source"]), lane=str(-(k + 1)), offset=secs(local),
+            # Resolve imports both streams of an asset-clip even with srcEnable="audio".
+            tag, role = ("audio", "role") if f["width"] else ("asset-clip", "audioRole")
+            el = ET.Element(tag, ref=asset(a["source"]), lane=str(-(k + 1)), offset=secs(local),
                             name=Path(a["source"]).name, start=secs(start), duration=secs(on_frames(p1 - p0)),
-                            audioRole=ROLES[a["role"]])
-            if f["width"]:
-                el.set("srcEnable", "audio")
+                            **{role: ROLES[a["role"]]})
             if speed != 1:
                 retime(el, f, speed)
             vol = ET.SubElement(el, "adjust-volume", amount=f"{level:.2f}dB")
