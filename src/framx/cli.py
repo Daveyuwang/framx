@@ -86,6 +86,9 @@ def main():
     f.add_argument("--grid", nargs="?", const=True, default=False, choices=["instagram-reels"],
                    help="draw a line every 0.1 of the width and height, labelled; --grid instagram-reels also "
                         "outlines Meta's safe zone for Reels ads")
+    f.add_argument("--region", nargs=4, type=float, metavar=("X", "Y", "W", "H"),
+                   help="only this part of the picture, in fractions from the top left as in overlay boxes, "
+                        "never wider than its own pixels")
     f.add_argument("--out", default=".", help="folder for the pictures (default: here)")
     pl = sub.add_parser("plan", help="snap a cut list to quiet points and whole sentences, fit a length, check it")
     pl.add_argument("video")
@@ -220,7 +223,7 @@ def main():
         elif a.cmd == "frames":
             from .media import frames
             Path(a.out).mkdir(parents=True, exist_ok=True)
-            for t, jpeg in frames(a.video, a.times, a.width, a.grid):
+            for t, jpeg in frames(a.video, a.times, a.width, a.grid, a.region):
                 path = Path(a.out) / f"{Path(a.video).stem}-{t:.2f}.jpg"
                 path.write_bytes(jpeg)
                 print(path)
