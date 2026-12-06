@@ -9,9 +9,11 @@
 
 **Edit video with your coding agent on an Apple silicon Mac.** Cut a talk by its transcript, build a montage on the beat, or mix footage with graphics and narration. Your agent chooses the edit. framx renders it, checks the finished video, and opens a timeline where you can change a cut by clicking a word.
 
-[Quickstart](#quickstart) · [Watch the demo][demo] · [Editing guide][guide] · [Benchmarks][benchmarks]
+[Quickstart](#quickstart) · [Editor walkthrough][demo] · [Editing guide][guide] · [Benchmarks][benchmarks]
 
-![A vertical clip in the framx editor, with the spoken passages on the left and the footage, captions and audio aligned on the timeline below][editor]
+![A galloping horse freezes mid-stride with all four hooves in the air, then the original photographic plate reveals the full sequence.][gallop]
+
+*The Horse in Motion*, an 18-second framx edit of Eadweard Muybridge’s 1878 photographs. [Download with sound (MP4)][film] · [Original plate, Library of Congress][plate]
 
 ## Quickstart
 
@@ -32,6 +34,10 @@ The first transcription downloads a speech model (about 1.6 GB). The app saves n
 
 ## Documentation
 
+- On eight held-out briefs in a 60-run study, Claude Code with framx 0.4.0 took **10.2 minutes** per edit (median) versus **17.0** without framx, using **51% fewer input tokens**. [Agent benchmark][agent-bench]
+- On 60 English shot descriptions, SigLIP 2 averaged **86% recall** in the top five results within each video, versus **15%** for keyword search. [Retrieval benchmark][retrieval]
+- The video check caught **36/36 planted defects** and passed **23/23 clean clips** on its tuning set. [Defects and controls][qc] · [Frame comparisons in DaVinci Resolve][resolve]
+
 | Guide | What you’ll find |
 | --- | --- |
 | [Editing guide][guide] | Make a first cut, review flagged moments, and export to another editor. |
@@ -40,7 +46,13 @@ The first transcription downloads a speech model (about 1.6 GB). The app saves n
 | [Architecture][architecture] · [Benchmarks][benchmarks] | See how the renderer and checks work, and where they fall short. |
 
 [demo]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/demo.gif
-[editor]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/editor.png
+[gallop]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/horse-in-motion.webp
+[film]: https://github.com/Daveyuwang/framx/raw/refs/heads/main/docs/horse-in-motion.mp4
+[plate]: https://www.loc.gov/pictures/item/97502309/
+[agent-bench]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#editing-with-an-agent
+[retrieval]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#finding-shots-by-description
+[qc]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#caption-and-video-checks
+[resolve]: https://github.com/Daveyuwang/framx/blob/main/docs/renderer-notes.md#davinci-resolve-import
 [agent]: https://github.com/Daveyuwang/framx/blob/main/AGENT_SETUP.md
 [guide]: https://github.com/Daveyuwang/framx/blob/main/docs/README.md
 [setup]: https://github.com/Daveyuwang/framx/blob/main/docs/setup.md
