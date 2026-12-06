@@ -123,7 +123,8 @@ class TestMCPProtocol(IsolatedTestCase):
         async def run():
             async with Client(server.mcp) as client:
                 catalog = (await client.list_tools()).tools
-                description = next(t.description for t in catalog if t.name == "render")
+                description = next(t.input_schema["properties"]["timeline"]["description"] for t in catalog
+                                   if t.name == "render")
                 self.assertIn('"box": [0.1, 0.52, 0.8, 0.14]', description)
                 self.assertIn("fractions of output width", description)
                 self.assertIn("fractions of output height", description)
