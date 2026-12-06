@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 (2026-12-05)
 
 **Check**
 - `check_video` again reports the caption problems that 0.4.1's rules for telling captions from other text let through, in the five cases below. Those rules and these changes apply to every video the check reads, framx's own renders included, not only to files framx did not render as the 0.4.1 note said. In the 0.4.0 release evaluation the caption check reports exactly what 0.4.1 does on all 60 clips, so the 27 flags on text that was not a caption stay gone. In a test that swapped each word of framx's own captions in turn for a wrong one, over Whisper's timing of four recordings (6,236 cases), 0.4.1 missed 168 of the wrong words 0.4.0 found, and the check now misses 9. framx's check benchmark gives every case the verdict it gave with 0.4.1. A caption is still not checked when a second voice says more words than it shows while it is up, and captions shown 0.6 s or more early or late are still dropped, with their timing, when OCR misses the captions between them.
