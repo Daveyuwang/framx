@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Usage**
+- framx records each MCP tool call in `usage.jsonl` in its data folder: how long the call took, the stages it reported and the size of what it sent back, with arguments kept as sizes. `framx usage` summarizes the log by tool. `framx usage --static` shows what each tool definition, the instructions and the skill add to a request. `framx usage --log FILE` splits a Claude Code stream-json log's input tokens, price and time by tool. On the 18 framx runs of the 0.4.0 release evaluation it counts 570 API calls, 65,937,915 input tokens and $27.09, as the logs do, and finds that 18.2% of the input tokens are later calls reading `frames` results again, and 9.5% `shots` results. `FRAMX_USAGE_LOG=0` turns the log off.
+- `framx doctor` warns when framx's instructions are longer than the 4,096 characters Claude Code reads.
+
 ## 0.4.4 (2026-12-06)
 
 **Export**
