@@ -274,19 +274,32 @@ async def _mcp_search(
 def frames(
     video: Annotated[str, Field(description="absolute path of a video, a source or a rendered one")],
     times: Annotated[list[float], Field(description="1 to 12 times in seconds of that video")],
-    width: Annotated[int, Field(description="width of each picture in pixels, 160 to 1280")] = 640,
+    width: Annotated[int, Field(description="width of each picture in pixels, 160 to 1280; a region is never shown "
+                                            "wider than its own pixels")] = 640,
     grid: Annotated[bool | Literal["instagram-reels"], Field(
         description="draw a line every 0.1 of the width and height, labelled with the fractions box, position and "
                     "focus use (from the top left); \"instagram-reels\" also outlines the safe zone Meta publishes "
                     "for Reels ads, on a 9:16 video")] = False,
+    region: Annotated[list[float] | None, Field(
+        description="[x, y, width, height]: only this part of the picture, in fractions from the top left as in "
+                    "overlay boxes; grid lines keep the whole picture's fractions")] = None,
 ) -> list[str | Image]:
     """Look at a video: one picture per time. Use it to see who is on screen in a shot (shot starts are in the
     transcript), where the speaker sits before cropping to a new size, and whether a rendered video's framing
-    and captions look right. With grid, read positions off the picture instead of guessing them."""
+    and captions look right. With grid, read positions off the picture instead of guessing them.
+    Pictures cost your context by their pixels: one 1280 pixels wide costs four times one 640 wide. To look over
+    many moments, shots with every is the cheap way. To read small text or a detail, give region: only that part,
+    at up to the video's full resolution, for far fewer pixels than the whole picture as sharp. A picture
+    identical to an earlier one in the call comes as a line that names the earlier time."""
     from .media import frames as grab
-    out = []
-    for t, jpeg in grab(video, times, width, grid):
-        out += [f"{Path(video).name} at {t:.2f} s", Image(data=jpeg, format="jpeg")]
+    name, out, sent = Path(video).name, [], {}
+    part = f", region [{', '.join(f'{v:g}' for v in region)}]" if region else ""
+    for t, jpeg in grab(video, times, width, grid, region):
+        if jpeg in sent:
+            out.append(f"{name} at {t:.2f} s: the same picture as at {sent[jpeg]:.2f} s")
+        else:
+            sent[jpeg] = t
+            out += [f"{name} at {t:.2f} s{part}", Image(data=jpeg, format="jpeg")]
     return out
 
 

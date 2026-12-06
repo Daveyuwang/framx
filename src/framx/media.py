@@ -228,32 +228,65 @@ ZONES = {
 }
 
 
-def grid_filters(width: int, zone: str | None = None) -> str:
+def grid_filters(width: int, zone: str | None = None, region=(0, 0, 1, 1)) -> str:
     """The filters, each after a comma, that draw a line every 0.1 of a picture's width and height, labelled with
     its fraction from the top left as box, position and focus measure it: line f falls on pixel round(f * size),
     where render puts a box edge at f. Lines are white with dark edges, to show on any picture. A zone from ZONES is
-    outlined in yellow."""
-    size, out = max(10, width // 48), ""
+    outlined in yellow. On a region (x, y, width, height) of the picture, the lines and the zone are the whole
+    picture's, drawn where they fall inside it and labelled with the whole picture's fractions."""
+    rx, ry, rw, rh = region
+    size, out, across, down = max(10, width // 48), "", None, None
     text = f"drawtext=fontfile={FONT}:fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=2"
+
+    def beside(at, before, side, extent):
+        """Where a label goes across its line: after it, or before it where it would cross the picture's edge and the
+        room back to the label of the line before (or to the picture's start) holds it."""
+        line = f"round({side}*{at})"
+        back = f"round({side}*{before})+{extent}+6" if before else "0"
+        return f"'if(gt({line}+{extent}+6,{side})*gte({line}-{extent}-6,{back}),{line}-{extent}-4,{line}+4)'"
+
     for k in range(1, 10):
-        f = k / 10
-        out += (f",drawbox=x=round(iw*{f})-1:y=0:w=3:h=ih:color=black@0.5:t=fill"
-                f",drawbox=x=round(iw*{f}):y=0:w=1:h=ih:color=white@0.9:t=fill"
-                f",drawbox=x=0:y=round(ih*{f})-1:w=iw:h=3:color=black@0.5:t=fill"
-                f",drawbox=x=0:y=round(ih*{f}):w=iw:h=1:color=white@0.9:t=fill"
-                f",{text}:text='{f:.1f}':x=round(w*{f})+4:y=4,{text}:text='{f:.1f}':x=4:y=round(h*{f})+4")
-    if zone:
-        x, y, w, h = ZONES[zone]
-        out += (f",drawbox=x=round(iw*{x}):y=round(ih*{y}):w=round(iw*{x + w})-round(iw*{x})"
-                f":h=round(ih*{y + h})-round(ih*{y}):color=yellow@0.9:t=2"
-                f",{text}:fontcolor=yellow:text='{zone} safe zone':x=round(w*{x})+4:y=round(h*{y})+4")
+        f = k / 10  # line f as a fraction of the region's width and of its height, where it falls inside
+        x = f"{(f - rx) / rw:.6g}" if rx + 1e-9 < f < rx + rw - 1e-9 else None
+        y = f"{(f - ry) / rh:.6g}" if ry + 1e-9 < f < ry + rh - 1e-9 else None
+        if x:
+            out += (f",drawbox=x=round(iw*{x})-1:y=0:w=3:h=ih:color=black@0.5:t=fill"
+                    f",drawbox=x=round(iw*{x}):y=0:w=1:h=ih:color=white@0.9:t=fill")
+        if y:
+            out += (f",drawbox=x=0:y=round(ih*{y})-1:w=iw:h=3:color=black@0.5:t=fill"
+                    f",drawbox=x=0:y=round(ih*{y}):w=iw:h=1:color=white@0.9:t=fill")
+        out += f",{text}:text='{f:.1f}':x={beside(x, across, 'w', 'tw')}:y=4" if x else ""
+        out += f",{text}:text='{f:.1f}':x=4:y={beside(y, down, 'h', 'th')}" if y else ""
+        across, down = x or across, y or down
+    if zone:  # drawbox leaves out the parts of the outline outside the picture
+        zx, zy, zw, zh = ZONES[zone]
+        left, top, right, bottom = (zx - rx) / rw, (zy - ry) / rh, (zx + zw - rx) / rw, (zy + zh - ry) / rh
+        out += (f",drawbox=x=round(iw*{left:.6g}):y=round(ih*{top:.6g}):w=round(iw*{right:.6g})-round(iw*{left:.6g})"
+                f":h=round(ih*{bottom:.6g})-round(ih*{top:.6g}):color=yellow@0.9:t=2")
+        if 0 <= left < 1 and 0 <= top < 1:  # its name at its top left corner, when that is in the picture
+            out += f",{text}:fontcolor=yellow:text='{zone} safe zone':x=round(w*{left:.6g})+4:y=round(h*{top:.6g})+4"
     return out
 
 
-def frames(path, times: list[float], width: int = 640, grid: bool | str = False) -> list[tuple[float, bytes]]:
+def check_region(region) -> tuple[float, float, float, float]:
+    """A region of the picture as (x, y, width, height), or the error that says what one is."""
+    try:
+        x, y, w, h = (float(v) for v in region)
+        if not (all(0 <= v <= 1 for v in (x, y, w, h)) and w > 0 and h > 0 and x + w <= 1 + 1e-9 and y + h <= 1 + 1e-9):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError(f"region {region}: give [x, y, width, height], fractions of the picture from its top left, "
+                         "each from 0 to 1, with width and height above 0 and x + width and y + height at most 1") from None
+    return x, y, w, h
+
+
+def frames(path, times: list[float], width: int = 640, grid: bool | str = False,
+           region=None) -> list[tuple[float, bytes]]:
     """(time, JPEG) pictures of a video at the given times (at most 12), `width` pixels wide. Near the end,
     where the picture can stop before the sound does, the last picture before the time. grid: True draws
-    the grid, a name from ZONES draws it with that platform's safe zone."""
+    the grid, a name from ZONES draws it with that platform's safe zone. region: only that part of the picture,
+    [x, y, width, height] in fractions from the top left as overlay boxes measure them, never wider than its own
+    pixels."""
     p = str(Path(path).expanduser().resolve())
     info = probe(p)
     if not info["width"]:
@@ -268,12 +301,21 @@ def frames(path, times: list[float], width: int = 640, grid: bool | str = False)
     if isinstance(grid, str) and abs(info["width"] / info["height"] - 9 / 16) > 0.01:
         raise ValueError(f"the {grid} safe zone is for 9:16 video, and {Path(p).name} is {info['width']}x{info['height']}")
     width = max(160, min(1280, int(width))) // 2 * 2
-    lines = grid_filters(width, grid if isinstance(grid, str) else None) if grid else ""
+    size = f"scale={width}:-2"
+    if region is not None:
+        x, y, w, h = region = check_region(region)
+        left, top = round(x * info["width"]), round(y * info["height"])  # pixel edges as render places a box
+        cw, ch = round((x + w) * info["width"]) - left, round((y + h) * info["height"]) - top
+        if min(cw, ch) < 2:
+            raise ValueError(f"the region is {cw}x{ch} pixels of the {info['width']}x{info['height']} picture: make it larger")
+        width = min(width, cw) // 2 * 2  # no wider than the region's own pixels
+        size = f"crop={cw}:{ch}:{left}:{top}:exact=1,scale={width}:{max(2, round(width * ch / cw / 2) * 2)}"
+    lines = grid_filters(width, grid if isinstance(grid, str) else None, region or (0, 0, 1, 1)) if grid else ""
     out = []
     for t in times:
         for seek in (t, t - 0.5, t - 2.0):
             r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", p, "-frames:v", "1",
-                                "-vf", f"scale={width}:-2{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
+                                "-vf", f"{size}{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
                                capture_output=True)
             if not r.returncode and r.stdout:
                 out.append((round(max(0.0, seek), 2), r.stdout))
