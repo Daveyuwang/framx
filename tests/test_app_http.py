@@ -558,7 +558,8 @@ class TestCandidateRuns(IsolatedTestCase):
         launch.write_text("#!/bin/sh\nexit 0\n")
         launch.chmod(0o700)
         expected = {"review", "app", "media"}
-        proposal_only = {"render", "adopt", "fix_words", "feedback", "remember", "forget", "generate", "framx_app_action"}
+        proposal_only = {"render", "adopt", "fix_words", "feedback", "remember", "forget", "ask_to_accept", "generate",
+                         "framx_app_action"}
         with mock.patch("pathlib.Path.home", return_value=home), mock.patch.dict(os.environ, {
             "FRAMX_CLOUD_API_KEY": "test-cloud-key", "FRAMX_GEN_API_KEY": "test-gen-key", "FRAMX_DISABLED_TOOLS": "media",
         }):

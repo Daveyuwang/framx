@@ -2,7 +2,8 @@
 
 Everything stays on this Mac, in FRAMX_DATA (default ~/Library/Application Support/framx):
 - edits.jsonl: one saved review per line, with the settings before and after, the changes and their cost;
-- profile.json: what the user chose to keep: setting defaults, spellings and rules.
+- profile.json: what the user chose to keep: setting defaults, spellings and rules, and the problems check_video
+  found that the user accepted (and the agent's asks to accept them).
 
 Purposes group by platform (LinkedIn, TikTok, YouTube Shorts and so on), so "LinkedIn reel for managers" and
 "LinkedIn post for team leads" share what was learned and "TikTok post" never borrows from "LinkedIn post".
@@ -48,7 +49,7 @@ PLATFORMS = (("YouTube Shorts", r"\byoutube shorts?\b"), ("YouTube", r"\byoutube
              ("LinkedIn", r"\blinked ?in\b"), ("Instagram", r"\binstagram\b|\binsta\b"),
              ("X", r"\btwitter\b|\bx (?:post|thread|video)\b"), ("Facebook", r"\bfacebook\b"))
 FILLER = {"for", "our", "my", "the", "a", "an", "about", "on", "to", "of", "and", "with"}
-PREFIX = {"defaults": "d", "rules": "r", "glossary": "g", "examples": "x"}
+PREFIX = {"defaults": "d", "rules": "r", "glossary": "g", "examples": "x", "exceptions": "w"}
 RULES_SHOWN = 5          # rules per platform a planner sees when no user brief is stated
 INFERRED_WITH_BRIEF = 2  # max agent-inferred rules shown alongside a user-stated platform brief
 REF_CUTS_SHOWN = 2       # approved reference cuts per platform a planner sees
@@ -168,7 +169,8 @@ def kept_look(v, size: str | None = None, whole: bool = False):
 def profile() -> dict:
     d = _read("profile.json", {})
     return {"defaults": d.get("defaults", []), "rules": d.get("rules", []), "glossary": d.get("glossary", []),
-            "examples": d.get("examples", []), "dismissed": d.get("dismissed", []), "next": d.get("next", 1)}
+            "examples": d.get("examples", []), "exceptions": d.get("exceptions", []), "dismissed": d.get("dismissed", []),
+            "next": d.get("next", 1)}
 
 
 def dismiss(key: str) -> list[str]:
@@ -226,6 +228,15 @@ def related(a: str | None, b: str | None) -> float:
     if pa or pb:
         return 0.0
     return share
+
+
+def like(accepted_for: str | None, purpose: str | None) -> bool:
+    """Whether a render's purpose is like the one a problem was accepted for: it names the same platform, or none,
+    and has all of that purpose's other keywords."""
+    if not accepted_for or not purpose:
+        return False
+    (pa, wa), (pb, wb) = group(accepted_for), group(purpose)
+    return pa == pb and wa <= wb
 
 
 def _fits_default(purpose: str | None, d: dict) -> bool:
@@ -841,7 +852,35 @@ def display_defaults(prof: dict | None = None) -> list[dict]:
     return rows
 
 
+def live(item: dict) -> bool:
+    """Whether an accepted problem (or an ask) can still apply: one for clips like a purpose, or one for a render
+    whose file still has the version it was for. A new render or adopt changes the version."""
+    if item["scope"] == "purpose":
+        return True
+    try:
+        return str(Path(item["output"]).stat().st_mtime_ns) == item["version"]
+    except OSError:
+        return False
+
+
+def accepted(purpose: str | None = None) -> list[dict]:
+    """The problems the user accepted that can still apply: with a purpose, those accepted for clips like it;
+    without, every one."""
+    return [x for x in profile()["exceptions"] if x["state"] == "accepted" and live(x)
+            and (not purpose or x["scope"] == "purpose" and like(x["purpose"], purpose))]
+
+
 def describe(item: dict) -> str:
+    if "scope" in item:  # a problem check_video found, which the user accepted or the agent asked to leave
+        from . import lessons
+        what = lessons.READS.get(item["kind"], item["kind"])
+        if item["scope"] == "purpose":
+            return f'{what}: accepted for clips like "{item["purpose"]}"'
+        at, end = item["key"][2:]
+        span = f"{at:.1f}-{end:.1f} s" if end is not None else f"{at:.2f} s"
+        state = {"asked": "the agent asked to leave it", "accepted": "accepted for that render",
+                 "declined": "the user declined to accept it"}[item["state"]]
+        return f"{what} at {span} in {Path(item['output']).name}: {state}"
     if "field" in item:
         text = f"{LABEL[item['field']]} {show(item['field'], item['value'])}" + ("" if item["field"] == "length" else " by default")
     elif "term" in item:
@@ -866,7 +905,7 @@ def describe(item: dict) -> str:
 def forget(item_id: str) -> str:
     with locked():
         prof = profile()
-        for kind in ("defaults", "rules", "glossary", "examples"):
+        for kind in ("defaults", "rules", "glossary", "examples", "exceptions"):
             hit = [x for x in prof[kind] if x["id"] == item_id]
             if hit:
                 prof[kind] = [x for x in prof[kind] if x["id"] != item_id]
@@ -928,7 +967,8 @@ def _extra_default_lines(active_now: dict, scope: str | None, note: tuple[float,
 def profile_text(purpose: str | None = None, *, include_examples: bool = True,
                  rationale_only: bool = True, legacy_rules: bool = False) -> str:
     prof = profile()
-    if not (prof["defaults"] or prof["rules"] or prof["glossary"] or (include_examples and prof["examples"])):
+    waived = accepted(purpose)
+    if not (prof["defaults"] or prof["rules"] or prof["glossary"] or (include_examples and prof["examples"]) or waived):
         from . import lessons
         warn = lessons.warning()
         return ("no preferences yet: they come from the user's reviews of rendered videos (review, then "
@@ -1012,6 +1052,9 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True,
     if prof["glossary"]:
         lines.append("spellings index_video enforces in every video: "
                      + ", ".join(f"[{g['id']}] {g['term']}" for g in prof["glossary"]))
+    if waived:
+        lines.append("problems the user accepted in the framx app; check_video lists them as accepted, not fixed:")
+        lines += [f"- [{x['id']}] {describe(x)}" for x in waived]
     if not lines:
         return (f"no preferences for {where(purpose)} yet: they come from the user's reviews of rendered videos (review, then "
                 "feedback) and from rules the user confirms (remember)" if purpose else
