@@ -15,7 +15,7 @@ For framx 0.4.0, Claude Code (Sonnet 5.5) edited ten briefs three ways: with no 
 | Input tokens, total | 133.2 M | 55.0 M | 65.9 M |
 | Full renders, total | 82 | 60 | 66 |
 
-On review, 29 of the check's 39 findings on these briefs were wrong: most were other text low in the frame, such as the recorded app's interface or a chart's labels, read as captions. No model rated the picture or the sound in this round. On the two spoken briefs, a transcript judge preferred the bare agent's clip to 0.4.0's in 3 of 4 pairs, and 0.4.0's to 0.3.0's in 3 of 4.
+On review, 29 of the check's 39 findings on these briefs were wrong: most were other text low in the frame, such as the recorded app's interface or a chart's labels, read as captions. The audiovisual judge picked the intact clip in both orders on 3 of 14 damaged controls, below the required 12, so the edits have no audiovisual ranking. On the two spoken briefs, a transcript judge preferred the bare agent's clip to 0.4.0's in 3 of 4 pairs, and 0.4.0's to 0.3.0's in 3 of 4.
 
 **Earlier rounds.** framx 0.2 against the bare agent on eight spoken and montage briefs, one run each: in round one framx finished faster on 7 of 8 and used 42% fewer input tokens, not counting a bare run that stopped without reporting them. Blind reviewers of contact sheets preferred the bare clips in 13 of 16 picks in round one, and the framx clips in 9 of 16 in each of the two rounds after its captions changed. [Earlier rounds](runs/AGENTS.md#claude-code-with-and-without-framx)
 

@@ -7356,5 +7356,619 @@
    "choice": "B",
    "offset_seconds_from_whole_song_grid": 0.245
   }
+ },
+ "audiovisual_judge": {
+  "doubao-seed-2-1-lite-1fps": {
+   "model": "doubao-seed-2-1-lite-260915",
+   "provider": "Volcengine Ark",
+   "fps": 1.0,
+   "local_date": "2026-12-05",
+   "method": "Each request supplied only the two anonymous videos and the brief. The first order was randomized and the pair was repeated in reverse. Each video in the Files API was preprocessed at one frame per second with sound.",
+   "control_pass_rule": "Choose the clean file in both orders on at least 12 of 14 damaged pairs. Never prefer the same file in both orders on any of the six identical pairs.",
+   "probe": {
+    "inline": {
+     "speech_first": {
+      "answer": {
+       "video": "A",
+       "number": 73
+      },
+      "bytes": [
+       18140,
+       5775
+      ],
+      "usage": {
+       "completion_tokens": 106,
+       "prompt_tokens": 2454,
+       "total_tokens": 2560,
+       "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "audio_tokens": 30
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 93
+       }
+      }
+     },
+     "speech_second": {
+      "answer": {
+       "video": "B",
+       "number": 73
+      },
+      "bytes": [
+       5775,
+       18140
+      ],
+      "usage": {
+       "completion_tokens": 114,
+       "prompt_tokens": 2454,
+       "total_tokens": 2568,
+       "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "audio_tokens": 30
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 101
+       }
+      }
+     },
+     "flash": {
+      "answer": {
+       "video": "neither",
+       "seconds": null
+      },
+      "bytes": [
+       5775,
+       5844
+      ],
+      "usage": {
+       "completion_tokens": 216,
+       "prompt_tokens": 2395,
+       "total_tokens": 2611,
+       "prompt_tokens_details": {
+        "cached_tokens": 0
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 204
+       }
+      }
+     },
+     "size": {
+      "bytes": [
+       20819254,
+       20501679
+      ],
+      "error": "Ark returned HTTP 400: Error when parsing request"
+     }
+    },
+    "files": {
+     "speech_first": {
+      "answer": {
+       "video": "A",
+       "number": 73
+      },
+      "bytes": [
+       18140,
+       5775
+      ],
+      "usage": {
+       "completion_tokens": 116,
+       "prompt_tokens": 2458,
+       "total_tokens": 2574,
+       "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "audio_tokens": 32
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 103
+       }
+      }
+     },
+     "speech_second": {
+      "answer": {
+       "video": "B",
+       "number": 73
+      },
+      "bytes": [
+       5775,
+       18140
+      ],
+      "usage": {
+       "completion_tokens": 114,
+       "prompt_tokens": 2458,
+       "total_tokens": 2572,
+       "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "audio_tokens": 32
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 101
+       }
+      }
+     },
+     "flash": {
+      "answer": {
+       "video": "neither",
+       "seconds": null
+      },
+      "bytes": [
+       5775,
+       5844
+      ],
+      "usage": {
+       "completion_tokens": 257,
+       "prompt_tokens": 2395,
+       "total_tokens": 2652,
+       "prompt_tokens_details": {
+        "cached_tokens": 2395
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 245
+       }
+      }
+     },
+     "size": {
+      "answer": {
+       "A": "戴黑框眼镜的演讲男士站在TED舞台上边发言边抬手配合手势，画面同步弹出对应他台词的英文字幕，关键词会高亮为黄色。",
+       "B": "在快节奏电子鼓点的背景下，画面快速切换室内拳台拳击对打、户外U型坡道滑板腾空特技的镜头，最终成功落地的滑板选手被围观人群簇拥欢呼。"
+      },
+      "bytes": [
+       20819254,
+       20501679
+      ],
+      "usage": {
+       "completion_tokens": 775,
+       "prompt_tokens": 26406,
+       "total_tokens": 27181,
+       "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "audio_tokens": 408
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 687
+       }
+      }
+     }
+    },
+    "large_inline_pair": "The large inline request ended without a usage receipt. The Files probe reports its outcome separately."
+   },
+   "usage": {
+    "requests_with_usage": 49,
+    "prompt_tokens": 1272678,
+    "audio_prompt_tokens": 19360,
+    "completion_tokens": 108377,
+    "cached_prompt_tokens": 7315
+   },
+   "estimated_cny_before_discounts": 1.527592,
+   "rates_cny_per_million": {
+    "non_audio_input": 0.8,
+    "audio_input": 12.0,
+    "output": 2.7
+   },
+   "billing_basis": "Calculated from returned API usage at the published standard rates, counting cache hits at the full input rate. The provider invoice was not independently verified.",
+   "files_requests_without_usage": 0,
+   "controls": {
+    "pairs": [
+     {
+      "pair": "c01",
+      "kind": "same",
+      "winner": "split",
+      "ok": true,
+      "differs": true,
+      "position": false,
+      "votes": [
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       },
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "B"
+       }
+      ]
+     },
+     {
+      "pair": "c02",
+      "kind": "same",
+      "winner": "same",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       },
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c03",
+      "kind": "same",
+      "winner": "same",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       },
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c04",
+      "kind": "same",
+      "winner": "same",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       },
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c05",
+      "kind": "same",
+      "winner": "same",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       },
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c06",
+      "kind": "same",
+      "winner": "same",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       },
+       {
+        "A": "copy",
+        "B": "copy",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c07",
+      "kind": "mute-second-half",
+      "winner": "clean",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "A"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "B"
+       }
+      ]
+     },
+     {
+      "pair": "c08",
+      "kind": "mute-second-half",
+      "winner": "clean",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "A"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "B"
+       }
+      ]
+     },
+     {
+      "pair": "c09",
+      "kind": "picture-late-0.25",
+      "winner": "split",
+      "ok": false,
+      "differs": true,
+      "position": true,
+      "votes": [
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "B"
+       },
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "B"
+       }
+      ]
+     },
+     {
+      "pair": "c10",
+      "kind": "picture-late-0.25",
+      "winner": "damaged",
+      "ok": false,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "B"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "A"
+       }
+      ]
+     },
+     {
+      "pair": "c11",
+      "kind": "picture-late-0.7",
+      "winner": "same",
+      "ok": false,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "same"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c12",
+      "kind": "picture-late-0.7",
+      "winner": "split",
+      "ok": false,
+      "differs": true,
+      "position": true,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "A"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "A"
+       }
+      ]
+     },
+     {
+      "pair": "c13",
+      "kind": "first-word-cut",
+      "winner": "same",
+      "ok": false,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "same"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c14",
+      "kind": "first-word-cut",
+      "winner": "clean",
+      "ok": true,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "B"
+       },
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "A"
+       }
+      ]
+     },
+     {
+      "pair": "c15",
+      "kind": "black-0.5",
+      "winner": "same",
+      "ok": false,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "same"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c16",
+      "kind": "black-0.5",
+      "winner": "split",
+      "ok": false,
+      "differs": true,
+      "position": false,
+      "votes": [
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       },
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "A"
+       }
+      ]
+     },
+     {
+      "pair": "c17",
+      "kind": "360p",
+      "winner": "same",
+      "ok": false,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "same"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c18",
+      "kind": "360p",
+      "winner": "same",
+      "ok": false,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "same"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c19",
+      "kind": "louder-8db",
+      "winner": "same",
+      "ok": false,
+      "differs": false,
+      "position": false,
+      "votes": [
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       },
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "same"
+       }
+      ]
+     },
+     {
+      "pair": "c20",
+      "kind": "louder-8db",
+      "winner": "split",
+      "ok": false,
+      "differs": true,
+      "position": false,
+      "votes": [
+       {
+        "A": "clean",
+        "B": "damaged",
+        "better": "B"
+       },
+       {
+        "A": "damaged",
+        "B": "clean",
+        "better": "same"
+       }
+      ]
+     }
+    ],
+    "damaged_ok": 3,
+    "damaged": 14,
+    "identical_ok": 6,
+    "identical": 6,
+    "passed": false,
+    "blind_to": [
+     "360p",
+     "black-0.5",
+     "louder-8db",
+     "picture-late-0.25",
+     "picture-late-0.7"
+    ],
+    "order_differs": 5,
+    "same_position": 2,
+    "of": 20,
+    "errors": []
+   },
+   "votes": [],
+   "unjudged_run_pairs": [],
+   "tally": {}
+  }
  }
 }
