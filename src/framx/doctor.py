@@ -204,12 +204,22 @@ def harnesses() -> list[dict]:
     return out
 
 
+def instructions() -> dict:
+    """Claude Code keeps the first 4,096 characters of a server's instructions; the rest never reaches the agent."""
+    from .server import mcp
+    from .usage import CUT
+    n = len(mcp.instructions or "")
+    return check("instructions", n <= CUT or None, f"framx's instructions are {n:,} characters" + (
+        f", within the {CUT:,} Claude Code reads" if n <= CUT else f": Claude Code reads the first {CUT:,}, so the last "
+        f"{n - CUT:,} never reach the agent"))
+
+
 def run(live: bool = True) -> dict:
     checks = machine() + folders()
     cmd = init.server_command()
     if live:
         checks.append(handshake(cmd))
-    checks += harnesses()
+    checks += harnesses() + [instructions()]
     return {"ok": all(c["ok"] is not False for c in checks), "version": __version__, "command": cmd, "checks": checks,
             "next_actions": [c["fix"] for c in checks if c["ok"] is not True and c["fix"]]}
 
