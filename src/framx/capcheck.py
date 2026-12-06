@@ -38,7 +38,7 @@ from . import checks, cloud, edit, index, sequence, timeline
 from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, capture, check_cancel, compile_swift, ffmpeg, filtered_size, load_audio, probe
-from .render import crop_window, record_path
+from .render import caption_box, caption_look, crop_window, placed_region, record_path, speech_of, spoken_cjk
 from .timeline import halves, keeps_audio_timing, split
 
 FPS = 10        # OCR samples per second
@@ -1008,9 +1008,14 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     w, h = n["size"]
     fps = float(Fraction(n["fps"]))
     spans = []
+    block = None
     for k, c in enumerate(n["video"], 1):
         two = split(c)
-        if c["kind"] != "clip" or not (two or c["fit"] == "crop"):
+        if c["kind"] != "clip":
+            continue
+        padded = not two and c["fit"] in ("pad", "blur")
+        own_crop = re.search(r"(?:^|,)\s*(?:crop|zoompan)\b", c.get("filters") or "")
+        if padded and not own_crop:
             continue
         try:
             src = probe(c["source"], cancel=cancel)
@@ -1020,7 +1025,16 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
         if not pic[0]:
             continue
         cropped = pic != (src["width"], src["height"])  # by the clip's own filters, whose crop the agent placed
-        filter_crop = cropped or bool(re.search(r"(?:^|,)\s*(?:crop|zoompan)\b", c.get("filters") or "")) \
+        if padded:
+            # The render places pictures clear of the configured caption area, even for single-row cues.
+            own_cues = (n.get("caption_file") or {}).get("captions") or []
+            drawn = len(rec["cues"]) > len(own_cues) if "cues" in rec else n.get("captions")
+            if block is None and (drawn or n.get("subtitles")):
+                look = caption_look(n, spoken_cjk(speech_of(n)) if n.get("subtitles") else False)
+                block = caption_box(n, look, look["rows"])
+            spans.append((k, c, "x", None, placed_region(pic, (w, h), block), True, True))
+            continue
+        filter_crop = cropped or bool(own_crop) \
             or bool(re.search(r"(?:^|,)\s*(?:crop|zoompan)\b", n.get("filters") or ""))
         if two:  # each crop is a picture of its own, checked at the edges where it trims the source
             names = halves((w, h))
@@ -1059,12 +1073,12 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
         else:  # the part of the source shown, whose rows the crop or zoom trims
             hits = rows_cut(c, fps, every, how, cancel=cancel)
         out += cut_findings(k, hits, b, c.get("focus") == "follow", half, least=2 * every,
-                            zooms=bool(c.get("zoom")), cropped=cropped)
+                            zooms=bool(c.get("zoom")), cropped=cropped, fit=c["fit"])
     return out[:12]
 
 
 def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follows: bool, half: str | None = None,
-                 least: float = 1.0, zooms: bool = False, cropped: bool = False) -> list[dict]:
+                 least: float = 1.0, zooms: bool = False, cropped: bool = False, fit: str = "crop") -> list[dict]:
     """Problems for video clip k, from (time, side the frame cuts the subject at, or None) samples ending at `end`,
     for each cut that lasts `least` seconds or more: two samples, since a subject walking out of a shot is brief.
     At a side, a clip with a fixed focus is told first to move it toward the cut side, then to follow the subject;
@@ -1075,10 +1089,13 @@ def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follo
     the framing to "follow"."""
     out, run_start, side = [], None, None
     seam = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}.get(half)  # where it meets the other crop
+    sides = set()
     for t, sd in hits + [(end, None)]:
-        if sd and run_start is None:
-            run_start, side = t, sd
-        elif not sd and run_start is not None:
+        if sd:
+            sides.add(sd)
+            if run_start is None:
+                run_start, side = t, sd
+        elif run_start is not None:
             if t - run_start >= least - 1e-6:
                 split_it = 'split it where the subject moves and frame each part with its own "focus"'
                 if half:
@@ -1088,9 +1105,10 @@ def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follo
                 else:
                     last = '; the whole picture on the clip\'s "background" ("fit": "pad") is the last resort'
                     if cropped:
+                        follow_fix = ('give the clip "fit": "crop" with "focus": "follow"' if fit in ("pad", "blur")
+                                      else 'let "follow" frame the clip' if follows else 'give the clip "focus": "follow"')
                         fix = (f'that clip\'s own "filters" crop its picture: move their crop toward the {side}, or take the '
-                               'crop out of "filters" and ' + ('let "follow" frame the clip' if follows else
-                                                               'give the clip "focus": "follow"'))
+                               'crop out of "filters" and ' + follow_fix)
                     elif side in ("top", "bottom"):
                         fix = (f'give that clip a "focus" [x, y] with y toward the {side} (y = 0 is the top)'
                                + (' or a smaller "zoom"' if zooms else "") + f", or {split_it}{last}")
@@ -1099,11 +1117,18 @@ def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follo
                     else:
                         fix = f'move that clip\'s "focus" toward the {side}, give it "focus": "follow", or {split_it}{last}'
                 edge = "seam" if side == seam else f"{side} edge"
-                out.append(finding(f"Subject is cut off {'at the' if side in ('top', 'bottom') else 'on the'} {side}"
+                where = f"{'at the' if side in ('top', 'bottom') else 'on the'} {side}"
+                if cropped and not half and fit in ("pad", "blur") and len(sides) > 1:
+                    edge = " and ".join(sorted(sides)) + " edges"
+                    where = "at multiple edges"
+                    fix = ('widen the crop in that clip\'s "filters", or remove it and give the clip '
+                           '"fit": "crop" with "focus": "follow"')
+                out.append(finding(f"Subject is cut off {where}"
                                    + (f" of the {half} half" if half else ""),
                                    f"the subject{f' in the {half} half' if half else ''} is cut by the frame's {edge} at "
                                    f"{run_start:.1f}-{t:.1f} s: {fix}", run_start, t, track=f"video clip {k}"))
             run_start = None
+            sides.clear()
     return out
 
 

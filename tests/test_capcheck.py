@@ -614,6 +614,50 @@ class TestStillPicture(IsolatedTestCase):
         self.assertEqual(capcheck.still_spans([0.4] * 6, [0.0] * 6), [(0.0, 3.0)])  # under MOVES: noise, not movement
         self.assertEqual(capcheck.still_spans([], []), [])
 
+    def test_a_filtered_crop_that_cuts_both_sides_needs_widening(self):
+        issue, = cut_findings(1, [(0, "left"), (0.5, "right")], 1, False, cropped=True, fit="pad")
+        self.assertIn("left and right edges", issue["detail"])
+        self.assertIn("widen the crop", issue["detail"])
+        self.assertEqual((issue["at"], issue["end"]), (0, 1))
+
+    def test_filtered_pad_and_blur_check_the_foreground_edges(self):
+        from unittest.mock import patch
+
+        src = make_video(self.media_dir / "src.mp4", duration=1)
+        for fit, filters, captions in (("pad", "crop=240:180", False), ("pad", "crop=240:180", True),
+                                       ("blur", "crop=240:180", True), ("pad", "", False),
+                                       ("pad", "scale=240:180", False)):
+            with self.subTest(fit=fit, filters=filters, captions=captions):
+                clip = {"source": str(src), "fit": fit}
+                if filters:
+                    clip["filters"] = filters
+                video = self.root / f"{fit}-{filters[:4]}-{captions}.mp4"
+                render.render_timeline({"size": "180x320", "video": [clip], "captions": False,
+                                        "subtitles": [{"start": 0, "end": 1, "text": "Caption"}] if captions else []}, video)
+                rec = json.loads(render.record_path(video).read_text())
+                with patch("framx.follow.subjects", return_value=[{"faces": [[0, 0.3, 0.2, 0.3]]}] * 2 + [{}, {}]) as subjects:
+                    findings = capcheck.framing(video, rec)
+                if not filters.startswith("crop"):
+                    subjects.assert_not_called()
+                    self.assertEqual(findings, [])
+                    continue
+                issue, = findings
+                self.assertEqual((issue["at"], issue["end"]), (0, 0.5))
+                self.assertIn('"filters"', issue["detail"])
+                self.assertIn('"fit": "crop" with "focus": "follow"', issue["detail"])
+                x, y, w, h = subjects.call_args.kwargs["region"]
+                self.assertEqual((x, w), (0, 1))
+                self.assertAlmostEqual(h * 320, 135, delta=1)
+                if captions:
+                    self.assertLess(y * 320, 85)
+                if fit == "pad":
+                    raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(video), "-frames:v", "1",
+                                                   "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+                    frame = np.frombuffer(raw, np.uint8).reshape(320, 180)
+                    rows = np.flatnonzero(frame[:, 4] > 15)
+                    self.assertAlmostEqual(rows[0], y * 320, delta=2)
+                    self.assertAlmostEqual(rows[-1] + 1, (y + h) * 320, delta=2)
+
     def test_subprocess_stderr_and_vertical_face_cuts_on_filtered_crops(self):
         from unittest import mock
 

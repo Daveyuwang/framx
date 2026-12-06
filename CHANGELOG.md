@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Check**
+- `check_video` now reports a subject cut off by a clip’s crop or zoompan filter when the clip uses `pad` or `blur`. It checks the edges of the foreground picture and suggests how to move or remove the crop.
+
 ## 0.4.2 (2026-12-05)
 
 **Check**

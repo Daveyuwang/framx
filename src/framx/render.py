@@ -436,6 +436,19 @@ def lifted(block: list | None, H: str, h: str) -> str:
     return f"if(between(({H}+{h})/2,{lo:.4f}*{H},{hi:.4f}*{H}),if(gte({up},0.06*{H}),{up},{down}),{centred})"
 
 
+def placed_region(src: tuple, size: tuple, block: list | None) -> tuple:
+    """The foreground rectangle of a pad or blur fit, as frame fractions for subject detection.
+    Match placed's aspect-preserving scale, lifted caption clearance and even overlay coordinates."""
+    w, h = size
+    pw, ph = fitted_size(src, size)
+    y = (h - ph) / 2
+    if block:
+        lo, hi = round(block[0] - 0.02, 4) * h, round(block[1] + 0.02, 4) * h
+        if lo <= y + ph <= hi:
+            y = lo - ph if lo - ph >= 0.06 * h else min(hi, h) - ph
+    return ((w - pw) // 4 * 2 / w, int(y) // 2 * 2 / h, pw / w, ph / h)
+
+
 def picture_window(n, first, end):
     """Drop clips outside the window, retaining local filter/transition history and the global output clock."""
     if n["filters"]:  # an arbitrary final filter can inspect past or future frames
