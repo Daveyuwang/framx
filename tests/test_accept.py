@@ -332,7 +332,8 @@ class TestAccept(IsolatedTestCase):
         self.assertEqual(body["check"]["findings"], [])
         self.assertEqual(body["check"]["accepted"][0]["like"], "TikTok reading of a short story")
 
-        # a later render for the same platform with the same keywords keeps it; another platform does not
+        # a later render whose purpose names the same platform and has all the words of this one keeps it, with a word
+        # more; another platform does not
         later = card("later.mp4", "TikTok reading of a short story for kids")
         text = capcheck.check_text(later, use_cloud=False)
         self.assertTrue(text.startswith("READY: nothing left to fix; 1 problem the user accepted is listed below"), text)

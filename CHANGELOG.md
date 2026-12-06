@@ -3,7 +3,7 @@
 ## Unreleased
 
 **Check**
-- When an agent leaves a problem `check_video` found, it can ask the user to accept it with the new `ask_to_accept` tool, giving its reason. Only the user accepts, in the app's Checks tab: for that render, or for a still picture also for later clips whose purpose names the same platform and has the same keywords. `check_video` then lists the problem as accepted, not fixed, and says READY when nothing else is left. A new render or `adopt` brings back a problem accepted for one render. Missing frames, lost transparency, distorted sound and wrong, unreadable or mistimed captions cannot be accepted. With nothing accepted, the check benchmark gives all 76 cases the verdict and kinds of problem it gave before.
+- When an agent leaves a problem `check_video` found, it can ask the user to accept it with the new `ask_to_accept` tool, giving its reason. Only the user accepts, in the app's Checks tab: for that render, or, for a still picture, also for later clips whose purpose names the same platform, or none when the accepted clip's names none, and contains every word of the accepted clip's purpose except small words such as "of". `check_video` then lists the problem as accepted, not fixed, and says READY when nothing else is left. A new render or `adopt` brings back a problem accepted for one render. Missing frames, lost transparency, distorted sound and wrong, unreadable or mistimed captions cannot be accepted. With nothing accepted, the check benchmark gives all 76 cases the verdict and kinds of problem it gave before.
 
 ## 0.4.4 (2026-12-06)
 

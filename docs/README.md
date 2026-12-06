@@ -43,7 +43,7 @@ The check reports **READY** or **NOT READY** with findings about caption text an
 
 ### Leave a problem as it is
 
-Some findings are what the clip should have, such as a still title card under a narrated post. Expand the issue and choose **Accept for this clip**. For a still picture, **Accept for clips like this** also covers later clips whose purpose names the same platform and has the same keywords. The check then lists the problem under **Accepted by you** as accepted, not fixed, and says **READY** when nothing else is left. A new render or `adopt` of the clip brings back a problem accepted for that clip.
+Some findings are what the clip should have, such as a still title card under a narrated post. Expand the issue and choose **Accept for this clip**. For a still picture, **Accept for clips like this** also covers later clips whose purpose is like this clip's: it names the same platform, or no platform when this clip's names none, and contains every word of this clip's purpose except small words such as "of" and "a". "TikTok reading of a short story for kids" is like "TikTok reading of a short story". The check then lists the problem under **Accepted by you** as accepted, not fixed, and says **READY** when nothing else is left. A new render or `adopt` of the clip brings back a problem accepted for that clip.
 
 An agent that leaves a problem can ask you to accept it with `ask_to_accept`. Its reason appears under the issue, marked as the agent's, beside the accept buttons and **Decline**. The agent can only ask: the problem stays until you accept it. **Forget** under **Accepted by you** or on **What framx remembers** puts the problem back on the list.
 
