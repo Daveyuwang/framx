@@ -10,9 +10,10 @@ from pathlib import Path
 from unittest import mock
 
 from mcp import Client
+from mcp.types import Implementation
 
-from tests.helpers import IsolatedTestCase
-from framx import doctor, feedback, server, usage
+from tests.helpers import IsolatedTestCase, make_music
+from framx import doctor, feedback, render, server, usage
 
 
 def rows() -> list[dict]:
@@ -36,7 +37,7 @@ class TestUsageLog(IsolatedTestCase):
                     "video": [{"title": ["a private title"], "duration": 1.0, "background": "#202430"}]}
 
         async def run():
-            async with Client(server.mcp, mode="legacy") as client:
+            async with Client(server.mcp, mode="legacy", client_info=Implementation(name="usage-test", version="1")) as client:
                 rpc = client.session._dispatcher.send_raw_request
                 args = {"output": str(out), "timeline": timeline}
                 done = await rpc("tools/call", {"name": "render", "arguments": args,
@@ -47,10 +48,10 @@ class TestUsageLog(IsolatedTestCase):
                 created = await rpc("tools/call", {"name": "render", "arguments": {"output": str(task_out), "timeline": timeline},
                                                    "task": {"ttl": 60000}})
                 await rpc("tasks/result", {"taskId": created["task"]["taskId"]})
-                return args, done, seen, client.client_info
+                return args, done, seen
 
         with mock.patch.dict(os.environ, {"FRAMX_RUN": "run-7"}):
-            args, done, seen, info = asyncio.run(run())
+            args, done, seen = asyncio.run(run())
         lines = (feedback.data_dir() / "usage.jsonl").read_text()
         self.assertNotIn("a private title", lines)
         self.assertNotIn("a private purpose", lines)
@@ -58,8 +59,7 @@ class TestUsageLog(IsolatedTestCase):
         self.assertEqual({k: first[k] for k in ("v", "framx", "pid", "run", "call", "tool", "task", "ok", "error")},
                          {"v": 1, "framx": server.__version__, "pid": os.getpid(), "run": "run-7", "call": "toolu_render",
                           "tool": "render", "task": False, "ok": True, "error": None})
-        if info is not None:
-            self.assertTrue(first["client"].startswith(info.name))
+        self.assertEqual(first["client"], "usage-test 1")
         self.assertEqual(first["args"], {"chars": len(json.dumps(args, separators=(",", ":"))), "output": str(out),
                                          "timeline": 4})
         self.assertEqual(first["out"], {"text_chars": len(done["content"][0]["text"]), "images": []})
@@ -99,17 +99,41 @@ class TestUsageLog(IsolatedTestCase):
         result = asyncio.run(call())
         self.assertFalse(result.is_error)
         self.assertEqual(result.content[0].text, quiet.content[0].text)
-        usage.note(mode="full")  # outside a call: nothing
+        usage.note("render", mode="full")  # outside a call: nothing
         usage.stage(None, "done")
 
-    def test_a_failed_call_records_its_error(self):
-        async def call():
+    def test_notes_stay_with_the_tool_they_describe(self):
+        bed = make_music(self.media_dir / "bed.wav")
+
+        async def run():
             async with Client(server.mcp) as client:
+                for name, args in (("music", {"file": str(bed)}), ("snap", {"times": [1.1], "to": "beats", "file": str(bed)}),
+                                   ("music", {"file": str(bed)})):
+                    self.assertFalse((await client.call_tool(name, args)).is_error)
+
+        asyncio.run(run())
+        self.assertEqual([(r["tool"], r["notes"]) for r in rows()],
+                         [("music", {"music_cache": "miss"}), ("snap", {}), ("music", {"music_cache": "hit"})])
+        card = {"size": "160x160", "captions": False, "video": [{"color": "#202430", "duration": 1.0}]}
+        notes = {}
+        for tool in ("check_video", "render"):  # check_video draws frames again with render's code
+            token = usage.CURRENT.set({"tool": tool, "notes": {}})
+            try:
+                render.render_timeline(card, self.root / f"{tool}.mov", use_defaults=False, preview_frames=[0, 2])
+                notes[tool] = usage.CURRENT.get()["notes"]
+            finally:
+                usage.CURRENT.reset(token)
+        self.assertEqual(notes["check_video"], {})
+        self.assertEqual((notes["render"]["mode"], notes["render"]["frames"]), ("preview", 2))
+
+    def test_a_failed_call_records_its_error(self):
+        async def call():  # the 2026-07-28 protocol, where the client names itself in each request
+            async with Client(server.mcp, client_info=Implementation(name="usage-test", version="1")) as client:
                 return await client.call_tool("frames", {"video": str(self.root / "missing.mp4"), "times": [1]})
 
         self.assertTrue(asyncio.run(call()).is_error)
         (row,) = rows()
-        self.assertEqual((row["tool"], row["ok"], row["error"]), ("frames", False, "ToolError"))
+        self.assertEqual((row["tool"], row["ok"], row["error"], row["client"]), ("frames", False, "ToolError", "usage-test 1"))
         self.assertEqual(row["args"]["video"], str(self.root / "missing.mp4"))
 
 
@@ -134,8 +158,8 @@ class TestStatic(IsolatedTestCase):
         self.assertEqual(s["instructions"]["chars"], len(instructions))
         self.assertEqual(bool(s["instructions"]["flags"]), len(instructions) > 4096)
         self.assertEqual(s["tools"][0]["name"], "render")
-        render = next(t for t in tools if t.name == "render")
-        self.assertEqual(bool(s["tools"][0]["flags"]), len(render.description) > 4096)
+        render_def = next(t for t in tools if t.name == "render")
+        self.assertEqual(bool(s["tools"][0]["flags"]), len(render_def.description) > 4096)
         check = doctor.instructions()
         self.assertEqual(check["ok"], True if len(instructions) <= 4096 else None)
         self.assertIn(f"{len(instructions):,}", check["detail"])

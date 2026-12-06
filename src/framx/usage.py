@@ -120,10 +120,11 @@ def stage(call: dict | None, msg: str):
         pass
 
 
-def note(**kw):
-    """Add to the record of the tool call in progress; outside a call, nothing."""
+def note(tool: str, **kw):
+    """Add to the record of a call of `tool` in progress. Outside a call, or in a call of another tool that runs the
+    same code (check_video draws frames again with render's code), nothing."""
     try:
-        if (call := CURRENT.get()) is not None:
+        if (call := CURRENT.get()) is not None and call["tool"] == tool:
             call["notes"].update(kw)
     except Exception:  # noqa: BLE001
         pass

@@ -1680,7 +1680,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             _preview_spellings(speech, fixes)
             result.update(_encode(n, out, _caption_cues(n, speech, cancel=cancel), draft=True, report=report, cancel=cancel,
                                   preview_frames=(first, end)))
-        usage.note(mode="preview", frames=end - first, seconds=round(time.monotonic() - began, 2))
+        usage.note("render", mode="preview", frames=end - first, seconds=round(time.monotonic() - began, 2))
         return result
     if out.exists() and not rendered_here(out):
         if changed_after(out):
@@ -1734,7 +1734,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         notes.append(f"a full render encodes all {n['frames']} frames: to look at a part you changed before rendering them "
                      f"all, render preview_frames: [start, end] in output frames ({n['fps']} per second) to a new output path")
     if dry_run:
-        usage.note(mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
+        usage.note("render", mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
         return result
     rec = private_record or record_path(out)
     had_srt = bool(prev and prev.get("cues"))
@@ -1764,7 +1764,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
     report(1.0, "done")
-    usage.note(mode="draft" if draft else "full", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
+    usage.note("render", mode="draft" if draft else "full", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
     return result
 
 
