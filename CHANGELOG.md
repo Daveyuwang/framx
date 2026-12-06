@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.3 (2026-12-05)
 
 **Check**
-- `check_video` now reports a subject cut off by a clip’s crop or zoompan filter when the clip uses `pad` or `blur`. It checks the edges of the foreground picture and suggests how to move or remove the crop.
+- `check_video` now reports a subject cut off by a clip’s crop or zoompan filter when the clip uses `pad` or `blur`. It checks the edges of the foreground picture and suggests how to move, widen or remove the crop. On six saved vertical TED edits it flagged three stretches in one 0.4.0 edit and six in one 0.3.0 edit. All 76 cases in the check benchmark kept their verdicts and finding types.
 
 ## 0.4.2 (2026-12-05)
 
