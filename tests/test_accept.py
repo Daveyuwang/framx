@@ -227,12 +227,16 @@ class TestAccept(IsolatedTestCase):
         self.assertIn("accepted by the user, not fixed (say so when you hand over):", text)
         self.assertRegex(text, rf"- \[{item['id']}\] Cut interrupts “.+” at \d\.\d\d s: accepted for this clip in the framx "
                                r"editor on \d{4}-\d\d-\d\d \d\d:\d\d")
+        # lessons read the user's decisions without a new check: the cuts were accepted, not left
+        kinds = lessons.summary()
+        self.assertEqual([kinds[k][x] for k in ("clipped_word", "frames_missing") for x in ("left", "accepted")], [0, 1, 1, 0])
 
         # the profile shows them; the Remembers page lists them; forgetting one brings it back without a new check
         self.assertIn(f"[{item['id']}] cut edges that clip a word at", feedback.profile_text())
         self.assertEqual(len(self.get("remembers")["accepted"]), 2)
         self.assertIn(f"forgot [{item['id']}]", feedback.forget(item["id"]))
         self.assertEqual(len(self.report(out)["findings"]), 2)
+        self.assertEqual((lessons.summary()["clipped_word"]["left"], lessons.summary()["clipped_word"]["accepted"]), (1, 0))
 
         # a new version of the file is not what the user accepted: after adopt, and after a new render
         rework(out, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-c:a", "copy")
@@ -292,8 +296,12 @@ class TestAccept(IsolatedTestCase):
         for ok, span in ((role_ok, "0.5-1.5"), (city_ask, "1.5-2.5")):
             self.assertIn(f"- [{ok}] Text covers the captions at {span} s: accepted for this clip", text)
         self.assertEqual(self.accept(out, city), (400, {"error": "That problem is not open in the latest check of this render."}))
+
+        # what is left is still the agent's to fix; once the user accepts it too, the lessons count none left
+        self.assertEqual(lessons.summary()["covers_captions"]["left"], 1)
         self.accept(out, name)
         self.assertTrue(checks.as_text(self.report(out)).startswith("READY: nothing left to fix; 3 problems the user accepted"))
+        self.assertEqual({k: lessons.summary()["covers_captions"][k] for k in ("left", "accepted")}, {"left": 0, "accepted": 1})
 
     def test_a_still_picture_accepted_for_clips_like_this(self):
         rate = sound.RATE
@@ -338,16 +346,21 @@ class TestAccept(IsolatedTestCase):
                       feedback.profile_text("TikTok reading of a short story for kids"))
         self.assertNotIn(f"[{item['id']}]", feedback.profile_text("LinkedIn reading of a short story"))
 
-        # the log keeps accepted kinds apart from the kinds left
+        # the log keeps accepted kinds apart from the kinds left; story.mp4, checked before the user accepted its still
+        # picture in the app, counts as accepted too, so the kind is no pattern to warn agents about
         rows = {Path(c["video"]).name: c for c in lessons.checks()}
+        self.assertEqual((rows["story.mp4"]["kinds"], rows["story.mp4"]["accepted"]), (["still_picture"], []))
         self.assertEqual((rows["later.mp4"]["kinds"], rows["later.mp4"]["accepted"]), ([], ["still_picture"]))
-        self.assertEqual(lessons.summary()["still_picture"], {"found": 3, "fixed": 0, "left": 2, "accepted": 1,
+        self.assertEqual(lessons.summary()["still_picture"], {"found": 3, "fixed": 0, "left": 1, "accepted": 2,
                                                               "videos": ["story.mp4", "later.mp4", "other.mp4"]})
+        self.assertNotIn("still_picture", lessons.patterns())
 
-        # forgetting it brings NOT READY back at once, in every report, without a new check
+        # forgetting it brings NOT READY back at once, in every report and in the lessons, without a new check
         feedback.forget(item["id"])
         for out in (story, later):
             self.assertTrue(checks.as_text(self.report(out)).startswith("NOT READY: 1 problem"))
+        self.assertEqual({k: lessons.summary()["still_picture"][k] for k in ("left", "accepted")}, {"left": 3, "accepted": 0})
+        self.assertIn("a picture that stands still under the voice (left in 3 of 3 videos)", lessons.warning())
 
 
 def capcheck_ask(video: Path, why: str) -> str:

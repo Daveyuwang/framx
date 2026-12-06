@@ -1,11 +1,11 @@
 """What framx learns from its own checks: which kinds of problems agents leave unfixed.
 
 Every check_video run is logged with the problems it found, by kind, and apart from them the kinds the user
-accepted. The last check of a video is what was handed over, so a kind that a check found and the last check still
-found was left. A kind left in two videos or more, and in at least half the videos where it came up, is a pattern:
-check_video says so when it finds that kind again, profile warns the agent before it plans, and `framx lessons`
-lists them for whoever improves framx, since a hint agents keep ignoring is a hint framx should turn into support,
-and so is a kind users keep accepting."""
+accepted. The last check of a video, read with what the user accepted or forgot in the app since, is what was handed
+over, so a kind that a check found and the last check still found was left. A kind left in two videos or more, and
+in at least half the videos where it came up, is a pattern: check_video says so when it finds that kind again,
+profile warns the agent before it plans, and `framx lessons` lists them for whoever improves framx, since a hint
+agents keep ignoring is a hint framx should turn into support, and so is a kind users keep accepting."""
 import json
 import re
 import time
@@ -70,19 +70,36 @@ def checks() -> list[dict]:
         return out
 
 
+def _now(row: dict, accepted: list[dict]) -> tuple[set, set]:
+    """The kinds a logged check left and the ones the user accepted, as the video's saved report reads now: the user
+    may have accepted a problem in the app since, or forgotten one."""
+    left, done = set(row["kinds"]), set(row.get("accepted", []))
+    if done or any(x["kind"] in left and (x["output"] == row["video"] if x["scope"] == "clip"
+                                          else feedback.like(x["purpose"], row.get("purpose"))) for x in accepted):
+        from .checks import latest
+        from .render import record_path
+        try:
+            report = latest(record_path(row["video"]), str(Path(row["video"]).stat().st_mtime_ns))
+        except OSError:
+            report = None
+        if report:  # None when the file changed since its last check
+            return {kind(x) for x in report["findings"]}, {kind(x) for x in report["accepted"]}
+    return left, done
+
+
 def summary(exclude=None) -> dict:
     """Per kind: the videos where a check found it, the ones whose last check no longer did, the ones left, and the
-    ones whose last check had it accepted by the user."""
+    ones the user accepted, in the last check or in the app since."""
     skip = str(Path(exclude).expanduser().resolve()) if exclude else None
     first, last = {}, {}
     for c in checks():
         if skip and c["video"] == skip:
             continue
         first.setdefault(c["video"], set()).update(c["kinds"], c.get("accepted", []))
-        last[c["video"]] = (set(c["kinds"]), set(c.get("accepted", [])))
-    out = {}
+        last[c["video"]] = c
+    out, waived = {}, feedback.accepted()
     for video, seen in first.items():
-        left, accepted = last[video]
+        left, accepted = _now(last[video], waived)
         for k in seen:
             row = out.setdefault(k, {"found": 0, "fixed": 0, "left": 0, "accepted": 0, "videos": []})
             row["found"] += 1
