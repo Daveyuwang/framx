@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Speed**
+- `index_video` returns once the transcript and the tagged shots are ready. It then measures the shots' motion, sharpness and exposure in the background and, with the optional `visual` extra, reads their pictures for `search`. `shots`, `search` and a second `index_video` of the same video wait for that work and say so in their progress, and `framx index` exits when it is done. A failure there is logged and leaves the index usable. The index's `meta.json` adds `motion_seconds`, the measurement's own time, and `build_seconds` stays the time until the index is ready. The measurement now decodes AV1 with the Mac's hardware decoder, which gives the same frames as software decoding, and decodes in software when the hardware gives no frame, as on Macs without AV1 decoding (M1 and M2). On an M5 MacBook Air with speech on and an empty cache, `index_video` took 57 s instead of 158 s on a 20-minute 720p AV1 talk, and 26 and 27 s instead of 33 s on 11 minutes of 720p H.264. A `shots` call made right after it waited up to 53 s and 8 s for the measurement. Measured on its own, the talk took 29 s with hardware decoding instead of 128 s, to the same values. H.264 stays in software, which took 14 s against 18 s with hardware.
+
 ## 0.4.4 (2026-12-06)
 
 **Export**
