@@ -60,6 +60,7 @@ Usage (framx's environment):
   agent_bench.py score OUT       measures every output, writes OUT/scores.json
   agent_bench.py judge OUT       the transcript judge, writes OUT/judge.json
   agent_bench.py judge OUT --av --judge-model M [--judge-fps F] [--dry-run]   writes OUT/judge-av-M[-Ffps].json
+  agent_bench.py probe OUT --judge-model M [--judge-fps F] [--dry-run]    checks speech, a flash and inline size
   agent_bench.py controls OUT --clips RUNS     control pairs for the audiovisual judge from RUNS/<run>/clip.mp4
   agent_bench.py judge OUT --av --controls --judge-model M [--judge-fps F]     writes OUT/judge-controls-M[-Ffps].json
   agent_bench.py report OUT      writes OUT/results.json and prints the tables
@@ -791,7 +792,7 @@ def both_orders(rng: random.Random, pair: list, ask) -> list[dict]:
 # request may set the rate at which the model samples the picture.
 JUDGES = {
     "gemini-4-carbon": {"url": "https://openrouter.ai/api/v1/chat/completions", "model": "google/gemini-4-carbon",
-                        "mb": None, "fps": False},
+                        "mb": None, "fps": False, "provider": {"order": ["google-vertex"], "allow_fallbacks": False}},
     "qwen3.8-omni-flash": {"url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
                            "model": "qwen3.8-omni-flash", "mb": 7.5, "fps": True},  # under 10 MB as base64
     "doubao-seed-2-1-lite": {"url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
@@ -804,13 +805,13 @@ AV_PROMPT = ("Two editors each made a video for the brief below: video A and vid
              "Brief: {brief}\n\n"
              "Answer with JSON only: {{\"better\": \"A\", \"B\" or \"same\", \"picture\": one sentence, "
              "\"sound\": one sentence, \"brief\": one sentence}}")
-JUDGE_ENCODE = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+JUDGE_ENCODE = ["-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart"]
 
 
-def judge_encode(src: Path, dst: Path, vf: str = "", af: str = "", start: float = 0.0):
-    """The one re-encode every clip gets before a judge sees it, with any damage in the same pass: H.264 at CRF 18
+def judge_encode(src: Path, dst: Path, vf: str = "", af: str = "", start: float = 0.0, crf: int = 18):
+    """The re-encode every clip gets before a judge sees it, with any damage in the same pass: H.264 at the brief's CRF
     in BT.709 (an untagged picture taken as BT.709, as players take HD), AAC at 192 kb/s, no metadata, bit-exact."""
     from framx.media import ffmpeg
     tags = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(src)], capture_output=True, text=True).stderr
@@ -820,7 +821,7 @@ def judge_encode(src: Path, dst: Path, vf: str = "", af: str = "", start: float 
               "format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv")
     cmd = [ffmpeg(), "-v", "error", "-y", *(["-ss", f"{start:.3f}"] if start else []), "-i", str(src),
            "-map", "0:v:0", "-map", "0:a:0?", "-vf", ",".join(x for x in (vf, matrix) if x), *(["-af", af] if af else []),
-           *JUDGE_ENCODE, str(dst)]
+           *JUDGE_ENCODE, "-crf", str(crf), str(dst)]
     subprocess.run(cmd, check=True)
 
 
@@ -831,18 +832,47 @@ def judge_folder(out: Path) -> tuple[Path, Path, dict]:
     return folder, keyfile, json.loads(keyfile.read_text()) if keyfile.exists() else {}
 
 
-def judge_copy(out: Path, run: str) -> Path:
+def judge_copy(out: Path, run: str, crf: int | None = None) -> Path:
     """The run's clip as the judge gets it: the same re-encode as every other clip, under a random name. The key that
     maps names to runs is OUT/judge/key.json."""
     folder, keyfile, key = judge_folder(out)
     name = next((n for n, v in key.items() if v.get("run") == run), None)
-    if name and (folder / name).exists():
+    old_crf = key[name].get("crf", 18) if name else 18
+    if name and (folder / name).is_file() and crf in (None, old_crf):
         return folder / name
+    crf = crf or old_crf
     name = name or f"{secrets.token_hex(6)}.mp4"
-    judge_encode(out / "runs" / run / "clip.mp4", folder / name)
-    key[name] = {"run": run}
-    keyfile.write_text(json.dumps(key, indent=1))
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        encoded = Path(tmp) / name
+        judge_encode(out / "runs" / run / "clip.mp4", encoded, crf=crf)
+        encoded.replace(folder / name)
+    key[name] = {"run": run, "crf": crf}
+    staging = keyfile.with_suffix(".tmp")
+    staging.write_text(json.dumps(key, indent=1))
+    staging.replace(keyfile)
     return folder / name
+
+
+def brief_copies(out: Path, runs: list[str], limit: int = 24_000_000) -> dict:
+    """All delivered edits of one brief share a CRF and fit in a two-video Ark request."""
+    files = {run: judge_copy(out, run) for run in runs}
+    if not files:
+        return files
+    _, _, key = judge_folder(out)
+    levels = {key[p.name].get("crf", 18) for p in files.values()}
+    crf = max(levels)
+    # Finish a brief interrupted during a previous re-encode before judging its pairs.
+    if len(levels) > 1:
+        files = {run: judge_copy(out, run, crf) for run in runs}
+    if max(p.stat().st_size for p in files.values()) <= limit and crf == 18:
+        return files
+    target = limit * 23 / 24
+    while max(p.stat().st_size for p in files.values()) >= target:
+        if crf == 51:
+            raise ValueError("the brief's clips exceed the inline limit even at CRF 51")
+        crf = min(crf + 3, 51)
+        files = {run: judge_copy(out, run, crf) for run in runs}
+    return files
 
 
 def verdict(text: str) -> dict:
@@ -853,17 +883,20 @@ def verdict(text: str) -> dict:
     return {k: v.get(k) for k in ("better", "picture", "sound", "brief")}
 
 
-def av_request(judge: dict, brief: str, a: Path, b: Path, fps: float | None = None) -> dict:
+def av_request(judge: dict, brief: str, a: Path, b: Path, fps: float | None = None, *, question: str = "") -> dict:
     """The request: the two clips and the brief, and nothing else (no path, run or arm)."""
     def clip(p: Path) -> dict:
         part = {"url": "data:video/mp4;base64," + base64.b64encode(p.read_bytes()).decode()}
         return {"type": "video_url", "video_url": part | ({"fps": fps} if fps else {})}
     content = [{"type": "text", "text": "Video A:"}, clip(a), {"type": "text", "text": "Video B:"}, clip(b),
-               {"type": "text", "text": AV_PROMPT.format(brief=brief)}]
-    return {"model": judge["model"], "messages": [{"role": "user", "content": content}]}
+               {"type": "text", "text": question or AV_PROMPT.format(brief=brief)}]
+    body = {"model": judge["model"], "messages": [{"role": "user", "content": content}]}
+    if "provider" in judge:
+        body["provider"] = judge["provider"]
+    return body
 
 
-def av_send(judge: dict, body: dict) -> tuple[dict, dict]:
+def av_send(judge: dict, body: dict, parse=verdict) -> tuple[dict, dict]:
     key = os.environ.get("FRAMX_JUDGE_API_KEY")
     if not key:
         sys.exit("set FRAMX_JUDGE_API_KEY in the environment")
@@ -875,7 +908,7 @@ def av_send(judge: dict, body: dict) -> tuple[dict, dict]:
             with urllib.request.urlopen(req, timeout=900) as resp:
                 if not body.get("stream"):
                     data = json.loads(resp.read())
-                    return verdict(data["choices"][0]["message"]["content"]), data.get("usage") or {}
+                    return parse(data["choices"][0]["message"]["content"]), data.get("usage") or {}
                 text, usage = "", {}
                 for raw in resp:
                     line = raw.decode().strip()
@@ -883,7 +916,7 @@ def av_send(judge: dict, body: dict) -> tuple[dict, dict]:
                         chunk = json.loads(line[5:])
                         text += "".join((c.get("delta") or {}).get("content") or "" for c in chunk.get("choices") or [])
                         usage = chunk.get("usage") or usage
-                return verdict(text), usage
+                return parse(text), usage
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
                 raise RuntimeError(f"the judge's API answered {e.code}: {e.read()[:300]!r}") from None
@@ -914,6 +947,75 @@ def av_ask(judge: dict, brief: str, files: dict, dry: Path | None = None, fps: f
         v, usage = av_send(judge, body)
         return v | {"usage": usage}
     return ask
+
+
+def probe_judge(out: Path, model: str, fps: float | None, dry_run: bool = False, send=None):
+    """Check that the route receives sound, a short visual event and two full-size clips before judging edits."""
+    from framx.media import ffmpeg
+
+    judge, tag = JUDGES[model], judge_tag(model, fps)
+    if fps and not judge["fps"]:
+        raise ValueError(f"{model} takes no fps on this route")
+    folder = out / "judge" / "probe"
+    folder.mkdir(parents=True, exist_ok=True)
+    plain, spoken, flash = [folder / f"{n}.mp4" for n in ("plain", "spoken", "flash")]
+    base = [ffmpeg(), "-v", "error", "-y"]
+    picture = ["-f", "lavfi", "-i", "color=c=0x243348:s=320x180:r=30:d=5"]
+    subprocess.run([*base, *picture, "-c:v", "libx264", str(plain)], check=True)
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        voice = Path(tmp) / "speech.aiff"
+        subprocess.run(["say", "-v", "Samantha", "-o", str(voice), "Seventy three."], check=True)
+        subprocess.run([*base, "-i", str(plain), "-i", str(voice), "-c:v", "copy", "-af", "adelay=1000,apad",
+                        "-t", "5", "-c:a", "aac", str(spoken)], check=True)
+    subprocess.run([*base, *picture, "-vf", "drawbox=c=white:t=fill:enable='between(n,72,74)'",
+                    "-c:v", "libx264", str(flash)], check=True)
+    clips, _, key = judge_folder(out)
+    largest = sorted((clips / name for name, row in key.items() if "run" in row),
+                     key=lambda p: p.stat().st_size, reverse=True)[:2]
+    if len(largest) != 2:
+        raise ValueError("prepare at least two run copies with judge --av --dry-run before the probe")
+    speech = ('Which video contains speech and what number do you hear? Answer with JSON only: '
+              '{"video": "A", "B" or "neither", "number": an integer or null}.')
+    questions = [("speech_first", spoken, plain, speech), ("speech_second", plain, spoken, speech),
+                 ("flash", plain, flash, 'Which video has a white flash, and at what time? Answer with JSON only: '
+                                         '{"video": "A", "B" or "neither", "seconds": a number or null}.'),
+                 ("size", *largest, 'Describe one visible detail from each video. Answer with JSON only: '
+                                    '{"A": one short sentence, "B": one short sentence}.')]
+    path = folder / f"dry-{tag}.json" if dry_run else folder.parent / "probe.json"
+    results = json.loads(path.read_text()) if path.exists() else {}
+    result = results.setdefault(tag, {"model": judge["model"], "fps": fps, "requests": {}})
+    send = send or av_send
+    for name, a, b, question in questions:
+        if result["requests"].get(name, {}).get("answer") is not None:
+            continue
+        body = av_request(judge, "", a, b, fps, question=question)
+        row = {"bytes": [a.stat().st_size, b.stat().st_size]}
+        if dry_run:
+            row["question"] = question
+        else:
+            try:
+                reply, usage = send(judge, body, parse=str)
+            except (OSError, RuntimeError, ValueError) as exc:
+                row["error"] = str(exc)[:500]
+            else:
+                obj = re.search(r"\{.*\}", reply, re.S)
+                try:
+                    answer = json.loads(obj[0]) if obj else None
+                except ValueError:
+                    answer = None
+                row.update(answer=answer, reply=reply, usage=usage)
+        result["requests"][name] = row
+        if not dry_run:
+            rows = result["requests"]
+            result["hears_number"] = all((rows.get(k, {}).get("answer") or {}).get("video") == letter and
+                                         str(rows[k]["answer"].get("number")) == "73"
+                                         for k, letter in (("speech_first", "A"), ("speech_second", "B")))
+        staging = path.with_suffix(".tmp")
+        staging.write_text(json.dumps(results, indent=1, ensure_ascii=False))
+        staging.replace(path)
+        if "error" in row:
+            raise RuntimeError(row["error"])
+    return result
 
 
 # --- control pairs for the audiovisual judge, from an earlier round's clips ---
@@ -1070,7 +1172,7 @@ def repeats_of(out: Path, task: str, arm: str) -> set[int]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["run", "score", "judge", "controls", "report"])
+    ap.add_argument("step", choices=["run", "score", "judge", "probe", "controls", "report"])
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", nargs="+", choices=list(TASKS))
     ap.add_argument("--arms", nargs="+", choices=ALL_ARMS)
@@ -1092,7 +1194,7 @@ def main():
         ap.error("each arm may appear only once")
     if a.step == "judge" and not a.controls and (CANDIDATE not in a.arms or len(a.arms) < 2):
         ap.error(f"judge compares {CANDIDATE} with each other arm: pass --arms with it and at least one more")
-    if a.av and not a.judge_model:
+    if (a.av or a.step == "probe") and not a.judge_model:
         ap.error("--av needs --judge-model")
     if a.step == "judge" and (a.controls or a.dry_run) and not a.av:
         ap.error("--controls and --dry-run are for the audiovisual judge: pass --av and --judge-model")
@@ -1179,6 +1281,8 @@ def main():
         if not a.clips:
             ap.error("controls needs --clips, the folder of an earlier round's runs")
         build_controls(out, a.clips.expanduser().resolve())
+    elif a.step == "probe":
+        probe_judge(out, a.judge_model, a.judge_fps, dry_run=a.dry_run)
     elif a.step == "judge" and a.controls:
         judge, tag = JUDGES[a.judge_model], judge_tag(a.judge_model, a.judge_fps)
         pairs = json.loads((out / "judge" / "controls.json").read_text())
@@ -1204,6 +1308,9 @@ def main():
         dry = out / "judge" / "requests" / tag if a.dry_run else None
         rng = random.Random(7)
         for n in names:
+            if a.av:
+                copies = brief_copies(out, [name for name, task, _, _ in run_folders(out) if task == n
+                                            and finished(out / "runs" / name) and (out / "runs" / name / "clip.mp4").is_file()])
             if not a.av and (not TASKS[n].get("speech", True) or TASKS[n].get("narrator") or not TASKS[n]["sources"]):
                 continue  # the transcript judge reads what clips cut from one spoken recording say
             for other in [arm for arm in a.arms if arm != CANDIDATE]:
@@ -1215,7 +1322,7 @@ def main():
                         continue
                     entry = {"task": n, "repeat": k, "pair": pair}
                     if a.av:
-                        files = {arm: judge_copy(out, runs[arm].name) for arm in pair}
+                        files = {arm: copies[runs[arm].name] for arm in pair}
                         ask = av_ask(JUDGES[a.judge_model], TASKS[n]["brief"], files, dry, a.judge_fps)
                         entry |= {"files": {arm: f.name for arm, f in files.items()}, "model": a.judge_model,
                                   "fps": a.judge_fps}

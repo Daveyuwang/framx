@@ -369,6 +369,42 @@ class TestAgentBench(unittest.TestCase):
         for flag in ("--dry-run", "--controls"):
             self.assertIn("--av", self.cli("judge", flag, check=False).stderr)
 
+    def test_probe_checks_both_speech_orders_and_pins_gemini(self):
+        folder, keyfile, _ = bench.judge_folder(self.out)
+        key = {}
+        for i in range(2):
+            name = f"{i}.mp4"
+            (folder / name).write_bytes(b"test clip")
+            key[name] = {"run": f"sample-{i}"}
+        keyfile.write_text(json.dumps(key))
+        answers = iter([{"video": "A", "number": 73}, {"video": "B", "number": 73},
+                        {"video": "B", "seconds": 2.4}, {"A": "red", "B": "blue"}])
+        def send(judge, body, parse):
+            self.assertEqual(body["provider"], {"order": ["google-vertex"], "allow_fallbacks": False})
+            self.assertNotIn(str(self.out), json.dumps(body))
+            self.assertNotIn("sample-", json.dumps(body))
+            return parse(json.dumps(next(answers))), {"total_tokens": 123}
+        result = bench.probe_judge(self.out, "gemini-4-carbon", None, send=send)
+        self.assertTrue(result["hears_number"])
+        self.assertEqual(len(result["requests"]), 4)
+        self.assertEqual(result["requests"]["speech_second"]["usage"]["total_tokens"], 123)
+        for p in (self.out / "judge/probe").glob("*.mp4"):
+            info = subprocess.run([ffmpeg(), "-i", str(p)], capture_output=True, text=True).stderr
+            self.assertIn("00:00:05.00", info)
+            self.assertEqual("Audio:" in info, p.stem == "spoken")
+
+    def test_one_oversize_edit_raises_the_crf_for_its_whole_brief(self):
+        def encode(src, dst, crf):
+            dst.write_bytes(b"x" * (105 if src.parent.name == "large" and crf == 18 else 70))
+        with patch.object(bench, "judge_encode", side_effect=encode) as encoded:
+            copies = bench.brief_copies(self.out, ["large", "small"], limit=100)
+            self.assertEqual(encoded.call_count, 4)
+            self.assertEqual(bench.brief_copies(self.out, ["large", "small"], limit=100), copies)
+            self.assertEqual(encoded.call_count, 4)
+        key = json.loads((self.out / "judge/key.json").read_text())
+        self.assertEqual({v["crf"] for v in key.values()}, {21})
+        self.assertTrue(all(p.stat().st_size < 96 for p in copies.values()))
+
     def test_control_pairs_pass_on_twelve_damaged_and_every_identical(self):
         key, saved = {}, {}
         kinds = [k for k, _ in bench.CONTROLS]
