@@ -4,7 +4,7 @@
 
 **Pictures**
 - `frames` takes `region` (`framx frames --region X Y W H`): `[x, y, width, height]` in fractions of the picture from the top left, as in overlay boxes. It shows only that part, `width` pixels wide but never wider than the part's own pixels. With `grid`, a region shows the whole picture's lines that fall inside it, labelled with the whole picture's fractions, and `instagram-reels` outlines the part of the safe zone inside it. On the 2560 × 1440 screen recording of the 0.4.0 release evaluation, the lower right quarter at width 640 is a 640 × 360 picture with the same detail as that quarter of the whole frame at width 1280, and its clip titles and caption words are legible. By an estimate of one token per 28-pixel square plus 39 per picture, it costs about 338 tokens and the whole frame 1,235.
-- In place of a picture identical to an earlier one in the same call, `frames` returns a line such as "clip.mp4 at 4.00 s: the same picture as at 2.00 s". In the 0.4.0 release evaluation, 23 pictures were identical to another in the same call, from a screen held still or a still video.
+- In place of a picture identical to an earlier one in the same call, the `frames` tool returns a line such as "clip.mp4 at 4.00 s: the same picture as at 2.00 s"; `framx frames` still saves every picture. In the 0.4.0 release evaluation, 23 pictures were identical to another in the same call, from a screen held still or a still video.
 - The `frames` description tells the agent that pictures cost its context by their pixels, that `shots` with `every` is the cheap way to look over many moments, and that `region` reads small text and details at up to full resolution.
 
 ## 0.4.4 (2026-12-06)
