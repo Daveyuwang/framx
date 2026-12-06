@@ -111,6 +111,50 @@ class TestCaptionCheck(IsolatedTestCase):
         headline = on_screen(("Every 12 min is now every", 0.0, 2.5, caption))
         r = find(ocr_events(headline), spoken("the bus used to come every 12 minutes now it comes every 4", 0.0), [])
         self.assertEqual((r["captions"], r["text"]), (0, []))
+        # a title that repeats some of the caption's words, in other words of its own, is not compared with the speech
+        title = on_screen(("the gap is 20 more years of compounding", 0.0, 2.6, caption),
+                          ("20 extra years of growth", 0.4, 2.6, [0.1, 0.85, 0.3, 0.04]))
+        r = find(ocr_events(title), spoken("the gap is 20 more years of compounding", 0.0), [])
+        self.assertEqual(r["text"], [])
+        # a name tag just under the captions stays up over two of them: it is not their second line
+        words = spoken("hi I am Omar and I head growth at Northwind so today we look at the numbers", 0.0)
+        line, tag = [0.15, 0.30, 0.70, 0.06], [0.30, 0.23, 0.40, 0.04]
+        tagged = ocr_events(on_screen(("hi I am Omar and I head", 0.0, 2.1, line), ("gross at Northwind so today", 2.1, 3.6, line),
+                                      ("we look at the numbers", 3.6, 5.1, line), ("Omar Haddad Head of Growth", 0.0, 3.6, tag)))
+        r = find(tagged, words, [3.0])
+        self.assertEqual((r["captions"], [x["shown"] for x in r["text"]], r["carryover"]), (3, ["gross"], []))
+
+    def test_text_on_screen_with_a_caption_does_not_hide_its_wrong_words(self):
+        caption, above, popup, tooltip = [0.15, 0.25, 0.7, 0.07], [0.25, 0.42, 0.5, 0.06], [0.3, 0.65, 0.4, 0.12], [0.7, 0.5, 0.18, 0.04]
+        # the footage's own subtitles, right and split elsewhere, over the edit's captions
+        frames = on_screen(("so I want to talk", 0.0, 1.5, caption), ("about vacation today", 1.5, 2.4, caption),
+                           ("because it matters", 2.4, 3.4, caption), ("so I want to talk about", 0.0, 1.8, above),
+                           ("education today because", 1.8, 2.7, above), ("it matters", 2.7, 3.4, above))
+        r = find(ocr_events(frames), spoken("so I want to talk about education today because it matters", 0.0), [])
+        self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("vacation", "education")])
+        # a word that pops up as it is said, and a tooltip on the button the narration names
+        frames = on_screen(("we went", 0.0, 0.6, caption), ("down to the shore and", 0.6, 2.1, caption),
+                           ("bought bread", 2.1, 2.8, caption), ("THE STORE", 1.15, 1.85, popup))
+        r = find(ocr_events(frames), spoken("we went down to the store and bought bread", 0.0), [])
+        self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("shore", "store")])
+        frames = on_screen(("now click import to save it", 0.0, 1.8, caption), ("as a video file", 1.8, 3.0, caption),
+                           ("Export video", 0.4, 1.1, tooltip))
+        r = find(ocr_events(frames), spoken("now click export to save it as a video file", 0.0), [])
+        self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("import", "export")])
+
+    def test_a_wrong_word_is_found_whatever_word_its_line_starts_with(self):
+        box = [0.2, 0.2, 0.6, 0.05]
+        # the line's first word was also said two seconds before it, on time and shown half a second late
+        words = spoken("the cat sat on the mat and the dog barked loudly at night", 0.0)
+        for late in (0.0, 0.5):
+            frames = on_screen(("the cat sat on the mat and", late, 2.1 + late, box),
+                               ("the dag barked loudly", 2.1 + late, 3.3 + late, box), ("at night", 3.3 + late, 4.0 + late, box))
+            r = find(ocr_events(frames), words, [])
+            self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("dag", "dog")])
+        # a two-word line with one wrong word, shown a little before its words
+        frames = on_screen(("so we saw", 0.0, 0.7, box), ("teh cat", 0.7, 1.3, box), ("on the roof today", 1.3, 2.6, box))
+        r = find(ocr_events(frames), spoken("so we saw the cat on the roof today", 0.0), [])
+        self.assertEqual([x["shown"] for x in r["text"]], ["teh"])
 
     def test_captions_shown_late_are_still_captions(self):
         box = [0.2, 0.2, 0.6, 0.05]
@@ -118,16 +162,35 @@ class TestCaptionCheck(IsolatedTestCase):
                            ("because they decide fast", 3.3, 4.5, box))
         r = find(ocr_events(frames), spoken("small teams ship faster than big ones because they decide fast", 0.0), [])
         self.assertEqual((r["captions"], r["lags"], r["lag"], r["text"]), (3, 3, 1.2, []))
+        # half a second late, with the next caption not read: still compared with its own words
+        frames = on_screen(("we moved the office uptown", 0.5, 2.0, box), ("and hired twelve new people", 2.6, 4.1, box))
+        r = find(ocr_events(frames), spoken("we moved the office downtown last spring and hired twelve new people", 0.0), [])
+        self.assertEqual([x["shown"] for x in r["text"]], ["uptown"])
+
+    def test_a_caption_held_past_a_cut_is_reported(self):
+        # the next clip talks under it, whether or not the next caption is read
+        box = [0.2, 0.2, 0.6, 0.05]
+        words = spoken("we built it", 0.0) + spoken("and it works every single day", 1.0)
+        for frames in (on_screen(("we built it", 0.0, 2.1, box), ("and it works every single day", 2.1, 3.0, box)),
+                       on_screen(("we built it", 0.0, 2.1, box))):
+            r = find(ocr_events(frames), words, [0.9])
+            self.assertEqual([(x["text"], x["cut"], x["overhang"]) for x in r["carryover"]], [("we built it", 0.9, 1.2)])
 
     def test_a_caption_ocr_reads_in_pieces_is_still_checked(self):
         # OCR loses the second line before the first leaves: the lines are read apart, and each keeps pace with the
         # speech together with the other
-        frames = on_screen(("and the boy said", 0.0, 3.0, [0.3, 0.2, 0.4, 0.05]),
-                           ("you can do it if you try", 0.0, 2.5, [0.2, 0.13, 0.6, 0.05]))
+        top, second = [0.3, 0.2, 0.4, 0.05], [0.2, 0.13, 0.6, 0.05]
+        words = spoken("and the girl said you can do it if you try", 0.0)
+        frames = on_screen(("and the boy said", 0.0, 3.0, top), ("you can do it if you try", 0.0, 2.5, second))
         events = ocr_events(frames)
         self.assertEqual(len(events), 2)
-        r = find(events, spoken("and the girl said you can do it if you try", 0.0), [])
+        r = find(events, words, [])
         self.assertEqual(r["captions"], 2)
+        self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("boy", "girl")])
+        # or reads the second line in short runs, one of them in part
+        frames = on_screen(("and the boy said", 0.0, 3.0, top), ("you can do it if you try", 0.0, 0.8, second),
+                           ("you can do it if", 0.8, 1.2, second), ("you can do it if you try", 1.2, 2.0, second))
+        r = find(ocr_events(frames), words, [])
         self.assertEqual([(x["shown"], x["said"]) for x in r["text"]], [("boy", "girl")])
 
     def test_captions_it_cannot_read_make_the_video_not_ready(self):
