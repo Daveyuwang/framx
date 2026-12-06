@@ -367,6 +367,46 @@ class TestCorePipeline(IsolatedTestCase):
             self.assertFalse(text.endswith(("，", "。")))
             self.assertLessEqual(edit.width(text), 24)
 
+    def test_plan_reports_an_opening_that_points_back(self):
+        def said(sentences: list[str], chinese=False) -> tuple[list[dict], list[list[float]]]:
+            """Words 0.35 s apart with a 1.2 s pause after each sentence, and a rough cut around each sentence."""
+            words, cuts, t = [], [], 0.3
+            for sentence in sentences:
+                parts = [*sentence[:-2], sentence[-2:]] if chinese else sentence.split()
+                first = len(words)
+                for j, part in enumerate(parts):
+                    last = j + 1 == len(parts)
+                    words.append({"w": part, "s": round(t, 2), "e": round(t + 0.25, 2), "on": round(t - 0.02, 2),
+                                  "off": round(t + 0.28, 2), "cut_after": round(t + (0.7 if last else 0.31), 2),
+                                  "cut_db": -60.0, "p": 0.95})
+                    t += 1.2 if last else 0.35
+                cuts.append([round(words[first]["s"] - 0.1, 2), round(words[-1]["e"] + 0.1, 2)])
+            return words, cuts
+
+        def points_back(name: str, words: list[dict], language: str):
+            src = make_video(self.media_dir / name, duration=words[-1]["e"] + 1.0, size="320x180", fps=30)
+            idx = make_index(src, words, language=language)
+            return lambda cuts: [p for p in edit.plan(idx, cuts)["problems"] if "points back" in p]
+
+        words, cuts = said(["What these things have in common is that kids will take a chance.",
+                            "What we do know is this.", "And by then they had stopped.",
+                            "These days kids take chances.", "Which of you has tried this?"])
+        back = points_back("talk.mp4", words, "en")
+        self.assertEqual(back([cuts[0]]), [
+            "cut 1: opens on 'What these things have in common', and 'these' points back to something said before the "
+            "clip; open on a sentence that makes sense without what came before it, or start early enough to include "
+            "what it points to"])
+        self.assertEqual(back([cuts[1], cuts[2]]), [])  # only the clip's opening is judged
+        self.assertIn("'and' points back", back([cuts[2]])[0])
+        self.assertEqual(back([cuts[3]]), [])  # "These days" points nowhere
+        self.assertEqual(back([cuts[4]]), [])  # a question that starts on "Which" asks
+
+        words, cuts = said(["这些内容不同于传统小说。", "规则怪谈是一种网络文学。", "其他人也这样认为。"], chinese=True)
+        back = points_back("zh.mp4", words, "zh")
+        self.assertIn("'这些' points back", back([cuts[0]])[0])
+        self.assertEqual(back([cuts[1]]), [])
+        self.assertEqual(back([cuts[2]]), [])  # 其他 is "other", not 他
+
     def test_render_guards_symlink_overwrite_consecutive_titles_gif_and_stale_srt(self):
         import subprocess
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

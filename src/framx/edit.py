@@ -406,11 +406,45 @@ def clipped(idx: Index, cuts: list) -> list[str]:
     return [f"cut {n}: {m}" for n, (s, e) in enumerate(cuts, 1) for m in cuts_into(idx, s, e)]
 
 
+# Words that lean on what was said before them. A clip that opens on one leaves its viewer to guess what it means.
+LEAN_BACK = frozenset("and but or nor because which whereas also plus however therefore hence thus instead otherwise "
+                      "that's that'll that'd".split())  # as the first word
+POINT_BACK = frozenset("these those they them their theirs he him his she her hers".split())  # among the first four
+POINT_NOWHERE = {("these", "days"), ("those", "who"), ("those", "whom"), ("those", "whose"), ("those", "of")}
+LEAN_BACK_ZH = ("所以", "但是", "可是", "而", "因此", "于是", "并且", "此外", "另外", "与此同时")  # as the first characters
+POINT_BACK_ZH = ("这些", "那些", "这种", "那种", "他们", "她们", "它们")  # among the first six characters
+
+
+def points_back(words: list[dict], lang: str | None) -> str | None:
+    """The word with which an opening sentence points back to something said before it, or None. In English: a
+    first word such as "And", "But" or "That's", or "these", "they", "he" or "she" among the first four words. In
+    Chinese: 所以, 但是 and the like first, 他, 她 or 它 first, or 这些, 他们 and the like among the first six
+    characters. Other languages are not judged."""
+    said = [x for x in (bare(w["w"]).replace(chr(0x2019), "'") for w in words) if x]  # they’re as they're
+    if not said:
+        return None
+    if (lang or "").startswith("zh"):
+        text = "".join(said)
+        return next((x for x in LEAN_BACK_ZH if text.startswith(x)), None) \
+            or next((x for x in POINT_BACK_ZH if x in text[:6]), None) or (text[0] if text[0] in "他她它" else None)
+    if lang != "en":
+        return None
+    first = said[0]
+    question = words[-1]["w"].rstrip().endswith("?")  # "Which of you ...?" asks; "Which is why ..." leans
+    if (first in LEAN_BACK and not (first == "which" and question)) or \
+            (first == "that" and len(said) > 1 and said[1] in ("is", "was", "will", "would")):
+        return first
+    return next((x for k, x in enumerate(said[:4]) if x.split("'")[0] in POINT_BACK
+                 and (x, said[k + 1] if k + 1 < len(said) else "") not in POINT_NOWHERE), None)
+
+
 def check(idx: Index, cuts: list, target=None) -> list[str]:
     """Problems to fix before rendering: an edge inside a word's sound, a cut that starts or ends
-    mid-sentence, overlapping cuts, words Whisper was unsure of, and the wrong length."""
+    mid-sentence, an opening that points back to something said before the clip, overlapping cuts,
+    words Whisper was unsure of, and the wrong length."""
     words, problems, dur = idx.words, [], idx.meta.get("duration")
     sent_of = {k: s for s in idx.sentences for k in range(s["w0"], s["w1"] + 1)}
+    opened = False  # the first cut with speech opens the clip
     for n, (s, e) in enumerate(cuts, 1):
         if e <= s:
             problems.append(f"cut {n} ({fmt(s)}-{fmt(e)}): end must come after start")
@@ -426,6 +460,12 @@ def check(idx: Index, cuts: list, target=None) -> list[str]:
         if not k:
             continue
         f, l = k
+        if not opened:
+            opened, last = True, min(l, sent_of[f]["w1"])
+            if lean := points_back(words[f:last + 1], words[f].get("lang") or idx.meta.get("language")):
+                problems.append(f"cut {n}: opens on {join(w['w'] for w in words[f:min(last, f + 5) + 1])!r}, and {lean!r} "
+                                "points back to something said before the clip; open on a sentence that makes sense "
+                                "without what came before it, or start early enough to include what it points to")
         if sent_of[f]["w0"] != f:
             problems.append(f"cut {n}: starts mid-sentence at {words[f]['w']!r}; the sentence begins at {fmt(sent_of[f]['s'])}")
         if sent_of[l]["w1"] != l:

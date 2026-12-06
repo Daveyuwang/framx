@@ -44,7 +44,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 
 | MCP tool | CLI | Use |
 | --- | --- | --- |
-| `plan_cuts` | `plan` | Move speech cuts clear of spoken words and fit the target length. |
+| `plan_cuts` | `plan` | Move speech cuts clear of spoken words, fit the target length, and report an opening that points back to something said before the clip (English and Chinese). |
 | `snap` | `snap` | Move times to a beat, bar, shot change or pause. |
 | `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |

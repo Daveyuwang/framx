@@ -475,8 +475,9 @@ def plan_cuts(
 ) -> str:
     """Make a rough cut list safe to render: every edge moves into a pause, clear of the words' sound, cuts
     widen to whole sentences, and the total fits the target inside the pauses. Returns the cuts to render,
-    what each one says, and the problems left (edges that clip a word, cuts inside sentences, overlaps,
-    unsure words, wrong length, far longer than the user keeps for this purpose)."""
+    what each one says, and the problems left (edges that clip a word, cuts inside sentences, an opening
+    that points back to something said before the clip, overlaps, unsure words, wrong length, far longer
+    than the user keeps for this purpose)."""
     p = edit.plan(edit.Index(video), cuts, target, whole_sentences)
     if not target and (why := fb.too_long(purpose, p["length"])):
         p["problems"].append(why)
