@@ -163,6 +163,13 @@ class TestStatic(IsolatedTestCase):
         check = doctor.instructions()
         self.assertEqual(check["ok"], True if len(instructions) <= 4096 else None)
         self.assertIn(f"{len(instructions):,}", check["detail"])
+        seen = {}  # live, doctor reads what the server it starts sends: its launch script may set the generator
+        self.assertTrue(doctor.handshake([sys.executable, "-m", "framx", "mcp"], seen)["ok"])
+        self.assertEqual(seen["instructions"], instructions)
+        self.assertIn("the last 904 never reach", doctor.instructions("x" * 5000)["detail"])
+        with mock.patch.dict(sys.modules, {"framx.server": None}):  # a server that does not import: a warning
+            self.assertEqual(doctor.instructions()["ok"], None)
+            self.assertIn("could not read them: ModuleNotFoundError", doctor.instructions()["detail"])
         with self.assertRaises(ValueError):
             usage.static(["no_such_tool"])
 

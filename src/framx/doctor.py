@@ -99,9 +99,10 @@ def folders() -> list[dict]:
     return out
 
 
-def handshake(cmd: list[str]) -> dict:
+def handshake(cmd: list[str], seen: dict | None = None) -> dict:
     """Start the server the way a harness does and list its tools over MCP in both legacy (2025-11-25) and modern
-    (2026-07-28) modes: the first bytes on its stdout must be JSON-RPC, and it must answer within a few seconds."""
+    (2026-07-28) modes: the first bytes on its stdout must be JSON-RPC, and it must answer within a few seconds.
+    `seen` receives the instructions the server sent, under "instructions"."""
     from mcp import Client
     from mcp.client.stdio import StdioServerParameters
     junk = []
@@ -116,6 +117,8 @@ def handshake(cmd: list[str]) -> dict:
         async with Client(params, mode=mode, read_timeout_seconds=30, message_handler=note) as c:
             tools = (await c.list_tools()).tools
             ver = c.protocol_version
+            if seen is not None and c.instructions is not None:
+                seen.setdefault("instructions", c.instructions)
         return time.time() - t0, ver, [t.name for t in tools]
 
     async def go():
@@ -204,11 +207,17 @@ def harnesses() -> list[dict]:
     return out
 
 
-def instructions() -> dict:
-    """Claude Code keeps the first 4,096 characters of a server's instructions; the rest never reaches the agent."""
-    from .server import mcp
+def instructions(text: str | None = None) -> dict:
+    """Claude Code keeps the first 4,096 characters of a server's instructions; the rest never reaches the agent.
+    `text` is what the server sent in the handshake; without it, what a server started from this shell would send."""
     from .usage import CUT
-    n = len(mcp.instructions or "")
+    if text is None:
+        try:
+            from .server import mcp
+            text = mcp.instructions or ""
+        except Exception as e:  # noqa: BLE001  a server that does not load: the rest of the report still comes
+            return check("instructions", None, f"could not read them: {type(e).__name__}: {str(e)[:150]}")
+    n = len(text)
     return check("instructions", n <= CUT or None, f"framx's instructions are {n:,} characters" + (
         f", within the {CUT:,} Claude Code reads" if n <= CUT else f": Claude Code reads the first {CUT:,}, so the last "
         f"{n - CUT:,} never reach the agent"))
@@ -216,10 +225,10 @@ def instructions() -> dict:
 
 def run(live: bool = True) -> dict:
     checks = machine() + folders()
-    cmd = init.server_command()
+    cmd, seen = init.server_command(), {}
     if live:
-        checks.append(handshake(cmd))
-    checks += harnesses() + [instructions()]
+        checks.append(handshake(cmd, seen))
+    checks += harnesses() + [instructions(seen.get("instructions"))]
     return {"ok": all(c["ok"] is not False for c in checks), "version": __version__, "command": cmd, "checks": checks,
             "next_actions": [c["fix"] for c in checks if c["ok"] is not True and c["fix"]]}
 
