@@ -179,7 +179,7 @@ async def index_video(
     from .index import build, summary
     rep = progress(ctx)
     meta = await anyio.to_thread.run_sync(functools.partial(build, video, names, cloud, rep, speech, other_languages, language,
-                                                            cancel=current_cancel()))
+                                                            cancel=current_cancel(), wait=False))
     if meta.get("width"):  # the app's library lists the videos an agent indexed, as it lists the ones the user added
         from .app import add_video
         try:
@@ -351,6 +351,7 @@ def shots(
     end: Annotated[float | None, Field(description="to this time in seconds")] = None,
     every: Annotated[float | None, Field(description="instead of one picture per shot, one every this many seconds: "
                                                      "for long takes, or to see how a shot moves")] = None,
+    ctx: Context | None = None,
 ) -> list[str | Image]:
     """Look over a video quickly: contact sheets with one small labelled picture per shot (its number, start
     and length), up to 60 per call, with the list of shots. Use it to pick shots for an edit without speech,
@@ -377,7 +378,7 @@ def shots(
         total_marks = len(inside)
         marks = [((s["s"] + s["e"]) / 2, f"{s['i'] + 1}  {edit.fmt(s['s'])}  {s['e'] - s['s']:.1f}s") for s in inside[:60]]
         try:
-            m, unmeasured = motion.of(idx, current_cancel()), ""
+            m, unmeasured = motion.of(idx, current_cancel(), progress(ctx)), ""
         except RuntimeError as e:
             m, unmeasured = None, f"\nnot measured: {e}"
         said = {x["i"]: motion.phrase(x, m["ranked"]) for x in m["shots"]} if m else {}

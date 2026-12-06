@@ -14,10 +14,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+import traceback
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -477,11 +479,36 @@ def embed_shots(src: Path, info: dict, out: Path, shots: list[dict], report=lamb
         pass
 
 
-def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> list[dict]:
-    """shots_with_tags, then measure_shots."""
+def background(what: str, src: Path, work) -> threading.Thread:
+    """Run work() in a thread of its own. A failure there leaves the index usable without what it makes, as a picture
+    ffmpeg cannot decode does, and is logged on stderr (the MCP server's log)."""
+    def run():
+        try:
+            work()
+        except CancelledError:
+            pass
+        except Exception:  # noqa: BLE001
+            print(f"framx: {what} of {src.name} failed; the index stays usable without it", file=sys.stderr)
+            traceback.print_exc()
+    thread = threading.Thread(target=run, name=f"framx {what}", daemon=True)
+    thread.start()
+    return thread
+
+
+def measure_noted(src: Path, info: dict, out: Path, shots: list[dict], cancel=None):
+    """The shots' measurements (motion.json), then their own time in the index's meta.json as motion_seconds."""
+    from . import motion
+    if m := motion.ensure(src, info, out, shots, cancel):
+        with lock(out / "build.lock", cancel=cancel):
+            if meta := _read(out / "meta.json"):
+                _write(out / "meta.json", {**meta, "motion_seconds": m["seconds"]})
+
+
+def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> tuple[list[dict], threading.Thread]:
+    """shots_with_tags, then the thread that measures them, which goes on while Whisper runs and, in index_video,
+    after it returns; readers wait for it on motion.lock."""
     shots = shots_with_tags(src, info, out / "shots.json", cancel)
-    measure_shots(src, info, out, shots, cancel=cancel)
-    return shots
+    return shots, background("measuring the shots", src, lambda: measure_noted(src, info, out, shots, cancel))
 
 
 def grayscale(path: Path, duration: float, hdr: str | None = None, cancel=None) -> bool:
@@ -868,13 +895,19 @@ def _reusable(old: dict | None, names, use_cloud, other_langs, speech: bool, lan
 
 
 def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, speech=None, other_langs=None,
-          language=None, cancel: threading.Event | None = None) -> dict:
+          language=None, cancel: threading.Event | None = None, wait=True) -> dict:
     """Index a video and return the index's meta. With names, use_cloud and speech all None, an existing
     index is returned as it is. Otherwise stages done before (transcripts, shots, cloud replies) are reused,
     and names=None keeps the earlier names. speech=False skips transcription, for footage without talk:
     the index then holds the shots only. other_langs: look for speech in other languages between the main
     language's words (None: when a sample hears some, True: always, False: never). language: the main spoken
-    language as a code such as "en" or "zh"; None detects it. report(fraction, message) receives progress."""
+    language as a code such as "en" or "zh"; None detects it. report(fraction, message) receives progress.
+    wait=False returns once the transcript and the tagged shots are ready, as index_video does: the shots'
+    measurement and, with the extra visual, the reading of their pictures go on in threads of this process, which
+    cancel also stops; shots and search wait for them. Only the extra's first use reads the pictures here, so that
+    report shows the download of its model. meta.json's build_seconds is the time until the transcript and the
+    tagged shots were ready either way; the meta returned adds call_seconds, the time this call took, which
+    summary reports."""
     check_cancel(cancel)
     src = Path(video).expanduser().resolve()
     if not src.is_file():
@@ -963,8 +996,8 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             dur = info["duration"] or duration
             if words:
                 words = add_cut_points(words, db, dur)
-            report(0.97, "finding, tagging and measuring shots")
-            shots = shots_job.result()
+            report(0.97, "finding and tagging shots")
+            shots, measuring = shots_job.result()
         sentences = build_sentences(words)
         meta = {**info, "source": str(src), "version": VERSION, "framx": __version__,
                 "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": language or "en",
@@ -980,9 +1013,20 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         check_cancel(cancel)
         for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
             _write(out / f"{name}.json", obj)
-        embed_shots(src, info, out, shots, lambda f, msg: report(0.97 + 0.03 * f, msg), cancel)  # after Whisper, not beside it on the GPU
-        report(1.0, "done")
-        return meta
+    # Outside build.lock, which the measurement takes to note its time in meta.json. The shots' pictures are read after
+    # Whisper, not beside it on the GPU.
+    if wait:
+        if measuring.is_alive():
+            report(0.97, "measuring the shots' motion, sharpness and exposure")
+        measuring.join()
+        check_cancel(cancel)
+    from . import visual
+    if wait or (visual.available() and visual.model_path(download=False) is None):  # first use: report shows the download
+        embed_shots(src, info, out, shots, lambda f, msg: report(0.97 + 0.03 * f, msg), cancel)
+    else:
+        background("reading the shots' pictures", src, lambda: visual.ensure(src, info, out, shots, cancel))
+    report(1.0, "done")
+    return {**meta, "call_seconds": round(time.time() - started, 1)}
 
 
 def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
@@ -1078,5 +1122,5 @@ def summary(meta: dict) -> str:
     if "respelled" in meta:
         lines.append(f"applied the user's spellings to the existing index: {'; '.join(meta['respelled']) or 'no changes'}")
     else:
-        lines.append("returned the existing index" if meta.get("reused") else f"indexed in {meta['build_seconds']:.0f} s")
+        lines.append("returned the existing index" if meta.get("reused") else f"indexed in {meta['call_seconds']:.0f} s")
     return "\n".join(lines)

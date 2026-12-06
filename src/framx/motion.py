@@ -1,6 +1,7 @@
 """Measurements of a video's shots from one decode of its picture: where motion peaks, how the camera moves, and how
 sharp and how exposed each shot is, as numbers an agent cannot read off contact sheets. They are kept in motion.json
-in the video's index folder, made during index_video or on first use. They change nothing check_video decides.
+in the video's index folder, made by index_video (in the background once it has returned) or on first use. They
+change nothing check_video decides.
 
 Motion is dense optical flow (OpenCV's DIS, ultrafast preset) between successive frames about 320 pixels wide, at the
 source's frame rate up to 30 fps. A frame pair's global motion is its median flow vector. Its action energy is the
@@ -50,6 +51,10 @@ DARK, BRIGHT = 0.2, 0.8  # mean luma, video black 0 to white 1
 BLACK, WHITE = 18, 233   # 8-bit luma at or beyond which a pixel is black or white: video levels 16 and 235, within coding noise
 CLIPPED = 0.05     # share of the picture at black or at white worth a word
 TINT = 0.03        # mean colour offset worth a word, as a share of the colour range
+# AV1 is decoded by the Mac's media engine, which gives the same pixels as framx's ffmpeg decoding it with libaom: a
+# 20-minute 720p AV1 talk measured in 29 s instead of 128 s, to the same values. Other codecs stay in software, as
+# hardware was slower for H.264 (18 s against 14 s on 11 minutes of 720p).
+HARDWARE = ["-hwaccel", "videotoolbox"]
 
 
 def analysis_rate(fps: float | None) -> Fraction:
@@ -133,45 +138,50 @@ def camera(vx, vy, rate: float) -> tuple[float, float]:
 
 def _decode(src, info: dict, rate: Fraction, size, sharp_size, cancel):
     """Yield the analysis frames (yuv420p bytes at video levels) of one ffmpeg decode, which also writes the
-    sharpness frames (grey) to a second pipe; returns the sharpness values."""
+    sharpness frames (grey) to a second pipe; returns the sharpness values. AV1 is decoded with HARDWARE, and again
+    in software when that ends before its first frame, as on a Mac without an AV1 decoder (M1 and M2)."""
     (w, h), (sw, sh) = size, sharp_size
     tone = sdr(info.get("hdr"))
     graph = (f"[0:v:0]split=2[a][b];[a]fps={rate},scale={w}:{h}:flags=area:out_range=tv{tone},format=yuv420p[m];"
              f"[b]fps={SHARP_RATE},scale={sw}:{sh}:flags=area:out_range=tv{tone},format=gray[s]")
-    out, into = os.pipe()
-    with tempfile.TemporaryFile() as errors:
-        try:
-            proc = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", "-i", str(src), "-filter_complex", graph,
-                                     "-map", "[m]", "-f", "rawvideo", "pipe:1", "-map", "[s]", "-f", "rawvideo", f"pipe:{into}"],
-                                    stdout=subprocess.PIPE, stderr=errors, pass_fds=(into,), start_new_session=True)
-        finally:
-            os.close(into)
-        sharp = []
+    for accel in ([HARDWARE] if (info.get("format") or "").startswith("av1") else []) + [[]]:
+        out, into = os.pipe()
+        with tempfile.TemporaryFile() as errors:
+            try:
+                proc = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", *accel, "-i", str(src), "-filter_complex",
+                                         graph, "-map", "[m]", "-f", "rawvideo", "pipe:1", "-map", "[s]", "-f", "rawvideo",
+                                         f"pipe:{into}"],
+                                        stdout=subprocess.PIPE, stderr=errors, pass_fds=(into,), start_new_session=True)
+            finally:
+                os.close(into)
+            sharp = []
 
-        def drain():
-            with os.fdopen(out, "rb") as f:
-                while len(b := f.read(sw * sh)) == sw * sh:
-                    sharp.append(sharpness(np.frombuffer(b, np.uint8).reshape(sh, sw)))
-        reader = threading.Thread(target=drain, daemon=True)
-        reader.start()
-        frame, count = w * h * 3 // 2, 0
-        try:
-            while len(b := proc.stdout.read(frame)) == frame:
-                check_cancel(cancel)
-                count += 1
-                yield b
-        except BaseException:
-            proc.kill()
-            raise
-        finally:
-            proc.stdout.close()
-            proc.wait()
-            reader.join()
-        if proc.returncode or not count:
-            errors.seek(0)
-            raise RuntimeError(f"ffmpeg could not decode the picture of {Path(src).name} to measure it: "
-                               + errors.read().decode("utf-8", errors="replace").strip()[-300:])
-    return sharp
+            def drain():
+                with os.fdopen(out, "rb") as f:
+                    while len(b := f.read(sw * sh)) == sw * sh:
+                        sharp.append(sharpness(np.frombuffer(b, np.uint8).reshape(sh, sw)))
+            reader = threading.Thread(target=drain, daemon=True)
+            reader.start()
+            frame, count = w * h * 3 // 2, 0
+            try:
+                while len(b := proc.stdout.read(frame)) == frame:
+                    check_cancel(cancel)
+                    count += 1
+                    yield b
+            except BaseException:
+                proc.kill()
+                raise
+            finally:
+                proc.stdout.close()
+                proc.wait()
+                reader.join()
+            if accel and not count:
+                continue
+            if proc.returncode or not count:
+                errors.seek(0)
+                raise RuntimeError(f"ffmpeg could not decode the picture of {Path(src).name} to measure it: "
+                                   + errors.read().decode("utf-8", errors="replace").strip()[-300:])
+        return sharp
 
 
 def measure(src, info: dict, shots: list[dict], cancel=None, report=None) -> dict:
@@ -266,14 +276,16 @@ def _load(path: Path) -> dict | None:
 
 def ensure(src, info: dict, folder: Path, shots: list[dict], cancel=None, report=None) -> dict | None:
     """The measurements kept in the index folder, made now if they are missing or from another version. None for a
-    file without a picture, or one too small for optical flow (under 16 pixels)."""
+    file without a picture, or one too small for optical flow (under 16 pixels). A measurement under way, such as
+    the one index_video leaves running, holds motion.lock: this waits for it and reads its result."""
     path = folder / "motion.json"
     if (m := _load(path)) is not None:
         return m
     if not shots or not info.get("width") or min(_size(info, WIDTH)) < 16:
         return None
     from .index import _write, lock
-    with lock(folder / "motion.lock", cancel=cancel):
+    waiting = "waiting for the measurement of the shots' motion, sharpness and exposure"
+    with lock(folder / "motion.lock", lambda: report and report(0.0, waiting), cancel):
         if (m := _load(path)) is None:
             m = measure(src, info, shots, cancel, report)
             _write(path, m)
