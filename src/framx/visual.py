@@ -325,13 +325,13 @@ def _load(folder: Path) -> tuple[np.ndarray, dict] | None:
 def ensure(src, info: dict, folder: Path, shots: list[dict], cancel=None, report=lambda frac, msg: None):
     """The vectors of a video's keyframes and their record, kept in its index folder and made now if they are missing
     or were made by another model, precision or version. None without the optional extra, or for a file without a
-    picture."""
+    picture. A reading under way, such as the one index_video leaves running, holds visual.lock: this waits for it."""
     if not available() or not shots or not info.get("width"):
         return None
     if (got := _load(folder)) is not None:
         return got
     from .index import _write, lock
-    with lock(folder / "visual.lock", cancel=cancel):
+    with lock(folder / "visual.lock", lambda: report(0.0, "waiting for the reading of the shots' pictures for search"), cancel):
         if (got := _load(folder)) is None:
             started, marks, kept = time.time(), keyframes(shots), []
 

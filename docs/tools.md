@@ -33,7 +33,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | MCP tool | CLI | Returns |
 | --- | --- | --- |
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
-| `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. Use `--no-speech` for B-roll or `--language` to override detection. |
+| `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. `index_video` returns once the words and tagged shots are ready. The measurements and vectors follow; `shots` and `search` wait for them, and `framx index` exits once they are done. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
 | `search` | `search` | Matching passages, shot labels and text visible on screen. With the optional `visual` extra, also the shots that look like a description in English or Chinese, each at its closest frame. Given a folder, it searches every indexed video in it and ranks those shots across them in one list. |
 | `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. For an indexed video, the shot list gives each shot's camera shake and pan, and sharpness or exposure that stands out among its shots. |

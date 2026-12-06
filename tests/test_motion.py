@@ -1,12 +1,20 @@
 """Shot measurements (motion.json) and the frames grid, on clips made here with ffmpeg."""
+import asyncio
+import contextlib
+import io
 import json
+import math
 import subprocess
+import threading
+import time
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
+from mcp import Client
 
-from framx import index, media, motion, render, server
+from framx import edit, index, media, motion, render, server
 from tests.helpers import IsolatedTestCase, make_index
 
 FPS, W, H = 30, 640, 360
@@ -68,6 +76,22 @@ def pan_clip(path, px=3.0, seconds=4):
 def one_shot(path):
     info = media.probe(path)
     return info, [{"i": 0, "s": 0.0, "e": info["duration"]}]
+
+
+def av1(src, path):
+    """src encoded again as AV1, with the SVT-AV1 encoder in framx's ffmpeg."""
+    subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-i", str(src), "-c:v", "libsvtav1", "-preset", "12", "-crf", "20",
+                    str(path)], check=True, capture_output=True)
+    return path
+
+
+def flat(m, at=""):
+    """A measurement as (place, value) pairs, without its own time."""
+    if isinstance(m, dict):
+        return [p for k in sorted(m) if k != "seconds" for p in flat(m[k], f"{at}.{k}")]
+    if isinstance(m, list):
+        return [p for k, v in enumerate(m) for p in flat(v, f"{at}[{k}]")]
+    return [(at, m)]
 
 
 class TestMotion(IsolatedTestCase):
@@ -141,6 +165,140 @@ class TestMotion(IsolatedTestCase):
         listing = server.shots(str(path))[0]  # or measured by the shots listing
         self.assertRegex(listing, r"\n1\. 0\.00-5\.60 5\.6 s \[steady\]$")
         self.assertTrue(folder.exists())
+
+
+class TestHardware(IsolatedTestCase):
+    """AV1 is decoded by the Mac's media engine for the measurement, and again in software when that fails."""
+
+    def measure(self, path):
+        """motion.measure on one shot, and the decoder options of each ffmpeg run it started."""
+        info, shots = one_shot(path)
+        real, runs = subprocess.Popen, []
+
+        def spy(args, *a, **k):
+            runs.append(args[args.index("-nostdin") + 1:args.index("-i")])
+            return real(args, *a, **k)
+        with mock.patch.object(subprocess, "Popen", spy):
+            return motion.measure(path, info, shots), runs
+
+    def test_av1_in_hardware_and_in_software_measures_the_same(self):
+        h264 = square_clip(self.media_dir / "square.mp4")
+        path = av1(h264, self.media_dir / "square-av1.mp4")
+        self.assertEqual(media.probe(path)["format"], "av1")
+        hardware, runs = self.measure(path)
+        # A Mac without an AV1 decoder (M1, M2) ends the hardware run before its first frame and decodes again in software.
+        self.assertIn(runs, ([motion.HARDWARE], [motion.HARDWARE, []]))
+        # FFmpeg's own AV1 decoder without the hardware fails as it does on such a Mac.
+        with mock.patch.object(motion, "HARDWARE", ["-c:v", "av1"]):
+            software, runs = self.measure(path)
+        self.assertEqual(runs, [["-c:v", "av1"], []])
+        self.assertEqual(hardware["frames"], int(5.6 * FPS))
+        a, b = flat(hardware), flat(software)
+        self.assertEqual([k for k, _ in a], [k for k, _ in b])
+        for (at, x), (_, y) in zip(a, b):
+            self.assertTrue(x == y or isinstance(x, float) and isinstance(y, float) and math.isclose(x, y, rel_tol=1e-6),
+                            (at, x, y))
+        self.assertEqual(self.measure(h264)[1], [[]])  # other codecs stay in software
+
+
+class TestBackground(IsolatedTestCase):
+    """index_video returns once the transcript and the tagged shots are ready. The shots' measurement goes on in a
+    thread of the server, which shots, a second index_video and the command line wait for."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = square_clip(self.media_dir / "square.mp4")
+        self.folder = edit.index_dir(self.path)
+        self.started, self.release, self.calls = threading.Event(), threading.Event(), []
+        real = motion.measure
+
+        def held(*args, **kw):  # the real measurement, once the test lets it go on
+            self.calls.append(threading.current_thread().name)
+            self.started.set()
+            self.release.wait(30)
+            return real(*args, **kw)
+        for patch in (mock.patch.object(motion, "measure", held),  # and no Vision tags, which need a Swift build
+                      mock.patch.object(index, "tag_shots", side_effect=RuntimeError("no tags in this test"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def tearDown(self):
+        self.release.set()
+        self.settle()
+        super().tearDown()
+
+    def settle(self):
+        for thread in threading.enumerate():
+            if thread.name.startswith("framx "):
+                thread.join(30)
+
+    def meta(self) -> dict:
+        return json.loads((self.folder / "meta.json").read_text())
+
+    def test_index_video_returns_while_the_shots_are_measured_and_shots_waits_for_them(self):
+        waiting = "waiting for the measurement of the shots' motion, sharpness and exposure"
+
+        async def run():
+            async with Client(server.mcp) as client:
+                said = (await client.call_tool("index_video", {"video": str(self.path)})).content[0].text
+                self.assertIn("1 shots", said)
+                self.assertTrue(await asyncio.to_thread(self.started.wait, 10))
+                self.assertFalse((self.folder / "motion.json").exists())
+                notes = {"shots": [], "index_video": []}
+
+                def call(name):
+                    async def note(progress, total, message):
+                        notes[name].append(message)
+                    return asyncio.create_task(client.call_tool(name, {"video": str(self.path)}, progress_callback=note))
+                listing, again = call("shots"), call("index_video")
+                async with asyncio.timeout(10):
+                    while not (notes["shots"] and notes["index_video"]):
+                        await asyncio.sleep(0.02)
+                self.assertEqual(notes, {"shots": [waiting], "index_video": [waiting]})
+                self.assertFalse(listing.done() or again.done())
+                self.release.set()
+                return (await listing).content[0].text, (await again).content[0].text
+        listing, again = asyncio.run(run())
+        self.assertRegex(listing, r"\n1\. 0\.00-5\.60 5\.6 s \[steady\]$")
+        self.assertIn("returned the existing index", again)
+        self.assertEqual(self.calls, ["framx measuring the shots"])
+        self.settle()
+        self.assertEqual(self.meta()["motion_seconds"], json.loads((self.folder / "motion.json").read_text())["seconds"])
+
+    def test_the_command_line_waits_for_the_measurement(self):
+        threading.Timer(3.0, self.release.set).start()
+        started = time.time()
+        index.build(self.path)  # as framx index calls it
+        self.assertGreaterEqual(time.time() - started, 3.0)
+        self.assertTrue((self.folder / "motion.json").exists())
+        self.assertLess(self.meta()["build_seconds"], 3.0)  # the time until the index was ready
+        self.assertIn("motion_seconds", self.meta())
+
+    def test_a_failed_measurement_is_logged_and_the_index_stays_usable(self):
+        self.release.set()
+        log = io.StringIO()
+        with mock.patch.object(motion, "ffmpeg", return_value="false"), contextlib.redirect_stderr(log):
+            index.build(self.path, wait=False)
+            self.settle()
+        self.assertIn("framx: measuring the shots of square.mp4 failed; the index stays usable without it", log.getvalue())
+        self.assertIn("RuntimeError: ffmpeg could not decode the picture of square.mp4 to measure it", log.getvalue())
+        self.assertFalse((self.folder / "motion.json").exists())
+        self.assertNotIn("motion_seconds", self.meta())
+        listing = server.shots(str(self.path))[0]  # measured again, as when no measurement ran
+        self.assertRegex(listing, r"\n1\. 0\.00-5\.60 5\.6 s \[steady\]$")
+        self.assertEqual(len(self.calls), 2)
+
+    def test_cancelling_the_index_stops_its_measurement(self):
+        cancel = threading.Event()
+        index.build(self.path, cancel=cancel, wait=False)
+        self.assertTrue(self.started.wait(10))
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            cancel.set()
+            self.release.set()
+            self.settle()
+        self.assertEqual(log.getvalue(), "")
+        self.assertFalse((self.folder / "motion.json").exists())
 
 
 class TestGrid(IsolatedTestCase):
