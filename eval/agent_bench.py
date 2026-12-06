@@ -1469,6 +1469,30 @@ def report(out: Path, arms=None):
                          ("Not judged, for an error (judge again)", judge_errors)):
         if items:
             print(f"\n{title}:\n" + "\n".join(f"- {x}" for x in items))
+    from framx import usage
+    by_tool = {}
+    for arm in arms:  # each run's Claude Code log, joined with the usage log of its own FRAMX_DATA
+        agg, total = {}, 0
+        for r in rows:
+            run = out / "runs" / r["run"]
+            if r["arm"] != arm or not (run / "log.jsonl").is_file():
+                continue
+            a = usage.attribute(run / "log.jsonl", usage.read(run / ".framx-data" / "usage.jsonl"))
+            total += a["input"]["total"]
+            for name, x in a["tools"].items():
+                t = agg.setdefault(name, dict.fromkeys(("calls", "pictures", "added", "reread", "price", "tool_s", "framx_s"), 0))
+                for k in t:
+                    t[k] += x[k] or 0
+        if not agg:
+            continue
+        by_tool[arm] = {"input": total, "tools": dict(sorted(agg.items(), key=lambda kv: -kv[1]["reread"]))}
+        print(f"\nBy tool, {arm}: {total / 1e6:.1f} M input tokens; tokens added and re-read are estimates")
+        print("| tool | calls | pictures | tokens added | re-read | share of input | price | tool min | framx min |")
+        print("|---|---|---|---|---|---|---|---|---|")
+        for name, t in by_tool[arm]["tools"].items():
+            print(f"| {name} | {t['calls']} | {t['pictures']} | {t['added']:,} | {t['reread']:,} | "
+                  f"{t['reread'] / total if total else 0:.1%} | ${t['price']:.2f} | {t['tool_s'] / 60:.1f} | "
+                  f"{t['framx_s'] / 60:.1f} |")
     summary = {}
     for arm in arms:
         mine = [r for r in rows if r["arm"] == arm]
@@ -1496,7 +1520,7 @@ def report(out: Path, arms=None):
               f"{c['of']}; blind to: {', '.join(c['blind_to']) or 'none'}"
               + (f"; not judged: {', '.join(c['errors'])}" if c["errors"] else ""))
     (out / "results.json").write_text(json.dumps({
-        "runs": rows, "cells": cells, "summary": summary, "invalid": invalid, "loaded": loaded,
+        "runs": rows, "cells": cells, "summary": summary, "tools": by_tool, "invalid": invalid, "loaded": loaded,
         "judge": {"transcript": transcript_judge, "audiovisual": av_judge, "tally": tallies, "controls": controls,
                   "errors": judge_errors},
         "versions": json.loads((out / "versions.json").read_text()) if (out / "versions.json").exists() else None,
