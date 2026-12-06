@@ -495,10 +495,21 @@ def background(what: str, src: Path, work) -> threading.Thread:
     return thread
 
 
+MEASURING = threading.BoundedSemaphore(2)  # measurements left running at once, each decoding a whole video
+
+
 def measure_noted(src: Path, info: dict, out: Path, shots: list[dict], cancel=None):
-    """The shots' measurements (motion.json), then their own time in the index's meta.json as motion_seconds."""
+    """The shots' measurements (motion.json), then their own time in the index's meta.json as motion_seconds. At
+    most two run at once, so indexing many videos in a row does not decode them all together; a reader that comes
+    first measures the video itself."""
     from . import motion
-    if m := motion.ensure(src, info, out, shots, cancel):
+    while not MEASURING.acquire(timeout=0.2):
+        check_cancel(cancel)
+    try:
+        m = motion.ensure(src, info, out, shots, cancel)
+    finally:
+        MEASURING.release()
+    if m:
         with lock(out / "build.lock", cancel=cancel):
             if meta := _read(out / "meta.json"):
                 _write(out / "meta.json", {**meta, "motion_seconds": m["seconds"]})

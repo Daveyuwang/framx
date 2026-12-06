@@ -41,11 +41,12 @@ Change a rendered file in place only as a last resort, then call adopt with what
 framx is an editing bench on this Mac for any mix of footage, graphics you render with code, AI-made or found
 material, narration and music. You are the editor: you choose what plays and why, and make what the edit needs with
 any tool you have; framx shows you the material, renders exactly what you ask and measures the result. Everything
-the user can do in the framx app you can do with these tools. Detailed guides are MCP resources under skill://framx/
-(SKILL.md and references/*.md), and the user's preferences are also at framx://profile.
+the user can do in the framx app you can do with these tools, except accept a problem check_video found: only the user
+can, and ask_to_accept asks them. Detailed guides are MCP resources under skill://framx/ (SKILL.md and
+references/*.md), and the user's preferences are also at framx://profile.
 The tools by stage (each tool's description gives the details):
 - See and hear the material: media, index_video (once per video), transcript, search, fix_words, shots (contact
-  sheets), frames (full pictures) and music. You cannot hear music, so cut to the beats, bars and sections music
+  sheets), frames (full pictures or a region of one) and music. You cannot hear music, so cut to the beats, bars and sections music
   measures.
 - Plan exactly: plan_cuts (for speech), snap and narrate.
 - Render: render, from cuts of one video or a timeline of anything.
@@ -134,8 +135,10 @@ def tool(**kw):
                 try:
                     return await fn(*args, **kwargs)
                 except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError, CancelledError) as e:
+                    usage.failed(e)
                     raise ToolError(str(e)) from None
                 except Exception as e:  # noqa: BLE001
+                    usage.failed(e)
                     traceback.print_exc()
                     raise ToolError(f"{type(e).__name__} in framx: {e}") from e
             return mcp.tool(structured_output=False, **kw)(awrapper)
@@ -145,8 +148,10 @@ def tool(**kw):
             try:
                 return fn(*args, **kwargs)
             except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError, CancelledError) as e:
+                usage.failed(e)
                 raise ToolError(str(e)) from None
             except Exception as e:  # noqa: BLE001  a fault in framx: its type and message tell the agent what broke
+                usage.failed(e)
                 traceback.print_exc()  # and where, in the server's log (stderr; stdout carries the protocol)
                 raise ToolError(f"{type(e).__name__} in framx: {e}") from e
         return mcp.tool(structured_output=False, **kw)(wrapper)
@@ -637,7 +642,8 @@ async def check_video(
     a subject cut by the frame's edge in a cropped clip, a picture that stands still for over half the video while
     only the captions change, a render you changed in place without adopt, frames the render made that the file
     lacks, and, after adopt, an overlay's transparent parts drawn opaque. Fix each and render again, or tell the user
-    which one you leave and why. Then the measurements, with where: still stretches of the picture, stretches of a
+    which one you leave and why; ask_to_accept puts your reason beside it in the app, where the user can accept it.
+    Then the measurements, with where: still stretches of the picture, stretches of a
     single colour, exposure and tint jumps at cuts, flicker, the contrast of text overlays, text inside AI-generated
     pictures, opaque overlays on a flat ground, loudness, peaks, silent stretches and cuts against the beat.
     It reads the captions on screen whoever drew them, framx or you, so it takes about a minute per minute of video."""

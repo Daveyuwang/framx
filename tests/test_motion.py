@@ -320,6 +320,20 @@ class TestBackground(IsolatedTestCase):
         self.assertEqual(log.getvalue(), "")
         self.assertFalse((self.folder / "motion.json").exists())
 
+    def test_at_most_two_measurements_run_at_once(self):
+        paths = [square_clip(self.media_dir / f"{name}.mp4", seconds=2) for name in "abc"]
+        for path in paths:
+            index.build(path, wait=False)
+        deadline = time.time() + 10
+        while len(self.calls) < 2 and time.time() < deadline:
+            time.sleep(0.02)
+        time.sleep(1.0)  # time for a third to start, were it let
+        self.assertEqual(len(self.calls), 2)
+        self.release.set()
+        self.settle()
+        self.assertEqual(len(self.calls), 3)
+        self.assertTrue(all((edit.index_dir(p) / "motion.json").exists() for p in paths))
+
 
 class TestGrid(IsolatedTestCase):
 

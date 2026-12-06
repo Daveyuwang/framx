@@ -130,6 +130,15 @@ def note(tool: str, **kw):
         pass
 
 
+def failed(e: BaseException):
+    """Name the exception a tool call failed with: the error result names only framx's own faults."""
+    try:
+        if (call := CURRENT.get()) is not None:
+            call["error"] = type(e).__name__
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _start(ctx) -> dict:
     raw = ctx.params or {}
     meta = raw.get("_meta") or {}
@@ -149,7 +158,7 @@ def _finish(rec: dict, result):
         if isinstance(result, dict):
             rec["out"] = measure(result)
             if result.get("isError"):
-                rec["ok"], rec["error"] = False, _error(result)
+                rec["ok"], rec["error"] = False, rec["error"] or _error(result)
         line = json.dumps({k: v for k, v in rec.items() if k != "_t0"}, ensure_ascii=False, default=str)
         with feedback.locked(), log_path().open("a") as f:
             f.write(line + "\n")

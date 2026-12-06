@@ -133,7 +133,7 @@ class TestUsageLog(IsolatedTestCase):
 
         self.assertTrue(asyncio.run(call()).is_error)
         (row,) = rows()
-        self.assertEqual((row["tool"], row["ok"], row["error"], row["client"]), ("frames", False, "ToolError", "usage-test 1"))
+        self.assertEqual((row["tool"], row["ok"], row["error"], row["client"]), ("frames", False, "ValueError", "usage-test 1"))
         self.assertEqual(row["args"]["video"], str(self.root / "missing.mp4"))
 
 
