@@ -113,7 +113,9 @@ DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML 1.9 and two OTIO timeli
 | 168 | Held A 150 fills the frame | A 150 with bars | A 150 with bars |
 | 208 | Title still | Title matches | Title matches |
 
-The FCPXML mix kept the voice and the music duck. Matching the source waveforms against the decoded mix gave a music gain of −5.3 dB at 0.90–1.25 s and +6.7 dB at 6.70–7.15 s. OTIO played both tracks at approximately 0 dB in those windows. The render also includes framx’s final loudness pass. Caption text and times are in a separate SRT.
+The FCPXML mix kept the voice and the music duck. Matching the source waveforms against the decoded mix gave a music gain of −5.3 dB at 0.90–1.25 s and +6.7 dB at 6.70–7.15 s. OTIO played both tracks at approximately 0 dB in those windows. The render also includes framx’s final loudness pass.
+
+Resolve imported the separate SRT as one editable subtitle on each 30 fps reference timeline. Both caption inspectors showed “What these things have in common” from 00:00:00:15 to 00:00:02:12, matching the SRT’s 0.500 s start and 2.400 s end. In both viewers the caption appeared on frame 15 and disappeared on frame 72.
 
 A second native FCPXML render used an audio element for narration taken from a video and an explicit scale on a fitted picture. The narration picture disappeared and the focused crop and held frame filled the canvas. The waveform comparison recovered the same voice and music gains as in the first FCPXML render. The export now writes that representation. For padded pictures it also writes the vertical shift used to clear captions. A decoded-frame test checks that shift against the framx render. The one-frame retiming difference and the overlay blend differences remain visible in the native comparison.
 
