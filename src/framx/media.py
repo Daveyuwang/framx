@@ -235,8 +235,16 @@ def grid_filters(width: int, zone: str | None = None, region=(0, 0, 1, 1)) -> st
     outlined in yellow. On a region (x, y, width, height) of the picture, the lines and the zone are the whole
     picture's, drawn where they fall inside it and labelled with the whole picture's fractions."""
     rx, ry, rw, rh = region
-    size, out = max(10, width // 48), ""
+    size, out, across, down = max(10, width // 48), "", None, None
     text = f"drawtext=fontfile={FONT}:fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=2"
+
+    def beside(at, before, side, extent):
+        """Where a label goes across its line: after it, or before it where it would cross the picture's edge and the
+        room back to the label of the line before (or to the picture's start) holds it."""
+        line = f"round({side}*{at})"
+        back = f"round({side}*{before})+{extent}+6" if before else "0"
+        return f"'if(gt({line}+{extent}+6,{side})*gte({line}-{extent}-6,{back}),{line}-{extent}-4,{line}+4)'"
+
     for k in range(1, 10):
         f = k / 10  # line f as a fraction of the region's width and of its height, where it falls inside
         x = f"{(f - rx) / rw:.6g}" if rx + 1e-9 < f < rx + rw - 1e-9 else None
@@ -247,8 +255,9 @@ def grid_filters(width: int, zone: str | None = None, region=(0, 0, 1, 1)) -> st
         if y:
             out += (f",drawbox=x=0:y=round(ih*{y})-1:w=iw:h=3:color=black@0.5:t=fill"
                     f",drawbox=x=0:y=round(ih*{y}):w=iw:h=1:color=white@0.9:t=fill")
-        out += f",{text}:text='{f:.1f}':x=round(w*{x})+4:y=4" if x else ""
-        out += f",{text}:text='{f:.1f}':x=4:y=round(h*{y})+4" if y else ""
+        out += f",{text}:text='{f:.1f}':x={beside(x, across, 'w', 'tw')}:y=4" if x else ""
+        out += f",{text}:text='{f:.1f}':x=4:y={beside(y, down, 'h', 'th')}" if y else ""
+        across, down = x or across, y or down
     if zone:  # drawbox leaves out the parts of the outline outside the picture
         zx, zy, zw, zh = ZONES[zone]
         left, top, right, bottom = (zx - rx) / rw, (zy - ry) / rh, (zx + zw - rx) / rw, (zy + zh - ry) / rh

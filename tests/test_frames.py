@@ -52,6 +52,16 @@ def yellow(rgb):
     return np.minimum(rgb[..., 0], rgb[..., 1]) - rgb[..., 2] > 60
 
 
+def labels(jpeg, path):
+    """The labels Apple's Vision reads along the top of a picture, left to right, and down its left side, top to
+    bottom: (text, x, y, width, height) in fractions of the picture, y from the bottom."""
+    path.write_bytes(jpeg)
+    read = json.loads(subprocess.run([capcheck.ocr_tool(), str(path)], capture_output=True, text=True, check=True).stdout)
+    boxes = [(line["text"], *line["box"]) for line in read["lines"]]
+    return (sorted((b for b in boxes if b[2] > 0.85), key=lambda b: b[1]),
+            sorted((b for b in boxes if b[1] < 0.05 and b[2] < 0.85), key=lambda b: -b[2]))
+
+
 class TestFrames(IsolatedTestCase):
     def test_a_region_is_that_part_of_the_picture_never_wider_than_its_pixels(self):
         src = encode(self.media_dir / "blocks.mp4", [blocks()])
@@ -107,16 +117,33 @@ class TestFrames(IsolatedTestCase):
             for c in empty:  # where lines would be for the region's own tenths
                 self.assertLess(np.ptp(profile[c - 3:c + 4]), 15, (c, profile[c - 3:c + 4]))
             self.assertLess(max(np.ptp(profile[:4]), np.ptp(profile[-4:])), 15)  # none on the edges
-        path = self.root / "grid.jpg"
-        path.write_bytes(jpeg)
-        read = json.loads(subprocess.run([capcheck.ocr_tool(), str(path)], capture_output=True, text=True, check=True).stdout)
-        boxes = [(line["text"], *line["box"]) for line in read["lines"]]  # box: x, y from the bottom, width, height
-        top = sorted((x, text) for text, x, y, w, h in boxes if y > 0.85)
-        left = sorted((-y, text) for text, x, y, w, h in boxes if x < 0.05 and y < 0.85)
-        self.assertEqual([text for x, text in top], ["0.3", "0.4", "0.5", "0.6"], boxes)
-        self.assertEqual([text for y, text in left], ["0.4", "0.5", "0.6", "0.7"], boxes)
-        for (x, text), line in zip(top, [128, 256, 384, 512]):  # each label beside its line
+        top, left = labels(jpeg, self.root / "grid.jpg")
+        self.assertEqual([text for text, *box in top], ["0.3", "0.4", "0.5", "0.6"], top + left)
+        self.assertEqual([text for text, *box in left], ["0.4", "0.5", "0.6", "0.7"], top + left)
+        for (text, x, *box), line in zip(top, [128, 256, 384, 512]):  # each label beside its line
             self.assertAlmostEqual(x * 640, line + 4, delta=16)
+
+    def test_a_label_goes_before_its_line_at_the_edge_where_there_is_room(self):
+        src = self.media_dir / "grey.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x707070:s=1280x720:r={FPS}:d=1",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+        # x and y 0.2 to 0.705: 640 x 360 pixels whose lines 0.7, at x 634 and y 356, leave no room for a label after
+        # them, so their labels go before them
+        (t, jpeg), = media.frames(src, [0.5], 640, True, [0.2, 0.2, 0.505, 0.505])
+        self.assertEqual(decode(jpeg, cv2.IMREAD_GRAYSCALE).shape, (360, 640))
+        top, left = labels(jpeg, self.root / "grid.jpg")
+        self.assertEqual([text for text, *box in top], ["0.3", "0.4", "0.5", "0.6", "0.7"], top + left)
+        self.assertEqual([text for text, *box in left], ["0.3", "0.4", "0.5", "0.6", "0.7"], top + left)
+        text, x, y, w, h = top[-1]
+        self.assertLess((x + w / 2) * 640, 634)
+        text, x, y, w, h = left[-1]
+        self.assertLess((1 - y - h / 2) * 360, 356)
+        # the whole picture 200 pixels wide is 112 high: its lines 0.8 and 0.9, at y 90 and 101, are too close for the
+        # label of 0.9 to go above its line without covering the label of 0.8, so it stays below it, cut by the edge
+        (t, jpeg), = media.frames(src, [0.5], 200, True)
+        grey = decode(jpeg, cv2.IMREAD_GRAYSCALE)
+        self.assertEqual(grey.shape, (112, 200))
+        self.assertLess(grey[103:111, 6:16].min(), 60)  # its dark box
 
     def test_the_safe_zone_on_a_region_is_the_part_inside_it(self):
         src = self.media_dir / "tall.mp4"
