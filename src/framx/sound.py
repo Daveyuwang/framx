@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from . import timeline, usage
-from .edit import cache_dir
+from .edit import Index, cache_dir
 from .media import capture, check_cancel, ffmpeg
 
 RATE = 48000   # the mix
@@ -26,7 +26,7 @@ CEILING = -1.0  # dBFS the mix may peak at
 LIMIT = 6.0     # dB the limiter may take off the loudest peaks to reach the loudness target
 
 
-def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, channels=2, *, cancel=None) -> np.ndarray:
+def decode(path, start=0.0, seconds=None, speed=1.0, rate=RATE, channels=2, *, cancel=None) -> np.ndarray:
     """Samples of a file's sound as float32, shaped (n, channels). `seconds` counts in the file, before speed."""
     if not math.isfinite(speed) or speed <= 0:
         raise ValueError(f"speed must be positive, not {speed!r}")
@@ -40,8 +40,6 @@ def decode(path, start=0.0, seconds=None, speed=1.0, reverse=False, rate=RATE, c
         s *= 2
     if abs(s - 1) > 1e-6:
         af.append(f"atempo={s:.6f}")
-    if reverse:
-        af.append("areverse")
     args = [ffmpeg(), "-v", "error", "-ss", f"{max(0.0, start):.4f}"] + (["-t", f"{seconds:.4f}"] if seconds is not None else []) \
         + ["-i", p, "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
         + ["-ac", str(channels), "-ar", str(rate), "-f", "f32le", "-"]
@@ -159,6 +157,30 @@ def spans(on: np.ndarray, rate: float) -> list[list[float]]:
     return [[round(a / rate, 2), round(b / rate, 2)] for a, b in zip(edges[::2], edges[1::2])]
 
 
+def plays(n: dict) -> dict:
+    """How many samples of each sound run's slot play its file, keyed by the run's first clip. The sound plays for as
+    long as the frames show the file, which can be up to a frame past the out point: a sound cut at the out point
+    would leave that much silence before the next clip. If the source's index has a word that starts in that stretch,
+    the sound ends at the out point instead, so that the cut lets no word in."""
+    fps = Fraction(n["fps"])
+    at = lambda frame: round(frame / fps * RATE)
+    video, words, out = n["video"], {}, {}
+    for run in timeline.sound_runs(n):
+        c, last = video[run[0]], video[run[-1]]
+        if c["kind"] != "clip" or c["mute"]:
+            continue
+        play = at(last["start"] + last["frames"]) - at(c["start"])
+        if c["source"] not in words:
+            try:
+                words[c["source"]] = Index(c["source"]).words
+            except (OSError, LookupError):
+                words[c["source"]] = []
+        if any(last["out"] - 0.02 <= w["on"] < c["in"] + play / RATE * c["speed"] + 0.02 for w in words[c["source"]]):
+            play = min(play, round((last["out"] - c["in"]) / c["speed"] * RATE))
+        out[run[0]] = play
+    return out
+
+
 def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
     """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it; with `voices`, also the
     voices alone (the clips' own sound and voice tracks) at the level they have in the mix, for a waveform of the
@@ -175,16 +197,25 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
         if end > start:
             bus[start:end] += x[:end - start]
 
-    video = n["video"]
+    video, played = n["video"], plays(n)
     for run in timeline.sound_runs(n):  # a passage split to frame each part is decoded and placed as one stretch
         c, last = video[run[0]], video[run[-1]]
         if c["kind"] != "clip" or c["mute"]:
             continue
         s, e = at(c["start"]), at(last["start"] + last["frames"])
-        x = fit(decode(c["source"], c["in"], last["out"] - c["in"], c["speed"], c["reverse"], cancel=cancel), e - s) * gain(c["gain"])
+        play = played[run[0]]  # to the end of its frames, or to its out point before a word
+        # and 0.1 s more of the file (times the speed when faster), since ffmpeg's change of speed can return a little
+        # less sound than it should last
+        x = decode(c["source"], c["in"], play / RATE * c["speed"] + 0.1 * max(1.0, c["speed"]), c["speed"], cancel=cancel)
+        heard = min(len(x), play)
+        x = fit(x[:heard], e - s) * gain(c["gain"])
+        if c["reverse"]:  # reversed once trimmed, so that it runs back through the stretch the frames show
+            x = np.ascontiguousarray(x[::-1])
         nxt = video[run[-1] + 1] if run[-1] + 1 < len(video) else None
         ramp(x, at(c["transition"]["frames"]) if c["transition"] else click,
              at(nxt["transition"]["frames"]) if nxt and nxt["transition"] else click)
+        if heard < len(x):  # the sound ends before the frames do: fade it where it ends
+            ramp(x[len(x) - heard:], click, 0) if c["reverse"] else ramp(x[:heard], 0, click)
         place(voice, x, s)
     waves = {"clips": envelope(voice, 0, total), "audio": []}
     for o in n["overlays"]:
@@ -310,7 +341,8 @@ def preview_pcm(n, directory, voices=False, *, cancel=None):
     for path in paths:
         stat = Path(path).stat()
         sources[path] = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-    key = hashlib.sha256(json.dumps([1, clips, overlays, settings, sources, voices], sort_keys=True).encode()).hexdigest()
+    # plays() reads the sources' indexes, which the stats above leave out
+    key = hashlib.sha256(json.dumps([2, clips, overlays, settings, sources, voices, plays(n)], sort_keys=True).encode()).hexdigest()
     # An arbitrary FFmpeg chain may depend on another file or an external clock.
     reusable = all(not a.get("filters") for a in n["audio"])
     samples = round(n["frames"] / timeline.rate(n) * RATE)
