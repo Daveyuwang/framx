@@ -7,8 +7,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 6.7,
-  "picture_s": 0.13,
+  "check_s": 8.5,
+  "picture_s": 0.22,
   "problems": [],
   "picture": [],
   "video": "teams/clean.mp4"
@@ -21,8 +21,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 5.8,
-  "picture_s": 0.14,
+  "check_s": 8.2,
+  "picture_s": 0.16,
   "problems": [],
   "picture": [],
   "video": "teams/external-clean.mp4"
@@ -37,8 +37,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.9,
-  "picture_s": 0.13,
+  "check_s": 6.5,
+  "picture_s": 0.14,
   "problems": [
    "video clip 1: the edge at 7.38 cuts into 'big.', which sounds from 7.27 to 7.67"
   ],
@@ -55,8 +55,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.1,
-  "picture_s": 0.13,
+  "check_s": 6.4,
+  "picture_s": 0.17,
   "problems": [
    "the sound stops abruptly at 5.83 s while it is still loud, 26 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
@@ -73,8 +73,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 7.1,
-  "picture_s": 0.13,
+  "check_s": 7.4,
+  "picture_s": 0.14,
   "problems": [
    "wrong caption words: 6.30-9.10 \"The first week, we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
@@ -91,8 +91,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 7.1,
-  "picture_s": 0.13,
+  "check_s": 6.4,
+  "picture_s": 0.15,
   "problems": [
    "wrong caption words: 6.30-9.10 \"The first week, we Lighthouse most of them.\" shows \"lighthouse\" where Whisper heard \"canceled\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
@@ -109,8 +109,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.9,
-  "picture_s": 0.13,
+  "check_s": 6.1,
+  "picture_s": 0.15,
   "problems": [
    "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 4 lines); render them from the transcript, or move the subtitles by that much"
   ],
@@ -127,8 +127,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.7,
-  "picture_s": 0.14,
+  "check_s": 6.6,
+  "picture_s": 0.15,
   "problems": [
    "the sound is clipped: 494 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing"
   ],
@@ -146,11 +146,11 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.2,
-  "picture_s": 0.15,
+  "check_s": 7.4,
+  "picture_s": 0.17,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 5.4-8.4 s inside the video; cut the gap out, or put sound under it",
-   "the sound stops abruptly at 5.34 s while it is still loud, 24 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
+   "the sound stops abruptly at 5.34 s while it is still loud, 25 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
   "picture": [
    "single colour, with no colour clip, title card or fade there: black for 3.0 s at 5.37-8.37 s",
@@ -166,8 +166,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 5.7,
-  "picture_s": 0.12,
+  "check_s": 6.4,
+  "picture_s": 0.14,
   "problems": [],
   "picture": [],
   "video": "garden/clean.mp4"
@@ -180,8 +180,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 5.4,
-  "picture_s": 0.13,
+  "check_s": 6.0,
+  "picture_s": 0.16,
   "problems": [],
   "picture": [],
   "video": "garden/external-clean.mp4"
@@ -196,8 +196,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.7,
-  "picture_s": 0.12,
+  "check_s": 6.2,
+  "picture_s": 0.14,
   "problems": [
    "video clip 1: the edge at 8.11 cuts into 'thumb.', which sounds from 8.01 to 8.45"
   ],
@@ -214,8 +214,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.4,
-  "picture_s": 0.13,
+  "check_s": 5.6,
+  "picture_s": 0.15,
   "problems": [
    "the sound stops abruptly at 5.46 s while it is still loud, 21 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
@@ -232,8 +232,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.9,
-  "picture_s": 0.13,
+  "check_s": 6.7,
+  "picture_s": 0.15,
   "problems": [
    "wrong caption words: 8.40-11.00 \"Her tomatoes were the only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
@@ -250,8 +250,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.6,
-  "picture_s": 0.13,
+  "check_s": 6.3,
+  "picture_s": 0.15,
   "problems": [
    "wrong caption words: 8.40-11.00 \"Her tomatoes were the only ones that Lighthouse\" shows \"lighthouse\" where Whisper heard \"survived\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
@@ -268,8 +268,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.3,
-  "picture_s": 0.14,
+  "check_s": 6.2,
+  "picture_s": 0.16,
   "problems": [
    "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 4 lines); render them from the transcript, or move the subtitles by that much"
   ],
@@ -286,8 +286,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.6,
-  "picture_s": 0.13,
+  "check_s": 6.3,
+  "picture_s": 0.15,
   "problems": [
    "the sound is clipped: 972 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing"
   ],
@@ -305,11 +305,11 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.3,
-  "picture_s": 0.15,
+  "check_s": 7.0,
+  "picture_s": 0.18,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 5.5-8.6 s inside the video; cut the gap out, or put sound under it",
-   "the sound stops abruptly at 5.54 s while it is still loud, 14 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
+   "the sound stops abruptly at 5.54 s while it is still loud, 15 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
   "picture": [
    "single colour, with no colour clip, title card or fade there: black for 3.0 s at 5.57-8.57 s",
@@ -325,8 +325,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 3,
-  "check_s": 6.2,
-  "picture_s": 0.13,
+  "check_s": 7.1,
+  "picture_s": 0.15,
   "problems": [],
   "picture": [],
   "video": "ocean/clean.mp4"
@@ -339,8 +339,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 3,
-  "check_s": 6.0,
-  "picture_s": 0.14,
+  "check_s": 6.7,
+  "picture_s": 0.16,
   "problems": [],
   "picture": [],
   "video": "ocean/external-clean.mp4"
@@ -355,8 +355,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.0,
-  "picture_s": 0.13,
+  "check_s": 6.9,
+  "picture_s": 0.15,
   "problems": [
    "video clip 1: the edge at 7.81 cuts into 'light.', which sounds from 7.64 to 8.17"
   ],
@@ -373,8 +373,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.0,
-  "picture_s": 0.13,
+  "check_s": 6.5,
+  "picture_s": 0.16,
   "problems": [
    "the sound stops abruptly at 5.36 s while it is still loud, 1 dB below its peak in the half second before: a cut there clips a word or a sound before it fades; move it into a pause"
   ],
@@ -391,8 +391,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.4,
-  "picture_s": 0.13,
+  "check_s": 7.5,
+  "picture_s": 0.15,
   "problems": [
    "wrong caption words: 5.90-9.00 \"Lighthouse have mapped less of the sea floor than the moon.\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
@@ -409,8 +409,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.1,
-  "picture_s": 0.14,
+  "check_s": 7.0,
+  "picture_s": 0.15,
   "problems": [
    "wrong caption words: 5.90-9.00 \"Lighthouse have mapped less of the sea floor than the moon.\" shows \"lighthouse\" where Whisper heard \"light scientists\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
@@ -427,8 +427,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.7,
-  "picture_s": 0.14,
+  "check_s": 6.5,
+  "picture_s": 0.15,
   "problems": [
    "captions are out of time with the speech: they show 1.3 s behind the speech (the median over 4 lines); render them from the transcript, or move the subtitles by that much"
   ],
@@ -445,7 +445,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.2,
+  "check_s": 6.7,
   "picture_s": 0.15,
   "problems": [
    "the sound is clipped: 230 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing"
@@ -464,11 +464,11 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.7,
-  "picture_s": 0.16,
+  "check_s": 7.5,
+  "picture_s": 0.19,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 6.2-9.2 s inside the video; cut the gap out, or put sound under it",
-   "the sound stops abruptly at 6.15 s while it is still loud, 16 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
+   "the sound stops abruptly at 6.15 s while it is still loud, 17 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
   "picture": [
    "single colour, with no colour clip, title card or fade there: black for 3.0 s at 6.17-9.17 s",
@@ -484,8 +484,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 13.7,
-  "picture_s": 0.23,
+  "check_s": 14.7,
+  "picture_s": 0.26,
   "problems": [],
   "picture": [],
   "video": "zh/clean.mp4"
@@ -498,8 +498,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": 0,
-  "check_s": 13.6,
-  "picture_s": 0.25,
+  "check_s": 14.7,
+  "picture_s": 0.27,
   "problems": [],
   "picture": [],
   "video": "zh/external-clean.mp4"
@@ -514,8 +514,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 13.3,
-  "picture_s": 0.22,
+  "check_s": 14.6,
+  "picture_s": 0.26,
   "problems": [
    "video clip 1: the edge at 20.29 cuts into '组。', which sounds from 20.22 to 20.52"
   ],
@@ -532,8 +532,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 13.4,
-  "picture_s": 0.23,
+  "check_s": 14.4,
+  "picture_s": 0.26,
   "problems": [
    "the sound stops abruptly at 15.39 s while it is still loud, 9 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
@@ -550,8 +550,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 13.8,
-  "picture_s": 0.23,
+  "check_s": 15.3,
+  "picture_s": 0.25,
   "problems": [
    "wrong caption words: 15.80-19.10 \"灰周，我们取消了大部分会议\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct them with fix_words"
   ],
@@ -568,8 +568,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 13.4,
-  "picture_s": 0.23,
+  "check_s": 15.1,
+  "picture_s": 0.27,
   "problems": [
    "wrong caption words: 15.80-19.10 \"灰周，我们取消了大部分会议\" shows \"灰\" where Whisper heard \"小 组 第 一\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
   ],
@@ -586,8 +586,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 13.2,
-  "picture_s": 0.24,
+  "check_s": 15.3,
+  "picture_s": 0.27,
   "problems": [
    "captions are out of time with the speech: they show 1.2 s behind the speech (the median over 7 lines); render them from the transcript, or move the subtitles by that much"
   ],
@@ -605,11 +605,11 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 14.0,
-  "picture_s": 0.24,
+  "check_s": 15.6,
+  "picture_s": 0.27,
   "problems": [
    "the sound is clipped: 1056 stretches hit full scale, which is heard as distortion; render it again with the level framx sets, or turn it down before mixing",
-   "the sound stops abruptly at 15.62 s while it is still loud, 11 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
+   "the sound stops abruptly at 15.62 s while it is still loud, 12 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
   "picture": [],
   "video": "zh/loud.mp4"
@@ -625,11 +625,11 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 14.0,
-  "picture_s": 0.25,
+  "check_s": 15.4,
+  "picture_s": 0.47,
   "problems": [
    "dead air: the sound is silent for 3.0 s at 12.9-16.0 s inside the video; cut the gap out, or put sound under it",
-   "the sound stops abruptly at 12.94 s while it is still loud, 25 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
+   "the sound stops abruptly at 12.94 s while it is still loud, 26 dB above a quieter moment in the 0.2 s before: a cut there clips a sound that has just started, such as a word or a breath; end the cut in that quieter moment"
   ],
   "picture": [
    "single colour, with no colour clip, title card or fade there: black for 3.0 s at 12.97-15.97 s",
@@ -645,8 +645,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 5.5,
-  "picture_s": 0.11,
+  "check_s": 6.4,
+  "picture_s": 0.14,
   "problems": [],
   "picture": [],
   "video": "mixed/subtitled.mp4"
@@ -661,8 +661,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.1,
-  "picture_s": 0.11,
+  "check_s": 4.3,
+  "picture_s": 0.12,
   "problems": [
    "video clip 1: French speech at 3.27-6.55 s has no subtitle (\"Bonjour mes amis, le café est prêt et il fait beau aujourd'h\"): add one to the timeline's subtitles, in English"
   ],
@@ -677,8 +677,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 9.1,
-  "picture_s": 0.19,
+  "check_s": 9.4,
+  "picture_s": 0.2,
   "problems": [],
   "picture": [],
   "video": "music/onbar.mp4"
@@ -693,8 +693,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 9.0,
-  "picture_s": 0.19,
+  "check_s": 9.1,
+  "picture_s": 0.2,
   "problems": [
    "audio 1: leaves the song at 16.37 s, between bar lines (nearest bar 15.99 s): end on a bar, or fade out"
   ],
@@ -711,7 +711,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 7.8,
+  "check_s": 7.9,
   "picture_s": 0.14,
   "problems": [
    "the picture stands still for 15.0 s of the 15.5 s (0.0-15.0 s): nothing in the frame changes but the captions, so a viewer has nothing to watch. Give the voice something that moves with it: a waveform overlay ({\"waveform\": \"voices\", \"box\": [x, y, width, height]}, clear of the captions), a new card or picture for each part of what is said, or pictures or footage under the voice that you find or make; or tell the user why the picture stays still"
@@ -731,8 +731,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 7.4,
-  "picture_s": 0.15,
+  "check_s": 7.6,
+  "picture_s": 0.16,
   "problems": [
    "the picture stands still for 15.0 s of the 15.5 s (0.0-15.0 s): nothing in the frame changes but the captions, so a viewer has nothing to watch. Give the voice something that moves with it: a waveform overlay ({\"waveform\": \"voices\", \"box\": [x, y, width, height]}, clear of the captions), a new card or picture for each part of what is said, or pictures or footage under the voice that you find or make; or tell the user why the picture stays still"
   ],
@@ -765,7 +765,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.0,
+  "check_s": 3.9,
   "picture_s": 0.13,
   "problems": [
    "frames are missing: the file has 177 of the 180 frames framx rendered, missing at 5.90-6.00 s. The change made to it after the render dropped them, so the edit ends early or jumps: make that change in the timeline and render again, or redo it keeping every frame"
@@ -783,7 +783,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.1,
+  "check_s": 4.2,
   "picture_s": 0.13,
   "problems": [
    "frames are missing: the file has 176 of the 180 frames framx rendered, missing at 3.00-3.13 s. The change made to it after the render dropped them, so the edit ends early or jumps: make that change in the timeline and render again, or redo it keeping every frame"
@@ -802,7 +802,7 @@
   "right": true,
   "caption_errors_vs_script": null,
   "check_s": 4.4,
-  "picture_s": 1.28,
+  "picture_s": 1.3,
   "problems": [
    "overlay 1 (badge.png) is drawn opaque where its picture is transparent: at 1.40, 3.00, 4.57 s the file shows black there, where the render shows the picture under the overlay. The change made to the file after the render lost the overlay's transparency: make that change in the timeline and render again, or redo it keeping the overlay's alpha"
   ],
@@ -821,8 +821,8 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.5,
-  "picture_s": 1.38,
+  "check_s": 4.6,
+  "picture_s": 1.36,
   "problems": [
    "overlay 1 (badge.png) is drawn opaque where its picture is transparent: at 1.40, 3.00, 4.57 s the file shows black there, where the render shows the picture under the overlay. The change made to the file after the render lost the overlay's transparency: make that change in the timeline and render again, or redo it keeping the overlay's alpha"
   ],
@@ -853,8 +853,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.1,
-  "picture_s": 1.17,
+  "check_s": 4.2,
+  "picture_s": 1.26,
   "problems": [],
   "picture": [
    "transparency: overlay 1 (badge.png) compared with the render in 3 frames: where it is transparent the file differs by up to 1.6 levels, elsewhere by up to 0.7"
@@ -869,8 +869,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.2,
-  "picture_s": 1.21,
+  "check_s": 4.4,
+  "picture_s": 1.22,
   "problems": [],
   "picture": [
    "transparency: overlay 1 (badge.png) compared with the render in 3 frames: where it is transparent the file differs by up to 3.4 levels, elsewhere by up to 2.5"
@@ -885,8 +885,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.6,
-  "picture_s": 1.4,
+  "check_s": 4.7,
+  "picture_s": 1.43,
   "problems": [],
   "picture": [
    "transparency: overlay 1 (badge.png) compared with the render in 3 frames: where it is transparent the file differs by up to 5.4 levels, elsewhere by up to 2.7"
@@ -901,7 +901,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 3.0,
+  "check_s": 3.3,
   "picture_s": 0.1,
   "problems": [],
   "picture": [
@@ -917,7 +917,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 3.5,
+  "check_s": 3.6,
   "picture_s": 0.11,
   "problems": [],
   "picture": [
@@ -934,7 +934,7 @@
   "right": true,
   "caption_errors_vs_script": null,
   "check_s": 4.0,
-  "picture_s": 0.11,
+  "picture_s": 0.1,
   "problems": [],
   "picture": [
    "flicker: the brightness goes up and down frame after frame at 2.00-4.03 s (60 changes of 12 levels on average)"
@@ -981,8 +981,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 4.4,
-  "picture_s": 0.9,
+  "check_s": 4.3,
+  "picture_s": 0.88,
   "problems": [],
   "picture": [
    "text in AI-generated pictures, for review (generated lettering is often misspelt or made up): 'OPEN 24 HUORS' at 0.00-4.00 s in generated.mp4"
@@ -998,7 +998,7 @@
   "right": true,
   "caption_errors_vs_script": null,
   "check_s": 3.6,
-  "picture_s": 0.14,
+  "picture_s": 0.13,
   "problems": [],
   "picture": [
    "opaque overlay with a flat border, no blend and no key: overlay 1 (logo-white.png) at 1.00-5.00 s sits on a flat white ground. If that ground was meant to be transparent, the picture lost its alpha: use a PNG with transparency, ProRes 4444 or WebM with alpha, set blend, or key the colour out with filters"
@@ -1013,7 +1013,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 3.5,
+  "check_s": 3.6,
   "picture_s": 0.1,
   "problems": [],
   "picture": [],
@@ -1042,7 +1042,7 @@
   "right": true,
   "caption_errors_vs_script": null,
   "check_s": 4.1,
-  "picture_s": 0.11,
+  "picture_s": 0.1,
   "problems": [],
   "picture": [
    "exposure jumps at cuts: 3.00 s (2.50-3.50 s): darker, mean luma 0.50 to 0.13"
@@ -1058,7 +1058,7 @@
   "right": true,
   "caption_errors_vs_script": null,
   "check_s": 3.7,
-  "picture_s": 0.14,
+  "picture_s": 0.15,
   "problems": [],
   "picture": [],
   "video": "picture/flashing-graphic.mp4"
@@ -1118,7 +1118,7 @@
   "right": true,
   "caption_errors_vs_script": null,
   "check_s": 3.8,
-  "picture_s": 0.28,
+  "picture_s": 0.29,
   "problems": [],
   "picture": [
    "text contrast (WCAG, the letters with their black outline against the worst tenth of the picture around them); below 3:1 even large text is hard to read: 'Follow for more' 8.4:1 at 1.00-5.00 s"
@@ -1133,7 +1133,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 9.3,
+  "check_s": 9.2,
   "picture_s": 0.29,
   "problems": [],
   "picture": [
@@ -1149,8 +1149,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 11.7,
-  "picture_s": 2.94,
+  "check_s": 11.4,
+  "picture_s": 2.41,
   "problems": [],
   "picture": [
    "exposure jumps at cuts: 3.40 s (2.90-3.90 s): redder by 0.07",
@@ -1167,8 +1167,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 7.4,
-  "picture_s": 0.17,
+  "check_s": 7.6,
+  "picture_s": 0.16,
   "problems": [],
   "picture": [],
   "video": "held-out/1-kinetic-data-bare.mp4"
@@ -1181,7 +1181,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 6.9,
+  "check_s": 7.1,
   "picture_s": 0.14,
   "problems": [],
   "picture": [],
@@ -1197,7 +1197,7 @@
   ],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 8.6,
+  "check_s": 9.2,
   "picture_s": 0.27,
   "problems": [
    "wrong caption words: 0.10-1.00 \"As they went out of the room,\" shows \"as\" where Whisper heard \"after\" (Apple's speech model on this Mac agrees): correct it where it was drawn (with fix_words, if framx drew it) and render again, or tell the user if it is part of the source footage"
@@ -1215,8 +1215,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 18.0,
-  "picture_s": 4.0,
+  "check_s": 18.2,
+  "picture_s": 3.44,
   "problems": [],
   "picture": [
    "exposure jumps at cuts: 5.60 s (5.10-6.10 s): yellower by 0.06",
@@ -1233,8 +1233,8 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 12.7,
-  "picture_s": 2.93,
+  "check_s": 12.5,
+  "picture_s": 2.9,
   "problems": [],
   "picture": [
    "exposure jumps at cuts: 4.57 s (4.07-5.07 s): redder by 0.08; 16.77 s (16.27-17.27 s): brighter, mean luma 0.13 to 0.38",
@@ -1250,7 +1250,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 9.3,
+  "check_s": 9.2,
   "picture_s": 0.32,
   "problems": [],
   "picture": [],
@@ -1278,7 +1278,7 @@
   "kinds": [],
   "right": true,
   "caption_errors_vs_script": null,
-  "check_s": 7.3,
+  "check_s": 7.4,
   "picture_s": 0.15,
   "problems": [],
   "picture": [],
