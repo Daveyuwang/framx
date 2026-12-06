@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import math
+import re
 import subprocess
 import threading
 import time
@@ -14,7 +15,7 @@ import cv2
 import numpy as np
 from mcp import Client
 
-from framx import edit, index, media, motion, render, server
+from framx import edit, index, media, motion, render, server, visual
 from tests.helpers import IsolatedTestCase, make_index
 
 FPS, W, H = 30, 640, 360
@@ -268,11 +269,30 @@ class TestBackground(IsolatedTestCase):
     def test_the_command_line_waits_for_the_measurement(self):
         threading.Timer(3.0, self.release.set).start()
         started = time.time()
-        index.build(self.path)  # as framx index calls it
+        said = index.summary(index.build(self.path))  # as framx index calls it
         self.assertGreaterEqual(time.time() - started, 3.0)
         self.assertTrue((self.folder / "motion.json").exists())
-        self.assertLess(self.meta()["build_seconds"], 3.0)  # the time until the index was ready
+        self.assertLess(self.meta()["build_seconds"], 3.0)  # the time until the transcript and the shots were ready
         self.assertIn("motion_seconds", self.meta())
+        self.assertGreaterEqual(int(re.search(r"\nindexed in (\d+) s$", said)[1]), 3)  # the command's own time
+
+    def test_the_picture_model_first_download_stays_in_index_video(self):
+        """With the extra visual, index_video reads the shots' pictures in the background, except before its model is
+        downloaded: that reading downloads it (about 1.5 GB), and index_video's progress shows it."""
+        self.release.set()
+        readers = []
+
+        def ensure(src, info, folder, shots, cancel=None, report=lambda frac, msg: None):
+            readers.append(threading.current_thread().name)
+            report(0.0, "downloading the picture model")
+        for model, video in ((None, self.path), (self.root, pan_clip(self.media_dir / "pan.mp4"))):
+            said = []
+            with mock.patch.object(visual, "available", return_value=True), mock.patch.object(visual, "ensure", ensure), \
+                    mock.patch.object(visual, "model_path", return_value=model):
+                index.build(video, report=lambda frac, msg: said.append(msg), wait=False)
+                self.settle()
+            self.assertEqual("downloading the picture model" in said, model is None)
+        self.assertEqual(readers, ["MainThread", "framx reading the shots' pictures"])
 
     def test_a_failed_measurement_is_logged_and_the_index_stays_usable(self):
         self.release.set()

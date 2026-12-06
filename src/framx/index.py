@@ -904,8 +904,10 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     language as a code such as "en" or "zh"; None detects it. report(fraction, message) receives progress.
     wait=False returns once the transcript and the tagged shots are ready, as index_video does: the shots'
     measurement and, with the extra visual, the reading of their pictures go on in threads of this process, which
-    cancel also stops; shots and search wait for them. meta's build_seconds is the time until the index is ready
-    either way."""
+    cancel also stops; shots and search wait for them. Only the extra's first use reads the pictures here, so that
+    report shows the download of its model. meta.json's build_seconds is the time until the transcript and the
+    tagged shots were ready either way; the meta returned adds call_seconds, the time this call took, which
+    summary reports."""
     check_cancel(cancel)
     src = Path(video).expanduser().resolve()
     if not src.is_file():
@@ -1018,12 +1020,13 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             report(0.97, "measuring the shots' motion, sharpness and exposure")
         measuring.join()
         check_cancel(cancel)
+    from . import visual
+    if wait or (visual.available() and visual.model_path(download=False) is None):  # first use: report shows the download
         embed_shots(src, info, out, shots, lambda f, msg: report(0.97 + 0.03 * f, msg), cancel)
     else:
-        from . import visual
         background("reading the shots' pictures", src, lambda: visual.ensure(src, info, out, shots, cancel))
     report(1.0, "done")
-    return meta
+    return {**meta, "call_seconds": round(time.time() - started, 1)}
 
 
 def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
@@ -1119,5 +1122,5 @@ def summary(meta: dict) -> str:
     if "respelled" in meta:
         lines.append(f"applied the user's spellings to the existing index: {'; '.join(meta['respelled']) or 'no changes'}")
     else:
-        lines.append("returned the existing index" if meta.get("reused") else f"indexed in {meta['build_seconds']:.0f} s")
+        lines.append("returned the existing index" if meta.get("reused") else f"indexed in {meta['call_seconds']:.0f} s")
     return "\n".join(lines)
