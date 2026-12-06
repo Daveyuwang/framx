@@ -1472,27 +1472,30 @@ def report(out: Path, arms=None):
     from framx import usage
     by_tool = {}
     for arm in arms:  # each run's Claude Code log, joined with the usage log of its own FRAMX_DATA
-        agg, total = {}, 0
+        agg, total, runs = {}, 0, 0
         for r in rows:
             run = out / "runs" / r["run"]
-            if r["arm"] != arm or not (run / "log.jsonl").is_file():
+            if r["arm"] != arm or r["development"] or not (run / "log.jsonl").is_file():
                 continue
             a = usage.attribute(run / "log.jsonl", usage.read(run / ".framx-data" / "usage.jsonl"))
-            total += a["input"]["total"]
+            total, runs = total + a["input"]["total"], runs + 1
             for name, x in a["tools"].items():
-                t = agg.setdefault(name, dict.fromkeys(("calls", "pictures", "added", "reread", "price", "tool_s", "framx_s"), 0))
+                t = agg.setdefault(name, dict.fromkeys(("calls", "pictures", "added", "reread", "price", "tool_s"), 0)
+                                   | {"framx_s": None})  # None: no call of it found in framx's usage logs
                 for k in t:
-                    t[k] += x[k] or 0
+                    if x[k] is not None:
+                        t[k] = (t[k] or 0) + x[k]
         if not agg:
             continue
-        by_tool[arm] = {"input": total, "tools": dict(sorted(agg.items(), key=lambda kv: -kv[1]["reread"]))}
-        print(f"\nBy tool, {arm}: {total / 1e6:.1f} M input tokens; tokens added and re-read are estimates")
+        by_tool[arm] = {"runs": runs, "input": total, "tools": dict(sorted(agg.items(), key=lambda kv: -kv[1]["reread"]))}
+        print(f"\nBy tool, {arm}, {runs} runs of the briefs not used in development: {total / 1e6:.1f} M input tokens; "
+              "tokens added and re-read are estimates; framx min only for calls found in framx's usage logs")
         print("| tool | calls | pictures | tokens added | re-read | share of input | price | tool min | framx min |")
         print("|---|---|---|---|---|---|---|---|---|")
         for name, t in by_tool[arm]["tools"].items():
+            own = "" if t["framx_s"] is None else f"{t['framx_s'] / 60:.1f}"
             print(f"| {name} | {t['calls']} | {t['pictures']} | {t['added']:,} | {t['reread']:,} | "
-                  f"{t['reread'] / total if total else 0:.1%} | ${t['price']:.2f} | {t['tool_s'] / 60:.1f} | "
-                  f"{t['framx_s'] / 60:.1f} |")
+                  f"{t['reread'] / total if total else 0:.1%} | ${t['price']:.2f} | {t['tool_s'] / 60:.1f} | {own} |")
     summary = {}
     for arm in arms:
         mine = [r for r in rows if r["arm"] == arm]
