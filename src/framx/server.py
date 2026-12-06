@@ -978,6 +978,20 @@ def forget(item: Annotated[str, Field(description="the id profile lists, such as
     return fb.forget(item)
 
 
+@tool()
+def ask_to_accept(
+    video: Annotated[str, Field(description="absolute path of a video framx rendered")],
+    problem: Annotated[int, Field(description="the problem's number in your latest check_video report of the video")],
+    why: Annotated[str, Field(description="why you leave it, which the user reads beside it; at most 300 characters")],
+) -> str:
+    """Ask the user to accept a problem check_video found that you leave as it is, with your reason. It only asks:
+    the problem stays, and check_video says NOT READY, until the user accepts it in the framx app (Checks for that
+    clip). Missing frames, lost transparency, distorted sound and wrong, unread or mistimed captions cannot be
+    accepted. Tell the user what you asked."""
+    from .checks import ask
+    return ask(video, problem, why)
+
+
 async def generate(
     folder: Annotated[str, Field(description="absolute path of the material folder next to the output, where the file "
                                              "and its record go")],

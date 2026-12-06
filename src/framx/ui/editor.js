@@ -1644,9 +1644,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
           "Choose what to keep")));
     }
     if (check) {
-      const n = check.findings.length;
+      const n = check.findings.length, accepted = check.accepted || [];
       form.append(h("h2", { class: "status-line" }, h("span", { class: `dot ${n ? "warn" : "ok"}` }),
-        n ? `${plural(n, "issue")} to review` : "Checks passed"));
+        n ? `${plural(n, "issue")} to review` : accepted.length ? `Checks passed, ${plural(accepted.length, "problem")} accepted` : "Checks passed"));
       if (check.notice) form.append(h("p", { class: "notice" }, check.notice));
       const ordered = [...check.findings].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
       for (const issue of ordered) {
@@ -1667,9 +1667,26 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
             if (d.open) ui.openFindings.add(key); else ui.openFindings.delete(key);
           }
         } }, h("summary", {}, issue.title), h("p", { class: "muted small" }, issue.detail),
-          links.length ? h("div", { class: "finding-clips" }, links) : null);
+          links.length ? h("div", { class: "finding-clips" }, links) : null,
+          !issue.asked && issue.scopes?.length ? h("div", { class: "finding-clips" },
+            h("span", { class: "small muted" }, "Or leave it as it is:"), acceptButtons(issue, check)) : null);
         form.append(h("div", { class: "check-issue" },
           details, issueControls(issue)));
+        // The agent may only ask; its reason sits next to the preview, labelled as the agent's.
+        if (issue.asked) form.append(h("div", { class: "notice" }, h("div", {},
+          h("p", {}, h("b", {}, "The agent asks you to accept it. "), `Its reason: “${issue.asked.why}”`),
+          issue.asked.state === "declined" ? h("p", { class: "small muted" }, "You declined. You can still accept it.") : null,
+          h("div", { class: "finding-clips" }, acceptButtons(issue, check),
+            issue.asked.state === "asked" ? h("button", { class: "small", onclick: () => decide(issue, "decline") }, "Decline") : null))));
+      }
+      if (accepted.length) form.append(h("h3", {}, "Accepted by you"));
+      for (const issue of accepted) {
+        const how = issue.scope === "purpose" ? `for clips like “${issue.like}”` : "for this clip";
+        form.append(h("div", { class: "check-issue" },
+          h("details", {}, h("summary", {}, issue.title), h("p", { class: "muted small" }, issue.detail)), issueControls(issue)),
+        h("div", { class: "finding-clips" },
+          h("span", { class: "small muted" }, `Accepted ${how} on ${issue.decided.time}. The check lists it as accepted, not fixed.`),
+          h("button", { class: "small", onclick: () => forgetAccepted(issue) }, "Forget")));
       }
       form.append(h("details", {}, h("summary", {}, "Measurements"),
         h("ul", { class: "report muted" }, check.measurements.map((line) => h("li", {}, line))),
@@ -1686,6 +1703,37 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       form.append(h("button", { disabled: checking || !!ui.busy, onclick: () => refreshCheck(true) },
         checking ? h("span", { class: "spin" }) : null, checking ? "Checking…" : check ? "Check again" : "Check the clip"));
     }
+  }
+
+  function acceptButtons(issue, check) {
+    return [
+      issue.scopes?.includes("clip") ? h("button", { class: "small", onclick: () => decide(issue, "accept", "clip") }, "Accept for this clip") : null,
+      issue.scopes?.includes("purpose") ? h("button", {
+        class: "small", title: `Later clips whose purpose is like “${check.purpose}” keep it too`,
+        onclick: () => decide(issue, "accept", "purpose"),
+      }, "Accept for clips like this") : null,
+    ];
+  }
+
+  async function decide(issue, action, scope) {
+    const { id, version } = server.clip;
+    try {
+      const { check } = await api("exceptions", {
+        clip: id, version, action, scope,
+        key: [issue.kind ?? null, issue.track ?? null, issue.at ?? null, issue.end ?? null, issue.title, issue.detail],
+      });
+      if (server.clip?.id === id && check?.version === server.clip.version) server.clip.check = check;
+      toast(action === "decline" ? "Declined. The problem stays." : "Accepted. The check lists it as accepted, not fixed.");
+    } catch (err) { if (shell.isConnected) toast(err.message, true); }
+    if (shell.isConnected) { drawSide(); drawTabs(); }
+  }
+
+  async function forgetAccepted(issue) {
+    try {
+      await api("forget", { id: issue.exception });
+      toast("Forgotten. The problem is back on the list.");
+    } catch (err) { if (shell.isConnected) toast(err.message, true); }
+    refreshCheck(false);
   }
 
   // ----- timeline & playback sync -----

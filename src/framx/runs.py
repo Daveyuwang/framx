@@ -202,6 +202,8 @@ def label(tool: str, a: dict) -> tuple[str, str]:
         return f"Remembering: {what}", f"Remembered: {what}"
     if tool == "forget":
         return f"Forgetting {a.get('item', 'a preference')}", f"Forgot {a.get('item', 'a preference')}"
+    if tool == "ask_to_accept":  # the user answers in Checks
+        return "Asking you to accept a problem the check found", "Asked you to accept a problem the check found"
     # the agent's own tools: searching, fetching, running commands, writing files, other MCP servers
     if tool == "WebSearch":
         return f"Searching the web for “{a.get('query', '')}”", f"Searched the web for “{a.get('query', '')}”"
@@ -514,7 +516,8 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     disabled = set(LOOP)
     disabled.update(t.strip() for t in os.getenv("FRAMX_DISABLED_TOOLS", "").split(",") if t.strip())
     if proposal:
-        disabled.update(("render", "adopt", "fix_words", "feedback", "remember", "forget", "generate", "framx_app_action"))
+        disabled.update(("render", "adopt", "fix_words", "feedback", "remember", "forget", "ask_to_accept", "generate",
+                         "framx_app_action"))
     run_env = {"FRAMX_NONINTERACTIVE": "1", "FRAMX_DISABLED_TOOLS": ",".join(sorted(disabled)),
                "FRAMX_DATA": str(feedback.data_dir().resolve()), "FRAMX_CACHE": str(edit.cache_dir().resolve())}
     if agent == "claude":
