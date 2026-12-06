@@ -183,9 +183,12 @@ class TestExport(IsolatedTestCase):
         pixels = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(out), "-frames:v", "1",
                                           "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
         picture = np.frombuffer(pixels, np.uint8).reshape(480, 640, 3)
-        top = np.flatnonzero(picture.mean(axis=(1, 2)) > 12)[0]
+        rows = np.flatnonzero(picture.mean(axis=(1, 2)) > 12)
+        top, height = rows[0], rows[-1] - rows[0] + 1
         self.assertEqual(top, 72)
-        self.assertEqual(transform.get("position"), f"0.0000 {(60 - top) / 480 * 100:.4f}")
+        self.assertEqual(height, 360)
+        offset = (480 - height) / 2 - top
+        self.assertEqual(transform.get("position"), f"0.0000 {offset / height * 100:.4f}")
 
     def test_voice_from_a_video_uses_only_its_audio_stream(self):
         out = self.root / "voice.mp4"

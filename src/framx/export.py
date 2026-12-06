@@ -78,8 +78,7 @@ def grab(path: str, t: float, dest: Path):
 
 
 def picture_transform(c: dict, src: dict, size, caption_block) -> dict:
-    """Place a fitted picture clear of captions or scale it to fill the frame around its focus point.
-    FCPXML positions are percentages of the output height, right and up."""
+    """Place a fitted picture clear of captions or scale it to fill the frame around its focus point."""
     W, H = size
     sw, sh = src["width"], src["height"]
     if not sw or not sh:
@@ -88,8 +87,9 @@ def picture_transform(c: dict, src: dict, size, caption_block) -> dict:
         if caption_block and c["fit"] in ("pad", "blur"):
             _, top, _, height = render.placed_region((sw, sh), size, caption_block)
             dy = (0.5 - top - height / 2) * 100
-            if abs(dy) > 0.01:
-                return {"position": f"0.0000 {dy:.4f}"}
+            if height and abs(dy) > 0.01:
+                # Resolve applies position in percent of the fitted picture height.
+                return {"position": f"0.0000 {dy / height:.4f}"}
         return {}
     fill, fit = max(W / sw, H / sh), min(W / sw, H / sh)
     scale = fill / fit

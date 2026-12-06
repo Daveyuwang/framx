@@ -7,12 +7,12 @@
     "url": "https://github.com/Daveyuwang/framx",
     "source": "github"
   },
-  "version": "0.4.3",
+  "version": "0.4.4",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "framx",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "runtimeHint": "uvx",
       "transport": {"type": "stdio"},
       "packageArguments": [{"type": "positional", "value": "mcp"}]

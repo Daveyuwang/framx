@@ -1,6 +1,6 @@
 {
   "name": "framx",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "An editing bench for agents on this Mac: cut clips by what is said, lay music under them, cut footage to the beat. The framx tools, and /framx to open the framx app or make a clip.",
   "author": {"name": "framx"},
   "license": "Apache-2.0",

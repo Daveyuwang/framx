@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.4 (2026-12-06)
 
 **Export**
-- FCPXML now keeps the picture out of narration taken from a video file, writes an explicit scale for focused crops and held frames, and preserves the vertical placement of padded pictures around captions. A native import in DaVinci Resolve 21.2.1 confirmed the audio-only narration and crop fixes.
+- DaVinci Resolve now imports narration from a video file as audio only. Focused crops and held frames fill the canvas, and padded pictures keep the vertical offset that framx uses for captions. In a 640 × 480 FCPXML timeline, Resolve 21.2.1 matched both picture edges on all 78 frames before the dissolve. The 0.4.3 export placed the picture 12 pixels too high.
 
 ## 0.4.3 (2026-12-05)
 
