@@ -430,10 +430,21 @@ class App:
         with self._waiter_lock:
             self._waiters.pop((clip_id, eid), None)
 
+    def _review_waiters(self, clip_id: str, eid: str | None) -> list:
+        """The live waiters a review of this clip can reach. Call with the waiter lock held."""
+        now = time.monotonic()
+        return [event for (cid, key), (event, expires) in self._waiters.items()
+                if cid == clip_id and (not eid or key == eid) and expires > now]
+
+    def reviewing(self, clip_id: str, eid: str | None = None) -> bool:
+        """Whether an agent waits for this review to end, so the editor offers Done reviewing."""
+        with self._waiter_lock:
+            hits = self._review_waiters(clip_id, eid)
+            return len(hits) == 1 and not hits[0].is_set()
+
     def notify_done(self, clip_id: str, eid: str | None = None) -> int:
         with self._waiter_lock:
-            hits = [event for (cid, key), (event, expires) in self._waiters.items()
-                    if cid == clip_id and (not eid or key == eid) and expires > time.monotonic()]
+            hits = self._review_waiters(clip_id, eid)
             if len(hits) != 1 or hits[0].is_set():
                 return 0
             hits[0].set()
@@ -590,7 +601,7 @@ def handler(app: App):
                     return self.send_json({"done": done})
                 c = clip(rid)
                 if sub is None:
-                    return self.send_json(clip_state(rid))
+                    return self.send_json({**clip_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
                 if sub == "video":
                     return self.file(c["output"])
                 if sub == "thumb":  # the rendered video at a time, by default near its start
@@ -624,7 +635,7 @@ def handler(app: App):
                             # Rendering and the review log have already succeeded. Retry just the check.
                             r["check_error"] = str(err)
                     r["state"] = clip_state(rid)
-                    app.notify_done(rid, body.get("eid"))
+                    r["notified"] = app.notify_done(rid, body.get("eid"))
                     return self.send_json(r)
                 if sub == "done" and post:
                     body = self.body()

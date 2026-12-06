@@ -36,9 +36,19 @@ To verify the checks flow, start with a fresh sample before indexing it. Render 
 - **Undo a trim.** In Clips, change the colour clip's length from 3 s to 1.5 s. Click **Undo** directly from the field. Its length should return to 3 s and **Save and render** should be disabled. **Redo** should restore 1.5 s and a draft total of 6.5 s. Undo again before the next step.
 - **Check an edit.** Remove the colour clip and choose **Save and check** in Checks. Confirm **Checks passed**, then reopen the clip from the **Checks passed** filter. Its API state should show a 5 s duration, an empty `check.findings` list and one new history entry.
 
+## The card in a chat
+
+In a host that supports MCP Apps, `review` also returns a card ([`review-card.html`](../../../../src/framx/ui/review-card.html)). Check it in a real host: ask an agent there to call `review` on a rendered clip, and restart the agent's framx server first, since the server keeps the card it started with. In Claude's desktop app, check a changed card in a new session: the app keeps the card's page for the whole session.
+
+- **A host that passes the card's requests on.** Moving over the picture or the strip steps through the clip with a time label, **Open in editor** opens the app, and **Done reviewing** ends with "Review sent back to your agent."
+- **Claude's desktop app, Code tab (seen 2026-12-06).** It draws the card but passes none of its requests to a local server such as framx (they fail with "IPC not available for MCP tool call"), and opens `https` links only. The strip is a still map of the cut, **Open in editor** shows the address to copy, and **Done reviewing** sends "I'm done reviewing <name>." to the chat. The editor still opens once, in the browser, from the `review` call itself.
+
 ## Gotchas
 
 - Open the full address with `?k=` once: it sets a cookie. A bare `http://127.0.0.1:PORT/` answers 403.
 - The page redraws after each change, so a handle found before a click is stale. Find `Save and render` again after `Remove`.
+- A row shows `Play from here`, `Move up`, `Move down` and `Remove` on hover, keyboard focus or selection. They stay in the page, so find them by name. Click a row to select it and see its transition and speed.
+- Settings groups its controls into sections that open and close. **Show audio track** and **Show end card** open the section they need.
+- While an agent waits on the review and nothing is edited, the top bar shows `Done reviewing` in place of `Save and render`.
 - `feedback` shows a review once. A second call says `no new review`, so capture the first.
 - Removing the only passage fails with "keep at least one clip".

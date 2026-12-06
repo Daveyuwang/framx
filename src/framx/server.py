@@ -797,6 +797,7 @@ def framx_app_action(
     video: str | None = None,
     id: str | None = None,
     eid: str | None = None,
+    scrub: bool = False,
 ) -> CallToolResult:
     """App-only callback for the framx Review MCP App card (hidden from models)."""
     if action == "done":
@@ -806,7 +807,8 @@ def framx_app_action(
         response = httpx.post(endpoint, headers={"X-Framx-Key": key}, json={"eid": eid}, trust_env=False)
         response.raise_for_status()
         n = response.json()["notified"]
-        return CallToolResult(content=[TextContent(type="text", text=f"Review marked done ({n} waiter notified).")])
+        return CallToolResult(content=[TextContent(type="text", text=f"Review marked done ({n} waiter notified).")],
+                              structured_content={"notified": n})
     if action == "confirm":
         if not id:
             raise ValueError("id is required for confirm")
@@ -817,7 +819,7 @@ def framx_app_action(
             raise ValueError("id is required for forget")
         msg = fb.forget(id)
         return CallToolResult(content=[TextContent(type="text", text=msg)])
-    payload = review_card_payload(video, eid=eid)
+    payload = review_card_payload(video, eid=eid, scrub=scrub)
     if payload.get("clip"):
         payload["editor_url"] = _editor_url(payload["clip"]["output"], eid)
     return CallToolResult(content=[TextContent(type="text", text=f"Loaded {payload['clip']['name']}" if payload.get("clip") else "No clips")],

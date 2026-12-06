@@ -17,9 +17,13 @@ The app runs Claude Code, Codex, OpenCode or DeepSeek Harness through its instal
 
 The app serves the review page on the Mac’s loopback address. With no agent connected you can still open existing renders for review. To edit from a chat or terminal, see the [setup guide](setup.md) and [command reference](tools.md).
 
+### Review from a chat
+
+When an agent in a chat calls `review`, it opens the clip in the app. A chat that supports MCP Apps also shows a card with a frame of the clip, its length and shape, and the check result. **Open in editor** opens the clip in the app, and **Done reviewing** tells the agent you are finished. Claude’s desktop app does not pass the card’s requests to framx, so there **Done reviewing** posts “I’m done reviewing” and the clip’s name as a chat message.
+
 ## Review the timeline
 
-![A montage cut from three files with beat markers, song sections and a music waveform beneath the video track](montage.png)
+![A film cut from four files, open in the editor: the clips, an overlay drawn in code, captions, two voice tracks, and the music with beat markers and section letters](editor.png)
 
 The timeline aligns the video, captions, titles, original audio, voice-overs and music. Waveforms show the tracks as mixed. Beat markers and section letters show where a cut falls in the song.
 
@@ -47,7 +51,7 @@ After a save, choose which changes to remember. **What framx remembers** lists s
 
 - **Platform defaults.** A LinkedIn review can set the aspect ratio, caption style, music level, end card or target length for the next LinkedIn clip. Purposes without a platform match by their wording.
 - **Editorial preferences.** The agent reads review changes through `feedback`. A rule it infers stays tentative until a second video supports it or you confirm it. framx can also ask what a platform’s clips should keep and how long they should be.
-- **Reference cuts.** Mark a saved edit as a **Reference** or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.
+- **Reference cuts.** Choose **Use as reference** under **Settings** for a saved edit, or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.
 
 Each save records the word-level edit distance between the old and new cuts, plus changes to settings, captions, clips, sound and text. This *edit cost*, adapted from PRELUDE, measures how much revision a cut needed. [PRELUDE](https://arxiv.org/abs/2404.15269) · [Memory evaluation](../eval/README.md#review-memory)
 

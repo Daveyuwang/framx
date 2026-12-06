@@ -1,0 +1,151 @@
+# Design guidelines
+
+[Project home](../README.md) · [Architecture](ARCHITECTURE.md) · [Editing guide](README.md)
+
+framx has two interfaces: the local app (`framx app`) and the review card an agent shows in its chat. This page states the rules both follow, so a later change looks and behaves like the rest. Colours, sizes and timings are defined once, in the `:root` block of [`app.css`](../src/framx/ui/app.css). This page names them and says when to use them. A change that needs to break a rule changes the rule here in the same commit.
+
+## Principles
+
+1. **The words lead.** A spoken clip is shown as the words it plays, and changing the words changes the cut. Clips without speech show their picture and their times.
+2. **Show the agent's work.** The user sees what the agent chose, in plain steps with the time each took, in the same script and timeline they edit afterwards.
+3. **Review is one step away, never in the way.** A finished clip plays first. Checks, settings and what framx learns wait in the side panel.
+4. **Nothing is learned without consent.** framx asks before it keeps a preference, and the user can read and forget everything it keeps.
+5. **Local first.** The interface says exactly what leaves the Mac.
+6. **One job per surface.** Each screen and each card answers one question and has one primary action.
+
+## Where things go
+
+The editor uses the layout that transcript editors share: script on the left, picture in the centre, a side panel on the right and a timeline along the bottom. Each region has one kind of content.
+
+| Region | Holds | Keep out |
+| --- | --- | --- |
+| Top bar | Where you are, undo and redo, the one action that commits | Settings and anything about the draft's timing |
+| Script | What plays, as words or pictures, in order | Settings for the whole clip |
+| Stage | The picture, plus a notice when the picture is out of date | Controls |
+| Timeline bar | Transport, the state of the draft, actions at the playhead | Anything that is not about time |
+| Tracks | One track per kind of thing in the edit, and only the tracks the edit has | Empty tracks |
+| Side panel | Assistant, Settings, Checks | A fourth tab without a job of its own |
+
+- **A control sits beside the thing it changes.** The transport is on the timeline bar, on the editor's column grid, so the play button stays centred under the picture.
+- **One violet button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
+- **New controls go into an existing region.** A new setting becomes a row in a Settings section, or a new section when none fits.
+- **Pages are one centred column**: 1180px for Home, 760px for forms and lists. A page has one `h1` and a one-sentence description under it.
+
+## Keep the resting state quiet
+
+At rest a screen shows its content and one primary action. Controls appear when the user points at the thing they act on.
+
+- **Row tools appear on hover, keyboard focus and selection.** Play from here, Move up, Move down and Remove keep their space while hidden, so nothing shifts when they fade in. Screens without hover show them always. A removed row keeps Restore visible.
+- **An item's options show only while it is selected.** A row whose transition or speed is not the default says so in its head line ("Fade 0.5 s, 1.5x"), so no setting is invisible.
+- **Settings is an inspector.** Each section is a native `details` element. Closed, it shows its current value in one line ("9:16, cropped", "2 tracks", "None"), and the line updates as the user types. The app remembers which sections are open. A link that needs a control ("Show audio track 1") opens its section and focuses the control.
+- **Frequency decides visibility.** A control used in most sessions is visible. One used sometimes lives in a section or on the selected row. A rare one, or one that is hard to express as a control, is a request to the agent in the composer.
+- **A new visible control has to earn its place.** Before adding one to a resting state, name the control it outranks or replaces.
+- **Nothing moves under the pointer.** Selection happens on click or keyboard focus, never on mousedown. A menu opens beside the thing clicked, after the layout has settled.
+- **Edits happen in place.** A popover holds a short list of actions for one word or one item. The only confirmation dialog is the browser's own, when leaving unsaved work.
+
+## State and feedback
+
+- **The draft's state has one home.** Unsaved changes show on the timeline bar ("Unsaved changes, about 21.4 s") and as a "Saved video" chip on the player. They enable the primary button and add **Discard** to the top bar.
+- **A button reports its own progress.** A button that starts work shows a spinner and the verb ("Rendering…") in place and stays disabled until the work ends. A toast then repeats the action in the past tense ("Rendered."). A failure says what went wrong and what to do next.
+- **Agent state is explicit.** "Your agent is waiting" shows in the top bar only while an agent waits for this review. A save tells the agent, and the toast says so.
+- **An empty state invites one action**, in a sentence ("Describe a change and an agent makes it, for example…").
+- **Colour never carries a state alone.** Green (done, ready), amber (unsure, warning) and red (error) come with words or a mark.
+- **Undo covers every edit in the draft**, typed fields included. Focus stays on the history buttons after an undo or a redo.
+
+## Visual system
+
+The interface is dark only. Depth comes from four stepped surfaces and 1px hairlines.
+
+| Tokens | Use |
+| --- | --- |
+| `--bg` | The page, the top bar, panes and the timeline band |
+| `--panel` | Panels, fields, track lanes and the selected row |
+| `--raised` | Buttons, the selected tab, messages, menus and toasts |
+| `--hover` | Hover fills |
+| `--line`, `--line-strong` | Dividers between regions and rows, and the borders of controls |
+| `--ink`, `--muted`, `--faint` | Primary text, secondary text and the quietest text |
+| `--violet`, `--violet-hover`, `--violet-soft`, `--violet-line`, `--violet-text` | Choice, the action that commits, focus, links, progress and the video track |
+| `--green`, `--green-text` | Sound tracks, done and ready |
+| `--amber`, `--red` and their `-soft` fills | Unsure and warnings, errors |
+| `--stage` | The ground behind the picture |
+
+- **One accent.** Violet marks what is chosen, the action that commits, focus and progress. No surface turns violet for decoration.
+- **Tracks keep their colours.** Video is violet, text over the video is the violet wash, captions are grey and every sound track is green, in every state.
+- **One shadow.** `--pop` belongs to layers that float over content: the word menu, toasts and the status chip. Panels, rows and buttons stay flat.
+- **One typeface.** Inter, on whole-pixel sizes from 10 to 24px: 14px body, 13px labels, 15px script words. Every time, length and count uses tabular numerals (`.num`).
+- **Radii follow size.** 4px for blocks on tracks and word highlights, 6px (`--r-sm`) for rows and options, 8px (`--r`) for controls, panels and menus.
+- **Controls are 32px tall**, small ones 26px, row tools 22px.
+- **Text contrast is at least 4.5:1** against its own background. `--faint` passes on `--bg`, `--panel` and `--raised` only. On `--hover` or `--violet-soft`, use `--ink` or `--violet-text`.
+- **New values become tokens.** Add the token to `:root` and a line to this page. Do not write a new colour, radius or shadow at the point of use.
+
+## Words
+
+- **Name things by what the user sees**, never by how the code is built: "clip", "passage", "end card", "reference cut".
+- **A button says what happens when it is pressed**: **Save and render**, **Export project**, **Use as reference**. The same words carry through the flow: **Export project** shows "Exporting…" while it works and "Exported" in its section's summary.
+- **Sentence case, no exclamation marks.** An error states the fact and the fix and does not apologise.
+- **"framx" is lowercase everywhere**, also at the start of a sentence. Interface copy is English.
+- **Commas join metadata**: "20.9 s, 9:16, Today 05:04 AM". The interface never uses the middle dot as a separator. Breadcrumb levels join with " / ".
+- **Times have fixed formats**: "0:13" for a place in a source, "0:09.0" for a place in the clip, and "9.2 s" for a length, with a space before the unit.
+- **Progress and file pickers end with the ellipsis character**: "Rendering…", "Choose a file…".
+- **Icons stand alone only for play, undo, redo, move up, move down and Show in Finder.** Each carries an `aria-label` and a `title`, and the title names the shortcut ("Undo (Cmd+Z)").
+
+## Motion
+
+- State changes take 150 to 200ms on `--ease`.
+- The live pick is the one authored sequence: while the agent plans, its passages light up one at a time and their clips grow on the video track.
+- The spinner, the skeleton and the meter show progress.
+- Under `prefers-reduced-motion`, transitions and animations drop to 1ms and the live pick appears whole.
+- Nothing animates for decoration: no motion on load, on scroll or on hovering content.
+
+## Keyboard, touch and narrow screens
+
+- **Everything works from the keyboard**, word-level editing included. Tab order follows reading order, and `:focus-visible` draws a 2px `--violet-text` outline.
+- **Focus stays with the thing acted on.** A moved row keeps focus on its Move button, Remove leaves focus on Restore, and Escape closes a menu and returns focus to its word.
+- **Native elements come first**: `button`, `select`, `details`, `input type=range`. ARIA roles are for patterns without a native element, such as the tabs.
+- **Shortcuts mirror visible controls.** Space plays and pauses, the arrow keys step one second (a thirtieth with Shift), Cmd+Z and Shift+Cmd+Z undo and redo, and Cmd+Enter sends to the agent.
+- **Touch gets larger targets.** Coarse pointers get 32px row tools and 44px section headers.
+- **Three widths matter.** At 1100px the side columns narrow. At 900px the editor becomes one column: picture, timeline, a tab bar, then the chosen pane. At 560px some buttons keep their icon and drop their text, with the name kept for assistive technology.
+
+## The review card
+
+After a render the agent shows a card in its chat ([`review-card.html`](../src/framx/ui/review-card.html), an MCP App).
+
+- **One clip per card.** It answers three questions in order: what was made (picture, name, purpose, length, shape), whether it is ready (checks passed, or up to three issues with their times), and what to do next.
+- **Two actions.** **Open in editor** is the primary one and **Done reviewing** ends the review. The card never edits. Editing happens in the app.
+- **The host owns the structure, framx owns the accent.** Surfaces, borders, text colours, the radius and the font come from the host's style variables, with framx's values as fallbacks, so the card follows the host's light and dark themes. The violet action, the focus ring and the dark stage behind the picture are framx's in every host.
+- **It fits a chat column from 320px.** A portrait clip stands beside its text at every width, a landscape clip from 540px.
+- **No inner scrolling, tabs or nested cards.** What does not fit goes to the editor ("and 2 more in the editor").
+- **The picture scrubs** where the host passes the card's requests on. The pointer or the arrow keys move through the clip on the picture and on the strip under it, and an issue row jumps to its time.
+- **It works with what the host allows.** Some hosts draw the card but do not pass its requests to framx, and open `https` links only. There the strip is a still map of the cut with no time label, **Open in editor** shows the address to copy, and **Done reviewing** sends "I'm done reviewing <name>." as a chat message. A request to framx gives up after a few seconds, and no control waits on one.
+- **It is self-contained.** Styles and script are inline, frames arrive as data through the app's own tool, and the card requests nothing from the network.
+- **It confirms in place.** After **Done reviewing** the button keeps focus and shows a tick, and a line says "Review sent back to your agent.", or "Passed to the chat. Continue there." in a host that takes the chat message.
+
+## Making a change
+
+Before:
+
+1. Name the surface and the one job the change serves.
+2. Find the existing pattern (row, section, popover, toast, notice) and use it. A new pattern needs a shipped product that uses it, tried by hand.
+3. Place the control by the frequency rule.
+
+After, in a running app (see the recipes in [`.claude/skills/verify-framx/features`](../.claude/skills/verify-framx/features/README.md)):
+
+- At rest, the screen shows its content and one violet button, and nothing new competes with them.
+- Every state the change touches is drawn: empty, loading, unsaved, saving, failed, agent waiting, removed, selected, playing.
+- With the keyboard alone, the control can be reached and used, and focus lands where the next key press is useful.
+- The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
+- Reduced motion is honoured, and each new colour pair passes 4.5:1.
+- `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol` pass.
+- This page and the recipes change with the code when a rule or a control's name changes.
+
+## References
+
+The patterns follow shipped products and platform guidance.
+
+- Script, picture and side panel: [Descript's editor](https://help.descript.com/descript-tour/the-editor-interface). Tools on the selection: [Descript's selection toolbar](https://help.descript.com/descript-tour/selection-toolbar).
+- Inspector sections with a value in the header: [Final Cut Pro's inspector](https://support.apple.com/guide/final-cut-pro/work-with-built-in-effects-verfc8a4bdc/mac) and Apple's [disclosure controls](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls).
+- Showing less at rest: Nielsen Norman Group on [progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) and [accordions on desktop](https://www.nngroup.com/articles/accordions-on-desktop/).
+- One primary action: Apple's [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) and Carbon's [button usage](https://carbondesignsystem.com/components/button/usage/).
+- Transport on the timeline: DaVinci Resolve's [cut page](https://www.blackmagicdesign.com/products/davinciresolve/cut).
+- The composer: AI Elements' [prompt input](https://elements.ai-sdk.dev/components/prompt-input).
+- The review card: the [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) and Claude's [design guidelines for MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/design-guidelines.md).

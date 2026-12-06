@@ -153,7 +153,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
 
   const scroller = h("div", { class: "tl-scroll" }, h("div", { class: "tl-inner", style: { minWidth: `${width + 68}px` } }, rulerEl, tracks));
   const prevLeft = container.querySelector(".tl-scroll")?.scrollLeft || 0;
-  container.replaceChildren(h("div", { class: "tl-head" }), scroller);
+  container.replaceChildren(scroller);
   scroller.scrollLeft = prevLeft;
   if (growing.length) {
     void scroller.offsetWidth;
@@ -162,24 +162,23 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   return { span, tlDrawn: clip ? 0 : segs.length, derived };
 }
 
-export function renderTimelineHead({ container, clip, draft, live, plan, shownPicks, stage, target }) {
-  const head = container.querySelector(".tl-head");
-  if (!head) return;
-  const derived = clip && draft ? deriveTimeline(clip, draft) : null;
-  const planned = live === "plan" && plan
-    ? plan.clips.reduce((t, c) => t + c.d, 0)
-    : (shownPicks || []).reduce((t, [s, e]) => t + e - s, 0);
-  const total = clip ? clip.duration : planned;
-  const parts = [h("b", { class: "num" }, secs(total)), target ? h("span", { class: "num" }, `of ${secs(target)}`) : null];
-  if (!clip && (shownPicks?.length || plan)) {
-    parts.push(h("span", {}, (live === "plan" ? plan.stage : stage) === "rough" ? "rough, not rendered yet" : "planned, not rendered yet"));
+// What the bar above the tracks says beside the transport: the target, how far a live edit has come, and the music's grid.
+export function renderTimelineHead({ head, container, clip, live, plan, shownPicks, stage, target }) {
+  const parts = [];
+  if (clip) {
+    if (target) parts.push(h("span", { class: "num" }, `Target ${secs(target)}`));
+  } else {
+    const planned = live === "plan" && plan
+      ? plan.clips.reduce((t, c) => t + c.d, 0)
+      : (shownPicks || []).reduce((t, [s, e]) => t + e - s, 0);
+    parts.push(h("b", { class: "num" }, secs(planned)), target ? h("span", { class: "num" }, `of ${secs(target)}`) : null);
+    if (shownPicks?.length || plan) {
+      parts.push(h("span", {}, (live === "plan" ? plan.stage : stage) === "rough" ? "rough, not rendered yet" : "planned, not rendered yet"));
+    }
   }
   const music = clip?.audio.find((a) => a.tempo);
   if (music) {
     parts.push(h("span", { class: "num" }, `${Math.round(music.tempo)} BPM, lines mark the ${container.querySelector(".beat:not(.bar)") ? "beats" : "bars"}${music.parts.length > 1 ? ", letters its parts" : ""}`));
-  }
-  if (derived?.dirty) {
-    parts.push(h("span", { class: "over num" }, `unsaved changes, about ${secs(derived.total)} total`));
   }
   head.replaceChildren(...parts.filter(Boolean));
 }

@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>framx Review</title>
+<style>
+  /* The card takes the host's colours and type where the host sends them, and framx's own otherwise.
+     The violet and the dark stage behind the picture are framx's in every host. */
+  :root {
+    color-scheme: light dark;
+    --fx-surface: #1A1B1F; --fx-line: #2A2B32; --fx-line-strong: #383944;
+    --fx-ink: #E6E6EA; --fx-muted: #A0A0AA; --fx-faint: #8A8A95;
+    --fx-ok: #6FD3A8; --fx-warn: #F2B64A; --fx-bad: #FF8178; --fx-accent-text: #B9A9FF;
+  }
+  :root[data-theme=light] {
+    --fx-surface: #FFFFFF; --fx-line: #E4E4E9; --fx-line-strong: #D0D0D8;
+    --fx-ink: #1B1B1F; --fx-muted: #5F5F6B; --fx-faint: #6E6E7A;
+    --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #5B3FD9;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]) {
+      --fx-surface: #FFFFFF; --fx-line: #E4E4E9; --fx-line-strong: #D0D0D8;
+      --fx-ink: #1B1B1F; --fx-muted: #5F5F6B; --fx-faint: #6E6E7A;
+      --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #5B3FD9;
+    }
+  }
+  :root {
+    --surface: var(--color-background-primary, var(--fx-surface));
+    --line: var(--color-border-tertiary, var(--fx-line));
+    --line-strong: var(--color-border-secondary, var(--fx-line-strong));
+    --ink: var(--color-text-primary, var(--fx-ink));
+    --muted: var(--color-text-secondary, var(--fx-muted));
+    --faint: var(--color-text-tertiary, var(--fx-faint));
+    --ok: var(--color-border-success, var(--fx-ok));
+    --warn: var(--color-border-warning, var(--fx-warn));
+    --bad: var(--color-text-danger, var(--fx-bad));
+    --hover: color-mix(in srgb, var(--ink) 7%, transparent);
+    --accent: #7556F5; --accent-hover: #6A4BE8; --accent-text: var(--fx-accent-text);
+    --stage: #0C0D0F;
+    --r: var(--border-radius-md, 8px);
+    --small: var(--font-text-xs-size, 12px);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: transparent; }
+  body {
+    padding: 1px; color: var(--ink);
+    font: 400 var(--font-text-sm-size, 14px) / var(--font-text-sm-line-height, 1.4) var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--accent); color: #fff; }
+  :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  p, h1, ul { margin: 0; }
+  ul { padding: 0; list-style: none; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* A portrait clip stands beside its text at every width, a landscape one from 540px. There the actions end
+     level with the picture's lower edge, and the line that answers them sits beside the strip. */
+  .card {
+    display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 16px; max-width: 640px; padding: 14px; container-type: inline-size;
+    background: var(--surface); border: var(--border-width-regular, 1px) solid var(--line); border-radius: var(--border-radius-xl, 12px);
+  }
+  .media { margin-bottom: 12px; }
+  .note { margin-top: 8px; }
+  .card[data-shape=tall] { grid-template-columns: clamp(96px, 28%, 148px) minmax(0, 1fr); }
+  .card[data-shape=tall] .media { grid-row: 1 / span 2; margin-bottom: 0; }
+  .card[data-shape=tall] .body { align-self: start; min-height: calc(clamp(96px, 28cqw, 148px) * var(--h) / var(--w)); }
+  .card[data-shape=tall] .note { grid-column: 2; margin-top: 4px; }
+  @media (min-width: 540px) {
+    .card[data-shape=wide] { grid-template-columns: minmax(0, 11fr) minmax(264px, 9fr); }
+    .card[data-shape=wide] .media { grid-row: 1 / span 2; margin-bottom: 0; }
+    .card[data-shape=wide] .body { align-self: start; min-height: calc(min(100cqw - 280px, (100cqw - 16px) * 0.55) * var(--h) / var(--w)); }
+    .card[data-shape=wide] .note { grid-column: 2; margin-top: 4px; }
+  }
+
+  /* the picture, and under it the cut: one bar per clip, a tick per issue */
+  .media { min-width: 0; }
+  .frame { position: relative; aspect-ratio: var(--w, 16) / var(--h, 9); background: var(--stage); border-radius: var(--r); overflow: hidden; touch-action: pan-y; }
+  .frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--border-width-regular, 1px) var(--line); pointer-events: none; }
+  .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+  .frame .still { visibility: hidden; }
+  .frame .still.on { visibility: visible; }
+  .time {
+    position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 5px; background: rgb(12 13 15 / 0.78); color: #fff;
+    font-size: var(--small); line-height: 1.5; opacity: 0; transition: opacity 120ms ease-out; pointer-events: none;
+  }
+  .strip { position: relative; height: 14px; margin-top: 6px; border-radius: 4px; cursor: pointer; touch-action: pan-y; }
+  .strip i { position: absolute; display: block; }
+  .seg { top: 4px; height: 6px; border-radius: 3px; background: var(--accent); }
+  .seg.plain { background: color-mix(in srgb, var(--accent) 42%, var(--surface)); }
+  .mark { top: 1px; bottom: 1px; width: 3px; margin-left: -1.5px; border-radius: 1.5px; background: var(--warn); box-shadow: 0 0 0 1.5px var(--surface); }
+  .head { top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface); opacity: 0; transition: opacity 120ms ease-out; pointer-events: none; }
+  .scrubbing .time, .scrubbing .head { opacity: 1; }
+  .map .strip { cursor: default; }
+  .map .time { display: none; }
+
+  .body { display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
+  .name { font-size: var(--font-heading-sm-size, 14px); font-weight: var(--font-weight-semibold, 600); line-height: 1.35; overflow-wrap: anywhere; }
+  .meta { margin-top: 2px; color: var(--faint); font-size: var(--small); }
+  .state { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .issues { display: grid; gap: 1px; margin-top: -4px; }
+  .issue:is(button):hover { background: var(--hover); }
+  .issue {
+    display: grid; grid-template-columns: 5ch minmax(0, 1fr); gap: 8px; align-items: baseline; width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px;
+    border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: var(--small); text-align: left;
+  }
+  button.issue { height: auto; min-height: 0; white-space: normal; font-weight: 400; cursor: pointer; }
+  .issue .at { color: var(--faint); }
+  .more { color: var(--faint); font-size: var(--small); }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 2px; }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: var(--border-width-regular, 1px) solid var(--line-strong);
+    border-radius: var(--r); background: transparent; color: var(--ink); font: inherit; font-weight: var(--font-weight-medium, 500); white-space: nowrap; cursor: pointer;
+    transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+  }
+  button:hover { background: var(--hover); }
+  button:active { transform: translateY(0.5px); }
+  button[aria-disabled=true] { background: transparent; color: var(--faint); cursor: default; transform: none; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.text { height: 24px; padding: 0 6px; border-color: transparent; color: var(--muted); font-size: var(--small); }
+  button.text:hover { color: var(--ink); }
+  button svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  @container (max-width: 18.5em) {
+    .actions button { flex: 1 1 100%; }
+  }
+  @media (pointer: coarse) {
+    button, button.text { height: 44px; }
+    button.issue { min-height: 44px; align-items: center; }
+    .strip { height: 28px; }
+    .seg { top: 11px; }
+    .mark { top: 8px; bottom: 8px; }
+    .head { top: 6px; bottom: 6px; }
+  }
+  .note { color: var(--muted); font-size: var(--small); line-height: 16px; }
+  .note:empty { display: none; }
+  .note.bad { color: var(--bad); }
+  .note input {
+    display: block; width: 100%; margin-top: 6px; padding: 5px 8px; border: var(--border-width-regular, 1px) solid var(--line-strong); border-radius: 6px; background: transparent;
+    color: var(--ink); font: var(--small) / 1.4 var(--font-mono, ui-monospace, "SF Mono", monospace);
+  }
+
+  .rules { font-size: var(--small); }
+  .rules summary { display: flex; align-items: center; gap: 8px; width: fit-content; color: var(--muted); cursor: pointer; list-style: none; border-radius: 4px; }
+  .rules summary::-webkit-details-marker { display: none; }
+  .rules summary::before {
+    content: ""; width: 5px; height: 5px; margin: 0 2px 0 1px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg); transition: transform 150ms ease-out;
+  }
+  .rules[open] summary::before { transform: rotate(45deg); }
+  .rules summary:hover { color: var(--ink); }
+  .rules ul { display: grid; gap: 4px; margin-top: 8px; }
+  .rules li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: baseline; }
+  .rules li small { display: block; color: var(--faint); font-size: inherit; }
+  .rules .acts { display: flex; gap: 2px; }
+
+  .card.blank { display: block; }
+  .card.blank .meta { margin-top: 4px; }
+  .sk { border-radius: 6px; background: var(--hover); animation: breathe 1.6s ease-in-out infinite alternate; }
+  .sk.pic { aspect-ratio: 4 / 5; border-radius: var(--r); }
+  .sk.line { height: 12px; width: 70%; margin-top: 4px; }
+  .sk.line.short { width: 44%; }
+  .sk.btn { width: 116px; height: 32px; margin-top: 44px; border-radius: var(--r); }
+  @keyframes breathe { to { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<main id="card" class="card" data-shape="tall" aria-busy="true" aria-label="framx review">
+  <div class="sk pic"></div>
+  <div class="body"><div class="sk line"></div><div class="sk line short"></div><div class="sk btn"></div></div>
+</main>
+<script>
+(() => {
+  const root = document.documentElement;
+  const card = document.getElementById("card");
+  const pending = new Map();
+  const scrubs = new Map();   // frames to scrub through, by clip file and version
+  const asked = new Set();    // clips whose frames are on their way
+  let nextId = 1;
+  let caps = {};
+  let data = null;            // the review on screen
+  let wanted = null;          // the video the review tool was called with
+  let at = null;              // where the scrubber is, in seconds; null shows the poster
+  let done = null;            // how Done reviewing ended for the clip on screen
+  let note = null;            // { text, bad, url } under the actions
+  let rulesOpen = false;
+  let asOf = 0;               // when the card last read the clip from framx
+  const noteLine = document.createElement("p");  // answers an action; one element, so a screen reader hears it change
+  noteLine.setAttribute("role", "status");
+
+  // ----- the host -----
+  const post = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+  const notify = (method, params = {}) => post({ method, params });
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+  // Some hosts draw the card but do not pass its requests on to framx: they refuse them or never answer.
+  // The card says so in its own words. Only framx's own errors are shown as framx wrote them.
+  async function act(args, wait = 8000) {
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("framx did not answer.")), wait); });
+    const sent = request("tools/call", { name: "framx_app_action", arguments: args })
+      .catch(() => { throw new Error("This chat does not pass the card's requests to framx."); });
+    try {
+      const r = await Promise.race([sent, late]);
+      if (r?.isError) throw new Error(r.content?.[0]?.text || "framx could not do that.");
+      return r;
+    } finally { clearTimeout(timer); }
+  }
+
+  function applyContext(ctx) {
+    if (!ctx) return;
+    if (ctx.theme === "light" || ctx.theme === "dark") {
+      root.dataset.theme = ctx.theme;
+      root.style.colorScheme = ctx.theme;
+    }
+    for (const [k, v] of Object.entries(ctx.styles?.variables || {})) {
+      if (k.startsWith("--") && v) root.style.setProperty(k, String(v));
+    }
+    const fonts = ctx.styles?.css?.fonts;
+    if (fonts) {
+      const style = document.getElementById("host-fonts") || document.head.appendChild(Object.assign(document.createElement("style"), { id: "host-fonts" }));
+      style.textContent = fonts;
+    }
+    const box = ctx.containerDimensions;
+    if (box) {
+      if ("height" in box) root.style.height = "100vh";
+      else if (box.maxHeight) root.style.maxHeight = `${box.maxHeight}px`;
+    }
+    const inset = ctx.safeAreaInsets;
+    if (inset) document.body.style.padding = ["top", "right", "bottom", "left"].map((k) => `${Math.max(1, +inset[k] || 0)}px`).join(" ");
+  }
+
+  let lastSize = "";
+  function reportSize() {
+    const width = Math.ceil(window.innerWidth);
+    const height = Math.ceil(document.body.getBoundingClientRect().height);
+    if (`${width}x${height}` === lastSize) return;
+    lastSize = `${width}x${height}`;
+    notify("ui/notifications/size-changed", { width, height });
+  }
+
+  window.addEventListener("message", (ev) => {
+    const m = ev.data;
+    if (ev.source !== window.parent || !m || m.jsonrpc !== "2.0") return;
+    if (m.method === undefined) {
+      const waiting = pending.get(m.id);
+      if (!waiting) return;
+      pending.delete(m.id);
+      if (m.error) waiting.reject(new Error(m.error.message || "The app did not answer."));
+      else waiting.resolve(m.result);
+      return;
+    }
+    if (m.id !== undefined) {  // the host asks: ping, or ui/resource-teardown before it removes the card
+      post({ id: m.id, result: {} });
+      return;
+    }
+    if (m.method === "ui/notifications/tool-input") wanted = m.params?.arguments?.video || wanted;
+    else if (m.method === "ui/notifications/tool-result" && m.params?.structuredContent) show(m.params.structuredContent);
+    else if (m.method === "ui/notifications/host-context-changed") applyContext(m.params);
+  });
+
+  // ----- drawing -----
+  function h(tag, props, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") n.className = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else if (k === "value" || k === "open") n[k] = v;
+      else n.setAttribute(k, v === true ? "" : v);
+    }
+    n.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+    return n;
+  }
+  function tick() {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 16 16");
+    s.setAttribute("aria-hidden", "true");
+    s.innerHTML = '<path d="M3.5 8.5l3 3 6-7"/>';
+    return s;
+  }
+  const clock = (t) => {
+    const tenths = Math.round(t * 10);
+    return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
+  };
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  function shape(w, ht) {
+    if (!w || !ht) return "";
+    const g = gcd(w, ht);
+    return w / g <= 21 && ht / g <= 21 ? `${w / g}:${ht / g}` : `${w}×${ht}`;
+  }
+  const keyOf = (d) => `${d.clip.output}|${d.clip.version}`;
+  const stamp = (d) => JSON.stringify([keyOf(d), d.check, d.rules, d.editor_url]);
+
+  function show(next) {
+    const same = data?.clip && next?.clip && keyOf(data) === keyOf(next);
+    if (next?.frames && next.clip) scrubs.set(keyOf(next), next.frames);
+    if (!same) { at = null; done = null; note = null; }
+    data = next;
+    asOf = Date.now();
+    draw();
+    if (next?.clip && !scrubs.has(keyOf(next)) && !asked.has(keyOf(next))) loadFrames(next);
+  }
+
+  async function loadFrames(d) {
+    const key = keyOf(d);
+    asked.add(key);
+    try {
+      const r = await act({ action: "select", video: d.clip.output, eid: d.eid || undefined, scrub: true });
+      const got = r?.structuredContent;
+      if (!got?.frames || !data?.clip || keyOf(data) !== key) return;
+      scrubs.set(key, got.frames);
+      if (got.poster) data.poster = got.poster;
+      const frame = card.querySelector(".frame");
+      if (frame) fillFrame(frame);
+    } catch { /* the card still works without its frames */ }
+  }
+
+  // A save in the editor renders the clip again: read it afresh when the user comes back to the card.
+  async function refresh() {
+    if (!data?.clip || done === "busy" || Date.now() - asOf < 4000) return;
+    asOf = Date.now();
+    try {
+      const r = await act({ action: "select", video: data.clip.output, eid: data.eid || undefined });
+      const next = r?.structuredContent;
+      if (next?.clip && data?.clip && stamp(next) !== stamp(data)) show(next);
+    } catch { /* keep what is shown */ }
+  }
+
+  function fillFrame(frame) {
+    const time = frame.querySelector(".time");
+    frame.querySelectorAll("img").forEach((img) => img.remove());
+    if (data.poster) frame.insertBefore(h("img", { class: "poster", src: data.poster, alt: `A frame of ${data.clip.name}`, draggable: "false" }), time);
+    const stills = scrubs.get(keyOf(data)) || [];
+    for (const f of stills) frame.insertBefore(h("img", { class: "still", src: f.src, alt: "", draggable: "false" }), time);
+    // Without frames to step through, the strip is a map of the cut: it shows where, and the picture stays.
+    const box = frame.closest(".media"), strip = box.querySelector(".strip");
+    box.classList.toggle("map", !stills.length);
+    strip.tabIndex = stills.length ? 0 : -1;
+    if (stills.length) strip.removeAttribute("aria-disabled"); else strip.setAttribute("aria-disabled", "true");
+    setAt(at);
+  }
+
+  function setAt(t) {
+    at = t;
+    const media = card.querySelector(".media");
+    if (!media) return;
+    const total = data.clip.duration || 1;
+    const strip = media.querySelector(".strip");
+    media.classList.toggle("scrubbing", t !== null);
+    let near = -1;
+    if (t !== null) {
+      const frames = scrubs.get(keyOf(data)) || [];
+      frames.forEach((f, i) => { if (near < 0 || Math.abs(f.t - t) < Math.abs(frames[near].t - t)) near = i; });
+      media.querySelector(".head").style.left = `${(100 * t) / total}%`;
+      media.querySelector(".time").textContent = clock(t);
+    }
+    media.querySelectorAll(".still").forEach((img, i) => img.classList.toggle("on", i === near));
+    strip.setAttribute("aria-valuenow", (t ?? 0).toFixed(1));
+    strip.setAttribute("aria-valuetext", t === null ? `Not scrubbing, ${clock(total)} long` : `${clock(t)} of ${clock(total)}`);
+  }
+
+  function media() {
+    const c = data.clip;
+    const total = c.duration || 1;
+    const pct = (t) => `${Math.max(0, Math.min(100, (100 * t) / total))}%`;
+    const frame = h("div", { class: "frame" }, h("span", { class: "time num", "aria-hidden": "true" }));
+    // Clips that cross-fade overlap in time: the bars meet halfway, so every cut shows as a gap.
+    const segs = data.segments?.length ? data.segments : [{ t: 0, d: total, kind: "clip" }];
+    const from = segs.map((s, i) => (i && segs[i - 1].t + segs[i - 1].d > s.t ? (segs[i - 1].t + segs[i - 1].d + s.t) / 2 : s.t));
+    const strip = h("div", {
+      class: "strip", role: "slider", tabindex: "0", "aria-label": "Scrub through the clip", "aria-valuemin": "0", "aria-valuemax": total.toFixed(1),
+      onkeydown: (e) => {
+        const times = (scrubs.get(keyOf(data)) || []).map((f) => f.t);
+        if (!times.length) return;
+        const step = total / 12;
+        const cur = at ?? -1;
+        let to = null;
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") to = times.find((x) => x > cur + 0.01) ?? (times.length ? times[times.length - 1] : Math.min(total, Math.max(0, cur) + step));
+        else if (e.key === "ArrowLeft" || e.key === "ArrowDown") to = [...times].reverse().find((x) => x < cur - 0.01) ?? (times.length ? times[0] : Math.max(0, cur - step));
+        else if (e.key === "Home") to = times[0] ?? 0;
+        else if (e.key === "End") to = times[times.length - 1] ?? total;
+        else if (e.key === "Escape") { setAt(null); return; }
+        if (to === null) return;
+        e.preventDefault();
+        setAt(to);
+      },
+      onblur: () => setAt(null),
+    },
+    segs.map((s, i) => {
+      const end = i + 1 < segs.length ? Math.min(s.t + s.d, from[i + 1]) : s.t + s.d;
+      return h("i", { class: `seg${s.kind === "title" || s.kind === "color" ? " plain" : ""}`,
+        style: `left: ${pct(from[i])}; width: max(2px, calc(${pct(end - from[i])} - 2px))` });
+    }),
+    (data.check?.findings || []).filter((f) => f.at !== null && f.at !== undefined).map((f) => h("i", { class: "mark", style: `left: clamp(1.5px, ${pct(f.at)}, 100% - 1.5px)`, title: f.title })),
+    h("i", { class: "head" }));
+    for (const el of [frame, strip]) {
+      const where = (e) => {
+        const r = el.getBoundingClientRect();
+        return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total;
+      };
+      const live = () => scrubs.get(keyOf(data))?.length > 0;
+      el.addEventListener("pointermove", (e) => { if (live() && (e.pointerType === "mouse" || e.buttons)) setAt(where(e)); });
+      el.addEventListener("pointerdown", (e) => { if (live()) setAt(where(e)); });
+      el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && document.activeElement !== strip) setAt(null); });
+    }
+    const box = h("div", { class: "media" }, frame, strip);
+    queueMicrotask(() => fillFrame(frame));
+    return box;
+  }
+
+  function heading() {
+    const c = data.clip;
+    const facts = [c.purpose, `${(+c.duration).toFixed(1)} s`, shape(c.width, c.height)].filter(Boolean).join(", ");
+    return h("div", {}, h("h1", { class: "name" }, c.name), h("p", { class: "meta num" }, facts));
+  }
+
+  function state() {
+    const found = data.check?.findings || [];
+    if (!data.check) return [h("p", { class: "state" }, h("i", { class: "dot" }), "Not checked yet")];
+    if (!found.length) return [h("p", { class: "state" }, h("i", { class: "dot ok" }), "Checks passed")];
+    const rows = [...found].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 3).map((f) => {
+      const timed = f.at !== null && f.at !== undefined;
+      return h("li", {}, h(timed ? "button" : "div", {
+        class: "issue", type: timed ? "button" : null, title: f.detail || null,
+        onclick: timed ? () => { card.querySelector(".strip").focus({ preventScroll: true }); setAt(Math.min(f.at, data.clip.duration)); } : null,
+      }, h("span", { class: "at num" }, timed ? clock(f.at) : ""), h("span", {}, f.title)));
+    });
+    return [
+      h("p", { class: "state" }, h("i", { class: "dot warn" }), `${plural(found.length, "issue")} to review`),
+      h("ul", { class: "issues" }, rows),
+      found.length > 3 ? h("p", { class: "more" }, `and ${found.length - 3} more in the editor`) : null,
+    ];
+  }
+
+  function actions() {
+    const open = data.editor_url ? h("button", { class: "primary", type: "button", onclick: openEditor }, "Open in editor") : null;
+    // Done stays focusable once used, so the keyboard keeps its place.
+    const finish = h("button", { type: "button", "aria-disabled": done ? "true" : null, onclick: () => { if (!done) finishReview(); } },
+      done === "sent" ? tick() : null, "Done reviewing");
+    return h("div", { class: "actions" }, open, finish);
+  }
+
+  function drawNote() {
+    const said = JSON.stringify(note);
+    if (noteLine.dataset.said !== said) {
+      noteLine.dataset.said = said;
+      noteLine.replaceChildren(...[note?.text || null,
+        note?.url ? h("input", { readonly: true, value: note.url, "aria-label": "Editor address", onfocus: (e) => e.target.select() }) : null].filter(Boolean));
+    }
+    noteLine.className = `note${note?.bad ? " bad" : ""}`;
+    return noteLine;
+  }
+
+  function rules() {
+    const list = data.rules || [];
+    if (!list.length) return null;
+    const kept = list.filter((r) => r.active).length;
+    const unsure = list.length - kept;
+    const label = kept ? [`${plural(kept, "rule")} applied`, unsure ? `${unsure} to confirm` : null].filter(Boolean).join(", ") : `${plural(unsure, "rule")} to confirm`;
+    return h("details", { class: "rules", open: rulesOpen, ontoggle: (e) => { rulesOpen = e.currentTarget.open; } },
+      h("summary", {}, label),
+      h("ul", {}, list.map((r) => h("li", {},
+        h("span", {}, r.text, r.active ? null : h("small", {}, "Seen once. Keep it to apply it to later clips.")),
+        h("span", { class: "acts" },
+          r.active ? null : h("button", { class: "text", type: "button", onclick: () => rule("confirm", r) }, "Keep"),
+          h("button", { class: "text", type: "button", onclick: () => rule("forget", r) }, "Forget"))))));
+  }
+
+  function draw() {
+    card.removeAttribute("aria-busy");
+    if (!data?.clip) {
+      card.className = "card blank";
+      delete card.dataset.shape;
+      card.replaceChildren(h("h1", { class: "name" }, "No clip to review yet"),
+        h("p", { class: "meta" }, data?.message && !/No rendered/.test(data.message) ? data.message : "Ask the agent to make a clip. It appears here once it is rendered."));
+      return;
+    }
+    const c = data.clip;
+    card.className = "card";
+    card.dataset.shape = c.width && c.height && c.width > c.height * 1.2 ? "wide" : "tall";
+    card.style.setProperty("--w", c.width || 16);
+    card.style.setProperty("--h", c.height || 9);
+    card.replaceChildren(media(), h("div", { class: "body" }, [heading(), state(), rules(), actions()].flat().filter(Boolean)), drawNote());
+  }
+
+  // ----- what the buttons do -----
+  async function openEditor() {
+    try {
+      const r = await request("ui/open-link", { url: data.editor_url });
+      if (r?.isError) throw new Error("declined");
+      if (note?.url) { note = null; draw(); }
+    } catch {
+      note = { text: "The link did not open. Copy this address into a browser:", url: data.editor_url };
+      draw();
+    }
+  }
+
+  async function finishReview() {
+    const c = data.clip;
+    done = "busy";
+    note = null;
+    draw();
+    try {
+      const told = act({ action: "done", video: c.output, eid: data.eid || "" }, 2500).then((r) => r?.structuredContent?.notified || 0, () => 0);
+      // A host that passes requests on says so. Elsewhere the message goes first: a host counts the press for a few seconds only.
+      const notified = caps.serverTools || !caps.message ? await told : 0;
+      if (notified) note = { text: "Review sent back to your agent." };
+      else if (caps.message) {
+        // The host may ask the user to allow this, or put it in their message box to send.
+        const m = await request("ui/message", { role: "user", content: [{ type: "text", text: `I'm done reviewing ${c.name}.` }] });
+        if (m?.isError) throw new Error("The chat did not take the message. Tell your agent you are done.");
+        note = { text: "Passed to the chat. Continue there." };
+      } else note = { text: "Tell your agent you are done reviewing." };
+      done = "sent";
+    } catch (err) {
+      done = null;
+      note = { text: err.message || "Could not mark the review done.", bad: true };
+    }
+    draw();
+    card.querySelector(".actions button:last-child").focus({ preventScroll: true });
+  }
+
+  async function rule(action, r) {
+    try {
+      await act({ action, id: r.id });
+      const again = await act({ action: "select", video: data.clip.output, eid: data.eid || undefined });
+      if (again?.structuredContent?.clip) show(again.structuredContent);
+      card.querySelector(".rules summary")?.focus({ preventScroll: true });
+    } catch (err) {
+      note = { text: err.message || "Could not change that rule.", bad: true };
+      draw();
+    }
+  }
+
+  // ----- start -----
+  new ResizeObserver(reportSize).observe(document.body);
+  card.addEventListener("pointerenter", refresh);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  request("ui/initialize", {
+    appInfo: { name: "framx Review", version: "__FRAMX_VERSION__" },
+    appCapabilities: {},
+    protocolVersion: "2026-01-26",
+  }).then((res) => {
+    caps = res?.hostCapabilities || {};
+    applyContext(res?.hostContext);
+    notify("ui/notifications/initialized");
+    // The review tool may still be waiting for the user: show its clip without its result.
+    setTimeout(() => {
+      if (data) return;
+      act({ action: "select", video: wanted || undefined, scrub: true })
+        .then((r) => { if (!data && r?.structuredContent) show(r.structuredContent); })
+        .catch((err) => { if (!data) show({ clip: null, message: err.message }); });
+    }, 350);
+  }).catch((err) => { if (!data) show({ clip: null, message: err.message || "The review did not load." }); });
+})();
+</script>
+</body>
+</html>

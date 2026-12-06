@@ -73,6 +73,14 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertNotIn("words", transcript)
         _, editable = self.get_json(recording + "?words=1")
         self.assertEqual(editable["words"], st["clips"][0]["words"])
+        # The editor offers Done reviewing only while an agent waits on this clip's review.
+        self.assertFalse(st["reviewing"])
+        self.post_json(f"/api/clips/{cid}/wait", {"eid": "rev-1"})
+        self.assertTrue(self.get_json(f"/api/clips/{cid}?eid=rev-1")[1]["reviewing"])
+        self.assertTrue(self.get_json(f"/api/clips/{cid}")[1]["reviewing"])
+        self.assertFalse(self.get_json(f"/api/clips/{cid}?eid=another")[1]["reviewing"])
+        self.assertEqual(self.post_json(f"/api/clips/{cid}/done", {"eid": "rev-1"})[1]["notified"], 1)
+        self.assertFalse(self.get_json(f"/api/clips/{cid}?eid=rev-1")[1]["reviewing"])
 
     def post_json(self, path: str, payload: dict):
         req = urllib.request.Request(
@@ -178,13 +186,15 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(len(st1["clips"]), 2)
         self.assertEqual(st1["history"], [])
 
-        # v2: user drops second clip and turns captions off via HTTP save
+        # v2: user drops second clip and turns captions off via HTTP save, which also ends a waiting review
+        self.post_json(f"/api/clips/{cid}/wait", {"eid": "rev-1"})
         status, saved = self.post_json(f"/api/clips/{cid}/save", {
-            "check": True, "version": st1["version"],
+            "check": True, "version": st1["version"], "eid": "rev-1",
             "clips": [{"i": 0, "first": st1["clips"][0]["first"], "last": st1["clips"][0]["last"]}],
             "settings": {"size": "source", "fit": "crop", "focus": [0.5, 0.5], "captions": False, "length": None},
         })
         self.assertEqual(status, 200)
+        self.assertEqual(saved["notified"], 1)
         self.assertEqual(len(saved["state"]["clips"]), 1)
         self.assertEqual(saved["state"]["check"]["findings"], [])
         self.assertEqual(saved["state"]["check"]["version"], saved["state"]["version"])

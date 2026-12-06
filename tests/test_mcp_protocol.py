@@ -638,9 +638,17 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIsNotNone(sc)
                 self.assertEqual(sc["clip"]["name"], "card.mp4")
                 self.assertLess(len(json.dumps(sc)), 100_000)
+                self.assertTrue(sc["poster"].startswith("data:image/jpeg;base64,"))
+                self.assertEqual(sc["segments"], [{"t": 0.0, "d": 1.0, "kind": "color"}])
+                self.assertNotIn("frames", sc)  # the frames to scrub through never ride in the model-facing result
 
                 sel = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
+                self.assertNotIn("frames", sel.structured_content)
+                scrub = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip), "scrub": True})
+                frames = scrub.structured_content["frames"]
+                self.assertEqual(len(frames), 4)
+                self.assertTrue(all(0 <= f["t"] <= 1.0 and f["src"].startswith("data:image/jpeg;base64,") for f in frames))
 
                 conf = await client.call_tool("framx_app_action", {"action": "confirm", "id": tentative["id"]})
                 self.assertIn("Kept", conf.content[0].text)

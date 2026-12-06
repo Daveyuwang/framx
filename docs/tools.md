@@ -60,7 +60,7 @@ An adopted render must keep its dimensions and stay within 0.15 s of its origina
 
 | MCP tool | CLI | Use |
 | --- | --- | --- |
-| `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. |
+| `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. In a chat that supports MCP Apps, `review` also shows a [review card](README.md#review-from-a-chat). |
 | `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
 | `profile` | `profile` | Read saved settings, rules, spellings and references for the clip’s purpose. |
 | `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. The CLI’s `reference` command pins a finished cut. |
