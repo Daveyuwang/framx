@@ -68,8 +68,10 @@ class TestAccept(IsolatedTestCase):
             return json.loads(r.read())
 
     def accept(self, out: Path, issue: dict, scope="clip", action="accept") -> tuple[int, dict]:
+        """The user's click on a finding in the editor's Checks tab, with the key the editor sends."""
+        key = [issue["kind"], issue.get("track"), issue["at"], issue["end"], issue["title"], issue["detail"]]
         return self.post("exceptions", {"clip": runs.uid(out), "version": str(out.stat().st_mtime_ns), "action": action,
-                                        "scope": scope, "key": [issue["kind"], issue.get("track"), issue["at"], issue["end"]]})
+                                        "scope": scope, "key": key})
 
     def report(self, out: Path) -> dict:
         return checks.latest(render.record_path(out), str(out.stat().st_mtime_ns))
@@ -200,7 +202,8 @@ class TestAccept(IsolatedTestCase):
             self.assertEqual(status, 400)
             self.assertIn(said, body["error"])
         status, body = self.post("exceptions", {"clip": runs.uid(out), "version": "1", "action": "accept",
-                                                "key": [cut["kind"], cut.get("track"), cut["at"], cut["end"]]})
+                                                "key": [cut["kind"], cut.get("track"), cut["at"], cut["end"], cut["title"],
+                                                        cut["detail"]]})
         self.assertEqual((status, body["error"]), (400, "The video changed since this check. Reopen the clip to review the new render."))
 
         # the user declines, then accepts after all; and accepts the other cut without an ask
@@ -249,6 +252,48 @@ class TestAccept(IsolatedTestCase):
         call("ask_to_accept", {"video": str(out), "problem": 2, "why": "the word ends on the last frame"})
         self.assertEqual([(x["state"], x["version"]) for x in feedback.profile()["exceptions"]],
                          [("asked", str(out.stat().st_mtime_ns))])
+
+    def test_each_ask_and_acceptance_is_about_one_problem(self):
+        """Problems of one kind side by side, here text overlays over the captions, two shown together and one right
+        after them: an ask or an acceptance of one leaves the others as they were."""
+        out = self.root / "titles.mp4"
+        render.render_timeline({
+            "size": "360x360", "fps": 30, "purpose": "LinkedIn post", "video": [{"color": "#203040", "duration": 3}],
+            "subtitles": [{"start": 0.5, "end": 1.5, "text": "Hola a todos"}, {"start": 1.5, "end": 2.5, "text": "Buenos días"}],
+            "overlays": [{"text": "Ada Lovelace", "start": 0.5, "end": 1.5, "position": [0.5, 0.8]},
+                         {"text": "Analyst", "start": 0.5, "end": 1.5, "position": [0.5, 0.85]},
+                         {"text": "London", "start": 1.5, "end": 2.5, "position": [0.5, 0.8]}]}, out)
+        capcheck.check_video(out, use_cloud=False)
+        name, role, city = self.report(out)["findings"]
+        self.assertEqual([(x["kind"], x["title"], x["at"], x["end"]) for x in (name, role, city)],
+                         [("covers_captions", "Text covers the captions", 0.5, 1.5)] * 2
+                         + [("covers_captions", "Text covers the captions", 1.5, 2.5)])
+
+        # the agent asks about the last one, then the first: each ask is about its own problem
+        for n, why in ((3, "the city is part of the name card"), (1, "the name stays on screen with its card")):
+            failed, text = call("ask_to_accept", {"video": str(out), "problem": n, "why": why})
+            self.assertFalse(failed, text)
+        city_ask, name_ask = (x["id"] for x in feedback.profile()["exceptions"])
+        self.assertEqual([(x.get("asked") or {}).get("id") for x in self.report(out)["findings"]], [name_ask, None, city_ask])
+        self.assertIn(f"3. {city['detail']} (you asked the user to accept it [{city_ask}]", checks.as_text(self.report(out)))
+        self.assertIn(f"2. {role['detail']}\n", checks.as_text(self.report(out)))
+
+        # the user accepts the city, then the role shown at the same time as the name, without an ask
+        self.accept(out, city)
+        status, body = self.accept(out, role)
+        self.assertEqual(status, 200)
+        report = body["check"]
+        self.assertEqual([(x["detail"], x["asked"]["id"]) for x in report["findings"]], [(name["detail"], name_ask)])
+        role_ok = feedback.profile()["exceptions"][-1]["id"]
+        self.assertEqual([(x["detail"], x["exception"]) for x in report["accepted"]],
+                         [(role["detail"], role_ok), (city["detail"], city_ask)])
+        text = checks.as_text(report)
+        self.assertTrue(text.startswith("NOT READY: 1 problem"), text)
+        for ok, span in ((role_ok, "0.5-1.5"), (city_ask, "1.5-2.5")):
+            self.assertIn(f"- [{ok}] Text covers the captions at {span} s: accepted for this clip", text)
+        self.assertEqual(self.accept(out, city), (400, {"error": "That problem is not open in the latest check of this render."}))
+        self.accept(out, name)
+        self.assertTrue(checks.as_text(self.report(out)).startswith("READY: nothing left to fix; 3 problems the user accepted"))
 
     def test_a_still_picture_accepted_for_clips_like_this(self):
         rate = sound.RATE

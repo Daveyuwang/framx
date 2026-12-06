@@ -119,20 +119,37 @@ def save(video: Path, record: Path, result: dict):
 # --- problems the user accepts ---
 
 def _key(issue: dict) -> list:
-    return [issue.get("kind"), issue.get("track"), issue.get("at"), issue.get("end")]
+    """What names one finding of a report: its kind, track, span, title and detail. Two problems of one kind may share
+    a span, such as two words on one caption line or two text overlays shown together."""
+    return [issue.get("kind"), issue.get("track"), issue.get("at"), issue.get("end"), issue["title"], issue["detail"]]
 
 
-def _about(item: dict, issue: dict, output: str, version: str) -> bool:
-    """Whether an ask or acceptance for one render is about this finding of it: the same kind and track, and the
-    span overlaps (a new check of the same file may place a problem a little differently)."""
-    kind, track, at, end = item["key"]
-    if item["scope"] != "clip" or item["output"] != output or item["version"] != version \
-            or [kind, track] != _key(issue)[:2]:
+def _near(key: list, issue: dict) -> bool:
+    """Whether a finding may be the one `key` names, placed a little differently by a new check of the same file: the
+    same kind, track and title, and a span that overlaps (a time within 0.05 s)."""
+    kind, track, at, end, title = key[:5]
+    if [kind, track, title] != [issue.get("kind"), issue.get("track"), issue["title"]]:
         return False
     if at is None or issue["at"] is None:
         return at == issue["at"]
-    return at <= (issue["end"] if issue["end"] is not None else issue["at"]) + 0.05 \
-        and issue["at"] <= (end if end is not None else at) + 0.05
+    if end is None or issue["end"] is None:
+        return abs(at - issue["at"]) <= 0.05
+    return at < issue["end"] and issue["at"] < end
+
+
+def _pairs(items: list[dict], findings: list[dict], output: str | None, version: str) -> list[dict | None]:
+    """The ask or decision about each finding of a render's report, or None. An item is about the finding its key
+    names, or else about the one finding near it. Each item is about one finding at most and each finding has one item
+    at most, so a decision never covers a problem the user did not choose."""
+    pairs: list[dict | None] = [None] * len(findings)
+    mine = [x for x in items if x["scope"] == "clip" and x["output"] == output and x["version"] == version]
+    for exact in (True, False):
+        for x in mine:
+            hits = [i for i, f in enumerate(findings) if (_key(f) == x["key"] if exact else _near(x["key"], f))]
+            free = [i for i in hits if pairs[i] is None]
+            if free and (exact or len(hits) == 1) and not any(p is x for p in pairs):
+                pairs[free[0]] = x
+    return pairs
 
 
 def refusal(issue: dict, scope: str, purpose: str | None) -> str | None:
@@ -159,22 +176,20 @@ def apply(result: dict, output: str | None, purpose: str | None) -> dict:
     "asked" lists the asks the user has not answered. Only a render framx made (`output`; None for any other file) can
     have accepted problems."""
     items = feedback.profile()["exceptions"] if output else []
-    version = result["version"]
     findings, accepted, asked = [], [], []
-    for issue in result["findings"]:
-        hit = next((x for x in items if x["state"] == "accepted" and (
-            x["kind"] == issue.get("kind") and feedback.like(x["purpose"], purpose) if x["scope"] == "purpose"
-            else _about(x, issue, output, version))), None)
+    for issue, mine in zip(result["findings"], _pairs(items, result["findings"], output, result["version"])):
+        hit = mine if mine and mine["state"] == "accepted" else next(
+            (x for x in items if x["scope"] == "purpose" and x["state"] == "accepted" and x["kind"] == issue.get("kind")
+             and feedback.like(x["purpose"], purpose)), None)
         if hit:
             accepted.append({**issue, "exception": hit["id"], "scope": hit["scope"], "decided": hit["decided"],
                              "like": hit["purpose"] if hit["scope"] == "purpose" else None})
             continue
         issue = {**issue, "scopes": [s for s in ("clip", "purpose") if output and not refusal(issue, s, purpose)]}
-        ask = next((x for x in items if x["state"] != "accepted" and x["asked"] and _about(x, issue, output, version)), None)
-        if ask:
-            issue["asked"] = {"id": ask["id"], "state": ask["state"], **ask["asked"]}
-            if ask["state"] == "asked":
-                asked.append(ask["id"])
+        if mine and mine["asked"]:
+            issue["asked"] = {"id": mine["id"], "state": mine["state"], **mine["asked"]}
+            if mine["state"] == "asked":
+                asked.append(mine["id"])
         findings.append(issue)
     return {**result, "findings": findings, "accepted": accepted, "asked": asked, "purpose": purpose}
 
@@ -200,28 +215,35 @@ def rendered(video) -> tuple[str, str, str | None, dict]:
     return rec["output"], version, (rec.get("settings") or {}).get("purpose"), report
 
 
-def _decide(output: str, version: str, issue: dict, purpose: str | None, state: str, why: str | None = None,
+def _decide(output: str, version: str, key: list, purpose: str | None, state: str, why: str | None = None,
             scope: str = "clip") -> dict:
-    """Store the agent's ask (state "asked") or the user's decision ("accepted" or "declined") on a finding of one
-    render; a decision answers the ask about it, if any. Exceptions whose render is gone are dropped."""
+    """Store the agent's ask (state "asked") or the user's decision ("accepted" or "declined") on the open finding
+    `key` names in the latest check of one render; a decision answers the ask about it, if any. Exceptions whose
+    render is gone are dropped."""
+    from .render import record_path
     now = time.strftime("%Y-%m-%d %H:%M")
-    with feedback.locked():
+    with feedback.locked():  # the report is read under the lock, so two asks or decisions never take one finding
+        same = [x for x in (latest(record_path(output), version) or {"findings": []})["findings"] if _key(x) == key]
+        if not same:
+            raise LookupError("That problem is not open in the latest check of this render.")
+        # findings that are the same in every way are asked about one at a time; a decision takes the first
+        issue = next((x for x in same if not x.get("asked")), same[0]) if state == "asked" else same[0]
         prof = feedback.profile()
         prof["exceptions"] = [x for x in prof["exceptions"] if feedback.live(x)]
-        mine = next((x for x in prof["exceptions"] if _about(x, issue, output, version)), None)
+        mine = next((x for x in prof["exceptions"] if x["id"] == (issue.get("asked") or {}).get("id")), None)
         if state == "asked":
             if mine:
                 raise ValueError(f"the user declined to accept it [{mine['id']}]: fix it, or tell the user why you leave it"
                                  if mine["state"] == "declined" else
                                  f"you asked already [{mine['id']}]: it stays a problem until the user answers in the framx app")
             item = feedback._add(prof, "exceptions", {
-                "scope": "clip", "kind": issue["kind"], "output": output, "version": version, "key": _key(issue),
+                "scope": "clip", "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": {"why": why, "time": now}, "state": "asked", "decided": None})
         elif not mine and state == "declined":
             raise ValueError("The agent has not asked to leave this problem, so there is nothing to decline.")
         else:
             item = mine or feedback._add(prof, "exceptions", {
-                "scope": scope, "kind": issue["kind"], "output": output, "version": version, "key": _key(issue),
+                "scope": scope, "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": None, "state": state, "decided": None})
             item.update(scope=scope, purpose=purpose, state=state, decided={"by": "editor", "time": now})
         feedback._write(feedback.data_dir() / "profile.json", prof)
@@ -247,7 +269,7 @@ def ask(video, number: int, why: str) -> str:
                          "check_video again, then ask")
     if why_not := refusal(issue, "clip", purpose):
         raise ValueError(f"problem {number} ({issue['title']}) {why_not}")
-    item = _decide(output, version, issue, purpose, "asked", why=why)
+    item = _decide(output, version, _key(issue), purpose, "asked", why=why)
     return (f"asked the user to accept problem {number} ({issue['title']}{_span(issue)}) as [{item['id']}]. It stays a "
             "problem, and check_video says NOT READY, until the user accepts it in the framx app (Checks for that "
             "clip). Tell the user what you asked and why.")
@@ -255,15 +277,16 @@ def ask(video, number: int, why: str) -> str:
 
 def decide(video, version, key: list, accept: bool, scope: str = "clip") -> dict:
     """The user's decision in the app on a finding of the latest check of a render, given by its key (kind, track,
-    at, end): accept it for `scope`, or decline the agent's ask. Returns the report as it now reads."""
+    at, end, title, detail): accept it for `scope`, or decline the agent's ask. Returns the report as it now reads."""
     from .render import record_path
     output, now, purpose, report = rendered(video)
     if str(version) != now:
         raise ValueError("The video changed since this check. Reopen the clip to review the new render.")
-    issue = next((x for x in report["findings"] if _key(x) == list(key or [])), None)
+    key = list(key or [])
+    issue = next((x for x in report["findings"] if _key(x) == key), None)
     if issue is None:
         raise LookupError("That problem is not open in the latest check of this render.")
     if accept and (why_not := refusal(issue, scope, purpose)):
         raise ValueError(f"{issue['title']} {why_not}.")
-    _decide(output, now, issue, purpose, "accepted" if accept else "declined", scope=scope if accept else "clip")
+    _decide(output, now, key, purpose, "accepted" if accept else "declined", scope=scope if accept else "clip")
     return latest(record_path(output), now)

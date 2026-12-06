@@ -876,7 +876,7 @@ def describe(item: dict) -> str:
         what = lessons.READS.get(item["kind"], item["kind"])
         if item["scope"] == "purpose":
             return f'{what}: accepted for clips like "{item["purpose"]}"'
-        at, end = item["key"][2:]
+        at, end = item["key"][2:4]
         span = f"{at:.1f}-{end:.1f} s" if end is not None else f"{at:.2f} s"
         state = {"asked": "the agent asked to leave it", "accepted": "accepted for that render",
                  "declined": "the user declined to accept it"}[item["state"]]

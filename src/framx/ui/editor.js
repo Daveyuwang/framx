@@ -1719,7 +1719,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const { id, version } = server.clip;
     try {
       const { check } = await api("exceptions", {
-        clip: id, version, action, scope, key: [issue.kind ?? null, issue.track ?? null, issue.at ?? null, issue.end ?? null],
+        clip: id, version, action, scope,
+        key: [issue.kind ?? null, issue.track ?? null, issue.at ?? null, issue.end ?? null, issue.title, issue.detail],
       });
       if (server.clip?.id === id && check?.version === server.clip.version) server.clip.check = check;
       toast(action === "decline" ? "Declined. The problem stays." : "Accepted. The check lists it as accepted, not fixed.");
