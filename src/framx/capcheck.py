@@ -826,7 +826,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     check_cancel(cancel)
     problems += sound_problems(v, rec, cancel)
     from . import lessons
-    result = {"version": str(version), "findings": problems, "note": lessons.note(problems, exclude=v), "notice": notice,
+    result = {"version": str(version), "findings": problems, "lessons": lessons.left_before(problems, exclude=v), "notice": notice,
               "measurements": details + still_details + picture_details + sound_report(str(v), rec, cancel)}
     from .generate import provenance
     if rec and rec.get("timeline") and (made := provenance(rec["timeline"])):
@@ -841,7 +841,10 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
 
 
 def check_text(video, source=None, report=None, use_cloud=None, *, cancel=None) -> str:
-    return checks.as_text(check_video(video, source, report, use_cloud, cancel=cancel))
+    """The report the agent reads. ask_to_accept takes a problem by its number here."""
+    result = check_video(video, source, report, use_cloud, cancel=cancel)
+    checks.numbered(video, result)
+    return checks.as_text(result)
 
 
 def unheard_notice(r: dict) -> str | None:

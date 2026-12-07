@@ -250,7 +250,16 @@ def static(without=()) -> dict:
     import asyncio
 
     from . import skill
-    from .server import mcp
+    from .mcp_tasks import disabled_tools
+    # Count every tool, whatever this shell hides: the server leaves out the tools FRAMX_DISABLED_TOOLS names as it
+    # is imported, and the CLI imports it here first.
+    hidden = disabled_tools()
+    env = os.environ.pop("FRAMX_DISABLED_TOOLS", None)
+    try:
+        from .server import mcp
+    finally:
+        if env is not None:
+            os.environ["FRAMX_DISABLED_TOOLS"] = env
     tools = []
     for t in asyncio.run(mcp.list_tools()):
         seen = (((t.meta or {}).get("ui") or {}).get("visibility")) or ["model"]
@@ -273,6 +282,7 @@ def static(without=()) -> dict:
     files = skill.bundle("claude", plugin=True)
     return {"tools": tools, "total": {"tools": len(tools), "chars": sum(t["chars"] for t in tools),
                                       "tokens_est": sum(t["tokens_est"] for t in tools)},
+            "hidden_here": sorted(names & hidden),
             "without": {"hidden": list(without), "tools": len(kept), "chars": sum(t["chars"] for t in kept),
                         "tokens_est": sum(t["tokens_est"] for t in kept)} if without else None,
             "instructions": {"chars": n, "flags": [f"over {CUT:,}: Claude Code cuts the instructions there, so the "
@@ -494,6 +504,9 @@ def static_text(s: dict) -> str:
         lines.append(f"{t['name']} | {t['chars']:,} | {t['tokens_est']:,} | {'; '.join(t['flags'])}")
     tot = s["total"]
     lines.append(f"all {tot['tools']} | {tot['chars']:,} | {tot['tokens_est']:,} |")
+    if s.get("hidden_here"):
+        lines.append(f"(FRAMX_DISABLED_TOOLS in this shell hides {', '.join(s['hidden_here'])} from a server started "
+                     "here; the rows above count them)")
     if w := s["without"]:
         lines.append(f"without {', '.join(w['hidden'])} ({w['tools']} tools, as FRAMX_DISABLED_TOOLS would hide them) | "
                      f"{w['chars']:,} | {w['tokens_est']:,} |")

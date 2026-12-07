@@ -144,6 +144,10 @@ def main():
     ad = sub.add_parser("adopt", help="keep a change made with other tools to a video framx rendered, as that render")
     ad.add_argument("video")
     ad.add_argument("change", help="what you changed, in a few words, such as 'colour grade with a LUT'")
+    aa = sub.add_parser("ask-to-accept", help="ask the user to accept a problem check found that you leave, with your reason")
+    aa.add_argument("video")
+    aa.add_argument("problem", type=int, help="the problem's number in the latest check report of the video")
+    aa.add_argument("why", help="why you leave it, which the user reads beside it; at most 300 characters")
     ap = sub.add_parser("app", help="open the framx app in your browser (serves until Ctrl-C)")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--model", help="the model clips started in the app run on, such as claude-opus-5-5 "
@@ -230,12 +234,15 @@ def main():
             from . import server  # the same code the agent's tool runs
             print(server.search(a.video, a.query, a.top, a.context, progress))
         elif a.cmd == "frames":
-            from .media import frames
+            from .media import frames, zone_place
             Path(a.out).mkdir(parents=True, exist_ok=True)
+            part = "-region-" + "-".join(f"{v:g}" for v in a.region) if a.region else ""  # a crop keeps its own name
             for t, jpeg in frames(a.video, a.times, a.width, a.grid, a.region):
-                path = Path(a.out) / f"{Path(a.video).stem}-{t:.2f}.jpg"
+                path = Path(a.out) / f"{Path(a.video).stem}-{t:.2f}{part}.jpg"
                 path.write_bytes(jpeg)
                 print(path)
+            if a.region and isinstance(a.grid, str):
+                print(f"region [{', '.join(f'{v:g}' for v in a.region)}]: {zone_place(a.grid, a.region)}")
         elif a.cmd == "plan":
             from . import feedback
             p = edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)
@@ -306,6 +313,9 @@ def main():
         elif a.cmd == "adopt":
             from .review import adopt
             print(adopt(a.video, a.change))
+        elif a.cmd == "ask-to-accept":
+            from .checks import ask
+            print(ask(a.video, a.problem, a.why))
         elif a.cmd in ("app", "review"):
             from .app import App, open_page
             page = App()

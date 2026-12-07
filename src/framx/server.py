@@ -284,7 +284,8 @@ def frames(
     grid: Annotated[bool | Literal["instagram-reels"], Field(
         description="draw a line every 0.1 of the width and height, labelled with the fractions box, position and "
                     "focus use (from the top left); \"instagram-reels\" also outlines the safe zone Meta publishes "
-                    "for Reels ads, on a 9:16 video")] = False,
+                    "for Reels ads, on a 9:16 video; with region, the text says whether the region lies in the "
+                    "zone")] = False,
     region: Annotated[list[float] | None, Field(
         description="[x, y, width, height]: only this part of the picture, in fractions from the top left as in "
                     "overlay boxes; grid lines keep the whole picture's fractions")] = None,
@@ -296,10 +297,12 @@ def frames(
     many moments, shots with every is the cheap way. To read small text or a detail, give region: only that part,
     at up to the video's full resolution, for far fewer pixels than the whole picture as sharp. A picture
     identical to an earlier one in the call comes as a line that names the earlier time."""
-    from .media import frames as grab
+    from .media import frames as grab, zone_place
     name, out, sent = Path(video).name, [], {}
+    pictures = grab(video, times, width, grid, region)
     part = f", region [{', '.join(f'{v:g}' for v in region)}]" if region else ""
-    for t, jpeg in grab(video, times, width, grid, region):
+    part += f", {zone_place(grid, region)}" if region and isinstance(grid, str) else ""
+    for t, jpeg in pictures:
         if jpeg in sent:
             out.append(f"{name} at {t:.2f} s: the same picture as at {sent[jpeg]:.2f} s")
         else:
@@ -530,7 +533,8 @@ audio, in output seconds: {"source": file, "start": s, "in": s (where in the fil
   no voice plays. Music that gives no level sits 18 under, or what the user's profile keeps. "gain": dB sets a
   level by hand instead, and is what applies when no voice plays at all.
   To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
-  file under audio with "role": "voice": it is captioned like a clip.
+  file under audio with "role": "voice": it is captioned like a clip. Start it where the clip's out point plays
+  (the clip's start plus (out - in) / speed), with "in" at the out point, so nothing is heard twice.
 "snap" moves every cut onto the nearest beat (or bar) of the first music track by ending the clip before it
 there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
 ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to
@@ -980,7 +984,7 @@ async def _mcp_remember(
 
 @tool()
 def forget(item: Annotated[str, Field(description="the id profile lists, such as r3")]) -> str:
-    """Remove a preference from the profile when the user asks."""
+    """Remove a preference, or a problem the user accepted, from the profile when the user asks."""
     return fb.forget(item)
 
 

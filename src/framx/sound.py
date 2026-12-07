@@ -161,7 +161,10 @@ def plays(n: dict) -> dict:
     """How many samples of each sound run's slot play its file, keyed by the run's first clip. The sound plays for as
     long as the frames show the file, which can be up to a frame past the out point: a sound cut at the out point
     would leave that much silence before the next clip. If the source's index has a word that starts in that stretch,
-    the sound ends at the out point instead, so that the cut lets no word in."""
+    the sound ends at the out point instead, so that the cut lets no word in. An audio track of the same file that
+    starts within a frame of where the run ends (a voice carried across a cutaway) takes over at its "in" or where
+    it starts, whichever comes first but not before the out point, with a 5 ms crossfade, so that stretch is not
+    heard twice."""
     fps = Fraction(n["fps"])
     at = lambda frame: round(frame / fps * RATE)
     video, words, out = n["video"], {}, {}
@@ -170,13 +173,24 @@ def plays(n: dict) -> dict:
         if c["kind"] != "clip" or c["mute"]:
             continue
         play = at(last["start"] + last["frames"]) - at(c["start"])
+        to_out = round((last["out"] - c["in"]) / c["speed"] * RATE)
+        fill = c["in"] + play / RATE * c["speed"]  # where the sound would stop in the file
         if c["source"] not in words:
             try:
                 words[c["source"]] = Index(c["source"]).words
             except (OSError, LookupError):
                 words[c["source"]] = []
-        if any(last["out"] - 0.02 <= w["on"] < c["in"] + play / RATE * c["speed"] + 0.02 for w in words[c["source"]]):
-            play = min(play, round((last["out"] - c["in"]) / c["speed"] * RATE))
+        if any(last["out"] - 0.02 <= w["on"] < fill + 0.02 for w in words[c["source"]]):
+            play = min(play, to_out)
+        # the run ends with its frames, or with its running time (out point) for an agent that counts that way
+        ends = ((last["start"] + last["frames"]) / fps, c["start"] / fps + (last["out"] - c["in"]) / c["speed"])
+        for a in n["audio"]:
+            if a["source"] == c["source"] and not c["reverse"] and a["in"] < fill \
+                    and any(abs(a["start"] - t) <= 1 / fps + 0.001 for t in ends):
+                # the track takes over at its "in", or where it starts if that comes first; the run's sound goes on
+                # one click more and fades out there as the track fades in over the same sound, so the level holds
+                take = min(round((a["in"] - c["in"]) / c["speed"] * RATE), round(a["start"] * RATE) - at(c["start"]))
+                play = min(play, max(to_out, take + RATE // 200))
         out[run[0]] = play
     return out
 

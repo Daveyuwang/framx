@@ -1534,6 +1534,17 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       guesses, text, length, h("div", {}, send));
   }
 
+  // A new report holds new finding objects: point a running preview at the same problem there,
+  // listed or accepted, or stop it when the problem is gone.
+  function keepPreview(check) {
+    if (!preview) return;
+    const old = preview.issue;
+    const same = (f) => f.title === old.title && f.at === old.at && (f.end ?? f.at) === (old.end ?? old.at);
+    const match = check.findings.find(same) || (check.accepted || []).find(same);
+    if (match) preview.issue = match;
+    else { clearPreview(); video.pause(); }
+  }
+
   async function refreshCheck(run) {
     const { id, version } = server.clip;
     if (run) {
@@ -1543,13 +1554,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     try {
       const { check } = await api(`clips/${id}/check`, run ? { version } : undefined);
       if (check && server.clip?.id === id && check.version === server.clip.version) {
-        if (preview) {
-          const old = preview.issue;
-          const match = check.findings.find((f) =>
-            f.title === old.title && f.at === old.at && (f.end ?? f.at) === (old.end ?? old.at));
-          if (match) preview.issue = match;
-          else { clearPreview(); video.pause(); }
-        }
+        keepPreview(check);
         server.clip.check = check;
       }
       else if (run && shell.isConnected && server.clip?.version === version)
@@ -1722,7 +1727,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         clip: id, version, action, scope,
         key: [issue.kind ?? null, issue.track ?? null, issue.at ?? null, issue.end ?? null, issue.title, issue.detail],
       });
-      if (server.clip?.id === id && check?.version === server.clip.version) server.clip.check = check;
+      if (server.clip?.id === id && check?.version === server.clip.version) { keepPreview(check); server.clip.check = check; }
       toast(action === "decline" ? "Declined. The problem stays." : "Accepted. The check lists it as accepted, not fixed.");
     } catch (err) { if (shell.isConnected) toast(err.message, true); }
     if (shell.isConnected) { drawSide(); drawTabs(); }

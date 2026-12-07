@@ -1592,12 +1592,12 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
               "transition": c["transition"] and c["transition"]["frames"]} for c in n["video"]]  # the mix ramps over its frames
     voiced = [o for o in n["overlays"] if o["kind"] == "media" and not o["mute"] and not o["still"]]
     heard = sorted({c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in voiced})
-    sound = heard and [clips, voiced, [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")],
-                       [_stamp(p) for p in heard]]
+    mixed = heard and [clips, voiced, [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")],
+                       [_stamp(p) for p in heard], sound.plays(n)]  # plays() reads the sources' indexes
     head, _, events = (script(n, cues, look) or "").partition("[Events]")
     styles = dict(line[7:].split(",", 1) for line in head.splitlines() if line.startswith("Style: "))
     own = n["caption_file"]
-    whole = [__version__, n["size"], n["fps"], n["filters"], n["caption_style"], sound,
+    whole = [__version__, n["size"], n["fps"], n["filters"], n["caption_style"], mixed,
              any(c["transition"] for c in n["video"]),  # any transition sends every frame through 4:4:4
              caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None,  # pictures are placed clear of it
              [line for line in head.splitlines() if not line.startswith("Style: T")], own and [own, _stamp(own["path"])]]

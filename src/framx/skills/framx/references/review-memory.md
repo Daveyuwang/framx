@@ -11,7 +11,7 @@
   - A target length is `remember` with `seconds` and `purpose`.
   - An approved reference cut is `remember` with `reference`.
   - A content, tone or pacing rule is `remember` with `rule` (and `review` / `replaces` as `feedback` guides; pass `confirmed=true` only when the user explicitly asks to remember it).
-  - Removing a preference is `forget` with its id from `profile`.
+  - Removing a preference, or a problem the user accepted, is `forget` with its id from `profile`; it never removes an ask to accept a problem or the user's answer to it.
 
 ## Finishing in another editor (`export`)
 

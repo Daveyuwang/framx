@@ -15,6 +15,7 @@ import json
 import os
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -71,9 +72,16 @@ def frames(src, times: list[float], hdr: str | None = None, cancel=None, threads
             if not r.returncode and r.stdout:
                 return np.asarray(Image.open(io.BytesIO(r.stdout)).convert("RGB").resize((SIZE, SIZE), Image.BILINEAR))
         return None
-    ex = ThreadPoolExecutor(threads)
+    # Only a few grabs wait in the queue: a reader left running at exit, as index_video leaves one, makes Python run
+    # every queued grab before it can end.
+    ex, queued = ThreadPoolExecutor(threads), deque()
     try:
-        yield from ex.map(grab, times)
+        for t in times:
+            queued.append(ex.submit(grab, t))
+            if len(queued) > 2 * threads:
+                yield queued.popleft().result()
+        while queued:
+            yield queued.popleft().result()
     finally:  # a reader that stops early leaves no decodes queued
         ex.shutdown(cancel_futures=True)
 

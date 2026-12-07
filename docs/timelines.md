@@ -83,7 +83,7 @@ An overlay’s `start` is inclusive and its `end` exclusive. For a media overlay
 
 ### Music and sound
 
-`under` sets a music track’s loudness in decibels below speech, 18 dB by default unless a saved preference applies. `duck` lets music rise between voices. Set `gain` for a manual level. To carry a voice across a cutaway, mute its picture clip and add its source as a separate audio track.
+`under` sets a music track’s loudness in decibels below speech, 18 dB by default unless a saved preference applies. `duck` lets music rise between voices. Set `gain` for a manual level. To carry a voice across a cutaway, mute its picture clip and add its source as a separate audio track. Start the track where the clip's out point plays (the clip's start plus (out - in) / speed) with `in` at the out point: the clip's sound crossfades into the track over 5 ms, with no gap and nothing heard twice.
 
 Use audio `start`, `in` and `speed` (0.25 to 4) to place or retime tracks. FFmpeg audio `filters` run after speed and looping and before gain and ducking. For a timing-changing effect that needs new word times or beat positions, process the file first and index or analyze the result.
 

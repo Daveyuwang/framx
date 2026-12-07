@@ -941,6 +941,43 @@ class TestCorePipeline(IsolatedTestCase):
                 make_index(src, [word("A", 1.2), word("B", outside)])  # B outside the window: the sound fills the frames
                 self.assertGreater(float(np.abs(sound.mix(n)[0][out:end - 240]).mean()), 0.05)
 
+    def test_a_voice_carried_across_a_cutaway_takes_over_from_the_clip(self):
+        src = self.media_dir / "steady.mov"  # a steady tone: two copies of the same sound would show as a louder stretch
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x203040:s=160x90:r=30:d=3",
+                        "-f", "lavfi", "-i", "sine=f=440:d=3:r=48000", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "pcm_s16le", str(src)], check=True)
+
+        def cutaway(start, cut):  # the clip shows 18 frames (to 0.9 of the file), then a card while its voice goes on
+            return timeline.normalize({"size": "160x90", "fps": 30, "captions": False, "loudness": None, "video": [
+                {"source": str(src), "in": 0.3, "out": 0.885}, {"color": "#101014", "duration": 1}],
+                "audio": [{"source": str(src), "role": "voice", "start": start, "in": cut, "end": start + 0.8}]})
+        out, frames, click = round(0.585 * sound.RATE), round(0.6 * sound.RATE), sound.RATE // 200
+        n = cutaway(0.585, 0.885)  # at the out point's running time: the clip fades out as the track fades in
+        self.assertEqual(sound.plays(n), {0: out + click})
+        x = sound.mix(n)[0][:, 0]
+        peak = lambda t: float(np.abs(x[round(t * sound.RATE):round(t * sound.RATE) + 48]).max())  # over 1 ms
+        steady = peak(0.4)
+        levels = [peak(t / 1000) / steady for t in range(570, 620)]
+        self.assertLess(max(levels), 10 ** (2 / 20))  # never doubled (+6 dB)
+        self.assertGreater(min(levels), 10 ** (-1 / 20))  # and no dip where they cross
+        self.assertEqual(sound.plays(cutaway(0.6, 0.885)), {0: out + click})  # at the frames' end: 0.89-0.9 not heard twice
+        self.assertEqual(sound.plays(cutaway(0.6, 0.9)), {0: frames})  # picking up where the frames end: no gap
+        self.assertEqual(sound.plays(cutaway(0.585, 0.895)), {0: out + click})  # "in" off from the start: the start wins
+        self.assertEqual(sound.plays(cutaway(0.575, 0.875)), {0: out})  # a track that starts early: the clip stops at its out point
+
+    def test_a_word_the_index_gains_past_an_out_point_changes_every_frame(self):
+        src = make_video(self.media_dir / "tone.mp4", duration=2.0, size="160x90", fps=30)
+        n = timeline.normalize({"size": "160x90", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0.0, "out": 1.02}]})  # 31 frames show the file to 1.033
+
+        def layout():
+            return render.frame_layout(n, render._caption_cues(n, render.speech_of(n, require_word_times=True)))
+        make_index(src, [])
+        before = layout()
+        word = {"w": "B", "s": 1.03, "e": 1.3, "on": 1.03, "off": 1.3, "cut_after": 1.35, "cut_db": -60.0, "p": 0.9}
+        make_index(src, [word])  # indexed again: a word starts past the out point, so the sound now stops there
+        self.assertEqual(render.changed_frames({"layout": before}, layout(), n["frames"]), [0, n["frames"]])
+
     def test_a_clip_edge_a_few_frames_from_a_shot_change_flashes(self):
         from framx import capcheck, index
         src = self.media_dir / "two-shots.mp4"  # a hard cut at 2.0 s, from dark blue to orange, found as the index finds shots

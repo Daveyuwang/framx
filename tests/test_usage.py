@@ -173,6 +173,20 @@ class TestStatic(IsolatedTestCase):
         with self.assertRaises(ValueError):
             usage.static(["no_such_tool"])
 
+    def test_static_counts_the_tools_this_shell_hides_and_names_them(self):
+        whole = usage.static()
+        env = {**os.environ, "FRAMX_DISABLED_TOOLS": "export,adopt"}
+        run = lambda *args: subprocess.run([sys.executable, "-m", "framx", "usage", "--static", *args], env=env,
+                                           capture_output=True, text=True, check=True).stdout
+        s = json.loads(run("--without", "export,adopt", "--json"))
+        self.assertEqual(s["total"], whole["total"])
+        self.assertEqual(s["hidden_here"], ["adopt", "export"])
+        sizes = {t["name"]: t["chars"] for t in s["tools"]}
+        self.assertEqual(s["without"]["chars"], s["total"]["chars"] - sizes["export"] - sizes["adopt"])
+        self.assertIn(f"all {whole['total']['tools']} |", run())
+        self.assertIn("FRAMX_DISABLED_TOOLS in this shell hides adopt, export", run())
+        self.assertEqual(whole["hidden_here"], [])
+
 
 def png(w: int, h: int) -> str:
     return base64.b64encode(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", w, h) + b"\x08\x02\x00\x00\x00").decode()

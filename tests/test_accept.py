@@ -128,7 +128,7 @@ class TestAccept(IsolatedTestCase):
         self.assertIn("has not been checked since this render", text)
         first = capcheck.check_text(out, use_cloud=False)
         self.assertTrue(first.startswith("NOT READY: 3 problems"), first)
-        self.assertIn("you can ask the user to accept one you leave with ask_to_accept", first)
+        self.assertIn("you can ask the user to accept problem 1 or 2 with ask_to_accept if you leave it", first)
         issues = self.report(out)["findings"]
         self.assertEqual([(x["kind"], x["scopes"]) for x in issues],
                          [("clipped_word", ["clip"]), ("clipped_word", ["clip"]), ("frames_missing", [])])
@@ -141,21 +141,22 @@ class TestAccept(IsolatedTestCase):
             failed, text = call("ask_to_accept", {"video": str(out), **args})
             self.assertTrue(failed, args)
             self.assertIn(said, text)
-        self.assertEqual(feedback.profile()["exceptions"], [])
-        # a report saved before findings had kinds: nothing in it can be accepted until the video is checked again
+        self.assertEqual(feedback.exceptions()["exceptions"], [])
+        # a report saved since by a framx that did not name kinds: nothing in it can be accepted until the video is
+        # checked again
         saved = checks.cache_path(render.record_path(out))
         now = saved.read_text()
         saved.write_text(json.dumps({**json.loads(now), "findings": [{k: v for k, v in x.items() if k != "kind"}
                                                                      for x in json.loads(now)["findings"]]}))
         self.assertEqual([x["scopes"] for x in self.report(out)["findings"]], [[], [], []])
         failed, text = call("ask_to_accept", {"video": str(out), "problem": 1, "why": "x"})
-        self.assertIn("is from an earlier framx: run check_video again", text)
+        self.assertIn("is no longer open", text)
         saved.write_text(now)
 
         failed, text = call("ask_to_accept", {"video": str(out), "problem": 1, "why": "the word ends as the picture changes"})
         self.assertFalse(failed, text)
         self.assertIn("It stays a problem, and check_video says NOT READY, until the user accepts it in the framx app", text)
-        item, = feedback.profile()["exceptions"]
+        item, = feedback.exceptions()["exceptions"]
         self.assertEqual((item["state"], item["scope"], item["kind"], item["asked"]["why"], item["decided"]),
                          ("asked", "clip", "clipped_word", "the word ends as the picture changes", None))
         self.assertEqual(item["version"], str(out.stat().st_mtime_ns))
@@ -184,7 +185,7 @@ class TestAccept(IsolatedTestCase):
                            ("framx_app_action", {"action": "confirm", "id": item["id"]})):
             failed, text = call(name, args)  # the ask is there already; nothing changed to adopt; no such rule
             self.assertEqual(failed, name in ("ask_to_accept", "adopt", "framx_app_action"), text)
-            self.assertEqual(feedback.profile()["exceptions"], [item], name)
+            self.assertEqual(feedback.exceptions()["exceptions"], [item], name)
             self.assertEqual((len(self.report(out)["findings"]), self.report(out)["accepted"]), (3, []), name)
         self.assertEqual([p.name for p in SRC.rglob("*.py") if re.search(r"\bdecide\(", p.read_text()) and p.name != "checks.py"],
                          ["app.py"])
@@ -248,13 +249,14 @@ class TestAccept(IsolatedTestCase):
         status, body = self.accept(out, again["findings"][1])
         self.assertEqual(len(body["check"]["accepted"]), 1)
         render.render_timeline(tl, out)
-        fresh = capcheck.check_video(out, use_cloud=False)
+        capcheck.check_text(out, use_cloud=False)
+        fresh = self.report(out)
         self.assertEqual(([x["kind"] for x in fresh["findings"]], fresh["accepted"]), (["clipped_word", "clipped_word"], []))
         self.assertEqual(feedback.accepted(), [])
         self.assertNotIn("problems the user accepted", feedback.profile_text())
         # what was accepted or asked for the versions that are gone is dropped when the next one is stored
         call("ask_to_accept", {"video": str(out), "problem": 2, "why": "the word ends on the last frame"})
-        self.assertEqual([(x["state"], x["version"]) for x in feedback.profile()["exceptions"]],
+        self.assertEqual([(x["state"], x["version"]) for x in feedback.exceptions()["exceptions"]],
                          [("asked", str(out.stat().st_mtime_ns))])
 
     def test_each_ask_and_acceptance_is_about_one_problem(self):
@@ -267,7 +269,7 @@ class TestAccept(IsolatedTestCase):
             "overlays": [{"text": "Ada Lovelace", "start": 0.5, "end": 1.5, "position": [0.5, 0.8]},
                          {"text": "Analyst", "start": 0.5, "end": 1.5, "position": [0.5, 0.85]},
                          {"text": "London", "start": 1.5, "end": 2.5, "position": [0.5, 0.8]}]}, out)
-        capcheck.check_video(out, use_cloud=False)
+        capcheck.check_text(out, use_cloud=False)
         name, role, city = self.report(out)["findings"]
         self.assertEqual([(x["kind"], x["title"], x["at"], x["end"]) for x in (name, role, city)],
                          [("covers_captions", "Text covers the captions", 0.5, 1.5)] * 2
@@ -277,7 +279,7 @@ class TestAccept(IsolatedTestCase):
         for n, why in ((3, "the city is part of the name card"), (1, "the name stays on screen with its card")):
             failed, text = call("ask_to_accept", {"video": str(out), "problem": n, "why": why})
             self.assertFalse(failed, text)
-        city_ask, name_ask = (x["id"] for x in feedback.profile()["exceptions"])
+        city_ask, name_ask = (x["id"] for x in feedback.exceptions()["exceptions"])
         self.assertEqual([(x.get("asked") or {}).get("id") for x in self.report(out)["findings"]], [name_ask, None, city_ask])
         self.assertIn(f"3. {city['detail']} (you asked the user to accept it [{city_ask}]", checks.as_text(self.report(out)))
         self.assertIn(f"2. {role['detail']}\n", checks.as_text(self.report(out)))
@@ -288,7 +290,7 @@ class TestAccept(IsolatedTestCase):
         self.assertEqual(status, 200)
         report = body["check"]
         self.assertEqual([(x["detail"], x["asked"]["id"]) for x in report["findings"]], [(name["detail"], name_ask)])
-        role_ok = feedback.profile()["exceptions"][-1]["id"]
+        role_ok = feedback.exceptions()["exceptions"][-1]["id"]
         self.assertEqual([(x["detail"], x["exception"]) for x in report["accepted"]],
                          [(role["detail"], role_ok), (city["detail"], city_ask)])
         text = checks.as_text(report)
@@ -320,13 +322,13 @@ class TestAccept(IsolatedTestCase):
             return out
 
         story = card("story.mp4", "TikTok reading of a short story")
-        first = capcheck.check_video(story, use_cloud=False)
-        still, = first["findings"]
+        capcheck.check_text(story, use_cloud=False)
+        still, = self.report(story)["findings"]
         self.assertEqual((still["kind"], still["scopes"]), ("still_picture", ["clip", "purpose"]))
         self.assertIn("asked the user", capcheck_ask(story, "a reading over the book's cover is what the user's channel posts"))
         status, body = self.accept(story, still, "purpose")
         self.assertEqual(status, 200)
-        item, = feedback.profile()["exceptions"]
+        item, = feedback.exceptions()["exceptions"]
         self.assertEqual((item["state"], item["scope"], item["purpose"], item["decided"]["by"]),
                          ("accepted", "purpose", "TikTok reading of a short story", "editor"))
         self.assertEqual(body["check"]["findings"], [])
@@ -363,6 +365,154 @@ class TestAccept(IsolatedTestCase):
         self.assertEqual({k: lessons.summary()["still_picture"][k] for k in ("left", "accepted")}, {"left": 3, "accepted": 0})
         self.assertIn("a picture that stands still under the voice (left in 3 of 3 videos)", lessons.warning())
 
+
+STILL = checks.finding("Picture stands still", "the picture stands still for 6.0 s at 0.0-6.0 s", 0.0, 6.0, kind="still_picture")
+DEAD = checks.finding("Dead air", "dead air inside the video: 20.0-23.0 s", 20.0, 23.0, kind="dead_air")
+CUT = checks.finding("Subject is cut off at the left", "a face is cut by the frame's left edge", 31.0, 34.0,
+                     kind="subject_cut")
+WORDS = checks.finding("Caption words differ", "wrong caption words: “lesson”", 1.0, 2.0, kind="caption_words")
+
+
+class TestAcceptRules(IsolatedTestCase):
+    """The rules around accepting problems, on a stand-in render: a file with a render record and a saved check."""
+
+    def fake(self, path: Path, findings: list, purpose: str | None = "LinkedIn post", left: dict | None = None) -> str:
+        """A render of `findings` as the agent's check_video left it: saved, numbered for ask_to_accept. Its version."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        version = str(path.stat().st_mtime_ns)
+        rec = render.record_path(path)
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.write_text(json.dumps({"output": str(path.resolve()), "mtime": int(version), "settings": {"purpose": purpose}}))
+        checks.save(path, rec, {"version": version, "findings": findings, "lessons": left or {}, "notice": None,
+                                "measurements": []})
+        checks.numbered(path, self.report(path))  # what check_text does after check_video
+        return version
+
+    def report(self, path: Path) -> dict:
+        return checks.latest(render.record_path(path), str(path.stat().st_mtime_ns))
+
+    def test_ask_takes_the_number_from_the_agents_report(self):
+        clip = self.root / "clip.mp4"
+        version = self.fake(clip, [STILL, DEAD, CUT])
+        self.assertIn("1. the picture stands still", checks.as_text(self.report(clip)))
+        # the user accepts problem 1 in the app before the agent asks about its problem 2, the dead air
+        checks.decide(clip, version, checks._key(STILL), True)
+        self.assertIn("problem 2 (Dead air at 20.0-23.0 s)", checks.ask(clip, 2, "the pause before the punchline is meant"))
+        self.assertEqual([(x["title"], (x.get("asked") or {}).get("why")) for x in self.report(clip)["findings"]],
+                         [("Dead air", "the pause before the punchline is meant"), ("Subject is cut off at the left", None)])
+        with self.assertRaisesRegex(ValueError, r"problem 1 \(Picture stands still\) is no longer open"):
+            checks.ask(clip, 1, "the card is the cover")
+        with self.assertRaisesRegex(ValueError, "1 to 3"):
+            checks.ask(clip, 4, "x")
+        # the agent's next check numbers the problems open now
+        checks.numbered(clip, self.report(clip))
+        self.assertIn("problem 2 (Subject is cut off", checks.ask(clip, 2, "the face leaves the frame on purpose"))
+
+    def test_a_decision_keeps_exceptions_for_a_file_out_of_reach(self):
+        promo, other, gone = self.root / "Footage" / "promo.mp4", self.root / "other.mp4", self.root / "gone.mp4"
+        checks.decide(promo, self.fake(promo, [DEAD]), checks._key(DEAD), True)
+        checks.decide(gone, self.fake(gone, [DEAD]), checks._key(DEAD), True)
+        (self.root / "Footage").rename(self.root / "Ejected")  # the drive is not mounted
+        gone.unlink()  # removed from a folder that is still there
+        self.fake(other, [CUT])
+        checks.ask(other, 1, "the face leaves the frame on purpose")
+        (self.root / "Ejected").rename(self.root / "Footage")
+        self.assertEqual([Path(x["output"]).name for x in feedback.exceptions()["exceptions"]], ["promo.mp4", "other.mp4"])
+        self.assertEqual(len(self.report(promo)["accepted"]), 1)
+
+    def test_forget_removes_only_what_the_user_accepted(self):
+        clip = self.root / "clip.mp4"
+        version = self.fake(clip, [DEAD, CUT])
+        checks.ask(clip, 1, "the pause before the punchline is meant")
+        ask_id = feedback.exceptions()["exceptions"][0]["id"]
+        with self.assertRaisesRegex(ValueError, rf"\[{ask_id}\] is no preference but an ask"):
+            feedback.forget(ask_id)
+        checks.decide(clip, version, checks._key(DEAD), False)
+        with self.assertRaisesRegex(ValueError, "the user declined to accept it"):
+            feedback.forget(ask_id)
+        with self.assertRaisesRegex(ValueError, f"the user declined to accept it \\[{ask_id}\\]"):
+            checks.ask(clip, 1, "please")
+        checks.decide(clip, version, checks._key(CUT), True)
+        ok = feedback.exceptions()["exceptions"][-1]["id"]
+        self.assertIn(f"forgot [{ok}]", feedback.forget(ok))
+        self.assertEqual([x["id"] for x in feedback.exceptions()["exceptions"]], [ask_id])
+
+    def test_which_purposes_are_like_the_accepted_one(self):
+        for accepted, later, like in (
+                ("TikTok reading of a short story", "TikTok reading of a short story for kids", True),
+                ("TikTok reading of a short story", "LinkedIn reading of a short story", False),
+                # words in any script count, and a purpose with no words is like no other
+                ("Сказка на ночь", "Отчёт для инвесторов", False), ("Сказка на ночь", "Сказка на ночь для детей", True),
+                ("TikTok Сказка", "TikTok dance challenge", False), ("잠자리 동화", "투자자 보고서", False),
+                ("睡前故事", "睡前故事给孩子", True), ("TikTok", "TikTok dance", False), ("TikTok", "for TikTok", True),
+                # vowel signs in Hindi belong to their word ("story" is not like "what did the leader say")
+                ("कहानी", "क्या कहा नेता ने", False), ("बच्चों की कहानी", "क्या कहा नेता ने बच्चों को", False),
+                ("बच्चों की कहानी", "बच्चों की कहानी TikTok पर", False), ("बच्चों की कहानी", "बच्चों की नई कहानी", True),
+                # negations, comparisons and quantifiers count
+                ("TikTok story with no b-roll", "TikTok story with b-roll", False),
+                ("LinkedIn post under 30 s", "LinkedIn post over 30 s", False),
+                ("TikTok clip not for kids", "TikTok clip for kids", False), ("all hands recap", "hands recap", False),
+                # every platform the accepted purpose names, whatever order the platforms are listed in
+                ("TikTok reading of a short story", "YouTube and TikTok reading of a short story", True),
+                ("Instagram reel", "Instagram and LinkedIn reel", True),
+                ("TikTok and YouTube story", "TikTok story", False), ("YouTube Shorts story", "YouTube story", False),
+                ("bedtime story", "TikTok bedtime story", False)):
+            self.assertEqual(feedback.like(accepted, later), like, (accepted, later))
+        under = checks.finding("Captions sit under the app's buttons", "...", 0.0, 5.0, kind="caption_under_buttons")
+        for purpose in ("TikTok, also on YouTube", "Instagram and YouTube", "LinkedIn and Instagram", "YouTube Shorts",
+                        "Facebook Reels", "shorts for LinkedIn", "Daily TikToks for the bakery", "tik-tok promo",
+                        "IG story"):
+            self.assertIn("TikTok, Instagram, Reels or Shorts", checks.refusal(under, "clip", purpose), purpose)
+        self.assertIsNone(checks.refusal(under, "clip", "YouTube and LinkedIn"))
+
+    def test_the_lessons_note_names_only_kinds_still_open(self):
+        clip = self.root / "clip.mp4"
+        left = {"still_picture": "a picture that stands still under the voice were left in 2 of 2 earlier videos",
+                "dead_air": "dead air inside the video were left in 2 of 2 earlier videos"}
+        version = self.fake(clip, [STILL, DEAD], left=left)
+        self.assertIn("(dead air inside the video were left in 2 of 2 earlier videos; a picture that stands still",
+                      checks.as_text(self.report(clip)))
+        checks.decide(clip, version, checks._key(STILL), True)
+        text = checks.as_text(self.report(clip))
+        self.assertIn("handed over unfixed before (dead air inside the video were left in 2 of 2", text)
+        self.assertNotIn("stands still under the voice were left", text)
+        checks.decide(clip, version, checks._key(DEAD), True)
+        self.assertIsNone(self.report(clip)["note"])
+
+    def test_not_ready_offers_ask_to_accept_only_for_problems_it_takes(self):
+        clip = self.root / "clip.mp4"
+        self.fake(clip, [WORDS, DEAD, CUT])
+        self.assertIn("why; you can ask the user to accept problem 2 or 3 with ask_to_accept if you leave it):",
+                      checks.as_text(self.report(clip)))
+        checks.ask(clip, 2, "the pause before the punchline is meant")
+        self.assertIn("you can ask the user to accept problem 3 with ask_to_accept", checks.as_text(self.report(clip)))
+        checks.ask(clip, 3, "the face leaves the frame on purpose")
+        words = self.root / "words.mp4"
+        self.fake(words, [WORDS])
+        own = checks.apply({"version": "1", "findings": [DEAD], "lessons": {}, "notice": None, "measurements": []},
+                           None, None)  # a file framx did not render
+        for result in (self.report(clip), self.report(words), own):
+            self.assertIn("tell the user which one you leave and why):", checks.as_text(result))
+            self.assertNotIn("ask_to_accept", checks.as_text(result))
+
+    def test_what_framx_0_4_reads_from_the_data_folder(self):
+        """framx 0.4 reads the same checks.jsonl and rewrites profile.json with only the keys it knows."""
+        lessons.log(self.root / "a.mp4", [checks.finding("Listen", "possibly wrong caption words: x", 1.0, 2.0,
+                                                         kind="caption_listen"), DEAD,
+                                          checks.finding("Flash", "a flash", 1.0, 1.1, kind="flash")], "LinkedIn post")
+        row, = lessons.checks()
+        self.assertEqual((row["kinds"], row["found"]), (["caption_words", "dead_air", "other"],
+                                                        ["caption_listen", "dead_air", "flash"]))
+        self.assertEqual(sorted(lessons.summary()), ["caption_listen", "dead_air", "flash"])
+        # acceptances live in their own file; any a build of 0.5 kept in profile.json move there on first read
+        (self.data_dir / "profile.json").write_text(json.dumps({"rules": [], "next": 4, "later": {"kept": True},
+                                                                "exceptions": [{"id": "w3", "state": "accepted"}]}))
+        self.assertEqual(feedback.exceptions(), {"exceptions": [{"id": "w3", "state": "accepted"}], "next": 4})
+        self.assertNotIn("exceptions", json.loads((self.data_dir / "profile.json").read_text()))
+        feedback.remember("Keep clips under a minute", "LinkedIn post", confirmed=True)
+        self.assertEqual(json.loads((self.data_dir / "profile.json").read_text())["later"], {"kept": True})
+        self.assertEqual(feedback.exceptions()["exceptions"], [{"id": "w3", "state": "accepted"}])
 
 def capcheck_ask(video: Path, why: str) -> str:
     failed, text = call("ask_to_accept", {"video": str(video), "problem": 1, "why": why})

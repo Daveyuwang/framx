@@ -1,11 +1,12 @@
 """What framx learns from its own checks: which kinds of problems agents leave unfixed.
 
 Every check_video run is logged with the problems it found, by kind, and apart from them the kinds the user
-accepted. The last check of a video, read with what the user accepted or forgot in the app since, is what was handed
-over, so a kind that a check found and the last check still found was left. A kind left in two videos or more, and
-in at least half the videos where it came up, is a pattern: check_video says so when it finds that kind again,
-profile warns the agent before it plans, and `framx lessons` lists them for whoever improves framx, since a hint
-agents keep ignoring is a hint framx should turn into support, and so is a kind users keep accepting."""
+accepted. The log's "kinds" names only kinds framx 0.4 knows, since it reads the same log; "found" names them all.
+The last check of a video, read with what the user accepted or forgot in the app since, is what was handed over,
+so a kind that a check found and the last check still found was left. A kind left in two videos or more, and in at
+least half the videos where it came up, is a pattern: check_video says so when it finds that kind again, profile
+warns the agent before it plans, and `framx lessons` lists them for whoever improves framx, since a hint agents keep
+ignoring is a hint framx should turn into support, and so is a kind users keep accepting."""
 import json
 import re
 import time
@@ -35,6 +36,10 @@ READS = {k: r for k, r, _ in KINDS} | {  # kinds only a finding carries, which n
     "covers_captions": "a waveform or text over the captions"}
 
 
+OLD = {k for k, _, _ in KINDS} | {"other"}  # the kinds framx 0.4 knows
+AS_OLD = {"caption_listen": "caption_words"}  # how framx 0.4 reads a kind it does not know, from the problem's text
+
+
 def kind(problem: str | dict) -> str:
     """A problem's kind: the one a finding carries, else read from its text (for logs and reports from before)."""
     if isinstance(problem, dict):
@@ -45,11 +50,18 @@ def kind(problem: str | dict) -> str:
 def log(video, problems: list, purpose: str | None, accepted: list = ()):
     """Record one check of a rendered video: the problems it found (findings or their text) and, apart from them,
     the ones the user accepted."""
+    kinds = sorted({kind(p) for p in problems})
+    old = sorted({k if k in OLD else AS_OLD.get(k, "other") for k in kinds})
     with feedback.locked():
         with (feedback.data_dir() / "checks.jsonl").open("a") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "video": str(Path(video).expanduser().resolve()),
-                                "purpose": purpose, "kinds": sorted({kind(p) for p in problems}), "n": len(problems),
+                                "purpose": purpose, "kinds": old, "found": kinds, "n": len(problems),
                                 "accepted": sorted({kind(p) for p in accepted})}) + "\n")
+
+
+def found(row: dict) -> list[str]:
+    """The kinds a logged check found and left open: "found", or "kinds" in a row from before it."""
+    return row.get("found", row["kinds"])
 
 
 def checks() -> list[dict]:
@@ -73,7 +85,7 @@ def checks() -> list[dict]:
 def _now(row: dict, accepted: list[dict]) -> tuple[set, set]:
     """The kinds a logged check left and the ones the user accepted, as the video's saved report reads now: the user
     may have accepted a problem in the app since, or forgotten one."""
-    left, done = set(row["kinds"]), set(row.get("accepted", []))
+    left, done = set(found(row)), set(row.get("accepted", []))
     if done or any(x["kind"] in left and (x["output"] == row["video"] if x["scope"] == "clip"
                                           else feedback.like(x["purpose"], row.get("purpose"))) for x in accepted):
         from .checks import latest
@@ -95,7 +107,7 @@ def summary(exclude=None) -> dict:
     for c in checks():
         if skip and c["video"] == skip:
             continue
-        first.setdefault(c["video"], set()).update(c["kinds"], c.get("accepted", []))
+        first.setdefault(c["video"], set()).update(found(c), c.get("accepted", []))
         last[c["video"]] = c
     out, waived = {}, feedback.accepted()
     for video, seen in first.items():
@@ -112,13 +124,20 @@ def patterns(exclude=None) -> dict:
     return {k: r for k, r in summary(exclude=exclude).items() if k != "other" and r["left"] >= 2 and r["left"] >= r["found"] / 2}
 
 
-def note(problems: list, exclude=None) -> str | None:
-    """What check_video adds when this check finds kinds of problems that were left before."""
+def left_before(problems: list, exclude=None) -> dict[str, str]:
+    """Per kind of these problems that is a pattern, how often it was left in earlier videos, as note() says it."""
     p = patterns(exclude=exclude)
-    hit = sorted({kind(x) for x in problems} & set(p))
-    if not hit:
+    return {k: f"{READS[k]} were left in {p[k]['left']} of {p[k]['found']} earlier videos"
+            for k in sorted({kind(x) for x in problems} & set(p))}
+
+
+def note(problems: list, exclude=None, left: dict[str, str] | None = None) -> str | None:
+    """What check_video adds when problems still open are of kinds that were left before: `left` is left_before()'s
+    answer, saved with a report when it was checked; without it, the patterns as they are now."""
+    left = left_before(problems, exclude) if left is None else left
+    said = "; ".join(left[k] for k in sorted({kind(x) for x in problems}) if k in left)
+    if not said:
         return None
-    said = "; ".join(f"{READS[k]} were left in {p[k]['left']} of {p[k]['found']} earlier videos" for k in hit)
     return f"These kinds of problems have been handed over unfixed before ({said}). Fix them this time, or tell the user plainly."
 
 

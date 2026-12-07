@@ -495,20 +495,41 @@ def background(what: str, src: Path, work) -> threading.Thread:
     return thread
 
 
-MEASURING = threading.BoundedSemaphore(2)  # measurements left running at once, each decoding a whole video
+def measure_slots() -> list[Path]:
+    """The two lock files that cap the measurements running on this Mac, each decoding a whole video, at two, whichever
+    framx process runs them (each agent session, app run and benchmark run starts its own). Per user, in /tmp, as
+    asr_lock."""
+    return [Path(f"/tmp/framx-measure-{os.getuid()}-{k}.lock") for k in (0, 1)]
+
+
+@contextmanager
+def measuring(cancel=None):
+    """Hold a free one of measure_slots, waiting while all are taken. A lock on a file opened apart from others also
+    keeps out the threads of this process."""
+    files = [open(path, "w") for path in measure_slots()]
+    try:
+        while True:
+            for f in files:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                yield  # closing the file releases the lock
+                return
+            check_cancel(cancel)
+            time.sleep(0.2)
+    finally:
+        for f in files:
+            f.close()
 
 
 def measure_noted(src: Path, info: dict, out: Path, shots: list[dict], cancel=None):
     """The shots' measurements (motion.json), then their own time in the index's meta.json as motion_seconds. At
-    most two run at once, so indexing many videos in a row does not decode them all together; a reader that comes
-    first measures the video itself."""
+    most two run at once on this Mac, so indexing many videos in a row, in one session or several, does not decode
+    them all together; a reader that comes first measures the video itself."""
     from . import motion
-    while not MEASURING.acquire(timeout=0.2):
-        check_cancel(cancel)
-    try:
+    with measuring(cancel):
         m = motion.ensure(src, info, out, shots, cancel)
-    finally:
-        MEASURING.release()
     if m:
         with lock(out / "build.lock", cancel=cancel):
             if meta := _read(out / "meta.json"):

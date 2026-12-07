@@ -119,6 +119,30 @@ class TestMCPProtocol(IsolatedTestCase):
 
         asyncio.run(run())
 
+    def test_every_tool_is_also_a_framx_command(self):
+        async def run():
+            async with Client(server.mcp) as client:
+                return [t.name for t in (await client.list_tools()).tools
+                        if ((t.meta or {}).get("ui") or {}).get("visibility") != ["app"]]
+        names = {"index_video": "index", "check_video": "check", "plan_cuts": "plan"}
+        usage = subprocess.run([sys.executable, "-m", "framx", "--help"], capture_output=True, text=True, check=True).stdout
+        commands = set(usage[usage.index("{") + 1:usage.index("}")].split(","))
+        self.assertEqual([t for t in asyncio.run(run()) if names.get(t, t.replace("_", "-")) not in commands], [])
+        # ask-to-accept runs the tool's code and fails as the other commands do
+        own = self.root / "own.mp4"
+        own.write_bytes(b"not a render")
+        failed = subprocess.run([sys.executable, "-m", "framx", "ask-to-accept", str(own), "1", "the pause reads better"],
+                                capture_output=True, text=True)
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("framx: own.mp4 is not a render framx made", failed.stderr)
+        from framx import cli
+        with mock.patch.object(checks, "ask", return_value="asked the user") as ask, \
+                mock.patch.object(sys, "argv", ["framx", "ask-to-accept", str(own), "2", "the pause reads better"]), \
+                mock.patch("builtins.print") as printed:
+            cli.main()
+        ask.assert_called_once_with(str(own), 2, "the pause reads better")
+        printed.assert_called_once_with("asked the user")
+
     def test_render_discovery_explains_overlay_box_units(self):
         async def run():
             async with Client(server.mcp) as client:

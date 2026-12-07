@@ -268,6 +268,21 @@ def grid_filters(width: int, zone: str | None = None, region=(0, 0, 1, 1)) -> st
     return out
 
 
+def zone_place(zone: str, region) -> str:
+    """Where a region (x, y, width, height) lies against a zone from ZONES, and the zone's bounds: on a region the
+    outline can be out of sight, so the picture alone does not say."""
+    zx, zy, zw, zh = ZONES[zone]
+    x, y, w, h = region
+    e = 1e-9
+    if x >= zx + zw - e or x + w <= zx + e or y >= zy + zh - e or y + h <= zy + e:
+        where = "outside"
+    elif x >= zx - e and x + w <= zx + zw + e and y >= zy - e and y + h <= zy + zh + e:
+        where = "inside"
+    else:
+        where = "across the edge of"
+    return f"{where} the {zone} safe zone (x {zx:g} to {zx + zw:g}, y {zy:g} to {zy + zh:g})"
+
+
 def check_region(region) -> tuple[float, float, float, float]:
     """A region of the picture as (x, y, width, height), or the error that says what one is."""
     try:

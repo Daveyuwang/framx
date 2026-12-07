@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from . import edit, feedback
+from . import edit, feedback, lessons
 
 TIERS = {
     # never: the file is broken or its captions are wrong
@@ -55,11 +55,14 @@ def as_text(result: dict) -> str:
     issues, accepted = result["findings"], result.get("accepted") or []
     if issues:
         n = len(issues)
+        # the problems the agent may still ask about: ones the user may accept for this render, not asked about yet
+        can = [str(i) for i, x in enumerate(issues, 1) if "clip" in (x.get("scopes") or []) and not x.get("asked")]
+        offer = "" if not can else (f"; you can ask the user to accept problem {', '.join(can[:-1])}"
+                                    f"{' or ' if len(can) > 1 else ''}{can[-1]} with ask_to_accept if you leave it")
         lines = [f"NOT READY: {n} problem{'' if n == 1 else 's'} to fix before you hand the video over "
-                 "(fix each and render again, or tell the user which one you leave and why; you can ask the user to "
-                 "accept one you leave with ask_to_accept):"]
+                 f"(fix each and render again, or tell the user which one you leave and why{offer}):"]
         lines.extend(f"{i}. {issue['detail']}{_asked(issue)}" for i, issue in enumerate(issues, 1))
-        if result["note"]:
+        if result.get("note"):
             lines.append(result["note"])
     elif accepted:
         n = len(accepted)
@@ -116,6 +119,25 @@ def save(video: Path, record: Path, result: dict):
         feedback._write(cache_path(record), result)
 
 
+def numbers_path(record: Path) -> Path:
+    return cache_path(record).with_suffix(".numbers.json")
+
+
+def numbered(video, result: dict):
+    """Keep which problem each number of the agent's report names, for ask(). Only the agent's check_video writes
+    this, so a check run from the app or a decision there since does not move the numbers."""
+    from .render import record_path
+    record = record_path(Path(video).expanduser().resolve())
+    with feedback.locked():
+        try:
+            saved = json.loads(cache_path(record).read_text())["version"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return  # not a render framx made: nothing in it can be asked about
+        if saved == result["version"]:
+            feedback._write(numbers_path(record), {"version": result["version"],
+                                                   "keys": [_key(x) for x in result["findings"]]})
+
+
 # --- problems the user accepts ---
 
 def _key(issue: dict) -> list:
@@ -164,8 +186,9 @@ def refusal(issue: dict, scope: str, purpose: str | None) -> str | None:
         return "can be accepted for this clip only"
     if scope == "purpose" and not purpose:
         return "can be accepted for clips like this only when the render has a purpose"
-    if kind == "caption_under_buttons" and (feedback.group(purpose)[0] in ("TikTok", "Instagram", "YouTube Shorts")
-                                            or re.search(r"\breels?\b|\bshorts\b", purpose or "", re.I)):
+    if kind == "caption_under_buttons" and (feedback.platforms(purpose)[0] & {"TikTok", "Instagram", "YouTube Shorts"}
+                                            or re.search(r"\breels?\b|\bshorts\b|\btik[ -]?toks?\b|\binstagrams?\b|\big\b",
+                                                      purpose or "", re.I)):
         return "cannot be accepted for a video for TikTok, Instagram, Reels or Shorts, where the app's buttons cover the captions"
     return None
 
@@ -175,7 +198,7 @@ def apply(result: dict, output: str | None, purpose: str | None) -> dict:
     accepts it; any other stays, with the scopes the user may accept it for and the agent's ask about it, if any.
     "asked" lists the asks the user has not answered. Only a render framx made (`output`; None for any other file) can
     have accepted problems."""
-    items = feedback.profile()["exceptions"] if output else []
+    items = feedback.exceptions()["exceptions"] if output else []
     findings, accepted, asked = [], [], []
     for issue, mine in zip(result["findings"], _pairs(items, result["findings"], output, result["version"])):
         hit = mine if mine and mine["state"] == "accepted" else next(
@@ -191,7 +214,9 @@ def apply(result: dict, output: str | None, purpose: str | None) -> dict:
             if mine["state"] == "asked":
                 asked.append(mine["id"])
         findings.append(issue)
-    return {**result, "findings": findings, "accepted": accepted, "asked": asked, "purpose": purpose}
+    # the note about kinds left in earlier videos names only the kinds still open; a report saved without "lessons" keeps its note
+    note = lessons.note(findings, left=result["lessons"]) if "lessons" in result else result.get("note")
+    return {**result, "findings": findings, "accepted": accepted, "asked": asked, "purpose": purpose, "note": note}
 
 
 def rendered(video) -> tuple[str, str, str | None, dict]:
@@ -218,8 +243,8 @@ def rendered(video) -> tuple[str, str, str | None, dict]:
 def _decide(output: str, version: str, key: list, purpose: str | None, state: str, why: str | None = None,
             scope: str = "clip") -> dict:
     """Store the agent's ask (state "asked") or the user's decision ("accepted" or "declined") on the open finding
-    `key` names in the latest check of one render; a decision answers the ask about it, if any. Exceptions whose
-    render is gone are dropped."""
+    `key` names in the latest check of one render; a decision answers the ask about it, if any. Exceptions for a
+    render that is another version now, or was removed, are dropped; ones for a file that cannot be reached stay."""
     from .render import record_path
     now = time.strftime("%Y-%m-%d %H:%M")
     with feedback.locked():  # the report is read under the lock, so two asks or decisions never take one finding
@@ -228,8 +253,8 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
             raise LookupError("That problem is not open in the latest check of this render.")
         # findings that are the same in every way are asked about one at a time; a decision takes the first
         issue = next((x for x in same if not x.get("asked")), same[0]) if state == "asked" else same[0]
-        prof = feedback.profile()
-        prof["exceptions"] = [x for x in prof["exceptions"] if feedback.live(x)]
+        prof = feedback.exceptions()
+        prof["exceptions"] = [x for x in prof["exceptions"] if not feedback.stale(x)]
         mine = next((x for x in prof["exceptions"] if x["id"] == (issue.get("asked") or {}).get("id")), None)
         if state == "asked":
             if mine:
@@ -246,27 +271,36 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
                 "scope": scope, "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": None, "state": state, "decided": None})
             item.update(scope=scope, purpose=purpose, state=state, decided={"by": "editor", "time": now})
-        feedback._write(feedback.data_dir() / "profile.json", prof)
+        feedback._write(feedback.data_dir() / "exceptions.json", prof)
     return item
 
 
 def ask(video, number: int, why: str) -> str:
-    """The agent asks the user to accept problem `number` of the latest report on a render, for `why`. It only asks:
-    the problem stays until the user accepts it in the app."""
+    """The agent asks the user to accept problem `number` of its latest check_video report on a render, for `why`. It
+    only asks: the problem stays until the user accepts it in the app."""
+    from .render import record_path
     why = " ".join(str(why or "").split())
     if not why:
         raise ValueError("why: say in a sentence or two why you leave the problem")
     if len(why) > 300:
         raise ValueError(f"why: at most 300 characters, not {len(why)}")
     output, version, purpose, report = rendered(video)
-    issues = report["findings"]
-    if not 1 <= number <= len(issues):
-        raise ValueError(f"problem: the number of a problem in the latest check_video report of {Path(output).name}, "
-                         + (f"1 to {len(issues)}" if issues else "which has none left"))
-    issue = issues[number - 1]
-    if not issue.get("kind"):  # saved by a framx that did not name kinds yet
-        raise ValueError(f"the latest check_video report of {Path(output).name} is from an earlier framx: run "
-                         "check_video again, then ask")
+    try:
+        shown = json.loads(numbers_path(record_path(output)).read_text())
+    except (OSError, ValueError):
+        shown = None
+    if not shown or shown["version"] != version:
+        raise ValueError(f"{Path(output).name} has not been checked since this render: run check_video, whose report "
+                         "numbers the problems")
+    keys = shown["keys"]
+    if not 1 <= number <= len(keys):
+        raise ValueError(f"problem: the number of a problem in your latest check_video report of {Path(output).name}, "
+                         + (f"1 to {len(keys)}" if keys else "which had none"))
+    issue = next((x for x in report["findings"] if _key(x) == keys[number - 1]), None)
+    if issue is None:
+        raise ValueError(f"problem {number} ({keys[number - 1][4]}) is no longer open: the user accepted it, or the "
+                         "video was checked again, since your check_video. Run check_video again for the problems "
+                         "open now")
     if why_not := refusal(issue, "clip", purpose):
         raise ValueError(f"problem {number} ({issue['title']}) {why_not}")
     item = _decide(output, version, _key(issue), purpose, "asked", why=why)

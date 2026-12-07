@@ -2,8 +2,9 @@
 
 Everything stays on this Mac, in FRAMX_DATA (default ~/Library/Application Support/framx):
 - edits.jsonl: one saved review per line, with the settings before and after, the changes and their cost;
-- profile.json: what the user chose to keep: setting defaults, spellings and rules, and the problems check_video
-  found that the user accepted (and the agent's asks to accept them).
+- profile.json: what the user chose to keep: setting defaults, spellings and rules;
+- exceptions.json: the problems check_video found that the user accepted, and the agent's asks to accept them, kept
+  apart from profile.json because framx 0.4 and earlier rewrite profile.json without the keys they do not know.
 
 Purposes group by platform (LinkedIn, TikTok, YouTube Shorts and so on), so "LinkedIn reel for managers" and
 "LinkedIn post for team leads" share what was learned and "TikTok post" never borrows from "LinkedIn post".
@@ -20,7 +21,9 @@ import json
 import os
 import re
 import statistics
+import threading
 import time
+import unicodedata
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
@@ -59,13 +62,25 @@ EXCERPT_WORDS = 28
 LENGTHS_KEPT = 7    # length observations kept per platform
 
 
+_held = threading.local()
+
+
 @contextmanager
 def locked():
+    """Hold the data folder's lock. A thread that already holds it goes on without waiting, so a reader that takes
+    the lock can run inside a writer that holds it."""
+    if getattr(_held, "lock", False):
+        yield
+        return
     d = data_dir()
     d.mkdir(parents=True, exist_ok=True)
     with open(d / ".lock", "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
-        yield
+        _held.lock = True
+        try:
+            yield
+        finally:
+            _held.lock = False
 
 
 def _write(path: Path, obj):
@@ -167,10 +182,25 @@ def kept_look(v, size: str | None = None, whole: bool = False):
 # --- the profile ---
 
 def profile() -> dict:
+    """profile.json, with every key it has: one a later framx wrote stays when this one writes the file."""
     d = _read("profile.json", {})
-    return {"defaults": d.get("defaults", []), "rules": d.get("rules", []), "glossary": d.get("glossary", []),
-            "examples": d.get("examples", []), "exceptions": d.get("exceptions", []), "dismissed": d.get("dismissed", []),
-            "next": d.get("next", 1)}
+    return {**d, "defaults": d.get("defaults", []), "rules": d.get("rules", []), "glossary": d.get("glossary", []),
+            "examples": d.get("examples", []), "dismissed": d.get("dismissed", []), "next": d.get("next", 1)}
+
+
+def exceptions() -> dict:
+    """exceptions.json: {"exceptions": the problems the user accepted and the agent's asks, "next": the next id's
+    number}. Any that a build of 0.5 before this one kept in profile.json move here on first read."""
+    if "exceptions" in _read("profile.json", {}):
+        with locked():
+            prof, d = _read("profile.json", {}), _read("exceptions.json", {"exceptions": [], "next": 1})
+            if "exceptions" in prof:
+                have = {x["id"] for x in d["exceptions"]}
+                d["exceptions"] += [x for x in prof.pop("exceptions") if x["id"] not in have]
+                d["next"] = max(d["next"], prof.get("next", 1))
+                _write(data_dir() / "exceptions.json", d)
+                _write(data_dir() / "profile.json", prof)
+    return _read("exceptions.json", {"exceptions": [], "next": 1})
 
 
 def dismiss(key: str) -> list[str]:
@@ -230,13 +260,37 @@ def related(a: str | None, b: str | None) -> float:
     return share
 
 
+def platforms(purpose: str | None) -> tuple[set[str], str]:
+    """Every platform a purpose names, and the purpose's text without them."""
+    text, names = (purpose or "").lower(), set()
+    for name, pat in PLATFORMS:  # "youtube shorts" goes before "youtube" is looked for
+        if re.search(pat, text):
+            names.add(name)
+            text = re.sub(pat, " ", text)
+    return names, text
+
+
+def _words(text: str) -> set[str]:
+    """A purpose's words for like(): words in any script, with plurals folded, and pairs of Chinese or Japanese
+    characters. Only the small words in FILLER are left out, so "not", "no", "under", "over" and "all" count."""
+    runs = re.findall(f"[{edit.HAN}]+", text)
+    # vowel signs in Hindi, Thai and similar scripts are marks, not letters, and belong to the word they sit in
+    kept = (c if c.isalnum() or c == "'" or unicodedata.category(c)[0] == "M" else " "
+            for c in re.sub(f"[{edit.HAN}]+", " ", text.lower()))
+    words = [w for w in (w.strip("'") for w in "".join(kept).split()) if w]
+    return ({w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words}
+            | {r[i:i + 2] for r in runs for i in range(max(1, len(r) - 1))}) - FILLER
+
+
 def like(accepted_for: str | None, purpose: str | None) -> bool:
-    """Whether a render's purpose is like the one a problem was accepted for: it names the same platform, or none,
-    and has all of that purpose's other keywords."""
+    """Whether a render's purpose is like the one a problem was accepted for: it names every platform that purpose
+    names (and none only when that one names none), and has all of that purpose's other words. A purpose with no
+    other words is like only a purpose with none either."""
     if not accepted_for or not purpose:
         return False
-    (pa, wa), (pb, wb) = group(accepted_for), group(purpose)
-    return pa == pb and wa <= wb
+    (pa, ta), (pb, tb) = platforms(accepted_for), platforms(purpose)
+    wa, wb = _words(ta), _words(tb)
+    return pa <= pb and bool(pa) == bool(pb) and (wa <= wb if wa else not wb)
 
 
 def _fits_default(purpose: str | None, d: dict) -> bool:
@@ -863,10 +917,24 @@ def live(item: dict) -> bool:
         return False
 
 
+def stale(item: dict) -> bool:
+    """Whether an accepted problem (or an ask) for one render can never apply again: its file is another version
+    now, or was removed from a folder that is still there. A file on a drive that is not mounted is not stale."""
+    if item["scope"] == "purpose":
+        return False
+    path = Path(item["output"])
+    try:
+        return str(path.stat().st_mtime_ns) != item["version"]
+    except FileNotFoundError:
+        return path.parent.is_dir()
+    except OSError:
+        return False
+
+
 def accepted(purpose: str | None = None) -> list[dict]:
     """The problems the user accepted that can still apply: with a purpose, those accepted for clips like it;
     without, every one."""
-    return [x for x in profile()["exceptions"] if x["state"] == "accepted" and live(x)
+    return [x for x in exceptions()["exceptions"] if x["state"] == "accepted" and live(x)
             and (not purpose or x["scope"] == "purpose" and like(x["purpose"], purpose))]
 
 
@@ -903,14 +971,25 @@ def describe(item: dict) -> str:
 
 
 def forget(item_id: str) -> str:
+    """Remove a preference, or a problem the user accepted. An ask to accept a problem, or the user's answer to one,
+    is no preference: it stays."""
     with locked():
         prof = profile()
-        for kind in ("defaults", "rules", "glossary", "examples", "exceptions"):
+        for kind in ("defaults", "rules", "glossary", "examples"):
             hit = [x for x in prof[kind] if x["id"] == item_id]
             if hit:
                 prof[kind] = [x for x in prof[kind] if x["id"] != item_id]
                 _write(data_dir() / "profile.json", prof)
                 return f"forgot [{item_id}] {describe(hit[0])}"
+        exc = exceptions()
+        hit = next((x for x in exc["exceptions"] if x["id"] == item_id), None)
+        if hit and hit["state"] != "accepted":
+            raise ValueError(f"[{item_id}] is no preference but an ask to accept a problem ({describe(hit)}): only the "
+                             "user answers it, in the framx app")
+        if hit:
+            exc["exceptions"] = [x for x in exc["exceptions"] if x["id"] != item_id]
+            _write(data_dir() / "exceptions.json", exc)
+            return f"forgot [{item_id}] {describe(hit)}"
     raise LookupError(f"no preference {item_id}: the profile lists the ids")
 
 

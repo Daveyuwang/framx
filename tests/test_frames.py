@@ -191,10 +191,28 @@ class TestFrames(IsolatedTestCase):
         out = self.root / "pictures"
         run = subprocess.run([sys.executable, "-m", "framx", "frames", str(src), "0.5", "--region", "0.5", "0", "0.5", "0.5",
                               "--width", "1280", "--out", str(out)], capture_output=True, text=True, check=True)
-        self.assertEqual(run.stdout, f"{out / 'blocks-0.50.jpg'}\n")
-        rgb = decode((out / "blocks-0.50.jpg").read_bytes())
+        # the crop has its own name, so it does not replace the whole frame at the same time
+        self.assertEqual(run.stdout, f"{out / 'blocks-0.50-region-0.5-0-0.5-0.5.jpg'}\n")
+        rgb = decode((out / "blocks-0.50-region-0.5-0-0.5-0.5.jpg").read_bytes())
         self.assertEqual(rgb.shape[:2], (180, 320))
         self.assertEqual(block_at(rgb, 45, 80), (0, 2))
+
+    def test_the_text_says_where_a_region_lies_against_the_safe_zone(self):
+        # the zone is x 0.06 to 0.94 and y 0.14 to 0.65; a region wholly in it or wholly out of it shows no outline
+        src = self.media_dir / "tall.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x707070:s=360x640:r={FPS}:d=1",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+        bounds = "the instagram-reels safe zone (x 0.06 to 0.94, y 0.14 to 0.65)"
+        for region, where in (([0.2, 0.3, 0.5, 0.2], "inside"), ([0, 0.68, 1, 0.16], "outside"),
+                              ([0.2, 0, 0.6, 0.14], "outside"), ([0.2, 0.55, 0.5, 0.2], "across the edge of")):
+            label, picture = server.frames(str(src), [0.5], 320, "instagram-reels", region)
+            self.assertEqual(label, f"tall.mp4 at 0.50 s, region [{', '.join(f'{v:g}' for v in region)}], {where} {bounds}")
+        label, picture = server.frames(str(src), [0.5], 320, True, [0.2, 0.3, 0.5, 0.2])
+        self.assertEqual(label, "tall.mp4 at 0.50 s, region [0.2, 0.3, 0.5, 0.2]")
+        run = subprocess.run([sys.executable, "-m", "framx", "frames", str(src), "0.5", "--grid", "instagram-reels",
+                              "--region", "0", "0.68", "1", "0.16", "--out", str(self.root)],
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(run.stdout.splitlines()[-1], f"region [0, 0.68, 1, 0.16]: outside {bounds}")
 
 
 if __name__ == "__main__":

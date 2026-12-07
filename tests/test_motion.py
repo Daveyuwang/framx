@@ -6,6 +6,7 @@ import json
 import math
 import re
 import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -171,10 +172,10 @@ class TestMotion(IsolatedTestCase):
 class TestHardware(IsolatedTestCase):
     """AV1 is decoded by the Mac's media engine for the measurement, and again in software when that fails."""
 
-    def measure(self, path):
-        """motion.measure on one shot, and the decoder options of each ffmpeg run it started."""
-        info, shots = one_shot(path)
-        real, runs = subprocess.Popen, []
+    def measure(self, path, shots=None):
+        """motion.measure on these shots or one, and the decoder options of each ffmpeg run it started."""
+        info, one = one_shot(path)
+        shots, real, runs = shots or one, subprocess.Popen, []
 
         def spy(args, *a, **k):
             runs.append(args[args.index("-nostdin") + 1:args.index("-i")])
@@ -194,12 +195,79 @@ class TestHardware(IsolatedTestCase):
             software, runs = self.measure(path)
         self.assertEqual(runs, [["-c:v", "av1"], []])
         self.assertEqual(hardware["frames"], int(5.6 * FPS))
-        a, b = flat(hardware), flat(software)
-        self.assertEqual([k for k, _ in a], [k for k, _ in b])
-        for (at, x), (_, y) in zip(a, b):
-            self.assertTrue(x == y or isinstance(x, float) and isinstance(y, float) and math.isclose(x, y, rel_tol=1e-6),
-                            (at, x, y))
+        self.assert_same(hardware, software)
         self.assertEqual(self.measure(h264)[1], [[]])  # other codecs stay in software
+
+    def assert_same(self, x, y):
+        a, b = flat(x), flat(y)
+        self.assertEqual([k for k, _ in a], [k for k, _ in b])
+        for (at, u), (_, v) in zip(a, b):
+            self.assertTrue(u == v or isinstance(u, float) and isinstance(v, float) and math.isclose(u, v, rel_tol=1e-6),
+                            (at, u, v))
+
+    def test_av1_joined_from_two_encodes_is_measured_again_in_software(self):
+        """The media engine fails at a sequence header that changes partway, as where AV1 of two sizes is joined with
+        -c copy, yet goes on to give stale frames. None of them reach the measurement."""
+        h264 = square_clip(self.media_dir / "square.mp4", seconds=3)
+        parts = []
+        for k, (start, size) in enumerate(((0, "320:180"), (1, "480:270"))):
+            parts.append(self.media_dir / f"part{k}.webm")
+            subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-ss", str(start), "-t", str(1 + k), "-i", str(h264),
+                            "-vf", f"scale={size}", "-c:v", "libsvtav1", "-preset", "12", "-crf", "20", str(parts[-1])],
+                           check=True, capture_output=True)
+        if self.measure(parts[0])[1] != [motion.HARDWARE]:
+            self.skipTest("this Mac has no AV1 hardware decoder")
+        listed = self.media_dir / "parts.txt"
+        listed.write_text("".join(f"file '{p}'\n" for p in parts))
+        joined = self.media_dir / "joined.webm"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listed), "-c", "copy",
+                        str(joined)], check=True, capture_output=True)
+        shots = [{"i": 0, "s": 0.0, "e": 1.0}, {"i": 1, "s": 1.0, "e": media.probe(joined)["duration"]}]
+        hardware, runs = self.measure(joined, shots)
+        self.assertEqual(runs, [motion.HARDWARE, []])
+        with mock.patch.object(motion, "HARDWARE", ["-c:v", "av1"]):
+            software, runs = self.measure(joined, shots)
+        self.assertEqual(runs, [["-c:v", "av1"], []])
+        self.assert_same(hardware, software)
+
+    def hardware_clip(self, name, *options):
+        """A 2 s colour AV1 clip made with these encoder options, or a skip on a Mac without an AV1 hardware decoder."""
+        path = self.media_dir / name
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2",
+                        "-c:v", "libsvtav1", "-preset", "12", "-crf", "20", *options, str(path)],
+                       check=True, capture_output=True)
+        if self.measure(path)[1] != [motion.HARDWARE]:
+            self.skipTest("this Mac has no AV1 hardware decoder")
+        return path
+
+    def test_10_bit_av1_frames_in_hardware_are_the_software_ones(self):
+        """The media engine gives p010 frames. Scaled straight to yuv420p, some of their colour samples came out one
+        level off; made planar first, they match."""
+        path = self.hardware_clip("ten.mp4", "-pix_fmt", "yuv420p10le")
+        info = media.probe(path)
+        rate, size = motion.analysis_rate(info["fps"]), motion._size(info, motion.WIDTH)
+
+        def frames(accel):
+            return list(motion._decode(path, info, rate, size, motion._size(info, motion.SHARP_WIDTH), accel, None))
+        hardware, software = frames(motion.HARDWARE), frames([])
+        self.assertEqual(len(hardware), len(software))
+        self.assertTrue(hardware == software, "the hardware frames differ")
+
+    def test_an_av1_file_that_ends_early_stays_in_hardware(self):
+        """ffmpeg logs that a cut-off file ends early in software too; that is no reason to decode it twice."""
+        path = self.hardware_clip("whole.webm")
+        cut = self.media_dir / "cut.webm"
+        cut.write_bytes(path.read_bytes()[:int(path.stat().st_size * 0.9)])
+        self.assertEqual(self.measure(cut)[1], [motion.HARDWARE])
+
+    def test_av1_of_an_odd_size_stays_in_software(self):
+        """The media engine's last column or row differs from libaom's at an odd size."""
+        path = self.media_dir / "odd.webm"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1", "-vf",
+                        "scale=321:181", "-c:v", "libaom-av1", "-usage", "realtime", "-cpu-used", "8", str(path)],
+                       check=True, capture_output=True)
+        self.assertEqual(media.probe(path)["width"], 321)
+        self.assertEqual(self.measure(path)[1], [[]])
 
 
 class TestBackground(IsolatedTestCase):
@@ -218,8 +286,10 @@ class TestBackground(IsolatedTestCase):
             self.started.set()
             self.release.wait(30)
             return real(*args, **kw)
+        slots = [self.root / f"measure-{k}.lock" for k in (0, 1)]  # not the ones of framx servers on this Mac
         for patch in (mock.patch.object(motion, "measure", held),  # and no Vision tags, which need a Swift build
-                      mock.patch.object(index, "tag_shots", side_effect=RuntimeError("no tags in this test"))):
+                      mock.patch.object(index, "tag_shots", side_effect=RuntimeError("no tags in this test")),
+                      mock.patch.object(index, "measure_slots", return_value=slots)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -333,6 +403,41 @@ class TestBackground(IsolatedTestCase):
         self.settle()
         self.assertEqual(len(self.calls), 3)
         self.assertTrue(all((edit.index_dir(p) / "motion.json").exists() for p in paths))
+
+    def hold_both(self) -> subprocess.Popen:
+        """Another process that holds both measurement slots until its stdin closes, as two measurements another
+        framx server runs do."""
+        hold = ("import fcntl, sys\nfiles = [open(p, 'w') for p in sys.argv[1:]]\n"
+                "for f in files:\n    fcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\nsys.stdin.read()")
+        holder = subprocess.Popen([sys.executable, "-c", hold, *map(str, index.measure_slots())], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        return holder
+
+    def test_measurements_in_another_process_count_toward_the_two(self):
+        self.release.set()
+        holder = self.hold_both()
+        index.build(self.path, wait=False)
+        time.sleep(1.0)  # time for the measurement to start, were it let
+        self.assertEqual(self.calls, [])
+        holder.stdin.close()
+        holder.wait(10)
+        self.settle()
+        self.assertEqual(len(self.calls), 1)
+        self.assertTrue((self.folder / "motion.json").exists())
+
+    def test_cancelling_the_index_stops_a_measurement_waiting_for_a_slot(self):
+        self.hold_both()
+        cancel = threading.Event()
+        index.build(self.path, cancel=cancel, wait=False)
+        time.sleep(0.5)
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            cancel.set()
+            self.settle()
+        self.assertFalse(any(t.name.startswith("framx ") for t in threading.enumerate()))
+        self.assertEqual((log.getvalue(), self.calls), ("", []))
 
 
 class TestGrid(IsolatedTestCase):

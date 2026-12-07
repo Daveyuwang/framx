@@ -51,10 +51,17 @@ DARK, BRIGHT = 0.2, 0.8  # mean luma, video black 0 to white 1
 BLACK, WHITE = 18, 233   # 8-bit luma at or beyond which a pixel is black or white: video levels 16 and 235, within coding noise
 CLIPPED = 0.05     # share of the picture at black or at white worth a word
 TINT = 0.03        # mean colour offset worth a word, as a share of the colour range
-# AV1 is decoded by the Mac's media engine, which gives the same pixels as framx's ffmpeg decoding it with libaom: a
-# 20-minute 720p AV1 talk measured in 29 s instead of 128 s, to the same values. Other codecs stay in software, as
-# hardware was slower for H.264 (18 s against 14 s on 11 minutes of 720p).
-HARDWARE = ["-hwaccel", "videotoolbox"]
+# AV1 of an even width and height is decoded by the Mac's media engine: a 20-minute 720p AV1 talk measured in 29 s
+# instead of 128 s, to the same values. Its 8-bit and 10-bit frames, made planar, match framx's ffmpeg decoding them in
+# software pixel for pixel. At an odd size the media engine's last column or row differs, so such files stay in
+# software, as do other codecs: hardware was slower for H.264 (18 s against 14 s on 11 minutes of 720p). A hardware run
+# that logs a decoding error, as at a sequence header that changes partway, is measured again in software from the
+# start.
+HARDWARE = ["-hwaccel", "videotoolbox", "-xerror"]
+
+
+class HardwareFailed(Exception):
+    """The hardware decode stopped or logged a decoding error, so none of its frames are used."""
 
 
 def analysis_rate(fps: float | None) -> Fraction:
@@ -136,58 +143,71 @@ def camera(vx, vy, rate: float) -> tuple[float, float]:
     return float(np.median(np.hypot(*np.diff(smooth, axis=1)))) * rate, shake
 
 
-def _decode(src, info: dict, rate: Fraction, size, sharp_size, cancel):
-    """Yield the analysis frames (yuv420p bytes at video levels) of one ffmpeg decode, which also writes the
-    sharpness frames (grey) to a second pipe; returns the sharpness values. AV1 is decoded with HARDWARE, and again
-    in software when that ends before its first frame, as on a Mac without an AV1 decoder (M1 and M2)."""
+def _decode(src, info: dict, rate: Fraction, size, sharp_size, accel: list[str], cancel):
+    """Yield the analysis frames (yuv420p bytes at video levels) of one ffmpeg decode with these decoder options,
+    which also writes the sharpness frames (grey) to a second pipe; returns the sharpness values. Raises
+    HardwareFailed when a decode with options fails, after any frames it gave."""
     (w, h), (sw, sh) = size, sharp_size
     tone = sdr(info.get("hdr"))
-    graph = (f"[0:v:0]split=2[a][b];[a]fps={rate},scale={w}:{h}:flags=area:out_range=tv{tone},format=yuv420p[m];"
+    # The media engine gives semi-planar frames (nv12, p010); as planar ones they are the software decoder's own.
+    planar = "format=yuv420p|yuv420p10le," if accel else ""
+    graph = (f"[0:v:0]{planar}split=2[a][b];[a]fps={rate},scale={w}:{h}:flags=area:out_range=tv{tone},format=yuv420p[m];"
              f"[b]fps={SHARP_RATE},scale={sw}:{sh}:flags=area:out_range=tv{tone},format=gray[s]")
-    for accel in ([HARDWARE] if (info.get("format") or "").startswith("av1") else []) + [[]]:
-        out, into = os.pipe()
-        with tempfile.TemporaryFile() as errors:
-            try:
-                proc = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", *accel, "-i", str(src), "-filter_complex",
-                                         graph, "-map", "[m]", "-f", "rawvideo", "pipe:1", "-map", "[s]", "-f", "rawvideo",
-                                         f"pipe:{into}"],
-                                        stdout=subprocess.PIPE, stderr=errors, pass_fds=(into,), start_new_session=True)
-            finally:
-                os.close(into)
-            sharp = []
+    out, into = os.pipe()
+    with tempfile.TemporaryFile() as errors:
+        try:
+            proc = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", *accel, "-i", str(src), "-filter_complex",
+                                     graph, "-map", "[m]", "-f", "rawvideo", "pipe:1", "-map", "[s]", "-f", "rawvideo",
+                                     f"pipe:{into}"],
+                                    stdout=subprocess.PIPE, stderr=errors, pass_fds=(into,), start_new_session=True)
+        finally:
+            os.close(into)
+        sharp = []
 
-            def drain():
-                with os.fdopen(out, "rb") as f:
-                    while len(b := f.read(sw * sh)) == sw * sh:
-                        sharp.append(sharpness(np.frombuffer(b, np.uint8).reshape(sh, sw)))
-            reader = threading.Thread(target=drain, daemon=True)
-            reader.start()
-            frame, count = w * h * 3 // 2, 0
-            try:
-                while len(b := proc.stdout.read(frame)) == frame:
-                    check_cancel(cancel)
-                    count += 1
-                    yield b
-            except BaseException:
-                proc.kill()
-                raise
-            finally:
-                proc.stdout.close()
-                proc.wait()
-                reader.join()
-            if accel and not count:
-                continue
-            if proc.returncode or not count:
-                errors.seek(0)
-                raise RuntimeError(f"ffmpeg could not decode the picture of {Path(src).name} to measure it: "
-                                   + errors.read().decode("utf-8", errors="replace").strip()[-300:])
-        return sharp
+        def drain():
+            with os.fdopen(out, "rb") as f:
+                while len(b := f.read(sw * sh)) == sw * sh:
+                    sharp.append(sharpness(np.frombuffer(b, np.uint8).reshape(sh, sw)))
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        frame, count = w * h * 3 // 2, 0
+        try:
+            while len(b := proc.stdout.read(frame)) == frame:
+                check_cancel(cancel)
+                count += 1
+                yield b
+        except BaseException:
+            proc.kill()
+            raise
+        finally:
+            proc.stdout.close()
+            proc.wait()
+            reader.join()
+        errors.seek(0)
+        log = errors.read().decode("utf-8", errors="replace").strip()
+        # The input's own errors, such as a file that ends early, come in software too and leave the frames as they are.
+        if accel and (proc.returncode or not count or any(not line.startswith("[in#") for line in log.splitlines())):
+            raise HardwareFailed
+        if proc.returncode or not count:
+            raise RuntimeError(f"ffmpeg could not decode the picture of {Path(src).name} to measure it: " + log[-300:])
+    return sharp
 
 
 def measure(src, info: dict, shots: list[dict], cancel=None, report=None) -> dict:
     """Measure a video whose shots are known (shots.json): the action curve and its peaks, and for each shot its
-    strongest peak, camera, sharpness, and exposure. report(fraction, message) receives progress."""
+    strongest peak, camera, sharpness, and exposure. report(fraction, message) receives progress. AV1 of an even size
+    is decoded with HARDWARE, and again in software when that fails, as on a Mac without an AV1 decoder (M1 and M2)."""
     started = time.time()
+    av1 = (info.get("format") or "").startswith("av1") and info["width"] % 2 == 0 and info["height"] % 2 == 0
+    for accel in ([HARDWARE] if av1 else []) + [[]]:
+        try:
+            m = _measure(src, info, shots, accel, cancel, report)
+        except HardwareFailed:
+            continue
+        return {**m, "seconds": round(time.time() - started, 1)}
+
+
+def _measure(src, info: dict, shots: list[dict], accel: list[str], cancel, report) -> dict:
     rate = analysis_rate(info.get("fps"))
     r, (w, h) = float(rate), _size(info, WIDTH)
     every = max(1, round(r * (info.get("duration") or 0) / 50))  # frames between progress reports
@@ -197,7 +217,7 @@ def measure(src, info: dict, shots: list[dict], cancel=None, report=None) -> dic
     dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
     act, vx, vy, expo = [], [], [], []  # act, vx, vy: per frame interval (k-1, k), from k = 1
     plane = (w // 2) * (h // 2)
-    frames = _decode(src, info, rate, (w, h), _size(info, SHARP_WIDTH), cancel)
+    frames = _decode(src, info, rate, (w, h), _size(info, SHARP_WIDTH), accel, cancel)
     ref, at, k = None, 0, 0
     try:
         while True:
@@ -263,7 +283,7 @@ def measure(src, info: dict, shots: list[dict], cancel=None, report=None) -> dic
     sums, counts = np.bincount(slot, energy[where], bins), np.bincount(slot, minlength=bins)
     return {"version": VERSION, "rate": str(rate), "size": [w, h], "frames": n, "hop": HOP,
             "action": [round(float(s / c), 4) if c else None for s, c in zip(sums, counts)],
-            "peaks": found, "shots": summaries, "ranked": len(ranked), "seconds": round(time.time() - started, 1)}
+            "peaks": found, "shots": summaries, "ranked": len(ranked)}
 
 
 def _load(path: Path) -> dict | None:
