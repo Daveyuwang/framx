@@ -13,7 +13,7 @@
 
 ![President Kennedy says “We choose to go to the Moon.” Then the Apollo 11 countdown runs, each count a giant numeral over a new shot, until the Saturn V lifts off.][liftoff]
 
-*Liftoff*, a 20-second edit that Claude made with framx from NASA’s Apollo 11 film. The cuts land on the announcer’s counts, framx checked the captions against his words, and the clock is drawn in code. Footage and voices: [NASA][nasa], public domain. Music: “Born of the Sky” by [Scott Buckley][buckley], CC BY 4.0.
+*Liftoff*, a 20-second edit that Claude made with framx from NASA’s Apollo 11 film. The cuts land on the announcer’s counts, framx checked the captions against his words, and the clock is drawn in code. [Watch with sound (MP4)][liftoff-mp4]. Footage and voices: [NASA][nasa], public domain. Music: “Born of the Sky” by [Scott Buckley][buckley], CC BY 4.0.
 
 ## Quickstart
 
@@ -46,7 +46,7 @@ Open it in the editor to change a cut by clicking a word, or ask the agent for t
 
 ![A cherry tree on a hill passes from snow to blossom, to full leaf, to red leaves and back to snow, while a marker travels around a year dial and the month’s name changes.][year]
 
-*One year*, a 14-second loop made without a camera. With `framx generate` (Seedream 5.5 and Seedance 2.5), Claude made a picture of the tree in each season and four shots that run from one picture to the next. It drew the year dial in code and gave each month two beats of the music. Music: “Wildflowers” by [Scott Buckley][wildflowers], CC BY 4.0. [Set up generation][generation]
+*One year*, a 14-second loop made without a camera. With `framx generate` (Seedream 5.5 and Seedance 2.5), Claude made a picture of the tree in each season and four shots that run from one picture to the next. It drew the year dial in code and gave each month two beats of the music. [Watch with sound (MP4)][year-mp4]. Music: “Wildflowers” by [Scott Buckley][wildflowers], CC BY 4.0. [Set up generation][generation]
 
 ## Documentation
 
@@ -62,11 +62,13 @@ Open it in the editor to change a cut by clicking a word, or ask the agent for t
 | [Architecture][architecture] · [Benchmarks][benchmarks] | See how the renderer and checks work, and where they fall short. |
 
 [liftoff]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/liftoff.webp
+[liftoff-mp4]: https://github.com/Daveyuwang/framx/releases/download/v0.5.0/liftoff.mp4
 [card]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/review-card.png
 [editor]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/editor.png
 [nasa]: https://images.nasa.gov/details/KSC_69-71212-sRGB
 [buckley]: https://www.scottbuckley.com.au/library/born-of-the-sky/
 [year]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/one-year.webp
+[year-mp4]: https://github.com/Daveyuwang/framx/releases/download/v0.5.0/one-year.mp4
 [wildflowers]: https://www.scottbuckley.com.au/library/wildflowers/
 [generation]: https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#image-and-video-generation
 [agent-bench]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#editing-with-an-agent
