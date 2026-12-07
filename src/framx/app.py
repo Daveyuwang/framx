@@ -252,9 +252,11 @@ def remembers() -> dict:
                                               *(r.get("purpose") for r in prof["rules"]),
                                               *(d.get("purpose") for d in prof["defaults"]),
                                               *(x.get("purpose") for x in prof["examples"])] if p))
+    accepted = [{"id": x["id"], "text": feedback.describe(x), "scope": x["scope"], "clip_id": clip_ids.get(x["output"])}
+                for x in feedback.accepted()]
     return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows,
             "examples": prof["examples"], "suggestions": feedback.suggestions(),
-            "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes}
+            "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes, "accepted": accepted}
 
 
 def models(app: "App") -> dict:
@@ -691,6 +693,12 @@ def handler(app: App):
                 return self.send_json({"kept": kept, "profile": feedback.profile()})
             if what == "forget" and post:
                 return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
+            if what == "exceptions" and post:  # the user accepts a problem of a clip's check, or declines the agent's ask
+                b = self.body()
+                if b.get("action") not in ("accept", "decline"):
+                    raise ValueError("action: accept or decline")
+                return self.send_json({"check": checks.decide(clip(str(b.get("clip") or ""))["output"], b.get("version"),
+                                                              b.get("key"), b["action"] == "accept", b.get("scope") or "clip")})
             if what == "reveal" and post:
                 target = Path(self.body()["path"]).expanduser().resolve()
                 if not known_path(str(target)):

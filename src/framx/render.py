@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, edit, feedback, sequence, sound, timeline
+from . import __version__, edit, feedback, sequence, sound, timeline, usage
 from .checks import finding
 from .edit import cache_dir
 from .media import ffmpeg, filtered_size, first_video_pts, font as font_widths, probe, sdr, video_input
@@ -986,7 +986,7 @@ def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | No
     inside a sung line, and, unless `placed` is False (a file rendered before framx placed captions this way), captions
     placed where a phone app draws its own text and buttons and text that covers the captions."""
     speech = speech_of(n) if speech is None else speech
-    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, track=first if t == a else last)
+    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=first if t == a else last)
              for first, last, idx, a, b, at, speed in played_through(speech, n)
              for t, word, detail in edit.clipped_edges(idx, a, b)]
     own = n.get("caption_file") or {}
@@ -1047,7 +1047,7 @@ def flashes(n: dict) -> list[dict]:
                                f"at {change:.2f} s, so {frames} frame{'' if frames == 1 else 's'} of the shot {where} "
                                f"{'flashes' if frames == 1 else 'flash'} by: "
                                f'set "{key}" to {change:.2f}, on the shot change, or {way}, so that shot plays long enough '
-                               "to be seen", at, at + kept / c["speed"], track=f"video clip {j + 1}"))
+                               "to be seen", at, at + kept / c["speed"], kind="flash", track=f"video clip {j + 1}"))
     return out
 
 
@@ -1084,7 +1084,7 @@ def unspoken(n: dict, speech: list) -> list[dict]:
                                f'wrong caption words: {Path(own["path"]).name} has the Caption line "{line}" at {s:.2f}-{e:.2f} '
                                f"s, but {len(missing)} of its {len(words)} words are not spoken within 0.6 s of it: write it "
                                "again from the word times in the .words.json that render and dry_run write next to the video",
-                               s, e))
+                               s, e, kind="caption_words"))
     return out
 
 
@@ -1104,7 +1104,7 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
                            "Reels and Shorts draw the account, description and buttons: give "
                            + ('"position": null for framx\'s placement (null also clears one the user\'s profile keeps), '
                               "or 0.73 or less" if low else '"area": null, or keep its right edge at 0.88 or less'),
-                           spans[0][0], spans[-1][1], track="captions"))
+                           spans[0][0], spans[-1][1], kind="caption_under_buttons", track="captions"))
     rows = max([len(r) for *_, r in cues if not isinstance(r, str)] + [look["rows"] if n["subtitles"] else 1])
     top, bottom = caption_box(n, look, rows)
     box = caption_box(n, look, look["rows"])
@@ -1115,7 +1115,7 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
             out.append(finding("Waveform covers the captions",
                                f"the waveform, overlay {k}, sits across the captions, which span {top:.2f} to {bottom:.2f} of "
                                f"the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move its box clear of them",
-                               hit[0][0], hit[-1][1]))
+                               hit[0][0], hit[-1][1], kind="covers_captions"))
         if o["kind"] != "text":
             continue
         y = text_y(o, n, box)
@@ -1125,7 +1125,7 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
                                f"text overlay {k} (“{o['text'][:40]}”) sits across the captions, which span {top:.2f} to "
                                f"{bottom:.2f} of the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move it with "
                                '"position": "top", "bottom" or [x, y] clear of them, or move the captions with caption_style '
-                               "position", hit[0][0], hit[-1][1]))
+                               "position", hit[0][0], hit[-1][1], kind="covers_captions"))
     return out
 
 
@@ -1176,7 +1176,8 @@ def unsubtitled(speech: list, subtitles: list) -> list[dict]:
                     lang = edit.language(s["lang"])
                     out.append(finding(f"{lang} speech needs a subtitle",
                                        f"{lang} speech at {t0:.2f}-{t1:.2f} s has no subtitle "
-                                       f"(\"{s['text'][:60]}\"): add one to the timeline's subtitles, in English", t0, t1, track=what))
+                                       f"(\"{s['text'][:60]}\"): add one to the timeline's subtitles, in English", t0, t1,
+                                       kind="missing_subtitle", track=what))
     return out
 
 
@@ -1207,7 +1208,7 @@ def off_the_bar(n: dict) -> list[dict]:
             near = float(bars[np.argmin(np.abs(bars - a["in"]))])
             out.append(finding("Music starts between bars",
                                f"enters the song at {a['in']:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                               "start on a bar, or fade in", a["start"], track=f"audio {k}"))
+                               "start on a bar, or fade in", a["start"], kind="music_off_bar", track=f"audio {k}"))
         natural = (m["last_sound"] or m["duration"]) - stop < 0.5
         sung = index_of(a["source"])  # a song with words: a join inside a sung phrase is heard however it sits on the bar
         if sung and sung.words:
@@ -1225,12 +1226,12 @@ def off_the_bar(n: dict) -> list[dict]:
                               + (f": the nearest bar line in a breath is {near:.2f} s" if near is not None else
                                  ": join in a breath between phrases"))
                     out.append(finding("Music cuts into a sung phrase", detail, a["start"] if which == "enters" else a["end"],
-                                       track=f"audio {k}"))
+                                       kind="music_mid_phrase", track=f"audio {k}"))
         if not natural and a["fade_out"] < 0.3 and off(stop) > max(0.06, 0.15 * gap):
             near = float(bars[np.argmin(np.abs(bars - stop))])
             out.append(finding("Music ends between bars",
                                f"leaves the song at {stop:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                               "end on a bar, or fade out", a["end"], track=f"audio {k}"))
+                               "end on a bar, or fade out", a["end"], kind="music_off_bar", track=f"audio {k}"))
     return out
 
 
@@ -1591,12 +1592,12 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
               "transition": c["transition"] and c["transition"]["frames"]} for c in n["video"]]  # the mix ramps over its frames
     voiced = [o for o in n["overlays"] if o["kind"] == "media" and not o["mute"] and not o["still"]]
     heard = sorted({c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in voiced})
-    sound = heard and [clips, voiced, [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")],
-                       [_stamp(p) for p in heard]]
+    mixed = heard and [clips, voiced, [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")],
+                       [_stamp(p) for p in heard], sound.plays(n)]  # plays() reads the sources' indexes
     head, _, events = (script(n, cues, look) or "").partition("[Events]")
     styles = dict(line[7:].split(",", 1) for line in head.splitlines() if line.startswith("Style: "))
     own = n["caption_file"]
-    whole = [__version__, n["size"], n["fps"], n["filters"], n["caption_style"], sound,
+    whole = [__version__, n["size"], n["fps"], n["filters"], n["caption_style"], mixed,
              any(c["transition"] for c in n["video"]),  # any transition sends every frame through 4:4:4
              caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None,  # pictures are placed clear of it
              [line for line in head.splitlines() if not line.startswith("Style: T")], own and [own, _stamp(own["path"])]]
@@ -1680,6 +1681,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             _preview_spellings(speech, fixes)
             result.update(_encode(n, out, _caption_cues(n, speech, cancel=cancel), draft=True, report=report, cancel=cancel,
                                   preview_frames=(first, end)))
+        usage.note("render", mode="preview", frames=end - first, seconds=round(time.monotonic() - began, 2))
         return result
     if out.exists() and not rendered_here(out):
         if changed_after(out):
@@ -1733,6 +1735,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         notes.append(f"a full render encodes all {n['frames']} frames: to look at a part you changed before rendering them "
                      f"all, render preview_frames: [start, end] in output frames ({n['fps']} per second) to a new output path")
     if dry_run:
+        usage.note("render", mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
         return result
     rec = private_record or record_path(out)
     had_srt = bool(prev and prev.get("cues"))
@@ -1762,6 +1765,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
     report(1.0, "done")
+    usage.note("render", mode="draft" if draft else "full", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
     return result
 
 

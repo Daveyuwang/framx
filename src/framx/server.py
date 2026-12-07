@@ -28,61 +28,40 @@ from pydantic import Field
 from . import __version__, edit
 from . import feedback as fb
 from . import interact
+from . import usage
 from .jobs import CURRENT_JOB, JobManager, current_cancel
 from .mcp_app import APP_ONLY_META, REVIEW_META, make_apps_extension, review_card_payload
 from .mcp_skills import FramxSkillsExtension
 from .mcp_tasks import FramxTasksExtension, disabled_tools
 
-INSTRUCTIONS = """framx is an editing bench on this Mac for any mix of footage, graphics you render with code, AI-made or
-found material, narration and music. You are the editor: you choose what plays and why, and make what the
-edit needs with any tool you have; framx shows you the material, renders exactly what you ask and measures the
-result. Times are seconds. Detailed guides are also available as MCP resources under skill://framx/ (SKILL.md and
-references/*.md), and the user's preferences as framx://profile.
+INSTRUCTIONS = """Times are in seconds. Always pass absolute paths.
 Start with profile, the user's preferences for this purpose (size, fit, captions, end card, length, rules), and
 follow them.
-See and hear the material:
-- media: what a file or folder holds. index_video, once per video: the transcript with word timing and the
-  shots (speech=false for footage without talk). transcript and search: what is said and when. search, in one
-  video or a folder of indexed videos, also finds shots by their labels and on-screen text, and with the optional
-  visual extra the shots that look like a description. fix_words corrects words the transcript got wrong, so
-  captions show them right.
-- shots: contact sheets of a video's shots, or of a frame every few seconds, with what framx measured in each shot
-  of an indexed video (a steady or shaky camera, pan speed, sharpness or exposure that stands out). frames: full
-  pictures at given times; with grid, labelled lines in the fractions that box, position and focus use.
-- music: a track's tempo, beats, bars, sections by energy and how it ends. You cannot hear it; cut to these.
-Plan exactly:
-- plan_cuts: for speech, moves cut edges into the pauses, clear of the words' sound, and fits a length.
-- snap: moves times to the nearest beat, bar, shot change or pause.
-- narrate: speaks a script you write with a voice on this Mac, for a cut that needs a narrator, and says when
-  each sentence falls, so pictures can follow the lines.
-Render:
-- render: parts of one video back to back (video and cuts), or any edit as a timeline: clips from several
-  files, stills, title cards, numbered PNG or WebP frames you render with code (sequence), speed, transitions,
-  overlays that can move, loop or sit above the captions, text, a waveform of the voice, music and other sound
-  with ducking under voices, captions, loudness. dry_run says what would play; draft renders fast for a look;
-  preview_frames renders only the output frames you changed, to look at them before the whole edit. A render or
-  dry_run to a file framx rendered before says which frames changed. render and dry_run write a .words.json next
-  to the video (clip.words.json for clip.mp4): every word at its time in the output, to write your own captions
-  or time graphics from.
-Check and hand over:
-- check_video: READY or NOT READY with the problems to fix (captions, clipped words, flash frames, missing
-  subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice, frames or
-  transparency lost in a change after the render), then measurements: loudness, silences, cuts against the beats,
-  stretches of one colour, exposure jumps at cuts, flicker, text contrast and text inside AI-made pictures. It
-  reads the captions on screen whoever drew them. frames and shots also work on the result.
-- review opens the result in the framx app for the user. After they are done, feedback says what they changed and
-  how to remember it. app opens the app itself. export writes the edit as a project for Final Cut Pro, DaVinci
-  Resolve or Premiere Pro, to finish it there.
-Use your own tools too: when the edit needs material nobody gave you (footage, pictures, music, sounds, a voice),
+Change a rendered file in place only as a last resort, then call adopt with what you changed.
+framx is an editing bench on this Mac for any mix of footage, graphics you render with code, AI-made or found
+material, narration and music. You are the editor: you choose what plays and why, and make what the edit needs with
+any tool you have; framx shows you the material, renders exactly what you ask and measures the result. Everything
+the user can do in the framx app you can do with these tools, except accept a problem check_video found: only the user
+can, and ask_to_accept asks them. Detailed guides are MCP resources under skill://framx/ (SKILL.md and
+references/*.md), and the user's preferences are also at framx://profile.
+The tools by stage (each tool's description gives the details):
+- See and hear the material: media, index_video (once per video), transcript, search, fix_words, shots (contact
+  sheets), frames (full pictures or a region of one) and music. You cannot hear music, so cut to the beats, bars and sections music
+  measures.
+- Plan exactly: plan_cuts (for speech), snap and narrate.
+- Render: render, from cuts of one video or a timeline of anything.
+- Check and hand over: check_video says READY or NOT READY with the problems to fix (captions, clipped words, flash
+  frames, missing subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice,
+  frames or transparency lost in a change after the render). review opens the result in the framx app for the
+  user; after they are done, feedback says what they changed and how to remember it. export writes the edit as a
+  project for Final Cut Pro, DaVinci Resolve or Premiere Pro. app opens the app itself.
+Use your own tools too. For material the edit needs and nobody gave you (footage, pictures, music, sounds, a voice),
 find or make it, save it in a material folder next to the output with a <file>.made.json record of where it came
-from, and read it with media and index_video. Say where each piece came
-from and under what licence. Put what you make into the timeline, where render, check_video and the app keep it:
-a card as an image clip or a clip's background, a grade as a clip's look or filters, graphics as a sequence of
-frames or an overlay, a moving picture for speech with none (a reading, a podcast) as a waveform overlay or
-pictures you find or make, your own captions as a caption_file (an .ass script whose speech lines have the style
-Caption). Change a rendered file in place only as a last resort, then call adopt with what you changed. Everything
-the user can do in the framx app you can do with these tools.
-Always pass absolute paths."""
+from, and read it with media and index_video. Say where each piece came from and under what licence. Put what you
+make into the timeline, where render, check_video and the app keep it: a card as an image clip or a clip's
+background, a grade as a clip's look or filters, graphics as a sequence of frames or an overlay, a moving picture
+for speech with none (a reading, a podcast) as a waveform overlay or pictures you find or make, and your own
+captions as a caption_file (an .ass script whose speech lines have the style Caption)."""
 
 def tools_line() -> str:
     """Where framx's own ffmpeg is, so an agent making or converting material can use it: it is not on PATH."""
@@ -99,7 +78,7 @@ def _generator() -> bool:
 
 
 GENERATE = ("\nA generator is set up: generate makes a picture or a short video shot for material the edit needs, into a "
-            "material folder with a record of how it was made, within a limit it reports.")
+            "material folder with a record of how it was made, under a limit it reports.")
 JOBS = JobManager()
 SKILLS_EXT = FramxSkillsExtension()
 TASKS_EXT = FramxTasksExtension(JOBS)
@@ -108,7 +87,7 @@ mcp = MCPServer(
     "framx",
     instructions=INSTRUCTIONS + tools_line() + (GENERATE if _generator() else ""),
     version=__version__,
-    extensions=[SKILLS_EXT, TASKS_EXT, APPS_EXT], middleware=[TASKS_EXT.middleware],
+    extensions=[SKILLS_EXT, TASKS_EXT, APPS_EXT], middleware=[TASKS_EXT.middleware, usage.middleware],
 )
 READ = ToolAnnotations(readOnlyHint=True)
 Video = Annotated[str, Field(description="absolute path of the source video")]
@@ -127,9 +106,10 @@ def profile_resource() -> str:
 
 
 def progress(ctx: Context | None):
-    job = CURRENT_JOB.get()
+    job, call = CURRENT_JOB.get(), usage.CURRENT.get()
 
     def _report(frac: float, msg: str):
+        usage.stage(call, msg)
         if job is not None:
             JOBS.update_progress(job, frac, msg)
         if ctx is not None:
@@ -155,8 +135,10 @@ def tool(**kw):
                 try:
                     return await fn(*args, **kwargs)
                 except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError, CancelledError) as e:
+                    usage.failed(e)
                     raise ToolError(str(e)) from None
                 except Exception as e:  # noqa: BLE001
+                    usage.failed(e)
                     traceback.print_exc()
                     raise ToolError(f"{type(e).__name__} in framx: {e}") from e
             return mcp.tool(structured_output=False, **kw)(awrapper)
@@ -166,8 +148,10 @@ def tool(**kw):
             try:
                 return fn(*args, **kwargs)
             except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError, CancelledError) as e:
+                usage.failed(e)
                 raise ToolError(str(e)) from None
             except Exception as e:  # noqa: BLE001  a fault in framx: its type and message tell the agent what broke
+                usage.failed(e)
                 traceback.print_exc()  # and where, in the server's log (stderr; stdout carries the protocol)
                 raise ToolError(f"{type(e).__name__} in framx: {e}") from e
         return mcp.tool(structured_output=False, **kw)(wrapper)
@@ -200,7 +184,7 @@ async def index_video(
     from .index import build, summary
     rep = progress(ctx)
     meta = await anyio.to_thread.run_sync(functools.partial(build, video, names, cloud, rep, speech, other_languages, language,
-                                                            cancel=current_cancel()))
+                                                            cancel=current_cancel(), wait=False))
     if meta.get("width"):  # the app's library lists the videos an agent indexed, as it lists the ones the user added
         from .app import add_video
         try:
@@ -295,19 +279,35 @@ async def _mcp_search(
 def frames(
     video: Annotated[str, Field(description="absolute path of a video, a source or a rendered one")],
     times: Annotated[list[float], Field(description="1 to 12 times in seconds of that video")],
-    width: Annotated[int, Field(description="width of each picture in pixels, 160 to 1280")] = 640,
+    width: Annotated[int, Field(description="width of each picture in pixels, 160 to 1280; a region is never shown "
+                                            "wider than its own pixels")] = 640,
     grid: Annotated[bool | Literal["instagram-reels"], Field(
         description="draw a line every 0.1 of the width and height, labelled with the fractions box, position and "
                     "focus use (from the top left); \"instagram-reels\" also outlines the safe zone Meta publishes "
-                    "for Reels ads, on a 9:16 video")] = False,
+                    "for Reels ads, on a 9:16 video; with region, the text says whether the region lies in the "
+                    "zone")] = False,
+    region: Annotated[list[float] | None, Field(
+        description="[x, y, width, height]: only this part of the picture, in fractions from the top left as in "
+                    "overlay boxes; grid lines keep the whole picture's fractions")] = None,
 ) -> list[str | Image]:
     """Look at a video: one picture per time. Use it to see who is on screen in a shot (shot starts are in the
     transcript), where the speaker sits before cropping to a new size, and whether a rendered video's framing
-    and captions look right. With grid, read positions off the picture instead of guessing them."""
-    from .media import frames as grab
-    out = []
-    for t, jpeg in grab(video, times, width, grid):
-        out += [f"{Path(video).name} at {t:.2f} s", Image(data=jpeg, format="jpeg")]
+    and captions look right. With grid, read positions off the picture instead of guessing them.
+    Pictures cost your context by their pixels: one 1280 pixels wide costs four times one 640 wide. To look over
+    many moments, shots with every is the cheap way. To read small text or a detail, give region: only that part,
+    at up to the video's full resolution, for far fewer pixels than the whole picture as sharp. A picture
+    identical to an earlier one in the call comes as a line that names the earlier time."""
+    from .media import frames as grab, zone_place
+    name, out, sent = Path(video).name, [], {}
+    pictures = grab(video, times, width, grid, region)
+    part = f", region [{', '.join(f'{v:g}' for v in region)}]" if region else ""
+    part += f", {zone_place(grid, region)}" if region and isinstance(grid, str) else ""
+    for t, jpeg in pictures:
+        if jpeg in sent:
+            out.append(f"{name} at {t:.2f} s: the same picture as at {sent[jpeg]:.2f} s")
+        else:
+            sent[jpeg] = t
+            out += [f"{name} at {t:.2f} s{part}", Image(data=jpeg, format="jpeg")]
     return out
 
 
@@ -359,6 +359,7 @@ def shots(
     end: Annotated[float | None, Field(description="to this time in seconds")] = None,
     every: Annotated[float | None, Field(description="instead of one picture per shot, one every this many seconds: "
                                                      "for long takes, or to see how a shot moves")] = None,
+    ctx: Context | None = None,
 ) -> list[str | Image]:
     """Look over a video quickly: contact sheets with one small labelled picture per shot (its number, start
     and length), up to 60 per call, with the list of shots. Use it to pick shots for an edit without speech,
@@ -385,7 +386,7 @@ def shots(
         total_marks = len(inside)
         marks = [((s["s"] + s["e"]) / 2, f"{s['i'] + 1}  {edit.fmt(s['s'])}  {s['e'] - s['s']:.1f}s") for s in inside[:60]]
         try:
-            m, unmeasured = motion.of(idx, current_cancel()), ""
+            m, unmeasured = motion.of(idx, current_cancel(), progress(ctx)), ""
         except RuntimeError as e:
             m, unmeasured = None, f"\nnot measured: {e}"
         said = {x["i"]: motion.phrase(x, m["ranked"]) for x in m["shots"]} if m else {}
@@ -484,6 +485,86 @@ def plan_cuts(
     return edit.plan_report(p)
 
 
+TIMELINE = """any other edit, as one object:
+{"video": [clip, ...], "overlays": [...], "audio": [...], "size": "1080x1920", "fps": 30, "captions": true,
+ "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
+ "snap": "beats"|"bars", "caption_style": {"keywords": ["life calendar"]}}
+video plays in order; each clip is one of
+  {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
+  {"source": file, "at": s, "duration": s}  one frame, held
+  {"image": file, "duration": s}  {"color": "#101014", "duration": s}
+  {"title": [lines], "duration": s}         a title card; "background": "blur" (the frame before) or a colour
+and may add "transition": {"type": "fade", "duration": 0.5} from the clip before (fade, fadeblack, fadewhite,
+dissolve (the same cross-fade), wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen,
+circleclose, radial, grain, zoomin, pixelize), "fit", "focus" ([x, y], or "follow": the crop window then tracks the
+subject through the clip, which is how to fill a tall frame from wide footage of people moving; or two points
+[[x, y], [x, y]]: two crops of the picture, stacked in a tall or square frame with the first on top (the captions
+on the seam when every picture clip is split), side by side in a wide one, "zoom" tightening each), "background"
+("#RRGGBB", "blur", or a picture file such as a card you made: what fills the frame around a picture that does
+not fill it, with fit "pad" or where a follow crop widens; black by default; a timeline-level "background" sets
+it for every clip but title cards; such a picture is placed so its bottom edge does not run through framx's
+captions), "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0, "contrast": 1,
+"saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip, on its own picture before it is
+fitted to the frame, so a crop is in the source's pixels).
+overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
+  "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
+  "end": s, "box": [x, y, width, height], "fit": "contain"|"cover", "opacity": 1, "fade": 0.2, "mute": true,
+  "blend": "normal"|"multiply"|"screen"|"add", "filters": ffmpeg video filter chain applied before fitting}.
+  Media blend modes use SDR RGB and respect source alpha, opacity and fades. VP8/VP9 WebM overlays keep their alpha.
+  To move or resize a media overlay, give "box": {"from": [x, y, width, height], "to": [...], "ease": "linear"|
+  "ease_out"|"ease_in_out", "during": [s, s]}: it is at "from" until "during" starts (output seconds, the
+  overlay's span by default), at "to" from its end on, and eased frame by frame between (fit cover keeps one size).
+  "above_captions": true draws a media overlay over the text overlays, captions and caption_file. A video or
+  sequence overlay takes "loop": true (it plays again from "in" until it ends) and "speed" (0.25 to 4); either
+  needs it muted, as overlays are unless they set "mute": false, so put its sound on an audio track.
+  Or {"waveform": "voices"|"mix", "box": [0.1, 0.52, 0.8, 0.14], "start": s, "end": s, "color": "#FFFFFF",
+  "opacity": 1, "fade": 0.2}: the sound drawn as it plays, the voices alone (clip sound and voice tracks, without
+  the music) or all of it, in its box, for speech with no picture of its own; keep the box clear of the captions.
+  In every overlay box, x and width are fractions of output width, and y and height are
+  fractions of output height, measured from the top left.
+audio, in output seconds: {"source": file, "start": s, "in": s (where in the file), "end": s, "under": dB,
+  "duck": true or {"by": 12, "attack": 0.15, "release": 0.6}, "fade_in": s, "fade_out": s, "loop": false,
+  "speed": 0.25 to 4, "filters": ffmpeg audio filter chain, "role": "music"|"voice"|"effect"}.
+  Each track's filters act after speed and looping, before gain, ducking and loudness.
+  For indexed voice or the first music track with snap, use start, in and speed for timing. Simple EQ,
+  volume, pan, fade and compression keep source timestamps. Apply other chains to a new file first.
+  You cannot hear a file, so set music by "under": it then sits that many dB under the voices (clip sound and
+  voice tracks), measured as loudness; 18 is a quiet bed, 10 is present. With "duck" it rises by that depth where
+  no voice plays. Music that gives no level sits 18 under, or what the user's profile keeps. "gain": dB sets a
+  level by hand instead, and is what applies when no voice plays at all.
+  To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
+  file under audio with "role": "voice": it is captioned like a clip. Start it where the clip's out point plays
+  (the clip's start plus (out - in) / speed), with "in" at the out point, so nothing is heard twice.
+"snap" moves every cut onto the nearest beat (or bar) of the first music track by ending the clip before it
+there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
+ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to
+"loudness" LUFS (null keeps levels), with a limiter on the loudest peaks. Captions come from the transcripts of
+indexed clips and voice tracks. By default they are heavy white type with an outline and a soft shadow, at most
+two rows broken between phrases, with the word being spoken in yellow (Chinese and Japanese: PingFang, no word
+colour); in a 9:16 frame they sit above the bottom quarter and clear of the button column TikTok, Reels and
+Shorts lay over the picture. "caption_style" changes the look: "keywords" (["mass extinction", "start today"]: a
+few one- to three-word phrases that carry the point, about one caption in four, coloured in place of the spoken
+word; the look most worth setting), "highlight" (the colour that marks them, or false for none), "color" (the
+text), "font" (any font installed on this Mac; framx has checked Arial Black, Arial, Helvetica Neue, Avenir Next,
+Futura, Georgia, PingFang SC and Hiragino Sans GB), "size" (against the default: 1.2 is a fifth larger),
+"position" (where the bottom edge sits, 0 at the top to 1 at the bottom; in 9:16 keep it at 0.73 or less), "area"
+([left, right] fractions of the width to centre them in, beside an inset picture) and "background" (a box behind
+them, which reads as TV subtitles on a phone). A key set to null goes back to framx's default, also when the
+user's profile keeps one. Text at "bottom" sits above the captions in a video that has them, where they would
+otherwise cover it; other text that covers them, and captions placed under a phone app's buttons, are reported
+as problems. To change a caption's words, correct the transcript with fix_words and render again. For speech
+framx does not transcribe (another language, a song), write the lines yourself: "subtitles": [{"start": s,
+"end": s, "text": "..."}], in output seconds, drawn like captions. For a look caption_style cannot give
+(word-by-word karaoke, two languages, effects), write your own .ass script with PlayResX and PlayResY set to the
+output size, and pass it as "caption_file". Give the lines that caption the speech the style Caption: check_video
+compares them with what is said, and a wrong word in them is corrected in your file, not with fix_words. Lines in
+other styles are drawn but not compared. Its fonts must be installed on this Mac. A caption_file turns framx's
+captions off unless captions is true.
+A video clip or media overlay can take "sequence" with "pattern" (an absolute /path/frame-%04d.png or .webp),
+"start_number" (default 0), "count" and "fps" (such as "30000/1001"). All numbered frames must exist.
+A transition overlaps its two clips, so it shortens the total by its length."""
+
+
 @tool()
 async def render(
     output: Annotated[str, Field(description="absolute path of the new .mp4 file")],
@@ -491,7 +572,7 @@ async def render(
     video: Annotated[str | None, Field(description="the simple case: absolute path of the one source video")] = None,
     cuts: Annotated[list[list[float]] | None, Field(description="the simple case: [start, end] pairs in seconds of that "
                                                                 "video, in output order; use the cuts plan_cuts returned")] = None,
-    timeline: Annotated[dict | None, Field(description="any other edit, as described below")] = None,
+    timeline: Annotated[dict | None, Field(description=TIMELINE)] = None,
     captions: Annotated[bool | None, Field(description="burn in captions from the transcript; default: the user's "
                                                        "profile, else on where there is speech")] = None,
     size: Annotated[str | None, Field(description='output size such as "1080x1920", or "source"; default: the user\'s '
@@ -511,100 +592,29 @@ async def render(
                                                        "the card lasts whatever the cuts leave, 1 to 3 s")] = None,
     audio: Annotated[list[dict] | None, Field(description="simple case: music or other sound to add, as in a "
                                                           "timeline's audio list")] = None,
-    caption_style: Annotated[dict | None, Field(description="how the captions look, as a timeline's caption_style "
-                                                            "below; default: the user's profile, else framx's look")] = None,
+    caption_style: Annotated[dict | None, Field(description="how the captions look, as a timeline's caption_style; "
+                                                            "default: the user's profile, else framx's look")] = None,
     caption_file: Annotated[str | None, Field(description="absolute path of your own .ass subtitle script, in output "
                                                           "seconds, burned in over the picture, as a timeline's "
-                                                          "caption_file below")] = None,
+                                                          "caption_file")] = None,
     purpose: Annotated[str | None, Field(description="who the video is for and where it goes, such as 'LinkedIn reel "
                                                      "for managers'; picks the user's preferences and is kept for review")] = None,
     draft: Annotated[bool, Field(description="render fast at low quality, to look at with frames or shots")] = False,
     dry_run: Annotated[bool, Field(description="render nothing: check the edit and say what would play, to the frame")] = False,
-    preview_frames: Annotated[list[int] | None, Field(description="preview output frames [start, end) in a new file. Use MP4 for playback or MOV for lossless frame and PCM comparisons with FFmpeg")] = None,
+    preview_frames: Annotated[list[int] | None, Field(description="render only output frames [start, end), such as the "
+                                                                  "ones you changed, to a new file, to look at them before "
+                                                                  "the whole edit. Use MP4 for playback or MOV for lossless "
+                                                                  "frame and PCM comparisons with FFmpeg")] = None,
 ) -> str:
-    """Render a video with ffmpeg, exactly as asked. Give video and cuts for parts of one video back to back,
-    or a timeline for anything else:
-
-    {"video": [clip, ...], "overlays": [...], "audio": [...], "size": "1080x1920", "fps": 30, "captions": true,
-     "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
-     "snap": "beats"|"bars", "caption_style": {"keywords": ["life calendar"]}}
-
-    video plays in order; each clip is one of
-      {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
-      {"source": file, "at": s, "duration": s}  one frame, held
-      {"image": file, "duration": s}  {"color": "#101014", "duration": s}
-      {"title": [lines], "duration": s}         a title card; "background": "blur" (the frame before) or a colour
-    and may add "transition": {"type": "fade", "duration": 0.5} from the clip before (fade, fadeblack, fadewhite,
-    dissolve (the same cross-fade), wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen, circleclose, radial, grain,
-    zoomin, pixelize), "fit", "focus" ([x, y], or "follow": the crop window then tracks the subject through
-    the clip, which is how to fill a tall frame from wide footage of people moving; or two points [[x, y], [x, y]]:
-    two crops of the picture, stacked in a tall or square frame with the first on top (the captions on the seam
-    when every picture clip is split), side by side in a wide one, "zoom" tightening each), "background"
-    ("#RRGGBB", "blur", or a picture file such as a card you made: what fills the frame around a picture that does
-    not fill it, with fit "pad" or where a follow crop widens; black by default; a timeline-level "background" sets
-    it for every clip but title cards; such a picture is placed so its bottom edge does not run through framx's captions),
-    "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0,
-    "contrast": 1, "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip, on its own picture
-    before it is fitted to the frame, so a crop is in the source's pixels).
-    overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
-      "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
-      "end": s, "box": [x, y, width, height], "fit": "contain"|"cover", "opacity": 1, "fade": 0.2, "mute": true,
-      "blend": "normal"|"multiply"|"screen"|"add", "filters": ffmpeg video filter chain applied before fitting}.
-      Media blend modes use SDR RGB and respect source alpha, opacity and fades. VP8/VP9 WebM overlays keep their alpha.
-      To move or resize a media overlay, give "box": {"from": [x, y, width, height], "to": [...], "ease": "linear"|
-      "ease_out"|"ease_in_out", "during": [s, s]}: it is at "from" until "during" starts (output seconds, the
-      overlay's span by default), at "to" from its end on, and eased frame by frame between (fit cover keeps one size).
-      "above_captions": true draws a media overlay over the text overlays, captions and caption_file. A video or
-      sequence overlay takes "loop": true (it plays again from "in" until it ends) and "speed" (0.25 to 4); either
-      needs it muted, as overlays are unless they set "mute": false, so put its sound on an audio track.
-      Or {"waveform": "voices"|"mix",
-      "box": [0.1, 0.52, 0.8, 0.14], "start": s, "end": s, "color": "#FFFFFF", "opacity": 1, "fade": 0.2}: the sound
-      drawn as it plays, the voices alone (clip sound and voice tracks, without the music) or all of it, in its box,
-      for speech with no picture of its own; keep the box clear of the captions. In every overlay box, x and width
-      are fractions of output width, and y and height are fractions of output height, measured from the top left.
-    audio, in output seconds: {"source": file, "start": s, "in": s (where in the file), "end": s, "under": dB,
-      "duck": true or {"by": 12, "attack": 0.15, "release": 0.6}, "fade_in": s, "fade_out": s, "loop": false,
-      "speed": 0.25 to 4, "filters": ffmpeg audio filter chain, "role": "music"|"voice"|"effect"}.
-      Each track's filters act after speed and looping, before gain, ducking and loudness.
-      For indexed voice or the first music track with snap, use start, in and speed for timing. Simple EQ,
-      volume, pan, fade and compression keep source timestamps. Apply other chains to a new file first.
-      You cannot hear a file, so set music by "under": it then sits that many dB
-      under the voices (clip sound and voice tracks), measured as loudness; 18 is a quiet bed, 10 is present. With
-      "duck" it rises by that depth where no voice plays. Music that gives no level sits 18 under, or what the
-      user's profile keeps. "gain": dB sets a level by hand instead, and is what applies when no voice plays at all.
-      To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
-      file under audio with "role": "voice": it is captioned like a clip.
-    "snap" moves every cut onto the nearest beat (or bar) of the first music track by ending the clip before it
-    there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
-    ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to "loudness" LUFS (null keeps
-    levels), with a limiter on the loudest peaks. Captions come from the transcripts of indexed clips and voice
-    tracks. By default they are heavy white type with an outline and a soft shadow, at most two rows broken
-    between phrases, with the word being spoken in yellow (Chinese and Japanese: PingFang, no word colour); in a
-    9:16 frame they sit above the bottom quarter and clear of the button column TikTok, Reels and Shorts lay over
-    the picture. "caption_style" changes the look: "keywords" (["mass extinction", "start today"]: a few one- to
-    three-word phrases that carry the point, about one caption in four, coloured in place of the spoken word; the
-    look most worth setting), "highlight" (the colour that marks them, or false for none), "color" (the text),
-    "font" (any font installed on this Mac; framx has checked Arial Black, Arial, Helvetica Neue, Avenir Next, Futura,
-    Georgia, PingFang SC and Hiragino Sans GB),
-    "size" (against the default: 1.2 is a fifth larger), "position" (where the bottom edge sits, 0 at the top to 1
-    at the bottom; in 9:16 keep it at 0.73 or less), "area" ([left, right] fractions of the width to
-    centre them in, beside an inset picture) and "background" (a box behind them, which reads as TV subtitles on a
-    phone). A key set to null goes back to framx's default, also when the user's profile keeps one. Text at
-    "bottom" sits above the captions in a video that has them, where they would otherwise cover it; other text that covers them, and captions placed
-    under a phone app's buttons, are reported as problems. To change a caption's
-    words, correct the transcript with fix_words and render again. For speech framx does not transcribe (another
-    language, a song), write the lines yourself: "subtitles": [{"start": s, "end": s, "text": "..."}], in output
-    seconds, drawn like captions. For a look caption_style cannot give (word-by-word karaoke, two languages,
-    effects), write your own .ass script with PlayResX and PlayResY set to the output size, and pass it as
-    "caption_file". Give the lines that caption the speech the style Caption: check_video compares them with what
-    is said, and a wrong word in them is corrected in your file, not with fix_words. Lines in other styles are drawn
-    but not compared. Its fonts must be installed on this Mac. A caption_file turns framx's captions off unless
-    captions is true. render and dry_run write a .words.json next to the video (clip.words.json for clip.mp4): every word as it plays, in output seconds, with
-    its file and its time there, and how framx groups the words into captions.
-    A video clip or media overlay can take "sequence" with "pattern" (an absolute /path/frame-%04d.png or .webp),
-    "start_number" (default 0), "count" and "fps" (such as "30000/1001"). All numbered frames must exist.
-    A transition overlaps its two clips, so it shortens the total by its length. It replaces an existing
-    file only if framx rendered it, or adopt kept your change to it."""
+    """Render a video with ffmpeg, exactly as asked. Give video and cuts for parts of one video back to back, or a
+    timeline for anything else: clips from several files, stills, title cards, numbered PNG or WebP frames you render
+    with code (sequence), speed, transitions, overlays that can move, loop or sit above the captions, text, a waveform
+    of the voice, music and other sound with ducking under voices, captions and loudness. The timeline parameter
+    lists every key a timeline takes.
+    A render or dry_run to a file framx rendered before says which frames changed. render and dry_run write a
+    .words.json next to the video (clip.words.json for clip.mp4): every word as it plays, in output seconds, with its
+    file and its time there, and how framx groups the words into captions, to write your own captions or time
+    graphics from. It replaces an existing file only if framx rendered it, or adopt kept your change to it."""
     from .render import render as simple, render_timeline, report
     rep = progress(ctx)
     cancel = current_cancel()
@@ -636,7 +646,8 @@ async def check_video(
     a subject cut by the frame's edge in a cropped clip, a picture that stands still for over half the video while
     only the captions change, a render you changed in place without adopt, frames the render made that the file
     lacks, and, after adopt, an overlay's transparent parts drawn opaque. Fix each and render again, or tell the user
-    which one you leave and why. Then the measurements, with where: still stretches of the picture, stretches of a
+    which one you leave and why; ask_to_accept puts your reason beside it in the app, where the user can accept it.
+    Then the measurements, with where: still stretches of the picture, stretches of a
     single colour, exposure and tint jumps at cuts, flicker, the contrast of text overlays, text inside AI-generated
     pictures, opaque overlays on a flat ground, loudness, peaks, silent stretches and cuts against the beat.
     It reads the captions on screen whoever drew them, framx or you, so it takes about a minute per minute of video."""
@@ -975,8 +986,22 @@ async def _mcp_remember(
 
 @tool()
 def forget(item: Annotated[str, Field(description="the id profile lists, such as r3")]) -> str:
-    """Remove a preference from the profile when the user asks."""
+    """Remove a preference, or a problem the user accepted, from the profile when the user asks."""
     return fb.forget(item)
+
+
+@tool()
+def ask_to_accept(
+    video: Annotated[str, Field(description="absolute path of a video framx rendered")],
+    problem: Annotated[int, Field(description="the problem's number in your latest check_video report of the video")],
+    why: Annotated[str, Field(description="why you leave it, which the user reads beside it; at most 300 characters")],
+) -> str:
+    """Ask the user to accept a problem check_video found that you leave as it is, with your reason. It only asks:
+    the problem stays, and check_video says NOT READY, until the user accepts it in the framx app (Checks for that
+    clip). Missing frames, lost transparency, distorted sound and wrong, unread or mistimed captions cannot be
+    accepted. Tell the user what you asked."""
+    from .checks import ask
+    return ask(video, problem, why)
 
 
 async def generate(

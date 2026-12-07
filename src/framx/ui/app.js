@@ -506,6 +506,10 @@ async function remembers(_, isCurrent = () => true) {
   if (suggestionRows.length) {
     page.append(section("Suggestions and checks", suggestionRows.length, suggestionRows, ""));
   }
+  const accepted = (d.accepted || []).map((x) => row(x.id, x.clip_id ? h("a", { href: `#/clip/${x.clip_id}` }, x.text) : x.text,
+    x.scope === "purpose" ? "the check lists it as accepted in later clips like this" : "for that render only",
+    act("Forget", "forget", [x.id], `Forgot ${x.id}. The check lists the problem again.`)));
+  if (accepted.length) page.append(section("Problems you accepted", accepted.length, accepted, ""));
   page.append(section("Spellings", p.glossary.length, p.glossary.map((g) => row(g.id, `Spell “${g.term}”`, "in every video",
     act("Forget", "forget", [g.id], `Forgot ${g.id}.`))),
     "None yet. Fix a caption word in a review and framx offers to keep the spelling."));

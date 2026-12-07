@@ -33,11 +33,11 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | MCP tool | CLI | Returns |
 | --- | --- | --- |
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
-| `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. Use `--no-speech` for B-roll or `--language` to override detection. |
+| `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. `index_video` returns once the words and tagged shots are ready. The measurements and vectors follow; `shots` and `search` wait for them, and `framx index` exits once they are done. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
 | `search` | `search` | Matching passages, shot labels and text visible on screen. With the optional `visual` extra, also the shots that look like a description in English or Chinese, each at its closest frame. Given a folder, it searches every indexed video in it and ranks those shots across them in one list. |
 | `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. For an indexed video, the shot list gives each shot's camera shake and pan, and sharpness or exposure that stands out among its shots. |
-| `frames` | `frames` | Full pictures at selected times, including from a rendered clip. `grid` (`--grid`) labels a line every 0.1 of the width and height, in the fractions `box`, `position` and `focus` use. `instagram-reels` also outlines Meta's safe zone for Reels ads. |
+| `frames` | `frames` | Pictures at selected times, including from a rendered clip. `region` (`--region X Y W H`) shows only that part of the picture, given in the fractions of an overlay `box` and never wider than its own pixels, so small text reads at up to full resolution without a large picture. `grid` (`--grid`) labels a line every 0.1 of the width and height, in the fractions `box`, `position` and `focus` use, and on a region keeps the whole picture's fractions. `instagram-reels` also outlines Meta's safe zone for Reels ads; on a region, the result says whether the region lies inside, outside or across the edge of the zone, with its bounds. `framx frames --region` adds the region to each file name, such as `clip-12.00-region-0.25-0.1-0.5-0.5.jpg`. In place of a picture identical to an earlier one in the same call, the MCP tool returns a line that names the earlier time. |
 | `music` | `music` | Tempo, beats, bars, repeated sections and ending. Supply a target length for a phrase-aligned arrangement. |
 
 ### Build and check the edit
@@ -51,10 +51,13 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). `references` (`--references`) keeps the subject or look of other pictures, `image` and `last_image` (`--image`, `--last-image`) set a shot's first and last frames, and `audio` (`--audio`) gives a shot sound made with it. |
 | `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` renders a range of output frames (`framx timeline --dry-run` and `--preview-frames`). A render or dry run to a file framx rendered before names the frames that may differ from it. |
 | `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound, music timing, and frames or transparency lost in a change after the render. Measure stretches of one colour, exposure jumps at cuts, flicker, text contrast and text in AI-generated pictures. |
+| `ask_to_accept` | `ask-to-accept` | Ask the user to accept a problem that you leave as it is, by its number in your latest `check_video` report, with your reason in up to 300 characters. The report names the problems you can ask about. If the user accepted that problem, or the video was checked again since, it asks you to run `check_video` again. The problem stays until the user accepts it in the app. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |
 | `export` | `export` | Write FCPXML, OTIO and available captions. [Export details](README.md#export-to-another-editor) |
 
 An adopted render must keep its dimensions and stay within 0.15 s of its original length. The next render rebuilds from the timeline, so encode lasting changes into that timeline.
+
+Only the user accepts a problem, in the app's **Checks** tab. `check_video` lists an accepted problem as accepted, not fixed, and says READY when nothing else is left. A problem accepted for one clip stops applying after a new render or `adopt`. Missing frames, lost transparency, distorted sound and wrong, unreadable or mistimed captions cannot be accepted. [Leave a problem as it is](README.md#leave-a-problem-as-it-is)
 
 ### Review and remember
 
@@ -62,8 +65,8 @@ An adopted render must keep its dimensions and stay within 0.15 s of its origina
 | --- | --- | --- |
 | `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. In a chat that supports MCP Apps, `review` also shows a [review card](README.md#review-from-a-chat). |
 | `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
-| `profile` | `profile` | Read saved settings, rules, spellings and references for the clip’s purpose. |
-| `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. The CLI’s `reference` command pins a finished cut. |
+| `profile` | `profile` | Read saved settings, rules, spellings, references and accepted problems for the clip’s purpose. |
+| `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut. |
 
 ```bash
 framx feedback clip.mp4
@@ -72,7 +75,22 @@ framx reference clip.mp4 --purpose "LinkedIn reel" --note "Keep the worked examp
 framx lessons
 ```
 
-`lessons` lists recurring issues from previous checks. A finding left unresolved on at least two videos and in at least half the videos where it appeared becomes a lesson for future edits.
+`lessons` lists recurring issues from previous checks, and how often users accepted each kind. A finding left unresolved on at least two videos and in at least half the videos where it appeared becomes a lesson for future edits.
+
+### What a run costs
+
+```bash
+framx usage --since 7
+framx usage --static --without export,adopt
+framx usage --log run.jsonl
+```
+
+For each tool call, the MCP server adds one line to `usage.jsonl` in framx's data folder (`~/Library/Application Support/framx`, or `FRAMX_DATA`). The line holds the tool, the client and the client's id for the call, how long the call took, the stages it reported, and how many characters and pictures it sent back. Arguments are kept as sizes: numbers and switches as given, the `video`, `output` and `path` arguments as the paths given, and anything else as its length. Prompts, transcripts, scripts, queries, caption text and pictures are not written. The file stays on this Mac. Set `FRAMX_USAGE_LOG=0` to stop recording.
+
+- `framx usage` summarizes the log by tool: calls, errors, wall time, the slowest stages, and an estimate of the tokens sent back (text characters / 3, and ceil(w/28) × ceil(h/28) + 39 per picture, as Sonnet 5.5 reads pictures). `--since DAYS` keeps the recent calls, and `--run ID` the calls of a server started with `FRAMX_RUN=ID`.
+- `--static` lists each tool definition as Claude Code sends it to the API, in characters and estimated tokens, with the instructions and the skill. It flags text past Claude Code's limits: 4,096 characters of instructions, and of a tool description when tools load upfront, or 16,384 through tool search. `--without a,b` gives the total with those tools hidden, as `FRAMX_DISABLED_TOOLS=a,b` hides them. The rows count every tool even when this shell sets `FRAMX_DISABLED_TOOLS`, and a line names the tools it hides.
+- `--log FILE` reads a Claude Code stream-json log (`claude -p --output-format stream-json --verbose`): its API calls, input tokens and price at list prices. It splits what each call adds to the context between the agent's own output and the tool results, to show which tool's results later calls read again and what that cost. It separates the model's time from the tools' time, and adds framx's own time for the calls found in `usage.jsonl`.
+- `--json` prints any of them as JSON.
 
 ## Local files and help
 

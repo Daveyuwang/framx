@@ -45,6 +45,14 @@ The timeline aligns the video, captions, titles, original audio, voice-overs and
 
 The check reports **READY** or **NOT READY** with findings about caption text and timing, clipped words, framing, still pictures, music joins, distortion, dead air, and frames or transparency lost in a change after the render. Its measurements, which do not hold a video back, point at stretches of one colour, exposure jumps at cuts, flicker, hard-to-read text and text inside AI-generated pictures. A disputed caption may need a human listen. The [check evaluation](../eval/runs/CHECK.md) includes a real transcription error that both speech models missed.
 
+### Leave a problem as it is
+
+Some findings are what the clip should have, such as a still title card under a narrated post. Expand the issue and choose **Accept for this clip**. For a still picture, **Accept for clips like this** also covers later clips whose purpose is like this clip's: it names every platform this clip's purpose names, or no platform when this clip's names none, and contains every other word of this clip's purpose, in any language, except small words such as "of", "a" and "for". Words such as "not", "no", "under" and "over" count. A purpose that names only platforms, such as "TikTok", covers only clips whose purpose names those platforms and no other words. "TikTok reading of a short story for kids" is like "TikTok reading of a short story". The check then lists the problem under **Accepted by you** as accepted, not fixed, and says **READY** when nothing else is left. A new render or `adopt` of the clip brings back a problem accepted for that clip.
+
+An agent that leaves a problem can ask you to accept it with `ask_to_accept`, naming it by its number in the agent's latest `check_video` report; if you accept it before the agent asks, the agent is told to check again. Its reason appears under the issue, marked as the agent's, beside the accept buttons and **Decline**. The agent can only ask: the problem stays until you accept it. The agent's `forget` removes only problems you accepted, never its own ask or your **Decline**. **Forget** under **Accepted by you** or on **What framx remembers** puts the problem back on the list.
+
+Missing frames, lost transparency, distorted sound, and captions that are wrong, unreadable, mistimed or left on screen past a cut cannot be accepted. Captions under a phone app's buttons cannot be accepted when the clip's purpose names TikTok, Instagram, Reels or Shorts anywhere, even beside another platform. Accepted problems are kept in `exceptions.json` in framx's data folder, apart from `profile.json`, so going back to framx 0.4 on the same folder neither breaks it nor erases them.
+
 ## Keep preferences for later edits
 
 After a save, choose which changes to remember. **What framx remembers** lists saved settings, spelling corrections, rules, reference cuts and revision examples. You can forget individual entries there.

@@ -822,6 +822,162 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertIn("world.", found[0]["title"])
         self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
 
+    def test_a_clip_sounds_to_the_end_of_its_frames(self):
+        from fractions import Fraction
+        src = make_video(self.media_dir / "tone.mp4", duration=3.0, size="320x240", fps=30)
+        # the first clip, 0.585 s cut inside a tone, shows 18 frames: 0.6 s of the file
+        n = timeline.normalize({"size": "320x240", "fps": 30, "captions": False, "video": [
+            {"source": str(src), "in": 0.3, "out": 0.885}, {"source": str(src), "in": 1.8, "out": 2.4}]})
+        x = np.abs(sound.mix(n)[0][:, 0])
+        slot = round(n["video"][1]["start"] / Fraction(n["fps"]) * sound.RATE)
+        end = int(np.flatnonzero(x[:slot])[-1]) + 1
+        self.assertLess(slot - end, sound.RATE // 1000)  # no silence before the cut
+        before, last = x[slot - 480:slot - 240].mean(), x[slot - 24:slot].mean()
+        self.assertGreater(before, 0.05)
+        self.assertLess(last, 0.2 * before)  # faded out, not stopped while loud
+
+    def test_a_sound_that_ends_before_its_frames_fades_out(self):
+        src = self.media_dir / "short-sound.mov"  # 2 s of picture, 1 s of sound
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x203040:s=160x90:r=30:d=2",
+                        "-f", "lavfi", "-i", "sine=f=440:d=1:r=48000", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "pcm_s16le", str(src)], check=True)
+        n = timeline.normalize({"size": "160x90", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0.5, "out": 1.5}]})
+        x = np.abs(sound.mix(n)[0][:, 0])
+        end = int(np.flatnonzero(x)[-1]) + 1
+        self.assertAlmostEqual(end / sound.RATE, 0.5, delta=0.01)  # where the file's sound ends
+        before, last = x[end - 480:end - 240].mean(), x[end - 24:end].mean()
+        self.assertGreater(before, 0.02)
+        self.assertLess(last, 0.2 * before)
+
+    def test_a_slowed_clip_sounds_to_the_end_of_its_frames(self):
+        from fractions import Fraction
+        src = make_video(self.media_dir / "tone.mp4", duration=3.0, size="320x240", fps=30)
+        for speed in (0.5, 0.75, 1.5):  # slowed down, ffmpeg's sound comes back a little shorter than it should
+            with self.subTest(speed=speed):
+                n = timeline.normalize({"size": "320x240", "fps": 30, "captions": False, "video": [
+                    {"source": str(src), "in": 0.3, "out": 0.6, "speed": speed}, {"source": str(src), "in": 1.8, "out": 2.4}]})
+                x = np.abs(sound.mix(n)[0][:, 0])
+                slot = round(n["video"][1]["start"] / Fraction(n["fps"]) * sound.RATE)
+                self.assertLess(slot - int(np.flatnonzero(x[:slot])[-1]) - 1, sound.RATE // 1000)
+
+    def test_a_reversed_clip_sounds_back_through_its_frames(self):
+        def source(name, sound_filter):
+            path = self.media_dir / name
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x203040:s=160x90:r=30:d=2",
+                            "-f", "lavfi", "-i", sound_filter, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
+                            str(path)], check=True)
+            return str(path)
+        reversed_mix = lambda src, a, b: np.abs(sound.mix(timeline.normalize({"size": "160x90", "fps": 30, "captions": False,
+            "video": [{"source": src, "in": a, "out": b, "reverse": True}]}))[0][:, 0])
+        # a click at 1.2 s; the 0.485 s from 0.9 get 15 frames, which show the file from 1.4 back to 0.9
+        x = reversed_mix(source("click.mov", "aevalsrc='0.8*between(t,1.2,1.2005)':s=48000:d=2"), 0.9, 1.385)
+        self.assertAlmostEqual(int(np.argmax(x)) / sound.RATE, 0.2, delta=0.001)
+        # a file whose sound ends at 1.0 s: from 1.5 back to 0.5, the frames show 0.5 s with no sound, then the tone
+        x = reversed_mix(source("short-sound.mov", "sine=f=440:d=1:r=48000"), 0.5, 1.5)
+        start = int(np.flatnonzero(x)[0])
+        self.assertAlmostEqual(start / sound.RATE, 0.5, delta=0.002)
+        self.assertLess(x[start:start + 24].mean(), 0.2 * x[start + 480:start + 720].mean())  # faded in
+        self.assertGreater(x[-480:-240].mean(), 0.02)
+
+    def test_a_clip_sound_stops_at_its_out_point_before_a_word(self):
+        from fractions import Fraction
+        src = self.media_dir / "words.mov"  # tones for the words A, B and C; B starts 6 ms after the second clip's out point
+        expr = ("0.3*sin(2*PI*300*t)*lt(t,0.48)+0.3*sin(2*PI*440*t)*between(t,1.2,2.03)"
+                "+0.3*sin(2*PI*880*t)*between(t,2.04,2.6)+0.3*sin(2*PI*600*t)*between(t,2.7,2.95)")
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x203040:s=160x90:r=30:d=3",
+                        "-f", "lavfi", "-i", f"aevalsrc='{expr}':s=48000:d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "pcm_s16le", "-shortest", str(src)], check=True)
+        word = lambda w, on, off: {"w": w, "s": on, "e": off, "on": on, "off": off, "cut_after": off + 0.05, "cut_db": -60.0, "p": 0.9}
+        n = timeline.normalize({"size": "160x90", "fps": 30, "captions": False, "video": [
+            {"source": str(src), "in": 0.0, "out": 0.483}, {"source": str(src), "in": 1.0, "out": 2.034},
+            {"source": str(src), "in": 2.7, "out": 2.95}]})
+        second, third = n["video"][1], n["video"][2]
+        self.assertGreater(1.0 + second["frames"] / 30, 2.06)  # its frames show the file 27 ms into B
+        at = lambda f: round(f / Fraction(n["fps"]) * sound.RATE)
+        out, end = at(second["start"]) + round(1.034 * sound.RATE), at(third["start"])  # the out point, the join
+        make_index(src, [word("A.", 1.2, 2.03), word("B", 2.04, 2.6), word("C.", 2.7, 2.95)])
+        x = np.abs(sound.mix(n)[0])
+        self.assertEqual(float(x[out:end].max()), 0.0)  # nothing after the out point
+        self.assertGreater(float(x[out - 480:out - 240].mean()), 0.05)  # A plays up to it
+        make_index(src, [word("A.", 1.2, 2.03), word("C.", 2.7, 2.95)])  # an index without B: the sound fills the frames
+        self.assertGreater(float(np.abs(sound.mix(n)[0][out + 288:end - 240]).mean()), 0.05)
+        # a range preview's cached mix changes with the index too, though the source file does not
+        filled, _, made = sound.preview_pcm(n, self.root)
+        make_index(src, [word("A.", 1.2, 2.03), word("B", 2.04, 2.6), word("C.", 2.7, 2.95)])
+        guarded, _, remade = sound.preview_pcm(n, self.root)
+        self.assertEqual((made, remade), ("full mix", "full mix"))
+        self.assertNotEqual(filled.read_bytes(), guarded.read_bytes())
+
+    def test_the_word_guard_in_a_split_passage_at_speed_and_at_its_edges(self):
+        from fractions import Fraction
+        src = self.media_dir / "steady.mov"  # a steady tone, so the mix shows exactly where a clip's sound stops
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x203040:s=160x90:r=30:d=4",
+                        "-f", "lavfi", "-i", "sine=f=440:d=4:r=48000", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "pcm_s16le", str(src)], check=True)
+        word = lambda w, on: {"w": w, "s": on, "e": on + 0.3, "on": on, "off": on + 0.3, "cut_after": on + 0.35, "cut_db": -60.0, "p": 0.9}
+        # A passage from 1.0 to 2.034 between two other clips, its speed, and where a word B near its end starts: inside
+        # the guard's window (20 ms before the out point to 20 ms after the frames end), then 10 ms outside it
+        cases = {"split": ([1.0, 1.1, 2.034], 1.0, 2.04, 2.0967),  # one run of two clips; its window is 2.014 to 2.0867
+                 "faster": ([1.0, 2.034], 1.5, 2.04, 2.08),        # 1.5x: 21 frames show the file to 2.05, the window ends at 2.07
+                 "late": ([1.0, 2.034], 1.0, 2.0767, 2.0967),      # either side of the window's end, 2.0867
+                 "early": ([1.0, 2.034], 1.0, 2.024, 2.004)}       # either side of its start, 2.014
+        for name, (cuts, speed, inside, outside) in cases.items():
+            with self.subTest(name):
+                parts = [{"source": str(src), "in": a, "out": b, "speed": speed} for a, b in zip(cuts, cuts[1:])]
+                n = timeline.normalize({"size": "160x90", "fps": 30, "captions": False, "video": [
+                    {"source": str(src), "in": 0.0, "out": 0.483}, *parts, {"source": str(src), "in": 3.0, "out": 3.5}]})
+                self.assertEqual(len(timeline.sound_runs(n)), 3)
+                at = lambda f: round(f / Fraction(n["fps"]) * sound.RATE)
+                start, end = at(n["video"][1]["start"]), at(n["video"][-1]["start"])
+                out = start + round((cuts[-1] - cuts[0]) / speed * sound.RATE)
+                self.assertGreater(end - out, 240)  # the frames show more than 5 ms past the out point
+                make_index(src, [word("A", 1.2), word("B", inside)])  # A starts well inside the passage (in "split", past its first part)
+                x = np.abs(sound.mix(n)[0][:, 0])
+                self.assertEqual(float(x[out:end].max()), 0.0)  # the sound ends at the out point
+                before = x[out - 480:out - 240].mean()
+                self.assertGreater(before, 0.05)
+                self.assertLess(x[out - 24:out].mean(), 0.2 * before)  # faded out, not stopped while loud
+                make_index(src, [word("A", 1.2), word("B", outside)])  # B outside the window: the sound fills the frames
+                self.assertGreater(float(np.abs(sound.mix(n)[0][out:end - 240]).mean()), 0.05)
+
+    def test_a_voice_carried_across_a_cutaway_takes_over_from_the_clip(self):
+        src = self.media_dir / "steady.mov"  # a steady tone: two copies of the same sound would show as a louder stretch
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x203040:s=160x90:r=30:d=3",
+                        "-f", "lavfi", "-i", "sine=f=440:d=3:r=48000", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "pcm_s16le", str(src)], check=True)
+
+        def cutaway(start, cut):  # the clip shows 18 frames (to 0.9 of the file), then a card while its voice goes on
+            return timeline.normalize({"size": "160x90", "fps": 30, "captions": False, "loudness": None, "video": [
+                {"source": str(src), "in": 0.3, "out": 0.885}, {"color": "#101014", "duration": 1}],
+                "audio": [{"source": str(src), "role": "voice", "start": start, "in": cut, "end": start + 0.8}]})
+        out, frames, click = round(0.585 * sound.RATE), round(0.6 * sound.RATE), sound.RATE // 200
+        n = cutaway(0.585, 0.885)  # at the out point's running time: the clip fades out as the track fades in
+        self.assertEqual(sound.plays(n), {0: out + click})
+        x = sound.mix(n)[0][:, 0]
+        peak = lambda t: float(np.abs(x[round(t * sound.RATE):round(t * sound.RATE) + 48]).max())  # over 1 ms
+        steady = peak(0.4)
+        levels = [peak(t / 1000) / steady for t in range(570, 620)]
+        self.assertLess(max(levels), 10 ** (2 / 20))  # never doubled (+6 dB)
+        self.assertGreater(min(levels), 10 ** (-1 / 20))  # and no dip where they cross
+        self.assertEqual(sound.plays(cutaway(0.6, 0.885)), {0: out + click})  # at the frames' end: 0.89-0.9 not heard twice
+        self.assertEqual(sound.plays(cutaway(0.6, 0.9)), {0: frames})  # picking up where the frames end: no gap
+        self.assertEqual(sound.plays(cutaway(0.585, 0.895)), {0: out + click})  # "in" off from the start: the start wins
+        self.assertEqual(sound.plays(cutaway(0.575, 0.875)), {0: out})  # a track that starts early: the clip stops at its out point
+
+    def test_a_word_the_index_gains_past_an_out_point_changes_every_frame(self):
+        src = make_video(self.media_dir / "tone.mp4", duration=2.0, size="160x90", fps=30)
+        n = timeline.normalize({"size": "160x90", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0.0, "out": 1.02}]})  # 31 frames show the file to 1.033
+
+        def layout():
+            return render.frame_layout(n, render._caption_cues(n, render.speech_of(n, require_word_times=True)))
+        make_index(src, [])
+        before = layout()
+        word = {"w": "B", "s": 1.03, "e": 1.3, "on": 1.03, "off": 1.3, "cut_after": 1.35, "cut_db": -60.0, "p": 0.9}
+        make_index(src, [word])  # indexed again: a word starts past the out point, so the sound now stops there
+        self.assertEqual(render.changed_frames({"layout": before}, layout(), n["frames"]), [0, n["frames"]])
+
     def test_a_clip_edge_a_few_frames_from_a_shot_change_flashes(self):
         from framx import capcheck, index
         src = self.media_dir / "two-shots.mp4"  # a hard cut at 2.0 s, from dark blue to orange, found as the index finds shots

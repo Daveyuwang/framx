@@ -86,6 +86,9 @@ def main():
     f.add_argument("--grid", nargs="?", const=True, default=False, choices=["instagram-reels"],
                    help="draw a line every 0.1 of the width and height, labelled; --grid instagram-reels also "
                         "outlines Meta's safe zone for Reels ads")
+    f.add_argument("--region", nargs=4, type=float, metavar=("X", "Y", "W", "H"),
+                   help="only this part of the picture, in fractions from the top left as in overlay boxes, "
+                        "never wider than its own pixels")
     f.add_argument("--out", default=".", help="folder for the pictures (default: here)")
     pl = sub.add_parser("plan", help="snap a cut list to quiet points and whole sentences, fit a length, check it")
     pl.add_argument("video")
@@ -141,6 +144,10 @@ def main():
     ad = sub.add_parser("adopt", help="keep a change made with other tools to a video framx rendered, as that render")
     ad.add_argument("video")
     ad.add_argument("change", help="what you changed, in a few words, such as 'colour grade with a LUT'")
+    aa = sub.add_parser("ask-to-accept", help="ask the user to accept a problem check found that you leave, with your reason")
+    aa.add_argument("video")
+    aa.add_argument("problem", type=int, help="the problem's number in the latest check report of the video")
+    aa.add_argument("why", help="why you leave it, which the user reads beside it; at most 300 characters")
     ap = sub.add_parser("app", help="open the framx app in your browser (serves until Ctrl-C)")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--model", help="the model clips started in the app run on, such as claude-opus-5-5 "
@@ -152,6 +159,15 @@ def main():
     fb.add_argument("video", nargs="?")
     fb.add_argument("--purpose")
     sub.add_parser("lessons", help="which kinds of problems agents leave unfixed, from every check_video run")
+    us = sub.add_parser("usage", help="how long framx's tool calls took and what they sent back to the agent, framx's "
+                                      "fixed footprint (--static), or a Claude Code log's tokens, price and time by tool")
+    us.add_argument("--since", type=float, metavar="DAYS", help="only the calls of the last DAYS days")
+    us.add_argument("--run", metavar="ID", help="only the calls of one run (FRAMX_RUN)")
+    us.add_argument("--static", action="store_true", help="what each tool definition, the instructions and the skill add")
+    us.add_argument("--without", metavar="TOOLS", help="with --static: the total with these tools hidden, as a,b")
+    us.add_argument("--log", metavar="FILE", help="a Claude Code stream-json log (claude -p --output-format stream-json "
+                                                  "--verbose) to attribute by tool")
+    us.add_argument("--json", action="store_true")
     pr = sub.add_parser("profile", help="your preferences: setting defaults, rules, reference cuts and spellings")
     pr.add_argument("--purpose")
     rf = sub.add_parser("reference", help="save a finished clip as an approved reference cut for a purpose")
@@ -218,12 +234,15 @@ def main():
             from . import server  # the same code the agent's tool runs
             print(server.search(a.video, a.query, a.top, a.context, progress))
         elif a.cmd == "frames":
-            from .media import frames
+            from .media import frames, zone_place
             Path(a.out).mkdir(parents=True, exist_ok=True)
-            for t, jpeg in frames(a.video, a.times, a.width, a.grid):
-                path = Path(a.out) / f"{Path(a.video).stem}-{t:.2f}.jpg"
+            part = "-region-" + "-".join(f"{v:g}" for v in a.region) if a.region else ""  # a crop keeps its own name
+            for t, jpeg in frames(a.video, a.times, a.width, a.grid, a.region):
+                path = Path(a.out) / f"{Path(a.video).stem}-{t:.2f}{part}.jpg"
                 path.write_bytes(jpeg)
                 print(path)
+            if a.region and isinstance(a.grid, str):
+                print(f"region [{', '.join(f'{v:g}' for v in a.region)}]: {zone_place(a.grid, a.region)}")
         elif a.cmd == "plan":
             from . import feedback
             p = edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)
@@ -294,6 +313,9 @@ def main():
         elif a.cmd == "adopt":
             from .review import adopt
             print(adopt(a.video, a.change))
+        elif a.cmd == "ask-to-accept":
+            from .checks import ask
+            print(ask(a.video, a.problem, a.why))
         elif a.cmd in ("app", "review"):
             from .app import App, open_page
             page = App()
@@ -310,6 +332,18 @@ def main():
                 pass
             finally:
                 page.unpublish()
+        elif a.cmd == "usage":
+            from . import usage
+            if a.static or a.without:
+                r = usage.static([t.strip() for t in (a.without or "").split(",") if t.strip()])
+                print(json.dumps(r, indent=1) if a.json else usage.static_text(r))
+            elif a.log:
+                r = usage.attribute(Path(a.log).expanduser(), usage.read())
+                print(json.dumps(r, indent=1) if a.json else usage.attribution_text(r))
+            else:
+                rows, where = usage.read(since_days=a.since, run=a.run), str(usage.log_path())
+                print(json.dumps({"log": where, "calls": len(rows), "tools": usage.summary(rows)}, indent=1) if a.json
+                      else usage.summary_text(rows, where))
         elif a.cmd in ("feedback", "profile", "reference", "remember", "forget", "lessons"):
             from . import feedback
             if a.cmd == "feedback":

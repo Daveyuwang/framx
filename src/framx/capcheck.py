@@ -645,7 +645,8 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     if runs > CLIPPED:
         out.append(finding("Audio is distorted",
                            f"the sound is clipped: {runs} stretches hit full scale, which is heard as distortion; render it again "
-                           "with the level framx sets, or turn it down before mixing", float(np.argmax(three)) / sound.RATE))
+                           "with the level framx sets, or turn it down before mixing", float(np.argmax(three)) / sound.RATE,
+                           kind="clipped_sound"))
     env = envelope(x)
     quiet, start, dur = env < -55, None, len(env) * 0.005
     for i, q in enumerate([*quiet, False]):
@@ -656,7 +657,7 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
             if b - a >= DEAD and a > 0.3 and b < dur - 0.3:
                 out.append(finding(f"{b - a:.1f} seconds of silence",
                                    f"dead air: the sound is silent for {b - a:.1f} s at {a:.1f}-{b:.1f} s inside the video; cut "
-                                   "the gap out, or put sound under it", a, b))
+                                   "the gap out, or put sound under it", a, b, kind="dead_air"))
             start = None
     if not rec:
         # Without the record the cuts are unknown: find where the sound stops abruptly, and judge each stop by the
@@ -673,7 +674,7 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
                              "a word or a sound before it fades; move it into a pause"))
         for t, why in loud[:6]:
             out.append(finding("Sound cut off while loud", f"the sound stops abruptly at {t:.2f} s while it is "
-                               f"still loud, {why}", t))
+                               f"still loud, {why}", t, kind="clipped_word"))
     return out
 
 
@@ -811,7 +812,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
                                    "the file changed after framx rendered it, so this check could not use its timeline (cut "
                                    "edges, framing, caption placement, music joins) and the app cannot check or save it: "
                                    "if the change is yours, call adopt with what you changed and check again; otherwise "
-                                   "remove the file and render it again"))
+                                   "remove the file and render it again", kind="changed_after"))
     if rec and rec.get("timeline"):  # measured again, so checks added since the render apply
         problems += timeline_findings(rec["timeline"], placed=bool(rec.get("caption_box")))
     check_cancel(cancel)
@@ -825,21 +826,25 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     check_cancel(cancel)
     problems += sound_problems(v, rec, cancel)
     from . import lessons
-    messages = [p["detail"] for p in problems]
-    result = {"version": str(version), "findings": problems, "note": lessons.note(messages, exclude=v), "notice": notice,
+    result = {"version": str(version), "findings": problems, "lessons": lessons.left_before(problems, exclude=v), "notice": notice,
               "measurements": details + still_details + picture_details + sound_report(str(v), rec, cancel)}
     from .generate import provenance
     if rec and rec.get("timeline") and (made := provenance(rec["timeline"])):
         result["measurements"].append(made)
     check_cancel(cancel)
-    if rec:  # the editor opens outputs with a render record
+    if rec:  # the editor opens outputs with a render record; what the user accepted applies whenever it is read
         checks.save(v, record, result)
-    lessons.log(v, messages, (rec or {}).get("settings", {}).get("purpose"))
+    purpose = (rec or {}).get("settings", {}).get("purpose")
+    result = checks.apply(result, str(v) if rec else None, purpose)
+    lessons.log(v, result["findings"], purpose, result["accepted"])
     return result
 
 
 def check_text(video, source=None, report=None, use_cloud=None, *, cancel=None) -> str:
-    return checks.as_text(check_video(video, source, report, use_cloud, cancel=cancel))
+    """The report the agent reads. ask_to_accept takes a problem by its number here."""
+    result = check_video(video, source, report, use_cloud, cancel=cancel)
+    checks.numbered(video, result)
+    return checks.as_text(result)
 
 
 def unheard_notice(r: dict) -> str | None:
@@ -866,22 +871,23 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
     # a line framx did not draw from the transcript is corrected where it was drawn, not with fix_words
     fix = lambda x: f"correct it {x['where']} and render again, or tell the user if it is part of the source footage"
     problems = [finding(f'Correct the caption “{x["shown"]}”', f"wrong caption words: {shown(x)} ({second(x)} agrees): "
-                        + (fix(x) if x.get("where") else "correct them with fix_words"), x["t0"], x["t1"])
+                        + (fix(x) if x.get("where") else "correct them with fix_words"), x["t0"], x["t1"], kind="caption_words")
                 for x in by("caption wrong")]
     problems += [finding(f'Listen to “{x["shown"]}”', f"possibly wrong caption words: {shown(x)}, confidence {x['p']}: "
                          + (f"listen with a second check; if it is wrong, {fix(x)}" if x.get("where")
-                            else "listen with a second check, or fix_words"), x["t0"], x["t1"])
+                            else "listen with a second check, or fix_words"), x["t0"], x["t1"], kind="caption_listen")
                  for x in by("not checked")]
-    problems += [finding(f'Listen to “{x["shown"]}”', f"a caption the second listen could not settle: {shown(x)}", x["t0"], x["t1"])
-                 for x in by("unclear")]
+    problems += [finding(f'Listen to “{x["shown"]}”', f"a caption the second listen could not settle: {shown(x)}", x["t0"], x["t1"],
+                         kind="caption_listen") for x in by("unclear")]
     problems += [finding("Caption stays past the cut",
                          f'a caption stays on screen past a cut: {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" stays {x["overhang"]:.2f} s '
-                         f'past the cut at {x["cut"]:.2f}', x["cut"], x["t1"]) for x in r["carryover"]]
-    problems += [finding("Cut interrupts speech", detail) for detail in r["clipped"]]
+                         f'past the cut at {x["cut"]:.2f}', x["cut"], x["t1"], kind="caption_carryover") for x in r["carryover"]]
+    problems += [finding("Cut interrupts speech", detail, kind="clipped_word") for detail in r["clipped"]]
     if r.get("lag"):
         offset = f"{abs(r['lag']):.1f} s {'behind' if r['lag'] > 0 else 'ahead of'} the speech"
         problems.append(finding(f"Captions are {offset}", f"captions are out of time with the speech: they show {offset} "
-                                f"(the median over {r['lags']} lines); render them from the transcript, or move the subtitles by that much"))
+                                f"(the median over {r['lags']} lines); render them from the transcript, or move the subtitles by that much",
+                                kind="caption_timing"))
     if r["unread"]:
         s, e = r["unread"][0]
         problems.append(finding("Captions could not be read",
@@ -889,7 +895,7 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
                                 f"drew, looking at the frame from {r['band']:.0%} of its height down, so none was compared with the "
                                 "speech. They may sit outside that part of the frame, or the picture behind them may hide them: "
                                 f"look at a frame while one is up (frames at {(s + e) / 2:.1f} s), then move them or give them a "
-                                f"background {r.get('fix_in') or 'with caption_style'}", s, e))
+                                f"background {r.get('fix_in') or 'with caption_style'}", s, e, kind="caption_unread"))
     if by("name"):
         details.append("names the listeners heard differently; check their spelling, and pass names to index_video:")
         details += [f"- {shown(x)}" for x in by("name")]
@@ -1126,7 +1132,7 @@ def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follo
                 out.append(finding(f"Subject is cut off {where}"
                                    + (f" of the {half} half" if half else ""),
                                    f"the subject{f' in the {half} half' if half else ''} is cut by the frame's {edge} at "
-                                   f"{run_start:.1f}-{t:.1f} s: {fix}", run_start, t, track=f"video clip {k}"))
+                                   f"{run_start:.1f}-{t:.1f} s: {fix}", run_start, t, kind="subject_cut", track=f"video clip {k}"))
             run_start = None
             sides.clear()
     return out
@@ -1228,7 +1234,7 @@ def still_picture(video: Path, rec: dict | None, r: dict, cancel=None) -> tuple[
                     "frame changes but the captions, so a viewer has nothing to watch. Give the voice something that "
                     'moves with it: a waveform overlay ({"waveform": "voices", "box": [x, y, width, height]}, clear of the '
                     "captions), a new card or picture for each part of what is said, or pictures or footage under the "
-                    "voice that you find or make; or tell the user why the picture stays still", a, b)], details
+                    "voice that you find or make; or tell the user why the picture stays still", a, b, kind="still_picture")], details
 
 
 # --- the picture: the frames framx rendered, the transparency it drew, and what a viewer may trip over ---
@@ -1367,7 +1373,7 @@ def missing_frames(n: dict, times: np.ndarray) -> tuple[dict | None, str | None]
         at, stop = 0.0, end
     return finding("Frames missing", f"frames are missing: the file has {got} of the {want} frames framx rendered, {where}. "
                    "The change made to it after the render dropped them, so the edit ends early or jumps: make that change in "
-                   "the timeline and render again, or redo it keeping every frame", at, stop), None
+                   "the timeline and render again, or redo it keeping every frame", at, stop, kind="frames_missing"), None
 
 
 def ranges(frames, gap: int = 12) -> list[tuple[int, int]]:
@@ -1548,7 +1554,7 @@ def transparency(n: dict, rec: dict, samples: dict, shown: dict, cancel=None) ->
                                     f"the file shows {colour_name(*bad[0][1][3])} there, where the render shows the picture "
                                     "under the overlay. The change made to the file after the render lost the overlay's "
                                     "transparency: make that change in the timeline and render again, or redo it keeping "
-                                    "the overlay's alpha", o["start"], o["end"]))
+                                    "the overlay's alpha", o["start"], o["end"], kind="transparency_lost"))
     return problems, lines
 
 
