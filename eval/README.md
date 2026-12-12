@@ -65,6 +65,8 @@ Development measurements cover numbered image sequences, alpha blending, frame-r
 
 ## Local review exercises
 
+- [0.7 revision pilot](results/0.7.0/README.md) compares two FFmpeg baselines, four ablations and three Codex evidence conditions. [Method and replay](revision-study.md)
+
 - [Three short edits](showcase/README.md) exercise a delayed move, revised product copy and a shorter screen-recorded action. Compare the decoded exports and check the mix against the first cut.
 
 - [Two original Paris shots](paris/README.md) cover a text-only start, an 11.76-second showcase, a repeatable timing revision and five negative controls.

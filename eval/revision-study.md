@@ -30,3 +30,27 @@ Use one ephemeral, read-only Codex session per condition, GPT-6.3 Astra at xhigh
 3. Add one optional local example with a visual check per creative brief.
 
 Request a final decision after self-review. Count correct accept/reject decisions, abstentions and unsafe approvals. Validate unique shot choices, duration and successful rendering with one common renderer. Preserve the outputs for viewing without arm labels. These tasks measure decisions given evidence. They do not measure independent end-to-end editing skill. A single run per condition cannot establish aesthetic preference, statistical significance or human review speed. Log blocked or malformed responses. Retry only a transport failure, once. No paid judge or model fallback.
+
+## Replay
+
+Read the [results and limitations](results/0.7.0/README.md). The report command uses the checked-in scores and does not launch Codex.
+
+```sh
+.venv/bin/python eval/revision_bench.py report eval/results/0.7.0
+```
+
+For a fresh run, first rebuild the three [showcase edits](showcase/README.md), then run the following from the repository root. Keep the trial outside Git. The supplementary pass changes the FFmpeg baseline to examine every frame. It was added after the main trial to test whether sparse sampling explained the difference. Omit it to run just the original protocol.
+
+```sh
+D=$(mktemp -d)
+for step in prepare run supplement score report; do
+  .venv/bin/python eval/revision_bench.py "$step" "$D" || break
+done
+```
+
+The optional model test uses a signed-in Codex CLI and consumes quota. Inspect the generated local measurement tables before running it. The first command sends the written tasks and observations to the selected model. The second command uses only local files and renders anonymised silent assemblies under `showcase/milestone-2/pilot`. Keep the source files from the showcase build available.
+
+```sh
+.venv/bin/python eval/decision_pilot.py ask "$D"
+.venv/bin/python eval/decision_pilot.py score "$D"
+```

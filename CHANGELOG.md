@@ -2,6 +2,7 @@
 
 ## 0.7.0 (unreleased)
 
+- The [revision pilot](eval/results/0.7.0/README.md) compares two FFmpeg baselines, four ablations and three Codex evidence conditions. It includes the false alarms and unverified cases.
 - Require a detected picture or mix change inside a single time window with `change_within`. The CLI and MCP reports point to the first excerpt to check, including violations beyond the first page.
 - Optional shot examples give the agent one concrete decision and a visual check. Skip them with `creative-tools --no-examples` or MCP `examples=false`.
 - Audio comparison rechecks weak isolated AAC differences on the same clock. Short changes can still escape detection. [Three local edits](eval/showcase/README.md) include verification of the final stereo mix.
