@@ -4,6 +4,7 @@ Decode every frame. Use exact decoded checksums to recognise identical pictures,
 tiles to localise visible edits without treating every H.264 prediction error as a new edit.
 """
 import json
+import os
 import re
 from fractions import Fraction
 from pathlib import Path
@@ -343,12 +344,98 @@ def review_queue(result):
     return sorted(queue, key=lambda window: -max((spans.get(cid, 0) for cid in window["ids"]), default=0))
 
 
+def highlights(result, focus=None):
+    """Short listening/viewing cues. Only measured changes qualify. The complete queue remains authoritative."""
+    if (result["verification"] not in ("pass", "not_requested") or len(result["alignment"]) != 1
+            or any(not c["before_s"] or not c["after_s"] or c["track"] == "timeline" for c in result["changes"])):
+        return []
+    clock = result["alignment"][0]
+    if clock["before_s"] != clock["after_s"]:
+        return []
+    duration = min(clock["after_s"][1], result["base"]["duration_s"], result["candidate"]["duration_s"])
+    if duration <= 0:
+        return []
+    cues = []
+    labels = {"mix": "Audio", "picture": "Picture"}
+
+    def add(change, at=None, label=None):
+        start, end = change["after_s"]
+        track = change["track"]
+        length = min(duration, max(2., min(2.5, end - start)))
+        center = (start + end) / 2 if at is None else at
+        left = center - length / 2
+        if end - start <= length:
+            left = max(end - length, min(start, left))
+        left = max(0., min(duration - length, left))
+        if any(c["track"] == track and min(left + length, c["after_s"][1]) - max(left, c["after_s"][0]) > length / 2
+               for c in cues):
+            return
+        title = " ".join(label.split())[:64] if isinstance(label, str) else ""
+        span = [round(left, 6), round(left + length, 6)]
+        cues.append(dict(track=track, label=title or labels[track], ids=[change["id"]], before_s=span, after_s=span))
+
+    # Suggestions can name and order real evidence, never create evidence or change a verdict.
+    for hint in focus[:3] if isinstance(focus, list) else ():
+        if not isinstance(hint, dict) or type(hint.get("at")) not in (int, float):
+            continue
+        at = hint["at"]
+        match = next((c for c in result["changes"] if c["track"] == hint.get("track")
+                      and c["track"] in labels and c["after_s"][0] <= at < c["after_s"][1]), None)
+        if match:
+            add(match, at, hint.get("label"))
+    # Fill in missing tracks with their longest sustained change.
+    ranked = sorted((c for c in result["changes"] if c["track"] in labels),
+                    key=lambda c: c["after_s"][0] - c["after_s"][1])
+    for c in ranked:
+        if len(cues) < 3 and not any(q["track"] == c["track"] for q in cues):
+            add(c)
+    if not focus:
+        cues.sort(key=lambda c: c["after_s"][0])
+    return cues
+
+
+def export_ab(result, output):
+    """A listening copy. Keep both sides at the same level and never replace either delivery."""
+    from . import timeline
+    dest = Path(output).expanduser().absolute()
+    if dest.suffix.lower() != ".mp4" or dest.exists():
+        raise ValueError("Give a new .mp4 path for the A/B review.")
+    if not result["highlights"]:
+        raise ValueError("No safe A/B excerpts. Review the full comparison.")
+    base = result["base"]
+    w, h = base["width"], base["height"]
+    # Use one common frame clock. Round down the cap so six excerpts still fit in 15 s.
+    fps = Fraction(base["fps"])
+    video, labels = [], []
+    frame = 0
+    for i, cue in enumerate(result["highlights"], 1):
+        for side, key, title in (("base", "before_s", "A  Before"), ("candidate", "after_s", "B  After")):
+            a, b = cue[key]
+            count = min(round((b - a) * fps), int(2.5 * fps))
+            if count < 1:
+                raise ValueError("No complete A/B frame at this frame rate.")
+            length = float(count / fps)
+            start = max(0., min(a, result[side]["duration_s"] - length))
+            video.append({"source": result[side]["path"], "in": start, "out": start + length, "fit": "pad"})
+            labels.append({"text": f"{i:02}   {cue['label'][:26]}     {title}", "position": "top", "size": 0.046,
+                           "start": float(frame / fps), "end": float((frame + count) / fps), "background": "#171526"})
+            frame += count
+    cut = timeline.normalize(dict(video=video, overlays=labels, size=f"{w}x{h}", fps=base["fps"],
+                                  captions=False, loudness=False))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=dest.parent) as folder:
+        movie = Path(folder) / "review.mp4"
+        render._encode(cut, movie, render._caption_cues(cut, []), False)
+        os.link(movie, dest)
+    return str(dest)
+
+
 def _identity(path):
     stat = path.stat()
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None):
+def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None):
     from . import verify
     request = verify.parse(rules)
     paths = [Path(p).expanduser().resolve(strict=True) for p in (before, after)]
@@ -401,6 +488,7 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
     result = dict(schema=1, base=base, candidate=candidate, alignment=alignment, changes=changes, review=review,
                   tolerances=TOLERANCES, coverage=coverage)
     verify.evaluate(request, result)
+    result["highlights"] = highlights(result, focus)
     first = review_queue(result)[0]
     # Compute this before MCP pagination. Do not repeat an unbounded list of IDs.
     ids = first["ids"][:12]
@@ -426,6 +514,9 @@ def summary(result):
             start, end = first[side]
             lines.append(f"Review first on the {'original' if side == 'before_s' else 'revision'} "
                          f"from {start:.3f} to {end:.3f} s.")
+    for cue in result.get("highlights", []):
+        a, b = cue["after_s"]
+        lines.append(f"A/B {cue['label']} ({cue['track']}, {cue['ids'][0]}) {a:.3f} to {b:.3f} s.")
     if total > len(result["changes"]):
         lines.append(f"Page starts at offset {result['offset']} and contains {len(result['changes'])} changes.")
     for row in result["changes"][:12]:

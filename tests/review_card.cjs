@@ -23,7 +23,7 @@ async function test(browser, width, theme, mode) {
       } else if (method === "ui/open-link" || params?.arguments?.action === "open") {
         window.calls.push(method);
         if (mode === "silent") return;
-        if (mode === "deny") post({ id, error: { code: -1 } });
+        if (mode === "deny" || (mode === "local-rejected" && method === "tools/call")) post({ id, error: { code: -1 } });
         else post({ id, result: mode === "ack" ? {} : { structuredContent: {
           opened: mode === "local", editor_url: "http://127.0.0.1:2222/#/clip/id" } } });
       }
@@ -35,14 +35,23 @@ async function test(browser, width, theme, mode) {
   const button = card.getByRole("button", { name: "Open in editor" });
   await button.press("Enter", { timeout: 3000 });
   const address = card.getByLabel("Editor address");
-  await address.waitFor({ timeout: 900 });
-  if (mode === "silent") await button.press("Enter");
-  await card.getByRole("status").filter({ hasText: /copy this address/i }).waitFor({ timeout: 3700 });
-  assert.deepEqual(await page.evaluate(() => window.calls), [mode.startsWith("local") ? "tools/call" : "ui/open-link"]);
-  assert.match(await address.inputValue(), mode.startsWith("local") ? /:2222/ : /:1111/);
-  await address.focus();
-  assert.ok(await address.evaluate(e => e.selectionEnd === e.value.length && e.selectionStart === 0));
-  assert.ok(await button.evaluate(e => e.ownerDocument.documentElement.scrollWidth <= innerWidth));
+  if (mode === "local") {
+    await card.getByText("Editor opened in your browser.").waitFor({ timeout: 1200 });
+    assert.equal(await address.count(), 0);
+    await button.press("Enter");
+    await card.getByText("Editor opened in your browser.").waitFor({ timeout: 1200 });
+  } else {
+    if (mode === "silent") await button.press("Enter");
+    await card.getByRole("status").filter({ hasText: /copy the address/i }).waitFor({ timeout: 3700 });
+    assert.match(await address.inputValue(), mode === "local-disabled" ? /:2222/ : /:1111/);
+    await address.focus();
+    assert.ok(await address.evaluate(e => e.selectionEnd === e.value.length && e.selectionStart === 0));
+    assert.ok(await button.evaluate(e => e.ownerDocument.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await card.getByRole("link", { name: "Open in browser" }).getAttribute("href"), await address.inputValue());
+  }
+  const expected = { local: ["tools/call", "tools/call"], "local-disabled": ["tools/call"],
+    "local-rejected": ["tools/call", "ui/open-link"] };
+  assert.deepEqual(await page.evaluate(() => window.calls), expected[mode] || ["ui/open-link"]);
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -50,7 +59,7 @@ async function test(browser, width, theme, mode) {
 (async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    await Promise.all(["local", "local-disabled", "ack", "deny", "silent"].map((mode, i) =>
+    await Promise.all(["local", "local-disabled", "ack", "deny", "silent", "local-rejected"].map((mode, i) =>
       test(browser, i % 2 ? 560 : 320, i % 3 ? "dark" : "light", mode)));
   } finally { await browser.close(); }
 })();

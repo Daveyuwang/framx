@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.parse
 import wave
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from . import __version__, checks, cloud, edit, feedback, lessons, proposals, re
 from .runs import uid
 
 UI = Path(__file__).with_name("ui")
-ASSETS = {"/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
           "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
           "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
           "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
@@ -363,6 +364,8 @@ class App:
         self.proposals = {}
         self.models = {}  # the model of the harness session that opened the app, per agent
         self._waiter_lock = threading.Lock()
+        self.opened = deque(maxlen=32)
+        self.opened_changed = threading.Condition()
         self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
         self._published = False
 
@@ -623,6 +626,17 @@ def handler(app: App):
                     return self.send_json({"ok": True})
                 return self.send_json(run.view())
             if what == "clips" and rid:
+                if sub == "opened":
+                    # Separate from Done reviewing. Each press needs confirmation from its own editor tab.
+                    ticket = (rid, self.body()["ticket"] if post else query["ticket"][0])
+                    with app.opened_changed:
+                        if post:
+                            app.opened.append(ticket)
+                            app.opened_changed.notify_all()
+                        else:
+                            app.opened_changed.wait_for(lambda: ticket in app.opened, timeout=2.5)
+                        opened = ticket in app.opened
+                    return self.send_json({"opened": opened})
                 if sub == "wait":
                     if post:
                         body = self.body()
@@ -637,6 +651,9 @@ def handler(app: App):
                 c = clip(rid)
                 if sub is None:
                     return self.send_json({**clip_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
+                if sub == "card" and not post:
+                    from .mcp_app import review_card_payload
+                    return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"]))
                 if sub == "video":
                     return self.file(c["output"])
                 if sub == "thumb":  # the rendered video at a time, by default near its start

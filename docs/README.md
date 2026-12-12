@@ -27,13 +27,19 @@ The app serves the review page on the Mac’s loopback address. With no agent co
 
 ### Review from a chat
 
-When an agent in a chat calls `review`, it opens the clip in the app. A chat that supports MCP Apps also shows a card with a frame of the clip, its length and shape, and the check result. **Open in editor** opens the clip in the app, and **Done reviewing** tells the agent you are finished. Claude’s desktop app does not pass the card’s requests to framx, so there **Done reviewing** posts “I’m done reviewing” and the clip’s name as a chat message.
+When an agent calls `review`, framx opens the clip in the app. Chats with MCP Apps can also show a card. To review a clip yourself, search the library and choose **Review** on its thumbnail. You can switch the card between dark and light.
+
+Click the filmstrip to pin a moment. With the strip focused, use the arrow keys to browse, Escape to clear the selection and Enter to open the editor. **Open in editor** takes you to the selected time. From chat, framx tries to bring the matching editor forward. Browsers can open a second tab instead. Unsaved changes stay in their original tab. If the window is closed, choose **Open in editor** again.
+
+If framx cannot confirm the editor opened, choose **Open in browser** or copy the address into a browser on the same Mac. Keep that address private. **Done reviewing** returns a local review to the library. In a chat it tells the agent you are finished, through a chat message if the host blocks tool calls.
 
 ## Review the timeline
 
 ![A film cut from four files, open in the editor: the clips, an overlay drawn in code, captions, two voice tracks, and the music with beat markers and section letters](editor.png)
 
 The timeline aligns the video, captions, titles, original audio, voice-overs and music. Waveforms show the tracks as mixed. Beat markers and section letters show where a cut falls in the song.
+
+Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to focus on the picture and timeline, then Escape to bring the panels back. Select a clip to reveal its timing controls.
 
 | To change | In the editor |
 | --- | --- |
@@ -96,6 +102,6 @@ Read the export notes for the current edit. For example, transitions become cros
 
 Ask for changes in **Assistant**. A saved cut uses the movie on disk. With unsaved edits, framx renders your draft privately and compares the proposal with that version. Open **Protect parts of the edit** to preserve the audio mix or picture. Select **Allow trims at either end** to compare just the retained part.
 
-Use **Before** and **After** to check the same moment. A deletion starts on the old side. Step between excerpts or choose **Full video** for context. A failed or uncertain protection blocks **Use this cut**. **Request a repair** sends the findings back with the original request and protections. You decide when to try again. Closing the proposal leaves your draft and undo history in place.
+Use **Before** and **After** to check the same moment. A deletion starts on the old side. When highlights are available, choose a topic or use **Play A/B** to play the original and revision in sequence. Use **All changes** for the entire list of excerpts or **Full video** for context. Only **Keep preference** saves a suggested preference. A failed or uncertain protection blocks **Use this cut**. **Request a repair** sends the findings back with the original request and protections. You decide when to try again. Closing the proposal leaves your draft and undo history in place.
 
 An approximate picture match can miss small edits. Listen through uncertain sound changes and check names on screen. [Comparison limits](tools.md#compare-two-deliveries)

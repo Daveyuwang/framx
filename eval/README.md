@@ -2,6 +2,10 @@
 
 [Project home](../README.md) · [Architecture](../docs/ARCHITECTURE.md)
 
+## Saved revisions
+
+[Three Paris edits](results/0.8.0/README.md) compare a full render with stream reuse and test whether a repair restores the approved picture. The replay runs locally without a model.
+
 ## Editing with an agent
 
 For framx 0.4.0, Claude Code (Sonnet 5.5) edited ten briefs three ways: with no editing tools of its own, with framx 0.3.0 and with framx 0.4.0. Five briefs ran three times in each arm and five once, 60 runs in all: an explainer drawn with code, a product demo from a screen recording, a talk mixed with generated pictures, a montage cut to a song, and spoken clips. framx's `check_video` read every output file the same way, without the render record. [Method and every run](runs/AGENTS.md#framx-040-against-030-and-the-bare-agent)

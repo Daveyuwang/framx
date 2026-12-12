@@ -40,15 +40,16 @@ To verify the checks flow, start with a fresh sample before indexing it. Render 
 
 In a host that supports MCP Apps, `review` also returns a card ([`review-card.html`](../../../../src/framx/ui/review-card.html)). Check it in a real host: ask an agent there to call `review` on a rendered clip, and restart the agent's framx server first, since the server keeps the card it started with. In Claude's desktop app, check a changed card in a new session: the app keeps the card's page for the whole session.
 
-- **A host that passes the card's requests on.** Moving over the picture or the strip steps through the clip with a time label, **Open in editor** opens the app and shows the selectable address, and **Done reviewing** ends with "Review sent back to your agent."
-- Run `node tests/review_card.cjs` with Playwright and Chrome available. Test silent, refused and acknowledged link requests and both outcomes from the local launcher.
-- **Claude's desktop app, Code tab (seen 2026-12-06).** It draws the card but passes none of its requests to a local server such as framx (they fail with "IPC not available for MCP tool call"), and opens `https` links only. The strip is a still map of the cut, **Open in editor** shows the address to copy, and **Done reviewing** sends "I'm done reviewing <name>." to the chat. The editor still opens once, in the browser, from the `review` call itself.
+- **A host that passes the card's requests on.** Moving over the picture or the strip steps through the clip with a time label, **Open in editor** opens the app and confirms that the requested editor loaded, and **Done reviewing** ends with "Review sent back to your agent."
+- With the project environment active, Playwright and Chrome available, run `node tests/review_card.cjs` and `node tests/editor_browser.cjs`. Cover silent, refused and acknowledged links, repeat clicks, a closed tab and an unsaved draft.
+- From Home search for a clip and use **Review**. Check the same card in both themes. Hover, pin, leave the strip and clear with Escape. Press End and Enter to open near the last sample. Drag the ruler, move between cuts with `[` and `]`, toggle focus view with F and leave it with Escape. Verify the first frame is sharp on a fresh open.
+- **Claude's desktop app, Code tab (seen 2026-12-06).** It draws the card but passes none of its requests to a local server such as framx (they fail with "IPC not available for MCP tool call"), and opens `https` links only. The strip is a still map of the cut, **Open in editor** shows a direct link and the address to copy, and **Done reviewing** sends "I'm done reviewing <name>." to the chat. The editor still opens once, in the browser, from the `review` call itself.
 
 ## Gotchas
 
 - Open the full address with `?k=` once: it sets a cookie. A bare `http://127.0.0.1:PORT/` answers 403.
 - The page redraws after each change, so a handle found before a click is stale. Find `Save and render` again after `Remove`.
-- A row shows `Play from here`, `Move up`, `Move down` and `Remove` on hover, keyboard focus or selection. They stay in the page, so find them by name. Click a row to select it and see its transition and speed.
+- A row shows `Play from here`, `Move up`, `Move down` and `Remove` on hover, keyboard focus or selection. They stay in the page, so find them by name. Click a row to select it and see its timing, transition and speed.
 - Settings groups its controls into sections that open and close. **Show audio track** and **Show end card** open the section they need.
 - While an agent waits on the review and nothing is edited, the top bar shows `Done reviewing` in place of `Save and render`.
 - `feedback` shows a review once. A second call says `no new review`, so capture the first.
@@ -57,6 +58,6 @@ In a host that supports MCP Apps, `review` also returns a card ([`review-card.ht
 ## Review a proposed edit
 
 1. In Assistant open **Protect parts of the edit**, select **Keep the audio mix** and request two separated title changes. Test a saved clip and then a draft with an unsaved closing title.
-2. With a planted level change, the first excerpt should contain the sustained audio violation. Check **Before** and **After**, **Next**, **Previous**, **Full video** and **Back to changes** by keyboard. A deletion opens on **Before**. A missing common clock opens a full review.
+2. With a planted level change, the first excerpt should contain the sustained audio violation. Check **Before** and **After**, **Next**, **Previous**, **Full video** and **Back to changes** by keyboard. On a comparable edit choose **Play A/B**. Confirm the same segment plays on both sides before advancing. Pick a topic and return to **All changes**. A deletion opens on **Before**. A missing common clock opens a full review.
 3. **Use this cut** stays disabled when protections fail or are uncertain. Open **Request a repair** and try a failed reply, then a repair that restores the original audio. The earlier attempt survives a failed reply. Successful repair starts again from the original.
 4. Choose **Keep my draft** and check Undo. Then accept a clean proposal, reopen the clip and check the movie, captions, words and history. A question needs only its answer. A suggested preference requires **Keep preference**.

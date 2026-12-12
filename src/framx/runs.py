@@ -411,7 +411,7 @@ def first_prompt(m: dict) -> str:
              f"Who it is for and where it goes: {m['purpose']} (pass these words as the purpose, unchanged)" if m["purpose"] else None,
              f"Length: {m['length']:g} seconds {'each' if several else 'in total'}, end card included if you add one." if m["length"]
              else "Length: your choice; keep it short.",
-             f"Shape: {shape}."]
+             f"Shape: {shape}.", feedback.confirmed_guidance(m["purpose"])]
     if scene:
         from . import creative
         lines += ["Read profile. Infer reversible details. Outline subject, action, a stable visual anchor, camera, lighting, "
@@ -470,7 +470,7 @@ def change_prompt(m: dict, text: str, output: str | None = None) -> str:
     origin = m["video"] or "the original brief and the saved project material"
     return (f"The user says, about the video {output} (made from {origin}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
-            + current + "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
+            + feedback.confirmed_guidance(m["purpose"]) + current + "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
             "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
             "two what you changed. If they only answer you or ask you to remember something, do just that, without "
             "rendering. Do not call review. " + MATERIAL.format(folder=Path(m["output"]).parent / "material"))

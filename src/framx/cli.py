@@ -53,6 +53,8 @@ def main():
     diff.add_argument("after")
     diff.add_argument("--rules", type=Path, help="version 1 JSON or YAML preservation and duration rules")
     diff.add_argument("--json", action="store_true")
+    diff.add_argument("--focus", type=Path, help="JSON list of review cues with track, at in seconds and label")
+    diff.add_argument("--ab", type=Path, help="save paired before/after highlights to a new MP4")
     sh = sub.add_parser("shots", help="contact sheets of a video's shots, saved as JPEG files")
     sh.add_argument("video")
     sh.add_argument("--start", type=edit.secs)
@@ -287,7 +289,14 @@ def main():
             from . import revision, verify
             try:
                 rules = verify.load(a.rules) if a.rules else None
-                result = revision.compare(a.before, a.after, rules, report=progress)
+                focus = json.loads(a.focus.read_text()) if a.focus else None
+                if a.focus and not isinstance(focus, list):
+                    p.error("--focus needs a JSON list")
+                result = revision.compare(a.before, a.after, rules, report=progress, focus=focus)
+                if a.ab and result["highlights"]:
+                    result["ab"] = revision.export_ab(result, a.ab)
+                elif a.ab:
+                    print("No paired highlights. Review the full comparison.", file=sys.stderr)
             except verify.InvalidRules as e:
                 p.error(str(e))
             print(json.dumps(result, indent=1) if a.json else revision.summary(result))

@@ -638,6 +638,16 @@ def active(rule: dict, sources: dict) -> bool:
     return rule.get("confirmed", "support" not in rule) or videos_behind(rule, sources) >= 2
 
 
+def confirmed_guidance(purpose: str | None) -> str:
+    """Supply only explicit choices, scoped the same way as a saved preference."""
+    rules = [r["text"] for r in profile()["rules"] if stated(r)
+             and (not r.get("purpose") or _same_group(purpose, r["purpose"]))]
+    if not rules:
+        return ""
+    return ("Confirmed editing preferences. The current request takes priority. Apply only where relevant. "
+            + json.dumps(rules[-12:], ensure_ascii=False) + "\n")
+
+
 def rules_for(purpose: str | None, sources: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The rules that apply to this purpose, most supported first, and the tentative ones, newest first."""
     sources = sources if sources is not None else edit_sources()

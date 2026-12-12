@@ -1,0 +1,86 @@
+// Run from the repo root with Chrome, Playwright and the framx Python environment on PATH.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+
+const fixture = spawn("python", ["-u", "-c", `
+import os, sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+from framx import app, render, runs
+from tests.helpers import make_video
+with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", return_value=[]):
+    os.environ.update(FRAMX_CACHE=folder+"/cache", FRAMX_DATA=folder+"/data", FRAMX_NO_BROWSER="1")
+    src = make_video(Path(folder)/"source.mp4", duration=6, fps=24)
+    out = Path(folder)/"cut.mp4"
+    render.render_timeline(dict(size="640x360", fps=24, captions=False,
+        video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)]), out)
+    a = app.App()
+    print(a.clip_url(out))
+    sys.stdin.read()
+    a.server.shutdown()
+`], { stdio: ["pipe", "pipe", "inherit"] });
+
+(async () => {
+  const [data] = await Promise.race([once(fixture.stdout, "data"), once(fixture, "exit").then(() => {
+    throw Error("The editor fixture exited early.");
+  })]);
+  const [root, clip] = data.toString().trim().split("#");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const ctx = await browser.newContext({ reducedMotion: "reduce" });
+    ctx.setDefaultTimeout(6000);
+    const errors = [];
+    ctx.on("page", page => page.on("pageerror", e => errors.push(e.message)));
+    const page = await ctx.newPage();
+    const button = name => page.getByRole("button", { name, exact: true });
+    async function sizes() {
+      for (const width of [1440, 900, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    await page.goto(root);
+    await page.getByLabel("Search clips").fill("missing");
+    await page.getByText("No clips match your search.").waitFor();
+    await page.getByLabel("Search clips").fill("cut");
+    await sizes();
+    const card = page.frameLocator(".review-frame");
+    await page.getByRole("link", { name: "Review card for cut.mp4" }).press("Enter");
+    await card.locator(".samples img").first().waitFor();
+    await button("Light").click();
+    await card.locator("html[data-theme=light]").waitFor();
+    await sizes();
+    await card.getByRole("slider").press("End");
+    await card.getByRole("button", { name: "Open in editor" }).press("Enter");
+    const time = () => document.querySelector(".screen video")?.currentTime;
+    await page.waitForFunction(() => document.querySelector(".screen video")?.currentTime > 5);
+    await sizes();
+    await page.setViewportSize({ width: 1440, height: 850 });
+    await button("Previous cut").click();
+    assert.equal(await page.evaluate(time), 4);
+    await page.keyboard.press("f");
+    await page.locator(".focus-view").waitFor();
+    await page.keyboard.press("Escape");
+    await button("Refine the ending").click();
+    assert.match(await page.getByLabel("Ask the agent for changes").inputValue(), /strongest shot/);
+    await button("Remove").last().click();
+    const reopen = async ticket => {
+      const tab = await ctx.newPage();
+      const ack = tab.waitForResponse(r => r.url().endsWith("/opened"));
+      await tab.goto(root + "&launch=" + ticket + "&start=2.25#" + clip);
+      assert.equal((await ack).status(), 200);
+      await tab.locator("#now").getByText("0:02.3").waitFor();
+      return tab;
+    };
+    const second = await reopen("second");
+    await second.getByText(/Another tab has unsaved changes/).waitFor();
+    assert.ok(await button("Save and render").isEnabled());
+    await second.close();
+    await button("Undo").click();
+    await page.close();
+    await (await reopen("third")).close();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+})().catch(err => { console.error(err.message); process.exitCode = 1; }).finally(() => fixture.stdin.end());

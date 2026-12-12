@@ -89,6 +89,7 @@ class Proposal:
         self._handoff = copy.deepcopy((self.body, self.rules))
         self.repairing = False
         self._copied_before = None
+        self._before_record = None
         self.request_text = " ".join(str(text or "").split())
         self.summary = ""
         self.accepted = None
@@ -152,7 +153,12 @@ class Proposal:
             "Return JSON only, with keys changes (only changed top-level timeline fields; for a changed track, "
             "give its complete array), at (seconds in the revised OUTPUT where the viewer should hear or see "
             "the change), and summary (a short sentence). For a question, reply with empty changes and a summary.\n"
-            "For a preference-only request, return empty changes, summary and preference (a proposed short rule). "
+            "Optional focus is a list of up to three feedback topics, each with track (picture or mix), "
+            "at (seconds in the revised output where the change is clear) and label (a short neutral topic in "
+            "the user's language). Do not claim a fix succeeded in the label. "
+            "If the feedback expresses a reusable creative choice, you may include preference (one proposed "
+            "rule) alongside changes. Do not generalize a one-off correction. For a preference-only request, "
+            "return empty changes, summary and preference. "
             "The user will decide whether to keep it. Never say a proposal has already been saved.\n"
             f"{CAPTION_LOOK}\n"
             f"Original brief: {brief or ''}\nPrior accepted requests: {json.dumps(decisions, ensure_ascii=False)}\n"
@@ -162,7 +168,7 @@ class Proposal:
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
             "Use these indexed timings for speech, and look up other passages when needed.\n"
             f"Unsaved word corrections: {json.dumps(body.get('fixes') or [], ensure_ascii=False)}\n"
-            f"{prefs}"
+            f"{prefs}{feedback.confirmed_guidance(purpose)}"
             f"Review note: {body.get('note') or ''}\nRequested change: {text}"
         )
 
@@ -189,6 +195,7 @@ class Proposal:
                 raise ValueError("The comparison changed. Reopen the edit.")
             shutil.copy2(self.before, proposed.before)
             proposed._copied_before = _versions([proposed.before])
+            proposed._before_record = self._before_record
         except Exception:
             proposed.close()
             raise
@@ -206,17 +213,19 @@ class Proposal:
         self.summary = summary
         self.changes = proposal["changes"]
         preference = proposal.get("preference")
-        if not self.changes and isinstance(preference, str) and preference.strip():
+        if isinstance(preference, str) and 0 < len(preference.strip()) <= 300:
             self.run.emit("preference", text=preference.strip(), purpose=self.purpose)
         if self.changes:
-            self._check_base()
+            base = self._check_base()
             options = dict(fixes=self.body.get("fixes") or [], use_defaults=False, cancel=self.run.cancel_event)
             if self._copied_before is None:
                 self.run.emit("step", id="proposal-base", state="running", doing="Preparing the original cut")
                 if self.saved:
                     shutil.copy2(self.output, self.before)
+                    self._before_record = base
                 else:
                     render_timeline(self.timeline, self.before, private_record=self.before.with_suffix(".json"), **options)
+                    self._before_record = json.loads(self.before.with_suffix(".json").read_text())
                 self._copied_before = _versions([self.before])
                 self.run.emit("step", id="proposal-base", state="done")
             elif _versions([self.before]) != self._copied_before:
@@ -231,7 +240,8 @@ class Proposal:
                        for p in assets):
                     raise ValueError("The candidate needs durable sources outside temporary workspaces and the output files.")
                 inputs = _versions(assets)
-                render_timeline(request, self.movie, private_record=self.record, **options)
+                rendered = render_timeline(request, self.movie, private_record=self.record,
+                                           reuse_from=(self.before, self._before_record), **options)
             except (TypeError, KeyError, AttributeError, IndexError, OverflowError, ValueError) as err:
                 raise ValueError(f"The agent returned an invalid timeline: {err}") from err
             self.run.emit("step", id="proposal-render", state="done")
@@ -240,12 +250,14 @@ class Proposal:
             def progress(frac, msg):
                 self.run.emit("step", id="compare", state="done" if frac == 1 else "running", doing=msg)
 
-            result = revision.compare(self.before, self.movie, self.rules, report=progress, cancel=self.run.cancel_event)
+            result = revision.compare(self.before, self.movie, self.rules, report=progress, cancel=self.run.cancel_event,
+                                      focus=proposal.get("focus"))
             self._check_base()
             if _versions(self.candidate_versions) != self.candidate_versions:
                 raise ValueError("The proposed cut or its material changed during review.")
             if not result["changes"] and result["alignment"] and all(c["state"] == "checked" for c in result["coverage"]):
                 raise ValueError("The proposed cut has no detected changes. The original is untouched.")
+            result["reused"] = rendered["reused"]
             self.comparison = result
             result["queue"] = revision.review_queue(result)
             self.run.emit("proposal", at=result["queue"][0]["after_s"][0])

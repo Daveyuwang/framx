@@ -647,19 +647,20 @@ async def render(
 
 @tool(annotations=READ)
 async def diff_video(before: str, after: str, ctx: Context, rules: dict | None = None,
-                     offset: int = 0, limit: int = 100) -> CallToolResult:
+                     offset: int = 0, limit: int = 100, focus: list[dict] | None = None) -> CallToolResult:
     """Compare two local movies at absolute paths. Report changes in decoded picture and stereo mix, review
     windows and coverage. Optional rules take version 1 and lists preserve (track picture or mix, optional
     scope retained). Require trim_head or duration_under with seconds, or change_within with track picture or
     mix and window_s [start, end] on the same clock. Inspect first_review first. Unverifiable stems return unknown.
-    Pages of up to 100 changes. Verification covers the entire comparison. Separate from check_video."""
+    Optional focus gives up to three {track: picture or mix, at: output seconds, label: short topic} cues.
+    Highlights are A/B excerpts sampled from real changes. Verification covers all changes across pages of 100."""
     from . import revision
     if not Path(before).is_absolute() or not Path(after).is_absolute():
         raise ValueError("pass two absolute paths")
     if not 1 <= limit <= 100 or offset < 0:
         raise ValueError("give a nonnegative offset and a limit between 1 and 100")
     result = await anyio.to_thread.run_sync(functools.partial(
-        revision.compare, before, after, rules, report=progress(ctx), cancel=current_cancel()))
+        revision.compare, before, after, rules, report=progress(ctx), cancel=current_cancel(), focus=focus))
     total = len(result["changes"])
     result.update(total_changes=total, offset=offset, changes=result["changes"][offset:offset+limit])
     return CallToolResult(content=[TextContent(type="text", text=revision.summary(result))], structured_content=result)
@@ -840,6 +841,7 @@ def framx_app_action(
     id: str | None = None,
     eid: str | None = None,
     scrub: bool = False,
+    at: float | None = None,
 ) -> CallToolResult:
     """App-only callback for the framx Review MCP App card (hidden from models)."""
     if action == "open":
@@ -848,8 +850,19 @@ def framx_app_action(
             raise ValueError("video is required for open")
         # Only launch an editor URL generated here for a recorded output. Cards may outlive a server.
         url = _editor_url(str(Path(video).expanduser().resolve()), eid)
-        opened = open_page(url)
-        return CallToolResult(content=[TextContent(type="text", text="Browser requested." if opened else "Copy the editor address.")],
+        if at is not None and math.isfinite(at) and at >= 0:
+            url = url.replace("#", f"&start={at:.3f}#", 1)
+        ticket = secrets.token_urlsafe(12)
+        opened = False
+        if open_page(url.replace("#", f"&launch={ticket}#", 1)):
+            endpoint, key = _review_endpoint(url, "opened")
+            try:
+                response = httpx.get(endpoint, headers={"X-Framx-Key": key}, params={"ticket": ticket},
+                                     trust_env=False, timeout=3)
+                opened = response.is_success and response.json().get("opened") is True
+            except (httpx.HTTPError, ValueError):
+                pass  # Older standalone editors may not support acknowledgements.
+        return CallToolResult(content=[TextContent(type="text", text="Editor opened." if opened else "Try the editor link.")],
                               structured_content={"opened": opened, "editor_url": url})
     if action == "done":
         if not video:

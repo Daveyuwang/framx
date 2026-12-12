@@ -702,10 +702,21 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
                 self.assertNotIn("frames", sel.structured_content)
                 for ok in (True, False):
-                    with mock.patch("framx.app.open_page", return_value=ok) as launch:
+                    def signal(url):
+                        from urllib.parse import parse_qs, urlsplit
+                        endpoint, key = server._review_endpoint(url, "opened")
+                        if ok:
+                            ticket = parse_qs(urlsplit(url).query)["launch"][0]
+                            httpx.post(endpoint, headers={"X-Framx-Key": key}, json={"ticket": ticket},
+                                       trust_env=False).raise_for_status()
+                        return ok
+
+                    with mock.patch("framx.app.open_page", side_effect=signal) as launch:
                         opened = await client.call_tool("framx_app_action", {"action": "open", "video": str(clip)})
                         self.assertEqual(opened.structured_content, {"opened": ok, "editor_url": sel.structured_content["editor_url"]})
-                        launch.assert_called_once_with(sel.structured_content["editor_url"])
+                        launch.assert_called_once()
+                        self.assertIn("&launch=", launch.call_args.args[0])
+                        self.assertNotIn("launch=", opened.structured_content["editor_url"])
                 with mock.patch("framx.app.open_page") as launch:
                     bad = await client.call_tool("framx_app_action", {"action": "open", "video": "https://example.invalid"})
                     self.assertTrue(bad.is_error)

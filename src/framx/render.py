@@ -1351,7 +1351,8 @@ def feed(w: int, h: int) -> bool:
 
 
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
-            cancel: threading.Event | None = None, preview_frames=None) -> dict:
+            cancel: threading.Event | None = None, preview_frames=None, *,
+            copy_picture=None, copy_mix=None) -> dict:
     out = Path(out).expanduser().resolve()
     cues, look = captioned
     report(0.05, "building timeline graph")
@@ -1364,27 +1365,30 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         + (["subtitles=filename=own.ass"] if n.get("caption_file") else [])  # the agent's own script, over framx's text
     above = any(o.get("above_captions") for o in pic["overlays"])  # then graph draws the words under those overlays
     with tempfile.TemporaryDirectory() as tmp:
-        ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
-                             text=words if above else (), tmp=tmp)
-        if text:
-            (Path(tmp) / "text.ass").write_text(text)
-        if n.get("caption_file"):
-            (Path(tmp) / "own.ass").write_bytes(Path(n["caption_file"]["path"]).read_bytes())
-        post = [] if above else words
-        if n["fade_in"]:
-            post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
-        if n["fade_out"]:
-            post.append(f"fade=t=out:st={max(0.0, n['duration'] - n['fade_out']):.3f}:d={n['fade_out']:g}")
-        if n["filters"]:
-            # Restore the timeline clock before counting frames. A low-rate filter can round
-            # away part of the last frame interval, so hold its last picture to the edit's end.
-            post += [str(n["filters"]), f"fps={n['fps']}:start_time=0", "tpad=stop_mode=clone:stop=-1",
-                     f"tpad=stop={end}"]
-        if preview_frames:
-            post += [f"trim=start_frame={first - origin}:end_frame={end - origin}", "setpts=PTS-STARTPTS"]
+        if copy_picture:
+            ins = ["-i", str(copy_picture)]
         else:
-            post.append(f"trim=end_frame={end}")
-        filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
+            ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
+                                 text=words if above else (), tmp=tmp)
+            if text:
+                (Path(tmp) / "text.ass").write_text(text)
+            if n.get("caption_file"):
+                (Path(tmp) / "own.ass").write_bytes(Path(n["caption_file"]["path"]).read_bytes())
+            post = [] if above else words
+            if n["fade_in"]:
+                post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
+            if n["fade_out"]:
+                post.append(f"fade=t=out:st={max(0.0, n['duration'] - n['fade_out']):.3f}:d={n['fade_out']:g}")
+            if n["filters"]:
+                # Restore the timeline clock before counting frames. A low-rate filter can round
+                # away part of the last frame interval, so hold its last picture to the edit's end.
+                post += [str(n["filters"]), f"fps={n['fps']}:start_time=0", "tpad=stop_mode=clone:stop=-1",
+                         f"tpad=stop={end}"]
+            if preview_frames:
+                post += [f"trim=start_frame={first - origin}:end_frame={end - origin}", "setpts=PTS-STARTPTS"]
+            else:
+                post.append(f"trim=end_frame={end}")
+            filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
         report(0.12, "mixing sound")
         if cancel and cancel.is_set():
             raise RuntimeError("render cancelled")
@@ -1392,7 +1396,10 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         raw = ["-f", "f32le", "-ar", str(sound.RATE), "-ac", "2"]
         k = sum(1 for a in ins if a == "-i")
         audio_filters = []
-        if preview_frames:
+        if copy_mix:
+            prior, stats = copy_mix
+            sounds = ["-i", str(prior)]
+        elif preview_frames:
             mixfile, voicefile, method = sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
             stats = {"mix": method}
             sounds = raw + ["-i", str(mixfile)] if waves else []
@@ -1418,10 +1425,12 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             lossless = preview_frames and out.suffix.lower() == ".mov"
             video_quality = ["-qp", "0"] if lossless else ["-crf", "28" if draft else "20"]
             audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
+            picture = ["-map", "0:v:0", "-c:v", "copy"] if copy_picture else [
+                "-filter_complex", filters, "-map", "[outv]", "-c:v", "libx264",
+                "-preset", "ultrafast" if draft else "fast", *video_quality, "-pix_fmt", "yuv420p"]
+            audio = ["-c:a", "copy"] if copy_mix else [*audio_codec, "-ar", "48000"]
             args = [ffmpeg(), "-v", "error", *(["-xerror"] if sequences else []), "-y", *ins, *sounds,
-                    "-filter_complex", filters, "-map", "[outv]", "-map", f"{k}:a:0",
-                    "-c:v", "libx264", "-preset", "ultrafast" if draft else "fast", *video_quality,
-                    "-pix_fmt", "yuv420p", *audio_codec, "-ar", "48000", "-movflags", "+faststart",
+                    *picture, "-map", f"{k}:a:0", *audio, "-movflags", "+faststart",
                     *audio_filters, "-progress", "pipe:1", "-nostats", str(part)]
             report(0.2, "encoding video")
             dur_us = max(1.0, float((end - first) / timeline.rate(n)) * 1_000_000.0)
@@ -1597,9 +1606,10 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     head, _, events = (script(n, cues, look) or "").partition("[Events]")
     styles = dict(line[7:].split(",", 1) for line in head.splitlines() if line.startswith("Style: "))
     own = n["caption_file"]
+    box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     whole = [__version__, n["size"], n["fps"], n["filters"], n["caption_style"], mixed,
              any(c["transition"] for c in n["video"]),  # any transition sends every frame through 4:4:4
-             caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None,  # pictures are placed clear of it
+             box,  # pictures are placed clear of it
              [line for line in head.splitlines() if not line.startswith("Style: T")], own and [own, _stamp(own["path"])]]
     parts = []
     for k, c in enumerate(n["video"]):
@@ -1633,7 +1643,41 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
         else:
             runs.append([layer, a, b, [key]])
     parts += [[a, b, _digest(keys)] for _, a, b, keys in runs]
-    return {"whole": _digest(whole), "parts": parts}
+    # Reusing encoded streams needs stronger evidence than the changed-frame estimate.
+    common = [__version__, n["fps"], n["frames"], _stamp(ffmpeg())]
+    streams = {}
+    # A waveform reads the raw mix or the isolated voice stem while drawing the picture.
+    waves = any(o["kind"] == "waveform" for o in n["overlays"])
+    if not waves and not any(a.get("filters") for a in n["audio"]):
+        streams["mix"] = _digest([common, mixed])
+    visual = n["video"] + n["overlays"]
+    if not (waves or own or n["filters"] or
+            any(c.get("filters") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
+        files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
+        picture = [{k: v for k, v in c.items() if k not in ("mute", "gain")} for c in visual]
+        streams["picture"] = _digest([common, files, picture, n["size"], n["fade_in"], n["fade_out"],
+                                      head, events, box])
+    return {"whole": _digest(whole), "parts": parts, "streams": streams}
+
+
+def _movie_hash(path):
+    with Path(path).open("rb") as movie:
+        return hashlib.file_digest(movie, "sha256").hexdigest()
+
+
+def reusable_stream(previous, path, layout):
+    """Only copy from a verified, full-quality delivery. Never chain from adopted or legacy renders."""
+    if not previous or previous.get("outside") or not previous.get("movie_hash"):
+        return None
+    keys = previous.get("layout", {}).get("streams", {})
+    same = [k for k, v in layout["streams"].items() if keys.get(k) == v]
+    if len(same) != 1 or (same[0] == "mix" and not previous.get("sound")):
+        return None
+    try:
+        return same[0] if previous["movie_hash"] == _movie_hash(path) else None
+    except OSError:
+        # The record can outlive a deleted delivery. The source timeline can still render.
+        return None
 
 
 def changed_ranges(rec: dict, layout: dict, total: int) -> list[list[int]]:
@@ -1663,7 +1707,7 @@ def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
-                    cancel: threading.Event | None = None, preview_frames=None) -> dict:
+                    cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
@@ -1751,7 +1795,14 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         return result
     rec = private_record or record_path(out)
     had_srt = bool(prev and prev.get("cues"))
-    stats = _encode(n, out, captioned, draft, report=report, cancel=cancel)
+    source, baseline = reuse_from if reuse_from else (out, prev)
+    reused = None if draft or out.suffix.lower() != ".mp4" else reusable_stream(baseline, source, layout)
+    result["reused"] = reused
+    if reused:
+        report(0.03, f"Reusing the unchanged {reused}")
+    stats = _encode(n, out, captioned, draft, report=report, cancel=cancel,
+                    copy_picture=source if reused == "picture" else None,
+                    copy_mix=(source, baseline["sound"]) if reused == "mix" else None)
     if drawn:
         result["srt"] = str(out.with_suffix(".srt"))
         out.with_suffix(".srt").write_text(edit.srt(drawn))
@@ -1774,6 +1825,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "caption_box": [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
         caption_box(n, look, max([len(rows) for _, _, rows in captioned[0]] + [look["rows"] if n["subtitles"] else 1]))
         if cues or n["subtitles"] else None,
+        "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": reused,
         "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
     report(1.0, "done")
@@ -1834,6 +1886,8 @@ def report(r: dict) -> str:
         caps = f"{r['captions']} caption lines burned in (also in {r['srt']})" if r["captions"] else "no captions"
         lines = [f"wrote {r['output']}: {r['duration']:.2f} s, {r['width']}x{r['height']}, {len(n['video'])} clips, {caps}"
                  + (" (draft quality)" if r["draft"] else ""), r["described"]]
+        if r.get("reused"):
+            lines.append(f"Copied the unchanged {r['reused']} stream without re-encoding.")
         simple = timeline.cuts_of(n)
         if simple:
             f = timeline.rate(n)

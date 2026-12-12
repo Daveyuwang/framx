@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+- Open a review from a chat or the library. Pick a frame in the filmstrip and carry its time into the editor. A local launch waits for confirmation from the requested clip and offers a browser link if it cannot confirm.
+- Search clips, compose a brief beside its output settings, jump between cuts and focus the viewer. Use **Play A/B** to hear or see each change in context.
+- Copy an unchanged MP4 stream when the previous file and its inputs still match. The [three-round replay](eval/results/0.8.0/README.md) measures render time and checks decoded output against a full build.
+- Propose a creative preference alongside a cut. Only **Keep preference** saves it. Compare named highlights from an agent or export a short local review with `framx diff --ab`.
+
 ## 0.7.0 (unreleased)
 
 - The [revision pilot](eval/results/0.7.0/README.md) compares two FFmpeg baselines, four ablations and three Codex evidence conditions. It includes the false alarms and unverified cases.

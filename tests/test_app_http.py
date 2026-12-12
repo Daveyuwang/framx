@@ -69,6 +69,11 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(st["id"], cid)
         self.assertEqual(len(st["clips"]), 1)
+        status, card = self.get_json(f"/api/clips/{cid}/card?scrub=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(card["clip"]["output"], str(out.resolve()))
+        self.assertIsNone(card["editor_url"])
+        self.assertTrue(card["frames"])
         recording = f"/api/videos/{st['source_id']}"
         _, transcript = self.get_json(recording)
         self.assertNotIn("words", transcript)

@@ -24,6 +24,12 @@ export const TRANSITIONS = [
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 const ICONS = {
+  mark: '<path fill="currentColor" stroke="none" d="M2 1h13l-2.4 3.6H2zM2 6.6h9.2l-2.4 3.6H5.6V15H2z"/>',
+  previous: '<path d="M3 3v10m10-10L6 8l7 5z"/>',
+  next: '<path d="M13 3v10M3 3l7 5-7 5z"/>',
+  expand: '<path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/>',
+  collapse: '<path d="M6 2v4H2m12 0h-4V2m0 12v-4h4M2 10h4v4"/>',
+  search: '<circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.3 10.3l4 4"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
   check: '<path d="M3.5 8.5l3 3 6-7"/>',
   send: '<path d="M2.5 8h10M9 4l4 4-4 4"/>',
@@ -132,11 +138,11 @@ export function topbar({ nav, crumb, actions = [] }) {
     ["#/settings", "Settings", "settings"],
   ];
   $("top").replaceChildren(
-    h("a", { class: "brand", href: "#/", "aria-label": "framx home" }, "framx"),
+    h("a", { class: "brand", href: "#/", "aria-label": "framx home" }, icon("mark"), "framx"),
     crumb ? h("div", { class: "crumb" }, crumb) : h("nav", { class: "nav", "aria-label": "Main" }, links.map(([href, text, id]) =>
       h("a", { href, "aria-current": nav === id ? "page" : null, "aria-label": id === "remembers" ? text : null },
         id === "remembers"
-          ? [h("span", { class: "long" }, text), h("span", { class: "short", "aria-hidden": "true" }, "Remembers")]
+          ? "Memory"
           : text))),
     h("div", { class: "actions" }, actions),
   );

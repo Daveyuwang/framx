@@ -38,7 +38,14 @@ Keep the approved movie and the new render at separate paths. These commands wor
 framx inspect original.mp4 --json
 framx diff original.mp4 revised.mp4
 framx diff original.mp4 revised.mp4 --rules request.yaml --json
+framx diff original.mp4 revised.mp4 --focus topics.json --ab review.mp4
 ```
+
+For a review about sound and an ending, put `[{"track":"mix","at":3.25,"label":"Room sound"},{"track":"picture","at":13,"label":"Ending"}]` in `topics.json`. The same list is optional as `focus` on `diff_video`. Give times in seconds on the revised movie. A hint must land on a detected change in that track. Without a hint, framx samples sustained changes.
+
+The report includes up to three paired `highlights`. Each side lasts at most 2.5 seconds. The optional MP4 needs a new path. Failed or uncertain protections, edits without a common clock and one-sided changes keep the full review path and skip the highlight export. Use the full report for acceptance. The highlights can omit other changes.
+
+When re-rendering an MP4, framx can copy one unchanged stream from a matching full-quality render. It verifies the previous file digest and compares source identities and settings. Adopted files, draft encodes and old records without a digest need a fresh encode. Waveform graphics depend on the sound and disable picture reuse. A changed stream is encoded in full.
 
 For a title revision between 8 and 12 seconds that must leave the mix untouched and stay under 60 seconds, save this as `request.yaml`.
 

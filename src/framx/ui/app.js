@@ -69,6 +69,7 @@ async function route() {
   const views = {
     "": home,
     new: brief,
+    review: reviewCard,
     run: (x, isCurrent) => editor("run", x, undefined, isCurrent),
     clip: (x, isCurrent) => editor("clip", x, panel, isCurrent),
     remembers,
@@ -76,6 +77,63 @@ async function route() {
   };
   const view = views[page] || home;
   await runView(view, id);
+}
+
+// Run the same self-contained card as chat, restricted to this one local clip.
+async function reviewCard(id, isCurrent) {
+  topbar({ crumb: [h("a", { href: "#/" }, "Library"), " / ", h("b", {}, "Review")] });
+  const frame = h("iframe", { class: "review-frame", title: "Clip review", src: "/review-card.html" });
+  let theme = "dark";
+  const send = msg => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...msg }, location.origin);
+  const modes = h("div", { class: "seg", role: "group", "aria-label": "Card theme" });
+  for (const mode of ["dark", "light"]) {
+    const button = h("button", { "aria-pressed": String(mode === theme), onclick: () => {
+      theme = mode;
+      for (const el of modes.children) el.setAttribute("aria-pressed", String(el === button));
+      send({ method: "ui/notifications/host-context-changed", params: { theme } });
+    } }, mode === "dark" ? "Dark" : "Light");
+    modes.append(button);
+  }
+  const url = new URL(`/#/clip/${id}`, location.origin).href;
+  const payload = async scrub => ({ ...await api(`clips/${id}/card?scrub=${Number(scrub)}`), editor_url: url });
+  async function receive(event) {
+    const m = event.data;
+    if (!isCurrent() || event.source !== frame.contentWindow || event.origin !== location.origin || m?.jsonrpc !== "2.0") return;
+    const reply = result => send({ id: m.id, result });
+    try {
+      if (m.method === "ui/initialize") {
+        reply({ hostCapabilities: { serverTools: {} }, hostContext: { theme } });
+        send({ method: "ui/notifications/tool-result", params: { structuredContent: await payload(false) } });
+      } else if (m.method === "ui/notifications/size-changed") {
+        frame.style.height = Math.ceil(m.params.height) + "px";
+      } else if (m.method === "tools/call" && m.params.name === "framx_app_action") {
+        const args = m.params.arguments;
+        if (args.action === "open") {
+          window.__framxStart = args.at ?? null;
+          reply({ structuredContent: { opened: true } });
+          go(`#/clip/${id}`);
+        } else if (args.action === "done") {
+          // Library reviews have no waiting chat session.
+          reply({ structuredContent: { notified: 0 } });
+          go("#/");
+        } else if (args.action === "select") {
+          reply({ structuredContent: await payload(!!args.scrub) });
+        } else if (["confirm", "forget"].includes(args.action)) {
+          await api(args.action, { id: args.id });
+          reply({});
+        }
+      }
+    } catch (err) {
+      if (isCurrent()) {
+        reply({ isError: true, content: [{ text: err.message }] });
+        toast(err.message, true);
+      }
+    }
+  }
+  addEventListener("message", receive);
+  $("view").replaceChildren(h("section", { class: "page review-page" },
+    h("div", { class: "section-head" }, h("h1", {}, "Review"), modes), frame));
+  return () => removeEventListener("message", receive);
 }
 
 // ---------- home ----------
@@ -87,30 +145,37 @@ function clipLibrary(clips) {
   const filters = h("select", { class: "clip-filter", "aria-label": "Filter clips by check result",
     onchange: (e) => { clipFilter = e.target.value; limit = 30; draw(); } },
     Object.entries(labels).map(([key, label]) => h("option", { value: key, selected: key === clipFilter }, label)));
+  const search = h("input", { type: "search", placeholder: "Search clips", "aria-label": "Search clips",
+    oninput: () => { limit = 30; draw(); } });
   const grid = h("div", { class: "clips" });
   const count = h("span", { class: "muted", role: "status" });
   const more = h("button", { class: "quiet", onclick: () => { limit += 30; draw(); } }, "Show more clips");
   let limit = 30;
   function draw() {
-    const matches = clips.filter((c) => clipFilter === "all" || state(c) === clipFilter);
+    const query = search.value.trim().toLowerCase();
+    const matches = clips.filter(c => (clipFilter === "all" || state(c) === clipFilter) &&
+      [c.name, c.purpose, c.source_name].some(s => s?.toLowerCase().includes(query)));
     count.textContent = plural(matches.length, "clip");
     more.hidden = limit >= matches.length;
     grid.replaceChildren(...matches.slice(0, limit).map((c) => {
       const status = state(c);
-      return h("a", { class: "tile", href: `#/clip/${c.id}${clipFilter === "all" ? "" : "/checks"}` },
-        h("div", { class: "thumb" }, h("img", { src: `/api/clips/${c.id}/thumb`, alt: "", loading: "lazy" })),
-        h("b", {}, c.purpose || c.name),
+      return h("article", { class: "library-item" },
+        h("a", { class: "tile", href: `#/clip/${c.id}${clipFilter === "all" ? "" : "/checks"}` },
+        h("div", { class: "thumb" }, h("img", { src: `/api/clips/${c.id}/thumb?v=${c.time}`, alt: "", loading: "lazy" }),
+          h("span", { class: "duration num" }, mins(Math.ceil(c.duration)))),
+        h("b", { title: c.name }, c.name.replace(/\.[^.]+$/, "")),
+        h("span", { class: "meta num" }, [shape(c.size), when(c.time)].join("   ·   ")),
         h("span", { class: "status-line" }, h("span", { class: `dot ${status === "issues" ? "warn" : status === "passed" ? "ok" : ""}` }),
-          c.issues ? `${plural(c.issues, "issue")} to review` : labels[status]),
-        h("span", { class: "meta num" }, `${secs(c.duration)}, ${shape(c.size)}, ${when(c.time)}`),
-        h("span", { class: "meta" }, `from ${c.source_name}`));
+          c.issues ? `${plural(c.issues, "issue")} to review` : labels[status])),
+        h("a", { class: "quick-review", href: `#/review/${c.id}`, "aria-label": `Review card for ${c.name}` }, icon("film"), "Review"));
     }));
-    if (!matches.length) grid.append(h("p", { class: "muted" }, {
+    if (!matches.length) grid.append(h("p", { class: "muted" }, query ? "No clips match your search." : {
       issues: "No checks have flagged an issue.", unchecked: "Every clip has been checked.", passed: "No clips have passed yet.",
     }[clipFilter]));
   }
   draw();
-  return h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Recent clips"), count, filters),
+  return h("section", { class: "section library" }, h("div", { class: "section-head" }, h("h2", {}, "Recent clips"), count,
+    h("label", { class: "library-search" }, icon("search"), search), filters),
     grid, h("div", {}, more));
 }
 
@@ -125,8 +190,7 @@ async function home(_, isCurrent = () => true) {
   const ready = d.agents.filter((a) => a.ready);
   const working = d.runs.filter((r) => ACTIVE.includes(r.status));
   const page = h("div", { class: "page" });
-  page.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Clips"),
-    h("p", {}, "Describe a scene or choose footage to edit. Your agent builds the clip and you review it here."))));
+  page.append(h("div", { class: "page-head" }, h("h1", {}, "Library")));
   if (!ready.length) {
     page.append(h("div", { class: "notice warn" }, h("span", {},
       "Bench and review mode: you can review clips, edit timelines, run checks and manage memory here, or drive framx from an external MCP harness (such as Antigravity) after running ",
@@ -147,6 +211,7 @@ async function home(_, isCurrent = () => true) {
         h("b", {}, r.purpose || r.output.split("/").pop()), h("span", {}, AGENTS[r.agent]))))));
   }
   if (!d.clips.length && !d.videos.length) {
+    $("top").querySelector(".primary").classList.remove("primary");
     page.append(h("section", { class: "panel empty" }, h("h2", {}, "Make your first clip"),
       h("ol", {},
         h("li", {}, "Start with a description or choose a video on this Mac."),
@@ -157,8 +222,8 @@ async function home(_, isCurrent = () => true) {
     return;
   }
   if (d.clips.length) page.append(clipLibrary(d.clips));
-  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Videos"),
-    h("span", { class: "muted" }, "what your clips are cut from")),
+  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Source videos"),
+    h("span", { class: "muted" }, plural(d.videos.length, "video"))),
     d.videos.length ? h("div", { class: "rows" }, d.videos.map((v) => h("div", { class: "row" },
       h("img", { class: "thumb", src: `/api/videos/${v.id}/thumb`, alt: "", loading: "lazy" }),
       h("div", {}, h("b", {}, v.name), h("span", { class: "meta num" },
@@ -275,7 +340,7 @@ async function brief(vid, isCurrent = () => true) {
       if (!isCurrent() || seq !== hintSeq) return;
       const at = def.group && def.group !== "every clip" ? `for ${def.group}` : "for this purpose";
       shapeHint.textContent = !f.video && (!def.size || def.size === "source") ? "New scenes default to 16:9." : def.size ? `Your default ${at}: ${shape(def.size)}, kept from a review.`
-        : `No shape kept ${at} yet, so your default is the source's shape.`;
+        : "Uses the source aspect ratio.";
       lengthHint.textContent = def.length ? `You usually keep about ${Math.round(def.length)} s ${at}.` : "";
       if (def.length && !f.lengthTouched && f.video) {
         f.length = Math.max(5, Math.min(600, Math.round(def.length)));
@@ -337,27 +402,28 @@ async function brief(vid, isCurrent = () => true) {
       }
     },
   },
+  h("section", { class: "brief-main" },
   h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Starting point"), choose), videos),
   editBy,
   h("label", { class: "field" }, wantLabel, wantBox), proposalOption,
   h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Music and more footage"),
     h("span", { class: "inline" }, addMusic, addMore)), extras,
-    h("span", { class: "hint" }, "Optional. The agent measures the music's beat and level, and can cut to it or lay it under the voices.")),
+    h("span", { class: "hint" }, "Optional. Cut to the beat or keep the music under the dialogue.")),
   h("label", { class: "field" }, h("span", { class: "field-label" }, "Who is it for, and where will it go?"),
     h("input", {
       type: "text", list: "purposes", placeholder: "LinkedIn reel for managers", autocomplete: "off",
       oninput: (e) => { f.purpose = e.target.value; loadHint(); },
     }),
     h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
-    h("span", { class: "hint" }, "framx keeps your preferences by purpose, so similar clips start from what you chose before.")),
+    h("span", { class: "hint" }, "Preferences are grouped by audience and purpose."))),
+  h("section", { class: "brief-output", "aria-label": "Output" },
   h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Length in seconds"), h("div", { class: "inline" }, lengthInput, chips), lengthHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "How many clips"), count,
-    h("span", { class: "hint" }, "Each extra version gives you a different take and uses more time.")),
+    h("span", { class: "hint" }, "Each extra take adds render time.")),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Agent"), agents, h("span", { class: "hint" }, ...accessNote)),
-  h("div", { class: "go" }, start, why));
-  $("view").replaceChildren(h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "New clip"),
-    h("p", {}, "Give your agent a starting point. You can revise the result in the editor."))), form));
+  h("div", { class: "go" }, start, why)));
+  $("view").replaceChildren(h("div", { class: "page creation" }, h("div", { class: "page-head" }, h("h1", {}, "New clip")), form));
   return () => clearTimeout(hintTimer);
 }
 
@@ -652,8 +718,12 @@ async function settings(fresh, isCurrent = () => true) {
 // The key reached us in the address; the server set a cookie, so drop it from the address bar.
 const _params = new URLSearchParams(location.search);
 window.__framxEid = _params.get("eid") || "";
+window.__framxLaunch = _params.get("launch");
+window.__framxStart = _params.get("start");
 if (_params.has("k")) {
   _params.delete("k");
+  _params.delete("launch");
+  _params.delete("start");
   const query = _params.toString();
   history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
 }

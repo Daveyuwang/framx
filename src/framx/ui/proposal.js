@@ -1,13 +1,13 @@
-import { api, h } from "./api.js";
+import { api, h, icon } from "./api.js";
 
 // A repair has its own player. Retire the previous attempt only after the new one can play.
 export function createProposal(shell, onAccept, onDiscard) {
   const title = h("h2", { id: "proposal-title" }, "Proposed edit");
-  const status = h("p", { role: "status" });
+  const status = h("p", { class: "proposal-summary", role: "status" });
   const close = h("button", { onclick: () => dismiss(true) }, "Cancel");
   const use = h("button", { class: "primary", hidden: true, onclick: accept }, "Use this cut");
   const dialog = h("dialog", { class: "draft-preview proposed", "aria-labelledby": title.id },
-    h("header", {}, title, close, use), status);
+    h("header", {}, title, h("div", { class: "decision" }, close, use)), status);
   shell.append(dialog);
   let active = null;
   let destroyed = false;
@@ -80,7 +80,8 @@ export function createProposal(shell, onAccept, onDiscard) {
   }
 
   function review(job, result) {
-    const { queue, changes, rules, alignment } = result;
+    const { changes, rules, alignment, highlights = [] } = result;
+    let queue = result.queue, pairing = false;
     job.allowed = ["pass", "not_requested"].includes(result.verification);
     const player = job.player = h("video", { controls: true, playsinline: true });
     const before = h("button", { onclick: () => switchSide(true) }, "Before");
@@ -88,7 +89,26 @@ export function createProposal(shell, onAccept, onDiscard) {
     const prev = h("button", { onclick: () => select(index - 1) }, "Previous");
     const next = h("button", { onclick: () => select(index + 1) }, "Next");
     const whole = h("button", { onclick: () => select(full ? index : -1) }, "Full video");
-    const info = h("p", { class: "num", "aria-live": "polite" });
+    const paired = h("button", { class: "ab", hidden: !highlights.length, title: "Play before and after each highlight",
+      onclick: () => {
+        if (pairing) { pairMode(false); player.pause(); return; }
+        queue = highlights;
+        select(0, true);
+      } }, icon("play"), "Play A/B");
+    function pairMode(on) {
+      pairing = on;
+      paired.replaceChildren(icon(on ? "stop" : "play"), on ? "Stop A/B" : "Play A/B");
+    }
+    const topics = h("div", { class: "topics", "aria-label": "Review highlights", role: "group", hidden: !highlights.length },
+      highlights.map((cue, i) => h("button", {
+        title: `${cue.label}, ${cue.after_s[0].toFixed(2)} to ${cue.after_s[1].toFixed(2)} s`,
+        onclick: () => { queue = highlights; select(i); },
+      }, icon(cue.track === "mix" ? "music" : "film"), cue.label)));
+    const all = h("button", { hidden: true, onclick: () => {
+      queue = result.queue;
+      select(0);
+    } }, "All changes");
+    const info = h("p", { class: "num comparison-time", "aria-live": "polite" });
     const text = h("textarea", { rows: 2, placeholder: "What should the agent fix?", "aria-label": "Repair request" });
     const repair = h("button", { onclick: () => {
       if (!text.value.trim()) { text.focus(); return; }
@@ -100,17 +120,23 @@ export function createProposal(shell, onAccept, onDiscard) {
       r.state === "unknown" ? "Unverified. " : "", r.reason));
     job.panel = h("fieldset", { hidden: true }, reasons,
       !alignment.length ? h("p", { class: "blocked" }, "No common clock. Review both full videos.") : null,
-      h("div", { class: "compare-row" }, h("div", { class: "seg" }, before, after), prev, next, whole),
-      info, player, h("details", {}, h("summary", {}, "Request a repair"), text, repair));
+      h("div", { class: "compare-row" }, h("div", { class: "seg" }, before, after), paired, all, whole),
+      player,
+      h("div", { class: "compare-row navigation" }, prev, info, next),
+      topics,
+      h("details", {}, h("summary", {}, "Request a repair"), text, repair),
+      job.preference ? preferencePanel(job, job.preference) : null);
     dialog.append(job.panel);
     let index = 0, full = false, oldSide = false, stop;
-    function select(i) {
+    function select(i, pair = false) {
+      pairMode(pair);
       full = i < 0 || !!queue[0].full;
       if (i >= 0) index = i;
       const removed = !full && changes.some((c) => queue[index].ids.includes(c.id) && !c.after_s);
-      play(removed);
+      play(pair || removed);
     }
     function switchSide(old) {
+      pairMode(false);
       if (old === oldSide) return;
       const a = alignment[0];
       const shift = a ? a.before_s[0] - a.after_s[0] : 0;
@@ -128,6 +154,9 @@ export function createProposal(shell, onAccept, onDiscard) {
       prev.hidden = next.hidden = full || queue.length === 1;
       prev.disabled = index === 0;
       next.disabled = index === queue.length - 1;
+      all.hidden = queue !== highlights;
+      Array.from(topics.children).forEach((button, i) =>
+        button.setAttribute("aria-pressed", String(!full && queue === highlights && index === i)));
       whole.hidden = !!queue[0].full;
       whole.textContent = full ? "Back to changes" : "Full video";
       const kinds = changes.filter((c) => w.ids.includes(c.id)).map((c) => {
@@ -139,7 +168,9 @@ export function createProposal(shell, onAccept, onDiscard) {
           black: "went black", detail_loss: "lost detail" };
         return (c.track === "mix" ? "Audio" : "Picture") + " " + (labels[c.kind] || c.kind) + value;
       });
-      const label = full ? "Full review" : (index + 1) + " of " + queue.length + " · " + [...new Set(kinds)].join(", ");
+      const unique = [...new Set(kinds)];
+      const topic = w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
+      const label = full ? "Full review" : (index + 1) + " of " + queue.length + " · " + topic;
       info.textContent = label + " · " + start.toFixed(2) + " to " + end.toFixed(2) + " s";
       player.setAttribute("aria-label", old ? "Original video" : "Proposed video");
       player.pause();
@@ -150,12 +181,30 @@ export function createProposal(shell, onAccept, onDiscard) {
       };
       player.src = `/api/proposals/${job.id}/${old ? "before" : "video"}`;
     }
-    player.ontimeupdate = () => {
-      if (!player.seeking && player.currentTime >= stop) {
-        player.pause();
-        stop = Infinity; // Native play and seek can continue beyond the excerpt.
-      }
-    };
+    function advance() {
+      if (active !== job || player.seeking || stop === Infinity) return;
+      stop = Infinity; // Native play and seek can continue beyond a single excerpt.
+      player.pause();
+      if (!pairing) return;
+      if (oldSide) play(false);
+      else if (index + 1 < queue.length) select(index + 1, true);
+      else pairMode(false);
+    }
+    player.ontimeupdate = () => { if (player.currentTime >= stop) advance(); };
+    player.onended = () => { if (player.ended) advance(); };
+    // Native timeupdate can be a quarter second late. Stop at a frame boundary during playback.
+    let frame;
+    function checkFrame() {
+      if (player.paused || active !== job || stop === Infinity) return;
+      if (player.currentTime >= stop) advance();
+      else frame = player.requestVideoFrameCallback(checkFrame);
+    }
+    if (player.requestVideoFrameCallback) {
+      player.onplaying = () => {
+        if (frame != null) player.cancelVideoFrameCallback(frame);
+        frame = player.requestVideoFrameCallback(checkFrame);
+      };
+    }
     player.onloadeddata = () => {
       if (active !== job || job.ready) return;
       job.ready = true;
@@ -169,25 +218,29 @@ export function createProposal(shell, onAccept, onDiscard) {
     select(0);
   }
 
-  function showPreference(job, { text, purpose }) {
+  function preferencePanel(job, { text, purpose }) {
     const save = h("button", { onclick: async () => {
       save.disabled = true;
       try {
         await api("rules", { text, purpose });
-        if (active === job) { status.textContent = "Preference saved."; job.panel.remove(); }
+        if (active === job) panel.replaceChildren(h("p", { role: "status" }, "Preference saved."));
       } catch (err) {
         if (active === job) { status.textContent = err.message; save.disabled = false; }
       }
     } }, "Keep preference");
-    job.panel = h("fieldset", {}, h("p", {}, text), h("p", { class: "muted" }, purpose || "All purposes"), save);
-    dialog.append(job.panel);
+    const panel = h("fieldset", { class: "preference" }, h("div", {}, h("p", {}, text),
+      h("p", { class: "muted small" }, purpose || "All purposes")), save);
+    return panel;
   }
 
   async function finish(job, message) {
     job.events.close();
     if (!message.ok || job.at === undefined) {
       failed(job, message.text);
-      if (message.ok && job.preference && !job.previous) showPreference(active, job.preference);
+      if (message.ok && job.preference && !job.previous) {
+        active.panel = preferencePanel(active, job.preference);
+        dialog.append(active.panel);
+      }
       return;
     }
     try {

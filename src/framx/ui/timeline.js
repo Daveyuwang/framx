@@ -76,7 +76,15 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
       "data-k": s.k ?? -1,
       title: s.label,
       onclick: (e) => { e.stopPropagation(); onSelect(s); },
-    }, s.label);
+    }, h("span", { class: "clip-text" }, s.label.replace(/ \[.*?\]$/, "")));
+    // Reuse the clip-list thumbnail. Only show it while its saved source range still matches.
+    const original = clip?.clips[s.k];
+    const row = draft?.clips[s.draftIndex];
+    if (original && row && !s.card && original.t != null && s.d * pxPerSec > 100 &&
+        original.in === row.in && original.out === row.out && !row.removed && !s.rough) {
+      v.prepend(h("img", { alt: "", loading: "lazy", draggable: false,
+        src: `/api/clips/${clip.id}/thumb?t=${(original.t + original.d / 2).toFixed(2)}&v=${clip.version}` }));
+    }
     V.append(v);
     if (s.fade) V.append(h("span", { class: "xfade", title: `Fades in over ${secs(s.fade)}`, style: { left: pct(s.t), width: pct(s.fade) } }));
     if (start !== style) growing.push([v, style]);
@@ -145,7 +153,35 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   const step = span > 120 ? 20 : span > 60 ? 10 : span > 20 ? 5 : 2;
   const rulerEl = h("div", { class: "ruler" });
   for (let t = 0; t < span; t += step) rulerEl.append(h("span", { style: { left: pct(t) } }, `${t}s`));
-  rulerEl.onclick = tracks.onclick = (e) => {
+  if (clip) {
+    const cursor = h("span", { class: "seek-marker", hidden: true, "aria-hidden": "true" });
+    rulerEl.append(cursor);
+    const position = e => {
+      const r = V.getBoundingClientRect();
+      const t = Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span));
+      cursor.style.left = pct(t);
+      cursor.textContent = secs(t);
+      cursor.hidden = false;
+      return t;
+    };
+    rulerEl.onpointerleave = () => { cursor.hidden = true; };
+    rulerEl.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      rulerEl.setPointerCapture(e.pointerId);
+      const t = position(e);
+      if (!derived?.dirty) onSeek(t);
+    };
+    rulerEl.onpointermove = e => {
+      const t = position(e);
+      if (!derived?.dirty && rulerEl.hasPointerCapture(e.pointerId)) onSeek(t);
+    };
+    rulerEl.onpointerup = e => {
+      if (derived?.dirty && rulerEl.hasPointerCapture(e.pointerId)) onSeek(position(e));
+      cursor.hidden = true;
+    };
+    rulerEl.onpointercancel = () => { cursor.hidden = true; };
+  }
+  tracks.onclick = (e) => {
     if (!clip) return;
     const r = V.getBoundingClientRect();
     onSeek(Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span)));
@@ -166,6 +202,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
 export function renderTimelineHead({ head, container, clip, live, plan, shownPicks, stage, target }) {
   const parts = [];
   if (clip) {
+    parts.push(h("b", { class: "num" }, `${clip.clips.length} ${clip.clips.length === 1 ? "clip" : "clips"}`));
     if (target) parts.push(h("span", { class: "num" }, `Target ${secs(target)}`));
   } else {
     const planned = live === "plan" && plan
