@@ -9,7 +9,7 @@ framx has two interfaces: the local app (`framx app`) and the review card an age
 1. **The words lead.** A spoken clip is shown as the words it plays, and changing the words changes the cut. Clips without speech show their picture and their times.
 2. **Show the agent's work.** The user sees what the agent chose, in plain steps with the time each took, in the same script and timeline they edit afterwards.
 3. **Review is one step away, never in the way.** A finished clip plays first. Checks, settings and what framx learns wait in the side panel.
-4. **Nothing is learned without consent.** framx asks before it keeps a preference, and the user can read and forget everything it keeps.
+4. **Show what the agent learns.** Mark rules inferred from reviews and let the user inspect, pause or forget them. Only an explicit choice counts as user confirmation.
 5. **Local first.** The interface says exactly what leaves the Mac.
 6. **One job per surface.** Each screen and each card answers one question and has one primary action.
 
@@ -56,7 +56,7 @@ At rest a screen shows its content and one primary action. Controls appear when 
 
 ## Visual system
 
-The interface is dark only. Depth comes from four stepped surfaces and 1px hairlines.
+The app offers **System**, **Light** and **Dark** in Settings. System follows the Mac. In light mode, white panels sit on a cool grey ground. Dark mode uses four levels of graphite. Use 1px hairlines to separate regions. Keep the video stage dark in both modes.
 
 | Tokens | Use |
 | --- | --- |
@@ -67,14 +67,17 @@ The interface is dark only. Depth comes from four stepped surfaces and 1px hairl
 | `--line`, `--line-strong` | Dividers between regions and rows, and the borders of controls |
 | `--ink`, `--muted`, `--faint` | Primary text, secondary text and the quietest text |
 | `--violet`, `--violet-hover`, `--violet-soft`, `--violet-line`, `--violet-text` | Choice, the action that commits, focus, links, progress and the video track |
-| `--green`, `--green-text` | Sound tracks, done and ready |
+| `--green`, `--green-text`, `--green-soft` | Sound tracks, done and ready |
 | `--amber`, `--red` and their `-soft` fills | Unsure and warnings, errors |
-| `--stage` | The ground behind the picture |
+| `--stage`, `--on-stage`, `--stage-muted` | Picture backing and legible player overlays in both themes |
+| `--r-group` | 14px corners for grouped preferences |
+| `--sun`, `--far`, `--near`, `--lake`, `--ridge` | Original day and night landscape artwork, scoped to each illustration |
+| `--mini-accent`, `--mini-audio`, `--mini-playhead` | Track samples in the fixed appearance previews |
 
 - **One accent.** Violet marks what is chosen, the action that commits, focus and progress. No surface turns violet for decoration.
 - **Tracks keep their colours.** Video is violet, text over the video is the violet wash, captions are grey and every sound track is green, in every state.
 - **One shadow.** `--pop` belongs to layers that float over content: the word menu, toasts and the status chip. Panels, rows and buttons stay flat.
-- **One typeface.** Inter, on whole-pixel sizes from 10 to 28px: 14px body, 13px labels, 15px script words. Every time, length and count uses tabular numerals (`.num`).
+- **One typeface.** Inter, on whole-pixel sizes from 10 to 28px: 14px body, 13px labels, 15px script words. Memory and Settings use 15px body text, 16px rule titles and 13–14px secondary information. Every time, length and count uses tabular numerals (`.num`).
 - **Radii follow size.** 4px for blocks on tracks and word highlights, 6px (`--r-sm`) for rows and options, 8px (`--r`) for controls, panels and menus.
 - **Controls are 32px tall**, small ones 26px, row tools 22px.
 - **Text contrast is at least 4.5:1** against its own background. `--faint` passes on `--bg`, `--panel` and `--raised` only. On `--hover` or `--violet-soft`, use `--ink` or `--violet-text`.
@@ -122,10 +125,17 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 - **Keep the chat card self-contained.** Styles and script are inline. Request higher resolution samples through the app-only tool. Only the local library can decode the rendered movie directly for a sharp, frame-accurate preview. Use the app theme there.
 - **It confirms in place.** After **Done reviewing** the button keeps focus and shows a tick, and a line says "Review sent back to your agent.", or "Passed to the chat. Continue there." in a host that takes the chat message.
 
+## App settings
+
+Use the same sidebar and content widths as Memory. Jump to **Appearance**, **Agents**, **Cloud services** or **Storage**. Keep the three appearance previews in one row. Pair the selection ring with a check mark. Use native radio keys and apply the change without reloading. Save the choice on this Mac so it survives port changes. Leave chat cards under host control.
+
+Put the default agent and its permissions above readiness rows. Preserve permission choices on theme changes. Show access implications before the next run. Disclose versions, paths and setup details on demand. Keep a text label beside each status indicator.
+
 ## Memory
 
 Use a section list beside a single working area. At 900px and below, put navigation above the content. Lead with saved choices and keep metrics in Activity. The empty Saved view explains that the agent can learn from reviews and links to existing suggestions. **Add rule** opens the optional manual form. Cancel or Escape returns focus to the button. Never populate a real profile with sample preferences.
 
+- **Prioritize the instruction.** Group related rows and keep the title above the purpose, source and evidence. Update result counts during filtering. Offer **Clear filters** when nothing matches.
 - **Keep evidence close to each choice.** Expand the review count to inspect contributing edits. Link only to available clips. Keep a scope label beside each rule.
 - **Separate an inference from a decision.** Distinguish suggested, confirmed, inferred and paused rules. Label active inferences **Learned by your agent** and show their supporting reviews. Require confirmation to forget an item. Keep dismissed suggestions recoverable while they still qualify.
 - **Preview the actual brief.** The brief and the preview share a selector. A purpose change must not carry an inherited duration into another platform.
@@ -147,6 +157,7 @@ After, in a running app (see the recipes in [`.claude/skills/verify-framx/featur
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
 - Reduced motion is honoured, and each new colour pair passes 4.5:1.
 - Run `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol tests.test_revision_workflow`. With the project environment active, Chrome installed and Playwright available to Node, run `node tests/review_card.cjs` and `node tests/editor_browser.cjs`. Keep development captures local.
+- For appearance and settings changes, run `node tests/appearance_browser.cjs`. Verify live system changes, persistence on a second port, keyboard and touch use, rapid choices, offline recovery and contrast in both modes.
 - For memory changes, run `python -m unittest tests.test_memory tests.test_review_feedback tests.test_learning`, `node tests/memory_browser.cjs` and `python eval/memory_replay.py`. Check the empty view and populated lists with synthetic data.
 - This page and the recipes change with the code when a rule or a control's name changes.
 
@@ -154,6 +165,7 @@ After, in a running app (see the recipes in [`.claude/skills/verify-framx/featur
 
 The patterns follow shipped products and platform guidance.
 
+- The appearance choices follow the [macOS appearance previews](https://support.apple.com/guide/mac-help/mh15217/mac). [Uber Settings](https://mobbin.com/screens/39b5270b-994a-4e31-a711-f16f0de5f5e1) informed the grouping and secondary labels. [Revolut Appearance](https://mobbin.com/screens/75e5ed75-8729-4632-bdbc-b1b0cf05a623) informed the icon alignment and current values. The artwork is original.
 - The Memory design uses search and correction patterns described in [ChatGPT’s memory guide](https://help.openai.com/en/articles/8590148-memory-in-chatgpt) and topic grouping and source links described in [Claude’s memory guide](https://support.claude.com/en/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context). These are documented interaction references.
 
 - Script, picture and side panel: [Descript's editor](https://help.descript.com/descript-tour/the-editor-interface). Tools on the selection: [Descript's selection toolbar](https://help.descript.com/descript-tour/selection-toolbar).

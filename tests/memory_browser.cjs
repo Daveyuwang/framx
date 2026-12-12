@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
       for (const width of [1440, 900, 390, 320]) {
         await p.setViewportSize({width, height:890});
         await p.evaluate(() => document.fonts.ready);
-        const overflows = await p.evaluate(() => [...document.querySelectorAll("html,.mem-layout,.mem-content,.mem-row,.mem-form,.mem-actions,.mem-filter,.mem-nav")]
+        const overflows = await p.evaluate(() => [...document.querySelectorAll("html,.pref-layout,.mem-content,.mem-row,.mem-form,.mem-actions,.mem-filter,.pref-nav")]
           .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth+1).map(n => n.className || "page"));
         assert.deepEqual(overflows, [], name + " " + width + "px");
         if (process.env.FRAMX_MEMORY_PROOF) await p.screenshot({path: process.env.FRAMX_MEMORY_PROOF + "/" + name + width + ".png", fullPage:true});
@@ -105,7 +105,8 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     const search = p.getByLabel("Search memory");
     await search.fill("nonexistent");
     await p.getByText("No matching items.").waitFor();
-    await search.fill("");
+    await btn("Clear filters").press("Enter");
+    assert.equal(await search.inputValue(), "");
     const scope = p.getByLabel("Filter by purpose");
     await scope.selectOption("LinkedIn clips");
     assert.equal(await btn("Pause").count(), 0);

@@ -19,9 +19,13 @@ Choose **Show me a plan before making anything** to compare approaches first. Re
 
 Keep a previous delivery as a separate file if you want to [compare two versions](tools.md#compare-two-deliveries). The comparison runs locally.
 
+### Appearance
+
+Open **Settings → Appearance** and choose **System**, **Light** or **Dark**. System follows your Mac by default. framx keeps your choice on this Mac. Local reviews follow the app and chat cards follow their host. Changing the theme leaves the picture and your draft untouched.
+
 ### Agent access
 
-The app runs Claude Code, Codex, OpenCode or DeepSeek Harness through its installed CLI and sign-in. By default, an unattended run can use the agent’s shell, downloads and connected accounts. Choose your agent’s own permission settings in **Settings** to restrict its access. The agent can save additional material beside the clip and record its source and license.
+The app runs Claude Code, Codex, OpenCode or DeepSeek Harness through its installed CLI and sign-in. By default, an unattended run can use the agent’s shell, downloads and connected accounts. To restrict access, open **Settings → Agents** and set **Tool access** to **Agent permissions**. The agent can save additional material beside the clip and record its source and license.
 
 The app serves the review page on the Mac’s loopback address. With no agent connected you can still open existing renders for review. To edit from a chat or terminal, see the [setup guide](setup.md) and [command reference](tools.md).
 
@@ -71,7 +75,7 @@ Missing frames, lost transparency, distorted sound, and captions that are wrong,
 
 Review and save your edits as usual. Your agent can learn editing rules from those reviews. For example, if you cut the greeting from two different recordings for LinkedIn, your agent can learn to open on the main point. Open **Memory** to see the evidence or change a rule. Use **Add rule** whenever you already know what you want.
 
-- **Saved** groups rules, settings and spellings. Search by text or filter by purpose. Pause a rule to stop using it on future requests. Resume brings it back. Editing the instruction or moving it to a different purpose clears the old supporting reviews for that rule.
+- **Saved** groups rules, settings and spellings. Search by text or filter by purpose. Each group shows its matching count. Choose **Clear filters** if nothing matches. Pause a rule to stop using it on future requests. Resume brings it back. Editing the instruction or moving it to a different purpose clears the old supporting reviews for that rule.
 - **Suggestions** shows repeated choices and proposed rules. Expand the review count to see the evidence. A setting needs agreement from at least two source videos and a strict majority of sources that changed that setting. The latest choice per source counts. Choose **Keep** to save it, or **Dismiss** to hide it. Expand **Dismissed** to restore a suggestion while its evidence still holds.
 - **References** holds approved cuts and revision examples. Add a note about what the agent should learn from the example.
 - **Activity** shows recent manual reviews, recurring check findings and exceptions you accepted. Forgetting a preference leaves the underlying review log in place.

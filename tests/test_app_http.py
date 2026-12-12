@@ -38,6 +38,23 @@ class TestAppHTTP(IsolatedTestCase):
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, json.loads(r.read())
 
+    def test_appearance_persists_and_is_safe_before_first_paint(self):
+        def html():
+            with urllib.request.urlopen(urllib.request.Request(self.base + "/", headers=self.headers)) as r:
+                return r.read().decode()
+        self.assertIn('data-appearance="system"', html())
+        self.post_json("/api/settings", {"appearance": "light"})
+        self.post_json("/api/settings", {"access": "own"})
+        self.assertIn('data-appearance="light"', html())
+        self.assertEqual(self.get_json("/api/settings")[1]["appearance"], "light")
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            self.post_json("/api/settings", {"appearance": '"><script>', "access": "full"})
+        self.assertEqual(err.exception.code, 400)
+        self.assertEqual(app.settings()["access"], "own")
+        self.assertEqual(app.settings()["appearance"], "light")
+        app.settings_path().write_text(json.dumps({"appearance": '"><script>'}))
+        self.assertIn('data-appearance="system"', html())
+
     def test_auth_rejects_missing_key_and_serves_home(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(f"{self.base}/api/home", timeout=5)

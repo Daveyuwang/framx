@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
   const [root, clip] = data.toString().trim().split("#");
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    const ctx = await browser.newContext({ reducedMotion: "reduce" });
+    const ctx = await browser.newContext({ reducedMotion: "reduce", colorScheme: "dark" });
     ctx.setDefaultTimeout(6000);
     const errors = [];
     ctx.on("page", page => page.on("pageerror", e => errors.push(e.message)));
@@ -51,6 +51,8 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await card.locator(".samples img").first().waitFor();
     assert.equal(await page.getByRole("group", { name: "Card theme" }).count(), 0);
     await card.locator("html[data-theme=dark]").waitFor();
+    await page.emulateMedia({colorScheme:"light"});
+    await card.locator("html[data-theme=light]").waitFor();
     const picture = card.locator(".frame video");
     await picture.waitFor();
     assert.equal(await picture.evaluate(v => v.videoWidth), 640);
@@ -77,6 +79,9 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await sizes();
     await page.setViewportSize({ width: 1440, height: 850 });
     await button("Previous cut").click();
+    assert.equal(await page.evaluate(time), 4);
+    await page.emulateMedia({colorScheme:"dark"});
+    await page.locator("html[data-theme=dark]").waitFor();
     assert.equal(await page.evaluate(time), 4);
     await page.keyboard.press("f");
     await page.locator(".focus-view").waitFor();

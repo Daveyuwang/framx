@@ -1001,7 +1001,8 @@ def display_defaults(prof: dict | None = None) -> list[dict]:
         if field == "captions":
             text = f"Captions {'on' if v else 'off'}"
         elif field == "fit":
-            text = "Fill the shape by cropping" if v == "crop" else f"Fill the shape with {show('fit', v)}"
+            text = {"crop": "Crop to fill the frame", "pad": "Fit the full picture with bars",
+                    "blur": "Fill the edges with a blurred background"}.get(v, "Fit the picture to the frame")
         elif field == "size":
             text = f"Shape {RATIO[v]}, {v}" if v in RATIO else f"Shape {v}"
         elif field == "card":

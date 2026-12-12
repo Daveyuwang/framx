@@ -48,6 +48,13 @@ const ICONS = {
   undo: '<path d="M3.5 6.5A5 5 0 1 1 3 10"/><path d="M3 3v3.5h3.5"/>',
   history: '<path d="M2 7a6 6 0 1 1 1.2 4.7M2 3.5V7h3.5M8 5v3l2 1.5"/>',
   bulb: '<path d="M6 12h4m-3 2h2M5.5 10C5.5 8.8 3.7 8 3.7 5.9a4.3 4.3 0 0 1 8.6 0c0 2.1-1.8 2.9-1.8 4.1"/>',
+  appearance: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.6"/><path d="M5 14h6M8 12v2M8 3v8"/><path fill="currentColor" stroke="none" d="M8 3h6v8H8z"/>',
+  agents: '<rect x="2" y="4.5" width="12" height="9" rx="2.5"/><path d="M8 2v2M5.7 8.5v1m4.6-1v1"/>',
+  cloud: '<path d="M4.5 12.5a3 3 0 0 1-.4-6 4.3 4.3 0 0 1 8.4.6 2.7 2.7 0 0 1-.3 5.4z"/>',
+  storage: '<path d="M1.5 9 3.4 3h9.2l1.9 6"/><rect x="1.5" y="8.6" width="13" height="4.7" rx="1.2"/><path d="M4.5 11h.1M7.2 11h.1"/>',
+  refresh: '<path d="M13 3v4H9M3 13V9h4M3 5a5.5 5.5 0 0 1 10 1m0 5a5.5 5.5 0 0 1-10-1"/>',
+  chevron: '<path d="m5.8 3.8 4.2 4.2-4.2 4.2"/>',
+  waveform: '<path d="M2 7v2m3-5v8m3-10v12m3-9v6m3-4v2"/>',
   bookmark: '<path d="M4.2 2.5h7.6v11l-3.8-2.5-3.8 2.5z"/>',
 };
 

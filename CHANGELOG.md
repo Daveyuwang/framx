@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 (unreleased)
+
+- Choose System, Light or Dark in Settings. The choice persists on this Mac. Local review cards follow the app and chat cards follow their host.
+- Memory groups rules, settings and spellings into readable lists. Open a review count to see the source clips, clear a filter or inspect the latest edit cost by category.
+- Settings groups agent permissions, status, cloud services and storage. Open an agent row to see its version, path and model.
+
 ## 0.8.1 (unreleased)
 
 - Agents can detect and save editing rules from prior reviews with [`learn_rules`](docs/tools.md#review-and-remember). One video gives a tentative rule. A second source can activate it for the same purpose. **Add rule** is optional.

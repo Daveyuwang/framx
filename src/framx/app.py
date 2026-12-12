@@ -38,17 +38,26 @@ def settings_path() -> Path:
     return feedback.data_dir() / "app.json"
 
 
+APPEARANCES = ("system", "light", "dark")
+
+
 def settings() -> dict:
     s = {"clips": str(Path.home() / "Movies" / "framx"), "agent": "claude", "access": "full"}
     path = settings_path()
     if path.exists():
         s.update(json.loads(path.read_text()))
+    if s.get("appearance") not in APPEARANCES:
+        s["appearance"] = "system"
     return s
 
 
 def update_settings(body: dict) -> dict:
     with feedback.locked():
         s = settings()
+        if "appearance" in body:
+            if body["appearance"] not in APPEARANCES:
+                raise ValueError("Choose system, light or dark.")
+            s["appearance"] = body["appearance"]
         if body.get("agent") in runs.NAMES:
             s["agent"] = body["agent"]
         if body.get("clips"):
@@ -531,8 +540,9 @@ def handler(app: App):
                 return self.reply(403, b"Open framx with the address `framx app` printed.", "text/plain; charset=utf-8")
             if path == "/":
                 cookie = f"framx{self.port}={app.key}; Path=/; HttpOnly; SameSite=Strict"
-                return self.reply(200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8",
-                                  [("Set-Cookie", cookie)])
+                # Only the allowlisted mode is embedded. Apply it before the stylesheet's first paint.
+                page = (UI / "index.html").read_bytes().replace(b"{{appearance}}", settings()["appearance"].encode())
+                return self.reply(200, page, "text/html; charset=utf-8", [("Set-Cookie", cookie)])
             parts = path.strip("/").split("/")
             if parts[0] != "api" or len(parts) < 2:
                 return self.reply(404, b"not found", "text/plain")
@@ -545,8 +555,8 @@ def handler(app: App):
                 if query.get("fresh"):
                     runs.statuses(fresh=True)
                 return self.send_json({**about(), "models": models(app)})
-            if what == "settings" and post:
-                return self.send_json(update_settings(self.body()))
+            if what == "settings":
+                return self.send_json(update_settings(self.body()) if post else settings())
             if what == "pick" and post:
                 kind = self.body().get("kind", "video")
                 chosen = pick(kind if kind in PICK else "video")

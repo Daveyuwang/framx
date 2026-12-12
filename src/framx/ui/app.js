@@ -92,7 +92,7 @@ async function reviewCard(id, isCurrent) {
     const reply = result => send({ id: m.id, result });
     try {
       if (m.method === "ui/initialize") {
-        reply({ hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } });
+        reply({ hostCapabilities: { serverTools: {} }, hostContext: { theme: document.documentElement.dataset.theme } });
         send({ method: "ui/notifications/tool-result", params: { structuredContent: await payload(false) } });
       } else if (m.method === "ui/notifications/size-changed") {
         frame.style.height = Math.ceil(m.params.height) + "px";
@@ -120,10 +120,13 @@ async function reviewCard(id, isCurrent) {
       }
     }
   }
+  const theme = new MutationObserver(() => send({ method: "ui/notifications/host-context-changed",
+    params: { theme: document.documentElement.dataset.theme } }));
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   addEventListener("message", receive);
   $("view").replaceChildren(h("section", { class: "page review-page" },
     h("h1", {}, "Review"), frame));
-  return () => removeEventListener("message", receive);
+  return () => { theme.disconnect(); removeEventListener("message", receive); };
 }
 
 // ---------- home ----------
@@ -445,19 +448,19 @@ async function remembers(view, isCurrent = () => true) {
     ["activity", "Activity", "history", d.edits.length],
   ];
   const section = sections.find(s => s[0] === view) || sections[0];
-  const nav = h("nav", { class: "mem-nav", "aria-label": "Memory sections" },
+  const nav = h("nav", { class: "pref-nav", "aria-label": "Memory sections" },
     sections.map(([id, title, glyph, count]) => h("a", {
       href: id === "saved" ? "#/remembers" : "#/remembers/" + id,
       "aria-current": section[0] === id ? "page" : null,
     }, icon(glyph), title, h("span", { class: "num" }, String(count)))));
   const main = h("div", { class: "mem-content" });
-  const page = h("div", { class: "page memory" },
+  const page = h("div", { class: "page preferences memory" },
     h("div", { class: "page-head" }, h("h1", {}, "Memory"),
-      h("p", {}, "See what your agent has learned and choose what to keep.")),
-    h("div", { class: "mem-layout" },
-      h("aside", {}, nav, h("details", { class: "mem-info" }, h("summary", {}, "How memory works"),
+      h("p", {}, "Review what your agent has learned and choose what to keep.")),
+    h("div", { class: "pref-layout" },
+      h("aside", {}, nav, h("details", { class: "mem-info" }, h("summary", {}, "How memory works", icon("chevron")),
         h("p", {}, "Preferences and review history are stored on this Mac. Relevant preferences can be shared with your editing agent."),
-        h("p", {}, "Your agent can save a pattern from your reviews. It applies after two different source videos support it, or when you choose Keep. Your brief comes first. Suggested settings need approval."),
+        h("p", {}, "Rules apply after two source videos support them or you choose Keep. Your brief comes first. Suggested settings need approval."),
         h("p", {}, "Pausing a rule leaves it here for later. Forgetting a preference removes it from future edits. Review history is kept separately."))),
       main),
     h("datalist", { id: "remember-purposes" }, d.purposes.map(value => h("option", { value }))));
@@ -468,8 +471,8 @@ async function remembers(view, isCurrent = () => true) {
   function proof(ids) {
     const list = paths(ids);
     if (!list.length) return null;
-    return h("details", { class: "mem-proof" }, h("summary", {}, plural(list.length, "review")),
-      list.map(x => h("div", {}, link(x), h("span", { class: "num" }, x.time))));
+    return h("details", { class: "mem-proof" }, h("summary", {}, plural(list.length, "review"), icon("chevron")),
+      list.map(x => h("div", {}, h("span", {}, link(x)), h("time", { class: "num" }, x.time))));
   }
   async function save(button, path, body, message, focusKey) {
     if (busy || !isCurrent()) return;
@@ -527,14 +530,18 @@ async function remembers(view, isCurrent = () => true) {
   }
   function list(title, items, { closed = false } = {}) {
     if (!items.length) return;
-    const header = h(closed ? "summary" : "h3", {}, title, h("span", { class: "num" }, String(items.length)));
+    const header = h(closed ? "summary" : "h3", {}, title, h("span", { class: "num" }, String(items.length)),
+      closed ? icon("chevron") : null);
     main.append(h(closed ? "details" : "section", { class: "mem-group" }, header, h("div", { class: "mem-list" }, items)));
   }
   function empty(title, body) {
-    main.append(h("div", { class: "mem-empty" }, icon(section[2]), h("h3", {}, title), h("p", {}, body)));
+    main.append(h("div", { class: "mem-empty" },
+      h("div", { class: "memory-art", "aria-hidden": "true" }, landscape(false), landscape(true),
+        h("span", { class: "art-badge" }, icon(section[2]))),
+      h("h3", {}, title), h("p", {}, body)));
   }
   const head = h("div", { class: "mem-head" }, h("h2", { tabindex: -1 }, {
-    saved: "Preferences", suggestions: "Suggestions", references: "Reference cuts", activity: "Review activity",
+    saved: "Saved preferences", suggestions: "Suggestions", references: "Reference cuts", activity: "Review activity",
   }[section[0]]));
   main.append(head);
 
@@ -613,7 +620,7 @@ async function remembers(view, isCurrent = () => true) {
     } }, icon("plus"), "Add rule");
     head.append(create);
     if (!section[3]) {
-      empty("Your agent can learn as you edit", "Review clips as usual. When you make the same choice across two source videos, your agent can save it as a rule. You can also add a rule anytime.");
+      empty("Your agent can learn as you edit", "Repeat a choice in two different videos and your agent can save it as a rule. You can also add a rule yourself.");
       if (sections[1][3]) main.lastElementChild.append(h("a", { href: "#/remembers/suggestions" },
         "View " + plural(sections[1][3], "suggestion")));
     }
@@ -662,11 +669,16 @@ async function remembers(view, isCurrent = () => true) {
   }
 
   if (rows.length) {
-    const search = h("input", { type: "search", placeholder: "Search " + section[1].toLowerCase(), "aria-label": "Search memory" });
+    const search = h("input", { type: "search", placeholder: "Search " + (section[0] === "saved" ? "preferences" : section[1].toLowerCase()), "aria-label": "Search memory" });
     const groups = [...new Set(rows.map(x => x.group).filter(Boolean))].sort();
     const scope = h("select", { "aria-label": "Filter by purpose" }, h("option", { value: "" }, "All purposes"),
       groups.map(g => h("option", { value: g }, g === "every clip" ? "Every clip" : g)));
-    const none = h("p", { class: "muted", hidden: true, role: "status" }, "No matching items.");
+    const none = h("div", { class: "mem-no-results", hidden: true }, h("p", { role: "status" }, "No matching items."),
+      h("button", { class: "quiet", onclick: () => {
+        search.value = scope.value = "";
+        filter();
+        search.focus();
+      } }, "Clear filters"));
     const filter = () => {
       let matched = 0;
       for (const r of rows) {
@@ -674,7 +686,9 @@ async function remembers(view, isCurrent = () => true) {
         if (!r.item.hidden) matched++;
       }
       for (const group of main.querySelectorAll(".mem-group")) {
-        group.hidden = !group.querySelector(".mem-row:not([hidden])");
+        const count = group.querySelectorAll(".mem-row:not([hidden])").length;
+        group.hidden = count === 0;
+        group.querySelector(":scope > :is(h3,summary) .num").textContent = String(count);
         if (!group.hidden && search.value && group.tagName === "DETAILS") group.open = true;
       }
       none.hidden = !!matched;
@@ -783,71 +797,240 @@ function costChart(rows, propStats) {
   }).observe(svg);
   const last = rows[rows.length - 1];
   const avg = (xs) => Math.round(xs.reduce((a, b) => a + b.cost.total, 0) / xs.length);
-  const trend = rows.length >= 6 ? ` First 3 averaged ${avg(rows.slice(0, 3))}, latest 3 averaged ${avg(rows.slice(-3))}.` : "";
+  const trend = rows.length >= 6 ? ` The first three averaged ${avg(rows.slice(0, 3))} changes, the latest three ${avg(rows.slice(-3))}.` : "";
   const props = propStats?.total ? ` You accepted ${propStats.accepted} of ${propStats.total} proposals.` : "";
-  return h("div", { class: "chart panel card-pad" }, svg, h("p", { class: "small muted num" },
-    `Latest edit cost ${last.cost.total} (${plural(last.cost.words || 0, "word")} of speech, ${plural(last.cost.settings || 0, "setting")}, ${plural(last.cost.spellings || 0, "caption word")}) on ${last.name}.${trend}${props} `,
-    "Edit cost counts changes to speech, captions, settings and timeline items."));
+  const edits = [["words", "Speech"], ["settings", "Settings"], ["spellings", "Captions"], ["clips", "Timeline"]];
+  return h("section", { class: "chart panel card-pad" },
+    h("h3", {}, "Changes per review"), svg,
+    h("p", { class: "latest-edit" }, h("b", { class: "num" }, "Latest edit cost · " + last.cost.total), last.name),
+    h("dl", { class: "edit-counts" }, edits.map(([key, label]) =>
+      h("div", {}, h("dt", {}, label), h("dd", { class: "num" }, String(last.cost[key] || 0))))),
+    h("p", { class: "muted num" }, "Edit cost counts changes to speech, settings, captions and timeline items.", trend, props));
 }
 
 // ---------- settings ----------
-async function settings(fresh, isCurrent = () => true) {
+// The app's port changes between launches. Keep the choice in app.json and resolve System per display.
+const appearanceBus = window.BroadcastChannel && new BroadcastChannel("framx-appearance");
+let modeRevision = 0;
+let savingMode = false;
+
+function displayMode(mode) {
+  document.documentElement.dataset.appearance = mode;
+  resolveAppearance();
+  const input = document.querySelector('.theme-options input[value="' + mode + '"]');
+  if (input) input.checked = true;
+}
+
+async function refreshMode() {
+  if (savingMode) return;
+  const request = ++modeRevision;
+  try {
+    const { appearance } = await api("settings");
+    if (request === modeRevision && appearance && appearance !== document.documentElement.dataset.appearance)
+      displayMode(appearance);
+  } catch { /* Keep the last working theme if the local server is unavailable. */ }
+}
+addEventListener("focus", refreshMode);
+if (appearanceBus) appearanceBus.onmessage = refreshMode;
+
+async function chooseMode(event) {
+  const group = event.target.closest("fieldset");
+  const previous = document.documentElement.dataset.appearance;
+  displayMode(event.target.value);
+  if (savingMode) return;
+  modeRevision++;
+  savingMode = true;
+  group.setAttribute("aria-busy", "true");
+  let saved = previous;
+  try {
+    // Keep the preview instant and serialize writes. Skip intermediate keyboard choices.
+    while (saved !== document.documentElement.dataset.appearance) {
+      const next = document.documentElement.dataset.appearance;
+      try {
+        await api("settings", { appearance: next });
+        saved = next;
+      } catch (err) {
+        if (next !== document.documentElement.dataset.appearance) continue;
+        displayMode(saved);
+        toast("Could not save the appearance. " + err.message, true);
+        break;
+      }
+    }
+  } finally {
+    savingMode = false;
+    group.removeAttribute("aria-busy");
+    appearanceBus?.postMessage("changed");
+  }
+}
+
+// The same small landscape appears on the editor display and the memory filmstrip.
+function landscape(night) {
+  const scene = h("span", { class: "landscape " + (night ? "night" : "day"), "aria-hidden": "true" });
+  scene.innerHTML = `<svg viewBox="0 0 150 73" preserveAspectRatio="xMidYMid slice">
+    <circle cx="98" cy="28" r="12" class="sun"/>
+    <path class="far" d="M0 46 21 30 35 39 63 19 87 41 109 36 130 20 150 43V73H0Z"/>
+    <path class="near" d="m0 22 18 10 25 5 31 14 22-3 21-9 12-1 21-13v48H0Z"/>
+    <path class="lake" d="M0 51H150V73H0Z"/>
+    <path class="glint" d="M86 53h23l-15 2 12 2-30 2 17-3zM83 63l18-2-5 2z"/>
+    <path class="ridge" d="M0 43l14 5 21 2 15 5-20 1 38 7L19 73H0Zm150 0-8 5-20 6 6 1 22-3ZM87 73l29-9 10-5 24-2v16Z"/>
+    <path class="birds" d="M36 18q3-1 5 2 1-4 5-4m-19-4q2 0 3 1 1-3 4-3" fill="none" stroke-width="1.4" stroke-linecap="round"/>
+  </svg>`;
+  return scene;
+}
+
+function appearanceOptions() {
+  function preview(mode) {
+    return h("span", { class: "mini-editor " + mode },
+      h("span", { class: "mini-tools" }), landscape(mode === "dark"), h("span", { class: "mini-timeline" }));
+  }
+  return h("fieldset", { class: "theme-options", "aria-label": "Appearance", onchange: chooseMode },
+    [["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([value, label]) =>
+      h("label", { class: "theme-choice" },
+        h("input", { type: "radio", name: "appearance", value, checked: document.documentElement.dataset.appearance === value }),
+        h("span", { class: "theme-preview", "aria-hidden": "true" },
+          preview(value === "dark" ? "dark" : "light"), value === "system" ? preview("dark") : null),
+        h("span", { class: "theme-caption" }, label, icon("check")))));
+}
+
+function settingSelect(key, label, options, initial, explain) {
+  let current = initial;
+  const hint = h("p", { id: "hint-" + key }, explain(current));
+  const select = h("select", { id: "setting-" + key, "aria-describedby": hint.id,
+    onchange: async () => {
+      const value = select.value;
+      select.disabled = true;
+      try {
+        const saved = await api("settings", { [key]: value });
+        current = saved[key];
+        hint.textContent = explain(current);
+        toast(label + " saved.");
+      } catch (err) { toast(err.message, true); }
+      finally {
+        select.value = current;
+        select.disabled = false;
+      }
+    } }, options.map(([value, name]) => h("option", { value, selected: current === value }, name)));
+  return h("div", { class: "setting-row" }, h("div", {}, h("label", { for: "setting-" + key }, label), hint),
+    select);
+}
+
+function agentRows(d) {
+  return d.agents.map(a => {
+    const model = d.models?.[a.id];
+    const status = a.ready ? "Ready" : a.path ? "Check setup" : "Not installed";
+    const badge = h("span", { class: "state-tag" + (a.ready ? " ready" : a.path ? " warn" : "") },
+      a.ready ? icon("check") : null, status);
+    const name = h("div", { class: "agent-name" }, a.name,
+      model?.model && a.path ? h("p", {}, model.model) : null);
+    if (!a.path) return h("div", { class: "setup-row" }, name, badge);
+    return h("details", { class: "setup-row" }, h("summary", {}, name, badge, icon("chevron")),
+      h("div", { class: "setup-info" }, h("p", {}, a.detail),
+        model ? h("p", {}, (model.model || "Default model") + " · " + model.from) : null,
+        h("p", {}, a.version, " ", h("code", {}, a.path))));
+  });
+}
+
+function serviceRow(glyph, label, config, summary, detail, setup) {
+  return h("details", { class: "setup-row" },
+    h("summary", {}, icon(glyph), h("div", {}, label, h("p", {}, summary)),
+      h("span", { class: "state-tag" + (config.configured ? " ready" : config.error ? " warn" : "") },
+        config.configured ? "On" : config.error ? "Check setup" : "Off"), icon("chevron")),
+    h("div", { class: "setup-info" }, config.configured ? detail :
+      h("p", {}, config.error || "To enable this service, start framx with the following configuration.", h("code", {}, setup))));
+}
+
+async function settings(_, isCurrent) {
   topbar({ nav: "settings" });
-  loading("Settings", true);
-  const d = await api(`about${fresh ? "?fresh=1" : ""}`);
-  if (!isCurrent()) return;
-  const reveal = (path) => h("button", { class: "quiet small", onclick: () => api("reveal", { path }).catch((err) => toast(err.message, true)) }, icon("folder"), "Show");
-  const page = h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Settings"),
-    h("p", {}, `framx ${d.version}. Everything runs on this Mac except the agent itself, the optional cloud listener and the optional generator.`))));
-  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Agents"),
-    h("button", { class: "quiet small", onclick: () => runView(settings, true) }, "Check again")),
-  h("div", { class: "panel card-pad" }, h("div", { class: "items" }, d.agents.map((a) => h("div", { class: "status-row" },
-    h("span", { class: `dot ${a.ready ? "ok" : a.path ? "warn" : "bad"}` }),
-    h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.detail),
-      d.models?.[a.id] ? h("span", { class: "meta block" }, `Runs on ${d.models[a.id].model || "its default model"} (${d.models[a.id].from})`) : null,
-      a.path ? h("span", { class: "meta block" }, `${a.version || ""} at ${a.path}`) : null)))),
-  h("div", { class: "setrow" }, h("span", { class: "field-label" }, "Start new clips with"),
-    h("div", { class: "seg", role: "group", "aria-label": "Default agent" }, d.agents.map((a) => h("button", {
-      type: "button", "aria-pressed": String(d.settings.agent === a.id),
-      onclick: async () => {
-        try { await api("settings", { agent: a.id }); toast(`New clips start with ${a.name}.`); if (isCurrent()) route(); }
-        catch (err) { toast(err.message, true); }
-      },
-    }, a.name)))),
-  h("p", { class: "hint" }, "Runs use your own subscription through the agent's command line tool, with its own tools, skills and MCP servers as well as framx's."),
-  h("div", { class: "setrow" }, h("span", { class: "field-label" }, "What the agent may do"),
-    h("div", { class: "seg", role: "group", "aria-label": "What the agent may do" }, [["full", "Everything"], ["own", "What my agent settings allow"]].map(([v, label]) =>
-      h("button", {
-        type: "button", "aria-pressed": String(d.settings.access === v),
-        onclick: async () => {
-          try {
-            await api("settings", { access: v });
-            toast(v === "full" ? "Runs may use every tool the agent has." : "Runs follow your agent's own permission settings.");
-            if (isCurrent()) route();
-          } catch (err) { toast(err.message, true); }
-        },
-      }, label)))),
-  h("p", { class: "hint" }, d.settings.access === "own"
-    ? "Runs may use only what your agent's own settings allow without asking; nobody is there to approve the rest, so it is refused."
-    : "Runs may use every tool the agent has without asking: searching and downloading material, running commands and generators, writing files. Nobody approves each step, so give the agent briefs you would trust it with."))));
-  const c = d.cloud;
-  page.append(h("section", { class: "section" }, h("h2", {}, "Cloud listener"), h("div", { class: "panel card-pad" },
-    h("div", { class: "status-line" }, h("span", { class: `dot ${c.configured ? "ok" : ""}` }), c.configured ? `On: ${c.model} at ${c.host}` : "Off"),
-    h("p", { class: "small" }, c.configured
-      ? "When the two transcriptions framx makes on this Mac disagree, it sends just those short stretches of audio, a second either side, to this listener. Indexing reports how many seconds went."
-      : c.error ? c.error : "Everything stays on this Mac. To let a cloud model settle words the two local transcriptions disagree on, start framx with FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY and FRAMX_CLOUD_MODEL set."))));
-  const g = d.generator || {};
-  const lim = g.limits || {};
-  page.append(h("section", { class: "section" }, h("h2", {}, "Generator"), h("div", { class: "panel card-pad" },
-    h("div", { class: "status-line" }, h("span", { class: `dot ${g.configured ? "ok" : ""}` }), g.configured ? `On: ${g.image_model} and ${g.video_model} at ${g.host}` : "Off"),
-    h("p", { class: "small" }, g.configured
-      ? `Agents can make pictures and short video shots for an edit, saved with a record of how each was made. Limits: ${lim.images} pictures and ${lim.video_seconds} s of video per clip's material folder, ${lim.daily_images} pictures and ${lim.daily_video_seconds} s a day. Drafts count too. The account's balance is the real limit.`
-      : g.error ? g.error : "Off. To let agents make pictures and video shots for an edit, start framx with FRAMX_GEN_API_KEY set (see the README); FRAMX_GEN_LIMIT caps how many."))));
-  page.append(h("section", { class: "section" }, h("h2", {}, "Where things are"), h("div", { class: "panel card-pad kv" },
-    h("span", {}, "New clips"), h("code", {}, d.settings.clips), reveal(d.settings.clips),
-    h("span", {}, "Preferences and reviews"), h("code", {}, d.data), reveal(d.data),
-    h("span", {}, "Transcripts and renders"), h("code", {}, d.cache), h("span"))));
+  const page = h("div", { class: "page preferences settings-page" });
+  const main = h("div", { class: "settings-content" });
+  const nav = h("nav", { class: "pref-nav", "aria-label": "Settings sections" });
+  const sidebar = h("aside", {}, nav);
+  const sections = [];
+  let destination;
+  function section(glyph, label, ...content) {
+    const heading = h("h2", { tabindex: -1 }, label);
+    const block = h("section", { class: "settings-section" }, heading, ...content);
+    const jump = h("button", { class: "quiet", onclick: () => {
+      heading.focus({ preventScroll: true });
+      block.scrollIntoView({ block: "start" });
+      destination = { block, y: scrollY };
+      markCurrent();
+    } }, icon(glyph), label);
+    nav.append(jump);
+    main.append(block);
+    sections.push({ block, jump });
+  }
+  page.append(h("div", { class: "page-head" }, h("h1", {}, "Settings"),
+    h("p", {}, "Choose how framx looks and which tools it uses on this Mac.")),
+    h("div", { class: "pref-layout" }, sidebar, main));
+  section("appearance", "Appearance", h("p", { class: "section-note" }, "System follows the light or dark appearance of your Mac."),
+    appearanceOptions());
+  const pending = h("p", { class: "inline muted", role: "status" }, h("span", { class: "spin" }), "Checking agents…");
+  main.append(pending);
   $("view").replaceChildren(page);
+  const d = await api("about");
+  if (!isCurrent()) return;
+  pending.remove();
+  sidebar.append(h("p", { class: "app-version num" }, icon("mark"), "framx " + d.version));
+  const agents = h("div", { class: "setup-list" }, agentRows(d));
+  const refresh = h("button", { class: "quiet", onclick: async () => {
+    refresh.disabled = true;
+    refresh.replaceChildren(h("span", { class: "spin" }), "Checking…");
+    try {
+      const result = await api("about?fresh=1");
+      if (isCurrent()) {
+        agents.replaceChildren(...agentRows(result));
+        toast("Agent status updated.");
+      }
+    } catch (err) { toast(err.message, true); }
+    finally {
+      refresh.replaceChildren(icon("refresh"), "Check again");
+      refresh.disabled = false;
+    }
+  } }, icon("refresh"), "Check again");
+  section("agents", "Agents", h("div", { class: "setup-list" },
+    settingSelect("agent", "Default agent", Object.entries(AGENTS), d.settings.agent,
+      () => "Starts new clips using your own account, tools and skills."),
+    settingSelect("access", "Tool access", [["own", "Agent permissions"], ["full", "Full access"]], d.settings.access,
+      access => access === "own" ? "Uses your agent’s permissions. Actions that need approval are blocked." :
+        "The agent can run commands, download media, write files and use generators without asking.")),
+    h("div", { class: "setup-head" }, h("h3", {}, "Agent status"), refresh), agents);
+  const c = d.cloud, g = d.generator || {}, lim = g.limits || {};
+  section("cloud", "Cloud services", h("div", { class: "setup-list" },
+    serviceRow("waveform", "Cloud listener", c,
+      c.configured ? c.model + " · " + c.host : "Optional second check for unclear speech.",
+      "When local transcripts disagree, framx sends those audio segments with one extra second on each side. Indexing reports how much audio was sent.",
+      "FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY, FRAMX_CLOUD_MODEL"),
+    serviceRow("film", "Generator", g,
+      g.configured ? g.image_model + " · " + g.video_model + " · " + g.host : "Create images and short video shots.",
+      `Each material folder allows ${lim.images} images and ${lim.video_seconds} seconds of video. Daily limits are ${lim.daily_images} images and ${lim.daily_video_seconds} seconds of video. Drafts count toward these limits. Your account balance may limit usage further.`,
+      "FRAMX_GEN_API_KEY (required), FRAMX_GEN_LIMIT (optional)")));
+  section("storage", "Storage", h("p", { class: "section-note" }, "Saved on this Mac."),
+    h("div", { class: "setup-list folders" }, [["New clips", d.settings.clips], ["Preferences and reviews", d.data],
+      ["Transcripts and renders", d.cache]].map(([label, path], i) =>
+      h("div", { class: "setting-row" }, h("b", {}, label), h("code", {}, path),
+        i < 2 ? h("button", { class: "quiet", "aria-label": "Show " + label.toLowerCase() + " in Finder",
+          onclick: () => api("reveal", { path }).catch(err => toast(err.message, true)) }, icon("folder"), "Show") : null))));
+  function markCurrent() {
+    const top = $("top").getBoundingClientRect().bottom + 32;
+    const index = sections.findLastIndex(({ block }) => block.getBoundingClientRect().top <= top);
+    const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+    // Both final sections can share the same scroll offset on a tall display.
+    if (destination?.y !== scrollY) destination = null;
+    const active = destination ? sections.findIndex(s => s.block === destination.block)
+      : bottom && scrollY > 0 ? sections.length - 1 : Math.max(0, index);
+    sections.forEach(({ jump }, i) => {
+      if (i === active) jump.setAttribute("aria-current", "location");
+      else jump.removeAttribute("aria-current");
+    });
+  }
+  markCurrent();
+  addEventListener("scroll", markCurrent, { passive: true });
+  addEventListener("resize", markCurrent);
+  return () => {
+    removeEventListener("scroll", markCurrent);
+    removeEventListener("resize", markCurrent);
+  };
 }
 
 // The key reached us in the address; the server set a cookie, so drop it from the address bar.

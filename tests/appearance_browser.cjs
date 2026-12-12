@@ -1,0 +1,150 @@
+// Exercise the local app with an isolated profile, including a second server on another port.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const fixture = spawn("python", ["-u", "-c", `
+import os, sys, tempfile, json
+from framx import app, feedback as fb
+with tempfile.TemporaryDirectory() as folder:
+    os.environ.update(FRAMX_CACHE=folder+"/cache", FRAMX_DATA=folder+"/data", FRAMX_NO_BROWSER="1")
+    for text, purpose in [("Keep the speaker’s reaction after the punchline.", "YouTube"),
+                          ("对话结束后，给人物的反应留一点时间。", "Short films")]:
+        fb.remember(text, purpose, confirmed=True, origin="note")
+    a, b = app.App(), app.App()
+    print(json.dumps([a.url("/settings"), b.url("/remembers")]))
+    sys.stdin.read()
+    a.server.shutdown()
+    b.server.shutdown()
+`], {stdio:["pipe","pipe","inherit"]});
+
+(async () => {
+  const [data] = await Promise.race([once(fixture.stdout, "data"), once(fixture, "exit").then(() => {
+    throw Error("Appearance fixture stopped early");
+  })]);
+  const [url, second] = JSON.parse(data.toString());
+  const browser = await chromium.launch({ channel: "chrome" });
+  const errors = [];
+  try {
+    const ctx = await browser.newContext({colorScheme:"light", reducedMotion:"reduce"});
+    ctx.setDefaultTimeout(10000);
+    ctx.on("page", p => p.on("pageerror", err => errors.push(err.message)));
+    const page = await ctx.newPage();
+    const theme = (p, value) => p.locator("html[data-theme=" + value + "]").waitFor();
+    const mode = name => page.getByRole("radio", {name, exact:true});
+    const stable = () => page.locator(".theme-options:not([aria-busy])").waitFor();
+    async function sizes(p, name) {
+      for (const width of [1440, 900, 690, 390, 320]) {
+        await p.setViewportSize({ width, height: 890 });
+        await p.evaluate(() => document.fonts.ready);
+        const overflows = await p.evaluate(() => [...document.querySelectorAll("html,.pref-layout,.pref-nav,.pref-nav button,.setup-row,.setting-row,.theme-choice,.mem-row")]
+          .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth + 1).map(n => n.className || "page"));
+        assert.deepEqual(overflows, [], name + " " + width + "px");
+        if (process.env.FRAMX_MEMORY_PROOF) await p.screenshot({path:process.env.FRAMX_MEMORY_PROOF + "/" + name + width + ".png",fullPage:true});
+      }
+    }
+    const contrast = p => p.evaluate(() => {
+      const css = getComputedStyle(document.documentElement);
+      function luminance(token) {
+        const rgb = css.getPropertyValue("--" + token).trim().slice(1);
+        const channels = (rgb.length === 3 ? rgb.replace(/./g,"$&$&") : rgb).match(/../g).map(channel => {
+          const x = parseInt(channel,16) / 255;
+          return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+        });
+        return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+      }
+      const issues = [];
+      for (const [fg, bgs] of Object.entries({
+        ink:["bg","panel","raised","hover","cc"], muted:["bg","panel","raised","hover"],
+        faint:["bg","panel","raised"], "violet-text":["bg","panel","raised","hover","violet-soft"],
+        amber:["bg","panel","amber-soft"], red:["bg","panel","red-soft"], "green-text":["panel","green-soft"],
+        "on-stage":["stage","violet","violet-hover"], "stage-muted":["stage"],
+      })) for (const bg of bgs) {
+        const [a,b] = [luminance(fg),luminance(bg)].sort((a,b) => a-b);
+        if (!((b + .05)/(a + .05) >= 4.5)) issues.push([fg,bg,(b + .05)/(a + .05)]);
+      }
+      return issues;
+    });
+    await page.goto(url);
+    await theme(page, "light");
+    await page.getByRole("button", {name:"Check again"}).waitFor();
+    assert.ok(await mode("System").isChecked());
+    await sizes(page,"settingsLight");
+    assert.deepEqual(await contrast(page), []);
+    await page.emulateMedia({colorScheme:"dark"});
+    await theme(page, "dark");
+    assert.deepEqual(await contrast(page), []);
+    await mode("System").press("ArrowRight");
+    await stable();
+    assert.ok(await mode("Light").isChecked());
+    await theme(page, "light");
+    const memory = await ctx.newPage();
+    await memory.goto(url.split("#")[0]+"#/remembers");
+    await theme(memory, "light");
+    await memory.getByRole("button", {name:"Add rule"}).click();
+    const field = memory.getByRole("textbox", {name:"Rule",exact:true});
+    await field.fill("Unsaved editing rule");
+    await mode("Dark").check();
+    await stable();
+    await theme(memory, "dark");
+    assert.equal(await field.inputValue(), "Unsaved editing rule");
+    await field.press("Escape");
+    await sizes(memory, "rulesDark");
+    await page.emulateMedia({colorScheme:"light"});
+    await page.reload();
+    await theme(page,"dark");
+    await page.getByRole("button", {name:"Check again"}).waitFor();
+    await sizes(page,"settingsDark");
+    const other = await ctx.newPage();
+    await other.goto(second);
+    await theme(other,"dark");
+    await page.setViewportSize({width:1440,height:890});
+    const cloud = page.getByRole("button", {name:"Cloud services"});
+    await cloud.click();
+    await page.locator('.pref-nav button[aria-current=location]').filter({hasText:"Cloud services"}).waitFor();
+    await page.getByText("Cloud listener",{exact:false}).first().click();
+    await page.getByText(/FRAMX_CLOUD_BASE_URL/).waitFor();
+    await page.getByRole("button", {name:"Agents",exact:true}).click();
+    const access = page.getByLabel("Tool access", {exact:true});
+    await access.selectOption("own");
+    await page.getByText(/Actions that need approval are blocked/).waitFor();
+    const agent = page.getByLabel("Default agent", {exact:true});
+    await agent.selectOption("codex");
+    await page.getByText("Default agent saved.").waitFor();
+    await page.getByRole("button", {name:"Check again"}).click();
+    await page.getByText("Agent status updated.").waitFor();
+    await page.reload();
+    assert.equal(await access.inputValue(),"own");
+    assert.equal(await agent.inputValue(),"codex");
+    // Native radio activation in one task forces overlapping input before the first response.
+    await page.locator(".theme-options").evaluate(form => {
+      for (const value of ["light", "system", "dark", "light"]) form.querySelector("input[value="+value+"]").click();
+    });
+    await stable();
+    await page.reload();
+    await theme(page,"light");
+    assert.ok(await mode("Light").isChecked());
+    await mode("System").check();
+    await stable();
+    await theme(page,"light");
+    await theme(memory,"light");
+    await ctx.setOffline(true);
+    await mode("Dark").click();
+    await page.getByText(/Could not save the appearance/).waitFor();
+    assert.ok(await mode("System").isChecked());
+    await theme(page,"light");
+    await ctx.setOffline(false);
+    const touch = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,colorScheme:"dark"});
+    const phone = await touch.newPage();
+    await phone.goto(url);
+    await phone.getByRole("radio", {name:"Light",exact:true}).tap();
+    await phone.locator(".theme-options:not([aria-busy])").waitFor();
+    await theme(phone, "light");
+    await phone.getByRole("button", {name:"Storage",exact:true}).tap();
+    await phone.getByRole("heading", {name:"Storage",exact:true}).waitFor();
+    assert.ok(await phone.evaluate(() => scrollY > 0));
+    await touch.close();
+    assert.deepEqual(errors, []);
+    console.log("Appearance, contrast, storage, live updates, agent settings and offline rollback passed.");
+  } finally { await browser.close(); }
+})().catch(err => { console.error(err.message); process.exitCode = 1; }).finally(() => fixture.stdin.end());

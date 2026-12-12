@@ -62,6 +62,15 @@ In a host that supports MCP Apps, `review` also returns a card ([`review-card.ht
 3. **Use this cut** stays disabled when protections fail or are uncertain. Open **Request a repair** and try a failed reply, then a repair that restores the original audio. The earlier attempt survives a failed reply. Successful repair starts again from the original.
 4. Choose **Keep my draft** and check Undo. Then accept a clean proposal, reopen the clip and check the movie, captions, words and history. A question needs only its answer. A suggested preference requires **Keep preference**.
 
+## Appearance and settings
+
+Use a temporary profile. Run `node tests/appearance_browser.cjs` and `node tests/editor_browser.cjs` in the framx environment.
+
+1. Open **Settings → Appearance**. Check System on both OS themes. Choose Light and Dark with arrow keys, then by tapping. Reload and try a different app port using the same profile.
+2. Check the Home page, a local review and the editor. Switch the system theme during a review. Keep the player at the same time and leave unsaved changes intact.
+3. Jump to **Agents**, set **Default agent** and **Tool access**, run **Check again**, and confirm that the choices persist. Open **Cloud services** and inspect setup instructions. Check wrapping of paths in **Storage**.
+4. Check both palettes at 1440, 900, 390 and 320px. Try a quick sequence of choices and a failed save. Check the selected label, the ring, keyboard focus, reduced motion and text contrast.
+
 ## Memory
 
 Use a temporary profile. Run `node tests/memory_browser.cjs` with the framx environment active. Set `FRAMX_MEMORY_PROOF` to an existing local directory for development captures.
