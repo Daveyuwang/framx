@@ -61,6 +61,8 @@ Sixty descriptions of shots in ten videos, written in English and in Chinese, co
 
 ## Review memory
 
+The [0.8.1 decision replay](results/0.8.1/README.md) checks repeated saves, reversals, conflicting evidence and purpose boundaries against 0.8.0 without a model.
+
 A simulated user reviewed 15 briefs in each of two task orders. Saved settings and rules requiring evidence from a second video cut total edit cost by 37% against no memory. A later three-order comparison measured a further 9% reduction with pinned references and revised prompts, concentrated in one order (*p* = 0.23). These runs measure the simulated user’s revision effort. [Evaluation script](simusers.py) · [Simulated preferences](preferences.json)
 
 ## Renderer experiments

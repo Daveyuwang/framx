@@ -122,6 +122,15 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 - **Keep the chat card self-contained.** Styles and script are inline. Request higher resolution samples through the app-only tool. Only the local library can decode the rendered movie directly for a sharp, frame-accurate preview. Use the app theme there.
 - **It confirms in place.** After **Done reviewing** the button keeps focus and shows a tick, and a line says "Review sent back to your agent.", or "Passed to the chat. Continue there." in a host that takes the chat message.
 
+## Memory
+
+Use a section list beside a single working area. At 900px and below, put navigation above the content. Lead with saved choices and keep metrics in Activity. The empty Saved view offers a first rule that the user can edit before saving. Never populate a real profile with sample preferences.
+
+- **Keep evidence close to each choice.** Expand the review count to inspect contributing edits. Link only to available clips. Keep a scope label beside each rule.
+- **Separate an inference from a decision.** Distinguish suggested, confirmed, inferred and paused rules. Require confirmation to forget an item. Keep dismissed suggestions recoverable while they still qualify.
+- **Preview the actual brief.** The brief and the preview share a selector. A purpose change must not carry an inherited duration into another platform.
+- **Protect concurrent edits.** If a rule or suggestion changed after the page loaded, show a recovery message instead of overwriting the newer change. Use a single write for a grouped default.
+
 ## Making a change
 
 Before:
@@ -138,11 +147,14 @@ After, in a running app (see the recipes in [`.claude/skills/verify-framx/featur
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
 - Reduced motion is honoured, and each new colour pair passes 4.5:1.
 - Run `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol tests.test_revision_workflow`. With the project environment active, Chrome installed and Playwright available to Node, run `node tests/review_card.cjs` and `node tests/editor_browser.cjs`. Keep development captures local.
+- For memory changes, run `python -m unittest tests.test_memory tests.test_review_feedback`, `node tests/memory_browser.cjs` and `python eval/memory_replay.py`. Check the empty view and populated lists with synthetic data.
 - This page and the recipes change with the code when a rule or a control's name changes.
 
 ## References
 
 The patterns follow shipped products and platform guidance.
+
+- The Memory design uses search and correction patterns described in [ChatGPT’s memory guide](https://help.openai.com/en/articles/8590148-memory-in-chatgpt) and topic grouping and source links described in [Claude’s memory guide](https://support.claude.com/en/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context). These are documented interaction references.
 
 - Script, picture and side panel: [Descript's editor](https://help.descript.com/descript-tour/the-editor-interface). Tools on the selection: [Descript's selection toolbar](https://help.descript.com/descript-tour/selection-toolbar).
 - Inspector sections with a value in the header: [Final Cut Pro's inspector](https://support.apple.com/guide/final-cut-pro/work-with-built-in-effects-verfc8a4bdc/mac) and Apple's [disclosure controls](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls).

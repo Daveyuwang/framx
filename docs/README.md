@@ -63,13 +63,22 @@ The check reports **READY** or **NOT READY** with findings about caption text an
 
 Some findings are what the clip should have, such as a still title card under a narrated post. Expand the issue and choose **Accept for this clip**. For a still picture, **Accept for clips like this** also covers later clips whose purpose is like this clip's: it names every platform this clip's purpose names, or no platform when this clip's names none, and contains every other word of this clip's purpose, in any language, except small words such as "of", "a" and "for". Words such as "not", "no", "under" and "over" count. A purpose that names only platforms, such as "TikTok", covers only clips whose purpose names those platforms and no other words. "TikTok reading of a short story for kids" is like "TikTok reading of a short story". The check then lists the problem under **Accepted by you** as accepted, not fixed, and says **READY** when nothing else is left. A new render or `adopt` of the clip brings back a problem accepted for that clip.
 
-An agent that leaves a problem can ask you to accept it with `ask_to_accept`, naming it by its number in the agent's latest `check_video` report; if you accept it before the agent asks, the agent is told to check again. Its reason appears under the issue, marked as the agent's, beside the accept buttons and **Decline**. The agent can only ask: the problem stays until you accept it. The agent's `forget` removes only problems you accepted, never its own ask or your **Decline**. **Forget** under **Accepted by you** or on **What framx remembers** puts the problem back on the list.
+An agent that leaves a problem can ask you to accept it with `ask_to_accept`, naming it by its number in the agent's latest `check_video` report; if you accept it before the agent asks, the agent is told to check again. Its reason appears under the issue, marked as the agent's, beside the accept buttons and **Decline**. The agent can only ask: the problem stays until you accept it. The agent's `forget` removes only problems you accepted, never its own ask or your **Decline**. **Forget** under **Accepted by you** or on **Memory** puts the problem back on the list.
 
 Missing frames, lost transparency, distorted sound, and captions that are wrong, unreadable, mistimed or left on screen past a cut cannot be accepted. Captions under a phone app's buttons cannot be accepted when the clip's purpose names TikTok, Instagram, Reels or Shorts anywhere, even beside another platform. Accepted problems are kept in `exceptions.json` in framx's data folder, apart from `profile.json`, so going back to framx 0.4 on the same folder neither breaks it nor erases them.
 
 ## Keep preferences for later edits
 
-After a save, choose which changes to remember. **What framx remembers** lists saved settings, spelling corrections, rules, reference cuts and revision examples. You can forget individual entries there.
+After a save, choose which changes to remember. Open **Memory** to review them.
+
+- **Saved** groups rules, settings and spellings. Search by text or filter by purpose. Pause a rule to stop using it on future requests. Resume brings it back. Editing the instruction or moving it to a different purpose clears the old supporting reviews for that rule.
+- **Suggestions** shows repeated choices and proposed rules. Expand the review count to see the evidence. A setting needs agreement from at least two source videos and a strict majority of sources that changed that setting. The latest choice per source counts. Choose **Keep** to save it, or **Dismiss** to hide it. Expand **Dismissed** to restore a suggestion while its evidence still holds.
+- **References** holds approved cuts and revision examples. Add a note about what the agent should learn from the example.
+- **Activity** shows recent manual reviews, recurring check findings and exceptions you accepted. Forgetting a preference leaves the underlying review log in place.
+
+In **New clip**, enter the purpose and expand the saved rules below it. These are the confirmed rules included directly in the agent brief. The agent can consult its profile tool for other preferences, inferred rules and examples. Your current instructions take priority.
+
+### How preferences apply
 
 - **Platform defaults.** A LinkedIn review can set the aspect ratio, caption style, music level, end card or target length for the next LinkedIn clip. Purposes without a platform match by their wording.
 - **Editorial preferences.** The agent reads review changes through `feedback`. A rule it infers stays tentative until a second video supports it or you confirm it. framx can also ask what a platform’s clips should keep and how long they should be.

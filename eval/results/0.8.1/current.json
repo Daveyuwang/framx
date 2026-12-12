@@ -1,0 +1,138 @@
+{
+  "version": "0.8.1",
+  "passed": 8,
+  "cases": [
+    {
+      "case": "one source saved six times",
+      "expected": [
+        [],
+        []
+      ],
+      "actual": [
+        [],
+        []
+      ],
+      "passed": true
+    },
+    {
+      "case": "independent agreement",
+      "expected": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "actual": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "case": "uneven save counts",
+      "expected": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "actual": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "case": "last setting reversed",
+      "expected": [
+        [],
+        [
+          22
+        ]
+      ],
+      "actual": [
+        [],
+        [
+          22
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "case": "two against two",
+      "expected": [
+        [],
+        [
+          26
+        ]
+      ],
+      "actual": [
+        [],
+        [
+          26
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "case": "three against two",
+      "expected": [
+        [
+          "pad"
+        ],
+        [
+          28
+        ]
+      ],
+      "actual": [
+        [
+          "pad"
+        ],
+        [
+          28
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "case": "different platforms",
+      "expected": [
+        [],
+        []
+      ],
+      "actual": [
+        [],
+        []
+      ],
+      "passed": true
+    },
+    {
+      "case": "lengthening after a cut",
+      "expected": [
+        [
+          "blur"
+        ],
+        []
+      ],
+      "actual": [
+        [
+          "blur"
+        ],
+        []
+      ],
+      "passed": true
+    }
+  ]
+}

@@ -320,14 +320,26 @@ async function brief(vid, isCurrent = () => true) {
   const drawSeg = () => seg.replaceChildren(...[[null, "Your default"], ...SHAPES.filter(([v]) => f.video || v !== "source").map(([v]) => [v, v === "source" ? "Source" : RATIO[v]])]
     .map(([v, t]) => h("button", { type: "button", "aria-pressed": String(f.size === v), onclick: () => { f.size = v; drawSeg(); } }, t)));
   drawSeg();
+  const memoryHint = h("details", { class: "brief-memory", hidden: true });
   let hintTimer;
   let hintSeq = 0;
   const loadHint = () => {
     clearTimeout(hintTimer);
     const seq = ++hintSeq;
+    memoryHint.hidden = true;
+    lengthHint.textContent = shapeHint.textContent = "";
+    if (!f.lengthTouched && f.video) {
+      lengthInput.value = f.length = 45;
+      drawChips();
+    }
     hintTimer = setTimeout(async () => {
       const def = await api(`defaults?purpose=${encodeURIComponent(f.purpose)}`).catch(() => ({}));
       if (!isCurrent() || seq !== hintSeq) return;
+      if (def.rules?.length) {
+        memoryHint.replaceChildren(h("summary", {}, plural(def.rules.length, "saved rule") + " in the agent brief"),
+          h("ul", {}, def.rules.map(text => h("li", {}, text))));
+        memoryHint.hidden = false;
+      }
       const at = def.group && def.group !== "every clip" ? `for ${def.group}` : "for this purpose";
       shapeHint.textContent = !f.video && (!def.size || def.size === "source") ? "New scenes default to 16:9." : def.size ? `Your default ${at}: ${shape(def.size)}, kept from a review.`
         : "Uses the source aspect ratio.";
@@ -405,7 +417,7 @@ async function brief(vid, isCurrent = () => true) {
       oninput: (e) => { f.purpose = e.target.value; loadHint(); },
     }),
     h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
-    h("span", { class: "hint" }, "Preferences are grouped by audience and purpose."))),
+    h("span", { class: "hint" }, "Preferences are grouped by audience and purpose.")), memoryHint),
   h("section", { class: "brief-output", "aria-label": "Output" },
   h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Length in seconds"), h("div", { class: "inline" }, lengthInput, chips), lengthHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "How many clips"), count,
@@ -417,205 +429,325 @@ async function brief(vid, isCurrent = () => true) {
   return () => clearTimeout(hintTimer);
 }
 
-// ---------- what framx remembers ----------
-async function remembers(_, isCurrent = () => true) {
+// ---------- memory ----------
+async function remembers(view, isCurrent = () => true) {
   topbar({ nav: "remembers" });
-  loading("What framx remembers", true);
+  loading("Memory", true);
   const d = await api("remembers");
   if (!isCurrent()) return;
   const p = d.profile;
-  const purposes = d.purposes || [];
-  const page = h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "What framx remembers"),
-    h("p", {}, "What you kept after reviews, reference cuts, revision examples and rules, by platform. It stays on this Mac. Forget anything, and later edits stop using it."))));
-  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Edit cost per review"),
-    h("span", { class: "muted" }, "how much you changed by hand; it should fall as framx learns")), costChart(d.edits, d.proposals)));
-  const act = (label, path, ids, done) => h("button", {
-    class: "quiet small",
-    onclick: async () => {
-      try { for (const id of ids) await api(path, { id }); toast(done); if (isCurrent()) route(); }
-      catch (err) { toast(err.message, true); }
-    },
-  }, label);
-  const row = (k, text, sub, ...buttons) => h("div", { class: "item" }, h("span", { class: "k" }, k),
-    h("span", {}, text, sub ? h("span", { class: "for" }, sub) : null), h("span", { class: "row-actions" }, buttons));
-  const section = (title, count, rows, empty, extraHead = null, beforeList = null) => h("section", { class: "section" },
-    h("div", { class: "section-head" }, h("h2", {}, title), h("span", { class: "muted" }, String(count)), extraHead),
-    beforeList,
-    rows.length ? h("div", { class: "items panel", style: { padding: "0 16px" } }, rows) : h("p", { class: "muted small" }, empty));
-
-  const purposeList = h("datalist", { id: "remember-purposes" }, purposes.map((x) => h("option", { value: x })));
-  page.append(purposeList);
-
-  // Reference cuts & revision examples
-  const examples = d.examples || [];
-  let importOpen = false;
-  let importPath = "";
-  const importForm = h("form", { class: "panel card-pad inline-form", hidden: true });
-  const importBtn = h("button", {
-    type: "button", class: "quiet small",
-    onclick: () => { importOpen = !importOpen; importForm.hidden = !importOpen; },
-  }, icon("plus"), "Add reference clip…");
-  const fileLabel = h("span", { class: "small muted" }, "No file chosen yet.");
-  const pickRef = h("button", {
-    type: "button", class: "small",
-    onclick: async () => {
-      pickRef.disabled = true;
-      try {
-        const r = await api("pick", { kind: "reference" });
-        const picked = r.files?.[0];
-        if (picked) { importPath = picked.path; fileLabel.textContent = picked.name; saveRef.disabled = false; }
-      } catch (err) { toast(err.message, true); }
-      pickRef.disabled = false;
-    },
-  }, icon("file"), "Choose a video…");
-  const refPurpose = h("input", { type: "text", list: "remember-purposes", placeholder: "LinkedIn reel for managers", "aria-label": "Purpose" });
-  const refNote = h("input", { type: "text", placeholder: "Why this clip works (optional)", "aria-label": "Why this clip works" });
-  const saveRef = h("button", { type: "submit", class: "primary small", disabled: true }, "Save reference");
-  importForm.append(
-    h("div", { class: "field-row" }, pickRef, fileLabel),
-    h("div", { class: "two" },
-      h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose"), refPurpose),
-      h("label", { class: "field" }, h("span", { class: "field-label" }, "Note"), refNote)),
-    h("div", { class: "inline" }, saveRef, h("span", { class: "hint" }, "Indexes the clip locally on this Mac to learn its hook, pacing and structure.")));
-  importForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!importPath) return;
-    saveRef.disabled = true;
-    saveRef.textContent = "Indexing…";
-    try {
-      await api("examples", { path: importPath, purpose: refPurpose.value.trim(), note: refNote.value.trim() });
-      toast("Saved reference clip.");
-      if (isCurrent()) route();
-    } catch (err) {
-      toast(err.message, true);
-      if (isCurrent()) {
-        saveRef.disabled = false;
-        saveRef.textContent = "Save reference";
-      }
-    }
-  });
-  const at = (r) => (r.group === "every clip" ? "for every clip" : `for ${r.group}`);
-  const exampleRows = examples.map((x) => {
-    if (x.example_kind === "cut") {
-      const name = x.name || (x.output ? x.output.split("/").pop() : "Clip");
-      const meta = [x.duration ? secs(x.duration) : null, x.size ? shape(x.size) : null, x.imported ? "imported" : null].filter(Boolean).join(", ");
-      const head = x.clip_id
-        ? [h("a", { href: `#/clip/${x.clip_id}` }, name), meta ? ` (${meta})` : ""]
-        : [`${name}${meta ? ` (${meta})` : ""}`];
-      const dig = x.digest || {};
-      const quote = dig.mode === "speech" ? (dig.opening ? `“${dig.opening}”` : "") : (dig.summary || "");
-      const body = h("span", {}, ...head,
-        quote ? h("span", { class: "example-quote" }, quote) : null,
-        x.note ? h("span", { class: "example-quote" }, `Note: ${x.note}`) : null);
-      return row(x.id, body, `Reference cut, ${at(x)}`, act("Forget", "forget", [x.id], `Forgot ${x.id}.`));
-    }
-    const title = x.instruction ? `Revision: “${x.instruction}”` : "Revision example";
-    const span = x.seconds?.before != null && x.seconds?.after != null ? `${secs(x.seconds.before)} -> ${secs(x.seconds.after)}` : "";
-    const detail = (x.highlights || []).slice(0, 2).join("; ");
-    const body = h("span", {}, title,
-      detail ? h("span", { class: "example-quote" }, detail) : null);
-    return row(x.id, body, [span, at(x)].filter(Boolean).join(", "), act("Forget", "forget", [x.id], `Forgot ${x.id}.`));
-  });
-  page.append(section("Reference cuts and examples", exampleRows.length, exampleRows,
-    "None yet. Mark a clip as a reference in the editor, keep a revision after saving, or import a finished clip you like.",
-    importBtn, importForm));
-
-  const defaults = (d.defaults || []).map((x) => row(x.id, x.text, x.sub,
-    act("Forget", "forget", x.ids, x.field === "length" ? `Forgot the length ${x.sub.split(",")[0]}.` : `Forgot ${x.id}.`)));
-  const rules = p.rules.filter((r) => r.active);
-  const tentative = p.rules.filter((r) => !r.active);
-  page.append(section("Settings by platform", defaults.length, defaults,
-    "None yet. When you change a clip's shape, fill, captions, end card, beat snapping or length in a review, framx offers to keep it for that platform."));
-
-  // Rules with inline add form
-  let ruleOpen = false;
-  const ruleForm = h("form", { class: "panel card-pad inline-form", hidden: true });
-  const addRuleBtn = h("button", {
-    type: "button", class: "quiet small",
-    onclick: () => { ruleOpen = !ruleOpen; ruleForm.hidden = !ruleOpen; if (ruleOpen) ruleText.focus(); },
-  }, icon("plus"), "Add rule");
-  const rulePurpose = h("input", { type: "text", list: "remember-purposes", placeholder: "LinkedIn reel (blank for every clip)", "aria-label": "Purpose" });
-  const ruleText = h("input", { type: "text", placeholder: "Open on the main story and cut greetings.", "aria-label": "Rule" });
-  const saveRule = h("button", { type: "submit", class: "primary small" }, "Remember");
-  ruleForm.append(
-    h("div", { class: "two" },
-      h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose"), rulePurpose),
-      h("label", { class: "field" }, h("span", { class: "field-label" }, "Rule"), ruleText)),
-    h("div", {}, saveRule));
-  ruleForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!ruleText.value.trim()) return;
-    saveRule.disabled = true;
-    try {
-      await api("rules", { text: ruleText.value.trim(), purpose: rulePurpose.value.trim() });
-      toast("Rule saved.");
-      if (isCurrent()) route();
-    } catch (err) {
-      toast(err.message, true);
-      if (isCurrent()) saveRule.disabled = false;
-    }
-  });
-  page.append(section("Rules", rules.length, rules.map((r) => row(r.id, r.text,
-    `${at(r)}, ${r.confirmed || !r.support ? "you confirmed it" : `seen in ${plural(r.videos, "video")}`}`,
-    act("Forget", "forget", [r.id], `Forgot ${r.id}.`))),
-    "None yet. Rules come from your notes, from what you confirm with the agent, and from changes you make in two different videos.",
-    addRuleBtn, ruleForm));
-
-  // Suggestions, tentative rules, and recurring check lessons
-  const suggestions = d.suggestions || [];
-  const lessons = d.lessons || [];
-  const suggestionRows = [
-    ...suggestions.map((s) => {
-      const keepSug = s.kind === "notice" ? null : h("button", {
-        class: "quiet small",
-        onclick: async () => {
-          try {
-            if (s.kind === "length") await api("answer", { purpose: s.purpose, seconds: s.seconds });
-            else await api("keep", { items: [s.item] });
-            toast("Kept for future clips.");
-            if (isCurrent()) route();
-          } catch (err) { toast(err.message, true); }
-        },
-      }, "Keep");
-      const dismissSug = h("button", {
-        class: "quiet small",
-        onclick: async () => {
-          try { await api("suggestions/dismiss", { key: s.key }); toast("Dismissed."); if (isCurrent()) route(); }
-          catch (err) { toast(err.message, true); }
-        },
-      }, "Dismiss");
-      return row("pat", s.label, s.evidence, keepSug, dismissSug);
-    }),
-    ...tentative.map((r) => row(r.id, r.text,
-      `${at(r)}, seen in one video so far: not used until another review shows it, or you keep it`,
-      act("Keep", "confirm", [r.id], `Kept ${r.id}: it applies from now on.`),
-      act("Forget", "forget", [r.id], `Forgot ${r.id}.`))),
-    ...lessons.map((l) => row("chk", `Check pattern: ${l.label}`,
-      `left unfixed in ${l.left} of ${plural(l.found, "video")}${l.pattern ? ", agent warned before planning" : ""}`)),
+  const rules = p.rules.filter(r => r.active || r.paused);
+  const tentative = p.rules.filter(r => !r.active && !r.paused);
+  const sections = [
+    ["saved", "Saved", "bookmark", rules.length + d.defaults.length + p.glossary.length],
+    ["suggestions", "Suggestions", "bulb", d.suggestions.length + tentative.length],
+    ["references", "References", "film", d.examples.length],
+    ["activity", "Activity", "history", d.edits.length],
   ];
-  if (suggestionRows.length) {
-    page.append(section("Suggestions and checks", suggestionRows.length, suggestionRows, ""));
+  const section = sections.find(s => s[0] === view) || sections[0];
+  const nav = h("nav", { class: "mem-nav", "aria-label": "Memory sections" },
+    sections.map(([id, title, glyph, count]) => h("a", {
+      href: id === "saved" ? "#/remembers" : "#/remembers/" + id,
+      "aria-current": section[0] === id ? "page" : null,
+    }, icon(glyph), title, h("span", { class: "num" }, String(count)))));
+  const main = h("div", { class: "mem-content" });
+  const page = h("div", { class: "page memory" },
+    h("div", { class: "page-head" }, h("h1", {}, "Memory"),
+      h("p", {}, "Manage the preferences framx uses on your next edit.")),
+    h("div", { class: "mem-layout" },
+      h("aside", {}, nav, h("details", { class: "mem-info" }, h("summary", {}, "How memory works"),
+        h("p", {}, "Preferences and review history are stored on this Mac. Relevant preferences can be shared with your editing agent."),
+        h("p", {}, "Your brief takes priority. A rule inferred from a review needs your approval or support from two different videos. Suggested settings always need approval."),
+        h("p", {}, "Pausing a rule leaves it here for later. Forgetting a preference removes it from future edits. Review history is kept separately."))),
+      main),
+    h("datalist", { id: "remember-purposes" }, d.purposes.map(value => h("option", { value }))));
+  const rows = [];
+  let busy = false;
+  const paths = ids => [...new Set(ids || [])].map(id => d.evidence?.[id]).filter(Boolean);
+  const link = x => x.clip_id ? h("a", { href: "#/clip/" + x.clip_id }, x.name) : x.name;
+  function proof(ids) {
+    const list = paths(ids);
+    if (!list.length) return null;
+    return h("details", { class: "mem-proof" }, h("summary", {}, plural(list.length, "review")),
+      list.map(x => h("div", {}, link(x), h("span", { class: "num" }, x.time))));
   }
-  const accepted = (d.accepted || []).map((x) => row(x.id, x.clip_id ? h("a", { href: `#/clip/${x.clip_id}` }, x.text) : x.text,
-    x.scope === "purpose" ? "the check lists it as accepted in later clips like this" : "for that render only",
-    act("Forget", "forget", [x.id], `Forgot ${x.id}. The check lists the problem again.`)));
-  if (accepted.length) page.append(section("Problems you accepted", accepted.length, accepted, ""));
-  page.append(section("Spellings", p.glossary.length, p.glossary.map((g) => row(g.id, `Spell “${g.term}”`, "in every video",
-    act("Forget", "forget", [g.id], `Forgot ${g.id}.`))),
-    "None yet. Fix a caption word in a review and framx offers to keep the spelling."));
+  async function save(button, path, body, message, focusKey) {
+    if (busy || !isCurrent()) return;
+    busy = button.disabled = true;
+    try {
+      await api(path, body);
+      if (!isCurrent()) return;
+      const y = window.scrollY, here = location.hash;
+      const query = main.querySelector("input[type=search]")?.value;
+      const group = main.querySelector(".mem-filter select")?.value;
+      toast(message);
+      await route();
+      if (location.hash !== here) return;
+      const search = document.querySelector(".mem-filter input");
+      const scope = document.querySelector(".mem-filter select");
+      if (search && (query || group)) {
+        search.value = query || "";
+        if (scope && [...scope.options].some(o => o.value === group)) scope.value = group;
+        search.oninput();
+      }
+      const item = [...document.querySelectorAll(".mem-row:not([hidden])")].find(el => el.dataset.key === focusKey);
+      (item || document.querySelector(".mem-content h2"))?.focus({ preventScroll: true });
+      window.scrollTo(0, y);
+    } catch (err) {
+      if (isCurrent()) toast(err.message, true);
+    } finally {
+      busy = button.disabled = false;
+    }
+  }
+  const action = (label, path, body, message, key) => h("button", { type: "button", class: "quiet",
+    onclick: e => save(e.currentTarget, path, body, message, key) }, label);
+  const ruleAction = (rule, label, op, message) => action(label, "rules/" + rule.id,
+    { action: op, version: rule.version }, message, rule.id);
+  function forget(x) {
+    const button = h("button", { type: "button", class: "quiet", onclick: () => {
+      const group = button.parentElement;
+      const cancel = h("button", { class: "quiet", onclick: () => { group.replaceChildren(...old); button.focus(); } }, "Cancel");
+      const old = [...group.childNodes];
+      const remove = x.version ? ruleAction(x, "Forget now", "forget", "Rule removed.")
+        : action("Forget now", "forget", x.ids ? { ids: x.ids } : { id: x.id }, "Removed from memory.");
+      remove.className = "remove-memory";
+      group.replaceChildren(cancel, remove);
+      cancel.focus();
+    } }, "Forget");
+    return button;
+  }
+  function row({ key, title, info, group, reviews, actions, image, paused }) {
+    const item = h("article", { class: "mem-row", "data-key": key, tabindex: -1 },
+      image, h("div", { class: "mem-summary" }, h("div", { class: "mem-title" }, title),
+        h("div", { class: "mem-meta" }, paused ? h("span", { class: "paused" }, "Paused") : null,
+          group ? h("span", { class: "scope" }, group === "every clip" ? "Every clip" : group) : null, info, proof(reviews))),
+      actions?.length ? h("div", { class: "mem-actions" }, actions) : null);
+    rows.push({ item, group, text: item.querySelector(".mem-summary").textContent.toLowerCase() });
+    return item;
+  }
+  function list(title, items, { closed = false } = {}) {
+    if (!items.length) return;
+    const header = h(closed ? "summary" : "h3", {}, title, h("span", { class: "num" }, String(items.length)));
+    main.append(h(closed ? "details" : "section", { class: "mem-group" }, header, h("div", { class: "mem-list" }, items)));
+  }
+  function empty(title, body) {
+    main.append(h("div", { class: "mem-empty" }, icon(section[2]), h("h3", {}, title), h("p", {}, body)));
+  }
+  const head = h("div", { class: "mem-head" }, h("h2", { tabindex: -1 }, {
+    saved: "Preferences", suggestions: "Suggestions", references: "Reference cuts", activity: "Review activity",
+  }[section[0]]));
+  main.append(head);
+
+  function ruleForm(rule, trigger, initial = false) {
+    const purpose = h("input", { type: "text", list: "remember-purposes", maxlength: 200,
+      placeholder: "Every clip", value: rule?.purpose || "" });
+    const text = h("textarea", { rows: 3, required: true, maxlength: 500,
+      placeholder: "Describe a choice you want framx to repeat.", value: rule?.text || "" });
+    const submit = h("button", { type: "submit", class: "primary", disabled: true }, rule ? "Save changes" : "Save rule");
+    const close = () => {
+      if (busy) return;
+      form.remove();
+      if (trigger) {
+        main.querySelectorAll("[inert]").forEach(el => el.inert = false);
+        trigger.hidden = false;
+        trigger.focus();
+      }
+    };
+    const validate = () => {
+      submit.disabled = !text.value.trim() || busy;
+      form.dataset.dirty = String(text.value !== (rule?.text || "") || purpose.value !== (rule?.purpose || ""));
+    };
+    const form = h("form", { class: "mem-form", oninput: validate,
+      onkeydown: e => {
+        if (e.key === "Escape" && !initial) { e.preventDefault(); close(); }
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !submit.disabled) form.requestSubmit();
+      },
+      onsubmit: e => {
+        e.preventDefault();
+        if (!text.value.trim()) return;
+        save(submit, rule ? "rules/" + rule.id : "rules", { text: text.value.trim(), purpose: purpose.value.trim(),
+          action: "edit", version: rule?.version }, rule?.paused ? "Changes saved. Rule still paused." : "Rule saved.", rule?.id);
+      } },
+      h("h3", {}, rule ? "Edit rule" : initial ? "Save your first editing rule" : "New rule"),
+      h("label", { class: "field" }, h("span", { class: "field-label" }, "Rule"), text),
+      initial ? h("div", { class: "mem-starters" }, [
+        ["Opening", "Start on the strongest line and cut the greeting."],
+        ["Audio", "Keep dialogue clear and lower music under speech."],
+        ["Ending", "End on the last shot without a title card."],
+      ].map(([label, example]) => h("button", { type: "button", onclick: () => {
+        text.value = [text.value.trim(), example].filter(Boolean).join(" ").slice(0, 500);
+        validate(); text.focus();
+      } }, icon("plus"), label))) : null,
+      h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose (optional)"), purpose,
+        h("span", { class: "hint" }, "Name a platform or audience to limit where the rule applies.")),
+      h("div", { class: "mem-actions" }, !initial ? h("button", { type: "button", class: "quiet", onclick: close }, "Cancel") : null, submit));
+    if (trigger) {
+      trigger.hidden = true;
+      // Keep a second action from redrawing the list while a rule is being edited.
+      main.querySelectorAll(".mem-head, .mem-filter, .mem-row > .mem-actions").forEach(el => el.inert = true);
+    }
+    validate();
+    return form;
+  }
+
+  function renderRule(r) {
+    const edit = h("button", { class: "quiet", onclick: () => {
+      const item = edit.closest(".mem-row");
+      item.append(ruleForm(r, edit));
+      item.querySelector("textarea").focus();
+    } }, "Edit");
+    const active = r.active || r.paused;
+    const control = !active ? ruleAction(r, "Keep", "confirm", "Rule confirmed.")
+      : r.paused ? ruleAction(r, "Resume", "resume", "Rule resumed.") : ruleAction(r, "Pause", "pause", "Rule paused.");
+    return row({ key: r.id, title: r.text, group: r.group, paused: r.paused, reviews: r.support,
+      info: r.stated ? (r.from === "note" ? "Added by you" : "Confirmed") :
+        r.active ? "From repeated edits" : r.paused ? null : "Awaiting confirmation",
+      actions: [control, edit, forget(r)] });
+  }
+
+  if (section[0] === "saved") {
+    if (section[3]) {
+      const create = h("button", { class: "primary", onclick: () => {
+        const form = ruleForm(null, create);
+        head.after(form);
+        form.querySelector("textarea").focus();
+      } }, icon("plus"), "Add rule");
+      head.append(create);
+    } else {
+      main.append(ruleForm(null, null, true));
+    }
+    list("Rules", rules.slice().reverse().map(renderRule));
+    list("Settings", d.defaults.map(x => row({ key: x.id, title: x.text, group: x.group,
+      reviews: p.defaults.filter(v => x.ids.includes(v.id)).flatMap(v => v.support || [v.edit]),
+      info: x.field === "length" ? x.sub.split(", ").slice(1).join(", ") : null, actions: [forget(x)] })));
+    list("Spellings", p.glossary.map(x => row({ key: x.id, title: x.term, info: x.was ? "Corrected from " + x.was : "All captions",
+      group: "every clip", reviews: [x.edit], actions: [forget(x)] })));
+  } else if (section[0] === "suggestions") {
+    const suggestion = s => {
+      const decide = (label, op, message) => action(label, "suggestions/decide",
+        { key: s.key, version: s.version, action: op }, message, s.key);
+      return row({ key: s.key, title: s.label, group: s.group, info: s.evidence, reviews: s.reviews,
+        actions: s.dismissed ? [decide("Restore", "restore", "Suggestion restored.")] : [
+          s.kind !== "notice" ? decide("Keep", "keep", "Saved to preferences.") : null,
+          decide("Dismiss", "dismiss", "Suggestion dismissed.")] });
+    };
+    main.append(h("p", { class: "muted" }, "Review patterns across different videos. Keep only the choices you want to repeat."));
+    list("From your edits", d.suggestions.map(suggestion));
+    list("Proposed rules", tentative.map(renderRule));
+    if (!section[3]) empty("You’re caught up", "Repeated changes to different source videos will appear here for review.");
+    list("Dismissed", (d.dismissed || []).map(suggestion), { closed: true });
+  } else if (section[0] === "references") {
+    referenceForm();
+    list("Saved examples", d.examples.slice().reverse().map(x => {
+      const cut = x.example_kind === "cut";
+      const title = cut ? link({ ...x, name: x.name || x.output?.split("/").pop() || "Clip" }) : x.instruction || "Revision";
+      const detail = cut ? x.note || x.digest?.opening || x.digest?.summary : (x.highlights || []).slice(0, 2).join(" · ");
+      const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && "Imported"].filter(Boolean).join(" · ")
+        : x.seconds?.before != null ? secs(x.seconds.before) + " → " + secs(x.seconds.after) : "Revision example";
+      return row({ key: x.id, title: [title, detail ? h("p", {}, detail) : null], group: x.group, info,
+        image: x.clip_id ? h("img", { src: "/api/clips/" + x.clip_id + "/thumb", alt: "", loading: "lazy" }) : null,
+        actions: [forget(x)] });
+    }));
+    if (!d.examples.length) empty("Give your agent an example", "Import a finished video or choose Use as reference in the editor. Add a note about its pacing, framing or sound.");
+  } else {
+    if (d.edits.length) main.append(costChart(d.edits.slice(-40), d.proposals));
+    else empty("No manual reviews yet", "After you edit and save a clip, you’ll see what changed here.");
+    list("Recurring checks", d.lessons.map(x => row({ title: x.label,
+      info: "Unresolved in " + x.left + " of " + plural(x.found, "video") + (x.pattern ? " · Shown to the agent" : "") })));
+    list("Accepted findings", d.accepted.map(x => row({ key: x.id, title: x.clip_id ? h("a", { href: "#/clip/" + x.clip_id }, x.text) : x.text,
+      info: x.scope === "purpose" ? "Applies to similar clips" : "Only for this render", actions: [forget(x)] })));
+    list("Recent reviews", d.edits.slice(-40).reverse().map(x => row({ key: x.id, title: link(x),
+      info: [x.time, x.purpose, "Edit cost " + x.cost.total].filter(Boolean).join(" · ") })));
+  }
+
+  if (rows.length) {
+    const search = h("input", { type: "search", placeholder: "Search " + section[1].toLowerCase(), "aria-label": "Search memory" });
+    const groups = [...new Set(rows.map(x => x.group).filter(Boolean))].sort();
+    const scope = h("select", { "aria-label": "Filter by purpose" }, h("option", { value: "" }, "All purposes"),
+      groups.map(g => h("option", { value: g }, g === "every clip" ? "Every clip" : g)));
+    const none = h("p", { class: "muted", hidden: true, role: "status" }, "No matching items.");
+    const filter = () => {
+      let matched = 0;
+      for (const r of rows) {
+        r.item.hidden = !!((scope.value && r.group !== scope.value) || !r.text.includes(search.value.trim().toLowerCase()));
+        if (!r.item.hidden) matched++;
+      }
+      for (const group of main.querySelectorAll(".mem-group")) {
+        group.hidden = !group.querySelector(".mem-row:not([hidden])");
+        if (!group.hidden && search.value && group.tagName === "DETAILS") group.open = true;
+      }
+      none.hidden = !!matched;
+    };
+    search.oninput = scope.onchange = filter;
+    head.after(h("div", { class: "mem-filter" }, h("label", {}, icon("search"), search), groups.length ? scope : null), none);
+  }
   $("view").replaceChildren(page);
+  const dirty = () => !!main.querySelector(".mem-form[data-dirty=true]");
+  const onLeave = e => { if (dirty()) e.preventDefault(); };
+  addEventListener("beforeunload", onLeave);
+  const cleanupMemory = () => removeEventListener("beforeunload", onLeave);
+  cleanupMemory.canLeave = () => !dirty() || confirm("Discard the unsaved rule?");
+  return cleanupMemory;
+
+  function referenceForm() {
+    let importOpen = false;
+    let importPath = "";
+    const importForm = h("form", { class: "mem-form", hidden: true });
+    const importBtn = h("button", {
+      type: "button", class: "primary",
+      onclick: () => { importOpen = !importOpen; importForm.hidden = !importOpen;
+        importBtn.classList.toggle("primary", !importOpen);
+        importBtn.textContent = importOpen ? "Cancel" : "Add reference clip…";
+        if (importOpen) pickRef.focus(); },
+    }, icon("plus"), "Add reference clip…");
+    const fileLabel = h("span", { class: "small muted" }, "No file chosen yet.");
+    const pickRef = h("button", {
+      type: "button", class: "small",
+      onclick: async () => {
+        pickRef.disabled = true;
+        try {
+          const r = await api("pick", { kind: "reference" });
+          const picked = r.files?.[0];
+          if (picked) { importPath = picked.path; fileLabel.textContent = picked.name; saveRef.disabled = false; }
+        } catch (err) { toast(err.message, true); }
+        pickRef.disabled = false;
+      },
+    }, icon("file"), "Choose a video…");
+    const refPurpose = h("input", { type: "text", list: "remember-purposes", placeholder: "LinkedIn reel for managers", "aria-label": "Purpose" });
+    const refNote = h("input", { type: "text", placeholder: "Why this clip works (optional)", "aria-label": "Why this clip works" });
+    const saveRef = h("button", { type: "submit", class: "primary small", disabled: true }, "Save reference");
+    importForm.append(
+      h("div", { class: "field-row" }, pickRef, fileLabel),
+      h("div", { class: "two" },
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose"), refPurpose),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, "Note"), refNote)),
+      h("div", { class: "inline" }, saveRef, h("span", { class: "hint" }, "Indexes the clip locally on this Mac to learn its hook, pacing and structure.")));
+    importForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!importPath) return;
+      saveRef.disabled = true;
+      saveRef.textContent = "Indexing…";
+      try {
+        await api("examples", { path: importPath, purpose: refPurpose.value.trim(), note: refNote.value.trim() });
+        toast("Saved reference clip.");
+        if (isCurrent()) route();
+      } catch (err) {
+        toast(err.message, true);
+        if (isCurrent()) {
+          saveRef.disabled = false;
+          saveRef.textContent = "Save reference";
+        }
+      }
+    });
+    head.append(importBtn);
+    main.append(importForm);
+  }
 }
 
 function costChart(rows, propStats) {
   if (!rows.length) return h("p", { class: "muted small" }, "No reviews yet. Change a clip and save it, and the cost of each review shows here.");
-  const W = 640, H = 180, L = 36, B = 24;
-  const max = Math.max(...rows.map((r) => r.cost.total), 1);
-  const slot = (W - L - 8) / rows.length;
-  const gap = slot > 6 ? 4 : slot > 2 ? 1 : 0;
-  const bw = Math.min(28, Math.max(1, slot - gap));
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", `Edit cost of ${rows.length} reviews, latest ${rows[rows.length - 1].cost.total}`);
   const add = (tag, attrs, text) => {
@@ -624,25 +756,37 @@ function costChart(rows, propStats) {
     if (text !== undefined) n.textContent = text;
     svg.append(n);
   };
-  add("line", { x1: L, x2: W, y1: H - B, y2: H - B, class: "axis" });
-  for (const v of [0, Math.round(max / 2), max]) {
-    add("text", { x: L - 6, y: H - B - (v / max) * (H - B - 12) + 4, "text-anchor": "end" }, String(v));
-  }
-  rows.forEach((r, i) => {
-    const x = L + 6 + i * (bw + gap);
-    const bh = Math.max(2, (r.cost.total / max) * (H - B - 12));
-    add("rect", { x, y: H - B - bh, width: bw, height: bh, rx: 3, class: `bar${i === rows.length - 1 ? " last" : ""}` });
-    if (rows.length <= 16 || i % Math.ceil(rows.length / 16) === 0) {
-      add("text", { x: x + bw / 2, y: H - 8, "text-anchor": "middle" }, String(i + 1));
+  // Plot in CSS pixels so labels stay readable on phones and bars span the panel.
+  new ResizeObserver(([entry]) => {
+    const W = Math.round(entry.contentRect.width);
+    if (!W) return;
+    svg.replaceChildren();
+    svg.setAttribute("viewBox", `0 0 ${W} 180`);
+    const H = 180, L = 36, B = 24;
+    const max = Math.max(...rows.map((r) => r.cost.total), 1);
+    const slot = (W - L - 8) / rows.length;
+    const gap = slot > 6 ? 4 : slot > 2 ? 1 : 0;
+    const bw = Math.min(28, Math.max(1, slot - gap));
+    add("line", { x1: L, x2: W, y1: H - B, y2: H - B, class: "axis" });
+    for (const v of new Set([0, Math.round(max / 2), max])) {
+      add("text", { x: L - 6, y: H - B - (v / max) * (H - B - 12) + 4, "text-anchor": "end" }, String(v));
     }
-  });
+    rows.forEach((r, i) => {
+      const x = L + (i + 0.5) * slot - bw / 2;
+      const bh = Math.max(2, (r.cost.total / max) * (H - B - 12));
+      add("rect", { x, y: H - B - bh, width: bw, height: bh, rx: 3, class: `bar${i === rows.length - 1 ? " last" : ""}` });
+      if (i % Math.max(1, Math.ceil(32 / slot)) === 0) {
+        add("text", { x: x + bw / 2, y: H - 8, "text-anchor": "middle" }, String(i + 1));
+      }
+    });
+  }).observe(svg);
   const last = rows[rows.length - 1];
   const avg = (xs) => Math.round(xs.reduce((a, b) => a + b.cost.total, 0) / xs.length);
   const trend = rows.length >= 6 ? ` First 3 averaged ${avg(rows.slice(0, 3))}, latest 3 averaged ${avg(rows.slice(-3))}.` : "";
-  const props = propStats?.total ? ` Proposed edits accepted: ${propStats.accepted} of ${propStats.total}.` : "";
+  const props = propStats?.total ? ` You accepted ${propStats.accepted} of ${propStats.total} proposals.` : "";
   return h("div", { class: "chart panel card-pad" }, svg, h("p", { class: "small muted num" },
-    `Latest: ${last.cost.total} (${plural(last.cost.words, "word")} of speech, ${plural(last.cost.settings, "setting")}, ${plural(last.cost.spellings, "caption word")}) on ${last.name}.${trend}${props} `,
-    "The cost counts words of speech you added or removed, settings you changed and caption words you fixed."));
+    `Latest edit cost ${last.cost.total} (${plural(last.cost.words || 0, "word")} of speech, ${plural(last.cost.settings || 0, "setting")}, ${plural(last.cost.spellings || 0, "caption word")}) on ${last.name}.${trend}${props} `,
+    "Edit cost counts changes to speech, captions, settings and timeline items."));
 }
 
 // ---------- settings ----------

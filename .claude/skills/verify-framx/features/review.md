@@ -61,3 +61,12 @@ In a host that supports MCP Apps, `review` also returns a card ([`review-card.ht
 2. With a planted level change, the first excerpt should contain the sustained audio violation. Check **Before** and **After**, **Next**, **Previous**, **Full video** and **Back to changes** by keyboard. On a comparable edit choose **Play A/B**. Confirm the same segment plays on both sides before advancing. Pick a topic and return to **All changes**. A deletion opens on **Before**. A missing common clock opens a full review.
 3. **Use this cut** stays disabled when protections fail or are uncertain. Open **Request a repair** and try a failed reply, then a repair that restores the original audio. The earlier attempt survives a failed reply. Successful repair starts again from the original.
 4. Choose **Keep my draft** and check Undo. Then accept a clean proposal, reopen the clip and check the movie, captions, words and history. A question needs only its answer. A suggested preference requires **Keep preference**.
+
+## Memory
+
+Use a temporary profile. Run `node tests/memory_browser.cjs` with the framx environment active. Set `FRAMX_MEMORY_PROOF` to an existing local directory for development captures.
+
+1. Open **Memory** and write the first rule from an example. Save by keyboard. Pause, edit and resume it. Verify only the new wording appears under the right purpose on **New clip**.
+2. In **Suggestions**, expand a review count. Check the underlying clip names. Dismiss a suggestion, restore it and keep it. On **Saved**, search and filter to find the result.
+3. Open **References** and check the import form. In **Activity**, check the cost chart against the latest review. Confirm the layout at 1440, 900, 390 and 320px.
+4. Try conflicting updates from two views. A stale version must fail. Cancel a removal, then confirm removal and reload. Check the stored result with `python -m unittest tests.test_memory tests.test_review_feedback`.

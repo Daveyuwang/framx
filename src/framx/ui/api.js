@@ -46,6 +46,8 @@ const ICONS = {
   film: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M5.5 3v10M10.5 3v10M2.5 8h11"/>',
   redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
   undo: '<path d="M3.5 6.5A5 5 0 1 1 3 10"/><path d="M3 3v3.5h3.5"/>',
+  history: '<path d="M2 7a6 6 0 1 1 1.2 4.7M2 3.5V7h3.5M8 5v3l2 1.5"/>',
+  bulb: '<path d="M6 12h4m-3 2h2M5.5 10C5.5 8.8 3.7 8 3.7 5.9a4.3 4.3 0 0 1 8.6 0c0 2.1-1.8 2.9-1.8 4.1"/>',
   bookmark: '<path d="M4.2 2.5h7.6v11l-3.8-2.5-3.8 2.5z"/>',
 };
 
@@ -134,16 +136,13 @@ export const go = (hash) => { location.hash = hash; };
 export function topbar({ nav, crumb, actions = [] }) {
   const links = [
     ["#/", "Home", "home"],
-    ["#/remembers", "What framx remembers", "remembers"],
+    ["#/remembers", "Memory", "remembers"],
     ["#/settings", "Settings", "settings"],
   ];
   $("top").replaceChildren(
     h("a", { class: "brand", href: "#/", "aria-label": "framx home" }, icon("mark"), "framx"),
     crumb ? h("div", { class: "crumb" }, crumb) : h("nav", { class: "nav", "aria-label": "Main" }, links.map(([href, text, id]) =>
-      h("a", { href, "aria-current": nav === id ? "page" : null, "aria-label": id === "remembers" ? text : null },
-        id === "remembers"
-          ? "Memory"
-          : text))),
+      h("a", { href, "aria-current": nav === id ? "page" : null }, text))),
     h("div", { class: "actions" }, actions),
   );
 }

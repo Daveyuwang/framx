@@ -230,13 +230,21 @@ def thumb(path: str, t: float) -> bytes:
 
 def remembers() -> dict:
     """The profile as the page shows it: typed defaults, rules, grounded examples, suggestions and check lessons."""
-    rows = [{"id": e["id"], "time": e["time"], "name": Path(e["output"]).name, "purpose": e.get("purpose"),
-             "cost": e["cost"]} for e in feedback.edits()]
-    sources = feedback.edit_sources()
-    prof = feedback.profile()
-    clip_ids = {c["output"]: c["id"] for c in clips()}
+    library = clips()
+    clip_ids = {c["output"]: c["id"] for c in library}
+    with feedback.locked():
+        prof = feedback.profile()
+        history = feedback.edits(include_chat=True, include_rejected=True)
+        suggestions = feedback.suggestions(include_dismissed=True, rows=history)
+    sources = {e["id"]: e.get("source") or e.get("output") for e in history if e.get("kind") != "proposal_rejected"}
+    evidence = {e["id"]: {"id": e["id"], "time": e.get("time"), "name": Path(e["output"]).name,
+                          "clip_id": clip_ids.get(e["output"]), "purpose": e.get("purpose")}
+                for e in history if e.get("output")}
+    rows = [{**evidence[e["id"]], "cost": e["cost"]} for e in history
+            if e["id"] in evidence and e.get("cost") and e.get("kind", "review") == "review"]
     for r in prof["rules"]:
-        r.update(active=feedback.active(r, sources), videos=feedback.videos_behind(r, sources))
+        r.update(version=feedback.memory_version(r), active=feedback.active(r, sources),
+                 videos=feedback.videos_behind(r, sources), stated=feedback.stated(r))
     for d in prof["defaults"]:
         d["group"] = feedback.where(d.get("purpose"))
     for r in prof["rules"]:
@@ -250,14 +258,16 @@ def remembers() -> dict:
                     "left": r["left"], "pattern": k in pats, "videos": r["videos"][-4:]}
                    for k, r in sorted(lessons.summary().items(), key=lambda kv: (-kv[1]["left"], -kv[1]["found"]))
                    if r["left"] > 0]
-    purposes = list(dict.fromkeys(p for p in [*(c.get("purpose") for c in clips()),
+    purposes = list(dict.fromkeys(p for p in [*(c.get("purpose") for c in library),
                                               *(r.get("purpose") for r in prof["rules"]),
                                               *(d.get("purpose") for d in prof["defaults"]),
                                               *(x.get("purpose") for x in prof["examples"])] if p))
     accepted = [{"id": x["id"], "text": feedback.describe(x), "scope": x["scope"], "clip_id": clip_ids.get(x["output"])}
                 for x in feedback.accepted()]
     return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows,
-            "examples": prof["examples"], "suggestions": feedback.suggestions(),
+            "examples": prof["examples"], "evidence": evidence,
+            "suggestions": [s for s in suggestions if not s["dismissed"]],
+            "dismissed": [s for s in suggestions if s["dismissed"]],
             "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes, "accepted": accepted}
 
 
@@ -711,7 +721,8 @@ def handler(app: App):
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
                 purpose = query.get("purpose", [None])[0]
-                return self.send_json({**feedback.defaults(purpose), "group": feedback.where(purpose)})
+                return self.send_json({**feedback.defaults(purpose), "group": feedback.where(purpose),
+                                       "rules": feedback.brief_rules(purpose)})
             if what == "remembers":
                 return self.send_json(remembers())
             if what == "keep" and post:
@@ -729,9 +740,16 @@ def handler(app: App):
                 return self.send_json({"example": item, "profile": feedback.profile()})
             if what == "rules" and post:
                 b = self.body()
+                if rid:
+                    feedback.change_rule(rid, b.get("version"), b.get("action"), b.get("text"), b.get("purpose"))
+                    return self.send_json({"ok": True})
                 item = feedback.remember(b.get("text") or "", purpose=b.get("purpose") or None,
                                          replaces=b.get("replaces") or (), confirmed=True, origin="note")
                 return self.send_json({"rule": item, "profile": feedback.profile()})
+            if what == "suggestions" and rid == "decide" and post:
+                b = self.body()
+                feedback.decide_suggestion(b.get("key"), b.get("version"), b.get("action"))
+                return self.send_json({"ok": True})
             if what == "suggestions" and rid == "dismiss" and post:
                 feedback.dismiss(self.body().get("key") or "")
                 return self.send_json({"ok": True})
@@ -742,7 +760,11 @@ def handler(app: App):
                 kept = feedback.answer(b.get("purpose"), b.get("edit"), b.get("text") or "", b.get("replaces") or (), b.get("seconds"))
                 return self.send_json({"kept": kept, "profile": feedback.profile()})
             if what == "forget" and post:
-                return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
+                b = self.body()
+                if "ids" in b:
+                    feedback.forget_defaults(b["ids"])
+                    return self.send_json({"ok": True})
+                return self.send_json({"said": feedback.forget(b["id"]), "profile": feedback.profile()})
             if what == "exceptions" and post:  # the user accepts a problem of a clip's check, or declines the agent's ask
                 b = self.body()
                 if b.get("action") not in ("accept", "decline"):
