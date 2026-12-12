@@ -200,23 +200,19 @@
   // ----- the host -----
   const post = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
   const notify = (method, params = {}) => post({ method, params });
-  const request = (method, params) => new Promise((resolve, reject) => {
+  const request = (method, params, wait = 8000) => new Promise((resolve, reject) => {
     const id = nextId++;
-    pending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("This chat did not answer in time."));
+    }, wait);
+    pending.set(id, { resolve, reject, timer });
     post({ id, method, params });
   });
-  // Some hosts draw the card but do not pass its requests on to framx: they refuse them or never answer.
-  // The card says so in its own words. Only framx's own errors are shown as framx wrote them.
-  async function act(args, wait = 8000) {
-    let timer;
-    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("framx did not answer.")), wait); });
-    const sent = request("tools/call", { name: "framx_app_action", arguments: args })
-      .catch(() => { throw new Error("This chat does not pass the card's requests to framx."); });
-    try {
-      const r = await Promise.race([sent, late]);
-      if (r?.isError) throw new Error(r.content?.[0]?.text || "framx could not do that.");
-      return r;
-    } finally { clearTimeout(timer); }
+  async function act(args, wait) {
+    const r = await request("tools/call", { name: "framx_app_action", arguments: args }, wait);
+    if (r?.isError) throw new Error(r.content?.[0]?.text || "framx could not do that.");
+    return r;
   }
 
   function applyContext(ctx) {
@@ -257,6 +253,7 @@
     if (m.method === undefined) {
       const waiting = pending.get(m.id);
       if (!waiting) return;
+      clearTimeout(waiting.timer);
       pending.delete(m.id);
       if (m.error) waiting.reject(new Error(m.error.message || "The app did not answer."));
       else waiting.resolve(m.result);
@@ -309,6 +306,7 @@
     const same = data?.clip && next?.clip && keyOf(data) === keyOf(next);
     if (next?.frames && next.clip) scrubs.set(keyOf(next), next.frames);
     if (!same) { at = null; done = null; note = null; }
+    else if (note?.url && next.editor_url) note.url = next.editor_url;
     data = next;
     asOf = Date.now();
     draw();
@@ -331,7 +329,7 @@
 
   // A save in the editor renders the clip again: read it afresh when the user comes back to the card.
   async function refresh() {
-    if (!data?.clip || done === "busy" || Date.now() - asOf < 4000) return;
+    if (!data?.clip || note?.opening || done === "busy" || Date.now() - asOf < 4000) return;
     asOf = Date.now();
     try {
       const r = await act({ action: "select", video: data.clip.output, eid: data.eid || undefined });
@@ -457,9 +455,11 @@
   function drawNote() {
     const said = JSON.stringify(note);
     if (noteLine.dataset.said !== said) {
+      const keepSelection = noteLine.contains(document.activeElement);
       noteLine.dataset.said = said;
       noteLine.replaceChildren(...[note?.text || null,
         note?.url ? h("input", { readonly: true, value: note.url, "aria-label": "Editor address", onfocus: (e) => e.target.select() }) : null].filter(Boolean));
+      if (keepSelection) noteLine.querySelector("input")?.focus({ preventScroll: true });
     }
     noteLine.className = `note${note?.bad ? " bad" : ""}`;
     return noteLine;
@@ -499,14 +499,28 @@
 
   // ----- what the buttons do -----
   async function openEditor() {
+    if (note?.opening || done === "busy") return;
+    const opening = note = { opening: true, text: "Opening the editor…", url: data.editor_url };
+    drawNote();
+    let sent = false;
     try {
-      const r = await request("ui/open-link", { url: data.editor_url });
-      if (r?.isError) throw new Error("declined");
-      if (note?.url) { note = null; draw(); }
-    } catch {
-      note = { text: "The link did not open. Copy this address into a browser:", url: data.editor_url };
-      draw();
-    }
+      if (caps.serverTools) {
+        // Hosts can block loopback links. Ask framx to launch the recorded clip on this Mac.
+        const r = await act({ action: "open", video: data.clip.output, eid: data.eid || undefined }, 4000);
+        if (note !== opening) return;
+        if (r?.structuredContent?.editor_url) data.editor_url = r.structuredContent.editor_url;
+        sent = !!r?.structuredContent?.opened;
+      } else {
+        const r = await request("ui/open-link", { url: data.editor_url }, 2500);
+        sent = !r?.isError;
+      }
+    } catch { /* A denied or unanswered request still leaves a working address. */ }
+    if (note !== opening) return;
+    note = {
+      text: sent ? "If the editor didn’t open, copy this address into your browser." : "Copy this address into your browser to open the editor.",
+      url: data.editor_url,
+    };
+    drawNote();
   }
 
   async function finishReview() {

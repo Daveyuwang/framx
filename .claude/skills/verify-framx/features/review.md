@@ -40,7 +40,8 @@ To verify the checks flow, start with a fresh sample before indexing it. Render 
 
 In a host that supports MCP Apps, `review` also returns a card ([`review-card.html`](../../../../src/framx/ui/review-card.html)). Check it in a real host: ask an agent there to call `review` on a rendered clip, and restart the agent's framx server first, since the server keeps the card it started with. In Claude's desktop app, check a changed card in a new session: the app keeps the card's page for the whole session.
 
-- **A host that passes the card's requests on.** Moving over the picture or the strip steps through the clip with a time label, **Open in editor** opens the app, and **Done reviewing** ends with "Review sent back to your agent."
+- **A host that passes the card's requests on.** Moving over the picture or the strip steps through the clip with a time label, **Open in editor** opens the app and shows the selectable address, and **Done reviewing** ends with "Review sent back to your agent."
+- Run `node tests/review_card.cjs` with Playwright and Chrome available. Test silent, refused and acknowledged link requests and both outcomes from the local launcher.
 - **Claude's desktop app, Code tab (seen 2026-12-06).** It draws the card but passes none of its requests to a local server such as framx (they fail with "IPC not available for MCP tool call"), and opens `https` links only. The strip is a still map of the cut, **Open in editor** shows the address to copy, and **Done reviewing** sends "I'm done reviewing <name>." to the chat. The editor still opens once, in the browser, from the `review` call itself.
 
 ## Gotchas

@@ -835,13 +835,22 @@ async def review(
 
 @tool(meta=APP_ONLY_META)
 def framx_app_action(
-    action: Literal["select", "done", "confirm", "forget"],
+    action: Literal["select", "open", "done", "confirm", "forget"],
     video: str | None = None,
     id: str | None = None,
     eid: str | None = None,
     scrub: bool = False,
 ) -> CallToolResult:
     """App-only callback for the framx Review MCP App card (hidden from models)."""
+    if action == "open":
+        from .app import open_page
+        if not video:
+            raise ValueError("video is required for open")
+        # Only launch an editor URL generated here for a recorded output. Cards may outlive a server.
+        url = _editor_url(str(Path(video).expanduser().resolve()), eid)
+        opened = open_page(url)
+        return CallToolResult(content=[TextContent(type="text", text="Browser requested." if opened else "Copy the editor address.")],
+                              structured_content={"opened": opened, "editor_url": url})
     if action == "done":
         if not video:
             raise ValueError("video is required for done")

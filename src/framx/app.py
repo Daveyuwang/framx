@@ -467,8 +467,11 @@ def open_page(url: str) -> bool:
     """Open the page in the default browser, unless FRAMX_NO_BROWSER is set."""
     if os.environ.get("FRAMX_NO_BROWSER"):
         return False
-    subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return True
+    try:
+        return subprocess.run(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=3).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def handler(app: App):

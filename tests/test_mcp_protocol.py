@@ -701,6 +701,15 @@ class TestMCPProtocol(IsolatedTestCase):
                 sel = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
                 self.assertNotIn("frames", sel.structured_content)
+                for ok in (True, False):
+                    with mock.patch("framx.app.open_page", return_value=ok) as launch:
+                        opened = await client.call_tool("framx_app_action", {"action": "open", "video": str(clip)})
+                        self.assertEqual(opened.structured_content, {"opened": ok, "editor_url": sel.structured_content["editor_url"]})
+                        launch.assert_called_once_with(sel.structured_content["editor_url"])
+                with mock.patch("framx.app.open_page") as launch:
+                    bad = await client.call_tool("framx_app_action", {"action": "open", "video": "https://example.invalid"})
+                    self.assertTrue(bad.is_error)
+                    launch.assert_not_called()
                 scrub = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip), "scrub": True})
                 frames = scrub.structured_content["frames"]
                 self.assertEqual(len(frames), 4)
