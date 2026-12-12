@@ -4,15 +4,17 @@ The source render is one ingredient. The framx timelines in [cuts.py](cuts.py) s
 
 | Cut | Revision | Duration | Frames with a detected change, end exclusive |
 | --- | --- | ---: | --- |
-| Paris à l’envers | Delay the courtyard fold by one second. Keep the camera, overhead move and sound. | 14.5 s | 86–102 |
+| Paris street | Delay the courtyard fold by one second. Keep the camera, overhead move and sound. | 14.5 s | 86–102 |
 | Mono M01 | Add “Pocket speaker” to the model name after the product reveal. | 12 s | 197–285 |
 | Framx Trim | Remove the delay while the draft loads. Change the second caption and keep the save action in sync. | 11 s | 82–194 |
+
+The current Paris cut ends on ripples in the reflection. The only audio is the instrumental score. The [0.7 pilot](../results/0.7.0/README.md) used the earlier mix with rain and wind. To reproduce that version, use the showcase scripts at `b66cf9b` in a separate checkout. The recorded results refer to those earlier inputs.
 
 These are development fixtures. The observed spans depend on encoder and detection thresholds. In the local run, all three final exports passed `framx check --no-cloud`. The decoded stereo PCM hashes matched within each pair. All 288 sampled camera poses of the original and revised courtyard matched. The first visible movement begins after frame 72 and 96 respectively. The film cuts away at frame 102. The street layers in the overhead shot lack cross-layer shadows. The ad features a fictional speaker. The recording shows a manual edit in a real local app session. All three use synthesized instrumental audio without dialogue. Local speech recognition sometimes reported spurious words over the music.
 
 ## Sources
 
-Work from the repository root with the framx environment, macOS system fonts Didot and Helvetica Neue, and a separate Blender Python interpreter `B`. Keep locally generated files out of Git.
+Work from the repository root with the framx environment, the macOS system font Helvetica Neue, and a separate Blender Python interpreter `B`. Keep locally generated files out of Git.
 
 1. Follow the [Paris recipe](../paris/README.md) for both takes. Place the two courtyard folders under `.plans/paris-after-rain/{original,revision}` and the overhead movie at `showcase/Overhead-Paris.mp4`. The models and sounds are original. The films contain no excerpts from the movie used for visual reference.
 2. Generate the four speaker takes with the commands below. The Blender script writes the scene as well as its frames.

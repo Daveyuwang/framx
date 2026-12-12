@@ -20,8 +20,8 @@ def credit(path, tool, **details):
     write(Path(str(path) + ".made.json"), dict(how="code", ai_generated=False, tool=tool, **details))
 
 
-def font(size, index=0, family="HelveticaNeue"):
-    return ImageFont.truetype(str(FONTS / (family + ".ttc")), size, index)
+def font(size, index=0):
+    return ImageFont.truetype(str(FONTS / "HelveticaNeue.ttc"), size, index)
 
 
 def clip(source, a, b, **kw):
@@ -35,43 +35,19 @@ def plate(folder, name, image, start, end, fade):
     return dict(image=str(p), box=[0, 0, 1, 1], start=start, end=end, fade=fade)
 
 
-def paris(root, source, revised):
+def paris(root, revised):
     court = root / ".plans/paris-after-rain"
     street = court / "original/courtyard.mp4"
     opening = court / "revision/courtyard.mp4" if revised else street
     roof = root / "showcase/Overhead-Paris.mp4"
-    image = Image.new("RGBA", (1536, 640), (4, 11, 18, 120))
-    draw = ImageDraw.Draw(image)
-    title = "PARIS À L’ENVERS"
-    face = font(89, 0, "Supplemental/Didot")
-    x = (1536 - sum(face.getlength(c) + 11 for c in title) + 11) / 2
-    for c in title:
-        draw.text((x, 350), c, fill="#fff2d9", font=face, anchor="ls")
-        x += face.getlength(c) + 11
-    draw.line((721, 398, 815, 398), fill="#dfbf8c", width=2)
     look = dict(saturation=0.80, brightness=-0.02, contrast=1.04)
     video = [
         clip(street, 0, 1.875, zoom=[1.74, 1.53], focus=[0.03, 0.97], look=look),
         clip(opening, 1.875, 4.25, focus=[0.5, 0.75], look=look),
         clip(roof, 0.25, 11.10, speed=1.4, look=dict(saturation=0.88, contrast=1.04)),
-        clip(
-            street, 9.5, 12, zoom=[1.49, 1.58], focus=[0.5, 1], look=dict(brightness=-0.16, saturation=0.65)
-        ),
+        clip(street, 9.5, 12, zoom=[1.74, 1.84], focus=[0.5, 1], look=look),
     ]
-    # Keep rain and the final drop on the same clock as the courtyard.
-    rain = court / "original/material/courtyard.wav"
-    audio = [
-        {"source": str(rain), "role": "effect", "start": 0, "out": 4.25, "fade_out": 0.8},
-        {"source": str(rain), "role": "effect", "start": 11.5, "in": 9, "out": 12, "fade_in": 0.5},
-    ]
-    return dict(
-        size="1536x640",
-        video=video,
-        audio=audio,
-        fade_in=0.19,
-        fade_out=0.38,
-        overlays=[plate(source, "paris", image, 12, 14.5, 0.36)],
-    ), 14.5
+    return dict(size="1536x640", video=video, fade_in=0.19, fade_out=0.58), 14.5
 
 
 def mono(source, revised):
@@ -136,16 +112,16 @@ def build(root, name, draft):
     work = root / ".plans/milestone-2"
     source = work / "material"
     if name == "paris":
-        tl, duration = paris(root, source, not draft)
+        tl, duration = paris(root, not draft)
     elif name == "mono":
         tl, duration = mono(source, not draft)
     else:
         tl, duration = demo(source, not draft)
-    music = source / (name + ".wav")
+    music = source / ("paris-score.wav" if name == "paris" else name + ".wav")
     score(music, name, duration)
     credit(music, "NumPy", source="eval/showcase/sound.py", rate=48000, seed=173)
     tl.update(fps=24, captions=False, purpose="framx short film showcase", loudness=-16)
-    tl.setdefault("audio", []).append(dict(source=str(music), role="music", gain=0))
+    tl["audio"] = [dict(source=str(music), role="music", gain=0)]
     output = (work / "first" if draft else root / "showcase/milestone-2") / (NAMES[name] + ".mp4")
     output.parent.mkdir(parents=True, exist_ok=True)
     write(output.with_suffix(".json"), tl)

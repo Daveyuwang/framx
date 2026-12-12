@@ -14,8 +14,8 @@ def score(path, name, duration):
     channels = []
     for side in (-1, 1):
         mix = np.zeros_like(t)
-        noise = random.normal(size=len(t))
-        high = np.diff(noise, prepend=0)
+        if name != "paris":
+            high = np.diff(random.normal(size=len(t)), prepend=0)
 
         def note(start, midi, volume, decay, pan=0, attack=0.008):
             # A soft attack, a detuned pair and an inharmonic tine.
@@ -66,12 +66,6 @@ def score(path, name, duration):
             for at, keys in [(2.1, [50, 57, 64]), (5.5, [46, 53, 60]), (8, [41, 57, 64, 72])]:
                 for key in keys:
                     note(at, key, 0.069, 2.5, 0.21 * np.sin(key), 1.6)
-            air = np.convolve(noise, np.ones(320) / 320, mode="same")
-            mix += air * (
-                0.23
-                + 0.84 * np.exp(-(((t - 3.5 - side * 0.2) / 0.84) ** 2))
-                + 0.55 * np.exp(-(((t - 10.7) / 1.6) ** 2))
-            )
             mix *= 1 - 0.7 * np.clip((t - 11.55) / 0.45, 0, 1)
         elif name == "mono":
             for at in [0.64, 0.84, 0.99, 1.12, 1.24, 1.36, 1.49, 1.64, 1.85]:
