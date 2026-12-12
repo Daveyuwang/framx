@@ -48,13 +48,15 @@ The tools by stage (each tool's description gives the details):
 - See and hear the material: media, index_video (once per video), transcript, search, fix_words, shots (contact
   sheets), frames (full pictures or a region of one) and music. You cannot hear music, so cut to the beats, bars and sections music
   measures.
-- Plan exactly: plan_cuts (for speech), snap and narrate.
+- Plan exactly: plan_cuts (for speech), snap and narrate. For an original shot without footage, use creative_tools
+  to discover options. Infer reversible choices and ask only about a constraint that would change the result.
 - Render: render, from cuts of one video or a timeline of anything.
 - Check and hand over: check_video says READY or NOT READY with the problems to fix (captions, clipped words, flash
   frames, missing subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice,
   frames or transparency lost in a change after the render). review opens the result in the framx app for the
   user; after they are done, feedback says what they changed and how to remember it. export writes the edit as a
   project for Final Cut Pro, DaVinci Resolve or Premiere Pro. app opens the app itself.
+  Use diff_video to compare two deliveries and check explicit revision rules locally.
 Use your own tools too. For material the edit needs and nobody gave you (footage, pictures, music, sounds, a voice),
 find or make it, save it in a material folder next to the output with a <file>.made.json record of where it came
 from, and read it with media and index_video. Say where each piece came from and under what licence. Put what you
@@ -314,6 +316,15 @@ def frames(
 MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".webm": "video", ".avi": "video",
          ".mp3": "sound", ".wav": "sound", ".m4a": "sound", ".aac": "sound", ".flac": "sound", ".ogg": "sound", ".aiff": "sound",
          ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".gif": "picture", ".heic": "picture"}
+
+
+@tool(annotations=READ)
+def creative_tools(brief: str = "", examples: bool = True) -> str:
+    """Find local tools for making a shot and optional references. Give a short brief to narrow suggestions.
+    Set examples=false to omit the local shot example and prompt collections.
+    Does not launch renderers, check out licences, install software or call online services."""
+    from . import creative
+    return creative.report(creative.discover(brief, examples=examples))
 
 
 @tool(annotations=READ)
@@ -632,6 +643,25 @@ async def render(
                           length, purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style,
                           caption_file=caption_file, report=rep, cancel=cancel, preview_frames=preview_frames))
     return report(res)
+
+
+@tool(annotations=READ)
+async def diff_video(before: str, after: str, ctx: Context, rules: dict | None = None,
+                     offset: int = 0, limit: int = 100) -> CallToolResult:
+    """Compare two local movies at absolute paths. Report changes in decoded picture and stereo mix, review
+    windows and coverage. Optional rules take version 1 and lists preserve (track picture or mix, optional
+    scope retained) and require (op trim_head or duration_under, seconds). Unverifiable stems return unknown.
+    Pages of up to 100 changes. Verification covers the entire comparison. Separate from check_video."""
+    from . import revision
+    if not Path(before).is_absolute() or not Path(after).is_absolute():
+        raise ValueError("pass two absolute paths")
+    if not 1 <= limit <= 100 or offset < 0:
+        raise ValueError("give a nonnegative offset and a limit between 1 and 100")
+    result = await anyio.to_thread.run_sync(functools.partial(
+        revision.compare, before, after, rules, report=progress(ctx), cancel=current_cancel()))
+    total = len(result["changes"])
+    result.update(total_changes=total, offset=offset, changes=result["changes"][offset:offset+limit])
+    return CallToolResult(content=[TextContent(type="text", text=revision.summary(result))], structured_content=result)
 
 
 @tool(annotations=READ)

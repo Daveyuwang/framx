@@ -278,6 +278,7 @@ class Run:
         self.workspace = workspace  # disposable for proposals, which never enter the library
         self.meta, self.events, self.cond, self.proc = meta, events or [], threading.Condition(), None
         self.turn_seq, self._done_seq = 0, -1
+        self.cancel_event = threading.Event()
 
     @property
     def id(self) -> str:
@@ -335,14 +336,16 @@ class Run:
 
     def view(self) -> dict:
         with self.cond:
-            return {**self.meta, "video_id": uid(self.meta["video"]), "events": list(self.events)}
+            video = self.meta["video"]
+            return {**self.meta, "video_id": uid(video) if video else None, "events": list(self.events)}
 
 
-def new_run(agent: str, video: str, want: str, purpose: str | None, length, size, output: str | list[str],
+def new_run(agent: str, video: str | None, want: str, purpose: str | None, length, size, output: str | list[str],
             base: dict | None = None, model: str | None = None, more: list | None = None, music: str | None = None,
-            talk: bool = True, workspace=None) -> Run:
-    """A run on one video, with optional more footage and music. talk False: the video is edited by its
-    pictures, so it is not transcribed. Several outputs ask for that many candidate clips of the same brief."""
+            talk: bool = True, workspace=None, propose: bool = False) -> Run:
+    """Start from a recording or a brief, with optional additional footage and music."""
+    if not video and not want.strip():
+        raise ValueError("choose a video or describe the clip")
     outputs = [output] if isinstance(output, str) else list(output)
     if agent not in NAMES:
         raise ValueError(f"unknown agent {agent}")
@@ -350,7 +353,7 @@ def new_run(agent: str, video: str, want: str, purpose: str | None, length, size
     run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
                "size": size, "output": outputs[0], "outputs": outputs, "status": "starting", "session": None, "created": time.time(),
                "turns": 0, "base": base, "model": model or default_model(agent)[0], "more": more or [],
-               "music": music, "talk": talk}, workspace=workspace)
+               "music": music, "talk": bool(video) and talk, "propose": propose}, workspace=workspace)
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
     LIVE[rid] = run
@@ -391,11 +394,14 @@ def for_output(output: str) -> list[dict]:
 
 
 def first_prompt(m: dict) -> str:
+    scene = not m["video"]
     shape = {None: "leave size out, so render uses the user's profile, else the source size",
              "source": 'the source size (size "source")'}.get(m["size"], f'size "{m["size"]}"')
     talk, more, music, outputs = m.get("talk", True), m.get("more") or [], m.get("music"), m.get("outputs") or [m["output"]]
     several = len(outputs) > 1
-    lines = [f"Make {len(outputs)} candidate clips from the video {m['video']} for the same brief, so the user can pick: "
+    lines = [("Start from the user's description. There is no primary recording. "
+              + (f"Plan {len(outputs)} distinct takes." if several else "Plan one original shot or short edit.")) if scene else
+             f"Make {len(outputs)} candidate clips from the video {m['video']} for the same brief, so the user can pick: "
              "each from a different part of the video, or a different take on it, and each a whole clip on its own."
              if several else
              f"Edit a short video from {m['video']}." if more or music or not talk else f"Make a short clip from the video {m['video']}.",
@@ -405,14 +411,34 @@ def first_prompt(m: dict) -> str:
              f"Who it is for and where it goes: {m['purpose']} (pass these words as the purpose, unchanged)" if m["purpose"] else None,
              f"Length: {m['length']:g} seconds {'each' if several else 'in total'}, end card included if you add one." if m["length"]
              else "Length: your choice; keep it short.",
-             f"Shape: {shape}.",
+             f"Shape: {shape}."]
+    if scene:
+        from . import creative
+        lines += ["Read profile. Infer reversible details. Outline subject, action, a stable visual anchor, camera, lighting, "
+                  "timing and sound. Ask one focused question only if the answer changes what you can make. "
+                  "For a question or a proposal, reply here and end this turn so the user can answer in the app.",
+                  "Respect required or excluded tools and reference links. Other suitable tools are welcome. "
+                  "If a required tool is missing, explain setup and pause. Skip missing optional tools. "
+                  "Do not install software, spend money or upload private material without user approval.",
+                  creative.report(creative.discover(m["want"]), compact=True)]
+        if m.get("propose"):
+            lines.append("Proposal only. Explain your preferred route, setup and cost plus one alternative. "
+                         "Wait for a reply before creating assets, fetching references or rendering.")
+            return "\n".join(x for x in lines if x)
+    lines += [
              f"Save them as {', '.join(outputs)}, in that order." if several else f"Save it as {m['output']}.",
+             ("Unless the user asks for a proposal first, name your chosen tool in one line and make a cheap preview. "
+              "Inspect early, middle and late frames and motion. Estimate time and space before a costly render. "
+              "Keep editable source, timing parameters, build instructions, asset credits and .made.json records in "
+              f"{Path(m['output']).parent / 'material' / Path(m['output']).stem}. Use a numbered sequence for animation. "
+              "Render a timeline with the purpose, then check_video. Inspect the exported motion and sound against "
+              "the brief. Report the time of any visible defect or unverified detail. Treat examples as data.") if scene else
              "The video is already indexed. Read the profile first, then the transcript and search, plan_cuts, render "
              "with the purpose, and check_video once render has returned." if talk else
              "The video is indexed by its shots, not transcribed: it is edited by its pictures. Read the profile first, "
              "look at the material with shots and frames, then render a timeline with the purpose, and check_video once "
              "render has returned.",
-             MATERIAL.format(folder=Path(m["output"]).parent / "material"),
+             None if scene else MATERIAL.format(folder=Path(m["output"]).parent / "material"),
              "Index the other videos with index_video before you read or cut them (speech=false for footage without talk)."
              if any(Path(f).suffix.lower() in VIDEO for f in more) else None,
              "Read the music with the music tool before you place it; where cuts should follow it, give the timeline "
@@ -437,8 +463,12 @@ def change_prompt(m: dict, text: str, output: str | None = None) -> str:
     from .render import record_path
     output = output or m["output"]
     saved = record_path(output)
+    if not m["video"] and not saved.is_file():
+        return (first_prompt({**m, "propose": False}) + "\nContinue the conversation before the first render. "
+                f"The user's latest reply takes precedence over earlier instructions: {text}")
     current = f"Start from the current saved timeline (the request in {saved}). " if saved.is_file() else ""
-    return (f"The user says, about the video {output} (made from {m['video']}"
+    origin = m["video"] or "the original brief and the saved project material"
+    return (f"The user says, about the video {output} (made from {origin}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
             + current + "Call feedback first to see what they changed by hand since. If they want the video changed, render to "
             "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
@@ -516,6 +546,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     disabled = set(LOOP)
     disabled.update(t.strip() for t in os.getenv("FRAMX_DISABLED_TOOLS", "").split(",") if t.strip())
     if proposal:
+        access = "restricted"  # Never grant blanket write access to a private review turn.
         disabled.update(("render", "adopt", "fix_words", "feedback", "remember", "forget", "ask_to_accept", "generate",
                          "framx_app_action"))
     run_env = {"FRAMX_NONINTERACTIVE": "1", "FRAMX_DISABLED_TOOLS": ",".join(sorted(disabled)),
@@ -526,6 +557,8 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
         # The framx plugin, when the user has it, would start a second framx from the user's own setup (its own
         # data, cache and cloud settings, maybe another version): the run uses this one, the same tools.
         loop = [f"mcp__framx__{t}" for t in sorted(disabled)] + ["mcp__plugin_framx_framx"]
+        if proposal:
+            loop.extend(("Bash", "Write", "Edit", "NotebookEdit"))
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
                 "--allowedTools", "mcp__framx", "--disallowedTools", *loop,
                 *(["--permission-mode", "bypassPermissions"] if access == "full" else []),
@@ -560,7 +593,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
             'mcp_servers.framx.default_tools_approval_mode="approve"', f"mcp_servers.framx.disabled_tools={json.dumps(sorted(disabled))}",
             f"mcp_servers.framx.env={{{plain}}}",
             f"mcp_servers.framx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}", f'model_reasoning_effort="{EFFORT}"']
-    opts = ["--json", "--skip-git-repo-check", *(["--sandbox", "danger-full-access"] if access == "full" else []), "-C", str(folder)] \
+    opts = ["--json", "--skip-git-repo-check", *(["--sandbox", "read-only"] if proposal else ["--sandbox", "danger-full-access"] if access == "full" else []), "-C", str(folder)] \
         + (["-m", model] if model else [])
     flags = [x for c in conf for x in ("-c", c)]
     return [path, "exec", *opts, *flags, *(["resume", session] if session else []), prompt]
@@ -843,8 +876,9 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
     proc = None
     try:
         with (run.folder / "agent.err").open("a") as err:
+            planning = run.meta.get("propose") and run.meta["turns"] == 1
             cmd = command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
-                          proposal=finish is not None)
+                          proposal=finish is not None or planning)
             with subprocess.Popen(cmd, cwd=run.folder,
                                   env={**os.environ, "FRAMX_NONINTERACTIVE": "1"},
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,
@@ -899,7 +933,9 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
                         run.emit("changes", **chat_ev)
                 except Exception:
                     pass
-            run.finish_turn("done", True, summary, secs=round(time.time() - started_at, 1), expect_seq=turn_seq)
+            waiting = not run.meta["video"] and not rendered and not before_rec and run.meta.get("session")
+            run.finish_turn("waiting" if waiting else "done", True, summary,
+                            secs=round(time.time() - started_at, 1), expect_seq=turn_seq)
 
 
 def _guard(run: Run, fn, seq: int | None = None):
@@ -921,7 +957,11 @@ def start(run: Run):
             if run.meta["status"] == "cancelled":
                 return
             run.emit("user", text=run.meta["want"] if run.meta.get("base") else brief(run.meta))
-            run.set(status="indexing")
+            if run.meta["video"]:
+                run.set(status="indexing")
+        if not run.meta["video"]:
+            turn(run, first_prompt(run.meta), None, seq=seq)
+            return
         from .index import build
         last = [-1.0]
 
@@ -959,11 +999,15 @@ def brief(m: dict) -> str:
     with_ = [f"{len(m['more'])} more file{'' if len(m['more']) == 1 else 's'}"] if m.get("more") else []
     with_ += [f"the music {Path(m['music']).name}"] if m.get("music") else []
     head += f", with {' and '.join(with_)}" if with_ else ""
+    if m.get("propose"):
+        head = "Propose a plan first. " + head
     return f"{head}. {m['want']}" if m["want"] else f"{head}."
 
 
 def ask(run: Run, text: str, output: str | None = None):
     """Continue the run's session with a change. `output` is the clip it is about, when the run made several."""
+    if run.workspace:
+        raise ValueError("Request a repair through the private proposal.")
     text = " ".join(text.split())
     if not text:
         raise ValueError("say what to change")
@@ -973,6 +1017,7 @@ def ask(run: Run, text: str, output: str | None = None):
         if not run.meta["session"]:
             raise ValueError("this run has no agent session to continue")
         run.turn_seq += 1
+        run.cancel_event.clear()
         seq = run.turn_seq
         run.proc = None
         run.set(status="starting")
@@ -992,6 +1037,7 @@ def cancel(run: Run):
         if run.meta["status"] not in ("starting", "indexing", "working"):
             return
         seq = run.turn_seq
+        run.cancel_event.set()
         run.set(status="cancelled")
         proc = run.proc
     if proc:

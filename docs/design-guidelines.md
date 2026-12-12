@@ -45,6 +45,8 @@ At rest a screen shows its content and one primary action. Controls appear when 
 
 ## State and feedback
 
+**New clip** offers a description alongside library videos under **Starting point**. A description requires a brief and hides speech and source-size controls. While a run waits for its first reply, show the conversation and composer without an empty timeline. Reopen it from **Waiting for your reply** on Home.
+
 - **The draft's state has one home.** Unsaved changes show on the timeline bar ("Unsaved changes, about 21.4 s") and as a "Saved video" chip on the player. They enable the primary button and add **Discard** to the top bar.
 - **A button reports its own progress.** A button that starts work shows a spinner and the verb ("Rendering…") in place and stays disabled until the work ends. A toast then repeats the action in the past tense ("Rendered."). A failure says what went wrong and what to do next.
 - **Agent state is explicit.** "Your agent is waiting" shows in the top bar only while an agent waits for this review. A save tells the agent, and the toast says so.
@@ -149,3 +151,7 @@ The patterns follow shipped products and platform guidance.
 - Transport on the timeline: DaVinci Resolve's [cut page](https://www.blackmagicdesign.com/products/davinciresolve/cut).
 - The composer: AI Elements' [prompt input](https://elements.ai-sdk.dev/components/prompt-input).
 - The review card: the [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) and Claude's [design guidelines for MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/design-guidelines.md).
+
+## Proposed edit
+
+Assistant keeps protections collapsed with the active choices in the summary. The proposed edit dialog owns its player and the single violet **Use this cut** action. Render measured findings as text alongside the agent’s summary. Keep **Before** and **After** together. Use native disclosure for repair. Return to the prior proposal if a repair fails, and keep the editor’s undo history on discard.

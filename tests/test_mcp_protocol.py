@@ -119,12 +119,39 @@ class TestMCPProtocol(IsolatedTestCase):
 
         asyncio.run(run())
 
+    def test_diff_video_returns_full_verdict_and_structured_evidence(self):
+        original = _make_clip(self.root)
+        async def run():
+            async with Client(server.mcp) as client:
+                args = {"before": str(original), "after": str(original),
+                        "rules": {"version": 1, "require": [{"op": "duration_under", "seconds": 0.5}]}}
+                result = await client.call_tool("diff_video", args)
+                self.assertIn("Verification fail", result.content[0].text)
+                self.assertEqual(result.structured_content["verification"], "fail")
+                self.assertEqual(result.structured_content["total_changes"], 0)
+        asyncio.run(run())
+
+    def test_creative_tools_for_a_brief(self):
+        async def run():
+            async with Client(server.mcp) as client:
+                for brief, expected, absent in (("巴黎街景", "Poly Haven", "NASA"), ("spacecraft", "NASA", "Poly Haven")):
+                    result = await client.call_tool("creative_tools", {"brief": brief})
+                    self.assertIn(expected, result.content[0].text)
+                    self.assertIn("Blender", result.content[0].text)
+                    self.assertNotIn(absent, result.content[0].text)
+                args = {"brief": "cinematic Paris street", "examples": False}
+                output = (await client.call_tool("creative_tools", args)).content[0].text
+                self.assertIn("Blender", output)
+                self.assertNotIn("Optional example", output)
+                self.assertNotIn("video-prompts", output)
+        asyncio.run(run())
+
     def test_every_tool_is_also_a_framx_command(self):
         async def run():
             async with Client(server.mcp) as client:
                 return [t.name for t in (await client.list_tools()).tools
                         if ((t.meta or {}).get("ui") or {}).get("visibility") != ["app"]]
-        names = {"index_video": "index", "check_video": "check", "plan_cuts": "plan"}
+        names = {"index_video": "index", "check_video": "check", "plan_cuts": "plan", "diff_video": "diff"}
         usage = subprocess.run([sys.executable, "-m", "framx", "--help"], capture_output=True, text=True, check=True).stdout
         commands = set(usage[usage.index("{") + 1:usage.index("}")].split(","))
         self.assertEqual([t for t in asyncio.run(run()) if names.get(t, t.replace("_", "-")) not in commands], [])

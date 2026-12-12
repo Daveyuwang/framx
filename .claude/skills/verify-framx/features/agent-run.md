@@ -1,6 +1,6 @@
 # Brief an agent in the app
 
-The user picks a video, says what the clip is for, and the app runs Claude Code or Codex on the user's own subscription. The agent's steps show live, and the finished clip opens in the editor.
+The user picks a video or starts from a description. The app runs the selected agent on the user's own subscription. The agent's steps show live, and the finished clip opens in the editor.
 
 ## Sub-features
 
@@ -19,7 +19,8 @@ The steps below come from the page's code and have not been checked against a re
 
 Preconditions: `vv doctor` passes and its last line names an agent. The sample is in the library: `vv api videos "{\"path\": \"$D/sample/talk.mp4\"}"`, since a browser tool cannot drive the Mac's file dialog behind `Choose a file…`. Set `E=$D/evidence/agent-run; mkdir -p $E`.
 
-- **Brief.** Open `#/new`. The select named `Video` shows `talk.mp4`. Type `the rule about meetings and what it changed` in the box under `What should the clip say?` and `LinkedIn reel for managers` under `Who is it for, and where will it go?`. Click `Make the clip`. The address becomes `#/run/<id>`.
+- **Brief.** Open `#/new`. The **Starting point** group shows `talk.mp4`. Type `the rule about meetings and what it changed` in the box under `What should the clip say?` and `LinkedIn reel for managers` under `Who is it for, and where will it go?`. Click `Make the clip`. The address becomes `#/run/<id>`.
+- **Description.** Select **Start from a description** with the keyboard. Check that **Edit by** and **Source** disappear and that a blank brief disables submission. Type a one-line scene. Select **Show me a plan before making anything**, then **Ask for a plan**. Check that no indexing step appears. Verify the reply box is visible at 390, 900 and 1440 px. Return Home, reopen the waiting run and reply. Switch back to a video in a fresh form and verify the speech and shape controls return.
 - **Steps.** Poll `vv api runs/<id>` until `status` is `done` (a few minutes; `failed` or `stopped` end the run too). Its `events` hold the agent's steps. Take a screenshot of the steps into `$E`.
 - **Result.** `output` in the same answer is a file under `$D/clips/`. `vv x check <output> | tee $E/check.txt` starts with `READY`. Copy the file into `$E`.
 

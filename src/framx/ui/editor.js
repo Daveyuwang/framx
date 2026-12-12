@@ -382,10 +382,14 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ui.changesFirst = false;  // an agent's edit, not a save made in this view
         break;
       case "done":
+        if (!server.clipId && ev.ok && ev.text && server.convo.at(-1)?.text !== ev.text) {
+          server.convo.push({ type: "say", text: ev.text });
+        }
         server.convo.push({ type: "done", ok: ev.ok, text: ev.text, secs: ev.secs });
         if (ui.es) { ui.es.close(); ui.es = null; }
         if (live && server.clipId) loadClip(server.clipId, true);
-        if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
+        if (live && server.run?.status === "waiting") { ui.sideTab = "assistant"; ui.pane = "side"; }
+        else if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
           : server.clipId ? "The clip is ready for review." : "The agent finished.");
         break;
     }
@@ -508,6 +512,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const pane = ui.pane || (server.clip ? "script" : "side");
     if (listening && pane === "side" && mtabs.offsetWidth) stopListening();
     shell.dataset.pane = pane;
+    shell.classList.toggle("awaiting-reply", !server.clip && server.run?.status === "waiting");
     const current = pane === "script" ? "script" : ui.sideTab;
     mtabs.replaceChildren(tabs([["script", "Clips"], ["assistant", "Assistant"], ["clip", "Settings"], ["checks", "Checks"]], current, (v) => {
       if (v === "script") ui.pane = "script";
@@ -518,15 +523,15 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   function title() {
     const purpose = server.clip?.settings.purpose || server.run?.purpose;
-    return purpose || server.clip?.name || (server.run ? server.run.video.split("/").pop() : "Clip");
+    return purpose || server.clip?.name || server.run?.video?.split("/").pop() || (server.run ? "New scene" : "Clip");
   }
 
   function drawTop() {
     const loaded = !!server.clip;
     const isDirtyNow = dirty();
-    askNote.textContent = isDirtyNow
+    askNote.textContent = !server.clip ? "Your reply continues this conversation." : isDirtyNow
       ? "With unsaved edits, the agent proposes a change to your draft and you choose whether to use it."
-      : "The agent renders a new version. This one stays under Earlier versions.";
+      : "Review the proposed cut before it replaces the saved version.";
     previewDraft.hidden = savedChip.hidden = !loaded || !isDirtyNow;
     editSaved.hidden = !loaded || isDirtyNow;
     previewDraft.disabled = editSaved.disabled = !!ui.busy;
@@ -539,7 +544,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     stageNote.textContent = changedNote;
     stageNote.hidden = !changedNote;
     const crumb = [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, title()),
-      server.clip ? ` from ${server.clip.source_name}` : server.run ? ` from ${server.run.video.split("/").pop()}` : ""];
+      server.clip ? ` from ${server.clip.source_name}` : server.run?.video ? ` from ${server.run.video.split("/").pop()}` : ""];
     if (!loaded) { topbar({ crumb, actions: [candidateSwitch()] }); return; }
     const waiting = server.reviewing;
     // One primary action: hand the review back as it is, or save the edit, which hands it back too.
@@ -966,7 +971,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else if (working) {
       const running = Object.values(server.steps).filter((s) => s.state === "running").pop();
       const doing = running ? running.doing || running.label
-        : `${name} is ${server.picks || server.plan ? "building the edit" : server.run?.talk === false ? "looking over the footage" : "reading the transcript"}`;
+        : `${name} is ${server.picks || server.plan ? "building the edit" : !server.run?.video ? "planning the scene" : server.run?.talk === false ? "looking over the footage" : "reading the transcript"}`;
       const lit = shownPicks();
       if (lit?.length && server.videoId && server.live === "picks") {
         const [s] = lit[lit.length - 1];
@@ -982,6 +987,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         h("p", { class: "small" }, server.run?.talk === false || server.live === "plan"
           ? "Clips appear on the timeline as it builds the edit."
           : "Picked passages light up in the source transcript as it goes."));
+    } else if (server.run?.status === "waiting") {
+      box.append(h("h2", {}, "Waiting for your reply"), h("p", {}, "Reply in the Assistant panel to continue."));
+    } else if (server.run?.status === "done") {
+      box.append(h("h2", {}, "No clip was made"), h("button", { onclick: retry }, icon("redo"), "Start again"));
     } else if (server.run?.status === "failed" || server.run?.status === "stopped") {
       const last = [...server.convo].reverse().find((x) => x.type === "done");
       box.append(h("h2", {}, server.run.status === "stopped" ? "This run stopped when framx closed" : "The agent stopped"),
@@ -1074,14 +1083,14 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function askBox() {
     const working = server.run && ACTIVE.includes(server.run.status);
     if (working) {
-      const what = server.run.status === "indexing" || server.run.status === "starting" ? "framx is indexing the video" : `${AGENTS[server.agent]} is working`;
+      const what = server.run.status === "indexing" ? "framx is indexing the video" : `${AGENTS[server.agent]} is working`;
       return h("div", { class: "pane-foot" }, h("div", { class: "ask-row" },
         h("span", { class: "status-line" }, h("span", { class: "spin" }), what),
         h("button", { class: "quiet", onclick: cancel }, icon("stop"), "Cancel")));
     }
-    if (!server.clip) return h("div");
+    if (!server.clip && server.run?.status !== "waiting") return h("div");
     const text = h("textarea", {
-      placeholder: "Ask for changes…", "aria-label": "Ask the agent for changes", "aria-describedby": askNote.id, rows: 2,
+      placeholder: server.clip ? "Ask for changes…" : "Reply to the agent…", "aria-label": server.clip ? "Ask the agent for changes" : "Reply to the agent", "aria-describedby": askNote.id, rows: 2,
       onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); },
     });
     // A follow-up goes to the agent that made the clip. A clip from elsewhere picks one.
@@ -1089,28 +1098,48 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       ? h("span", { class: "composer-agent" }, AGENTS[server.agent])
       : h("select", { class: "composer-agent", "aria-label": "Agent", onchange: (e) => { server.agent = e.target.value; } },
         Object.entries(AGENTS).map(([k, v]) => h("option", { value: k, selected: (server.agent || "claude") === k }, v)));
-    const btn = h("button", { class: "primary small", title: "Send (Cmd+Enter)", onclick: send }, icon("send"), "Send");
+    const protect = ["mix", "picture"].map((track) => {
+      const input = h("input", { type: "checkbox", checked: ui[track + "Lock"], onchange: () => {
+        ui[track + "Lock"] = input.checked;
+        update();
+      } });
+      return h("label", { class: "inline" }, input, track === "mix" ? "Keep the audio mix" : "Keep the picture");
+    });
+    const retained = h("label", { class: "inline" }, h("input", { type: "checkbox", checked: ui.retained,
+      onchange: (e) => { ui.retained = e.target.checked; update(); } }), "Allow trims at either end");
+    const rulesLabel = h("summary");
+    function update() {
+      const names = [ui.mixLock && "audio mix", ui.pictureLock && "picture"].filter(Boolean);
+      retained.hidden = !names.length;
+      rulesLabel.textContent = names.length ? "Keep " + names.join(" and ") + (ui.retained ? " after trims" : "") : "Protect parts of the edit";
+    }
+    update();
+    const btn = h("button", { class: server.clip ? "small" : "primary small", title: "Send (Cmd+Enter)", onclick: send }, icon("send"), "Send");
     async function send() {
       const t = text.value.trim();
       if (!t) { text.focus(); return; }
-      if (dirty()) {
+      if (server.clip) {
         video.pause();
         stopListening();
-        proposal.open(server.clipId, { text: t, agent: server.agent || "claude",
-          draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } });
+        const base = dirty() ? { draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } }
+          : { saved_version: server.clip.version };
+        const preserve = ["mix", "picture"].filter((track) => ui[track + "Lock"]).map((track) => ({ track, scope: ui.retained ? "retained" : "absolute" }));
+        proposal.open(server.clipId, { text: t, agent: server.agent || "claude", ...base,
+          rules: preserve.length ? { version: 1, preserve } : undefined });
         return;
       }
       btn.disabled = true;
       try {
-        const r = await api(`clips/${server.clipId}/ask`, { text: t, agent: server.agent || "claude" });
-        if (!shell.isConnected) return;
-        await attachRun(r.id);
+        const id = server.run.id;
+        await api(`runs/${id}/ask`, { text: t });
+        if (shell.isConnected) await attachRun(id);
       } catch (err) {
         if (shell.isConnected) toast(err.message, true);
         btn.disabled = false;
       }
     }
     return h("div", { class: "pane-foot" },
+      server.clip ? h("details", { class: "protections small" }, rulesLabel, protect, retained) : null,
       h("div", { class: "composer", onclick: (e) => { if (e.target === e.currentTarget) text.focus(); } },
         text, h("div", { class: "composer-foot" }, agent, btn)),
       askNote);
@@ -2100,7 +2129,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ? await api(`clips/${m.base.clip}/ask`, { text: m.want, agent: m.agent })
         : await api("runs", {
           video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
-          agent: m.agent, talk: m.talk, music: m.music, more: m.more,
+          agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.outputs?.length, propose: m.propose,
         });
       if (!shell.isConnected || !isCurrent()) return;
       await attachRun(r.id);

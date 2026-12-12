@@ -1,114 +1,244 @@
 import { api, h } from "./api.js";
 
-// A modal keeps the draft and its undo stack in place until the viewer chooses a cut.
+// A repair has its own player. Retire the previous attempt only after the new one can play.
 export function createProposal(shell, onAccept, onDiscard) {
   const title = h("h2", { id: "proposal-title" }, "Proposed edit");
   const status = h("p", { role: "status" });
-  const player = h("video", { controls: true, hidden: true, playsinline: true, "aria-label": "Proposed video" });
-  const close = h("button", { onclick: dismiss }, "Cancel");
+  const close = h("button", { onclick: () => dismiss(true) }, "Cancel");
   const use = h("button", { class: "primary", hidden: true, onclick: accept }, "Use this cut");
-  const dialog = h("dialog", { class: "draft-preview", "aria-labelledby": title.id },
-    h("header", {}, title, close, use), status, player);
+  const dialog = h("dialog", { class: "draft-preview proposed", "aria-labelledby": title.id },
+    h("header", {}, title, close, use), status);
   shell.append(dialog);
   let active = null;
   let destroyed = false;
-  function release(id) {
-    return fetch(`/api/proposals/${id}/discard`, { method: "POST", keepalive: true })
-      .then((r) => r.json())
+
+  function release(job, rejected = false) {
+    job.events?.close();
+    job.panel?.remove();
+    if (job.player) {
+      job.player.pause();
+      job.player.removeAttribute("src");
+      job.player.load();
+    }
+    if (!job.id || job.accepted) return;
+    fetch(`/api/proposals/${job.id}/discard`, {
+      method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ superseded: !rejected }),
+    }).then((r) => r.json())
       .then((r) => { if (r.ask && shell.isConnected && !destroyed) onDiscard(r.ask); })
       .catch(() => {});
   }
-  function dismiss() {
-    if (active?.accepting) return;
-    if (active?.id && !active.accepted) release(active.id);
-    active?.events?.close();
+
+  function dismiss(rejected = false) {
+    if (!active || active.accepting) return;
+    const job = active;
     active = null;
-    player.pause();
-    player.removeAttribute("src");
-    player.load();
+    release(job, rejected && job.ready);
+    if (job.previous) release(job.previous);
     if (dialog.open) dialog.close();
   }
   dialog.addEventListener("cancel", (e) => { e.preventDefault(); dismiss(); });
+  const leave = () => dismiss();
+  addEventListener("pagehide", leave);
+
+  function actions(job) {
+    close.textContent = job.draft ? "Keep my draft" : "Keep original";
+    use.hidden = !job.ready;
+    use.disabled = !job.allowed || !!job.accepting;
+    use.textContent = job.accepting ? "Saving…" : "Use this cut";
+    close.disabled = !!job.accepting;
+    if (job.panel) job.panel.disabled = job.accepting;
+  }
+
   async function accept() {
     const job = active;
-    if (!job || job.accepting) return;
+    if (!job?.ready || job.accepting || !job.allowed) return;
     job.accepting = true;
-    use.disabled = close.disabled = true;
+    actions(job);
     try {
       const result = await api(`proposals/${job.id}/accept`, {});
       job.accepted = true;
       job.accepting = false;
       dismiss();
-      // After the dialog closes, so the editor can move focus to what changed.
       if (shell.isConnected && !destroyed) onAccept(result);
     } catch (err) {
       job.accepting = false;
       if (destroyed) { dismiss(); return; }
       status.textContent = err.message;
-      use.disabled = close.disabled = false;
+      actions(job);
     }
   }
-  function finish(job, message) {
-    job.events.close();
-    close.textContent = "Keep my draft";
-    status.textContent = message.text;
-    if (message.ok && job.at !== undefined) {
-      player.addEventListener("loadedmetadata", () => {
+
+  function failed(job, message) {
+    if (active !== job) return;
+    status.textContent = message;
+    active = job.previous || { draft: job.draft };
+    release(job);
+    if (active.panel) active.panel.hidden = false;
+    actions(active);
+    if (!active.ready) close.textContent = "Close";
+  }
+
+  function review(job, result) {
+    const { queue, changes, rules, alignment } = result;
+    job.allowed = ["pass", "not_requested"].includes(result.verification);
+    const player = job.player = h("video", { controls: true, playsinline: true });
+    const before = h("button", { onclick: () => switchSide(true) }, "Before");
+    const after = h("button", { onclick: () => switchSide(false) }, "After");
+    const prev = h("button", { onclick: () => select(index - 1) }, "Previous");
+    const next = h("button", { onclick: () => select(index + 1) }, "Next");
+    const whole = h("button", { onclick: () => select(full ? index : -1) }, "Full video");
+    const info = h("p", { class: "num", "aria-live": "polite" });
+    const text = h("textarea", { rows: 2, placeholder: "What should the agent fix?", "aria-label": "Repair request" });
+    const repair = h("button", { onclick: () => {
+      if (!text.value.trim()) { text.focus(); return; }
+      if (active === job && job.ready && !job.accepting) {
+        start(`proposals/${job.id}/repair`, { text: text.value.trim() }, job);
+      }
+    } }, "Try repair");
+    const reasons = rules.map((r) => h("p", { class: r.state === "pass" ? "muted" : "blocked" },
+      r.state === "unknown" ? "Unverified. " : "", r.reason));
+    job.panel = h("fieldset", { hidden: true }, reasons,
+      !alignment.length ? h("p", { class: "blocked" }, "No common clock. Review both full videos.") : null,
+      h("div", { class: "compare-row" }, h("div", { class: "seg" }, before, after), prev, next, whole),
+      info, player, h("details", {}, h("summary", {}, "Request a repair"), text, repair));
+    dialog.append(job.panel);
+    let index = 0, full = false, oldSide = false, stop;
+    function select(i) {
+      full = i < 0 || !!queue[0].full;
+      if (i >= 0) index = i;
+      const removed = !full && changes.some((c) => queue[index].ids.includes(c.id) && !c.after_s);
+      play(removed);
+    }
+    function switchSide(old) {
+      if (old === oldSide) return;
+      const a = alignment[0];
+      const shift = a ? a.before_s[0] - a.after_s[0] : 0;
+      play(old, a ? player.currentTime + (old ? shift : -shift) : 0);
+    }
+    function play(old, seek) {
+      oldSide = old;
+      const w = queue[index];
+      const [start, end] = full ? [0, (old ? result.base : result.candidate).duration_s]
+        : old ? w.before_s : w.after_s;
+      const at = seek >= start && seek < end - 0.1 ? seek : start;
+      stop = full ? Infinity : end;
+      before.setAttribute("aria-pressed", String(old));
+      after.setAttribute("aria-pressed", String(!old));
+      prev.hidden = next.hidden = full || queue.length === 1;
+      prev.disabled = index === 0;
+      next.disabled = index === queue.length - 1;
+      whole.hidden = !!queue[0].full;
+      whole.textContent = full ? "Back to changes" : "Full video";
+      const kinds = changes.filter((c) => w.ids.includes(c.id)).map((c) => {
+        if (c.kind === "delete") return c.track === "mix" ? "Audio removed" : "Removed from original";
+        if (c.kind === "insert") return c.track === "mix" ? "Audio added" : "Added to proposal";
+        const value = c.offset_s != null ? " " + Math.round(c.offset_s * 1000) + " ms"
+          : Math.abs(c.gain_db) >= 0.05 ? " " + c.gain_db.toFixed(1) + " dB" : "";
+        const labels = { replace: "changed", shift: "shifted", mute: "muted", resize: "resized",
+          black: "went black", detail_loss: "lost detail" };
+        return (c.track === "mix" ? "Audio" : "Picture") + " " + (labels[c.kind] || c.kind) + value;
+      });
+      const label = full ? "Full review" : (index + 1) + " of " + queue.length + " · " + [...new Set(kinds)].join(", ");
+      info.textContent = label + " · " + start.toFixed(2) + " to " + end.toFixed(2) + " s";
+      player.setAttribute("aria-label", old ? "Original video" : "Proposed video");
+      player.pause();
+      player.onloadedmetadata = () => {
         if (active !== job) return;
-        player.currentTime = job.at;
+        player.currentTime = at;
         player.play().catch(() => {});
-      }, { once: true });
-      player.src = `/api/proposals/${job.id}/video`;
-      player.hidden = false;
+      };
+      player.src = `/api/proposals/${job.id}/${old ? "before" : "video"}`;
     }
+    player.ontimeupdate = () => {
+      if (!player.seeking && player.currentTime >= stop) {
+        player.pause();
+        stop = Infinity; // Native play and seek can continue beyond the excerpt.
+      }
+    };
+    player.onloadeddata = () => {
+      if (active !== job || job.ready) return;
+      job.ready = true;
+      job.panel.hidden = false;
+      actions(job);
+      (oldSide ? after : before).focus({ preventScroll: true });
+      if (job.previous) release(job.previous);
+      job.previous = null;
+    };
+    player.onerror = () => failed(job, "This browser could not play the comparison.");
+    select(0);
   }
-  player.addEventListener("loadeddata", () => {
-    if (active && !player.hidden) use.hidden = false;
-  });
-  player.addEventListener("error", () => {
-    if (active && !player.hidden) {
-      use.hidden = true;
-      status.textContent = "This browser could not play the proposed edit.";
+
+  function showPreference(job, { text, purpose }) {
+    const save = h("button", { onclick: async () => {
+      save.disabled = true;
+      try {
+        await api("rules", { text, purpose });
+        if (active === job) { status.textContent = "Preference saved."; job.panel.remove(); }
+      } catch (err) {
+        if (active === job) { status.textContent = err.message; save.disabled = false; }
+      }
+    } }, "Keep preference");
+    job.panel = h("fieldset", {}, h("p", {}, text), h("p", { class: "muted" }, purpose || "All purposes"), save);
+    dialog.append(job.panel);
+  }
+
+  async function finish(job, message) {
+    job.events.close();
+    if (!message.ok || job.at === undefined) {
+      failed(job, message.text);
+      if (message.ok && job.preference && !job.previous) showPreference(active, job.preference);
+      return;
     }
-  });
-  async function open(clipId, request) {
-    if (active) return;
-    const job = {};
-    active = job;
-    player.hidden = use.hidden = true;
-    use.disabled = close.disabled = false;
-    close.textContent = "Cancel";
-    status.textContent = "Reading your draft…";
-    dialog.showModal();
     try {
-      const r = await api(`clips/${clipId}/ask`, request);
-      if (active !== job) { release(r.id); return; }
+      const result = await api(`proposals/${job.id}/comparison`);
+      if (active !== job) return;
+      status.textContent = message.text;
+      review(job, result);
+    } catch (err) { failed(job, err.message); }
+  }
+
+  async function start(path, body, previous) {
+    const job = active = { previous, draft: previous?.draft ?? !!body.draft };
+    if (previous) {
+      previous.player.pause();
+      previous.panel.hidden = true;
+    }
+    use.hidden = true;
+    close.disabled = false;
+    close.textContent = "Cancel";
+    status.textContent = previous ? "Checking a repair…" : "Reading your edit…";
+    if (!dialog.open) dialog.showModal();
+    close.focus();
+    try {
+      const r = await api(path, body);
       job.id = r.id;
+      if (active !== job) { release(job); return; }
       job.events = new EventSource(`/api/runs/${r.id}/events`);
       job.events.onmessage = (e) => {
         if (active !== job) return;
         const ev = JSON.parse(e.data);
-        if (ev.kind === "status") status.textContent = "Revising your draft…";
+        if (ev.kind === "status") status.textContent = "Revising your edit…";
         if (ev.kind === "step" && ev.state === "running") status.textContent = ev.doing || ev.label;
         if (ev.kind === "proposal") job.at = ev.at;
+        if (ev.kind === "preference") job.preference = ev;
         if (ev.kind === "done") finish(job, ev);
       };
       job.events.onerror = async () => {
-        // EventSource reconnects on a dropped connection. A restarted app has lost this temporary run.
         try { await api(`runs/${r.id}`); }
         catch (err) {
-          if (active === job && navigator.onLine) finish(job, { text: err.message });
+          if (active === job && navigator.onLine) failed(job, err.message);
         }
       };
-    } catch (err) {
-      if (active === job) { status.textContent = err.message; close.textContent = "Keep my draft"; }
-    }
+    } catch (err) { failed(job, err.message); }
+  }
+  function open(clipId, request) {
+    if (!active) return start(`clips/${clipId}/ask`, request);
   }
   function cleanup() {
     destroyed = true;
-    removeEventListener("pagehide", dismiss);
+    removeEventListener("pagehide", leave);
     dismiss();
   }
-  addEventListener("pagehide", dismiss);
   return { open, dialog, cleanup, accepting: () => !!active?.accepting };
 }

@@ -24,6 +24,47 @@ framx review clip.mp4
 
 Read the check’s findings, correct the source words or edit, and render again if needed. For several files, music, transitions or graphics, use `framx timeline`. [Build a timeline](timelines.md)
 
+## Create material from a description
+
+Run `framx creative-tools "a photorealistic Paris street"` for a short list of tools and references. `framx doctor --creative --json` includes the full optional inventory. Missing creative tools do not affect the ordinary doctor verdict. Set `FRAMX_BLENDER` or `FRAMX_HYTHON` to a specific executable to override discovery. The report distinguishes a missing or blocked executable, an available path and an unverified module or resource. Verify the selected interpreter, licence and cost before use. Discovery does not launch Blender or Houdini or fetch remote material.
+
+For a street scene, a product shot or a screen recording, the report can include one optional example from the project with a decision to try and a way to check it. The agent can use the suggestion offline. To omit examples and prompt collections, use `framx creative-tools --no-examples "Paris street"` or set `examples` to `false` in MCP `creative_tools`. Material sources and local tool checks remain available.
+
+## Compare two deliveries
+
+Keep the approved movie and the new render at separate paths. These commands work without indexing, a cloud listener or a render record.
+
+```bash
+framx inspect original.mp4 --json
+framx diff original.mp4 revised.mp4
+framx diff original.mp4 revised.mp4 --rules request.yaml --json
+```
+
+For a title revision that must leave the mix untouched and stay under 60 seconds, save this as `request.yaml`.
+
+```yaml
+version: 1
+preserve:
+  - {id: sound, track: mix}
+require:
+  - {id: short, op: duration_under, seconds: 60}
+```
+
+The same object works as inline `rules` for MCP `diff_video`. Rule IDs are optional and unique. The first implementation accepts the following checks.
+
+| Rule | What the result covers |
+| --- | --- |
+| `preserve` with `track: mix` | The rendered stereo mix within the reported tolerances. Independent music and narration checks return `unknown`. |
+| `preserve` with `track: picture` | The composite. A visible change fails. Unmatched decoded checksums without a localised change give `unknown`. |
+| `scope: retained` on a preservation rule | Exclude a detected head or tail cut from the comparison. The default `absolute` also protects placement. |
+| `require` with `op: duration_under` or `op: trim_head` | Supply positive `seconds`. The duration limit is strict. A head trim needs a distinctive retained picture sequence and allows one frame of rounding. |
+
+The JSON report separates observed `changes`, clock `alignment`, measurement `coverage`, individual `rules` and overall `verification`. Read `review.before_s` and `review.after_s` for playback windows with a second of context on each side. A missing side has a null interval and a seek anchor. Times and frame ranges exclude their end. MCP returns up to 100 changes per page with `offset`, `limit` and `total_changes`. The verdict covers every change.
+
+Exit 0 means comparison completed without rules or all rules passed. Exit 1 means an operational error, 2 invalid arguments or rules, 3 a failed rule and 4 inconclusive verification. Failure takes precedence over uncertainty. Without rules the verdict is `not_requested`.
+
+Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference needs a neighbouring change on the same channel or evidence of a clean gain adjustment. After a trim changes AAC frame boundaries, small differences need support over 200 ms. Large changes still count in a single block. Short, subtle changes can escape these checks. A consistent, distinctive delay of up to half a second can be reported separately. Brief codec differences can still produce extra findings. Small edits can escape the RGB grid. Timing changes in the middle of a clip, repeated scenes, independent stems and mixed frame rates can require a full watch. A protected mix cannot establish that a particular title changed. Inspect the title separately and run `framx check` for technical issues.
+
 ## Tool reference
 
 The first column gives the MCP name. Prefix entries in the CLI column with `framx`. MCP calls take absolute file paths.
@@ -32,6 +73,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 
 | MCP tool | CLI | Returns |
 | --- | --- | --- |
+| `creative_tools` | `creative-tools` | Local creation tools and optional reference leads for a brief. |
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
 | `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. `index_video` returns once the words and tagged shots are ready. The measurements and vectors follow; `shots` and `search` wait for them, and `framx index` exits once they are done. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
@@ -50,6 +92,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
 | `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). `references` (`--references`) keeps the subject or look of other pictures, `image` and `last_image` (`--image`, `--last-image`) set a shot's first and last frames, and `audio` (`--audio`) gives a shot sound made with it. |
 | `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` renders a range of output frames (`framx timeline --dry-run` and `--preview-frames`). A render or dry run to a file framx rendered before names the frames that may differ from it. |
+| `diff_video` | `diff` | Compare two local movies and optionally verify explicit rules. |
 | `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound, music timing, and frames or transparency lost in a change after the render. Measure stretches of one colour, exposure jumps at cuts, flicker, text contrast and text in AI-generated pictures. |
 | `ask_to_accept` | `ask-to-accept` | Ask the user to accept a problem that you leave as it is, by its number in your latest `check_video` report, with your reason in up to 300 characters. The report names the problems you can ask about. If the user accepted that problem, or the video was checked again since, it asks you to run `check_video` again. The problem stays until the user accepts it in the app. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |

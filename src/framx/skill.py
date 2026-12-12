@@ -73,12 +73,12 @@ def text(harness: str = "generic", plugin: bool = True) -> str:
         return s
     if harness == "claude":
         rep = [(DESCRIPTION_END + "\n---", DESCRIPTION_END[:-1] + ", or types /framx.\n"
-                'argument-hint: "[the video you want, and from which files] (nothing opens the app)"\n---')]
+                'argument-hint: "[the video you want and any files to use] (nothing opens the app)"\n---')]
         if plugin:
             rep += [(INTRO, "Its tools come from the framx server this plugin starts.\n\nThe request: $ARGUMENTS"),
                     (NO_REQUEST, "**No request**: open the framx app with the framx `app` tool. Pass `model` as your own model id, "
                                  "which your system prompt names (such as claude-opus-5-5), so clips"),
-                    ("**A request** (what video, from which files):", "**A request**:"), (MISSING, PLUGIN_MISSING)]
+                    (MISSING, PLUGIN_MISSING)]
         else:
             rep += [(INTRO, INTRO + "\n\nThe request: $ARGUMENTS")]
     elif harness == "codex":

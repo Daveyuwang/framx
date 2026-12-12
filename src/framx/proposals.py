@@ -1,4 +1,5 @@
-"""Let an agent revise an unsaved timeline. Only an accepted proposal replaces the saved movie."""
+"""Stage an edit against a saved movie or the exact draft the user handed over."""
+import copy
 import json
 import os
 import re
@@ -8,8 +9,8 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, review, runs, timeline
-from .render import _defaults, index_of, record_path, render_timeline, review_settings, save_record, speech_of
+from . import edit, feedback, review, revision, runs, sequence, timeline, verify
+from .render import _defaults, _stamp, index_of, record_path, render_timeline, review_settings, save_record, speech_of
 
 CAPTION_LOOK = (
     "caption_style is the caption look. Give only the keys you change; a key set to null goes back to framx's "
@@ -53,21 +54,55 @@ def revised(tl: dict, changes: dict) -> dict:
     return out
 
 
+def _inputs(n):
+    """Bind a handoff to the assets and word corrections used to render it."""
+    paths = set()
+    for item in [*n["video"], *n["audio"], *n["overlays"], n.get("caption_file") or {}]:
+        for key in ("source", "image", "path", "background"):
+            path = item.get(key)
+            if isinstance(path, str) and path.startswith("/"):
+                paths.add(Path(path))
+        if seq := item.get("sequence"):
+            paths.update(sequence.frame_path(seq, i) for i in range(seq["count"]))
+        elif item.get("source"):
+            folder = edit.index_dir(item["source"])
+            paths.update(folder / name for name in ("meta.json", "words.json", "fixes.json"))
+    return paths
+
+
+def _versions(paths):
+    return {p: _stamp(str(p)) for p in paths}
+
+
+def _files(movie, record):
+    return {movie, record, movie.with_suffix(".srt"), movie.with_suffix(".words.json")}
+
+
 class Proposal:
-    def __init__(self, output, body, text, agent, model):
+    def __init__(self, output, body, text, agent, model, *, saved=False, rules=None, previous=None, repair=""):
         self.output = Path(output).resolve()
-        self.body = body
+        self.body = body = copy.deepcopy(body)
+        self.rules = copy.deepcopy(rules)
+        verify.parse(self.rules)
+        self.saved = saved
+        self.comparison = None
+        self._handoff = copy.deepcopy((self.body, self.rules))
+        self.repairing = False
+        self._copied_before = None
         self.request_text = " ".join(str(text or "").split())
         self.summary = ""
         self.accepted = None
         self.accept_attempted = False
         self.discarded = False
-        rec = review._current_render(output, body)
+        rec = review._current_render(str(self.output), body)
         self.source = rec.get("source")
         self.purpose = rec.get("settings", {}).get("purpose")
-        tl, _ = _defaults(review._edited_timeline(rec, body, cache(edit.Index)), False)
+        if not saved and rec.get("outside"):
+            raise ValueError("This draft cannot reproduce the external edit. Review the saved movie first.")
+        tl, _ = _defaults(rec["request"] if saved else review._edited_timeline(rec, body, cache(edit.Index)), False)
         self.timeline = tl
         normalized = timeline.normalize(tl)
+        self.base_versions = _versions(_inputs(normalized) | _files(self.output, record_path(self.output)))
         has_voices = any(c["kind"] == "clip" and not c["mute"] for c in normalized["video"]) or \
             any(a["role"] == "voice" for a in normalized["audio"])
         music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None) if has_voices else None
@@ -77,7 +112,7 @@ class Proposal:
                 and not any(a["role"] == "voice" for a in normalized["audio"]) and cur_unmuted <= orig_unmuted:
             music = None
         self.manual_source = next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)
-        self.manual_settings = review_settings(tl, normalized, tl["captions"], music)
+        self.manual_settings = rec["settings"] if saved else review_settings(tl, normalized, tl["captions"], music)
         self.manual_duration = normalized["duration"]
         speech = draft_speech(normalized, body.get("fixes") or [])
         purpose = tl.get("purpose")  # without one, no platform's preferences apply, as in a render
@@ -88,19 +123,40 @@ class Proposal:
                  if purpose else "")
         workspace = tempfile.TemporaryDirectory(dir=self.output.parent, prefix=".framx-proposal-")
         self.movie = Path(workspace.name) / ("candidate" + self.output.suffix)
+        self.before = self.movie.with_stem("before")
         self.record = self.movie.with_suffix(".json")
-        self.run = runs.new_run(agent, rec.get("source") or output, text, tl.get("purpose"),
+        self.run = runs.new_run(agent, rec.get("source") or str(output), text, tl.get("purpose"),
                                 tl.get("length"), tl.get("size"), str(self.movie),
                                 model=model, workspace=workspace)
+        context = ""
+        if previous:
+            context = (f"Previous attempt relative to the original: {json.dumps(previous.changes, ensure_ascii=False)}\n"
+                       f"Measured findings: {revision.summary(previous.comparison)}\n"
+                       f"User's repair request: {repair}\nReturn a complete replacement delta from the ORIGINAL timeline.\n")
+        brief = ""
+        for m in runs.for_output(str(self.output)):
+            try:
+                meta = runs.get(m["id"]).meta
+            except (OSError, ValueError, LookupError):
+                continue
+            if not meta.get("base"):
+                brief = meta.get("want")
+                break
+        decisions = [row["instruction"] for row in feedback.edits(self.output, include_chat=True)
+                     if row.get("instruction")][-3:]
         prompt = (
-            "Revise this unsaved framx timeline. It is the editor's current cut, in playback order. "
+            f"Revise this {'saved' if saved else 'unsaved'} framx timeline. It is the editor's current cut, in playback order. "
             "Preserve every choice outside the requested change. Use the source transcript, frames, or audio "
             "to locate the cut. Source in/out are seconds in the original recording. Do not render, write files, "
             "change preferences or correct the source index. The app will render your answer privately. "
             "Return JSON only, with keys changes (only changed top-level timeline fields; for a changed track, "
             "give its complete array), at (seconds in the revised OUTPUT where the viewer should hear or see "
             "the change), and summary (a short sentence). For a question, reply with empty changes and a summary.\n"
+            "For a preference-only request, return empty changes, summary and preference (a proposed short rule). "
+            "The user will decide whether to keep it. Never say a proposal has already been saved.\n"
             f"{CAPTION_LOOK}\n"
+            f"Original brief: {brief or ''}\nPrior accepted requests: {json.dumps(decisions, ensure_ascii=False)}\n"
+            f"Binding constraints: {json.dumps(self.rules or {}, ensure_ascii=False)}\n{context}"
             f"Timeline: {json.dumps(tl, ensure_ascii=False)}\n"
             f"Speech in the draft [first word onset, last word end, words], in SOURCE seconds: {json.dumps(speech, ensure_ascii=False)}\n"
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
@@ -116,6 +172,28 @@ class Proposal:
         self.worker = threading.Thread(target=runs._guard, args=(self.run, lambda: runs.turn(self.run, prompt, text, self.finish)),
                                        daemon=True)
 
+    def _check_base(self):
+        old = review._current_render(str(self.output), self.body)
+        if (self.body, self.rules) != self._handoff or _versions(self.base_versions) != self.base_versions:
+            raise ValueError("The original edit or one of its files changed. Reopen it and request a new comparison.")
+        return old
+
+    def retry(self, text, model):
+        if not text.strip() or not self.comparison or self.run.meta["status"] != "done":
+            raise ValueError("Describe a repair to a finished proposal.")
+        self._check_base()
+        proposed = Proposal(self.output, self.body, self.request_text, self.run.meta["agent"], model,
+                            saved=self.saved, rules=self.rules, previous=self, repair=text)
+        try:
+            if _versions(self.candidate_versions) != self.candidate_versions or proposed.base_versions != self.base_versions:
+                raise ValueError("The comparison changed. Reopen the edit.")
+            shutil.copy2(self.before, proposed.before)
+            proposed._copied_before = _versions([proposed.before])
+        except Exception:
+            proposed.close()
+            raise
+        return proposed
+
     def finish(self, answer):
         message = "The agent did not return an editable timeline. Try the request again."
         try:
@@ -126,25 +204,68 @@ class Proposal:
             raise ValueError(message)
         summary = str(proposal.get("summary") or "Proposed edit.")
         self.summary = summary
-        if proposal["changes"]:
+        self.changes = proposal["changes"]
+        preference = proposal.get("preference")
+        if not self.changes and isinstance(preference, str) and preference.strip():
+            self.run.emit("preference", text=preference.strip(), purpose=self.purpose)
+        if self.changes:
+            self._check_base()
+            options = dict(fixes=self.body.get("fixes") or [], use_defaults=False, cancel=self.run.cancel_event)
+            if self._copied_before is None:
+                self.run.emit("step", id="proposal-base", state="running", doing="Preparing the original cut")
+                if self.saved:
+                    shutil.copy2(self.output, self.before)
+                else:
+                    render_timeline(self.timeline, self.before, private_record=self.before.with_suffix(".json"), **options)
+                self._copied_before = _versions([self.before])
+                self.run.emit("step", id="proposal-base", state="done")
+            elif _versions([self.before]) != self._copied_before:
+                raise ValueError("The repair baseline changed. Request a new comparison.")
+            before_version = self._copied_before
             self.run.emit("step", id="proposal-render", state="running", doing="Rendering the proposed edit")
             try:
-                at = float(proposal.get("at") or 0)
-                result = render_timeline(revised(self.timeline, proposal["changes"]), self.movie,
-                                         private_record=self.record, fixes=self.body.get("fixes") or [], use_defaults=False)
+                request = revised(self.timeline, self.changes)
+                assets = _inputs(timeline.normalize(request))
+                targets = _files(self.output, record_path(self.output))
+                if any(p.resolve() in targets or any(part.startswith(".framx-proposal-") for part in p.resolve().parts)
+                       for p in assets):
+                    raise ValueError("The candidate needs durable sources outside temporary workspaces and the output files.")
+                inputs = _versions(assets)
+                render_timeline(request, self.movie, private_record=self.record, **options)
             except (TypeError, KeyError, AttributeError, IndexError, OverflowError, ValueError) as err:
                 raise ValueError(f"The agent returned an invalid timeline: {err}") from err
-            self.run.emit("proposal", at=max(0, min(at, result["duration"]) - 2))
+            self.run.emit("step", id="proposal-render", state="done")
+            self.candidate_versions = _versions(_files(self.movie, self.record)) | before_version | inputs
+
+            def progress(frac, msg):
+                self.run.emit("step", id="compare", state="done" if frac == 1 else "running", doing=msg)
+
+            result = revision.compare(self.before, self.movie, self.rules, report=progress, cancel=self.run.cancel_event)
+            self._check_base()
+            if _versions(self.candidate_versions) != self.candidate_versions:
+                raise ValueError("The proposed cut or its material changed during review.")
+            if not result["changes"] and result["alignment"] and all(c["state"] == "checked" for c in result["coverage"]):
+                raise ValueError("The proposed cut has no detected changes. The original is untouched.")
+            self.comparison = result
+            result["queue"] = revision.review_queue(result)
+            self.run.emit("proposal", at=result["queue"][0]["after_s"][0])
         return summary
 
     def accept(self):
         if self.accepted is not None:
             return self.accepted
-        if self.run.meta["status"] != "done" or not self.record.is_file():
+        if self.run.meta["status"] != "done" or not self.record.is_file() or not self.comparison or self.discarded:
             raise ValueError("The proposed edit is not ready.")
         self.accept_attempted = True
-        old = review._current_render(str(self.output), self.body)  # refused if the saved file changed since
+        old = self._check_base()
+        if self.comparison["verification"] not in ("pass", "not_requested"):
+            raise ValueError("The requested protections did not pass. Repair the proposed cut first.")
+        if _versions(self.candidate_versions) != self.candidate_versions:
+            raise ValueError("The proposed cut or its material changed after comparison. Request a new proposal.")
         rec = json.loads(self.record.read_text())
+        rec["comparison"] = {k: self.comparison[k] for k in ("schema", "verification", "rules", "review")}
+        rec["comparison"].update(base_version=str(old["mtime"]), base="saved" if self.saved else "draft",
+                                 changes=len(self.comparison["changes"]))
         # Both movies share a filesystem. Publish the actual preview bytes, including its exact timestamp.
         rec.update(output=str(self.output), mtime=self.movie.stat().st_mtime_ns)
         # Stage the history and keep the original files available until all replacements succeed.
@@ -162,11 +283,15 @@ class Proposal:
         if candidate_words.exists() or words.exists():
             paths.append((staged_words if candidate_words.exists() else None, words))
         backups = []
+        cleanup_warning = None
         try:
             staged_record.write_bytes(saved_record.read_bytes())
             save_record(staged_record, rec)
             if candidate_words.exists():
                 feedback._write(staged_words, {**json.loads(candidate_words.read_text()), "output": str(self.output)})
+            self._check_base()
+            if _versions(self.candidate_versions) != self.candidate_versions:
+                raise ValueError("The proposed cut changed while preparing to save.")
             for source, target in paths:
                 backup = target.with_name(f".{target.name}.{self.run.id}.bak")
                 existed = target.exists()
@@ -180,22 +305,37 @@ class Proposal:
                     source.replace(target)
                 else:
                     target.unlink(missing_ok=True)
-        except OSError:
+        except OSError as error:
+            # Restore independently. A second failure must not delete the only remaining copy.
+            failures = []
             for source, target, backup in reversed(backups):
-                if source and not source.exists() and target.exists():
-                    target.replace(source)
-                if backup:
-                    backup.replace(target)
+                try:
+                    if source and not source.exists() and target.exists():
+                        target.replace(source)
+                    if backup:
+                        backup.replace(target)
+                        backup.unlink(missing_ok=True)  # rename of two links to the same file
+                except OSError as exc:
+                    failures.append(f"{target} (backup {backup}): {exc}")
+            if failures:
+                raise OSError("Could not restore " + ", ".join(failures)) from error
             raise
+        else:
+            for _, _, backup in backups:
+                if backup:
+                    try:
+                        backup.unlink(missing_ok=True)
+                    except OSError:
+                        # The committed files are already visible. Never invite a second publication.
+                        cleanup_warning = f"Saved the cut. Could not remove backup {backup}."
         finally:
             staged_record.unlink(missing_ok=True)
             staged_words.unlink(missing_ok=True)
-            for _, _, backup in backups:
-                if backup:
-                    backup.unlink(missing_ok=True)
         # Attribute only the edits already present at handoff to the human reviewer, while recording
         # the user's instruction and accepted proposal delta so later clips learn why the cut changed.
         self.accepted = {"problems": rec["clipped"]}
+        if cleanup_warning:
+            self.accepted["warning"] = cleanup_warning
         try:
             fixes = review.apply_fixes(self.body, cache(edit.Index))
             idx = index_of(rec["source"]) if rec.get("source") and rec.get("source") == self.manual_source else None
@@ -212,7 +352,8 @@ class Proposal:
     def mark_discard(self) -> bool:
         """Reserve discarding under the app lock; returns True if a rejection should be logged."""
         should_log = (not self.discarded and not self.accept_attempted and self.accepted is None
-                      and self.run.meta["status"] == "done" and self.record.is_file())
+                      and self.run.meta["status"] == "done" and self.comparison is not None
+                      and self.comparison["verification"] in ("pass", "not_requested"))
         self.discarded = True
         return should_log
 

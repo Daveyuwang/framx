@@ -25,6 +25,24 @@ On review, 29 of the check's 39 findings on these briefs were wrong: most were o
 
 **Generated material.** Three briefs called for pictures the recording could not supply. Blind reviewers picked the generation-enabled clips in 12 of 12 reviews, with order reversed. The agent used the generator in two briefs and drew cards in the third. Generation cost about 21 yuan, with one run per brief and configuration. [Generation comparison](runs/AGENTS.md#with-a-generator-for-pictures-and-shots)
 
+## Creative brief with no source footage
+
+[Paris after rain](briefs/paris-after-rain.md) starts from one sentence about a dreamlike street. Give the agent only the opening request to test how it develops a shot and chooses tools. For a separate revision test, give every editor the same 12-second treatment and ask for one timing change while preserving the camera and sound. The brief includes a draft timeline and negative controls.
+
+## Replay a revision against an approved clip
+
+Run `.venv/bin/python eval/revision_controls.py OUT` on a set of pairs built by `agent_bench.py controls OUT --clips RUNS`. It reads `OUT/judge/controls.json`, `key.json` and the clips, then prints a JSON report. The replay runs locally without a model or an API key. For a small test that creates its own media, run `.venv/bin/python -m unittest tests.test_revision_controls`.
+
+Each pair has an approved reference and either a copy or one known change. The replay measures picture and audio timing, newly black frames, central image detail and audio levels. The report shows what it detected, whether that matched the intervention and any false alarms on copies. A detected trim says how much of the opening was removed. It cannot tell whether the cut interrupted a word. This exercise measures specific changes relative to a reference. It does not rank two independent edits.
+
+### Exercise the shipping comparator
+
+Run `.venv/bin/python eval/revision_controls.py OUT --engine diff` against the same archive. The engine receives only the two file paths. The scorer checks for a detection that matches the planted intervention, including its timing or magnitude where specified. Inspect the event count, alignment and review time too. A matching event can coexist with unnecessary review windows.
+
+In a development replay on 12 December 2026, the comparator found a matching event on all 14 changed pairs and flagged none of six copies. Two picture delays had a measured offset but no reliable alignment for the whole file. Both head trims also triggered extensive mix review. These cases informed the thresholds. The counts measure calibration on known interventions and do not establish performance on unseen edits.
+
+For a creative self-review, keep the original short request and inspect an opening, midpoint, ending and motion interval. Record an observable claim, its timestamp and an unresolved risk for each. Keep the self-review separate from the decoded checks. The [Paris case](briefs/paris-after-rain.md) provides a controlled second edit.
+
 ## Caption and video checks
 
 The check caught **36 of 36 planted defects** and passed all 23 clean test clips. The thresholds were tuned on these cases. Two new picture checks make a video NOT READY only on evidence from framx's render record: frames missing, or an overlay's transparent part drawn opaque by a change made after the render. Six picture measurements, such as black stretches, flicker and text contrast, say where they occur without blocking the video, and each found its planted case at the right time. Neither new problem came up on ten earlier agent edits held out from tuning. A separate test used 12 edits from three real recordings. The check flagged three clips, all with genuine transcript errors, and missed another error where both speech models heard “a lot my index” for “LlamaIndex.” The real-recording set used uncropped clips. [Defects, controls and missed cases](runs/CHECK.md)
@@ -44,3 +62,10 @@ A simulated user reviewed 15 briefs in each of two task orders. Saved settings a
 ## Renderer experiments
 
 Development measurements cover numbered image sequences, alpha blending, frame-range previews and the cost of revising the ending of a ten-minute edit. The engineering notes include input sizes, machine details, decoded-frame comparisons and timing tables. [Renderer experiments](../docs/renderer-notes.md) · [Sequence benchmark](sequence_bench.py) · [Preview benchmark](range_bench.py)
+
+## Local review exercises
+
+- [Three short edits](showcase/README.md) exercise a delayed move, revised product copy and a shorter screen-recorded action. Compare the decoded exports and check the mix against the first cut.
+
+- [Two original Paris shots](paris/README.md) cover a text-only start, an 11.76-second showcase, a repeatable timing revision and five negative controls.
+- Run `.venv/bin/python eval/review_demo.py RECORDING MUSIC EMPTY_DIRECTORY` with a distinctive moving recording of at least 58 seconds and music of at least 60 seconds. The test uses a scripted response. It changes a name, trims three seconds, plants a 250 ms music delay and checks the repair from the same unsaved draft. The last turn opens the committed clip and makes another revision. A fresh comparison reads exported files without a render record. The exercise expects unambiguous alignment and nonrepeating audio. Keep its outputs private.

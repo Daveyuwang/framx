@@ -52,3 +52,10 @@ In a host that supports MCP Apps, `review` also returns a card ([`review-card.ht
 - While an agent waits on the review and nothing is edited, the top bar shows `Done reviewing` in place of `Save and render`.
 - `feedback` shows a review once. A second call says `no new review`, so capture the first.
 - Removing the only passage fails with "keep at least one clip".
+
+## Review a proposed edit
+
+1. In Assistant open **Protect parts of the edit**, select **Keep the audio mix** and request two separated title changes. Test a saved clip and then a draft with an unsaved closing title.
+2. With a planted level change, the first excerpt should contain the sustained audio violation. Check **Before** and **After**, **Next**, **Previous**, **Full video** and **Back to changes** by keyboard. A deletion opens on **Before**. A missing common clock opens a full review.
+3. **Use this cut** stays disabled when protections fail or are uncertain. Open **Request a repair** and try a failed reply, then a repair that restores the original audio. The earlier attempt survives a failed reply. Successful repair starts again from the original.
+4. Choose **Keep my draft** and check Undo. Then accept a clean proposal, reopen the clip and check the movie, captions, words and history. A question needs only its answer. A suggested preference requires **Keep preference**.

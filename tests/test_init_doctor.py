@@ -9,7 +9,7 @@ import tomllib
 from pathlib import Path
 from unittest import mock
 
-from framx import doctor, init, skill
+from framx import creative, doctor, init, skill
 from tests.helpers import IsolatedTestCase
 
 REPO = Path(__file__).resolve().parent.parent
@@ -564,11 +564,42 @@ class TestInit(IsolatedTestCase):
         self.assertIsNone(checks["opencode timeout"]["ok"])
         self.assertIsNone(checks["antigravity timeout"]["ok"])
 
+    def test_optional_shot_example_is_local_relevant_and_can_be_skipped(self):
+        for brief, expected in (("巴黎街景", "paris/README.md"), ("product commercial", "mono.py"),
+                                ("录屏操作演示", "cuts.py")):
+            result = creative.discover(brief)
+            example = result["example"]
+            self.assertIn(expected, example["source"])
+            self.assertIn(example["check"], creative.report(result, compact=True))
+            self.assertIn(example["idea"], creative.report(result))
+        for brief in ("", "comparison of two captions", "correct a name", "巴黎街景，不要参考", "Paris without examples"):
+            self.assertNotIn("example", creative.discover(brief))
+        skip = creative.report(creative.discover("cinematic Paris street", examples=False))
+        self.assertNotIn("Optional example", skip)
+        self.assertNotIn("video-prompts", skip)
+        self.assertIn("Blender", skip)
+
+    def test_creative_discovery_does_not_launch_tools_or_affect_readiness(self):
+        binary = self.home / "My Blender"
+        binary.write_text(f"#!/bin/sh\ntouch '{self.home}/ran'\n")
+        with mock.patch.dict(os.environ, FRAMX_BLENDER=str(binary), FRAMX_HYTHON=str(self.home / "missing")):
+            ordinary = doctor.run(live=False)
+            self.assertNotIn("creative", ordinary)
+            result = doctor.run(live=False, creative=True)
+            self.assertEqual(result["ok"], ordinary["ok"])
+            tools = {t["name"]: t for t in result["creative"]["tools"]}
+            self.assertEqual(tools["Blender"]["status"], "blocked")
+            self.assertEqual(tools["Houdini"]["status"], "missing")
+            binary.chmod(0o755)
+            report = doctor.report(doctor.run(live=False, creative=True))
+            self.assertIn("[available] " + str(binary), report)
+            self.assertFalse((self.home / "ran").exists())
+
     def test_doctor_starts_the_server_as_a_harness_would_and_reports_each_check(self):
         r = doctor.run()
         by = {c["name"]: c for c in r["checks"]}
         self.assertTrue(by["MCP server"]["ok"], by["MCP server"])
-        self.assertRegex(by["MCP server"]["detail"], r"answered with 2[1-4] tools")
+        self.assertRegex(by["MCP server"]["detail"], r"answered with 2[56] tools")
         self.assertIn("2025-11-25", by["MCP server"]["detail"])
         self.assertIn("2026-07-28", by["MCP server"]["detail"])
         self.assertTrue(by["ffmpeg"]["ok"] and by["data folder"]["ok"] and by["cache folder"]["ok"])

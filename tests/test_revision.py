@@ -1,0 +1,193 @@
+"""Compare independently encoded deliveries. No index, agent, cloud model or render record."""
+import json
+import subprocess
+import sys
+import threading
+from concurrent.futures import CancelledError
+
+import numpy as np
+
+from framx import media, revision
+from tests.helpers import IsolatedTestCase
+
+
+class TestRevision(IsolatedTestCase):
+    def movie(self, name, picture="testsrc2", video_filter="null", audio_filter="anull", fps="10"):
+        out = self.root / (name + ".mov")
+        cmd = [media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"{picture}=size=192x108:rate={fps}:duration=6",
+               "-f", "lavfi", "-i", "aevalsrc=0.3*sin(2*PI*370*t)|0.15*sin(2*PI*220*t):s=48000:d=6",
+               "-vf", video_filter, "-c:v", "libx264", "-crf", "0", "-fps_mode", "passthrough"]
+        cmd += ["-af", audio_filter, "-c:a", "pcm_s16le"] if audio_filter else ["-an"]
+        subprocess.run([*cmd, str(out)], check=True)
+        return out
+
+    def test_one_frame_and_an_unexpected_gain_change(self):
+        before = self.movie("original")
+        after = self.movie("flash", video_filter="drawbox=color=red:t=fill:enable='eq(n,15)+eq(n,44)'",
+                           audio_filter="volume=3dB:enable='between(t,1.5,1.9)'")
+        r = revision.compare(before, after, {"version": 1, "preserve": [{"track": "mix"}]})
+        self.assertEqual(r["verification"], "fail")
+        frames = [c["before_frames"] for c in r["changes"] if c["track"] == "picture"]
+        self.assertEqual(frames, [[15, 16], [44, 45]])
+        mix, = [c for c in r["changes"] if c["track"] == "mix"]
+        self.assertAlmostEqual(mix["gain_db"], 3, delta=0.2)
+        self.assertAlmostEqual(mix["before_s"][0], 1.5, delta=0.03)
+        self.assertEqual(len(r["review"]["after_s"]), 2)
+        self.assertIn(mix["id"], r["rules"][0]["changes"])
+
+    def test_head_trim_and_untouched_tail(self):
+        before = self.movie("original")
+        cut = self.movie("trim", video_filter="trim=start=3,setpts=PTS-STARTPTS",
+                         audio_filter="atrim=start=3,asetpts=PTS-STARTPTS")
+        rules = {"version": 1, "require": [{"op": "trim_head", "seconds": 3}],
+                 "preserve": [{"track": "mix", "scope": "retained"}]}
+        r = revision.compare(before, cut, rules)
+        self.assertEqual(r["verification"], "pass", r)
+        self.assertEqual(r["alignment"][0]["before_s"], [3, 6])
+        self.assertEqual(r["changes"][0]["before_s"], [0, 3])
+        self.assertIsNone(r["changes"][0]["after_s"])
+        self.assertEqual(len(r["changes"]), 1)
+        self.assertEqual(revision.compare(before, before, rules)["verification"], "fail")
+
+    def test_repeated_still_and_different_rates_need_review(self):
+        base = self.movie("still", "color")
+        cut = self.movie("trimmed", "color", "trim=duration=3", "atrim=duration=3")
+        r = revision.compare(base, cut, {"version": 1, "require": [{"op": "trim_head", "seconds": 3}]})
+        self.assertEqual(r["verification"], "unknown")
+        self.assertEqual(r["review"]["before_s"], [[0, 6]])
+        other = self.movie("other", fps="30000/1001")
+        result = revision.compare(base, other)
+        self.assertFalse(result["alignment"])
+        self.assertEqual(result["candidate"]["fps"], "30000/1001")
+
+    def test_fractional_frame_trim_uses_the_measured_frame_duration(self):
+        rate = "30000/1001"
+        base = self.movie("original", audio_filter=None, fps=rate)
+        cut = self.movie("trimmed", video_filter="trim=start_frame=90,setpts=PTS-STARTPTS", audio_filter=None, fps=rate)
+        rules = {"version": 1, "require": [{"op": "trim_head", "seconds": 3}]}
+        r = revision.compare(base, cut, rules)
+        self.assertEqual(r["verification"], "pass")
+        self.assertAlmostEqual(r["alignment"][0]["before_s"][0], 3.003)
+        self.assertEqual(r["changes"][0]["before_frames"], [0, 90])
+
+    def test_changed_during_decode_is_never_verified(self):
+        base = self.movie("original")
+        other = self.movie("revision")
+
+        def replace(frac, _):
+            if frac >= 0.75:
+                other.write_bytes(b"replaced after decoding")
+
+        with self.assertRaisesRegex(ValueError, "changed during comparison"):
+            revision.compare(base, other, {"version": 1, "preserve": [{"track": "mix"}]}, report=replace)
+
+    def test_missing_sound_and_inconclusive_stems(self):
+        original, silent = self.movie("original"), self.movie("silent", audio_filter=None)
+        r = revision.compare(original, silent, {"version": 1, "preserve": [{"track": "music"}, {"track": "mix"}]})
+        self.assertEqual([rule["state"] for rule in r["rules"]], ["unknown", "fail"])
+        self.assertEqual(r["verification"], "fail")
+        self.assertEqual(r["changes"][0]["kind"], "delete")
+        self.assertEqual(r["changes"][0]["track"], "mix")
+
+    def test_delayed_picture_and_detail_loss_at_original_size(self):
+        base = self.movie("original")
+        delayed = self.movie("late", video_filter="tpad=start=4:start_mode=clone,trim=duration=6")
+        result = revision.compare(base, delayed)
+        shift, = [row for row in result["changes"] if row["kind"] == "shift"]
+        self.assertAlmostEqual(shift["offset_s"], 0.4)
+        self.assertEqual({c["track"] for c in result["changes"]}, {"picture"})
+        blurred = self.movie("soft", video_filter="scale=48:26,scale=192:108")
+        result = revision.compare(base, blurred)
+        self.assertIn("detail_loss", [c["kind"] for c in result["changes"]])
+
+    def test_zero_gain_and_channel_change_are_audible_edits(self):
+        base = self.movie("original")
+        muted = self.movie("silent-tail", audio_filter="volume=0:enable='gte(t,3)'")
+        changed, = revision.compare(base, muted)["changes"]
+        self.assertEqual(changed["kind"], "mute")
+        self.assertAlmostEqual(changed["after_s"][0], 3, delta=0.03)
+        swapped = self.movie("swapped", audio_filter="pan=stereo|c0=c1|c1=c0")
+        report = revision.compare(base, swapped, {"version": 1, "preserve": [{"track": "mix"}]})
+        self.assertEqual(report["verification"], "fail")
+
+    def test_aac_rechecks_isolated_residuals_on_the_same_clock(self):
+        # A weak, uncorrelated residual on a single block has no support around it.
+        # A coherent gain, a gap and sustained change across a chunk boundary must survive.
+        block = revision.BLOCK
+        x = np.full((300, block, 2), .1, dtype=np.float32)
+        y = x.copy()
+        y[1, ::2, 0] += .047
+        y[1, 1::2, 0] -= .047
+        y[18, :, 1] *= 1.22
+        y[40] = 0
+        y[249:251, ::2, 1] += .047
+        y[249:251, 1::2, 1] -= .047
+
+        def ranges(aac):
+            def decoded(track):
+                return revision.Decoded(np.array([0, 6]), np.empty(1), [], track.reshape(-1, 2), np.empty(1))
+
+            changes = []
+            revision._mix(decoded(x), decoded(y), 0, 0, 1, changes, None, aac=aac)
+            return [c["after_s"] for c in changes]
+
+        real = [[.36, .38], [.8, .82], [4.98, 5.02]]
+        self.assertEqual(ranges(False), [[.02, .04], *real])
+        self.assertEqual(ranges(True), real)
+
+    def test_trimmed_aac_detects_lag_and_gain_without_reporting_codec_noise(self):
+        def encode(name, start, gain):
+            output = self.root / f"{name}.mp4"
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc2=size=192x108:rate=10:duration=9", "-f", "lavfi", "-i",
+                            "anoisesrc=color=brown:r=48000:d=9:seed=354",
+                            "-vf", "trim=start=3,setpts=PTS-STARTPTS" if start else "null",
+                            "-af", f"atrim=start={start}:duration=6,asetpts=PTS-STARTPTS,volume={gain}" if start else "anull",
+                            "-c:v", "libx264", "-crf", "0", "-c:a", "aac", "-b:a", "192k", str(output)], check=True)
+            return output
+
+        base = encode("original", 0, 1)
+        rules = {"version": 1, "preserve": [{"track": "mix", "scope": "retained"}]}
+        clean = revision.compare(base, encode("clean", 3, 1), rules)
+        self.assertEqual(clean["verification"], "pass", clean["changes"][:3])
+        self.assertEqual(revision.compare(base, encode("louder", 3, 1.4), rules)["verification"], "fail")
+        slip = revision.compare(base, encode("late", 2.75, 1), rules)
+        self.assertEqual(slip["verification"], "fail")
+        mix, = [c for c in slip["changes"] if c["track"] == "mix"]
+        self.assertAlmostEqual(mix["offset_s"], .25)
+        first, removed = revision.review_queue(slip)
+        self.assertEqual(first["ids"], [mix["id"]])
+        self.assertEqual(removed["before_s"], [0, 4])
+
+    def test_sustained_violation_precedes_a_brief_transient_and_ordinary_edits(self):
+        items = [dict(id=rid, before_s=times, after_s=times) for rid, times in
+                 (("title", [1, 2]), ("click", [5, 5.02]), ("gain", [10, 11]))]
+        result = dict(base={"duration_s": 14}, candidate={"duration_s": 14}, alignment=[{}], changes=items,
+                      rules=[dict(state="fail", changes=["click", "gain"])])
+        self.assertEqual([x["ids"] for x in revision.review_queue(result)], [["gain"], ["click"], ["title"]])
+
+    def test_duplicate_fields_and_empty_documents_fail_closed(self):
+        from framx import verify
+        path = self.root / "rules.yaml"
+        for text in ("", "version: 1\nversion: 1", "!!python/object:os {}"):
+            path.write_text(text)
+            with self.assertRaises(verify.InvalidRules):
+                verify.load(path)
+
+    def test_same_delivery_cli_and_cancellation(self):
+        original = self.movie("original")
+        cmd = [sys.executable, "-m", "framx", "diff", str(original), str(original), "--json"]
+        result = json.loads(subprocess.check_output(cmd, stderr=subprocess.PIPE))
+        self.assertEqual(result["verification"], "not_requested")
+        self.assertFalse(result["changes"])
+        self.assertFalse(result["review"]["after_s"])
+        rules = self.root / "request.yaml"
+        for fields, code in (("require: [{op: duration_under, seconds: 6}]", 3), ("preserve: [{track: narration}]", 4),
+                             ("require: [{op: invent}]", 2), ("preserve: [{track: music, id: x}, {track: mix, id: x}]", 2)):
+            rules.write_text("version: 1\n" + fields)
+            p = subprocess.run([*cmd, "--rules", str(rules)], capture_output=True)
+            self.assertEqual(p.returncode, code, p.stderr)
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(CancelledError):
+            revision.compare(original, original, cancel=cancel)

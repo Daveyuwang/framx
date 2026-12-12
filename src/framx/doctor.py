@@ -223,14 +223,18 @@ def instructions(text: str | None = None) -> dict:
         f"{n - CUT:,} never reach the agent"))
 
 
-def run(live: bool = True) -> dict:
+def run(live: bool = True, creative: bool = False) -> dict:
     checks = machine() + folders()
     cmd, seen = init.server_command(), {}
     if live:
         checks.append(handshake(cmd, seen))
     checks += harnesses() + [instructions(seen.get("instructions"))]
-    return {"ok": all(c["ok"] is not False for c in checks), "version": __version__, "command": cmd, "checks": checks,
-            "next_actions": [c["fix"] for c in checks if c["ok"] is not True and c["fix"]]}
+    result = {"ok": all(c["ok"] is not False for c in checks), "version": __version__, "command": cmd, "checks": checks,
+              "next_actions": [c["fix"] for c in checks if c["ok"] is not True and c["fix"]]}
+    if creative:
+        from .creative import discover
+        result["creative"] = discover()
+    return result
 
 
 def report(r: dict) -> str:
@@ -238,4 +242,7 @@ def report(r: dict) -> str:
     lines = [f"framx {r['version']}: " + ("ready" if r["ok"] else "NOT ready")]
     for c in r["checks"]:
         lines.append(f"{mark[c['ok']]} {c['name']}: {c['detail']}" + (f"\n       fix: {c['fix']}" if c["ok"] is not True and c["fix"] else ""))
+    if "creative" in r:
+        from .creative import report as tools_report
+        lines.extend(["Optional creative tools", tools_report(r["creative"])])
     return "\n".join(lines)

@@ -1636,18 +1636,29 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     return {"whole": _digest(whole), "parts": parts}
 
 
-def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
-    """The output frames [a, b) where a render with `layout` (frame_layout) can differ from the render in the record
-    `rec`: every frame when something that reaches every frame changed, or when the file was changed outside framx
-    since; None when nothing changed."""
+def changed_ranges(rec: dict, layout: dict, total: int) -> list[list[int]]:
+    """Disjoint half-open intervals where the new layout can affect the output."""
     if rec["layout"]["whole"] != layout["whole"] or rec.get("outside"):
-        return [0, total]
+        return [[0, total]]
     old, new = (Counter(tuple(p) for p in parts) for parts in (rec["layout"]["parts"], layout["parts"]))
-    spans = [p[:2] for p in (old - new) + (new - old)]
-    if not spans:
-        return None
-    a = min(max(0, min(s for s, _ in spans)), total - 1)
-    return [a, max(a + 1, min(total, max(e for _, e in spans)))]
+    ranges = []
+    for start, end, _ in sorted((old - new) + (new - old)):
+        a = min(max(0, start), total - 1)
+        b = max(a + 1, min(total, end))
+        if ranges and a <= ranges[-1][1]:
+            ranges[-1][1] = max(ranges[-1][1], b)
+        else:
+            ranges.append([a, b])
+    return ranges
+
+
+def _bounds(ranges: list[list[int]]) -> list[int] | None:
+    return [ranges[0][0], ranges[-1][1]] if ranges else None
+
+
+def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
+    """Conservative preview bounds for clients that accept one interval."""
+    return _bounds(changed_ranges(rec, layout, total))
 
 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
@@ -1729,7 +1740,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         except (OSError, ValueError):
             prev = None
     if prev and prev.get("layout"):  # the last render to this file, by a framx that keeps its layout
-        result["changed"] = {"frames": changed_frames(prev, layout, n["frames"]), "of": n["frames"], "fps": n["fps"],
+        ranges = changed_ranges(prev, layout, n["frames"])
+        result["changed"] = {"frames": _bounds(ranges), "ranges": ranges, "of": n["frames"], "fps": n["fps"],
                              "took": prev["took"]}
     elif dry_run and not prev and n["duration"] >= LONG:  # its first full render is still to come
         notes.append(f"a full render encodes all {n['frames']} frames: to look at a part you changed before rendering them "
@@ -1797,6 +1809,12 @@ def changed_line(ch: dict) -> str:
     if not ch["frames"]:
         return "no frame changed since the last render to this path"
     (a, b), total, fps = ch["frames"], ch["of"], Fraction(ch["fps"])
+    ranges = ch.get("ranges") or []
+    if len(ranges) > 1:
+        spans = ", ".join(f"[{s}, {e})" for s, e in ranges[:8])
+        if len(ranges) > 8:
+            spans += f" and {len(ranges) - 8} more ranges"
+        return f"frames {spans} of {total} may differ since the last render to this path. Preview each range separately."
     line = f"frames [{a}, {b}) of {total} ({float(a / fps):.2f}-{float(b / fps):.2f} s) changed since the last render to this path"
     if ch["took"] >= SLOW and 5 * (b - a) < total:
         line += (f", which took {ch['took']:.0f} s: to look at them before rendering the whole edit, render "

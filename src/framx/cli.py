@@ -45,6 +45,14 @@ def main():
                    help="scan between main-language words for other languages (default: sample first)")
     md = sub.add_parser("media", help="what a file is, or the video, sound and picture files in a folder")
     md.add_argument("path")
+    ins = sub.add_parser("inspect", help="show a movie's streams, duration and render record status")
+    ins.add_argument("video")
+    ins.add_argument("--json", action="store_true")
+    diff = sub.add_parser("diff", help="compare the decoded picture and mix of two local deliveries")
+    diff.add_argument("before")
+    diff.add_argument("after")
+    diff.add_argument("--rules", type=Path, help="version 1 JSON or YAML preservation and duration rules")
+    diff.add_argument("--json", action="store_true")
     sh = sub.add_parser("shots", help="contact sheets of a video's shots, saved as JPEG files")
     sh.add_argument("video")
     sh.add_argument("--start", type=edit.secs)
@@ -187,7 +195,12 @@ def main():
     it.add_argument("--json", action="store_true")
     dr = sub.add_parser("doctor", help="check that framx works here and is set up in your agent harnesses")
     dr.add_argument("--json", action="store_true")
+    dr.add_argument("--creative", action="store_true", help="include optional tools for creating material")
     dr.add_argument("--no-live", action="store_true", help="skip starting the MCP server")
+    ct = sub.add_parser("creative-tools", help="find tools and resources for a shot without starting them")
+    ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
+    ct.add_argument("--json", action="store_true")
+    ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
     sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
     sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
     sk.add_argument("--install", metavar="DIR", help="write it as DIR/framx/SKILL.md (and references/), such as ~/.agents/skills")
@@ -264,6 +277,21 @@ def main():
         elif a.cmd == "timeline":
             from .render import render_timeline, report
             print(report(render_timeline(cut_list(a.timeline), a.output, a.draft, a.dry_run, preview_frames=a.preview_frames)))
+        elif a.cmd == "inspect":
+            from . import revision
+            info = revision.inspect(a.video)
+            print(json.dumps(info, indent=1) if a.json else
+                  f"{info['duration_s']:g} s, {info['width']}x{info['height']}, {info['fps']} fps, {info['format']}\n"
+                  f"Render record {info['record']}. Comparison covers {info['scope']}.")
+        elif a.cmd == "diff":
+            from . import revision, verify
+            try:
+                rules = verify.load(a.rules) if a.rules else None
+                result = revision.compare(a.before, a.after, rules, report=progress)
+            except verify.InvalidRules as e:
+                p.error(str(e))
+            print(json.dumps(result, indent=1) if a.json else revision.summary(result))
+            sys.exit({"fail": 3, "unknown": 4}.get(result["verification"], 0))
         elif a.cmd == "check":
             from .capcheck import check_text
             print(check_text(a.video, a.source, progress, a.cloud))
@@ -298,10 +326,14 @@ def main():
                 sys.exit(1)
         elif a.cmd == "doctor":
             from . import doctor
-            r = doctor.run(live=not a.no_live)
+            r = doctor.run(live=not a.no_live, creative=a.creative)
             print(json.dumps(r, indent=1) if a.json else doctor.report(r))
             if not r["ok"]:
                 sys.exit(1)
+        elif a.cmd == "creative-tools":
+            from . import creative
+            inventory = creative.discover(a.brief, examples=not a.no_examples)
+            print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
         elif a.cmd == "skill":
             from . import skill
             if a.list:

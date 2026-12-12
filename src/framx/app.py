@@ -111,7 +111,8 @@ def clips(*, with_checks=False) -> list[dict]:
         if "timeline" not in rec:
             continue
         st = rec["settings"]
-        files = list(dict.fromkeys(c.get("source") or c.get("image") for c in rec["timeline"]["video"] if c.get("source") or c.get("image")))
+        files = list(dict.fromkeys(p for c in rec["timeline"]["video"]
+                                  if (p := c.get("source") or c.get("image") or (c.get("sequence") or {}).get("pattern"))))
         row = {"id": uid(o), "output": str(o), "name": o.name, "source": rec.get("source"),
                "source_name": Path(files[0]).name if len(files) == 1 else f"{len(files)} files" if files else "titles",
                "size": st.get("size"), "purpose": st.get("purpose"), "duration": round(rec["timeline"]["duration"], 2),
@@ -147,10 +148,10 @@ def clip_state(cid: str) -> dict:
 NAMING = threading.Lock()
 
 
-def output_for(video: str, purpose: str | None, count: int = 1) -> list[str]:
+def output_for(video: str | None, purpose: str | None, count: int = 1) -> list[str]:
     """Where a run's clips go: one name, or for several candidates the same name with -a, -b and so on."""
     folder = Path(settings()["clips"]).expanduser()
-    stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80]
+    stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80] if video else "scene"
     taken = {o for m in runs.recent(200) for o in [m.get("output"), *(m.get("outputs") or [])]}  # not written yet
     tags = [""] if count == 1 else [f"-{chr(ord('a') + k)}" for k in range(count)]
     n = 1
@@ -551,14 +552,40 @@ def handler(app: App):
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
                 if sub == "discard" and post:
+                    superseded = self.body().get("superseded") is True
                     should_log, row = False, None
                     with app.lock:
                         closing = app.proposals.pop(rid, None)
                         if closing:
-                            should_log = closing.mark_discard()
+                            if parent := app.proposals.get(getattr(closing, "parent_id", None)):
+                                parent.repairing = False
+                            should_log = closing.mark_discard() and not superseded
                     if closing:
                         row = closing.finish_discard(should_log)
                     return self.send_json({"ok": True, "ask": review.asked(row) if row else None})
+                if sub == "repair" and post:
+                    text = str(self.body().get("text") or "").strip()
+                    with app.lock:
+                        parent = app.proposals.get(rid)
+                        if not parent:
+                            raise LookupError("This proposal has expired.")
+                        if parent.repairing:
+                            raise ValueError("A repair is already in progress.")
+                        parent.repairing = True
+                    try:
+                        retry = parent.retry(text, app.models.get(parent.run.meta["agent"]))
+                        with app.lock:
+                            if app.proposals.get(rid) is not parent:
+                                retry.close()
+                                raise LookupError("This proposal has expired.")
+                            retry.parent_id = rid
+                            app.proposals[retry.run.id] = retry
+                            retry.worker.start()
+                    except Exception:
+                        with app.lock:
+                            parent.repairing = False
+                        raise
+                    return self.send_json({"id": retry.run.id})
                 if sub == "accept" and post:
                     with app.lock:
                         proposal = app.proposals.get(rid)
@@ -575,8 +602,11 @@ def handler(app: App):
                     proposal = app.proposals.get(rid)
                 if not proposal:
                     raise LookupError("This proposal has expired.")
-                if sub == "video" and proposal.run.meta["status"] == "done":
-                    return self.file(str(proposal.movie))
+                if not post and proposal.run.meta["status"] == "done" and proposal.comparison:
+                    if sub == "comparison":
+                        return self.send_json(proposal.comparison)
+                    if sub in ("before", "video"):
+                        return self.file(str(proposal.before if sub == "before" else proposal.movie))
                 raise ValueError("Unknown proposal action.")
             if what == "runs" and rid:
                 run = runs.get(rid)
@@ -710,9 +740,14 @@ def handler(app: App):
             return self.reply(404, b"not found", "text/plain")
 
         def new_run(self, b: dict) -> dict:
-            v = next((v for v in videos() if v["id"] == b.get("video")), None)
-            if not v:
-                raise LookupError("choose a video first")
+            want = str(b.get("want") or "").strip()
+            video = None
+            if b.get("video") is not None:
+                video = next((v["path"] for v in videos() if v["id"] == b["video"]), None)
+                if not video:
+                    raise LookupError("choose a video in the library")
+            elif not want:
+                raise ValueError("choose a video or describe the clip")
             more = [str(Path(f).expanduser()) for f in b.get("more") or []]
             music = str(Path(b["music"]).expanduser()) if b.get("music") else None
             for f in [*more, *([music] if music else [])]:
@@ -726,13 +761,19 @@ def handler(app: App):
             if length is not None and not 5 <= length <= 600:
                 raise ValueError("give a length between 5 and 600 seconds")
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
-            want = " ".join(str(b.get("want") or "").split())
+            if not video:
+                if size == "source":
+                    raise ValueError("choose a shape for the new scene")
+                if not size:
+                    default = feedback.defaults(purpose).get("size")
+                    size = default if default in SHAPES[1:] else "1920x1080"
             count = int(b.get("count") or 1)
             if not 1 <= count <= 5:
                 raise ValueError("ask for 1 to 5 clips")
             with NAMING:  # two runs started together get two files
-                run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose, count),
-                                   model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False)
+                run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
+                                   model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
+                                   propose=not video and b.get("propose") is True)
             runs.start(run)
             return {"id": run.id}
 
@@ -741,16 +782,24 @@ def handler(app: App):
             text = " ".join(str(b.get("text") or "").split())
             if not text:
                 raise ValueError("say what to change")
-            if "draft" in b:
-                body = b["draft"]
+            if "draft" in b or "saved_version" in b:
+                saved = "saved_version" in b
+                if saved and "draft" in b:
+                    raise ValueError("Choose one base for the comparison.")
+                body = {"version": b["saved_version"]} if saved else b["draft"]
                 if not isinstance(body, dict) or not body.get("version"):
                     raise ValueError("Reopen the clip to send its current draft.")
+                if not saved and not isinstance(body.get("clips"), list):
+                    raise ValueError("Include the current draft's clips.")
                 agent = b.get("agent") or settings()["agent"]
+                proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent),
+                                              saved=saved, rules=b.get("rules"))
                 with app.lock:
-                    proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent))
                     app.proposals[proposal.run.id] = proposal
                     proposal.worker.start()
                 return {"id": proposal.run.id}
+            if "rules" in b:
+                raise ValueError("A protected edit needs a saved version or draft.")
             last = next((m for m in runs.for_output(c["output"]) if m.get("agent")), None)
             same_agent = not b.get("agent") or b["agent"] == (last or {}).get("agent")
             if last and runs.get(last["id"]).meta.get("session") and same_agent:

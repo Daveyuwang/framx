@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Optional shot examples give the agent one concrete decision and a visual check. Skip them with `creative-tools --no-examples` or MCP `examples=false`.
+- Audio comparison rechecks weak isolated AAC differences on the same clock. Short changes can still escape detection. [Three local edits](eval/showcase/README.md) include verification of the final stereo mix.
+- Review revisions to saved clips and unsaved drafts before publishing. Compare aligned excerpts, protect the picture or mix, and ask for one repair at a time. A failed or unverified protection blocks saving. [Review guide](docs/README.md#review-a-proposed-edit)
+
+- **New clip** can start from a description. Ask for a plan first, reply in the Assistant panel, and add optional music or reference images. A recording still follows the usual indexing path.
+- `framx creative-tools`, MCP `creative_tools` and `framx doctor --creative` report local tools, their discovery context and optional sources of material. Creative tools remain optional.
+- Renders expose disjoint ranges alongside the existing preview bounds. `framx inspect` describes a delivery. `framx diff` and MCP `diff_video` compare two files locally, with optional mix, picture, duration and head-trim rules. Review windows and uncertain results are part of the report. [Commands and limits](docs/tools.md#compare-two-deliveries)
+
 ## 0.5.0 (2026-12-06)
 
 **What framx sends an agent**

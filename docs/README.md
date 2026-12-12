@@ -4,12 +4,20 @@
 
 ## Make your first cut
 
-1. Run `framx app` and choose a recording. Add other footage or a music track if the edit needs them.
+1. Run `framx app` and choose **New clip**. Select a recording or **Start from a description**. You can add images, footage and music in either case.
 2. Describe the audience, the length, and what to keep. For a talk, name the argument and the example you want to hear. For a montage, describe the action and where the pace should change. For an explainer, give the figures and what the viewer should take away. The agent can draw graphics with code, add a narrator with a Mac voice, find music, and make pictures and short shots with a [generation service](setup.md#image-and-video-generation).
 3. Pick a signed-in agent and start the edit. Follow its choices in the transcript and timeline. Ask for up to five candidates to get cuts from different parts of the recording.
 4. Open the result in the editor. New clips are saved in `~/Movies/framx`. To return to a particular render, run `framx review /path/to/clip.mp4`.
 
 **Watch a complete edit.** In the [webinar demo](demo.gif), Claude Code turns a three-minute recording into a 45-second LinkedIn clip. The run took 3 minutes 28 seconds with the recording already indexed. The webinar uses slides and two synthesized Mac voices.
+
+### Start from a description
+
+Give the agent a short brief such as “Make a rainy Paris street open like a book to reveal a glass garden.” State any constraints in the same box, including required tools, local paths, approved links, style or budget. New scenes start at 12 seconds and use your saved shape or 16:9. Change either in the form.
+
+Choose **Show me a plan before making anything** to compare approaches first. Reply in **Assistant** or reopen the conversation under **Waiting for your reply** on Home. Otherwise the agent can choose tools and start a preview. Planning and private review turns limit framx tools and omit automatic full-access flags. The host still controls the agent’s other tools and network access.
+
+Keep a previous delivery as a separate file if you want to [compare two versions](tools.md#compare-two-deliveries). The comparison runs locally.
 
 ### Agent access
 
@@ -83,3 +91,11 @@ The resulting `clip project/` folder points back to the original source files. K
 | `stills/` and `sequences/` | Created as needed for cards, held frames and ProRes 4444 renders of numbered image sequences. |
 
 Read the export notes for the current edit. For example, transitions become cross dissolves, text overlays become markers and subject-following crops become centered crops. The final loudness pass and waveform overlays stay in the rendered video. DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML and two OTIO timelines. The larger edit retained the source in-points, dissolve, held frame and title. Importing its SRT separately preserved the caption text and timing in both formats. Check framing, blends and retiming against the render. A smaller FCPXML timeline showed Media Offline. Native import into Final Cut Pro and Premiere Pro remains unverified. Mixed-frame-rate coverage is limited. [Frame, audio and subtitle results](renderer-notes.md#davinci-resolve-import)
+
+## Review a proposed edit
+
+Ask for changes in **Assistant**. A saved cut uses the movie on disk. With unsaved edits, framx renders your draft privately and compares the proposal with that version. Open **Protect parts of the edit** to preserve the audio mix or picture. Select **Allow trims at either end** to compare just the retained part.
+
+Use **Before** and **After** to check the same moment. A deletion starts on the old side. Step between excerpts or choose **Full video** for context. A failed or uncertain protection blocks **Use this cut**. **Request a repair** sends the findings back with the original request and protections. You decide when to try again. Closing the proposal leaves your draft and undo history in place.
+
+An approximate picture match can miss small edits. Listen through uncertain sound changes and check names on screen. [Comparison limits](tools.md#compare-two-deliveries)

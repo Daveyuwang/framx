@@ -1,5 +1,9 @@
 # Review, Preferences and NLE Export
 
+## Compare a revision
+
+Keep the approved file intact and render the candidate separately. Call `diff_video` with both absolute paths. Pass only rules the user supplied or confirmed. Check the flagged intervals on both clocks and the requested edit itself. Say which observations have timestamps and which remain uncertain. An unverified stem, an ambiguous trim or a difference below the measurement threshold can require full playback. Keep the separate `check_video` report with the result.
+
 ## Human review loop
 
 - Call `review` with the rendered clip's path to open it in the framx app, where the user can adjust words, cut edges, clips, transitions, speed, music, text and settings.
