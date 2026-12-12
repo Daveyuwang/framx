@@ -21,7 +21,11 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     feedback._write(app.videos_path(), [{"path":str(src), "size":"640x360", "duration":6, "added":1}])
     a=app.App()
     print(a.url("/remembers"))
-    sys.stdin.read()
+    from framx.learning import learn_rules
+    for line in sys.stdin:
+        if line.strip() == "learn":
+            assert learn_rules("LinkedIn launch", save=True)["saved"]
+            print("learned")
     a.server.shutdown()
 `], {stdio: ["pipe", "pipe", "inherit"]});
 
@@ -49,8 +53,17 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
       }
     };
     await p.goto(data.toString().trim());
-    await btn("Save rule").waitFor();
+    await btn("Add rule").waitFor();
+    await p.getByText("Your agent can learn as you edit").waitFor();
+    assert.equal(await btn("Save rule").count(), 0);
     await sizes("empty");
+    await p.getByRole("link", {name:"View 3 suggestions"}).click();
+    await section("Saved").click();
+    await btn("Add rule").press("Enter");
+    await p.keyboard.press("Escape");
+    assert.equal(await btn("Add rule").evaluate(b => document.activeElement === b), true);
+    await btn("Add rule").press("Enter");
+    await sizes("manual");
     await btn("Audio").press("Enter");
     const rule = p.getByRole("textbox", {name:"Rule", exact:true});
     assert.match(await rule.inputValue(), /music/);
@@ -129,6 +142,17 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await p.reload();
     await p.getByText("Length about 27 s").waitFor();
     assert.equal(await btn("Pause").count(), 0);
+    const learned = once(fixture.stdout, "data");
+    fixture.stdin.write("learn\n");
+    await learned;
+    await p.reload();
+    const inferred = p.getByRole("article").filter({hasText:"Learned by your agent"});
+    await inferred.getByText(/Cut opening setup/).waitFor();
+    await inferred.locator("summary").click();
+    await inferred.getByText("Night train.mp4").waitFor();
+    await sizes("learned");
+    await inferred.getByRole("button", {name:"Pause"}).click();
+    await btn("Resume").waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 })().catch(e => { console.error(e.message); process.exitCode = 1; }).finally(() => fixture.stdin.end());

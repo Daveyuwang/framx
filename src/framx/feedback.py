@@ -603,6 +603,8 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
                 if not _same_group(purpose, evidence["purpose"]):
                     raise ValueError("The review and inferred rule need the same purpose.")
         prof = profile()
+        if not confirmed and inference_blocked(prof, text, purpose):
+            raise ValueError("This rule was removed. Only the user can restore it.")
         old = [r for r in prof["rules"] if r["id"] in set(replaces)]
         missing = set(replaces) - {r["id"] for r in old}
         if missing:
@@ -649,6 +651,42 @@ def memory_version(item: dict) -> str:
     return hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()[:24]
 
 
+OPENING_RULE = "Cut opening setup and start directly on the main point"
+OPENING_WORDS = re.compile(r"\b(open|opening|intro|greeting|start)\b|开场|开头|片头|问候", re.I)
+
+
+def rule_key(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip(".!?。！？")
+
+
+def _fingerprint(text, purpose):
+    return memory_version({"rule": rule_key(text), "group": _group_key(purpose)})
+
+
+def _dismissed_opening(dismissed, purpose):
+    target = f"opening_drop:{where(purpose)}"
+    return next((key for key in dismissed if key == target or
+                 (key.startswith("opening_drop:") and _same_group(key.split(":", 1)[1], purpose))), None)
+
+
+def _stop_relearning(prof, rule):
+    """Don't let replaying the same history resurrect a removed choice. Keep no copy of its text."""
+    purpose = rule.get("purpose")
+    if rule_key(rule["text"]) == rule_key(OPENING_RULE):
+        if not _dismissed_opening(prof["dismissed"], purpose):
+            prof["dismissed"].append(f"opening_drop:{where(purpose)}")
+    else:
+        key = _fingerprint(rule["text"], purpose)
+        if key not in prof.setdefault("ignored_rules", []):
+            prof["ignored_rules"].append(key)
+
+
+def inference_blocked(prof, text, purpose):
+    if rule_key(text) == rule_key(OPENING_RULE):
+        return bool(_dismissed_opening(prof["dismissed"], purpose))
+    return _fingerprint(text, purpose) in prof.get("ignored_rules", [])
+
+
 def change_rule(item_id: str, version: str, action: str, text=None, purpose=None):
     """Manage one rule in place. A changed instruction cannot inherit evidence for the previous claim."""
     with locked():
@@ -657,6 +695,7 @@ def change_rule(item_id: str, version: str, action: str, text=None, purpose=None
         if not rule or memory_version(rule) != version:
             raise ValueError("This rule changed elsewhere. Refresh Memory before trying again.")
         if action == "forget":
+            _stop_relearning(prof, rule)
             prof["rules"].remove(rule)
         elif action in ("pause", "resume"):
             rule["paused"] = action == "pause"
@@ -672,7 +711,9 @@ def change_rule(item_id: str, version: str, action: str, text=None, purpose=None
                    for r in prof["rules"]):
                 raise ValueError("This purpose already has that rule.")
             if text != rule["text"] or not _same_group(purpose, rule.get("purpose")):
+                _stop_relearning(prof, rule)
                 rule["support"] = []
+                rule.pop("learned", None)
                 rule.pop("edit", None)
             rule.update(text=text, purpose=purpose, confirmed=True, time=time.strftime("%Y-%m-%d %H:%M"))
             rule["from"] = "note"
@@ -713,7 +754,9 @@ def rules_for(purpose: str | None, sources: dict | None = None) -> tuple[list[di
     """The rules that apply to this purpose, most supported first, and the tentative ones, newest first."""
     sources = sources if sources is not None else edit_sources()
     mine = [r for r in profile()["rules"] if not r.get("paused") and
-            (not purpose or not r.get("purpose") or related(purpose, r["purpose"]) > 0)]
+            (not purpose or not r.get("purpose") or
+             (_same_group(purpose, r["purpose"]) if r.get("learned") and not stated(r)
+              else related(purpose, r["purpose"]) > 0))]
     rank = lambda r: (not stated(r), -related(purpose, r.get("purpose")), -videos_behind(r, sources), -int(r["id"][1:]))
     return (sorted((r for r in mine if active(r, sources)), key=rank),
             sorted((r for r in mine if not active(r, sources)), key=lambda r: -int(r["id"][1:])))
@@ -1063,6 +1106,8 @@ def forget(item_id: str) -> str:
         for kind in ("defaults", "rules", "glossary", "examples"):
             hit = [x for x in prof[kind] if x["id"] == item_id]
             if hit:
+                if kind == "rules":
+                    _stop_relearning(prof, hit[0])
                 prof[kind] = [x for x in prof[kind] if x["id"] != item_id]
                 _write(data_dir() / "profile.json", prof)
                 return f"forgot [{item_id}] {describe(hit[0])}"
@@ -1519,6 +1564,27 @@ def _effective_ops(e: dict) -> list[dict]:
     return out
 
 
+def opening_reviews(rows):
+    """One latest decision per source. Restoring an opening withdraws that video's support."""
+    openings = {}
+    for e in rows:
+        src = e.get("source") or e.get("output")
+        cuts = (e.get("before") or {}).get("cuts") or []
+        if not src or not cuts or e.get("kind") == "proposal_rejected":
+            continue
+        start = cuts[0][0]
+        for op in _effective_ops(e):
+            if op.get("s") is None:
+                continue
+            if op["op"] == "drop" and abs(op["s"] - start) <= 1.5:
+                # A direct chat render has no reviewer decision. Its request still informs semantic review.
+                if e.get("kind") != "chat_edit":
+                    openings[src] = e["id"]
+            elif op["op"] == "add" and op["s"] <= start + 1.5:
+                openings.pop(src, None)
+    return list(openings.values())
+
+
 def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
     """Use the last explicit decision per source and field, never one vote per save."""
     prof = profile()
@@ -1545,7 +1611,7 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
             item["version"] = memory_version(item)
             out.append(item)
 
-        settings, openings, lengths, discarded = {}, {}, {}, {}
+        settings, lengths, discarded = {}, {}, {}
         for e in group_rows:
             eid = e["id"]
             if e.get("kind") == "proposal_rejected":
@@ -1576,16 +1642,6 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
                 else:
                     settings.setdefault(field, {})[src] = (json.dumps(value, sort_keys=True), eid)
 
-            cuts = before.get("cuts") or []
-            if cuts:
-                start = cuts[0][0]
-                for op in ops:
-                    if op.get("s") is None:
-                        continue
-                    if op["op"] == "drop" and abs(op["s"] - start) <= 1.5:
-                        openings[src] = eid
-                    elif op["op"] == "add" and op["s"] <= start + 1.5:
-                        openings.pop(src, None)
             sec = e.get("final_seconds") or e.get("seconds") or {}
             prior, final = sec.get("before"), sec.get("after")
             if prior and final and prior > 0 and final > 0:
@@ -1612,14 +1668,14 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
             offer(f"setting:{group_name}:{field}:{value_key}", "default", label, reason, ids,
                   item=dict(kind="defaults", field=field, value=value, purpose=purpose))
 
-        opening = "Cut opening setup and start directly on the main point"
-        paused = any(r.get("paused") and r["text"] == opening and _same_group(r.get("purpose"), purpose)
-                     for r in prof["rules"])
-        if len(openings) >= 2 and not paused and not any(re.search(r"\b(open|opening|intro|greeting|start)\b", r["text"], re.I)
-                                          for r in rules):
-            offer(f"opening_drop:{group_name}", "rule", opening,
-                  f"You removed the first line in {count(len(openings), 'video')}", list(openings.values()),
-                  item=dict(kind="rules", text=opening, purpose=purpose))
+        openings = opening_reviews(group_rows)
+        paused = any(r.get("paused") and rule_key(r["text"]) == rule_key(OPENING_RULE)
+                     and _same_group(r.get("purpose"), purpose) for r in prof["rules"])
+        if len(openings) >= 2 and not paused and not any(OPENING_WORDS.search(r["text"]) for r in rules):
+            key = _dismissed_opening(dismissed, purpose) or f"opening_drop:{group_name}"
+            offer(key, "rule", OPENING_RULE,
+                  f"You removed the first line in {count(len(openings), 'video')}", openings,
+                  item=dict(kind="rules", text=OPENING_RULE, purpose=purpose))
 
         said = any(d["field"] == "length" and d.get("from") == "answer" and
                    (not d.get("purpose") or _same_group(purpose, d["purpose"])) for d in prof["defaults"])
@@ -1739,13 +1795,11 @@ def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict 
                 lines.append(f"Ask too how long {where(eff_purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
                              if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
         target_name = Path(last_entry["output"]).name
-        lines.append(f"{target_name} is now the user's version. framx learns picture settings, the end card, the music level and the "
-                     "length itself. For what these changes show about content, tone or pacing that would hold for "
-                     f"{where(eff_purpose)}, not for this video alone: if a tentative rule below says the same, call remember with "
-                     f"review={last} and replaces=[its id]; otherwise remember it with review={last} as a new tentative rule. "
-                     "A rule applies once reviews of two different videos support it. If it contradicts a rule, ask the user "
-                     "which to keep and remember that one with replaces=[the other id]. Pass confirmed=true only when the "
-                     "user asks you outright to remember something.")
+        lines.append(f"{target_name} is now the user's version. Use learn_rules with each reviewed purpose and "
+                     "save=true to detect repeatable edits. For other reusable content, tone or pacing choices, "
+                     "pass rule and the supporting reviews to learn_rules. Reuse tentative wording where it fits. "
+                     "Two different source videos activate an inference. Skip one-offs and conflicts. "
+                     "Use remember with confirmed=true only for explicit user decisions.")
     else:
         lines.append("Only discarded proposals were logged since the last feedback check; the user kept their previous draft. "
                      "Review what they rejected above before proposing similar edits.")

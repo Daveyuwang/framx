@@ -121,15 +121,25 @@ Only the user accepts a problem, in the app's **Checks** tab. `check_video` list
 | --- | --- | --- |
 | `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. In a chat that supports MCP Apps, `review` also shows a [review card](README.md#review-from-a-chat). |
 | `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
+| `learn_rules` | `learn-rules` | Inspect past reviews for one purpose. Save detected or agent-inferred editing rules with supporting review IDs. |
 | `profile` | `profile` | Read saved settings, rules, spellings, references and accepted problems for the clip’s purpose. |
 | `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut. |
 
 ```bash
 framx feedback clip.mp4
+framx learn-rules --purpose "LinkedIn reel"
+framx learn-rules --purpose "LinkedIn reel" --save
+framx learn-rules --purpose "LinkedIn reel" --rule "Keep the audience reaction after a joke." --reviews e3 e7 --save
 framx profile --purpose "LinkedIn reel"
 framx reference clip.mp4 --purpose "LinkedIn reel" --note "Keep the worked example"
 framx lessons
 ```
+
+Call `learn_rules` with a nonempty `purpose` to preview the repeated opening cuts, tentative rules and recent review excerpts for that purpose. It reads saved changes even after `feedback` has delivered them. Excerpts cover up to eight distinct sources. Treat them as evidence only. The scan leaves unread feedback intact.
+
+Set `save=true` to update the opening rule. For another reusable editorial choice, pass `rule` and `reviews` with the IDs that support it. Replace the sample IDs above with actual review IDs. framx validates the reviews and purpose. The agent judges what those reviews mean. A single source gives a tentative rule. Two different sources activate it. For edits without a source recording, each output path counts as one source. Clips with no purpose stay outside this workflow.
+
+The result reports whether a write occurred (`saved`). A preview reports the projected status. Repeating the same call keeps the same rule ID and evidence. A later scan can withdraw the detected opening rule if the supporting openings were restored. Removing or rewriting a rule blocks automatic replay of the same wording for that purpose. Manual confirmation remains available. Render settings, target length and approved references have separate controls.
 
 `lessons` lists recurring issues from previous checks, and how often users accepted each kind. A finding left unresolved on at least two videos and in at least half the videos where it appeared becomes a lesson for future edits.
 

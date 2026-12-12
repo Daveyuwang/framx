@@ -69,7 +69,7 @@ Missing frames, lost transparency, distorted sound, and captions that are wrong,
 
 ## Keep preferences for later edits
 
-After a save, choose which changes to remember. Open **Memory** to review them.
+Review and save your edits as usual. Your agent can learn editing rules from those reviews. For example, if you cut the greeting from two different recordings for LinkedIn, your agent can learn to open on the main point. Open **Memory** to see the evidence or change a rule. Use **Add rule** whenever you already know what you want.
 
 - **Saved** groups rules, settings and spellings. Search by text or filter by purpose. Pause a rule to stop using it on future requests. Resume brings it back. Editing the instruction or moving it to a different purpose clears the old supporting reviews for that rule.
 - **Suggestions** shows repeated choices and proposed rules. Expand the review count to see the evidence. A setting needs agreement from at least two source videos and a strict majority of sources that changed that setting. The latest choice per source counts. Choose **Keep** to save it, or **Dismiss** to hide it. Expand **Dismissed** to restore a suggestion while its evidence still holds.
@@ -81,7 +81,7 @@ In **New clip**, enter the purpose and expand the saved rules below it. These ar
 ### How preferences apply
 
 - **Platform defaults.** A LinkedIn review can set the aspect ratio, caption style, music level, end card or target length for the next LinkedIn clip. Purposes without a platform match by their wording.
-- **Editorial preferences.** The agent reads review changes through `feedback`. A rule it infers stays tentative until a second video supports it or you confirm it. framx can also ask what a platform’s clips should keep and how long they should be.
+- **Editorial preferences.** The agent can use [`learn_rules`](tools.md#review-and-remember) after review or when starting another edit for the same purpose. A rule inferred from one video stays in **Suggestions**. It moves to **Saved** when a second source supports it or you choose **Keep**. Repeated saves of one recording count once. For the opening rule, a new scan also checks whether you restored the opening. The agent can infer other choices from your notes and changes. Check those interpretations in **Memory**.
 - **Reference cuts.** Choose **Use as reference** under **Settings** for a saved edit, or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.
 
 Each save records the word-level edit distance between the old and new cuts, plus changes to settings, captions, clips, sound and text. This *edit cost*, adapted from PRELUDE, measures how much revision a cut needed. [PRELUDE](https://arxiv.org/abs/2404.15269) · [Memory evaluation](../eval/README.md#review-memory)
@@ -111,6 +111,6 @@ Read the export notes for the current edit. For example, transitions become cros
 
 Ask for changes in **Assistant**. A saved cut uses the movie on disk. With unsaved edits, framx renders your draft privately and compares the proposal with that version. Open **Protect parts of the edit** to preserve the audio mix or picture. Select **Allow trims at either end** to compare just the retained part.
 
-Use **Before** and **After** to check the same moment. A deletion starts on the old side. When highlights are available, choose a topic or use **Play A/B** to play the original and revision in sequence. Use **All changes** for the entire list of excerpts or **Full video** for context. Only **Keep preference** saves a suggested preference. A failed or uncertain protection blocks **Use this cut**. **Request a repair** sends the findings back with the original request and protections. You decide when to try again. Closing the proposal leaves your draft and undo history in place.
+Use **Before** and **After** to check the same moment. A deletion starts on the old side. When highlights are available, choose a topic or use **Play A/B** to play the original and revision in sequence. Use **All changes** for the entire list of excerpts or **Full video** for context. Choose **Keep preference** to confirm a preference immediately. Accepting a cut records the review. Your agent can later use that review as evidence for an inferred rule. A failed or uncertain protection blocks **Use this cut**. **Request a repair** sends the findings back with the original request and protections. You decide when to try again. Closing the proposal leaves your draft and undo history in place.
 
 An approximate picture match can miss small edits. Listen through uncertain sound changes and check names on screen. [Comparison limits](tools.md#compare-two-deliveries)

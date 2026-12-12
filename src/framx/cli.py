@@ -180,6 +180,11 @@ def main():
     us.add_argument("--json", action="store_true")
     pr = sub.add_parser("profile", help="your preferences: setting defaults, rules, reference cuts and spellings")
     pr.add_argument("--purpose")
+    learn = sub.add_parser("learn-rules", help="discover editorial rules from saved reviews and optionally save them")
+    learn.add_argument("--purpose", required=True)
+    learn.add_argument("--rule", help="a reusable editorial choice inferred from the cited reviews")
+    learn.add_argument("--reviews", nargs="+", metavar="ID", help="supporting review IDs for --rule")
+    learn.add_argument("--save", action="store_true", help="persist inferences (default: preview only)")
     rf = sub.add_parser("reference", help="save a finished clip as an approved reference cut for a purpose")
     rf.add_argument("video")
     rf.add_argument("--purpose")
@@ -385,10 +390,13 @@ def main():
                 rows, where = usage.read(since_days=a.since, run=a.run), str(usage.log_path())
                 print(json.dumps({"log": where, "calls": len(rows), "tools": usage.summary(rows)}, indent=1) if a.json
                       else usage.summary_text(rows, where))
-        elif a.cmd in ("feedback", "profile", "reference", "remember", "forget", "lessons"):
+        elif a.cmd in ("feedback", "learn-rules", "profile", "reference", "remember", "forget", "lessons"):
             from . import feedback
             if a.cmd == "feedback":
                 print(feedback.feedback_text(a.video, a.purpose))
+            elif a.cmd == "learn-rules":
+                from .learning import learn_rules
+                print(json.dumps(learn_rules(a.purpose, a.rule, a.reviews, a.save), ensure_ascii=False))
             elif a.cmd == "lessons":
                 from . import lessons
                 print(lessons.report())

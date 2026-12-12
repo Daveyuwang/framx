@@ -453,11 +453,11 @@ async function remembers(view, isCurrent = () => true) {
   const main = h("div", { class: "mem-content" });
   const page = h("div", { class: "page memory" },
     h("div", { class: "page-head" }, h("h1", {}, "Memory"),
-      h("p", {}, "Manage the preferences framx uses on your next edit.")),
+      h("p", {}, "See what your agent has learned and choose what to keep.")),
     h("div", { class: "mem-layout" },
       h("aside", {}, nav, h("details", { class: "mem-info" }, h("summary", {}, "How memory works"),
         h("p", {}, "Preferences and review history are stored on this Mac. Relevant preferences can be shared with your editing agent."),
-        h("p", {}, "Your brief takes priority. A rule inferred from a review needs your approval or support from two different videos. Suggested settings always need approval."),
+        h("p", {}, "Your agent can save a pattern from your reviews. It applies after two different source videos support it, or when you choose Keep. Your brief comes first. Suggested settings need approval."),
         h("p", {}, "Pausing a rule leaves it here for later. Forgetting a preference removes it from future edits. Review history is kept separately."))),
       main),
     h("datalist", { id: "remember-purposes" }, d.purposes.map(value => h("option", { value }))));
@@ -538,7 +538,7 @@ async function remembers(view, isCurrent = () => true) {
   }[section[0]]));
   main.append(head);
 
-  function ruleForm(rule, trigger, initial = false) {
+  function ruleForm(rule, trigger, starters = false) {
     const purpose = h("input", { type: "text", list: "remember-purposes", maxlength: 200,
       placeholder: "Every clip", value: rule?.purpose || "" });
     const text = h("textarea", { rows: 3, required: true, maxlength: 500,
@@ -547,11 +547,11 @@ async function remembers(view, isCurrent = () => true) {
     const close = () => {
       if (busy) return;
       form.remove();
-      if (trigger) {
-        main.querySelectorAll("[inert]").forEach(el => el.inert = false);
-        trigger.hidden = false;
-        trigger.focus();
-      }
+      main.querySelectorAll("[inert]").forEach(el => el.inert = false);
+      const intro = main.querySelector(".mem-empty");
+      if (intro) intro.hidden = false;
+      trigger.hidden = false;
+      trigger.focus();
     };
     const validate = () => {
       submit.disabled = !text.value.trim() || busy;
@@ -559,7 +559,7 @@ async function remembers(view, isCurrent = () => true) {
     };
     const form = h("form", { class: "mem-form", oninput: validate,
       onkeydown: e => {
-        if (e.key === "Escape" && !initial) { e.preventDefault(); close(); }
+        if (e.key === "Escape") { e.preventDefault(); close(); }
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !submit.disabled) form.requestSubmit();
       },
       onsubmit: e => {
@@ -568,9 +568,9 @@ async function remembers(view, isCurrent = () => true) {
         save(submit, rule ? "rules/" + rule.id : "rules", { text: text.value.trim(), purpose: purpose.value.trim(),
           action: "edit", version: rule?.version }, rule?.paused ? "Changes saved. Rule still paused." : "Rule saved.", rule?.id);
       } },
-      h("h3", {}, rule ? "Edit rule" : initial ? "Save your first editing rule" : "New rule"),
+      h("h3", {}, rule ? "Edit rule" : "New rule"),
       h("label", { class: "field" }, h("span", { class: "field-label" }, "Rule"), text),
-      initial ? h("div", { class: "mem-starters" }, [
+      starters ? h("div", { class: "mem-starters" }, [
         ["Opening", "Start on the strongest line and cut the greeting."],
         ["Audio", "Keep dialogue clear and lower music under speech."],
         ["Ending", "End on the last shot without a title card."],
@@ -580,12 +580,10 @@ async function remembers(view, isCurrent = () => true) {
       } }, icon("plus"), label))) : null,
       h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose (optional)"), purpose,
         h("span", { class: "hint" }, "Name a platform or audience to limit where the rule applies.")),
-      h("div", { class: "mem-actions" }, !initial ? h("button", { type: "button", class: "quiet", onclick: close }, "Cancel") : null, submit));
-    if (trigger) {
-      trigger.hidden = true;
-      // Keep a second action from redrawing the list while a rule is being edited.
-      main.querySelectorAll(".mem-head, .mem-filter, .mem-row > .mem-actions").forEach(el => el.inert = true);
-    }
+      h("div", { class: "mem-actions" }, h("button", { type: "button", class: "quiet", onclick: close }, "Cancel"), submit));
+    trigger.hidden = true;
+    // Keep a second action from redrawing the list while a rule is being edited.
+    main.querySelectorAll(".mem-head, .mem-filter, .mem-row > .mem-actions").forEach(el => el.inert = true);
     validate();
     return form;
   }
@@ -601,20 +599,23 @@ async function remembers(view, isCurrent = () => true) {
       : r.paused ? ruleAction(r, "Resume", "resume", "Rule resumed.") : ruleAction(r, "Pause", "pause", "Rule paused.");
     return row({ key: r.id, title: r.text, group: r.group, paused: r.paused, reviews: r.support,
       info: r.stated ? (r.from === "note" ? "Added by you" : "Confirmed") :
-        r.active ? "From repeated edits" : r.paused ? null : "Awaiting confirmation",
+        r.active ? "Learned by your agent" : r.paused ? null : "Not applied yet",
       actions: [control, edit, forget(r)] });
   }
 
   if (section[0] === "saved") {
-    if (section[3]) {
-      const create = h("button", { class: "primary", onclick: () => {
-        const form = ruleForm(null, create);
-        head.after(form);
-        form.querySelector("textarea").focus();
-      } }, icon("plus"), "Add rule");
-      head.append(create);
-    } else {
-      main.append(ruleForm(null, null, true));
+    const create = h("button", { class: "primary", onclick: () => {
+      const intro = main.querySelector(".mem-empty");
+      if (intro) intro.hidden = true;
+      const form = ruleForm(null, create, !section[3]);
+      head.after(form);
+      form.querySelector("textarea").focus();
+    } }, icon("plus"), "Add rule");
+    head.append(create);
+    if (!section[3]) {
+      empty("Your agent can learn as you edit", "Review clips as usual. When you make the same choice across two source videos, your agent can save it as a rule. You can also add a rule anytime.");
+      if (sections[1][3]) main.lastElementChild.append(h("a", { href: "#/remembers/suggestions" },
+        "View " + plural(sections[1][3], "suggestion")));
     }
     list("Rules", rules.slice().reverse().map(renderRule));
     list("Settings", d.defaults.map(x => row({ key: x.id, title: x.text, group: x.group,
@@ -631,7 +632,7 @@ async function remembers(view, isCurrent = () => true) {
           s.kind !== "notice" ? decide("Keep", "keep", "Saved to preferences.") : null,
           decide("Dismiss", "dismiss", "Suggestion dismissed.")] });
     };
-    main.append(h("p", { class: "muted" }, "Review patterns across different videos. Keep only the choices you want to repeat."));
+    main.append(h("p", { class: "muted" }, "Your agent can learn rules from two different videos. Choose Keep to apply a rule sooner or save a suggested setting."));
     list("From your edits", d.suggestions.map(suggestion));
     list("Proposed rules", tentative.map(renderRule));
     if (!section[3]) empty("You’re caught up", "Repeated changes to different source videos will appear here for review.");

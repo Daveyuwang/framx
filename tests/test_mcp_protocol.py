@@ -419,6 +419,32 @@ class TestMCPProtocol(IsolatedTestCase):
             asyncio.run(run())
             transcribe.assert_called_once()
 
+    def test_learn_rules_discovery_preview_save_and_reuse(self):
+        for i in range(2):
+            fb.log(dict(output=f"/tmp/clip{i}.mp4", source=f"/tmp/input{i}.mov", purpose="LinkedIn",
+                        before={"cuts": [[0, 35]]}, ops=[dict(op="drop", s=0, text="Hello")]))
+        fb.mark_seen(["e1", "e2"])
+
+        async def run():
+            async with Client(server.mcp) as client:
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                schema = tools["learn_rules"].input_schema
+                self.assertFalse(schema["properties"]["save"]["default"])
+                args = {"purpose": "LinkedIn"}
+                result = await client.call_tool("learn_rules", args)
+                self.assertEqual(result.structured_content["rules"][0]["reviews"], ["e1", "e2"])
+                self.assertFalse(fb.profile()["rules"])
+                result = await client.call_tool("learn_rules", {**args, "save": True})
+                self.assertTrue(result.structured_content["saved"])
+                self.assertFalse((await client.call_tool("learn_rules", {**args, "save": True})).structured_content["saved"])
+                semantic = {**args, "rule": "Stay with the speaker", "save": True}
+                self.assertTrue((await client.call_tool("learn_rules", {**semantic, "reviews": ["e9"]})).is_error)
+                result = await client.call_tool("learn_rules", {**semantic, "reviews": ["e1", "e2"]})
+                self.assertEqual(result.structured_content["rules"][0]["status"], "active")
+                self.assertIn(semantic["rule"], (await client.call_tool("profile", args)).content[0].text)
+                self.assertNotIn(semantic["rule"], fb.confirmed_guidance("LinkedIn"))
+        asyncio.run(run())
+
     def test_proposal_server_restricts_catalog_and_dispatch(self):
         clip = _make_clip(self.root)
         movie = clip.read_bytes()
@@ -428,7 +454,7 @@ class TestMCPProtocol(IsolatedTestCase):
         entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["framx"]
         env = entry["environment"]
         disabled = set(env["FRAMX_DISABLED_TOOLS"].split(","))
-        self.assertTrue({"render", "remember", "framx_app_action"} <= disabled)
+        self.assertTrue({"render", "remember", "learn_rules", "framx_app_action"} <= disabled)
 
         async def run():
             async with Client(StdioServerParameters(command=entry["command"][0], args=entry["command"][1:],
@@ -438,6 +464,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("profile", names)
                 rpc = client.session._dispatcher.send_raw_request
                 for name, args in (("render", {"output": str(clip)}),
+                                   ("learn_rules", {"purpose": "YouTube", "save": True}),
                                    ("framx_app_action", {"action": "forget", "id": rule["id"]})):
                     with self.assertRaisesRegex(MCPError, "disabled"):
                         await rpc("tools/call", {"name": name, "arguments": args, "_meta": {

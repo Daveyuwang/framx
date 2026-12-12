@@ -2,6 +2,8 @@
 
 ## 0.8.1 (unreleased)
 
+- Agents can detect and save editing rules from prior reviews with [`learn_rules`](docs/tools.md#review-and-remember). One video gives a tentative rule. A second source can activate it for the same purpose. **Add rule** is optional.
+
 - Memory separates saved preferences, suggestions, reference cuts and activity. Search by text, filter by purpose and open the supporting reviews. Pause, edit or resume a rule. Restore a dismissed suggestion.
 - New clip previews the confirmed rules included in the agent brief. Switching purposes clears an inherited duration while preserving a manual choice.
 - Count one setting choice per source. Require a strict majority and at least two matching sources. Recheck suggestions before saving and reject stale rule changes. [Decision replay](eval/results/0.8.1/README.md)

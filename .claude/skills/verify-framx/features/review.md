@@ -66,7 +66,8 @@ In a host that supports MCP Apps, `review` also returns a card ([`review-card.ht
 
 Use a temporary profile. Run `node tests/memory_browser.cjs` with the framx environment active. Set `FRAMX_MEMORY_PROOF` to an existing local directory for development captures.
 
-1. Open **Memory** and write the first rule from an example. Save by keyboard. Pause, edit and resume it. Verify only the new wording appears under the right purpose on **New clip**.
+1. Open **Memory** and verify the empty view has no form. Choose **Add rule**, cancel with Escape and check focus. Open it again and write the first rule from an example. Save by keyboard. Pause, edit and resume it. Verify only the new wording appears under the right purpose on **New clip**.
 2. In **Suggestions**, expand a review count. Check the underlying clip names. Dismiss a suggestion, restore it and keep it. On **Saved**, search and filter to find the result.
 3. Open **References** and check the import form. In **Activity**, check the cost chart against the latest review. Confirm the layout at 1440, 900, 390 and 320px.
-4. Try conflicting updates from two views. A stale version must fail. Cancel a removal, then confirm removal and reload. Check the stored result with `python -m unittest tests.test_memory tests.test_review_feedback`.
+4. Try conflicting updates from two views. A stale version must fail. Cancel a removal, then confirm removal and reload. Check the stored result with `python -m unittest tests.test_memory tests.test_review_feedback tests.test_learning`.
+5. On a temporary profile with two source recordings, run `framx learn-rules --purpose "LinkedIn" --save`. Reload **Saved**, expand the reviews for **Learned by your agent** and pause the rule. Repeat the command and confirm it stays paused.

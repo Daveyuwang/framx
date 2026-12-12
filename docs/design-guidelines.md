@@ -124,10 +124,10 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 
 ## Memory
 
-Use a section list beside a single working area. At 900px and below, put navigation above the content. Lead with saved choices and keep metrics in Activity. The empty Saved view offers a first rule that the user can edit before saving. Never populate a real profile with sample preferences.
+Use a section list beside a single working area. At 900px and below, put navigation above the content. Lead with saved choices and keep metrics in Activity. The empty Saved view explains that the agent can learn from reviews and links to existing suggestions. **Add rule** opens the optional manual form. Cancel or Escape returns focus to the button. Never populate a real profile with sample preferences.
 
 - **Keep evidence close to each choice.** Expand the review count to inspect contributing edits. Link only to available clips. Keep a scope label beside each rule.
-- **Separate an inference from a decision.** Distinguish suggested, confirmed, inferred and paused rules. Require confirmation to forget an item. Keep dismissed suggestions recoverable while they still qualify.
+- **Separate an inference from a decision.** Distinguish suggested, confirmed, inferred and paused rules. Label active inferences **Learned by your agent** and show their supporting reviews. Require confirmation to forget an item. Keep dismissed suggestions recoverable while they still qualify.
 - **Preview the actual brief.** The brief and the preview share a selector. A purpose change must not carry an inherited duration into another platform.
 - **Protect concurrent edits.** If a rule or suggestion changed after the page loaded, show a recovery message instead of overwriting the newer change. Use a single write for a grouped default.
 
@@ -147,7 +147,7 @@ After, in a running app (see the recipes in [`.claude/skills/verify-framx/featur
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
 - Reduced motion is honoured, and each new colour pair passes 4.5:1.
 - Run `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol tests.test_revision_workflow`. With the project environment active, Chrome installed and Playwright available to Node, run `node tests/review_card.cjs` and `node tests/editor_browser.cjs`. Keep development captures local.
-- For memory changes, run `python -m unittest tests.test_memory tests.test_review_feedback`, `node tests/memory_browser.cjs` and `python eval/memory_replay.py`. Check the empty view and populated lists with synthetic data.
+- For memory changes, run `python -m unittest tests.test_memory tests.test_review_feedback tests.test_learning`, `node tests/memory_browser.cjs` and `python eval/memory_replay.py`. Check the empty view and populated lists with synthetic data.
 - This page and the recipes change with the code when a rule or a control's name changes.
 
 ## References
