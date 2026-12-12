@@ -83,26 +83,16 @@ async function route() {
 async function reviewCard(id, isCurrent) {
   topbar({ crumb: [h("a", { href: "#/" }, "Library"), " / ", h("b", {}, "Review")] });
   const frame = h("iframe", { class: "review-frame", title: "Clip review", src: "/review-card.html" });
-  let theme = "dark";
   const send = msg => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...msg }, location.origin);
-  const modes = h("div", { class: "seg", role: "group", "aria-label": "Card theme" });
-  for (const mode of ["dark", "light"]) {
-    const button = h("button", { "aria-pressed": String(mode === theme), onclick: () => {
-      theme = mode;
-      for (const el of modes.children) el.setAttribute("aria-pressed", String(el === button));
-      send({ method: "ui/notifications/host-context-changed", params: { theme } });
-    } }, mode === "dark" ? "Dark" : "Light");
-    modes.append(button);
-  }
   const url = new URL(`/#/clip/${id}`, location.origin).href;
-  const payload = async scrub => ({ ...await api(`clips/${id}/card?scrub=${Number(scrub)}`), editor_url: url });
+  const payload = async scrub => ({ ...await api(`clips/${id}/card?scrub=${Number(scrub)}`), editor_url: url, localClip: id });
   async function receive(event) {
     const m = event.data;
     if (!isCurrent() || event.source !== frame.contentWindow || event.origin !== location.origin || m?.jsonrpc !== "2.0") return;
     const reply = result => send({ id: m.id, result });
     try {
       if (m.method === "ui/initialize") {
-        reply({ hostCapabilities: { serverTools: {} }, hostContext: { theme } });
+        reply({ hostCapabilities: { serverTools: {} }, hostContext: { theme: "dark" } });
         send({ method: "ui/notifications/tool-result", params: { structuredContent: await payload(false) } });
       } else if (m.method === "ui/notifications/size-changed") {
         frame.style.height = Math.ceil(m.params.height) + "px";
@@ -132,7 +122,7 @@ async function reviewCard(id, isCurrent) {
   }
   addEventListener("message", receive);
   $("view").replaceChildren(h("section", { class: "page review-page" },
-    h("div", { class: "section-head" }, h("h1", {}, "Review"), modes), frame));
+    h("h1", {}, "Review"), frame));
   return () => removeEventListener("message", receive);
 }
 

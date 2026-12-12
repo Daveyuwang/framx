@@ -119,7 +119,7 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 - **No inner scrolling, tabs or nested cards.** What does not fit goes to the editor ("and 2 more in the editor").
 - **Seek from the card.** Hover to preview. Click to pin a time or use the strip with arrow keys, Home and End. Escape clears it. Enter opens at the selected time. A timed issue selects its own moment.
 - **Confirm the destination.** Ask framx to open the saved clip in the default browser. A host without tool support can open a link instead. Only confirm success after the requested editor loads. Bound the wait, ignore late replies and offer **Open in browser**, **Copy** and a selectable address on failure or uncertainty. Keep unsaved work safe on repeat visits. If the host blocks tools, the picture can remain still and **Done reviewing** can send a message to the chat.
-- **It is self-contained.** Styles and script are inline, frames arrive as data through the app's own tool, and the card requests nothing from the network.
+- **Keep the chat card self-contained.** Styles and script are inline. Request higher resolution samples through the app-only tool. Only the local library can decode the rendered movie directly for a sharp, frame-accurate preview. Use the app theme there.
 - **It confirms in place.** After **Done reviewing** the button keeps focus and shows a tick, and a line says "Review sent back to your agent.", or "Passed to the chat. Continue there." in a host that takes the chat message.
 
 ## Making a change

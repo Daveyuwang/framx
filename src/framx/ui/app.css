@@ -121,7 +121,6 @@ label.field { display: grid; gap: 6px; }
 
 /* home */
 .review-page { max-width: 688px; padding-top: clamp(24px, 8vh, 84px); gap: 20px; }
-.review-page .section-head { align-items: center; justify-content: space-between; }
 .review-frame { display: block; width: 100%; border: none; min-width: 0; border-radius: 13px; }
 .library-item { position: relative; min-width: 0; }
 .quick-review { position: absolute; right: 8px; top: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px;

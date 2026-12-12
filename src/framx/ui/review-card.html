@@ -109,7 +109,8 @@
   .media { min-width: 0; }
   .frame { position: relative; aspect-ratio: var(--w, 16) / var(--h, 9); background: var(--stage); border-radius: var(--r); overflow: hidden; touch-action: pan-y; }
   .frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--border-width-regular, 1px) var(--line); pointer-events: none; }
-  .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+  .frame :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+  .frame video { pointer-events: none; }
   .frame .still { visibility: hidden; }
   .frame .still.on { visibility: visible; }
   .time {
@@ -327,6 +328,7 @@
   function show(next) {
     const same = data?.clip && next?.clip && keyOf(data) === keyOf(next);
     if (next?.frames && next.clip) scrubs.set(keyOf(next), next.frames);
+    else if (same && scrubs.has(keyOf(next))) next.poster = data.poster;
     if (!same) { pinned = at = null; done = null; note = null; }
     else if (note?.url && next.editor_url) note.url = editorAddress(next.editor_url, pinned);
     data = next;
@@ -341,7 +343,7 @@
     try {
       const r = await act({ action: "select", video: d.clip.output, eid: d.eid || undefined, scrub: true });
       const got = r?.structuredContent;
-      if (!got?.frames || !data?.clip || keyOf(data) !== key) return;
+      if (!got?.frames || !got.clip || !data?.clip || keyOf(data) !== key || keyOf(got) !== key) return;
       scrubs.set(key, got.frames);
       if (got.poster) data.poster = got.poster;
       const frame = card.querySelector(".frame");
@@ -360,8 +362,33 @@
     } catch { /* keep what is shown */ }
   }
 
+  // The library can decode the actual local movie. A chat card only receives stills,
+  // and never builds a media URL from a host-supplied path.
+  function localPreview(frame) {
+    if (location.hostname !== "127.0.0.1" || !/^[a-f0-9]{10}$/.test(data.localClip)) return;
+    const c = data.clip;
+    const video = h("video", { muted: true, playsinline: true, preload: "metadata", hidden: true,
+      "aria-hidden": "true", src: `/api/clips/${data.localClip}/video?v=${encodeURIComponent(c.version)}` });
+    video.muted = true;
+    const posterTime = Math.min(1.5, c.duration / 2);
+    // Coalesce pointer moves during a seek. Never replace an already decoded frame
+    // with the strip's thumbnail while the next full-resolution frame loads.
+    function update() {
+      if (!frame.isConnected || video.seeking || !Number.isFinite(video.duration)) return;
+      const t = Math.max(0, Math.min(at ?? posterTime, video.duration - 0.001));
+      if (Math.abs(video.currentTime - t) > 0.001) video.currentTime = t;
+      else if (video.readyState >= 2) video.hidden = false;
+    }
+    video.addEventListener("loadedmetadata", update);
+    video.addEventListener("loadeddata", update);
+    video.addEventListener("seeked", update);
+    video.addEventListener("error", () => video.remove());
+    frame.insertBefore(video, frame.querySelector(".time"));
+    return update;
+  }
+
   function fillFrame(frame) {
-    const time = frame.querySelector(".time");
+    const time = frame.querySelector("video, .time");
     frame.querySelectorAll("img").forEach((img) => img.remove());
     if (data.poster) frame.insertBefore(h("img", { class: "poster", src: data.poster, alt: `A frame of ${data.clip.name}`, draggable: "false" }), time);
     const stills = scrubs.get(keyOf(data)) || [];
@@ -402,6 +429,7 @@
       media.querySelector(".time").textContent = clock(t);
     }
     media.querySelectorAll(".still").forEach((img, i) => img.classList.toggle("on", i === near));
+    media.querySelector(".frame").updatePreview?.();
     strip.setAttribute("aria-valuenow", (t ?? 0).toFixed(1));
     strip.setAttribute("aria-valuetext", t === null ? `Not scrubbing, ${clock(total)} long` : `${clock(t)} of ${clock(total)}`);
   }
@@ -459,6 +487,7 @@
       el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setAt(pinned); });
     }
     const box = h("div", { class: "media map" }, frame, strip);
+    frame.updatePreview = localPreview(frame);
     queueMicrotask(() => fillFrame(frame));
     return box;
   }

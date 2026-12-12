@@ -27,7 +27,7 @@ The app serves the review page on the Mac’s loopback address. With no agent co
 
 ### Review from a chat
 
-When an agent calls `review`, framx opens the clip in the app. Chats with MCP Apps can also show a card. To review a clip yourself, search the library and choose **Review** on its thumbnail. You can switch the card between dark and light.
+When an agent calls `review`, framx opens the clip in the app. Chats with MCP Apps can also show a card. To review a clip yourself, search the library and choose **Review** on its thumbnail. The local card previews frames from the rendered video. In chat the card follows the host theme and shows sampled frames.
 
 Click the filmstrip to pin a moment. With the strip focused, use the arrow keys to browse, Escape to clear the selection and Enter to open the editor. **Open in editor** takes you to the selected time. From chat, framx tries to bring the matching editor forward. Browsers can open a second tab instead. Unsaved changes stay in their original tab. If the window is closed, choose **Open in editor** again.
 

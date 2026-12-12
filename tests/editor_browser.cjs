@@ -49,8 +49,26 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     const card = page.frameLocator(".review-frame");
     await page.getByRole("link", { name: "Review card for cut.mp4" }).press("Enter");
     await card.locator(".samples img").first().waitFor();
-    await button("Light").click();
-    await card.locator("html[data-theme=light]").waitFor();
+    assert.equal(await page.getByRole("group", { name: "Card theme" }).count(), 0);
+    await card.locator("html[data-theme=dark]").waitFor();
+    const picture = card.locator(".frame video");
+    await picture.waitFor();
+    assert.equal(await picture.evaluate(v => v.videoWidth), 640);
+    const seek = t => picture.evaluate((v, t) => new Promise(resolve => {
+      const check = () => {
+        if (!v.seeking && Math.abs(v.currentTime - t) < .005) resolve(v.paused && v.muted);
+        else v.addEventListener("seeked", check, { once: true });
+      };
+      check();
+      setTimeout(() => resolve(false), 3000);
+    }), t);
+    assert.ok(await seek(1.5));
+    const strip = card.getByRole("slider");
+    const bounds = await strip.boundingBox();
+    await strip.click({ position: { x: bounds.width * 0.6, y: 4 } });
+    assert.ok(await seek(6 * Math.floor(bounds.width * 0.6) / bounds.width));
+    await strip.press("Escape");
+    assert.ok(await seek(1.5));
     await sizes();
     await card.getByRole("slider").press("End");
     await card.getByRole("button", { name: "Open in editor" }).press("Enter");

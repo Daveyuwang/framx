@@ -653,7 +653,7 @@ def handler(app: App):
                     return self.send_json({**clip_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
                 if sub == "card" and not post:
                     from .mcp_app import review_card_payload
-                    return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"]))
+                    return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"], local=True))
                 if sub == "video":
                     return self.file(c["output"])
                 if sub == "thumb":  # the rendered video at a time, by default near its start
