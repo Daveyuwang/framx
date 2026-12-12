@@ -318,7 +318,9 @@ def review_queue(result):
     """Pair padded windows on both clocks. A deletion keeps its playable old side."""
     changes = result["changes"]
     failed = {cid for r in result["rules"] if r["state"] == "fail" for cid in r["changes"]}
-    if not result["alignment"] or any(r["state"] == "unknown" for r in result["rules"]) or not changes:
+    missing = any(r.get("op") == "change_within" and r["state"] == "fail" and not r["changes"]
+                  for r in result["rules"])
+    if missing or not result["alignment"] or any(r["state"] == "unknown" for r in result["rules"]) or not changes:
         return [dict(before_s=[0, result["base"]["duration_s"]], after_s=[0, result["candidate"]["duration_s"]],
                      ids=[c["id"] for c in changes], full=True)]
     queue = []
@@ -399,9 +401,14 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
     result = dict(schema=1, base=base, candidate=candidate, alignment=alignment, changes=changes, review=review,
                   tolerances=TOLERANCES, coverage=coverage)
     verify.evaluate(request, result)
-    if (any(row["state"] == "unknown" for row in result["rules"]) or
-            not changes and any(c["state"] == "approximate" for c in coverage)):
-        result["review"] = {"before_s": [[0, base["duration_s"]]], "after_s": [[0, candidate["duration_s"]]]}
+    first = review_queue(result)[0]
+    # Compute this before MCP pagination. Do not repeat an unbounded list of IDs.
+    ids = first["ids"][:12]
+    removed = any(c["id"] in ids and c["after_s"] is None for c in changes)
+    side = "both" if first.get("full") else "before" if removed else "after"
+    result["first_review"] = {**first, "side": side, "ids": ids, "total_changes": len(first["ids"])}
+    if first.get("full") and (request or any(c["state"] == "approximate" for c in coverage)):
+        result["review"] = {key: [first[key]] for key in ("before_s", "after_s")}
     report(1, "Comparison complete")
     return result
 
@@ -411,6 +418,14 @@ def summary(result):
     lines = [f"{total} detected changes. Verification {result['verification']}."]
     if not result["alignment"]:
         lines.insert(0, "Alignment unresolved. Review both movies in full.")
+    elif first := result.get("first_review"):
+        if first.get("full"):
+            lines.append("Review both movies in full.")
+        else:
+            side = first["side"] + "_s"
+            start, end = first[side]
+            lines.append(f"Review first on the {'original' if side == 'before_s' else 'revision'} "
+                         f"from {start:.3f} to {end:.3f} s.")
     if total > len(result["changes"]):
         lines.append(f"Page starts at offset {result['offset']} and contains {len(result['changes'])} changes.")
     for row in result["changes"][:12]:

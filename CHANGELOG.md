@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (unreleased)
 
+- Require a detected picture or mix change inside a single time window with `change_within`. The CLI and MCP reports point to the first excerpt to check, including violations beyond the first page.
 - Optional shot examples give the agent one concrete decision and a visual check. Skip them with `creative-tools --no-examples` or MCP `examples=false`.
 - Audio comparison rechecks weak isolated AAC differences on the same clock. Short changes can still escape detection. [Three local edits](eval/showcase/README.md) include verification of the final stereo mix.
 - Review revisions to saved clips and unsaved drafts before publishing. Compare aligned excerpts, protect the picture or mix, and ask for one repair at a time. A failed or unverified protection blocks saving. [Review guide](docs/README.md#review-a-proposed-edit)

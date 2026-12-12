@@ -129,6 +129,10 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("Verification fail", result.content[0].text)
                 self.assertEqual(result.structured_content["verification"], "fail")
                 self.assertEqual(result.structured_content["total_changes"], 0)
+                args["rules"]["require"] = [{"op": "change_within", "track": "picture", "window_s": [0, 1]}]
+                result = await client.call_tool("diff_video", args)
+                self.assertEqual(result.structured_content["verification"], "fail")
+                self.assertEqual(result.structured_content["first_review"]["side"], "both")
         asyncio.run(run())
 
     def test_creative_tools_for_a_brief(self):

@@ -650,7 +650,8 @@ async def diff_video(before: str, after: str, ctx: Context, rules: dict | None =
                      offset: int = 0, limit: int = 100) -> CallToolResult:
     """Compare two local movies at absolute paths. Report changes in decoded picture and stereo mix, review
     windows and coverage. Optional rules take version 1 and lists preserve (track picture or mix, optional
-    scope retained) and require (op trim_head or duration_under, seconds). Unverifiable stems return unknown.
+    scope retained). Require trim_head or duration_under with seconds, or change_within with track picture or
+    mix and window_s [start, end] on the same clock. Inspect first_review first. Unverifiable stems return unknown.
     Pages of up to 100 changes. Verification covers the entire comparison. Separate from check_video."""
     from . import revision
     if not Path(before).is_absolute() or not Path(after).is_absolute():

@@ -81,7 +81,8 @@ def check_pair(first, final, case):
     outside = np.r_[peak[:start], peak[stop:]]
     require(outside.max() < 40, f"Strong change outside the edit in {final.name}")
     require(peak[start:stop].max() > 60, f"Missing edit in {final.name}")
-    report = revision.compare(first, final, RULES)
+    window = dict(op="change_within", track="picture", window_s=[start / 24, stop / 24])
+    report = revision.compare(first, final, dict(RULES, require=[*RULES["require"], window]))
     require(report["verification"] == "pass", f"Failed protection for {final.name}")
     hits = report["changes"]
     require(

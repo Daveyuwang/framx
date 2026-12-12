@@ -40,7 +40,7 @@ framx diff original.mp4 revised.mp4
 framx diff original.mp4 revised.mp4 --rules request.yaml --json
 ```
 
-For a title revision that must leave the mix untouched and stay under 60 seconds, save this as `request.yaml`.
+For a title revision between 8 and 12 seconds that must leave the mix untouched and stay under 60 seconds, save this as `request.yaml`.
 
 ```yaml
 version: 1
@@ -48,6 +48,7 @@ preserve:
   - {id: sound, track: mix}
 require:
   - {id: short, op: duration_under, seconds: 60}
+  - {id: title, op: change_within, track: picture, window_s: [8, 12]}
 ```
 
 The same object works as inline `rules` for MCP `diff_video`. Rule IDs are optional and unique. The first implementation accepts the following checks.
@@ -57,7 +58,12 @@ The same object works as inline `rules` for MCP `diff_video`. Rule IDs are optio
 | `preserve` with `track: mix` | The rendered stereo mix within the reported tolerances. Independent music and narration checks return `unknown`. |
 | `preserve` with `track: picture` | The composite. A visible change fails. Unmatched decoded checksums without a localised change give `unknown`. |
 | `scope: retained` on a preservation rule | Exclude a detected head or tail cut from the comparison. The default `absolute` also protects placement. |
+| `require` with `op: change_within` | Detect at least one change on `picture` or `mix`. Every detected change on that track must fit in `window_s: [start, end]` on both clocks. Include the full frames or 20 ms audio blocks that may change. |
 | `require` with `op: duration_under` or `op: trim_head` | Supply positive `seconds`. The duration limit is strict. A head trim needs a distinctive retained picture sequence and allows one frame of rounding. |
+
+Use one change window per track. Protect the other track separately. The window rule needs a common clock and gives `unknown` for a head or tail trim. A missing edit fails the rule. A passing result cannot tell you whether the wording is correct or whether a subtle change fell below the detector's thresholds.
+
+Start at `first_review` in JSON or the suggested time in the text report. A failed rule moves its evidence ahead of unrelated changes, even when that evidence falls on another MCP page. The object includes the playback side, both intervals, the number of changes in this excerpt and up to twelve IDs. A deletion plays on the original. Missing evidence or an uncertain clock can require both movies in full.
 
 The JSON report separates observed `changes`, clock `alignment`, measurement `coverage`, individual `rules` and overall `verification`. Read `review.before_s` and `review.after_s` for playback windows with a second of context on each side. A missing side has a null interval and a seek anchor. Times and frame ranges exclude their end. MCP returns up to 100 changes per page with `offset`, `limit` and `total_changes`. The verdict covers every change.
 

@@ -46,6 +46,8 @@ class TestRevision(IsolatedTestCase):
         self.assertEqual(r["alignment"][0]["before_s"], [3, 6])
         self.assertEqual(r["changes"][0]["before_s"], [0, 3])
         self.assertIsNone(r["changes"][0]["after_s"])
+        self.assertEqual(r["first_review"]["side"], "before")
+        self.assertIn("on the original", revision.summary(dict(r, changes=[], total_changes=1, offset=1)))
         self.assertEqual(len(r["changes"]), 1)
         self.assertEqual(revision.compare(before, before, rules)["verification"], "fail")
 
@@ -165,6 +167,47 @@ class TestRevision(IsolatedTestCase):
         result = dict(base={"duration_s": 14}, candidate={"duration_s": 14}, alignment=[{}], changes=items,
                       rules=[dict(state="fail", changes=["click", "gain"])])
         self.assertEqual([x["ids"] for x in revision.review_queue(result)], [["gain"], ["click"], ["title"]])
+
+    def test_require_change_within_a_single_window_and_prioritise_leaks(self):
+        original = self.movie("base")
+        rule = dict(op="change_within", track="picture", window_s=[1.5, 1.6])
+        rules = dict(version=1, require=[rule], preserve=[dict(track="mix")])
+        def compare(name, frames):
+            candidate = self.movie(name, video_filter=f"drawbox=color=red:t=fill:enable='{frames}'")
+            return revision.compare(original, candidate, rules)
+
+        good = compare("title", "eq(n,15)")
+        self.assertEqual(good["verification"], "pass")
+        late = compare("flash", "eq(n,15)+eq(n,49)")
+        self.assertEqual(late["verification"], "fail")
+        self.assertEqual(late["rules"][1]["changes"], ["d2"])
+        self.assertEqual(late["first_review"]["ids"], ["d2"])
+        self.assertAlmostEqual(late["first_review"]["after_s"][0], 3.9)
+        self.assertIn("Review first", revision.summary(late))
+        self.assertEqual(compare("crosses", "between(n,15,16)")["verification"], "fail")
+        missing = revision.compare(original, original, rules)
+        self.assertEqual(missing["verification"], "fail")
+        self.assertTrue(missing["first_review"]["full"])
+        self.assertEqual(missing["review"]["after_s"], [[0, 6]])
+        with self.assertRaisesRegex(ValueError, "cannot both preserve"):
+            revision.compare(original, original, dict(rules, preserve=[dict(track="picture")]))
+        trimmed = self.movie("short", video_filter="trim=start=1,setpts=PTS-STARTPTS",
+                             audio_filter="atrim=start=1,asetpts=PTS-STARTPTS")
+        self.assertEqual(revision.compare(original, trimmed, dict(version=1, require=[rule]))["verification"], "unknown")
+
+    def test_change_window_checks_mix_and_rejects_malformed_rules(self):
+        from framx import verify
+        base = self.movie("base")
+        changed = self.movie("accent", audio_filter="volume=3dB:enable='between(t,2,2.7)'")
+        row = dict(op="change_within", track="mix", window_s=[1.9, 2.8])
+        self.assertEqual(revision.compare(base, changed, dict(version=1, require=[row]))["verification"], "pass")
+        for values in ({"track": "music"}, {"track": []}, {"seconds": 1}, {"window_s": [1, 1]},
+                       {"window_s": [-1, 1]}, {"window_s": [True, 3]}, {"window_s": [0, float("inf")]},
+                       {"window_s": "1,2"}, {"window_s": [0, 2, 3]}, {"window_s": [0, 10**400]}):
+            with self.subTest(values=values), self.assertRaises(verify.InvalidRules):
+                verify.parse(dict(version=1, require=[row | values]))
+        with self.assertRaises(verify.InvalidRules):
+            verify.parse(dict(version=1, require=[row, row]))
 
     def test_duplicate_fields_and_empty_documents_fail_closed(self):
         from framx import verify

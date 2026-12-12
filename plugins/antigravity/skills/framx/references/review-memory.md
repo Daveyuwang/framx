@@ -2,7 +2,7 @@
 
 ## Compare a revision
 
-Keep the approved file intact and render the candidate separately. Call `diff_video` with both absolute paths. Pass only rules the user supplied or confirmed. Check the flagged intervals on both clocks and the requested edit itself. Say which observations have timestamps and which remain uncertain. An unverified stem, an ambiguous trim or a difference below the measurement threshold can require full playback. Keep the separate `check_video` report with the result.
+Keep the approved file intact and render the candidate separately. Call `diff_video` with both absolute paths. Pass only rules the user supplied or confirmed. For a change restricted to one interval, use a require rule like `{"op":"change_within","track":"picture","window_s":[8,12]}` on the same clock. Protect the mix separately if asked. Start with `first_review`. Check the flagged intervals on both clocks and the requested edit itself. Say which observations have timestamps and which remain uncertain. An unverified stem, an ambiguous trim or a difference below the measurement threshold can require full playback. Keep the separate `check_video` report with the result.
 
 ## Human review loop
 
