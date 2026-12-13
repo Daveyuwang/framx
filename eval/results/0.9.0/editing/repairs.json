@@ -1,0 +1,640 @@
+{
+  "checks": {
+    "1": {
+      "start": 210,
+      "end": 318,
+      "frames": 900,
+      "changed": 108,
+      "first": 210,
+      "last": 317,
+      "before": "f2ef8876cb1c3d3053a937c4e23550761766a4757b4788805b3859b798040d83",
+      "after": "cfca88d0e522b19c747d4fc25f7c36821b4a159f281e1f5fe62194d37fa97e8c",
+      "audio": {
+        "packets": "SHA256=b36d25511cb2dbcd1971e91778e599a3f6e2fea555a104a2729b37c078a41ba9",
+        "decoded": "SHA256=b46bb6323d0d74aa1a4073a050f477afa73f1d2fd142ecd906ddc9268e731467"
+      },
+      "original_audio": {
+        "packets": "SHA256=b36d25511cb2dbcd1971e91778e599a3f6e2fea555a104a2729b37c078a41ba9",
+        "decoded": "SHA256=b46bb6323d0d74aa1a4073a050f477afa73f1d2fd142ecd906ddc9268e731467"
+      }
+    },
+    "3": {
+      "start": 792,
+      "end": 864,
+      "frames": 900,
+      "changed": 72,
+      "first": 792,
+      "last": 863,
+      "before": "98d645d16c5469fb208c214ee42d1786ea350fbc03d9cd0f68807e7504ce609f",
+      "after": "56978d23b97745693b62c891131a774a5683ff509f39e9ef48d3d3050cb04269",
+      "audio": {
+        "packets": "SHA256=3d29acb92b78a13c7a0afa45f3a36ef04b3ddbd05c2520564ee899034c45435c",
+        "decoded": "SHA256=77ed88b70d359d1b25918cc9bc41c181b48ee9376c60010a1bdc24ba90464dd2"
+      },
+      "original_audio": {
+        "packets": "SHA256=3d29acb92b78a13c7a0afa45f3a36ef04b3ddbd05c2520564ee899034c45435c",
+        "decoded": "SHA256=77ed88b70d359d1b25918cc9bc41c181b48ee9376c60010a1bdc24ba90464dd2"
+      }
+    }
+  },
+  "comparisons": [
+    {
+      "case": "1-bare",
+      "sides": [
+        "repair",
+        "bare"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "0d34e26884b6289a42c9068e4add097ee7e59d735d9c8c020b563cc91ffb23cc",
+          "image_sha256": [
+            "5464ac5f497abdebd04d68762f26e3f353bf4bd33e4dec86efbf4fbe6802cdd6",
+            "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+            "e88fe6df7d38ddea059a949afbafe4e4a1a998d43138ceae65e1a97063c7aa41",
+            "cc1b4e6a2cc4fe7f3e42be20738c9bb35d1da6650905f94014090c45523b6072"
+          ],
+          "seconds": 10.897,
+          "usage": {
+            "input_tokens": 22965,
+            "cached_input_tokens": 13184,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 122,
+            "reasoning_output_tokens": 36
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "8.80s The tightly framed deletion control is easy to follow, but the film ends on branding without showing the finished clip playing.",
+            "B": "28.83s The finished clip plays with visibly larger, boxed captions, giving the narrated walkthrough a clear payoff and demonstrating the change from 4.97s.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "0d34e26884b6289a42c9068e4add097ee7e59d735d9c8c020b563cc91ffb23cc",
+          "image_sha256": [
+            "5464ac5f497abdebd04d68762f26e3f353bf4bd33e4dec86efbf4fbe6802cdd6",
+            "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+            "e88fe6df7d38ddea059a949afbafe4e4a1a998d43138ceae65e1a97063c7aa41",
+            "cc1b4e6a2cc4fe7f3e42be20738c9bb35d1da6650905f94014090c45523b6072"
+          ],
+          "seconds": 9.536,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 11001,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 778
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "2.10s: narration is burned in as large captions over a tightly zoomed home screen. The settings steps from 11.67s are cropped well on each control, but the story closes at 27.90s on a logo card after the checks panel, so the finished clip is never shown playing.",
+            "B": "9.73s: a numbered step label and progress bar frame each action, and 'wait skipped' badges at 19.30s and 25.97s show that the render and check waits were trimmed. It ends at 26.93s by playing the rendered clip with large boxed captions, a clear payoff for the edits.",
+            "violations": ""
+          }
+        }
+      },
+      "prompt": "0d34e26884b6289a42c9068e4add097ee7e59d735d9c8c020b563cc91ffb23cc",
+      "images": [
+        "5464ac5f497abdebd04d68762f26e3f353bf4bd33e4dec86efbf4fbe6802cdd6",
+        "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+        "e88fe6df7d38ddea059a949afbafe4e4a1a998d43138ceae65e1a97063c7aa41",
+        "cc1b4e6a2cc4fe7f3e42be20738c9bb35d1da6650905f94014090c45523b6072"
+      ]
+    },
+    {
+      "case": "3-framx",
+      "sides": [
+        "repair",
+        "framx"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "498a2cd51db8150793282f3d13fcb8f55675fa5a860a1ee48ace63976bee30b9",
+          "image_sha256": [
+            "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+            "5544c71df53c2bc9679f1590b30ac7e263229ddc4e380958652714e4980967fd",
+            "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+            "bb0755aef6e8a9921702f2fdde41bbb4919c921fd696789b20c776b1afe46c92"
+          ],
+          "seconds": 6.617,
+          "usage": {
+            "input_tokens": 22935,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 90,
+            "reasoning_output_tokens": 7
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "A",
+            "A": "26.93s The finished clip shows the speaker’s face and enlarged captions together, giving the demo a clear visual payoff.",
+            "B": "26.93s The playback control is easy to see, but the tight crop cuts off the speaker’s face and leaves the timeline competing with the finished clip.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "498a2cd51db8150793282f3d13fcb8f55675fa5a860a1ee48ace63976bee30b9",
+          "image_sha256": [
+            "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+            "5544c71df53c2bc9679f1590b30ac7e263229ddc4e380958652714e4980967fd",
+            "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+            "bb0755aef6e8a9921702f2fdde41bbb4919c921fd696789b20c776b1afe46c92"
+          ],
+          "seconds": 8.147,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10949,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 664
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "A",
+            "A": "26.93s shows the rendered result as a full picture, with the speaker's face and the large boxed captions both visible, so the edits pay off clearly. At 28.83s it then cuts to a tight zoom on the player.",
+            "B": "26.93s goes back to a tight crop on the captions and the speaker's chest over the player. This repeats the earlier play step, and the narration caption overlaps the timeline tracks, which makes the final result less legible as a payoff.",
+            "violations": ""
+          }
+        }
+      },
+      "prompt": "498a2cd51db8150793282f3d13fcb8f55675fa5a860a1ee48ace63976bee30b9",
+      "images": [
+        "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+        "5544c71df53c2bc9679f1590b30ac7e263229ddc4e380958652714e4980967fd",
+        "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+        "bb0755aef6e8a9921702f2fdde41bbb4919c921fd696789b20c776b1afe46c92"
+      ]
+    },
+    {
+      "case": "1-framx",
+      "sides": [
+        "framx",
+        "repair"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "a6ee239553dfdd4cda2bdf2432b75dd3b5c4b9bfb79024749e7a19c8993ab56f",
+          "image_sha256": [
+            "5aeb26cbc1451ddbb24a792e6234e37c400e4d5b824a4c4937118814a7d6dbbd",
+            "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+            "e70c43f26873b0d353a9394faa47e13b785f15d002c0357bc8a85b6a7dd55b4f",
+            "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+          ],
+          "seconds": 8.855,
+          "usage": {
+            "input_tokens": 22937,
+            "cached_input_tokens": 13184,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 132,
+            "reasoning_output_tokens": 58
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "8.80s The speaker dominates the frame, leaving the deletion control small and the two caption layers competing for attention.",
+            "B": "8.80s The close-up makes the deletion control, cursor and surrounding transcript easy to follow during the narrated step.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "a6ee239553dfdd4cda2bdf2432b75dd3b5c4b9bfb79024749e7a19c8993ab56f",
+          "image_sha256": [
+            "5aeb26cbc1451ddbb24a792e6234e37c400e4d5b824a4c4937118814a7d6dbbd",
+            "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+            "e70c43f26873b0d353a9394faa47e13b785f15d002c0357bc8a85b6a7dd55b4f",
+            "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+          ],
+          "seconds": 5.551,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10979,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 466
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "7.83s: the Remove step zooms onto the speaker's face, so the narrator's caption stacks against the clip's own burned-in subtitles. The Remove button sits small and cropped at the panel edge. By 9.73s the frame has drifted to the timeline, and the control the narration names is never shown clearly.",
+            "B": "7.83s: the Remove step zooms tightly onto a numbered sentence card, and the Remove button is large and readable with the cursor heading to it. At 9.73s it moves to the next card. This matches the narration and the brief's call to zoom in on each control.",
+            "violations": ""
+          }
+        }
+      },
+      "prompt": "a6ee239553dfdd4cda2bdf2432b75dd3b5c4b9bfb79024749e7a19c8993ab56f",
+      "images": [
+        "5aeb26cbc1451ddbb24a792e6234e37c400e4d5b824a4c4937118814a7d6dbbd",
+        "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+        "e70c43f26873b0d353a9394faa47e13b785f15d002c0357bc8a85b6a7dd55b4f",
+        "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+      ]
+    },
+    {
+      "case": "1-bare",
+      "sides": [
+        "bare",
+        "repair"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "fdfd0688cdccf7bd6d148e60c9b66c96969abb31621189013b6787627691fa25",
+          "image_sha256": [
+            "edb4a2c75dc039dd30fbb98ed352665c387fa582a031aa1af1efcbd99962f828",
+            "46fde577e342db256573b4dded0256cb5c2dedf5fa9911ef347cb0be5db81758",
+            "e70c43f26873b0d353a9394faa47e13b785f15d002c0357bc8a85b6a7dd55b4f",
+            "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+          ],
+          "seconds": 8.321,
+          "usage": {
+            "input_tokens": 22965,
+            "cached_input_tokens": 13184,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 140,
+            "reasoning_output_tokens": 61
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "A",
+            "A": "28.83s The final playback clearly shows the larger captions and dark background, giving viewers a direct comparison with the earlier playback.",
+            "B": "26.93s The walkthrough ends on the successful check before switching to branding, leaving viewers without a final playback of the finished clip.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "fdfd0688cdccf7bd6d148e60c9b66c96969abb31621189013b6787627691fa25",
+          "image_sha256": [
+            "edb4a2c75dc039dd30fbb98ed352665c387fa582a031aa1af1efcbd99962f828",
+            "46fde577e342db256573b4dded0256cb5c2dedf5fa9911ef347cb0be5db81758",
+            "e70c43f26873b0d353a9394faa47e13b785f15d002c0357bc8a85b6a7dd55b4f",
+            "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+          ],
+          "seconds": 10.796,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10999,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 895
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "A",
+            "A": "26.93s onward plays the rendered clip with the new large boxed captions. Every step stays zoomed on the control it uses: the playback scrubber, the Remove row, the caption-size toggle and the Checks panel. Numbered step labels follow the narration through to the payoff.",
+            "B": "6.90s cuts to an unzoomed full-app view whose panels are unreadable at landscape size, and the opening home screen stays wide for about four seconds. From 27.90s it ends on a logo card, never playing the finished clip, so the visible payoff is weaker.",
+            "violations": ""
+          }
+        }
+      },
+      "prompt": "fdfd0688cdccf7bd6d148e60c9b66c96969abb31621189013b6787627691fa25",
+      "images": [
+        "edb4a2c75dc039dd30fbb98ed352665c387fa582a031aa1af1efcbd99962f828",
+        "46fde577e342db256573b4dded0256cb5c2dedf5fa9911ef347cb0be5db81758",
+        "e70c43f26873b0d353a9394faa47e13b785f15d002c0357bc8a85b6a7dd55b4f",
+        "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+      ]
+    },
+    {
+      "case": "1-framx",
+      "sides": [
+        "repair",
+        "framx"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "a6ee239553dfdd4cda2bdf2432b75dd3b5c4b9bfb79024749e7a19c8993ab56f",
+          "image_sha256": [
+            "5464ac5f497abdebd04d68762f26e3f353bf4bd33e4dec86efbf4fbe6802cdd6",
+            "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+            "1097f65d2a83ed97574f246b546d0f13edba049e1af7832aba43768628aea264",
+            "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+          ],
+          "seconds": 7.104,
+          "usage": {
+            "input_tokens": 21339,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 136,
+            "reasoning_output_tokens": 62
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "A",
+            "A": "8.80s The close-up makes the sentence and its deletion control easy to locate as the narrator explains the edit.",
+            "B": "8.80s The speaker and cropped subtitles compete with the much smaller deletion control, making the step harder to follow.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "a6ee239553dfdd4cda2bdf2432b75dd3b5c4b9bfb79024749e7a19c8993ab56f",
+          "image_sha256": [
+            "5464ac5f497abdebd04d68762f26e3f353bf4bd33e4dec86efbf4fbe6802cdd6",
+            "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+            "1097f65d2a83ed97574f246b546d0f13edba049e1af7832aba43768628aea264",
+            "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+          ],
+          "seconds": 4.798,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10973,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 346
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "A",
+            "A": "7.83s: during the remove step the frame zooms tightly on the transcript sentence cards, so the Remove button and the cursor reaching it are large and readable, which matches the narration.",
+            "B": "7.83s: during the remove step the view stays wide on the editor, the Remove control is tiny, and the clip's own burned-in captions crowd the narrator caption. At 9.73s it drifts to the timeline instead of the control.",
+            "violations": "B 7.83s-8.80s: the narrator caption overlaps the clip's burned-in captions, so the text competes and the named control is not zoomed in"
+          }
+        }
+      },
+      "prompt": "a6ee239553dfdd4cda2bdf2432b75dd3b5c4b9bfb79024749e7a19c8993ab56f",
+      "images": [
+        "5464ac5f497abdebd04d68762f26e3f353bf4bd33e4dec86efbf4fbe6802cdd6",
+        "e59d3ab1d5360873da5e30596a16f9bcb7c86726d9246db8103c6af63c54e579",
+        "1097f65d2a83ed97574f246b546d0f13edba049e1af7832aba43768628aea264",
+        "48f442b51e26b7a2cfb050aa4088c28ca5eaac425c328af805bd84f2af717c27"
+      ]
+    },
+    {
+      "case": "3-framx",
+      "sides": [
+        "framx",
+        "repair"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "498a2cd51db8150793282f3d13fcb8f55675fa5a860a1ee48ace63976bee30b9",
+          "image_sha256": [
+            "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+            "8cc9f2449a6b8b0359bd81357aeeb64325eb0a00c30789ed481de80f9bfcaae7",
+            "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+            "b4d1659e11aa0d06a131f4d8e8cea6e0aaaa46be6fc3b137ad54ccb42aa1cdfe"
+          ],
+          "seconds": 6.734,
+          "usage": {
+            "input_tokens": 22929,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 107,
+            "reasoning_output_tokens": 28
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "26.93s The enlarged captions are legible, but the speaker’s face is cropped out and the editing timeline dominates the lower frame.",
+            "B": "26.93s The finished clip shows the speaker’s face and styled captions together, giving the narrated walkthrough a clearer payoff.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "498a2cd51db8150793282f3d13fcb8f55675fa5a860a1ee48ace63976bee30b9",
+          "image_sha256": [
+            "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+            "8cc9f2449a6b8b0359bd81357aeeb64325eb0a00c30789ed481de80f9bfcaae7",
+            "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+            "b4d1659e11aa0d06a131f4d8e8cea6e0aaaa46be6fc3b137ad54ccb42aa1cdfe"
+          ],
+          "seconds": 7.156,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10949,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 525
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "26.93s: as the narration says to play the result, the frame crops tightly onto the boxed captions and the play button over the speaker's shirt. The finished clip's face and full picture never appear before the closing logo.",
+            "B": "26.93s: the final step shows the rendered clip whole, with the speaker's face and the large boxed captions. This gives a clear visible payoff of the edits before it returns to the zoomed player at 28.83s and ends on the logo.",
+            "violations": ""
+          }
+        }
+      },
+      "prompt": "498a2cd51db8150793282f3d13fcb8f55675fa5a860a1ee48ace63976bee30b9",
+      "images": [
+        "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+        "8cc9f2449a6b8b0359bd81357aeeb64325eb0a00c30789ed481de80f9bfcaae7",
+        "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+        "b4d1659e11aa0d06a131f4d8e8cea6e0aaaa46be6fc3b137ad54ccb42aa1cdfe"
+      ]
+    },
+    {
+      "case": "3-bare",
+      "sides": [
+        "repair",
+        "bare"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "120a958cb58ca6838de839616e32513106de7f6465e3da0cc330f7f000e4653d",
+          "image_sha256": [
+            "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+            "5544c71df53c2bc9679f1590b30ac7e263229ddc4e380958652714e4980967fd",
+            "05a7dea5a47a7529faeec130b45e12072e9c248acd37a57b5a50cb291e78bd59",
+            "3d8be9a55b20df27cabcf73bc2d348319a6a66283e0749fbdd775600501db0e6"
+          ],
+          "seconds": 6.588,
+          "usage": {
+            "input_tokens": 22918,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 110,
+            "reasoning_output_tokens": 32
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "8.80s The pointer targets the transcript tab, but the following removal step still shows the clip script, making the narrated path confusing.",
+            "B": "24.07s The close-up highlights the verification tab, then the button and successful result before showing the finished clip.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "120a958cb58ca6838de839616e32513106de7f6465e3da0cc330f7f000e4653d",
+          "image_sha256": [
+            "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+            "5544c71df53c2bc9679f1590b30ac7e263229ddc4e380958652714e4980967fd",
+            "05a7dea5a47a7529faeec130b45e12072e9c248acd37a57b5a50cb291e78bd59",
+            "3d8be9a55b20df27cabcf73bc2d348319a6a66283e0749fbdd775600501db0e6"
+          ],
+          "seconds": 7.979,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10943,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 590
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "0.20s opens on the full home screen with tiny, unzoomed text for about three seconds; 4.97s then crops into the speaker's shirt rather than the play control, though the end flows from settings through checks to the played result and a logo card.",
+            "B": "3.07s zooms straight onto the passage and its remove button, and the later settings, save, change list and checks steps stay tight on the relevant controls. 25.97s shows a skip marker where waiting was trimmed, and narration tracks each step closely; 13.57s has a brief dim loading frame.",
+            "violations": ""
+          }
+        }
+      },
+      "prompt": "120a958cb58ca6838de839616e32513106de7f6465e3da0cc330f7f000e4653d",
+      "images": [
+        "0fe970427a5bffbc8ade332bf044646bc153fa95e868da5e336154964ff67adc",
+        "5544c71df53c2bc9679f1590b30ac7e263229ddc4e380958652714e4980967fd",
+        "05a7dea5a47a7529faeec130b45e12072e9c248acd37a57b5a50cb291e78bd59",
+        "3d8be9a55b20df27cabcf73bc2d348319a6a66283e0749fbdd775600501db0e6"
+      ]
+    },
+    {
+      "case": "3-bare",
+      "sides": [
+        "bare",
+        "repair"
+      ],
+      "votes": {
+        "astra": {
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "prompt_sha256": "6650b7e01798a9e500ac4f809b38570dd1efc7737ad2f1b559d0ec6834f016e8",
+          "image_sha256": [
+            "128301ceded8be45ca205eaded596b174efbac065ace89d89e597fc05d980ef5",
+            "7fae4881e12f729751fc08bf61a9b4598c46623513f320d051b8fa7ee739df55",
+            "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+            "b4d1659e11aa0d06a131f4d8e8cea6e0aaaa46be6fc3b137ad54ccb42aa1cdfe"
+          ],
+          "seconds": 7.563,
+          "usage": {
+            "input_tokens": 22918,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 126,
+            "reasoning_output_tokens": 46
+          },
+          "tools": [],
+          "status": "answered",
+          "answer": {
+            "pick": "A",
+            "A": "24.07s The close-up highlights the verification tab, then the button and successful result, making the narrated steps easy to follow.",
+            "B": "8.80s The narration directs viewers to the source transcript, but the subsequent removal happens in the clip script, confusing the workflow.",
+            "violations": ""
+          }
+        },
+        "opus": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "6650b7e01798a9e500ac4f809b38570dd1efc7737ad2f1b559d0ec6834f016e8",
+          "image_sha256": [
+            "128301ceded8be45ca205eaded596b174efbac065ace89d89e597fc05d980ef5",
+            "7fae4881e12f729751fc08bf61a9b4598c46623513f320d051b8fa7ee739df55",
+            "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+            "b4d1659e11aa0d06a131f4d8e8cea6e0aaaa46be6fc3b137ad54ccb42aa1cdfe"
+          ],
+          "seconds": 10.539,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10945,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 868
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "pick": "B",
+            "A": "2.10s cuts to a murky, mostly dark frame with a stray selection box and clipped panels. At 5.93s the narration has moved on to settings while a timeline view is still on screen, so the opening steps feel disjointed. The settings, preview, render and checks steps that follow are clearly zoomed.",
+            "B": "0.20s establishes the home screen while the narrator introduces the app. It then walks through play, transcript, removal, settings, preview, render and checks in close-ups that match the narration, and 29.80s closes on a clean branded end card. Its weaker moment is 4.97s, where the play-step zoom frames the speaker's shirt under the captions.",
+            "violations": ""
+          }
+        }
+      },
+      "prompt": "6650b7e01798a9e500ac4f809b38570dd1efc7737ad2f1b559d0ec6834f016e8",
+      "images": [
+        "128301ceded8be45ca205eaded596b174efbac065ace89d89e597fc05d980ef5",
+        "7fae4881e12f729751fc08bf61a9b4598c46623513f320d051b8fa7ee739df55",
+        "da4c1eaef8b09897ffdd3976a0118ed5caa2e204aaf278a5a45415f7430199f4",
+        "b4d1659e11aa0d06a131f4d8e8cea6e0aaaa46be6fc3b137ad54ccb42aa1cdfe"
+      ]
+    }
+  ],
+  "results": {
+    "1-framx": {
+      "astra": "WW",
+      "opus": "WW",
+      "joint": "W"
+    },
+    "1-bare": {
+      "astra": "LL",
+      "opus": "LL",
+      "joint": "L"
+    },
+    "3-framx": {
+      "astra": "WW",
+      "opus": "WW",
+      "joint": "W"
+    },
+    "3-bare": {
+      "astra": "LL",
+      "opus": "LW",
+      "joint": "?"
+    }
+  }
+}

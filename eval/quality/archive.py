@@ -56,14 +56,14 @@ def inputs():
     return cases
 
 
-def positions():
-    rng = random.Random(907)
+def positions(cases=None, seed=907):
+    rng = random.Random(seed)
     queue = []
-    for case, row in inputs().items():
+    for case, row in (cases or inputs()).items():
         keys = sorted(row["arms"])
         rng.shuffle(keys)
         queue.extend([(case, keys), (case, keys[::-1])])
-    random.Random(908).shuffle(queue)
+    random.Random(seed+1).shuffle(queue)
     return queue
 
 
@@ -163,8 +163,8 @@ def prepare(root, runs):
         print(name, len(words), "speech segments", flush=True)
 
 
-def packet(root, case, position):
-    entry = inputs()[case]
+def packet(root, case, position, cases=None):
+    entry = (cases or inputs())[case]
     rows, images = [], []
     for side, arm in zip("AB", position, strict=True):
         key = entry["arms"][arm]

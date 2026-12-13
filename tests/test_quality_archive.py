@@ -2,7 +2,7 @@
 import copy
 from unittest import TestCase
 
-from eval.quality import archive, editorial
+from eval.quality import archive, editorial, repairs
 from eval.quality.models import digest
 from eval.quality.score import JUDGES
 
@@ -36,6 +36,18 @@ def change(data, case, judge, **fields):
 
 
 class ArchivedEdits(TestCase):
+    def test_published_votes_and_preserved_frames(self):
+        self.assertEqual(editorial.replay()["joint"]["pairs"], {"W":4, "L":2, "T":0, "?":12})
+        data = repairs.read(repairs.STORED)
+        self.assertEqual(repairs.score(data), data["results"])
+        for tamper in (lambda r: r["checks"]["1"].update(first=12),
+                       lambda r: r["checks"]["3"]["audio"].update(decoded="changed"),
+                       lambda r: r["comparisons"][0]["sides"].reverse()):
+            invalid = copy.deepcopy(data)
+            tamper(invalid)
+            with self.assertRaises(ValueError):
+                repairs.score(invalid)
+
     def test_tests_run_on_briefs_and_cannot_count_repeat_votes_twice(self):
         data = example()
         stats = editorial.recount(data)
