@@ -1,0 +1,94 @@
+{% from "icons.html" import icon %}
+{% macro url(slug) -%}{{ root }}{% if slug != "home" %}{{ slug }}/{% endif %}{%- endmacro %}
+{% set other=tr("zh","en") %}
+{% set site=tr("framx Docs","framx 文档") %}
+{% set search=tr("Search docs","搜索文档") %}
+{% set menu=tr("Navigation","文档导航") %}
+<!doctype html>
+<html lang="{{ tr('en','zh-CN') }}" data-root="{{ root }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="{{ page.desc }}">
+<title>{% if not home %}{{ page.title }} | {% endif %}{{ site }}</title>
+{% for code in ['en','zh'] %}
+<link rel="alternate" hreflang="{{ code }}" href="{{ prefix }}{{ code }}/{% if not home %}{{ page.slug }}/{% endif %}">
+{% endfor %}
+<link rel="icon" href="{{ prefix }}assets/mark.svg">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="{{ prefix }}assets/inter.woff2">
+<script>
+try {
+  const theme = localStorage.getItem("framx-docs-theme");
+  if (theme === "dark" || theme === "light") {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  }
+  localStorage.setItem("framx-docs-lang", "{{ lang }}");
+} catch {}
+</script>
+<link rel="stylesheet" href="{{ prefix }}assets/style.css">
+<script defer src="{{ root }}search.js"></script>
+<script defer src="{{ prefix }}assets/site.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">{{ tr("Skip to content","跳到正文") }}</a>
+<header><div class="bar">
+  <button id="open-nav" aria-label="{{ menu }}" aria-controls="mobile" aria-haspopup="dialog">{{ icon("menu") }}</button>
+  <a class="brand" href="{{ root }}"><img src="{{ prefix }}assets/mark.svg" width="25" height="25" alt="">framx <span>{{ tr("Docs","文档") }}</span></a>
+  <button id="open-search" aria-haspopup="dialog" aria-label="{{ search }}" aria-keyshortcuts="Meta+k Control+k">{{ icon("search") }}<span>{{ search }}</span><kbd>⌘ K</kbd></button>
+  <div class="toolbar">
+    <a id="language" hreflang="{{ other }}" lang="{{ other }}" href="{{ prefix }}{{ other }}/{% if not home %}{{ page.slug }}/{% endif %}">{{ icon("world") }}{{ tr("中文","English") }}</a>
+    <button id="theme" aria-label="{{ tr('Dark mode','深色模式') }}">{{ icon("moon") }}{{ icon("sun") }}</button>
+    <a href="{{ repo }}" class="github">GitHub {{ icon("out") }}</a>
+  </div>
+</div></header>
+<div class="layout">
+  <aside id="rail">
+    <nav id="nav" aria-label="{{ menu }}">
+      {% for label, keys in groups %}
+      <div class="group">{{ label }}</div>
+      {% for key in keys %}
+      <a href="{{ url(key) }}"{% if key==page.slug %} aria-current="page"{% endif %}>{{ icon(key) }}{{ pages[key].title }}</a>
+      {% endfor %}
+      {% endfor %}
+      <div class="source"><a href="{{ repo }}">GitHub {{ icon("out") }}</a><span>v{{ version }}</span></div>
+    </nav>
+  </aside>
+  <main id="main" tabindex="-1" class="{{ 'overview' if home else 'manual' }}">
+  {% if home %}
+    {% include "home.html" %}
+  {% else %}
+    <article class="{{ page.slug }}">
+      <p class="category">{{ group }}</p>
+      <h1>{{ page.title }}</h1>
+      <p class="summary">{{ page.desc }}</p>
+      <details class="contents">
+        <summary>{{ tr("On this page","本页目录") }}</summary>
+        {% for section in page.sections %}<a href="#{{ section.id }}">{{ section.label }}</a>{% endfor %}
+      </details>
+      {% for section in page.sections %}
+      <section><h2 id="{{ section.id }}"><a href="#{{ section.id }}">{{ section.label }}</a></h2>
+        {{ section.html|safe }}
+      </section>
+      {% endfor %}
+      <nav class="pager" aria-label="{{ tr('More pages','继续阅读') }}">
+        {% if prev %}<a href="{{ url(prev.slug) }}">{{ icon("left") }}{{ prev.title }}</a>{% endif %}
+        {% if next %}<a href="{{ url(next.slug) }}">{{ next.title }}{{ icon("right") }}</a>{% endif %}
+      </nav>
+    </article>
+    <nav class="toc" aria-label="{{ tr('On this page','本页目录') }}"><strong>{{ tr("On this page","本页目录") }}</strong>
+      {% for section in page.sections %}<a href="#{{ section.id }}">{{ section.label }}</a>{% endfor %}
+    </nav>
+  {% endif %}
+  </main>
+</div>
+<dialog id="mobile" aria-label="{{ menu }}"><button class="close" aria-label="{{ tr('Close menu','关闭导航') }}">{{ icon("close") }}</button></dialog>
+<dialog id="search" aria-label="{{ search }}">
+  <div class="query">{{ icon("search") }}<input autofocus type="search" placeholder="{{ search }}" aria-label="{{ search }}" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="true">
+    <button class="close" aria-label="{{ tr('Close search','关闭搜索') }}">{{ icon("close") }}</button></div>
+  <p id="count" role="status"></p>
+  <div id="results" role="listbox" aria-label="{{ tr('Search results','搜索结果') }}"></div>
+</dialog>
+<template id="copy">{{ icon("copy") }}{{ icon("check") }}</template>
+</body>
+</html>

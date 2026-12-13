@@ -1,0 +1,112 @@
+// Build with uv run website/build.py. Run with Node, Playwright and Chrome.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const dist = path.join(__dirname, "dist");
+const mime = { ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".woff2":"font/woff2", ".svg":"image/svg+xml" };
+const server = http.createServer((req, res) => {
+  const file = path.resolve(dist, req.url.slice("/framx/".length) + (req.url.endsWith("/") ? "index.html" : ""));
+  if (!req.url.startsWith("/framx/") || !file.startsWith(dist+path.sep) || !fs.existsSync(file)) {
+    res.writeHead(404).end();
+    return;
+  }
+  res.writeHead(200, {"Content-Type": mime[path.extname(file)]});
+  fs.createReadStream(file).pipe(res);
+});
+
+async function test(browser, origin) {
+  const root = origin + "/framx/";
+  const errors = [];
+  const page = await browser.newPage({ locale:"zh-CN", colorScheme:"light", reducedMotion:"reduce", hasTouch:true });
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
+  await page.context().grantPermissions(["clipboard-read","clipboard-write"], { origin });
+  await page.goto(root);
+  await page.waitForURL(root+"zh/");
+  const slugs = await page.locator("#nav > a").evaluateAll(links => links.map(a => new URL(a.href).pathname.split("/zh/")[1]));
+  assert.ok(slugs.includes("quickstart/"));
+  for (const lang of ["en","zh"]) {
+    for (const slug of slugs) {
+      const url = root+lang+"/"+slug;
+      await page.goto(url);
+      await page.evaluate(() => document.fonts.ready);
+      assert.equal(await page.locator("h1").count(), 1);
+      assert.equal(await page.locator("#nav [aria-current]").evaluate(n => n.href), url);
+      for (const width of [1440,1024,768,390,320]) {
+        await page.setViewportSize({width,height:810});
+        const overflow = await page.evaluate(() => [...document.querySelectorAll("html,main,article,section,pre,td,.bar,.tasks a")]
+          .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth + 1).map(n => n.tagName));
+        assert.deepEqual(overflow, [], url+" at "+width);
+      }
+    }
+  }
+  console.log(slugs.length*2 + " pages checked at five widths.");
+
+  await page.goto(root+"zh/");
+  const cdp = await page.context().newCDPSession(page);
+  const box = await page.locator("#seek").boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  for (let dy = 0; dy <= 150; dy += 15) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: dy ? "touchMove" : "touchStart", touchPoints:[{x, y:y-dy}],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+  await page.waitForFunction(() => scrollY > 20);
+  await cdp.detach();
+  await page.locator("#open-nav").tap();
+  await page.locator('#mobile [href$="review/"]').tap();
+  await page.waitForURL(root+"zh/review/");
+  await page.locator(".contents summary").tap();
+  await page.locator('.contents [href="#checks"]').tap();
+  await page.waitForURL(root+"zh/review/#checks");
+  assert.equal(await page.locator(".contents").getAttribute("open"),null);
+  await page.setViewportSize({width:1366,height:820});
+  await page.locator('.toc a[href="#protect"]').click();
+  await page.locator("#language").click();
+  await page.waitForURL(root+"en/review/#protect");
+  assert.ok(await page.locator("#protect").evaluate(h => h.getBoundingClientRect().top >= 66));
+  await page.locator("#theme").click();
+  await page.reload();
+  assert.equal(await page.locator("#theme").getAttribute("aria-pressed"),"true");
+  await page.keyboard.press("Meta+k");
+  await page.locator("#search input").fill("doesnotexist9292");
+  assert.equal(await page.locator("#results a").count(),0);
+  await page.locator("#search input").fill("timeline");
+  await page.keyboard.press("ArrowDown");
+  const selected = await page.locator('#results [aria-selected=true]').evaluate(a=>a.href);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(selected);
+  await page.goto(root+"zh/");
+  await page.keyboard.press("/");
+  await page.locator("#search input").fill("推理强度");
+  await page.keyboard.press("Enter");
+  await page.waitForURL(root+"zh/agents/#model");
+  await page.locator(".code button").first().click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(text, (await page.locator("pre code").first().textContent()).trimEnd());
+  await page.goto(root+"en/");
+  await page.locator("#play").click();
+  await page.waitForFunction(() => document.querySelector("#seek").valueAsNumber > 4.1);
+  await page.locator("#play").click();
+  await page.locator("#seek").press("End");
+  assert.equal(await page.locator("output").textContent(),"00:12");
+  await page.goto(root);
+  await page.waitForURL(root+"en/");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#search").isVisible(),false);
+  assert.deepEqual(errors, []);
+  console.log("Navigation, theme, language, keyboard search, clipboard and player passed.");
+}
+
+(async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({channel:"chrome"});
+  try { await test(browser, "http://127.0.0.1:"+server.address().port); }
+  finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode=1; }).finally(() => server.close());

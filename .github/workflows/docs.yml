@@ -1,0 +1,45 @@
+name: Documentation
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - src/framx/__init__.py
+      - src/framx/ui/inter.woff2
+      - src/framx/ui/OFL-Inter.txt
+      - .github/workflows/docs.yml
+  pull_request:
+    paths:
+      - website/**
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv run website/build.py
+      - run: node --check website/assets/site.js
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: website/dist
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

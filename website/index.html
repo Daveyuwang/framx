@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>framx Docs</title>
+<script>
+let lang;
+try { lang = localStorage.getItem('framx-docs-lang'); } catch {}
+if (!['zh','en'].includes(lang)) lang = navigator.language.startsWith('zh') ? 'zh' : 'en';
+location.replace('./' + lang + '/' + location.search + location.hash);
+</script>
+<a href="en/">English</a> / <a href="zh/" lang="zh-CN">中文</a>
+</html>

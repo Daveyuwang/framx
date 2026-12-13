@@ -1,0 +1,27 @@
+# Cut a recording
+
+Choose the part of the recording that should drive the edit. A talk needs clear sentences. A montage needs a sequence of shots.
+
+## Cut by speech {#speech}
+
+In **New clip**, select your file and **What is said**. Name the point to keep and give an example of a good opening line. Set **How many clips** to request up to five candidates from different passages.
+
+In the editor, click a word to trim, omit or correct it. To restore a sentence, open **Source transcript**, listen from its timestamp and select **+**. Press **Preview changes** before **Save and render**. Saving updates the same movie.
+
+## Cut to music {#music}
+
+Select **The pictures** for footage without a talk. Use **Add music…** and tell the agent which visual event should land on a beat.
+
+> Open on the empty court. Cut to the serve on the downbeat. Hold the wide shot long enough to see where the ball lands.
+
+Check the timeline’s beat markers against each cut. Select a clip to adjust its timing, crop or speed. Use **Add footage…** for another angle.
+
+## Navigate the timeline {#keys}
+
+| Key | Action |
+| --- | --- |
+| `[` or `]` | Jump to the previous or next cut. |
+| `F` | Focus on the picture and timeline. |
+| `Escape` | Bring the panels back. |
+
+To change several shots together, [request a revision](../review/#protect) in **Assistant**.

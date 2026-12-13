@@ -1,6 +1,6 @@
 # Editing with framx
 
-[Project home](../README.md) · [Setup](setup.md) · [CLI and MCP tools](tools.md) · [Timeline reference](timelines.md)
+[Documentation](https://daveyuwang.github.io/framx/en/) | [中文文档](https://daveyuwang.github.io/framx/zh/) | [Setup](setup.md) | [CLI and MCP tools](tools.md) | [Timeline reference](timelines.md)
 
 ## Make your first cut
 

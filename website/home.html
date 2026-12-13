@@ -1,0 +1,26 @@
+<section class="hero">
+  <div class="lead">
+    <h1>{{ tr("Edit video with your agent","和智能体一起剪视频") }}</h1>
+    <p>{{ tr("Start with a recording or an idea. Your agent makes the first cut on your Mac. Use framx to check the result, compare changes and keep the edits you like.", "给一段素材，或说说想拍什么。智能体在 Mac 上剪出初版，你用 framx 检查字幕和声音，对比修改前后的效果。") }}</p>
+    <div class="actions"><a class="primary" href="{{ url('quickstart') }}">{{ tr("Quickstart","快速上手") }}{{ icon("right") }}</a>
+      <a href="{{ url('commands') }}">{{ tr("CLI & MCP","命令行与 MCP") }}</a></div>
+  </div>
+  {% include "player.html" %}
+</section>
+<h2>{{ tr("Editing guides","剪辑指南") }}</h2>
+<div class="tasks">
+{% for key, text in [
+  ('cut',tr('Trim a talk by clicking words in the transcript.', '对着文稿选句子，把一段访谈剪成短片。')),
+  ('create',tr('Turn an idea into shots, graphics or a 3D scene.', '从一句想法开始，选工具、做画面、配音乐。')),
+  ('review',tr('Compare two cuts and protect the soundtrack.', '对照两版成片，改画面时保留原来的声音。')),
+  ('memory',tr('Teach your agent which edits to repeat.', '让智能体记住你的剪辑习惯，查看依据或暂停使用。'))
+] %}
+  <a href="{{ url(key) }}">{{ icon(key) }}<div><h3>{{ pages[key].title }}</h3><p>{{ text }}</p></div>{{ icon("right") }}</a>
+{% endfor %}
+</div>
+<h2>{{ tr("Reference","常用参考") }}</h2>
+<div class="links">
+{% for key in ['commands','timeline','export','help'] %}
+<a href="{{ url(key) }}">{{ icon(key) }}{{ pages[key].title }}{{ icon('right') }}</a>
+{% endfor %}
+</div>
