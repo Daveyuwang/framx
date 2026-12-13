@@ -31,6 +31,29 @@ TEMPLATE = Environment(loader=FileSystemLoader(HERE), autoescape=True,
 VERSION = re.search(r'__version__ = "([^"]+)"', (APP / "__init__.py").read_text())[1]
 
 
+def command_table(body):
+    """Link each result to its row in either language."""
+    tokens = MARKDOWN.parse(body)
+    commands = []
+    row = None
+    for token in tokens:
+        if token.type == "tr_open":
+            row = token
+            cells = []
+        elif token.type == "th_open":
+            row = None
+        elif row and token.type == "inline":
+            cells.append(token.content.strip("`"))
+        elif row and token.type == "tr_close":
+            name, *tool, purpose = cells
+            if not re.fullmatch("[a-z-]+", name) or len(tool) > 1:
+                raise ValueError(f"Invalid command row: {cells}")
+            row.attrSet("id", "cmd-" + name)
+            commands.append((name, tool[0] if tool else "", purpose))
+            row = None
+    return MARKDOWN.renderer.render(tokens, MARKDOWN.options, {}), commands
+
+
 def read_page(lang, slug):
     source = (HERE / lang / f"{slug}.md").read_text().strip()
     heading, intro = source.split("\n\n", 1)
@@ -43,7 +66,12 @@ def read_page(lang, slug):
         label, anchor, body = parts[i:i+3]
         if anchor in [s["id"] for s in sections]:
             raise ValueError(f"Duplicate anchor {anchor} in {lang}/{slug}")
-        sections.append(dict(label=label, id=anchor, html=MARKDOWN.render(body.strip())))
+        commands = []
+        if slug == "commands" and anchor in {"tools", "local"}:
+            html, commands = command_table(body.strip())
+        else:
+            html = MARKDOWN.render(body.strip())
+        sections.append(dict(label=label, id=anchor, html=html, commands=commands))
     return dict(slug=slug, title=title, desc=parts[0].strip(), sections=sections)
 
 
@@ -94,7 +122,8 @@ def validate_links():
 def build():
     books = {lang: {slug: read_page(lang, slug) for slug in ORDER[1:]} for lang in LANGS}
     for slug in ORDER[1:]:
-        en, zh = ([s["id"] for s in books[lang][slug]["sections"]] for lang in LANGS)
+        en, zh = ([(s["id"], [c[:2] for c in s["commands"]])
+                   for s in books[lang][slug]["sections"]] for lang in LANGS)
         if en != zh:
             raise ValueError(f"Language switch needs matching section IDs in {slug}")
 
@@ -131,7 +160,10 @@ def build():
             if not home:
                 index.append([slug+"/", page["title"], group, page["desc"]])
                 for section in page["sections"]:
-                    index.append([slug+"/#"+section["id"], section["label"], page["title"], plain(section["html"])])
+                    body = section["html"].split("<table>")[0] if section["commands"] else section["html"]
+                    index.append([slug+"/#"+section["id"], section["label"], page["title"], plain(body)])
+                    for name, tool, purpose in section["commands"]:
+                        index.append([slug+"/#cmd-"+name, "framx "+name, tool, purpose])
         write(OUT / lang / "search.js", "const entries = " + json.dumps(index, ensure_ascii=False) + ";")
     validate_links()
     print(f"Built {len(ORDER)} pages in each language for framx {VERSION}.")

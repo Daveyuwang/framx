@@ -74,8 +74,20 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await stale.goto(data.toString().trim());
     const oldPause = stale.getByRole("button", {name:"Pause"});
     await oldPause.waitFor();
+    await p.emulateMedia({reducedMotion:"no-preference"});
+    await btn("Pause").focus();
+    const before = await p.evaluate(() => {
+      window.refreshEffects = [];
+      new MutationObserver(() => {
+        if (document.querySelector("#view .skeleton,#view .panel-enter")) window.refreshEffects.push("replayed");
+      }).observe(document.getElementById("view"), {childList:true, subtree:true});
+      return scrollY;
+    });
     await btn("Pause").press("Enter");
     await btn("Resume").waitFor();
+    assert.deepEqual(await p.evaluate(() => window.refreshEffects), []);
+    assert.equal(await p.evaluate(() => scrollY), before);
+    await p.emulateMedia({reducedMotion:"reduce"});
     await oldPause.click();
     await stale.getByText(/This rule changed elsewhere/).waitFor();
     await stale.close();
@@ -111,6 +123,14 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await scope.selectOption("LinkedIn clips");
     assert.equal(await btn("Pause").count(), 0);
     await scope.selectOption("");
+    await btn("Forget").first().press("Enter");
+    await p.keyboard.press("Escape");
+    assert.equal(await btn("Forget now").count(), 0);
+    assert.equal(await p.evaluate(() => document.activeElement.innerText), "Forget");
+    await btn("Forget").first().click();
+    await search.fill("nonexistent");
+    await btn("Clear filters").click();
+    assert.equal(await btn("Forget now").count(), 0);
     await btn("Forget").first().press("Enter");
     await btn("Cancel").press("Enter");
     await section("References").click();

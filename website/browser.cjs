@@ -76,6 +76,11 @@ async function test(browser, origin) {
   await page.keyboard.press("Meta+k");
   await page.locator("#search input").fill("doesnotexist9292");
   assert.equal(await page.locator("#results a").count(),0);
+  await page.locator("#suggestions button").first().click();
+  assert.equal(await page.locator("#search input").inputValue(),"captions");
+  assert.ok(await page.locator("#results a").count() > 0);
+  await page.locator("#results a").nth(1).hover();
+  assert.equal(await page.locator('#results [aria-selected=true]').getAttribute("id"), "hit-1");
   await page.locator("#search input").fill("timeline");
   await page.keyboard.press("ArrowDown");
   const selected = await page.locator('#results [aria-selected=true]').evaluate(a=>a.href);
@@ -89,6 +94,35 @@ async function test(browser, origin) {
   await page.locator(".code button").first().click();
   const text = await page.evaluate(() => navigator.clipboard.readText());
   assert.equal(text, (await page.locator("pre code").first().textContent()).trimEnd());
+  await page.goto(root+"en/commands/");
+  const search = page.locator("#search input");
+  await page.locator("#open-search").click();
+  await search.fill("unmatched9292");
+  await search.press("Escape");
+  assert.equal(await page.locator("#search").isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "open-search");
+  await page.locator("#tools").evaluate(h => h.scrollIntoView());
+  await page.waitForSelector('#language[href$="#tools"]');
+  await page.locator("#language").click();
+  await page.waitForURL(root+"zh/commands/#tools");
+  const cases = [["framx check","check"],["diff_video","diff"],["framx doctor","doctor"],["fix_words","fix-words"]];
+  for (const [q, name] of cases) {
+    await page.keyboard.press("/");
+    await search.fill(q);
+    const selected = page.locator("#results [aria-selected=true]");
+    assert.equal(await selected.locator("code").textContent(), "framx "+name);
+    assert.equal(await selected.locator("small").textContent(), await page.locator("#cmd-"+name+" td:last-child").textContent());
+    await search.press("Enter");
+    await page.waitForURL("**/commands/#cmd-"+name);
+    await page.waitForFunction(() => {
+      const row = document.querySelector("tr:target");
+      return row && row.getBoundingClientRect().top >= row.closest("table").tHead.getBoundingClientRect().bottom-1;
+    });
+    const lang = await page.locator("#language").getAttribute("hreflang");
+    await page.locator("#language").click();
+    await page.waitForURL(root+lang+"/commands/#cmd-"+name);
+    await page.setViewportSize({width:320,height:620});
+  }
   await page.goto(root+"en/");
   await page.locator("#play").click();
   await page.waitForFunction(() => document.querySelector("#seek").valueAsNumber > 4.1);

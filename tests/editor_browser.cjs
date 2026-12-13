@@ -46,6 +46,23 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
       await page.locator('[aria-label=Panels] [data-tab="' + tab + '"][aria-selected=true]:visible').first().waitFor();
     }
     await page.goto(root);
+    const indexing = await ctx.newPage();
+    await indexing.emulateMedia({colorScheme:"light"});
+    await indexing.route("**/api/runs/index-test", r => r.fulfill({json:{
+      id:"index-test", status:"indexing", agent:"codex", events:[{kind:"progress",frac:.5,msg:"Analysing"}]
+    }}));
+    await indexing.route("**/api/runs/index-test/events?*", r => r.fulfill({status:204}));
+    await indexing.goto(root+"#/run/index-test");
+    const progress = indexing.getByRole("progressbar");
+    await progress.waitFor();
+    assert.equal(await progress.getAttribute("aria-valuenow"), "50");
+    assert.ok(await progress.evaluate(bar => {
+      const brightness = el => Number(getComputedStyle(el).backgroundColor.match(/\d+/)[0]);
+      return brightness(bar.firstElementChild) > 200 && brightness(bar) < 100 &&
+        bar.firstElementChild.offsetWidth >= 100;
+    }));
+    await indexing.close();
+    assert.equal(await page.locator(".notice a").evaluate(a => getComputedStyle(a).textDecorationLine), "underline");
     await page.getByLabel("Search clips").fill("missing");
     await page.getByText("No clips match your search.").waitFor();
     await page.getByLabel("Search clips").fill("cut");

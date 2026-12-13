@@ -31,23 +31,47 @@ Prefix the first column with `framx`. Append `--help` to see options for a comma
 
 | CLI | MCP | Purpose |
 | --- | --- | --- |
-| `media` | `media` | Inspect a file or directory. |
-| `index` | `index_video` | Build a word and shot index. |
-| `transcript`, `search` | Same names | Find speech or text in the picture. |
-| `shots`, `frames` | Same names | Inspect a contact sheet or selected frames. |
-| `music`, `snap` | Same names | Find beats and align cuts. |
-| `plan` | `plan_cuts` | Adjust a cut list. |
-| `fix-words` | `fix_words` | Correct the indexed transcript. |
-| `creative-tools` | `creative_tools` | Find creation tools. |
-| `generate`, `narrate` | Same names | Make shots or voice-overs. |
-| `render`, `timeline` | `render` | Write the movie. |
-| `check`, `diff` | `check_video`, `diff_video` | Check one movie or compare two. |
-| `ask-to-accept` | `ask_to_accept` | Ask the user to review an exception. |
-| `app`, `review` | Same names | Open the app or a clip. |
-| `adopt`, `export` | Same names | Register an external edit or export a project. |
-| `settings`, `profile`, `feedback` | Same names | Inspect settings, preferences or reviews. |
-| `learn-rules` | `learn_rules` | Preview or save a rule from reviews. |
-| `remember`, `forget` | Same names | Save or remove a preference. |
+| `media` | `media` | Inspect a file or list a folder’s media. |
+| `index` | `index_video` | Index speech and shots. |
+| `transcript` | `transcript` | Read timed sentences or words. |
+| `search` | `search` | Find speech and on-screen text. |
+| `shots` | `shots` | View a contact sheet. |
+| `frames` | `frames` | Save frames at specific times. |
+| `music` | `music` | Find beats and sections. |
+| `snap` | `snap` | Align cuts to beats or pauses. |
+| `plan` | `plan_cuts` | Adjust a cut list to fit a duration. |
+| `fix-words` | `fix_words` | Correct the transcript. |
+| `creative-tools` | `creative_tools` | Find tools for a shot. |
+| `generate` | `generate` | Generate an image or a shot. |
+| `narrate` | `narrate` | Record a voice-over with a Mac voice. |
+| `render` | `render` | Render a cut list. |
+| `timeline` | `render` | Render a JSON timeline. |
+| `check` | `check_video` | Check captions and sound. |
+| `diff` | `diff_video` | Compare picture and sound across two edits. |
+| `ask-to-accept` | `ask_to_accept` | Request approval for a flagged issue. |
+| `app` | `app` | Open the app or inspect its state. |
+| `review` | `review` | Open a clip for review. |
+| `adopt` | `adopt` | Register an external edit. |
+| `export` | `export` | Export an editable project. |
+| `settings` | `settings` | View or change app settings. |
+| `profile` | `profile` | Read saved preferences. |
+| `feedback` | `feedback` | See what changed during review. |
+| `learn-rules` | `learn_rules` | Infer rules from reviews. |
+| `remember` | `remember` | Save a preference. |
+| `forget` | `forget` | Remove a saved preference. |
+
+## CLI only {#local}
+
+| Command | Purpose |
+| --- | --- |
+| `init` | Connect framx to your agents. |
+| `doctor` | Check the installation and connections. |
+| `skill` | Print or install the editing skill. |
+| `mcp` | Start the MCP server. |
+| `inspect` | Read stream details and render status. |
+| `reference` | Save a finished clip as a reference. |
+| `lessons` | See recurring issues across edits. |
+| `usage` | Review tool calls and time spent. |
 
 ## Automate a review {#automate}
 

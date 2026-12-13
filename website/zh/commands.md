@@ -33,21 +33,45 @@ framx review clip.mp4
 | --- | --- | --- |
 | `media` | `media` | 查文件信息或浏览素材目录。 |
 | `index` | `index_video` | 为对白和镜头建索引。 |
-| `transcript`、`search` | 同名 | 查原话或画面中的文字。 |
-| `shots`、`frames` | 同名 | 看镜头缩略图或指定帧。 |
-| `music`、`snap` | 同名 | 找节拍，对齐切点。 |
-| `plan` | `plan_cuts` | 微调各段起止时间。 |
+| `transcript` | `transcript` | 按句或按词查看带时间的文稿。 |
+| `search` | `search` | 查找对白或画面中的文字。 |
+| `shots` | `shots` | 浏览镜头缩略图。 |
+| `frames` | `frames` | 按时间点截取画面。 |
+| `music` | `music` | 识别节拍和乐段。 |
+| `snap` | `snap` | 把切点对齐到节拍或停顿。 |
+| `plan` | `plan_cuts` | 按目标时长调整剪辑方案。 |
 | `fix-words` | `fix_words` | 改正转写中的错字。 |
-| `creative-tools` | `creative_tools` | 查能用哪些创作工具。 |
-| `generate`、`narrate` | 同名 | 生成画面或旁白。 |
-| `render`、`timeline` | `render` | 渲染成片。 |
-| `check`、`diff` | `check_video`、`diff_video` | 检查一条成片或对比两版。 |
-| `ask-to-accept` | `ask_to_accept` | 请用户确认能否保留某个特殊效果。 |
-| `app`、`review` | 同名 | 打开应用或指定成片。 |
-| `adopt`、`export` | 同名 | 登记外部修改，或导出工程。 |
-| `settings`、`profile`、`feedback` | 同名 | 查看设置、偏好或审片记录。 |
-| `learn-rules` | `learn_rules` | 从审片记录中提取规则，预览或保存。 |
-| `remember`、`forget` | 同名 | 保存或移除偏好。 |
+| `creative-tools` | `creative_tools` | 查找适合当前镜头的创作工具。 |
+| `generate` | `generate` | 生成图片或视频片段。 |
+| `narrate` | `narrate` | 用 Mac 的系统语音合成旁白。 |
+| `render` | `render` | 按选段清单渲染成片。 |
+| `timeline` | `render` | 按 JSON 时间线渲染成片。 |
+| `check` | `check_video` | 检查成片的字幕和声音。 |
+| `diff` | `diff_video` | 对比两版成片的画面和声音。 |
+| `ask-to-accept` | `ask_to_accept` | 请用户确认是否保留检查发现的问题。 |
+| `app` | `app` | 打开应用或查看当前状态。 |
+| `review` | `review` | 打开成片开始审片。 |
+| `adopt` | `adopt` | 登记用其他工具修改的成片。 |
+| `export` | `export` | 导出可编辑的工程。 |
+| `settings` | `settings` | 查看或更改应用设置。 |
+| `profile` | `profile` | 查看已保存的偏好。 |
+| `feedback` | `feedback` | 查看审片时改了什么。 |
+| `learn-rules` | `learn_rules` | 从审片记录中提取规则。 |
+| `remember` | `remember` | 保存偏好。 |
+| `forget` | `forget` | 删除已保存的偏好。 |
+
+## 仅限命令行 {#local}
+
+| 命令 | 用途 |
+| --- | --- |
+| `init` | 为智能体接入 framx。 |
+| `doctor` | 检查安装和连接状态。 |
+| `skill` | 查看或安装剪辑技能。 |
+| `mcp` | 启动 MCP 服务。 |
+| `inspect` | 查看音视频流和渲染记录。 |
+| `reference` | 将成片设为参考样片。 |
+| `lessons` | 查看多次剪辑中反复出现的问题。 |
+| `usage` | 查看工具调用次数和耗时。 |
 
 ## 让智能体接着审片 {#automate}
 

@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory() as folder:
         ink:["bg","panel","raised","hover","cc"], muted:["bg","panel","raised","hover"],
         faint:["bg","panel","raised"], "accent-text":["bg","panel","raised","hover","accent-soft"],
         amber:["bg","panel","amber-soft"], red:["bg","panel","red-soft"], "green-text":["panel","green-soft"],
-        "on-stage":["stage","accent","accent-hover","video-track","video-selected","title-track"], "stage-muted":["stage"],
+        "on-accent":["accent","accent-hover"], "marker-text":["panel","bg","accent-soft"],
+        "on-stage":["stage","video-track","video-selected","title-track"], "stage-muted":["stage"],
       })) for (const bg of bgs) {
         const [a,b] = [luminance(fg),luminance(bg)].sort((a,b) => a-b);
         if (!((b + .05)/(a + .05) >= 4.5)) issues.push([fg,bg,(b + .05)/(a + .05)]);
@@ -105,14 +106,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert.equal(await fieldId.inputValue(),custom);
     await effort.selectOption("high");
     await saved();
+    await model.selectOption("claude-sonnet-5-5");
+    await saved();
+    assert.equal(await fieldId.isVisible(), false);
+    await model.selectOption("claude-opus-5-5");
+    await saved();
+    await model.selectOption("+add");
+    assert.equal(await fieldId.inputValue(), custom);
     await fieldId.press("Escape");
     assert.equal(await model.inputValue(),"claude-opus-5-5");
     await model.selectOption("+add");
     await fieldId.fill("invalid --flag");
     await fieldId.press("Enter");
-    await page.getByText(/without spaces or flags/).waitFor();
+    await claude.getByRole("alert").filter({hasText:/without spaces or flags/}).waitFor();
     assert.equal(await model.inputValue(),"claude-opus-5-5");
     await fieldId.fill(custom);
+    assert.equal(await claude.getByRole("alert").isVisible(), false);
     await fieldId.press("Enter");
     await saved();
     assert.equal(await model.inputValue(),custom);
@@ -188,8 +197,10 @@ with tempfile.TemporaryDirectory() as folder:
     await page.getByText(/FRAMX_CLOUD_BASE_URL/).waitFor();
     await page.getByRole("button", {name:"Agents",exact:true}).click();
     const access = page.getByLabel("Tool access", {exact:true});
+    await access.focus();
     await access.selectOption("own");
     await page.getByText(/Actions that need approval are blocked/).waitFor();
+    assert.ok(await access.evaluate(el => document.activeElement === el));
     const agent = page.getByLabel("Default agent", {exact:true});
     await agent.selectOption("codex");
     await page.getByText("Default agent saved.").waitFor();

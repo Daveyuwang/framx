@@ -27,7 +27,7 @@ The editor uses the layout that transcript editors share: script on the left, pi
 | Side panel | Assistant, Settings, Checks | A fourth tab without a job of its own |
 
 - **A control sits beside the thing it changes.** The transport is on the timeline bar, on the editor's column grid, so the play button stays centred under the picture.
-- **One blue button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
+- **One primary button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
 - **New controls go into an existing region.** A new setting becomes a row in a Settings section, or a new section when none fits.
 - **Centre each page around its task.** The library uses up to 1180px. New clip pairs the brief with output settings in 1120px, stacking them at 900px. Use 760px for lists and 640px of content for the review card. Give the page a single heading.
 
@@ -56,7 +56,7 @@ At rest a screen shows its content and one primary action. Controls appear when 
 
 ## Visual system
 
-The app offers **System**, **Light** and **Dark** in Settings. System follows the Mac. In light mode, white panels sit on a cool grey ground. Dark mode uses four levels of graphite. Use 1px hairlines to separate regions. Keep the video stage dark in both modes.
+The app offers **System**, **Light** and **Dark** in Settings. System follows the Mac. In light mode, white panels sit on a neutral grey ground. Dark mode uses four levels of graphite. Use 1px hairlines to separate regions. Keep the video stage dark in both modes.
 
 | Tokens | Use |
 | --- | --- |
@@ -67,16 +67,20 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 | `--line`, `--line-strong` | Dividers between regions and rows, and the borders of controls |
 | `--ink`, `--muted`, `--faint` | Primary text, secondary text and the quietest text |
 | `--accent`, `--accent-hover`, `--accent-soft`, `--accent-line`, `--accent-text` | Selection, primary actions, focus, links and progress |
+| `--on-accent` | Label on a primary action, dark on light in dark mode and light on dark in light mode |
+| `--marker`, `--marker-text` | Warm orange for selected controls and the playhead, with a contrasting tone for timecodes and icons |
 | `--video-track`, `--video-edge`, `--video-selected`, `--title-track` | Video clips, their leading edge and selection fill, and title cards |
 | `--green`, `--green-text`, `--green-soft` | Sound tracks, done and ready |
 | `--amber`, `--red` and their `-soft` fills | Unsure and warnings, errors |
 | `--stage`, `--on-stage`, `--stage-muted` | Picture backing and legible player overlays in both themes |
 | `--r-group` | 14px corners for grouped preferences |
 | `--sun`, `--far`, `--near`, `--lake`, `--ridge` | Original day and night landscape artwork, scoped to each illustration |
-| `--mini-accent`, `--mini-audio`, `--mini-playhead` | Track samples in the fixed appearance previews |
+| `--mini-accent`, `--mini-audio` | Track samples in the fixed appearance previews |
 
-- **One accent.** Use blue for selections, primary actions, focus and progress. Keep surfaces neutral.
-- **Tracks keep their colours.** Video is blue, titles use a blue tint, captions are grey and sound tracks are green in both themes.
+- **One accent.** Keep surfaces, labels and primary buttons neutral. Use warm orange sparingly for selection and playback. Pair it with an outline, shape or weight change.
+- **Underline links in running text.** Clip names that open source reviews need the same cue. Keep navigation and card titles distinct through layout.
+- **Keep stage controls legible.** Use light progress fills on a dark track in both themes. Outline the crop window against both bright and dark footage.
+- **Tracks keep their colours.** Use charcoal for video, a darker shade for title cards and grey for captions. Keep audio tracks green in both themes.
 - **One shadow.** `--pop` belongs to layers that float over content: the word menu, toasts and the status chip. Panels, rows and buttons stay flat.
 - **One typeface.** Inter, on whole-pixel sizes from 10 to 28px: 14px body, 13px labels, 15px script words. Memory and Settings use 15px body text, 16px rule titles and 13–14px secondary information. Every time, length and count uses tabular numerals (`.num`).
 - **Radii follow size.** 4px for blocks on tracks and word highlights, 6px (`--r-sm`) for rows and options, 8px (`--r`) for controls, panels and menus.
@@ -119,10 +123,10 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 
 - **One clip per card.** It answers three questions in order: what was made (picture, name, purpose, length, shape), whether it is ready (checks passed, or up to three issues with their times), and what to do next.
 - **Two actions.** **Open in editor** is the primary one and **Done reviewing** ends the review. The card never edits. Editing happens in the app.
-- **The host owns the structure, framx owns the accent.** Surfaces, borders, text colours, the radius and the font come from the host's style variables, with framx's values as fallbacks, so the card follows the host's light and dark themes. The blue action, the focus ring and the dark stage behind the picture are framx's in every host.
+- **Follow the host theme.** Use the host's surface, text, border, radius and font variables when available. Reverse the text and surface colours for the primary action. Keep the stage dark and mark the playhead in orange.
 - **It fits a chat column from 320px.** Give the landscape picture the full width. A portrait picture stands beside its text.
 - **No inner scrolling, tabs or nested cards.** What does not fit goes to the editor ("and 2 more in the editor").
-- **Seek from the card.** Hover to preview. Click to pin a time or use the strip with arrow keys, Home and End. Escape clears it. Enter opens at the selected time. A timed issue selects its own moment.
+- **Seek from the card.** Hover to preview. Click to pin a time or use the strip with arrow keys, Home and End. Enter opens at the selected time. A timed issue selects its own moment. Press it again or use Escape to clear the selection. Keep the fallback link and copy field in sync with the selection.
 - **Confirm the destination.** Ask framx to open the saved clip in the default browser. A host without tool support can open a link instead. Only confirm success after the requested editor loads. Bound the wait, ignore late replies and offer **Open in browser**, **Copy** and a selectable address on failure or uncertainty. Keep unsaved work safe on repeat visits. If the host blocks tools, the picture can remain still and **Done reviewing** can send a message to the chat.
 - **Keep the chat card self-contained.** Styles and script are inline. Request higher resolution samples through the app-only tool. Only the local library can decode the rendered movie directly for a sharp, frame-accurate preview. Use the app theme there.
 - **It confirms in place.** After **Done reviewing** the button keeps focus and shows a tick, and a line says "Review sent back to your agent.", or "Passed to the chat. Continue there." in a host that takes the chat message.
@@ -153,7 +157,7 @@ Before:
 
 After, in a running app (see the recipes in [`.claude/skills/verify-framx/features`](../.claude/skills/verify-framx/features/README.md)):
 
-- At rest, the screen shows its content and one blue button, and nothing new competes with them.
+- At rest, the screen shows its content and one primary button, and nothing new competes with them.
 - Every state the change touches is drawn: empty, loading, unsaved, saving, failed, agent waiting, removed, selected, playing.
 - With the keyboard alone, the control can be reached and used, and focus lands where the next key press is useful.
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
@@ -183,4 +187,4 @@ The patterns follow shipped products and platform guidance.
 
 ## Proposed edit
 
-Assistant keeps protections collapsed with the active choices in the summary. The proposal dialog owns the player and the single blue **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.
+Assistant keeps protections collapsed with the active choices in the summary. The proposal dialog owns the player and the single **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.

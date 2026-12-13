@@ -187,10 +187,8 @@ async function home(_, isCurrent = () => true) {
   page.append(h("div", { class: "page-head" }, h("h1", {}, "Library")));
   if (!ready.length) {
     page.append(h("div", { class: "notice warn" }, h("span", {},
-      "Bench and review mode: you can review clips, edit timelines, run checks and manage memory here, or drive framx from an external MCP harness (such as Antigravity) after running ",
-      h("code", {}, "framx init"),
-      ". To start runs from this page, install and sign in to Claude Code, Codex, DeepSeek Harness or OpenCode, then check again in ",
-      h("a", { href: "#/settings" }, "Settings"), ".")));
+      "You can review and edit saved clips. To start a new clip, sign in to an agent and ",
+      h("a", { href: "#/settings/agents" }, "check the connection in Settings"), ".")));
   }
   if (working.length) {
     page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Working now")),
@@ -437,8 +435,22 @@ async function brief(vid, isCurrent = () => true) {
 async function remembers(view, isCurrent = () => true) {
   topbar({ nav: "remembers" });
   loading("Memory", true);
-  const d = await api("remembers");
+  const dirty = () => !!$("view").querySelector(".mem-form[data-dirty=true]");
+  const onLeave = e => { if (dirty()) e.preventDefault(); };
+  // Keep the current list on screen until its replacement is ready.
+  async function refresh() {
+    const data = await api("remembers");
+    if (isCurrent()) memoryContent(data, view, isCurrent, refresh);
+  }
+  await refresh();
   if (!isCurrent()) return;
+  addEventListener("beforeunload", onLeave);
+  const cleanupMemory = () => removeEventListener("beforeunload", onLeave);
+  cleanupMemory.canLeave = () => !dirty() || confirm("Discard the unsaved rule?");
+  return cleanupMemory;
+}
+
+function memoryContent(d, view, isCurrent, refresh) {
   const p = d.profile;
   const rules = p.rules.filter(r => r.active || r.paused);
   const tentative = p.rules.filter(r => !r.active && !r.paused);
@@ -481,12 +493,12 @@ async function remembers(view, isCurrent = () => true) {
     try {
       await api(path, body);
       if (!isCurrent()) return;
-      const y = window.scrollY, here = location.hash;
+      const y = window.scrollY;
       const query = main.querySelector("input[type=search]")?.value;
       const group = main.querySelector(".mem-filter select")?.value;
       toast(message);
-      await route();
-      if (location.hash !== here) return;
+      await refresh();
+      if (!isCurrent()) return;
       const search = document.querySelector(".mem-filter input");
       const scope = document.querySelector(".mem-filter select");
       if (search && (query || group)) {
@@ -494,7 +506,7 @@ async function remembers(view, isCurrent = () => true) {
         if (scope && [...scope.options].some(o => o.value === group)) scope.value = group;
         search.oninput();
       }
-      const item = [...document.querySelectorAll(".mem-row:not([hidden])")].find(el => el.dataset.key === focusKey);
+      const item = focusKey && [...document.querySelectorAll(".mem-row:not([hidden])")].find(el => el.dataset.key === focusKey);
       (item || document.querySelector(".mem-content h2"))?.focus({ preventScroll: true });
       window.scrollTo(0, y);
     } catch (err) {
@@ -503,15 +515,23 @@ async function remembers(view, isCurrent = () => true) {
       busy = button.disabled = false;
     }
   }
-  const action = (label, path, body, message, key) => h("button", { type: "button", class: "quiet",
-    onclick: e => save(e.currentTarget, path, body, message, key) }, label);
+  const action = (label, path, body, message, key, glyph) => h("button", { type: "button", class: "quiet",
+    onclick: e => save(e.currentTarget, path, body, message, key) }, glyph ? icon(glyph) : null, label);
   const ruleAction = (rule, label, op, message) => action(label, "rules/" + rule.id,
-    { action: op, version: rule.version }, message, rule.id);
+    { action: op, version: rule.version }, message, rule.id, {pause:"pause",resume:"play",confirm:"check"}[op]);
+  let cancelForget;
   function forget(x) {
     const button = h("button", { type: "button", class: "quiet", onclick: () => {
+      cancelForget?.();
       const group = button.parentElement;
-      const cancel = h("button", { class: "quiet", onclick: () => { group.replaceChildren(...old); button.focus(); } }, "Cancel");
       const old = [...group.childNodes];
+      cancelForget = () => {
+        group.replaceChildren(...old);
+        group.onkeydown = null;
+        cancelForget = null;
+      };
+      const cancel = h("button", { class: "quiet", onclick: () => { cancelForget(); button.focus(); } }, "Cancel");
+      group.onkeydown = e => { if (e.key === "Escape") cancel.click(); };
       const remove = x.version ? ruleAction(x, "Forget now", "forget", "Rule removed.")
         : action("Forget now", "forget", x.ids ? { ids: x.ids } : { id: x.id }, "Removed from memory.");
       remove.className = "remove-memory";
@@ -547,6 +567,7 @@ async function remembers(view, isCurrent = () => true) {
   main.append(head);
 
   function ruleForm(rule, trigger, starters = false) {
+    cancelForget?.();
     const purpose = h("input", { type: "text", list: "remember-purposes", maxlength: 200,
       placeholder: "Every clip", value: rule?.purpose || "" });
     const text = h("textarea", { rows: 3, required: true, maxlength: 500,
@@ -567,6 +588,7 @@ async function remembers(view, isCurrent = () => true) {
     };
     const form = h("form", { class: "mem-form", oninput: validate,
       onkeydown: e => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === "Escape") { e.preventDefault(); close(); }
         if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !submit.disabled) form.requestSubmit();
       },
@@ -681,6 +703,7 @@ async function remembers(view, isCurrent = () => true) {
         search.focus();
       } }, "Clear filters"));
     const filter = () => {
+      cancelForget?.();
       let matched = 0;
       for (const r of rows) {
         r.item.hidden = !!((scope.value && r.group !== scope.value) || !r.text.includes(search.value.trim().toLowerCase()));
@@ -698,12 +721,6 @@ async function remembers(view, isCurrent = () => true) {
     head.after(h("div", { class: "mem-filter" }, h("label", {}, icon("search"), search), groups.length ? scope : null), none);
   }
   $("view").replaceChildren(page);
-  const dirty = () => !!main.querySelector(".mem-form[data-dirty=true]");
-  const onLeave = e => { if (dirty()) e.preventDefault(); };
-  addEventListener("beforeunload", onLeave);
-  const cleanupMemory = () => removeEventListener("beforeunload", onLeave);
-  cleanupMemory.canLeave = () => !dirty() || confirm("Discard the unsaved rule?");
-  return cleanupMemory;
 
   function referenceForm() {
     let importOpen = false;
@@ -746,7 +763,7 @@ async function remembers(view, isCurrent = () => true) {
       try {
         await api("examples", { path: importPath, purpose: refPurpose.value.trim(), note: refNote.value.trim() });
         toast("Saved reference clip.");
-        if (isCurrent()) route();
+        if (isCurrent()) await refresh();
       } catch (err) {
         toast(err.message, true);
         if (isCurrent()) {
@@ -903,6 +920,7 @@ function settingSelect(key, label, options, initial, explain) {
   const select = h("select", { id: "setting-" + key, "aria-describedby": hint?.id,
     onchange: async () => {
       const value = select.value;
+      const focused = document.activeElement === select;
       preferenceRevision++;
       select.disabled = true;
       try {
@@ -915,6 +933,7 @@ function settingSelect(key, label, options, initial, explain) {
         preferenceRevision++;
         select.value = current;
         select.disabled = false;
+        if (focused && document.activeElement === document.body) select.focus({preventScroll:true});
       }
     } }, options.map(([value, name]) => h("option", { value, selected: current === value }, name)));
   select.sync = value => {
@@ -970,11 +989,14 @@ function agentRow(agent, initial) {
     } else save({ model: model.value }, model);
   } });
   const effort = h("select", { id: "effort-" + id, onchange: () => save({ effort: effort.value }, effort) });
+  const error = h("p", { id: "model-error-" + id, role: "alert" });
   const input = h("input", { type: "text", required: true, maxlength: 160, autocomplete: "off", spellcheck: "false",
-    "aria-label": "Custom model ID", placeholder: id === "opencode" ? "provider/model" : "Exact model ID",
-    onkeydown(event) { if (event.key === "Escape") cancel(); } });
+    "aria-describedby": error.id, placeholder: id === "opencode" ? "provider/model" : "Exact model ID",
+    oninput() { error.textContent = ""; },
+    onkeydown(event) { if (!event.isComposing && event.key === "Escape") cancel(); } });
   function cancel() {
     input.value = "";
+    error.textContent = "";
     form.hidden = true;
     model.focus();
   }
@@ -982,13 +1004,14 @@ function agentRow(agent, initial) {
     event.preventDefault();
     const value = input.value.trim();
     if (!value || value === "auto") {
-      toast("Enter a model ID.", true);
+      error.textContent = "Enter a model ID.";
       input.focus();
       return;
     }
     save({ model: value }, input);
-  } }, input, h("button", { type: "submit" }, "Add and use"),
-    h("button", { type: "button", class: "quiet", onclick: cancel }, "Cancel"));
+  } }, h("label", { class: "field" }, "Custom model ID", input),
+    h("button", { type: "submit" }, "Add and use"),
+    h("button", { type: "button", class: "quiet", onclick: cancel }, "Cancel"), error);
   const remove = h("button", { class: "quiet", onclick: () => save({ remove: selected }, remove) }, "Remove model");
   const row = h("details", { class: "setup-row agent-config", id: "agent-" + id },
     h("summary", {}, agentMark(id), h("span", { class: "agent-name" }, agent.name), summary, badge, icon("chevron")),
@@ -1043,13 +1066,17 @@ function agentRow(agent, initial) {
     try {
       const result = await api("settings?models=1", { agents: { [id]: patch } });
       current = result.models[id];
-      if (trigger === input) {
+      if (trigger === input || trigger === model) {
         form.hidden = true;
-        input.value = "";
+        error.textContent = "";
+        if (trigger === input) input.value = "";
       }
       saved.replaceChildren(icon("check"), "Saved");
       savedTimer = setTimeout(() => saved.replaceChildren(), 1600);
-    } catch (err) { toast(err.message, true); }
+    } catch (err) {
+      if (trigger === input) error.textContent = err.message;
+      else toast(err.message, true);
+    }
     finally {
       preferenceRevision++;
       row.removeAttribute("aria-busy");

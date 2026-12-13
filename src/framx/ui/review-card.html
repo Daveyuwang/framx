@@ -7,23 +7,23 @@
 <title>framx Review</title>
 <style>
   /* The card takes the host's colours and type where the host sends them, and framx's own otherwise.
-     The blue accent and the dark stage behind the picture are framx's in every host. */
+     The playhead stays visible against both the filmstrip and the stage. */
   :root {
     color-scheme: light dark;
-    --fx-surface: #1A1E22; --fx-line: #30373D; --fx-line-strong: #495660;
-    --fx-ink: #F4F7F9; --fx-muted: #BBC8D0; --fx-faint: #9AA8B3;
-    --fx-ok: #6FD3A8; --fx-warn: #F2B64A; --fx-bad: #FF8178; --fx-accent-text: #9ED5FA;
+    --fx-surface: #1E1E1E; --fx-line: #343434; --fx-line-strong: #525252;
+    --fx-ink: #F5F5F5;
+    --fx-ok: #6FD3A8; --fx-warn: #F2B64A; --fx-bad: #FF8178; --marker: #FF914D;
   }
   :root[data-theme=light] {
-    --fx-surface: #FFFFFF; --fx-line: #D9E1E6; --fx-line-strong: #B7C6D0;
-    --fx-ink: #19242C; --fx-muted: #495965; --fx-faint: #586572;
-    --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #154F80;
+    --fx-surface: #FFFFFF; --fx-line: #E2E2E2; --fx-line-strong: #C6C6C6;
+    --fx-ink: #1B1B1B;
+    --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --marker: #D4560C;
   }
   @media (prefers-color-scheme: light) {
     :root:not([data-theme]) {
-      --fx-surface: #FFFFFF; --fx-line: #D9E1E6; --fx-line-strong: #B7C6D0;
-      --fx-ink: #19242C; --fx-muted: #495965; --fx-faint: #586572;
-      --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #154F80;
+      --fx-surface: #FFFFFF; --fx-line: #E2E2E2; --fx-line-strong: #C6C6C6;
+      --fx-ink: #1B1B1B;
+      --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --marker: #D4560C;
     }
   }
   :root {
@@ -31,14 +31,15 @@
     --line: var(--color-border-tertiary, var(--fx-line));
     --line-strong: var(--color-border-secondary, var(--fx-line-strong));
     --ink: var(--color-text-primary, var(--fx-ink));
-    --muted: var(--color-text-secondary, var(--fx-muted));
-    --faint: var(--color-text-tertiary, var(--fx-faint));
+    --muted: var(--color-text-secondary, color-mix(in srgb, var(--ink) 78%, var(--surface)));
+    --faint: var(--color-text-tertiary, color-mix(in srgb, var(--ink) 70%, var(--surface)));
     --ok: var(--color-border-success, var(--fx-ok));
     --warn: var(--color-border-warning, var(--fx-warn));
     --bad: var(--color-text-danger, var(--fx-bad));
     --hover: color-mix(in srgb, var(--ink) 7%, transparent);
-    --accent: #21679B; --accent-hover: #1A537F; --accent-text: var(--fx-accent-text);
-    --stage: #0C0D0F;
+    --accent: var(--ink); --on-accent: var(--surface);
+    --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--on-accent));
+    --stage: #0D0D0D;
     --r: var(--border-radius-md, 8px);
     --small: var(--font-text-xs-size, 12px);
   }
@@ -50,8 +51,8 @@
     font: 400 var(--font-text-sm-size, 14px) / var(--font-text-sm-line-height, 1.4) var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
     -webkit-font-smoothing: antialiased;
   }
-  ::selection { background: var(--accent); color: #fff; }
-  :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  ::selection { background: var(--accent); color: var(--on-accent); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   p, h1, ul { margin: 0; }
   ul { padding: 0; list-style: none; }
   .num { font-variant-numeric: tabular-nums; }
@@ -74,7 +75,7 @@
   .state { display: flex; align-items: center; gap: 6px; font-size: var(--small); font-weight: 500; color: var(--muted); }
   .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
   .state svg { width: 15px; height: 15px; color: var(--ok); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .state:has(svg) { color: var(--fx-ok); }
+  .state:has(svg) { color: var(--color-text-success, var(--ink)); }
   .dot.warn { background: var(--warn); }
   .footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -94,15 +95,15 @@
   .media:not(.map) .seg { top: auto; bottom: 0; height: 3px; }
   .media:not(.map) .frame { cursor: ew-resize; }
   .media:not(.map) .mark { bottom: 0; top: 0; }
-  .media:not(.map) .head { bottom: -1px; top: -1px; background: #fff; box-shadow: 0 0 0 1px #0c0d0f; }
-  .media.pinned .head { background: #fff; box-shadow: 0 0 0 2px var(--accent); }
-  .media.pinned .time { opacity: 1; background: #132F42; }
+  .media:not(.map) .head { bottom: -1px; top: -1px; box-shadow: 0 0 0 1px var(--stage); }
+  .media.pinned .head { width: 3px; margin-left: -1.5px; }
+  .media.pinned .time { opacity: 1; background: var(--stage); }
   .map .samples { display: none; }
   .copy-row { display: flex; gap: 6px; align-items: stretch; margin-top: 6px; }
   .copy-row input { min-width: 0; }
   .copy-row button { flex: none; font-size: var(--small); }
   .note:not(:empty) { border-top: 1px solid var(--line); padding-top: 10px; }
-  .note a { color: var(--accent-text); font-weight: 600; text-underline-offset: 2px; }
+  .note a { color: var(--ink); font-weight: 600; text-underline-offset: 2px; }
   /* the picture, and under it the cut: one bar per clip, a tick per issue */
   .media { min-width: 0; }
   .frame { position: relative; aspect-ratio: var(--w, 16) / var(--h, 9); background: var(--stage); border-radius: var(--r); overflow: hidden; touch-action: pan-y; }
@@ -112,7 +113,7 @@
   .frame .still { visibility: hidden; }
   .frame .still.on { visibility: visible; }
   .time {
-    position: absolute; right: 6px; top: 6px; padding: 1px 6px; border-radius: 5px; background: rgb(12 13 15 / 0.78); color: #fff;
+    position: absolute; right: 6px; top: 6px; padding: 1px 6px; border-radius: 5px; background: rgb(13 13 13 / 0.78); color: #fff;
     font-size: var(--small); line-height: 1.5; opacity: 0; transition: opacity 120ms ease-out; pointer-events: none;
   }
   .strip { position: relative; height: 14px; margin-top: 6px; border-radius: 4px; cursor: pointer; touch-action: pan-y; }
@@ -120,7 +121,7 @@
   .seg { top: 4px; height: 6px; border-radius: 3px; background: var(--accent); }
   .seg.plain { background: color-mix(in srgb, var(--accent) 42%, var(--surface)); }
   .mark { top: 1px; bottom: 1px; width: 3px; margin-left: -1.5px; border-radius: 1.5px; background: var(--warn); box-shadow: 0 0 0 1.5px var(--surface); }
-  .head { top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface); opacity: 0; transition: opacity 120ms ease-out; pointer-events: none; }
+  .head { top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--marker); box-shadow: 0 0 0 1.5px var(--surface); opacity: 0; transition: opacity 120ms ease-out; pointer-events: none; }
   .scrubbing .time, .scrubbing .head { opacity: 1; }
   .map .strip { cursor: default; }
   .map .time { display: none; }
@@ -131,8 +132,12 @@
     display: grid; grid-template-columns: 5ch minmax(0, 1fr); gap: 8px; align-items: baseline; width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px;
     border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: var(--small); text-align: left;
   }
-  button.issue { height: auto; min-height: 0; white-space: normal; font-weight: 400; cursor: pointer; }
-  .issue .at { color: var(--faint); }
+  button.issue { height: auto; min-height: 32px; white-space: normal; font-weight: 400; cursor: pointer; align-items: center;
+    grid-template-columns: max-content minmax(0, 1fr); overflow-wrap: anywhere; }
+  .issue .at { color: var(--muted); }
+  button.issue .at { background: var(--hover); padding: 2px 6px; border-radius: 5px; font-weight: 550; }
+  button.issue[aria-pressed=true] { background: var(--hover); box-shadow: inset 3px 0 var(--marker); }
+  button.issue[aria-pressed=true] .at { background: var(--accent); color: var(--on-accent); }
   .more { color: var(--faint); font-size: var(--small); }
 
   button {
@@ -143,7 +148,7 @@
   button:hover { background: var(--hover); }
   button:active { transform: translateY(0.5px); }
   button[aria-disabled=true] { background: transparent; color: var(--faint); cursor: default; transform: none; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
   button.text { height: 24px; padding: 0 6px; border-color: transparent; color: var(--muted); font-size: var(--small); }
   button.text:hover { color: var(--ink); }
@@ -186,7 +191,10 @@
   .sk.line.short { width: 44%; }
   .sk.btn { width: 116px; height: 32px; margin-top: 44px; border-radius: var(--r); }
   @keyframes breathe { to { opacity: 0.45; } }
+  @keyframes reveal { from { opacity: 0; transform: translateY(-3px); } }
   @media (prefers-reduced-motion: no-preference) {
+    .note .copy-row { animation: reveal 160ms ease-out; }
+    .issue .at { transition: background-color 140ms ease-out, color 140ms ease-out; }
     @supports (interpolate-size: allow-keywords) {
       .rules::details-content { interpolate-size: allow-keywords; block-size: 0; overflow: clip; opacity: 0;
         transition: block-size 180ms ease-out, opacity 150ms ease-out, content-visibility 180ms allow-discrete; }
@@ -414,6 +422,10 @@
   function pin(t) {
     pinned = t;
     setAt(t);
+    if (note?.url) {
+      note.url = editorAddress(note.url, pinned);
+      drawNote();
+    }
   }
 
   function setAt(t) {
@@ -426,6 +438,9 @@
     media.classList.toggle("pinned", pinned !== null && t === pinned);
     const open = card.querySelector(".primary");
     if (open) open.title = pinned === null ? "Open in editor" : "Open at " + clock(pinned);
+    if (t === pinned) for (const issue of card.querySelectorAll("button.issue")) {
+      issue.setAttribute("aria-pressed", Number(issue.dataset.time) === pinned);
+    }
     let near = -1;
     if (t !== null) {
       const frames = scrubs.get(keyOf(data)) || [];
@@ -452,11 +467,10 @@
       onkeydown: (e) => {
         const times = (scrubs.get(keyOf(data)) || []).map((f) => f.t);
         if (!times.length) return;
-        const step = total / 12;
         const cur = at ?? -1;
         let to = null;
-        if (e.key === "ArrowRight" || e.key === "ArrowUp") to = times.find((x) => x > cur + 0.01) ?? (times.length ? times[times.length - 1] : Math.min(total, Math.max(0, cur) + step));
-        else if (e.key === "ArrowLeft" || e.key === "ArrowDown") to = [...times].reverse().find((x) => x < cur - 0.01) ?? (times.length ? times[0] : Math.max(0, cur - step));
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") to = times.find((x) => x > cur + 0.01) ?? times.at(-1);
+        else if (e.key === "ArrowLeft" || e.key === "ArrowDown") to = [...times].reverse().find((x) => x < cur - 0.01) ?? times[0];
         else if (e.key === "Home") to = times[0] ?? 0;
         else if (e.key === "End") to = times[times.length - 1] ?? total;
         else if (e.key === "Escape") { pin(null); return; }
@@ -515,10 +529,12 @@
     if (!found.length) return [h("p", { class: "state" }, statusIcon(), "Checks passed")];
     const rows = [...found].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 3).map((f) => {
       const timed = f.at !== null && f.at !== undefined;
+      const time = timed ? Math.max(0, Math.min(f.at, data.clip.duration)) : null;
       return h("li", {}, h(timed ? "button" : "div", {
-        class: "issue", type: timed ? "button" : null, title: f.detail || null,
-        onclick: timed ? () => { card.querySelector(".strip").focus({ preventScroll: true }); pin(Math.min(f.at, data.clip.duration)); } : null,
-      }, h("span", { class: "at num" }, timed ? clock(f.at) : ""), h("span", {}, f.title)));
+        class: "issue", type: timed ? "button" : null, title: f.detail || null, "data-time": time,
+        onclick: timed ? () => pin(pinned === time ? null : time) : null,
+        onkeydown: timed ? e => { if (e.key === "Escape") pin(null); } : null,
+      }, h("span", { class: "at num" }, timed ? clock(time) : ""), h("span", {}, f.title)));
     });
     return [
       h("p", { class: "state" }, h("i", { class: "dot warn" }), `${plural(found.length, "issue")} to review`),
@@ -538,6 +554,7 @@
   function editorAddress(url, t) {
     const link = new URL(url);
     if (t !== null) link.searchParams.set("start", t.toFixed(3));
+    else link.searchParams.delete("start");
     return link.href;
   }
 
@@ -640,7 +657,7 @@
     if (note !== opening) return;
     note = {
       text: sent ? "If the editor didn’t open, try the link. " : "Couldn’t confirm the editor opened. ",
-      url,
+      url: editorAddress(url, pinned),
     };
     drawNote();
   }

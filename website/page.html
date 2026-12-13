@@ -63,7 +63,7 @@ try {
       <h1>{{ page.title }}</h1>
       <p class="summary">{{ page.desc }}</p>
       <details class="contents">
-        <summary>{{ tr("On this page","本页目录") }}</summary>
+        <summary>{{ tr("On this page","本页目录") }}{{ icon("right") }}</summary>
         {% for section in page.sections %}<a href="#{{ section.id }}">{{ section.label }}</a>{% endfor %}
       </details>
       {% for section in page.sections %}
@@ -87,8 +87,12 @@ try {
   <div class="query">{{ icon("search") }}<input autofocus type="search" placeholder="{{ search }}" aria-label="{{ search }}" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="true">
     <button class="close" aria-label="{{ tr('Close search','关闭搜索') }}">{{ icon("close") }}</button></div>
   <p id="count" role="status"></p>
+  <div id="suggestions" hidden><button>{{ tr("captions","字幕") }}</button><button>{{ tr("export","导出") }}</button></div>
   <div id="results" role="listbox" aria-label="{{ tr('Search results','搜索结果') }}"></div>
+  <div class="shortcuts" aria-hidden="true"><kbd>↑ ↓</kbd>{{ tr("Navigate","选择") }}<kbd>↵</kbd>{{ tr("Open","打开") }}<kbd>Esc</kbd>{{ tr("Close","关闭") }}</div>
 </dialog>
 <template id="copy">{{ icon("copy") }}{{ icon("check") }}</template>
+<template id="terminal">{{ icon("commands") }}</template>
+<template id="json">{{ icon("timeline") }}</template>
 </body>
 </html>
