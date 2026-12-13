@@ -4,6 +4,7 @@ import {
   api, closePop, go, h, icon, loading, mins, plural, secs, shape, toast, topbar, when,
 } from "./api.js";
 import { editor } from "./editor.js";
+import { videoPrompts } from "./video-prompts.js";
 
 let cleanup = null;
 let routeSeq = 0;
@@ -260,7 +261,7 @@ async function brief(vid, isCurrent = () => true) {
   }, icon("file"), "Choose a file…");
 
   const wantLabel = h("span", { class: "field-label" });
-  const wantBox = h("textarea", { oninput: (e) => { f.want = e.target.value; check(); } });
+  const wantBox = h("textarea", { oninput: (e) => { f.want = e.target.value; ideas.update(); check(); } });
   const kind = h("div", { class: "seg", role: "group", "aria-label": "Edit by" });
   const kindHint = h("span", { class: "hint" });
   const editBy = h("div", { class: "field" }, h("span", { class: "field-label" }, "Edit by"), kind, kindHint);
@@ -308,19 +309,19 @@ async function brief(vid, isCurrent = () => true) {
 
   const lengthInput = h("input", {
     type: "number", min: 5, max: 600, step: 1, value: f.length, id: "len",
-    oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); },
+    oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); ideas.update(); },
   });
   const lengthHint = h("span", { class: "hint" });
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Common lengths" });
   const drawChips = () => chips.replaceChildren(...(f.video ? [30, 45, 60, 90] : [6, 12, 15, 30]).map((n) => h("button", {
     type: "button", "aria-pressed": String(+f.length === n),
-    onclick: () => { f.length = n; f.lengthTouched = true; lengthInput.value = n; drawChips(); },
+    onclick: () => { f.length = n; f.lengthTouched = true; lengthInput.value = n; drawChips(); ideas.update(); },
   }, `${n} s`)));
   drawChips();
   const shapeHint = h("span", { class: "hint" });
   const seg = h("div", { class: "seg", role: "group", "aria-label": "Shape" });
   const drawSeg = () => seg.replaceChildren(...[[null, "Your default"], ...SHAPES.filter(([v]) => f.video || v !== "source").map(([v]) => [v, v === "source" ? "Source" : RATIO[v]])]
-    .map(([v, t]) => h("button", { type: "button", "aria-pressed": String(f.size === v), onclick: () => { f.size = v; drawSeg(); } }, t)));
+    .map(([v, t]) => h("button", { type: "button", "aria-pressed": String(f.size === v), onclick: () => { f.size = v; drawSeg(); ideas.update(0); } }, t)));
   drawSeg();
   const memoryHint = h("details", { class: "brief-memory", hidden: true });
   let hintTimer;
@@ -367,6 +368,7 @@ async function brief(vid, isCurrent = () => true) {
   };
   const why = h("span", { class: "hint" });
   let sending = false;
+  const ideas = videoPrompts(f, isCurrent, check);
   drawCount();
   function selectSource(video) {
     f.video = video;
@@ -375,13 +377,14 @@ async function brief(vid, isCurrent = () => true) {
     drawKind();
     drawSeg();
     drawChips();
+    ideas.update();
     loadHint();
     check();
   }
   function check() {
     const missing = !f.video && !f.want.trim() ? "Describe the clip or choose a video." : !f.agent ? "No agent is ready. See Settings." : "";
     start.textContent = !f.video && propose.checked ? "Ask for a plan" : f.count > 1 ? `Make ${f.count} clips` : "Make the clip";
-    start.disabled = sending || !!missing;
+    start.disabled = sending || !!missing || ideas.waiting;
     why.textContent = missing;
   }
   const accessNote = d.settings.access === "own"
@@ -398,6 +401,7 @@ async function brief(vid, isCurrent = () => true) {
       try {
         const r = await api("runs", {
           video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
+          video_prompt: f.video ? undefined : ideas.pick,
           talk: !!f.video && f.talk, propose: !f.video && propose.checked, music: f.music?.path || null, more: f.more.map((m) => m.path), count: f.count,
         });
         if (isCurrent()) go(`#/run/${r.id}`);
@@ -409,14 +413,14 @@ async function brief(vid, isCurrent = () => true) {
   h("section", { class: "brief-main" },
   h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Starting point"), choose), videos),
   editBy,
-  h("label", { class: "field" }, wantLabel, wantBox), proposalOption,
+  h("label", { class: "field" }, wantLabel, wantBox), ideas.panel, proposalOption,
   h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Music and more footage"),
     h("span", { class: "inline" }, addMusic, addMore)), extras,
     h("span", { class: "hint" }, "Optional. Cut to the beat or keep the music under the dialogue.")),
   h("label", { class: "field" }, h("span", { class: "field-label" }, "Who is it for, and where will it go?"),
     h("input", {
       type: "text", list: "purposes", placeholder: "LinkedIn reel for managers", autocomplete: "off",
-      oninput: (e) => { f.purpose = e.target.value; loadHint(); },
+      oninput: (e) => { f.purpose = e.target.value; loadHint(); ideas.update(); },
     }),
     h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
     h("span", { class: "hint" }, "Preferences are grouped by audience and purpose.")), memoryHint),
@@ -428,7 +432,7 @@ async function brief(vid, isCurrent = () => true) {
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Agent"), agents, h("span", { class: "hint" }, ...accessNote)),
   h("div", { class: "go" }, start, why)));
   $("view").replaceChildren(h("div", { class: "page creation" }, h("div", { class: "page-head" }, h("h1", {}, "New clip")), form));
-  return () => clearTimeout(hintTimer);
+  return () => { clearTimeout(hintTimer); ideas.cancel(); };
 }
 
 // ---------- memory ----------

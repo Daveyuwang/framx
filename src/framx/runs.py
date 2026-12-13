@@ -320,7 +320,7 @@ class Run:
 
 def new_run(agent: str, video: str | None, want: str, purpose: str | None, length, size, output: str | list[str],
             base: dict | None = None, model: str | None = None, more: list | None = None, music: str | None = None,
-            talk: bool = True, workspace=None, propose: bool = False) -> Run:
+            talk: bool = True, workspace=None, propose: bool = False, video_prompt: str | None = None) -> Run:
     """Start from a recording or a brief, with optional additional footage and music."""
     if not video and not want.strip():
         raise ValueError("choose a video or describe the clip")
@@ -333,6 +333,17 @@ def new_run(agent: str, video: str | None, want: str, purpose: str | None, lengt
                "size": size, "output": outputs[0], "outputs": outputs, "status": "starting", "session": None, "created": time.time(),
                "turns": 0, "base": base, "model": config["model"], "effort": config["effort"], "more": more or [],
                "music": music, "talk": bool(video) and talk, "propose": propose}, workspace=workspace)
+    if not video and video_prompt is not None:
+        # Freeze the trusted suggestion with the run for proposal follow-ups and replay.
+        if video_prompt == "off":
+            run.meta["video_prompt"] = "off"
+        else:
+            from . import prompts
+            result = prompts.search(want, length, size, pick=video_prompt, rules=feedback.brief_rules(purpose))
+            shot = prompts.selected(result)
+            if not video_prompt or not shot:
+                raise ValueError("Choose a matching Video Prompt or keep the original brief.")
+            run.meta.update(video_prompt=shot["id"], shot_title=shot["title"], shot_note=prompts.report(result, compact=True))
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
     LIVE[rid] = run
@@ -403,7 +414,13 @@ def first_prompt(m: dict) -> str:
                   "Respect required or excluded tools and reference links. Other suitable tools are welcome. "
                   "If a required tool is missing, explain setup and pause. Skip missing optional tools. "
                   "Do not install software, spend money or upload private material without user approval.",
-                  creative.report(creative.discover(m["want"]), compact=True)]
+                  creative.report(creative.discover(m["want"], examples=not m.get("video_prompt"),
+                                                    rules=feedback.brief_rules(m["purpose"])), compact=True),
+                  m.get("shot_note")]
+        if m.get("video_prompt") == "off":
+            lines.append("Use the original brief. Skip Video Prompts and example searches.")
+        elif m.get("shot_note"):
+            lines.append("The user chose this idea. Skip further example searches. Check it on the exported clip.")
         if m.get("propose"):
             lines.append("Proposal only. Explain your preferred route, setup and cost plus one alternative. "
                          "Wait for a reply before creating assets, fetching references or rendering.")
@@ -1001,6 +1018,8 @@ def brief(m: dict) -> str:
     head += f", with {' and '.join(with_)}" if with_ else ""
     if m.get("propose"):
         head = "Propose a plan first. " + head
+    if m.get("shot_title"):
+        head += f". Video Prompt: {m['shot_title']}"
     return f"{head}. {m['want']}" if m["want"] else f"{head}."
 
 

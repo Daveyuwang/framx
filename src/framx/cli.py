@@ -224,6 +224,15 @@ def main():
     ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
     ct.add_argument("--json", action="store_true")
     ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
+    vp = sub.add_parser("video-prompts", help="find local shot references and preview a timed suggestion")
+    vp.add_argument("brief", help="what you want to see")
+    vp.add_argument("--length", type=float, help="seconds for this shot")
+    vp.add_argument("--shape", choices=("16:9", "9:16", "1:1", "4:5"))
+    vp.add_argument("--pick", help="use a matching ID, or off for the untouched brief")
+    vp.add_argument("--purpose", help="respect saved editing rules for this audience")
+    view = vp.add_mutually_exclusive_group()
+    view.add_argument("--json", action="store_true")
+    view.add_argument("--prompt", action="store_true", help="print the portable draft without source links")
     sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
     sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
     sk.add_argument("--install", metavar="DIR", help="write it as DIR/framx/SKILL.md (and references/), such as ~/.agents/skills")
@@ -364,6 +373,13 @@ def main():
             from . import creative
             inventory = creative.discover(a.brief, examples=not a.no_examples)
             print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
+        elif a.cmd == "video-prompts":
+            from . import feedback, prompts
+            result = prompts.search(a.brief, a.length, a.shape, pick=a.pick, rules=feedback.brief_rules(a.purpose))
+            if a.json:
+                print(json.dumps(dict(result, enhanced=prompts.enhanced(result)), indent=1, ensure_ascii=False))
+            else:
+                print(prompts.enhanced(result) if a.prompt else prompts.report(result))
         elif a.cmd == "skill":
             from . import skill
             if a.list:

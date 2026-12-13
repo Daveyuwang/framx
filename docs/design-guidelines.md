@@ -47,6 +47,7 @@ At rest a screen shows its content and one primary action. Controls appear when 
 
 **New clip** offers a description alongside library videos under **Starting point**. A description requires a brief and hides speech and source-size controls. While a run waits for its first reply, show the conversation and composer without an empty timeline. Reopen it from **Waiting for your reply** on Home.
 
+- **Video Prompts** sits below the description. One disclosure shows whether an idea is selected. Previewing an idea only changes the preview. Applying it leaves the description editable. When a choice stops matching, say so and keep the brief.
 - **The draft's state has one home.** Unsaved changes show on the timeline bar ("Unsaved changes, about 21.4 s") and as a "Saved video" chip on the player. They enable the primary button and add **Discard** to the top bar.
 - **A button reports its own progress.** A button that starts work shows a spinner and the verb ("Rendering…") in place and stays disabled until the work ends. A toast then repeats the action in the past tense ("Rendered."). A failure says what went wrong and what to do next.
 - **Agent state is explicit.** "Your agent is waiting" shows in the top bar only while an agent waits for this review. A save tells the agent, and the toast says so.
@@ -163,6 +164,7 @@ After, in a running app (see the recipes in [`.claude/skills/verify-framx/featur
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
 - Reduced motion is honoured, and each new colour pair passes 4.5:1.
 - Run `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol tests.test_revision_workflow`. With the project environment active, Chrome installed and Playwright available to Node, run `node tests/review_card.cjs` and `node tests/editor_browser.cjs`. Keep development captures local.
+- For changes to New clip, run `node tests/video_prompts_browser.cjs` in the same environment. Check keyboard and touch selection, stale responses, fallback and undo.
 - For appearance and settings changes, run `node tests/appearance_browser.cjs`. Verify live system changes, persistence on a second port, keyboard and touch use, rapid choices, offline recovery and contrast in both modes.
 - For memory changes, run `python -m unittest tests.test_memory tests.test_review_feedback tests.test_learning`, `node tests/memory_browser.cjs` and `python eval/memory_replay.py`. Check the empty view and populated lists with synthetic data.
 - This page and the recipes change with the code when a rule or a control's name changes.

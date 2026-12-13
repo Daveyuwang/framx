@@ -24,11 +24,21 @@ from .agent_settings import settings, settings_path as settings_path, update_set
 
 UI = Path(__file__).with_name("ui")
 ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+          "/video-prompts.js": "text/javascript; charset=utf-8",
           "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
           "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
           "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
           "/agents.svg": "image/svg+xml", "/inter.woff2": "font/woff2"}
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
+
+
+def scene_size(size, purpose):
+    if size:
+        if size not in SHAPES[1:]:
+            raise ValueError("choose a shape for the new scene")
+        return size
+    default = feedback.defaults(purpose).get("size")
+    return default if default in SHAPES[1:] else "1920x1080"
 
 
 def videos_path() -> Path:
@@ -550,6 +560,13 @@ def handler(app: App):
                 if sub == "thumb":
                     return self.reply(200, thumb(v["path"], min(30.0, v.get("duration", 10.0) * 0.1)), "image/jpeg")
                 return self.send_json(transcript(rid, words=query.get("words") == ["1"]))
+            if what == "video-prompts" and post and not rid:
+                from . import prompts
+                data = self.body()
+                purpose = " ".join(str(data.get("purpose") or "").split()) or None
+                size = scene_size(data.get("size"), purpose)
+                choices = prompts.preview(data.get("want"), data.get("length"), size, feedback.brief_rules(purpose))
+                return self.send_json(choices)
             if what == "runs" and post and not rid:
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
@@ -790,18 +807,15 @@ def handler(app: App):
                 raise ValueError("give a length between 5 and 600 seconds")
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
             if not video:
-                if size == "source":
-                    raise ValueError("choose a shape for the new scene")
-                if not size:
-                    default = feedback.defaults(purpose).get("size")
-                    size = default if default in SHAPES[1:] else "1920x1080"
+                size = scene_size(size, purpose)
             count = int(b.get("count") or 1)
             if not 1 <= count <= 5:
                 raise ValueError("ask for 1 to 5 clips")
             with NAMING:  # two runs started together get two files
                 run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
                                    model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
-                                   propose=not video and b.get("propose") is True)
+                                   propose=not video and b.get("propose") is True,
+                                   video_prompt=b.get("video_prompt") if not video else None)
             runs.start(run)
             return {"id": run.id}
 

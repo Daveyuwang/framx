@@ -520,6 +520,43 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .chart .bar { fill: var(--faint); }
 .chart .bar.last { fill: var(--accent); }
 .items { display: grid; }
+.video-prompts { margin-top: -12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
+.video-prompts > summary { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 13px;
+  border-radius: var(--r); cursor: pointer; list-style: none; font-size: 13px; font-weight: 550; }
+.video-prompts > summary b { font-weight: 550; white-space: nowrap; }
+.prompt-choices .i { display: none; }
+.prompt-choices .chosen .i { display: block; width: 14px; color: var(--marker-text); }
+.video-prompts summary::-webkit-details-marker { display: none; }
+.video-prompts > summary:hover { background: var(--hover); }
+.video-prompts > summary > .i:last-child { width: 14px; transition: transform 180ms var(--ease); }
+.video-prompts[open] > summary > .i:last-child { transform: rotate(90deg); }
+.prompt-summary { margin-left: auto; min-width: 0; font-size: 12px; text-align: right; font-weight: 450;
+  color: var(--muted); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.has-idea .prompt-summary { color: var(--marker-text); font-weight: 550; }
+.prompt-content { border-top: 1px solid var(--line); padding: 15px; display: grid; grid-template-columns: minmax(0,1fr);
+  gap: 14px; justify-items: start; overflow-wrap: anywhere; }
+.prompt-choices { display: flex; width: 100%; gap: 6px; }
+.prompt-choices button { min-width: 0; flex: 1; padding: 8px 10px; height: auto; white-space: normal; line-height: 1.4;
+  text-align: left; border-color: var(--line); background: transparent; font-weight: 500; color: var(--muted); }
+.prompt-choices button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
+.prompt-sheet { display: grid; gap: 12px; line-height: 1.55; }
+.prompt-credit { display: flex; gap: 5px 12px; flex-wrap: wrap; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.prompt-credit a { display: inline-flex; align-items: center; gap: 4px; }
+.prompt-credit svg.i { width: 12px; height: 12px; }
+.prompt-sheet ol { padding: 0; margin: 0; display: grid; gap: 10px; }
+.prompt-sheet li { display: grid; grid-template-columns: minmax(84px,auto) 1fr; align-items: baseline; gap: 9px; font-size: 13px; }
+.prompt-sheet .num { color: var(--muted); font-size: 12px; }
+.prompt-check { font-size: 13px; color: var(--muted); padding-top: 12px; border-top: 1px solid var(--line); }
+.prompt-check b { font-weight: 550; color: var(--ink); margin-right: 4px; }
+@media (pointer: coarse) {
+  .prompt-content button { min-height: 44px; }
+  .prompt-credit a { min-height: 32px; }
+}
+@media (max-width: 560px) {
+  .prompt-choices { flex-direction: column; }
+  .prompt-content { padding: 12px; }
+  .video-prompts > summary { gap: 6px; padding-inline: 10px; }
+}
 .brief-memory { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .brief-memory summary { color: var(--accent-text); cursor: pointer; }
 .brief-memory ul { margin: 8px 0 0; padding-left: 20px; }
@@ -858,6 +895,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
    including on reversal, with no measured height or timer controlling the open state. */
 .reveal { min-height: 0; min-width: 0; }
 @media (prefers-reduced-motion: no-preference) {
+  .prompt-sheet { animation: enter-controls 160ms var(--ease); }
   .setup-row > summary { transition: background-color 160ms var(--ease); }
   .setup-row > summary:active { background: var(--raised); }
   .model-summary { transition: opacity 160ms var(--ease), visibility 160ms, max-height 180ms var(--ease); }
@@ -876,11 +914,11 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
   }
   :is(.setup-row,.connection)[open]::details-content { grid-template-rows: 1fr; opacity: 1; }
   @supports (interpolate-size: allow-keywords) {
-    :is(.memory,.editor,.brief-memory) details::details-content, .brief-memory::details-content {
+    :is(.memory,.editor,.brief-memory) details::details-content, :is(.brief-memory,.video-prompts)::details-content {
       interpolate-size: allow-keywords; block-size: 0; overflow: clip; opacity: 0;
       transition: block-size 200ms var(--ease), opacity 160ms ease-out, content-visibility 200ms allow-discrete;
     }
-    :is(.memory,.editor,.brief-memory) details[open]::details-content, .brief-memory[open]::details-content {
+    :is(.memory,.editor,.brief-memory) details[open]::details-content, :is(.brief-memory,.video-prompts)[open]::details-content {
       block-size: auto; opacity: 1;
     }
   }

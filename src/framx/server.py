@@ -50,7 +50,7 @@ The tools by stage (each tool's description gives the details):
   sheets), frames (full pictures or a region of one) and music. You cannot hear music, so cut to the beats, bars and sections music
   measures.
 - Plan exactly: plan_cuts (for speech), snap and narrate. For an original shot without footage, use creative_tools
-  to discover options. Infer reversible choices and ask only about a constraint that would change the result.
+  to discover options. For a timed shot idea use video_prompts if the brief leaves room. Skip duplicate lookups.
 - Render: render, from cuts of one video or a timeline of anything.
 - Check and hand over: check_video says READY or NOT READY with the problems to fix (captions, clipped words, flash
   frames, missing subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice,
@@ -320,11 +320,21 @@ MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".w
 
 @tool(annotations=READ)
 def creative_tools(brief: str = "", examples: bool = True) -> str:
-    """Find local tools for making a shot and optional references. Give a short brief to narrow suggestions.
+    """Find local tools for a shot and an optional example. Give a short brief to narrow suggestions.
     Set examples=false to omit the local shot example and prompt collections.
     Does not launch renderers, check out licences, install software or call online services."""
     from . import creative
     return creative.report(creative.discover(brief, examples=examples))
+
+
+@tool(annotations=READ)
+def video_prompts(brief: str, length: float | None = None, shape: str | None = None,
+                  pick: str | None = None, purpose: str | None = None) -> str:
+    """Find up to two local examples for a new shot. Get beats, source and check. Length in seconds.
+    Shape 16:9, 9:16, 4:5 or 1:1. Pick a returned ID for its timing. No network or generation."""
+    from . import feedback, prompts
+    result = prompts.search(brief, length, shape, pick=pick, rules=feedback.brief_rules(purpose))
+    return prompts.report(result)
 
 
 @tool(annotations=READ)
