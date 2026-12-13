@@ -1,5 +1,6 @@
 """Score independent, order-reversed decisions. No dependencies on an online service."""
 import argparse
+import json
 import math
 import re
 from collections import Counter
@@ -11,6 +12,13 @@ from .study import ARMS, BRIEFS, OVERLAP, author_prompt, order, positions, verif
 JUDGES = {"astra": CODEX, "opus": CLAUDE}
 CONTRASTS = (("full", "base"), ("match", "base"), ("timing", "base"), ("full", "match"), ("full", "timing"))
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "0.9.0"
+
+
+def source_hash(record):
+    """Match the compact JSON tuple hashed before rendering in render.cjs."""
+    answer = record.get("answer")
+    svg = answer.get("svg") if isinstance(answer, dict) else None
+    return digest(json.dumps([record["status"], svg], ensure_ascii=False, separators=(",", ":")))
 
 
 def binomial(wins, losses):
@@ -132,16 +140,20 @@ def score(data):
         raise ValueError("missing or extra trial")
     if set(inputs["cases"]) != set(case_ids) or set(data["judges"]) != set(JUDGES):
         raise ValueError("unexpected cases or judges")
+    if len(data["boards"]) != len(positions()):
+        raise ValueError("unexpected number of comparisons")
     for name, record in art.items():
         case, arm = name.split("-")
         expected = digest(author_prompt(inputs, case, arm))
         if record["prompt_sha256"] != expected or record["model"] != CODEX or record["effort"] != "high":
             raise ValueError(f"author input mismatch for {name}")
-        if record.get("tools") or record["status"] == "blocked":
+        if record.get("tools") or record.get("image_sha256") or record["status"] == "blocked":
             raise ValueError(f"author outside protocol for {name}")
         if record["status"] != "answered" and not checks[name]["failure"]:
             raise ValueError(f"missing delivery failure for {name}")
         c = checks[name]
+        if c["source_sha256"] != source_hash(record):
+            raise ValueError(f"source changed after render for {name}")
         if not c["failure"] and (c["fps"], c["frames"], c["size"], c["duration"], c["audio"]) != (24, 144, [960,540], 6, False):
             raise ValueError(f"invalid delivery for {name}")
     votes, calibration, notes = {}, {}, {}
@@ -192,8 +204,12 @@ def score(data):
 def collect(root):
     from .screen import CONTROLS, sheets
     data = dict(checks=read(root / "checks.json"), inputs=read(root / "inputs.json"), controls=CONTROLS)
+    verify_inputs(data["inputs"])
     data["art"] = {f"{k}-{a}": read(root / "art" / f"{k}-{a}.json") for k, a in order()}
     data["judges"] = {j: [read(root / "judges" / j / f"{i:02}.json") for i in range(len(positions()))] for j in JUDGES}
+    expected = set(data["art"]) | {f"{case}-{arm}" for case in CONTROLS for arm in ARMS}
+    if set(data["checks"]) != expected:
+        raise ValueError("unexpected movies or missing control")
     for name, check in data["checks"].items():
         if check["sha256"] != digest((root / "exports" / f"{name}.mp4").read_bytes()):
             raise ValueError(f"movie changed for {name}")
@@ -206,18 +222,29 @@ def collect(root):
     return data
 
 
-def replay(root):
+def replay(root, unpack=None):
     data = read(root / "trial.json")
     verify_inputs(data["inputs"])
     observed = score(data)
     if read(root / "summary.json") != observed:
         raise ValueError("stored summary differs from the recorded decisions")
+    if unpack is not None:
+        # Never overwrite a live trial. Only fixed case identifiers can become file paths.
+        unpack.mkdir(parents=True, exist_ok=False)
+        save(unpack / "inputs.json", data["inputs"])
+        for k, a in order():
+            save(unpack / "art" / f"{k}-{a}.json", data["art"][f"{k}-{a}"])
+        for j in JUDGES:
+            for i, ballot in enumerate(data["judges"][j]):
+                save(unpack / "judges" / j / f"{i:02}.json", ballot)
     return observed
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--collect", type=Path, help="verify actual movies and pictures before packing records")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--collect", type=Path, help="verify actual movies and pictures before packing records")
+    mode.add_argument("--unpack", type=Path, help="expand archived sources in a new directory for offline rendering")
     p.add_argument("--records", default=RESULTS, type=Path)
     args = p.parse_args()
     if args.collect:
@@ -225,7 +252,7 @@ if __name__ == "__main__":
         result = score(data)
         save(args.records / "trial.json", data)
         save(args.records / "summary.json", result)
-    summary = replay(args.records)
+    summary = replay(args.records, args.unpack)
     print("Calibration:", summary["calibration"])
     for group in ("primary", "overlap"):
         for label, comparison in summary[group]["comparisons"].items():

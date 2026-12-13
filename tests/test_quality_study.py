@@ -1,6 +1,9 @@
 """Small, offline tests for the blind comparisons. No model invocation."""
 import copy
+import tempfile
+from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 from eval.quality import score, study
 
@@ -14,9 +17,10 @@ def records():
     art = {}
     for key, arm in study.order():
         name = f"{key}-{arm}"
-        art[name] = dict(status="answered", model=study.CODEX, effort="high", seconds=10,
+        art[name] = dict(status="answered", model=study.CODEX, effort="high", seconds=10, answer={"svg": "<svg/>"},
                          prompt_sha256=study.digest(study.author_prompt(inputs, key, arm)))
-        checks[name] = dict(fps=24, size=[960, 540], frames=144, duration=6, audio=False, failure="")
+        checks[name] = dict(fps=24, size=[960, 540], frames=144, duration=6, audio=False, failure="",
+                            source_sha256=score.source_hash(art[name]))
     data = dict(art=art, checks=checks, inputs=inputs, controls=controls, judges={}, boards=[])
     for j, model in score.JUDGES.items():
         grades = []
@@ -104,6 +108,9 @@ class QualityStudy(TestCase):
         for alter in (lambda d: d["art"].pop("08-full"),
                       lambda d: d["inputs"]["cases"]["12"].update(brief="other"),
                       lambda d: d["checks"]["05-match"].update(frames=143),
+                      lambda d: d["art"]["05-match"]["answer"].update(svg="other"),
+                      lambda d: d["boards"].pop(),
+                      lambda d: d["art"]["05-full"].update(image_sha256=["image"]),
                       lambda d: d["judges"]["astra"][2]["image_sha256"].reverse(),
                       lambda d: d["judges"]["opus"][1].update(served=["other"]),
                       lambda d: d["judges"]["astra"].pop()):
@@ -111,3 +118,20 @@ class QualityStudy(TestCase):
             alter(data)
             with self.assertRaises(ValueError):
                 score.score(data)
+
+    def test_archive_round_trip_does_not_overwrite_a_trial(self):
+        data = records()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(score, "verify_inputs") as verify:
+            root = Path(tmp)
+            study.save(root / "trial.json", data)
+            study.save(root / "summary.json", score.score(data))
+            out = root / "working"
+            score.replay(root, out)
+            verify.assert_called_once_with(data["inputs"])
+            self.assertEqual(study.read(out / "art" / "03-base.json"), data["art"]["03-base"])
+            self.assertEqual(study.read(out / "judges" / "opus" / "01.json"), data["judges"]["opus"][1])
+            with self.assertRaises(FileExistsError):
+                score.replay(root, out)
+            study.save(root / "summary.json", {})
+            with self.assertRaises(ValueError):
+                score.replay(root)

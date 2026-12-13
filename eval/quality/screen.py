@@ -110,8 +110,10 @@ def check(root):
         path = root / "exports" / (name + ".mp4")
         encode = {} if case in CONTROLS else read(path.with_suffix(".json"))
         stats = inspect(path, encode.get("failure", ""))
-        if encode and stats["sha256"] != encode["mp4"]:
-            raise ValueError(f"encoded file changed: {name}")
+        if encode:
+            if stats["sha256"] != encode["mp4"]:
+                raise ValueError(f"encoded file changed: {name}")
+            stats.update(source_sha256=encode["input"], chrome=encode["chrome"], playwright=encode["playwright"])
         data[name] = stats
     save(root / "checks.json", data)
     print("Export checks", len(data), "including", len(CONTROLS) * 4, "control files")
