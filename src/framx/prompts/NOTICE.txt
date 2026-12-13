@@ -1,6 +1,6 @@
 Video Prompts in framx
 
-The shot decisions, timing and checks in shots.txt are original adaptations.
+The shot decisions, timing and checks in shots.txt and shots.zh.txt are original adaptations.
 sources.json identifies the corresponding entry, revision, and licence. The
 three framx examples come from the demonstrations in eval/ in this repository.
 

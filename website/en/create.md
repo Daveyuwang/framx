@@ -24,7 +24,7 @@ Search works on this Mac. If nothing fits, your brief stays as written. More det
 framx video-prompts "a rainy street after dark" --length 8 --shape 9:16
 ```
 
-Agents can call `video_prompts` with the same brief, length and shape. Set `pick` to a returned ID to try the alternative. See [commands](../commands/#tools).
+Agents can call `video_prompts` with the same brief, length and shape. Set `pick` to a returned ID to try the alternative. Use `prompt_only=true` to get the draft without source links. See [commands](../commands/#tools).
 
 ## Choose a method {#method}
 

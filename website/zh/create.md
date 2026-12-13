@@ -24,7 +24,7 @@
 framx video-prompts "雨后的城市街景，天刚黑" --length 8 --shape 9:16
 ```
 
-智能体可以调用 `video_prompts`，传入描述、秒数和画幅。想看另一种拍法的时间安排，把返回的条目 ID 传给 `pick`。详见[命令速查](../commands/#tools)。
+智能体可以调用 `video_prompts`，传入描述、秒数和画幅。想看另一种拍法的时间安排，把返回的条目 ID 传给 `pick`。只想拿到可用的提示词，设 `prompt_only=true`。详见[命令速查](../commands/#tools)。
 
 ## 先看做法，再决定是否开工 {#method}
 

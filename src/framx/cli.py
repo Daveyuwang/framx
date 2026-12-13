@@ -224,6 +224,7 @@ def main():
     ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
     ct.add_argument("--json", action="store_true")
     ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
+    ct.add_argument("--purpose", help="respect saved rules for this audience when suggesting examples")
     vp = sub.add_parser("video-prompts", help="find local shot references and preview a timed suggestion")
     vp.add_argument("brief", help="what you want to see")
     vp.add_argument("--length", type=float, help="seconds for this shot")
@@ -370,8 +371,9 @@ def main():
             if not r["ok"]:
                 sys.exit(1)
         elif a.cmd == "creative-tools":
-            from . import creative
-            inventory = creative.discover(a.brief, examples=not a.no_examples)
+            from . import creative, feedback
+            rules = feedback.brief_rules(a.purpose) if a.brief and not a.no_examples else ()
+            inventory = creative.discover(a.brief, examples=not a.no_examples, rules=rules)
             print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
         elif a.cmd == "video-prompts":
             from . import feedback, prompts

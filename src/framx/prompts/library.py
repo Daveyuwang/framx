@@ -25,6 +25,7 @@ class Shot:
     subjects: frozenset[str]
     traits: frozenset[str]
     requires: frozenset[str]
+    visible: frozenset[str]
     title: str
     idea: str
     beats: tuple[str, ...]
@@ -54,8 +55,11 @@ def shots() -> dict[str, Shot]:
             origin = manifest["sources"][item["pack"]]
             path = item["path"]
         url = "https://github.com/{repo}/blob/{revision}/".format(**origin) + path
-        library[key] = Shot(key, frozenset(subjects.split()), frozenset(traits.replace("+", "").split()),
-                            frozenset(t[1:] for t in traits.split() if t.startswith("+")), title, idea,
+        tags = traits.split()
+        library[key] = Shot(key, frozenset(subjects.split()),
+                            frozenset(t.removeprefix("+") for t in tags if not t.startswith("@")),
+                            frozenset(t[1:] for t in tags if t.startswith("+")),
+                            frozenset(t[1:] for t in tags if t.startswith("@")), title, idea,
                             (opening, turn, end), check, LOCAL.get(key, url), origin["repo"],
                             origin["license"], url, item.get("length"), item.get("shape"))
     return library
@@ -73,6 +77,8 @@ def vocabulary():
         expressions = []
         for alias in sorted(set(map(normalize, aliases)), key=len, reverse=True):
             word = re.escape(alias)
+            if alias == "person":  # A point of view need not put anyone on screen.
+                word = r"(?<!first )(?<!third )" + word
             expressions.append(r"(?<![a-z])" + word + r"(?![a-z])" if alias.isascii() else word)
         lookup[key] = re.compile("|".join(expressions))
     return lookup
@@ -80,7 +86,7 @@ def vocabulary():
 
 _NEGATIVE = re.compile(
     r"\b(?:do not|don't|doesn't|no|not|without|exclude|avoid|skip|never|remove|excluding|instead of|except)\b"
-    r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用|别(?!的)"
+    r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|不露|不让|不出镜|不入镜|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用|别(?!的)"
 )
 _CLAUSE = re.compile(r"[.,;:!?，。；：！？\n]|(?:\b(?:but|instead use|with|then|featuring|showing)\b|但是|而是|改成|只要)")
 # These common English homonyms are editing instructions, not subjects.
@@ -121,7 +127,7 @@ def rank(terms: dict, excluded: set, length: float | None, shape: str | None, li
     ranked = []
     for shot in shots().values():
         hits = shot.subjects.intersection(terms)
-        if not hits or excluded.intersection(shot.subjects | shot.traits):
+        if not hits or excluded.intersection(shot.subjects | shot.traits | shot.visible):
             continue
         if shot.requires and not shot.requires.intersection(terms):
             continue

@@ -319,22 +319,24 @@ MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".w
 
 
 @tool(annotations=READ)
-def creative_tools(brief: str = "", examples: bool = True) -> str:
+def creative_tools(brief: str = "", examples: bool = True, purpose: str | None = None) -> str:
     """Find local tools for a shot and an optional example. Give a short brief to narrow suggestions.
     Set examples=false to omit the local shot example and prompt collections.
     Does not launch renderers, check out licences, install software or call online services."""
-    from . import creative
-    return creative.report(creative.discover(brief, examples=examples))
+    from . import creative, feedback
+    rules = feedback.brief_rules(purpose) if brief and examples else ()
+    return creative.report(creative.discover(brief, examples=examples, rules=rules))
 
 
 @tool(annotations=READ)
 def video_prompts(brief: str, length: float | None = None, shape: str | None = None,
-                  pick: str | None = None, purpose: str | None = None) -> str:
+                  pick: str | None = None, purpose: str | None = None, prompt_only: bool = False) -> str:
     """Find up to two local examples for a new shot. Get beats, source and check. Length in seconds.
-    Shape 16:9, 9:16, 4:5 or 1:1. Pick a returned ID for its timing. No network or generation."""
+    Shape 16:9, 9:16, 4:5 or 1:1. Pick a returned ID for its timing. Set prompt_only for a portable
+    draft without links, keeping the original wording first. No network or generation."""
     from . import feedback, prompts
     result = prompts.search(brief, length, shape, pick=pick, rules=feedback.brief_rules(purpose))
-    return prompts.report(result)
+    return prompts.enhanced(result) if prompt_only else prompts.report(result)
 
 
 @tool(annotations=READ)

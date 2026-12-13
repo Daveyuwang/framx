@@ -23,7 +23,7 @@ class TestVideoPrompts(IsolatedTestCase):
         for entry in shots.values():
             with self.subTest(id=entry.key):
                 self.assertTrue(entry.subjects and all(entry.beats) and entry.idea and entry.check)
-                self.assertLessEqual(entry.subjects | entry.traits, library.vocabulary().keys())
+                self.assertLessEqual(entry.subjects | entry.traits | entry.visible, library.vocabulary().keys())
                 self.assertLessEqual(entry.requires, entry.traits)
                 self.assertRegex(entry.key, r"^[a-z0-9-]+$")
                 self.assertRegex(entry.url, r"^https://github\.com/[\w-]+/[\w-]+/blob/[a-f0-9]{40}/")
@@ -104,6 +104,21 @@ class TestVideoPrompts(IsolatedTestCase):
         for q in ("4秒钟的城市街景", "Paris street, 9:16"):
             self.assertEqual(prompts.search(q, 12, "16:9")["status"], "conflict")
             self.assertEqual(prompts.enhanced(prompts.search(q, 12, "16:9")), q)
+
+    def test_visibility_restrictions_apply_to_both_choices(self):
+        for query, avoid in (("No hands or people. First person skincare shot", {"hands", "people"}),
+                             ("Skincare product in a mirror. No people.", {"people"}),
+                             ("不要露脸，自拍护肤过程", {"faces"}), ("护肤品，镜面，别让人入镜", {"people"}),
+                             ("展示护肤品，不要出现手", {"hands"})):
+            with self.subTest(query=query):
+                matched = prompts.search(query)["matches"]
+                self.assertTrue(matched)
+                for entry in matched:
+                    self.assertFalse(library.shots()[entry["id"]].visible & avoid)
+        self.assertEqual(prompts.search("拍手表特写，不要人物")["selected"], "watch-drawer-slide")
+        query = "First-person skincare demo"
+        self.assertEqual(prompts.search(query)["selected"], "pov-morning-skincare-drop")
+        self.assertEqual(prompts.search(query, rules=["No people."])["selected"], "frost-glass-serum-condensation-macro")
 
     def test_schedule_and_manual_timing(self):
         for query in ("8-second night street, 9:16", "8 秒的城市夜景，竖版", "9:16的8s城市街景"):
@@ -230,6 +245,7 @@ class TestVideoPrompts(IsolatedTestCase):
     def test_mcp_tool(self):
         from framx import server
         from tests.test_mcp_protocol import Client
+        feedback.remember("No examples", "Training", confirmed=True, origin="note")
 
         async def run():
             async with Client(server.mcp) as client:
@@ -237,4 +253,13 @@ class TestVideoPrompts(IsolatedTestCase):
                 self.assertIn("dancer", result.content[0].text)
                 self.assertIn("7s", result.content[0].text)
                 self.assertNotIn("FFmpeg", result.content[0].text)
+                query = dict(brief="巴黎街道", length=6, prompt_only=True)
+                text = (await client.call_tool("video_prompts", query)).content[0].text
+                self.assertTrue(text.startswith("巴黎街道\n\n6 秒"))
+                self.assertNotIn("https://", text)
+                original = await client.call_tool("video_prompts", dict(query, purpose="Training"))
+                self.assertEqual(original.content[0].text, "巴黎街道")
+                tools = await client.call_tool("creative_tools", dict(brief="Paris", purpose="Training"))
+                self.assertIn("Blender", tools.content[0].text)
+                self.assertNotIn("Optional example", tools.content[0].text)
         asyncio.run(run())
