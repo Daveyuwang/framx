@@ -128,6 +128,8 @@ class TestVideoPrompts(IsolatedTestCase):
             self.assertFalse(prompts.search(q)["matches"])
         self.assertEqual(prompts.search("Portrait of an astronaut, square format")["shape"], "1:1")
         self.assertIsNone(prompts.search("Portrait of an astronaut")["shape"])
+        self.assertEqual(prompts.search("A watch on the counter")["selected"], "watch-drawer-slide")
+        self.assertIsNone(prompts.search("Watch the recording")["selected"])
         self.assertEqual(prompts.search("a street with a locked door")["directions"], [])
         for q in ("4秒钟的城市街景", "Paris street, 9:16"):
             self.assertEqual(prompts.search(q, 12, "16:9")["status"], "conflict")

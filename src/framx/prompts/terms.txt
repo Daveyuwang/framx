@@ -49,7 +49,7 @@ transform|transform|transforms|morph|morphing|transformation|metamorphosis|shape
 travel|travel|trip|vacation|journey|tourism|holiday film|road trip|旅拍|旅行|旅游|旅程|游记|度假|公路片|自驾
 unbox|unbox|unboxing|package reveal|packaging reveal|开箱|拆箱|拆封
 vinyl|vinyl record|record player|turntable record|黑胶|唱片机
-watch|wristwatch|timepiece|smartwatch|chronograph|mechanical watch|luxury watch|watch ad|watch commercial|watch face|pocket watch|手表|腕表|机械表|怀表|表盘
+watch|wristwatch|timepiece|smartwatch|chronograph|a watch|the watch|mechanical watch|luxury watch|watch ad|watch commercial|watch face|pocket watch|手表|腕表|机械表|怀表|表盘
 # Secondary features refine relevant subjects. They cannot introduce a product.
 aerial|overhead|bird's eye|俯瞰|高空
 architecture|architecture|architectural|building|facade|façade|建筑|楼房|立面
