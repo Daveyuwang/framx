@@ -456,6 +456,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         // A run that makes several candidates opens the first; the others wait in the switcher.
         const several = (server.run?.outputs?.length || 0) > 1;
         if (several && server.clipId && ev.id !== server.clipId) break;
+        if (live && (dirty() || ui.busy)) break;
         server.clipId = ev.id;
         if (live) loadClip(ev.id, true);
         break;
@@ -471,7 +472,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         }
         server.convo.push({ type: "done", ok: ev.ok, text: ev.text, secs: ev.secs });
         if (ui.es) { ui.es.close(); ui.es = null; }
-        if (live && server.clipId) loadClip(server.clipId, true);
+        if (live && server.clipId && !dirty() && !ui.busy) loadClip(server.clipId, true);
         if (live && server.run?.status === "waiting") { ui.sideTab = "assistant"; ui.pane = "side"; }
         else if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
           : server.clipId ? "The clip is ready for review." : "The agent finished.");
@@ -496,7 +497,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       onclick: () => {
         if (x.id === server.clipId) return;
         if (dirty()) { toast("Save or discard your edits before you open another clip.", true); return; }
-        loadClip(x.id, true);
+        go(`#/clip/${x.id}`);
       },
     }, name(x.letter))));
   }
@@ -524,6 +525,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       const eid = window.__framxEid;
       const st = await api(`clips/${cid}${eid ? `?eid=${encodeURIComponent(eid)}` : ""}`);
       if (seq !== clipSeq || !shell.isConnected || !isCurrent()) return;
+      // A late clip or done event must never reset a draft edited while the request was in flight.
+      if (draw && (dirty() || ui.busy)) return;
       server.clip = st;
       server.clipId = cid;
       server.reviewing = !!st.reviewing;
@@ -2236,6 +2239,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ? await api(`clips/${m.base.clip}/ask`, { text: m.want, agent: m.agent })
         : await api("runs", {
           video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
+          video_prompt: m.video_prompt, compare_prompt: m.compare_prompt,
           agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.outputs?.length, propose: m.propose,
         });
       if (!shell.isConnected || !isCurrent()) return;

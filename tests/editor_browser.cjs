@@ -28,8 +28,10 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
             video=[{"source":str(src), "in":t, "out":t+3} for t in (0,3)]), Path(target))
         a.clip_url(target)
         pair.emit("clip", id=runs.uid(target), output=target)
-    pair.set(status="done")
+    pair.set(status="working")
     print(json.dumps([a.clip_url(out), a.url("/run/"+pair.id), a.clip_url(paths[0])]))
+    sys.stdin.readline()
+    pair.finish_turn("done", True, "Ready")
     sys.stdin.read()
     a.server.shutdown()
 `], { stdio: ["pipe", "pipe", "inherit"] });
@@ -68,17 +70,40 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await button("A Brief").click();
     await selected("A Brief");
     assert.equal(await button("A Brief").getAttribute("title"), "scene-a.mp4");
-    await page.goto(originalUrl);
+    assert.equal(new URL(page.url()).hash, new URL(originalUrl).hash);
     await page.reload();
     await selected("A Brief");
     await page.setViewportSize({width:1440, height:850});
     await button("Remove").last().click();
+    fixture.stdin.write("finish\n");
+    await page.getByText("2 clips are ready for review.").waitFor();
     await button("B Idea").click();
     await page.getByText("Save or discard your edits before you open another clip.").waitFor();
     assert.equal(await button("A Brief").getAttribute("aria-pressed"), "true");
     await button("Undo").click();
     await button("B Idea").click();
     await selected("B Idea");
+    await page.reload();
+    await selected("B Idea");
+    await page.goBack();
+    await selected("A Brief");
+    const retry = await ctx.newPage();
+    await retry.route("**/api/runs/failed-pair", r => r.fulfill({json:{
+      id:"failed-pair", agent:"codex", status:"failed", events:[], outputs:["A","B"],
+      want:"A product commercial", video_prompt:"mono", compare_prompt:true
+    }}));
+    let request;
+    await retry.route("**/api/runs", r => {
+      request = r.request().postDataJSON();
+      return r.fulfill({json:{id:new URL(pairUrl).hash.split("/").at(-1)}});
+    });
+    await retry.goto(root + "#/run/failed-pair");
+    await retry.getByRole("button", {name:"Start again"}).click();
+    await retry.getByRole("group", {name:"Candidate clips"}).waitFor();
+    assert.equal(request.video_prompt, "mono");
+    assert.equal(request.compare_prompt, true);
+    assert.equal(request.count, 2);
+    await retry.close();
     for (const [target, tab] of [["settings","clip"],["assistant","assistant"],["checks","checks"]]) {
       await page.goto(root + "#" + clip + "/" + target);
       await page.locator('[aria-label=Panels] [data-tab="' + tab + '"][aria-selected=true]:visible').first().waitFor();
