@@ -132,6 +132,7 @@ class QualityStudy(TestCase):
             data["checks"][name]["failure"] = "timeout"
         result = primary(data)
         self.assertEqual(result["counts"], dict(W=10, L=1, T=0, X=1, **{"?": 0}))
+        self.assertEqual(result["valid_counts"], {"W": 9, "L": 0, "T": 0, "?": 0})
         self.assertEqual(result["valid_only"]["n"], 9)
         self.assertAlmostEqual(score.binomial(7, 0)["p"], .015625)
         self.assertEqual(score.binomial(0, 7)["interval"], [0.0, .40962])

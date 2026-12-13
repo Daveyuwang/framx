@@ -94,9 +94,11 @@ def contrast(cases, checks, votes, judges, left, right):
             valid_only.append(verdict)
         rows[case] = dict(votes=individual, result=verdict)
     counts = Counter(row["result"] for row in rows.values())
+    complete = Counter(valid_only)
     return {"counts": {code: counts[code] for code in "WLT?X"}, "cases": rows,
             "test": binomial(counts["W"], counts["L"]),
-            "valid_only": binomial(valid_only.count("W"), valid_only.count("L")),
+            "valid_counts": {code: complete[code] for code in "WLT?"},
+            "valid_only": binomial(complete["W"], complete["L"]),
             "any_loss_vote": [k for k, v in rows.items() if "L" in "".join(v["votes"].values())],
             "order_sensitive": [k for k, v in rows.items() if any(
                 "?" not in pair and pair[0] != pair[1] for pair in v["votes"].values())]}
@@ -253,8 +255,12 @@ if __name__ == "__main__":
         save(args.records / "trial.json", data)
         save(args.records / "summary.json", result)
     summary = replay(args.records, args.unpack)
-    print("Calibration:", summary["calibration"])
+    print("Calibrated reviewers", ", ".join(summary["eligible"]) or "none")
+    print("Delivery failures", summary["failures"] or "none")
+    print("W wins, L losses, T ties, ? unresolved, X both failed. First version scored.")
     for group in ("primary", "overlap"):
         for label, comparison in summary[group]["comparisons"].items():
             pair = comparison["joint"]
-            print(group, label, pair["counts"], pair["test"])
+            print(group, label, "complete pairs", pair["valid_counts"], pair["valid_only"])
+            if sum(pair["valid_counts"].values()) != len(pair["cases"]):
+                print("  including delivery failures", pair["counts"], pair["test"])
