@@ -72,6 +72,31 @@ class TestVideoPrompts(IsolatedTestCase):
             self.assertNotIn("example", creative.discover("Paris", examples=False))
             self.assertEqual(prompts.search("Paris, don't use external examples")["status"], "off")
 
+    def test_do_not_rewrite_or_extend_an_existing_edit(self):
+        for q in ("A street film. Don't enhance my prompt.", "Coffee, no AI examples",
+                  "A street. Do not use our saved prompt library.", "Keep my original prompt as is, a city",
+                  "Do not rewrite the brief. Coffee.", "不用 Video Prompts，拍一杯咖啡",
+                  "保持我的提示词原样，咖啡广告", "别帮我润色，巴黎夜景", "街景，只用我给的参考"):
+            with self.subTest(q=q), mock.patch.object(prompts, "rank", side_effect=AssertionError("searched")):
+                plan = prompts.search(q)
+                self.assertEqual(plan["status"], "off")
+                self.assertEqual(prompts.enhanced(plan), q)
+                self.assertNotIn("example", creative.discover(q))
+        for q in ("Just color grade a car video", "Stabilize the coffee footage",
+                  "剪辑这段已录好的汽车视频，只做调色", "把街景视频转成竖版"):
+            self.assertEqual(prompts.search(q)["status"], "original")
+
+    def test_avoid_inverting_or_broadening_camera_and_sound_instructions(self):
+        for q in ("Don't make it a single take. A street, montage.", "This is not a silent film, city in rain",
+                  "街景，别用一镜到底", "不要静音，城市街头", "A street, no tripod", "不要用固定机位，城市街道",
+                  "City, no captions, but show a title", "街景，不要字幕，要有标题"):
+            with self.subTest(q=q):
+                plan = prompts.search(q)
+                self.assertTrue(plan["selected"])
+                self.assertEqual(plan["directions"], [])
+                self.assertTrue(prompts.enhanced(plan).startswith(q))
+        self.assertIn("Keep one continuous take.", prompts.search("A street without any cuts")["directions"])
+
     def test_exclusions_and_hard_constraints(self):
         for term in ("别用无人机，拍城市街道", "a city scene without drone footage", "a drone shot, no references"):
             self.assertNotIn("drone-fpv", [s["id"] for s in prompts.search(term)["matches"]])

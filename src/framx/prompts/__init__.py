@@ -7,10 +7,13 @@ from .library import Shot, concepts, normalize, rank, shots
 
 _OPTOUT = re.compile(
     r"\b(?:no|skip|without|avoid|ignore|disable|(?:don't|do not|never) (?:use|add|search for|look up|fetch|find|suggest|include)) "
-    r"(?:(?:any|all|outside|external|shot|video|prompt|more|extra|additional|other|the|local) )*(?:references?|refs?|examples?|suggestions?|templates?|prompts?)\b"
+    r"(?:(?:any|all|outside|external|shot|video|prompt|more|extra|additional|other|the|our|your|local|saved|ai) )*(?:references?|refs?|examples?|suggestions?|templates?|prompts?)\b"
+    r"|\b(?:don't|do not|never) (?:rewrite|improve|enhance|change|expand|modify) (?:(?:the|my|this|original) )*(?:brief|prompt|description)\b"
+    r"|\b(?:keep|leave) (?:my |the )?(?:original )?(?:prompt|brief|description) (?:as is|alone|unchanged|verbatim|intact)\b"
     r"|\b(?:use only my|stick to my) (?:brief|prompt|references?)\b"
     r"|(?:不用|不加|不要|无需|别|禁止|不使用|不需要|跳过|不看)(?:再|任何|额外|外部|视频|其他|新的|加|找|给我|使用|用|引入|推荐|加上|借鉴|检索)*(?:参考|示例|样例|范例|模板|提示词|建议)"
-    r"|只用(?:我的|原始)(?:描述|提示词|要求|参考)"
+    r"|(?:不要|别|不用|无需|禁止)(?:帮我|再|用|使用)?(?:润色|改写|增强|扩写|修改提示词| *video prompts?)"
+    r"|只用(?:我的|我给的|我自己的|原始)(?:描述|提示词|要求|参考)|(?:保持|保留)(?:我的|原始)?(?:描述|提示词)(?:不变|原样)"
 )
 _EDIT = re.compile(
     r"\b(?:fix|correct|replace|rename|translate|remove|delete|update|retime|sync|change|adjust|edit|trim|shorten|crop|mute|export|transcribe)\b"
@@ -19,13 +22,15 @@ _EDIT = re.compile(
     r"|\b(?:cut|trim|remove|transcribe|export|mute|crop)\b.{0,25}\b(?:from|out of|my|existing|recorded|section|segment)\b"
     r"|(?:剪掉|剪去|删除|导出|转码|截掉|裁掉|截取|压缩|静音处理).{0,48}(?:段|画面|片段|视频|文件|录音|录像|镜头)"
     r"|\b(?:cut out|cut off|trim out|copy my|re export|use my existing)\b"
+    r"|\b(?:colou?r grade|stabili[sz]e|transcode|denoise|upscale|reframe)\b.{0,48}\b(?:file|footage|clip|video|recording)\b"
+    r"|(?:只做|只需|只要|仅做)(?:调色|降噪|防抖|转码)|(?:录像|视频|素材|录屏).{0,18}(?:转成|转码|降噪|防抖|调色)"
     r"|\b(?:install|installing|update|configure)\b.{0,32}\b(?:app|driver|software)\b"
     r"|只(?:需|要)?(?:改|修|剪|裁|删|换|调|导出|转码|去掉|翻译)|(?:字幕|错字|片名|名字|音量|音轨|错别字).{0,20}(?:改|修|删|调|替换)"
     r"|(?:改|修正|纠正|换|删除|删掉|调节|翻译|校对|同步|去掉).{0,20}(?:字幕|错字|片名|名字|音量|音轨|错别字)"
 )
 _LOCKED = re.compile(r"\b(?:locked off|locked (?:camera|shot)|camera locked|fixed camera|static (?:camera|shot)|stationary camera|tripod|(?:no|without) (?:any )?camera (?:move|motion|movement))\b"
                      r"|固定(?:机位|镜头|相机)|静止镜头|(?:镜头|相机|机位)(?:固定|别动|不动)|不要(?:运镜|镜头移动|移动镜头)")
-_CONTINUOUS = re.compile(r"\b(?:(?:one|single) (?:continuous |unbroken )?(?:shot|take)|uncut|no cuts?|without cuts?|continuous shot)\b"
+_CONTINUOUS = re.compile(r"\b(?:(?:one|single) (?:continuous |unbroken )?(?:shot|take)|uncut|(?:no|without) (?:any )?cuts?|continuous shot)\b"
                          r"|一镜到底|单镜头|长镜头|不(?:要)?(?:切镜|剪辑|转场)|别切|不切")
 _SILENT = re.compile(r"\b(?:silent|mute|no (?:sound|audio)|without (?:sound|audio))\b|静音|无声|不要声音|不带声音")
 _NO_MUSIC = re.compile(r"\b(?:no|without|avoid|skip|don't add|do not add) (?:[a-z ]{1,30} (?:and|or) )?(?:background )?(?:music|score|soundtrack)\b"
@@ -37,7 +42,8 @@ _NEUTRAL = ("Establish the subject and one stable visual anchor.",
             "Leave time to read the consequence.")
 
 
-_NO_LOCK = re.compile(r"\b(?:no|avoid|without) (?:a )?(?:locked|static|fixed)|(?:不要|避免|别)(?:用)?固定")
+_NEGATED = re.compile(r"\b(?:no|avoid|without|not|never|don't|skip)(?: (?:use|make it|keep it|keep))? (?:a |an |the )?$"
+                      r"|(?:别|不要|不想|不用|避免|禁止|不能|不是)(?:使用|用|做成|全片)?$")
 _MOTION = re.compile(r"\b(?:handheld|dolly|pan|tracking shot|moving camera|drone|fpv)\b|运镜|移动镜头|手持|摇镜|跟拍|航拍")
 _SOUND = re.compile(r"\b(?:music|audio|soundtrack|dialogue|voiceover|narration|sound|song)\b|声音|音乐|配乐|旁白|对白|音效")
 _TEXT = re.compile(r"\b(?:text|titles?|captions?|subtitles?|typography)\b|文字|字幕|标题|字卡")
@@ -57,11 +63,20 @@ def _constraints(query, rules, timed):
 
     def applies(rule, override):
         # A timed instruction may apply to one beat only. Keep it verbatim in the brief.
-        if rule.search(query):
-            return not timed
-        return not override.search(query) and rule.search(defaults)
+        text, match = query, rule.search(query)
+        if match:
+            if timed:
+                return False
+        elif override.search(query):
+            return False
+        else:
+            text, match = defaults, rule.search(defaults)
+        if not match or _NEGATED.search(text[:match.start()]):
+            return False
+        # "No captions, keep the title" must not become "No added text".
+        return rule is not _NO_TEXT or not _TEXT.search(_NO_TEXT.sub("", text))
 
-    return (applies(_LOCKED, _MOTION) and not _NO_LOCK.search(query),
+    return (applies(_LOCKED, _MOTION),
             applies(_CONTINUOUS, _MONTAGE), applies(_SILENT, _SOUND),
             applies(_NO_MUSIC, _SOUND), applies(_NO_TEXT, _TEXT))
 
