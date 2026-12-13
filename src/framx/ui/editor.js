@@ -1104,8 +1104,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   function drawSide() {
     const tab = ui.sideTab;
+    const previous = el.side.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab;
     keepScroll("side", () => {
-      const pane = h("div", { class: "pane" });
+      const pane = h("div", { class: previous && tab !== previous ? "pane panel-enter" : "pane" });
       el.side.replaceChildren(tabs([["assistant", "Assistant"], ["clip", "Settings"], ["checks", "Checks"]], tab,
         (v) => { ui.sideTab = v; drawSide(); drawTabs(); }, "Panels"), pane);
       if (tab === "assistant") { pane.classList.add("chat"); drawConvo(pane); el.side.append(askBox()); pane.scrollTop = pane.scrollHeight; }

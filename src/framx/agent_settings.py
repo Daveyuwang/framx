@@ -10,7 +10,7 @@ from . import feedback
 NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "opencode": "OpenCode"}
 APPEARANCES = ("system", "light", "dark")
 PRESETS = {
-    "claude": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "opus", "sonnet", "haiku"],
+    "claude": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
     "codex": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"],
     "dsh": ["deepseek-flash", "deepseek-v4-pro"],
     "opencode": ["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5", "openai/gpt-6.3-astra"],

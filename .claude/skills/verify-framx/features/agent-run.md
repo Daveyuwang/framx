@@ -32,6 +32,6 @@ Preconditions: `vv doctor` passes and its last line names an agent. The sample i
 
 ## Model and effort
 
-- Open **Settings → Agents**. Check model and reasoning effort before opening a row. Choose a preset, add a custom ID, switch away, reload and choose it again. Remove it and verify Auto. Repeat with the keyboard and touch.
+- Open **Settings → Agents**. Check model and reasoning effort before opening a row. Open the row and check that the selectors replace the summary. Verify that **Connection details** holds the exact model ID, account, version and executable when available. Reverse a transition with a second click. Check immediate expansion with reduced motion. Choose a versioned Claude preset, add a custom ID, switch away, reload and choose it again. Remove it and verify Auto. Repeat with the keyboard and touch.
 - In an isolated profile, compare the same choices through `framx settings --agent claude` and the MCP settings tool. Change one field while a different row has an unfinished custom ID. Verify that the text survives. Check that a resumed run keeps its original model and effort.
 - Run `node tests/appearance_browser.cjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol`. Inspect the saved library, editor panels and Memory from MCP without launching a browser. A stale Memory version must fail.

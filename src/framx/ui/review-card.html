@@ -186,6 +186,13 @@
   .sk.line.short { width: 44%; }
   .sk.btn { width: 116px; height: 32px; margin-top: 44px; border-radius: var(--r); }
   @keyframes breathe { to { opacity: 0.45; } }
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (interpolate-size: allow-keywords) {
+      .rules::details-content { interpolate-size: allow-keywords; block-size: 0; overflow: clip; opacity: 0;
+        transition: block-size 180ms ease-out, opacity 150ms ease-out, content-visibility 180ms allow-discrete; }
+      .rules[open]::details-content { block-size: auto; opacity: 1; }
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; }
   }

@@ -652,12 +652,12 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .settings-section h2:focus { outline: none; }
 .section-note { color: var(--muted); margin: -10px 0 4px; font-size: 14px; }
 .setup-list > * + * { border-top: 1px solid var(--line); }
-.setting-row, div.setup-row, .setup-row summary, .setup-head { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
-.setting-row, div.setup-row, .setup-row summary { padding: 18px 20px; overflow-wrap: anywhere; }
+.setting-row, .setup-row > summary, .setup-head { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
+.setting-row, .setup-row > summary { padding: 18px 20px; overflow-wrap: anywhere; }
 .setting-row select { flex: 0 0 200px; height: 38px; }
-.setting-row label, .setting-row b, .setup-row summary, .agent-name { font-weight: 570; }
+.setting-row label, .setting-row b, .setup-row > summary { font-weight: 570; }
 .settings-content p, .setup-info { color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.55; }
-.setting-row p, .setup-row summary p { margin-top: 4px; max-width: 56ch; }
+.setting-row p, .setup-row > summary p { margin-top: 4px; max-width: 56ch; }
 .settings-content code { display: block; margin-top: 4px; color: var(--muted); font: 13px/1.6 ui-monospace, "SF Mono", monospace; overflow-wrap: anywhere; }
 .settings-content button { font-size: 14px; }
 .setting-row button.quiet { color: var(--violet-text); }
@@ -666,26 +666,52 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .folders code { grid-column: 1/-1; }
 .setup-head { margin: 4px 0 -6px; }
 .setup-row .state-tag { margin-left: auto; flex: none; }
-div.setup-row { padding-right: 48px; }
-.setup-row summary { border-radius: var(--r); }
-.setup-row summary:hover { background: color-mix(in srgb,var(--raised) 65%,transparent); }
-.setup-row summary > svg { color: var(--muted); }
-.setup-row summary > svg:first-child { width: 20px; height: 20px; }
+.setup-row > summary { border-radius: var(--r); }
+.setup-row > summary:hover { background: color-mix(in srgb,var(--raised) 65%,transparent); }
+.setup-row > summary > svg { color: var(--muted); }
+.setup-row > summary > svg:first-child { width: 20px; height: 20px; }
 .setup-info { overflow-wrap: anywhere; padding: 0 20px 18px; }
-.agent-name { min-width: 0; }
-.model-summary { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; }
-.model-summary .effort { font-size: 13px; }
-.effort b { font-weight: 570; color: var(--ink); }
-.agent .effort { display: block; }
-.model-fields { display: grid; padding-top: 8px; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px; }
-.model-fields label { color: var(--ink); font-weight: 500; font-size: 13px; min-width: 0; }
-.model-fields select, .add-model input { min-width: 0; height: 38px; }
-.add-model:not([hidden]), .model-help { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+/* Keep identification, the current choices and connection status in distinct columns. */
+.agent-config > summary {
+  display: grid; grid-template-columns: 36px 170px minmax(0,1fr) auto 16px;
+  gap: 14px; align-items: center; padding-block: 16px;
+}
+.agent-config > summary:focus-visible { outline-offset: -3px; }
+.agent-mark { display: grid; place-items: center; width: 36px; height: 36px; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--r); transition: color 180ms var(--ease), background 180ms var(--ease); }
+.agent-mark svg { width: 22px; height: 22px; fill: currentColor; }
+.agent-config[open] .agent-mark { color: var(--violet-text); background: var(--violet-soft); border-color: var(--violet-line); }
+.agent-name { font-weight: 610; font-size: 16px; letter-spacing: -.015em; }
+.model-summary { display: flex; gap: 12px; align-items: center; min-width: 0; color: var(--muted); font-size: 14px; font-weight: 450; }
+.model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effort { display: inline-flex; flex: none; align-items: center; gap: 5px; font-size: 13px; font-weight: 530; }
+.effort svg.i { width: 13px; height: 13px; stroke-width: 2; }
+.agent .effort { display: flex; margin-top: 3px; font-size: 12px; }
+.agent-config[open] .model-summary { visibility: hidden; }
+.agent-config .setup-info { padding: 2px 24px 16px 70px; }
+.model-fields { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+.model-fields label.field { gap: 7px; color: var(--muted); font-weight: 520; font-size: 13px; min-width: 0; }
+.model-fields select, .add-model input { min-width: 0; height: 40px; font-weight: 520; }
+.add-model:not([hidden]), .model-help:has(> :not([hidden])) { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .add-model button { flex: none; }
-.model-help { justify-content: space-between; flex-wrap: wrap; margin-block: 10px 14px; }
+.model-help { justify-content: space-between; flex-wrap: wrap; }
 .model-help button.quiet { color: var(--violet-text); padding: 0; }
-.agent-config .setup-info code { font-size: 12px; }
-.setup-info p + p { margin-top: 6px; }
+.settings-content .model-help p { font-size: 13px; }
+.settings-content .agent-warning { color: var(--amber); margin-bottom: 14px; }
+.agent-more { margin-top: 12px; position: relative; }
+.saved-state { position: absolute; top: 0; right: 0; display: flex; gap: 4px; align-items: center; height: 32px;
+  color: var(--green-text); font-size: 13px; font-weight: 550; }
+.connection > summary { width: fit-content; display: flex; align-items: center; gap: 5px; min-height: 32px;
+  font-size: 13px; color: var(--muted); font-weight: 500; border-radius: var(--r-sm); }
+.connection > summary:hover { color: var(--ink); }
+.connection > summary svg.i { width: 14px; height: 14px; transition: transform 180ms var(--ease); }
+.connection[open] > summary svg.i { transform: rotate(90deg); }
+.connection dl { margin: 8px 0 2px; padding: 14px 16px; border-radius: var(--r); display: grid; gap: 10px; font-size: 13px;
+  background: var(--bg); }
+.connection dl > div { display: grid; grid-template-columns: 98px minmax(0,1fr); gap: 12px; }
+.connection dt { color: var(--muted); }
+.connection dd { color: var(--ink); margin: 0; }
+.connection dd code { font-size: 13px; margin: 0; color: inherit; }
 .state-tag { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--r-sm); font-size: 13px; line-height: 1.6;
   font-weight: 550; padding: 2px 8px; color: var(--muted); background: var(--raised); }
 .state-tag.ready { color: var(--green-text); background: var(--green-soft); }
@@ -711,18 +737,20 @@ div.setup-row { padding-right: 48px; }
   .model-fields { grid-template-columns: minmax(0,1fr); }
   .model-fields select, .add-model input, .add-model button { height: 42px; }
   .add-model:not([hidden]) { flex-wrap: wrap; }
-  .agent-config summary > .i { margin-block: 5px; }
-  .agent-config summary { align-items: flex-start; display: grid; grid-template-columns: minmax(0,1fr) auto 14px; row-gap: 2px; }
-  .agent-config .agent-name { display: contents; }
-  .agent-config .model-summary { grid-area: 2 / 1 / 3 / -1; }
-  .agent-config .state-tag { grid-area: 1/2; }
-  .agent-config summary > svg { grid-area: 1/3; }
   .theme-options { gap: 13px; }
   .theme-preview { aspect-ratio: 1.5; }
   .theme-caption { font-size: 13px; gap: 3px; }
-  .setup-row summary, div.setup-row, .setting-row { padding: 16px; gap: 8px; }
-  div.setup-row { padding-right: 38px; }
-  .setup-info { padding-inline: 16px; }
+  .setup-row > summary, .setting-row { padding: 16px; gap: 8px; }
+  .setup-info, .agent-config .setup-info { padding-inline: 16px; }
+  .connection dl > div { grid-template-columns: minmax(0,1fr); gap: 2px; }
+  .connection dt { font-size: 12px; }
+}
+@media (max-width: 690px), (min-width: 901px) and (max-width: 1030px) {
+  .agent-config > summary { grid-template-columns: 36px minmax(0,1fr) auto 14px; row-gap: 0; }
+  .agent-config .model-summary { grid-area: 2/2/3/-1; font-size: 13px; overflow: hidden; max-height: 30px; }
+  .agent-config[open] .model-summary { max-height: 0; }
+  .agent-config .state-tag { grid-area: 1/3; }
+  .agent-config > summary > svg { grid-area: 1/4; }
 }
 @media (max-width: 420px) {
   .pref-nav :is(a,button.quiet) { font-size: 13px; gap: 6px; padding-inline: 7px; }
@@ -731,7 +759,12 @@ div.setup-row { padding-right: 48px; }
   .mem-filter { display: grid; grid-template-columns: minmax(0,1fr); }
   .mem-filter select { width: 100%; max-width: 100%; }
   .mem-head button { font-size: 13px; padding-inline: 8px; }
-  .setup-row summary > svg:first-child { display: none; }
+  .setup-row > summary > svg:first-child { display: none; }
+  .agent-config > summary { grid-template-columns: 30px minmax(0,1fr) auto 14px; gap: 6px; padding-inline: 12px; }
+  .agent-mark { width: 30px; height: 30px; }
+  .agent-mark svg { width: 19px; height: 19px; }
+  .agent-name { font-size: 14px; }
+  .agent-config .state-tag { font-size: 12px; padding-inline: 6px; }
 }
 .card-pad { padding: 16px; display: grid; gap: 14px; }
 
@@ -798,13 +831,45 @@ div.setup-row { padding-right: 48px; }
 }
 @media (pointer: coarse) {
   .passage-head .tools button { height: 32px; min-width: 32px; }
-  .sec > summary { height: 44px; }
+  .sec > summary, .connection > summary, .saved-state { height: 44px; }
 }
 @media (max-width: 380px) {
   .actions .save-detail { display: none; }
 }
+/* Keep native disclosure semantics. The track interpolates to its current content height,
+   including on reversal, with no measured height or timer controlling the open state. */
+.reveal { min-height: 0; min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .setup-row > summary { transition: background-color 160ms var(--ease); }
+  .setup-row > summary:active { background: var(--raised); }
+  .model-summary { transition: opacity 160ms var(--ease), visibility 160ms, max-height 180ms var(--ease); }
+  .agent-config[open] .model-summary { opacity: 0; }
+  .panel-enter, .add-model:not([hidden]), .saved-state:not(:empty), .mem-form { animation: enter-controls 180ms var(--ease); }
+  .preferences .theme-preview { transition: transform 160ms var(--ease), outline-color 160ms var(--ease); }
+  .theme-choice:active .theme-preview { transform: scale(.975); }
+  .theme-choice:focus-within:has(:checked) .theme-caption svg { animation: enter-controls 180ms var(--ease); }
+  @supports not selector(details::details-content) {
+    details[open] > .reveal { animation: enter-controls 180ms var(--ease); }
+  }
+  :is(.setup-row,.connection)::details-content {
+    display: grid; grid-template-rows: 0fr; overflow: clip; opacity: 0;
+    transition: grid-template-rows 200ms var(--ease), opacity 160ms ease-out, content-visibility 200ms allow-discrete;
+  }
+  :is(.setup-row,.connection)[open]::details-content { grid-template-rows: 1fr; opacity: 1; }
+  @supports (interpolate-size: allow-keywords) {
+    :is(.memory,.editor,.brief-memory) details::details-content, .brief-memory::details-content {
+      interpolate-size: allow-keywords; block-size: 0; overflow: clip; opacity: 0;
+      transition: block-size 200ms var(--ease), opacity 160ms ease-out, content-visibility 200ms allow-discrete;
+    }
+    :is(.memory,.editor,.brief-memory) details[open]::details-content, .brief-memory[open]::details-content {
+      block-size: auto; opacity: 1;
+    }
+  }
+}
+@keyframes enter-controls { from { opacity: 0; transform: translateY(-4px); } }
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .candidates { margin-right: 4px; }

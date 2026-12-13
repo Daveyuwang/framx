@@ -99,7 +99,8 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 - State changes take 150 to 200ms on `--ease`.
 - The live pick is the one authored sequence: while the agent plans, its passages light up one at a time and their clips grow on the video track.
 - The spinner, the skeleton and the meter show progress.
-- Under `prefers-reduced-motion`, transitions and animations drop to 1ms and the live pick appears whole.
+- Expand and collapse disclosure rows over 200ms. Let the browser follow the content height and reverse direction on a second click. Use a short fade and 4px of travel for a newly selected panel. Keep repeated updates to the same panel still.
+- With reduced motion enabled, switch panels immediately and show the whole live pick.
 - Nothing animates for decoration: no motion on load, on scroll or on hovering content.
 
 ## Keyboard, touch and narrow screens
@@ -129,7 +130,7 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 
 Use the same sidebar and content widths as Memory. Jump to **Appearance**, **Agents**, **Cloud services** or **Storage**. Keep the three appearance previews in one row. Pair the selection ring with a check mark. Use native radio keys and apply the change without reloading. Save the choice on this Mac so it survives port changes. Leave chat cards under host control.
 
-Put the default agent and its permissions above readiness rows. Preserve permission choices on theme changes. Show access implications before the next run. Disclose versions, paths and setup details on demand. Keep a text label beside each status indicator. Show the model and reasoning effort in the closed row. Expand it for two labelled native selectors and **Add model…**. Failed saves restore the last saved choice and keep unfinished custom IDs. Status checks must leave the controls usable.
+Put the default agent and its permissions above readiness rows. Preserve permission choices on theme changes. Show access implications before the next run. Disclose versions, paths and setup details on demand. Keep a text label beside each status indicator. Show the model and reasoning effort in the closed row. On expansion replace that summary with two labelled native selectors and **Add model…**. Keep setup problems visible. Put the account, exact model ID, version and executable in **Connection details**. Confirm a save in the row. Failed saves restore the last saved choice and keep unfinished custom IDs. Status checks must leave the controls usable.
 
 ## Memory
 
@@ -164,6 +165,8 @@ After, in a running app (see the recipes in [`.claude/skills/verify-framx/featur
 ## References
 
 The patterns follow shipped products and platform guidance.
+
+- [Radix Accordion](https://www.radix-ui.com/primitives/docs/components/accordion) informed the disclosure motion. The app keeps native `details` and `summary` elements. The four agent marks come from [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons) under the MIT license included in [the SVG sprite](../src/framx/ui/agents.svg).
 
 - The appearance choices follow the [macOS appearance previews](https://support.apple.com/guide/mac-help/mh15217/mac). [Uber Settings](https://mobbin.com/screens/39b5270b-994a-4e31-a711-f16f0de5f5e1) informed the grouping and secondary labels. [Revolut Appearance](https://mobbin.com/screens/75e5ed75-8729-4632-bdbc-b1b0cf05a623) informed the icon alignment and current values. The artwork is original.
 - The Memory design uses search and correction patterns described in [ChatGPT’s memory guide](https://help.openai.com/en/articles/8590148-memory-in-chatgpt) and topic grouping and source links described in [Claude’s memory guide](https://support.claude.com/en/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context). These are documented interaction references.

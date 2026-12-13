@@ -52,6 +52,7 @@ const ICONS = {
   agents: '<rect x="2" y="4.5" width="12" height="9" rx="2.5"/><path d="M8 2v2M5.7 8.5v1m4.6-1v1"/>',
   cloud: '<path d="M4.5 12.5a3 3 0 0 1-.4-6 4.3 4.3 0 0 1 8.4.6 2.7 2.7 0 0 1-.3 5.4z"/>',
   storage: '<path d="M1.5 9 3.4 3h9.2l1.9 6"/><rect x="1.5" y="8.6" width="13" height="4.7" rx="1.2"/><path d="M4.5 11h.1M7.2 11h.1"/>',
+  effort: '<path d="M2 13v-2m4 2V8m4 5V5m4 8V2"/>',
   refresh: '<path d="M13 3v4H9M3 13V9h4M3 5a5.5 5.5 0 0 1 10 1m0 5a5.5 5.5 0 0 1-10-1"/>',
   chevron: '<path d="m5.8 3.8 4.2 4.2-4.2 4.2"/>',
   waveform: '<path d="M2 7v2m3-5v8m3-10v12m3-9v6m3-4v2"/>',

@@ -12,6 +12,7 @@ with tempfile.TemporaryDirectory() as folder:
                           ("对话结束后，给人物的反应留一点时间。", "Short films")]:
         fb.remember(text, purpose, confirmed=True, origin="note")
     a, b = app.App(), app.App()
+    a.use_model("claude-sonnet-5-5")
     print(json.dumps([a.url("/settings"), b.url("/remembers")]))
     sys.stdin.read()
     a.server.shutdown()
@@ -72,17 +73,30 @@ with tempfile.TemporaryDirectory() as folder:
     await sizes(page,"settingsLight");
     assert.deepEqual(await contrast(page), []);
     const claude = page.locator("#agent-claude");
+    const header = claude.locator(":scope > summary");
     const model = claude.getByRole("combobox", {name:"Model",exact:true});
     const effort = claude.getByRole("combobox", {name:"Reasoning effort",exact:true});
     const saved = () => page.locator("#agent-claude:not([aria-busy])").waitFor();
     const custom = "claude-studio-preview-2077";
     const fieldId = claude.getByRole("textbox", {name:"Custom model ID"});
-    await claude.locator("summary").press("Enter");
+    await header.press("Enter");
+    assert.deepEqual(await model.locator('optgroup[label=Presets] option').allTextContents(),
+      ["Opus 5.5","Sonnet 5.5","Haiku 5.5"]);
     await model.selectOption("claude-opus-5-5");
     await saved();
     await effort.selectOption("high");
     await saved();
-    assert.match(await claude.locator("summary").innerText(), /Reasoning effort high/);
+    assert.equal(await header.locator(".model-summary").isVisible(),false);
+    const connection = claude.locator(".connection");
+    assert.equal(await connection.locator("dl").isVisible(),false);
+    await connection.locator("summary").press("Enter");
+    assert.equal(await connection.getByText("claude-opus-5-5").isVisible(),true);
+    await sizes(page,"connection");
+    await connection.locator("summary").press("Space");
+    await header.press("Enter");
+    await header.locator(".effort").waitFor();
+    assert.equal(await header.locator(".effort").innerText(),"high");
+    await header.press("Space");
     await sizes(page,"modelsLight");
     await model.selectOption("+add");
     await fieldId.fill(custom);
@@ -105,7 +119,7 @@ with tempfile.TemporaryDirectory() as folder:
     await model.selectOption("auto");
     await saved();
     await page.reload();
-    await claude.locator("summary").click();
+    await header.click();
     await model.selectOption(custom);
     await saved();
     assert.equal(await effort.inputValue(),"high");
@@ -125,10 +139,10 @@ with tempfile.TemporaryDirectory() as folder:
         body:JSON.stringify({agents:{claude:{model:"claude-opus-5-5",effort:"xhigh"}}})});
       if (!response.ok) throw Error("external patch failed");
     });
-    await claude.locator("summary").getByText("claude-opus-5-5").waitFor();
+    await header.getByText("Opus 5.5").waitFor();
     assert.equal(await unsaved.inputValue(),"unsubmitted-model");
     await unsaved.press("Escape");
-    await claude.locator("summary").click();
+    await header.click();
     await ctx.setOffline(true);
     await effort.selectOption("low");
     await saved();
@@ -159,7 +173,7 @@ with tempfile.TemporaryDirectory() as folder:
     await theme(page,"dark");
     await page.getByRole("button", {name:"Check again"}).waitFor();
     await sizes(page,"settingsDark");
-    await claude.locator("summary").click();
+    await header.click();
     await model.selectOption("+add");
     await sizes(page,"customDark");
     await fieldId.press("Escape");
@@ -202,13 +216,51 @@ with tempfile.TemporaryDirectory() as folder:
     assert.ok(await mode("System").isChecked());
     await theme(page,"light");
     await ctx.setOffline(false);
+    // The disclosure animates on a native pseudo-element. Observe actual layout in both directions.
+    const motion = await ctx.newPage();
+    await motion.goto(url);
+    const moving = motion.locator("#agent-claude");
+    await moving.waitFor();
+    const heights = async row => {
+      const height = () => row.getBoundingClientRect().height;
+      const samples = [height()];
+      const start = performance.now();
+      row.querySelector("summary").click();
+      samples.push(height());
+      while (performance.now() - start < 260) {
+        await new Promise(requestAnimationFrame);
+        samples.push(height());
+      }
+      return samples;
+    };
+    const instant = await moving.evaluate(heights);
+    assert.ok(instant[1] > instant[0] && instant[1] === instant.at(-1));
+    await motion.emulateMedia({reducedMotion:"no-preference"});
+    await moving.locator(".state-tag").filter({hasNotText:"Checking"}).waitFor();
+    for (const [row, direction] of [[moving,-1],[moving,1],[moving.locator(".connection"),1],
+                                    [moving.locator(".connection"),-1],[moving,-1],[moving,1]]) {
+      const samples = await row.evaluate(heights);
+      const start = samples[0], end = samples.at(-1);
+      assert.ok(samples.some(mid => (mid - start)*direction > 0 && (end - mid)*direction > 0),
+        "Disclosure heights: " + samples);
+    }
+    await moving.evaluate(async row => {
+      const button = row.querySelector("summary");
+      for (let i=0; i<4; i++) {
+        button.click();
+        await new Promise(requestAnimationFrame);
+      }
+      await Promise.allSettled(row.getAnimations({subtree:true}).map(a => a.finished));
+    });
+    assert.ok(await motion.locator("#model-claude").isVisible());
+    await motion.close();
     const touch = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,colorScheme:"dark"});
     const phone = await touch.newPage();
     await phone.goto(url);
     await phone.getByRole("radio", {name:"Light",exact:true}).tap();
     await phone.locator(".theme-options:not([aria-busy])").waitFor();
     await theme(phone, "light");
-    await phone.locator("#agent-claude summary").tap();
+    await phone.locator("#agent-claude > summary").tap();
     await phone.locator("#model-claude").waitFor();
     await phone.getByRole("button", {name:"Storage",exact:true}).tap();
     await phone.getByRole("heading", {name:"Storage",exact:true}).waitFor();

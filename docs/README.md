@@ -25,7 +25,7 @@ Open **Settings → Appearance** and choose **System**, **Light** or **Dark**. S
 
 ### Model and reasoning effort
 
-In **Settings → Agents**, expand an agent under **Agent status**. Choose a preset or select **Add model…**, paste the exact ID and choose **Add and use**. Select a saved custom ID to remove it. The list includes local Codex models when available. Your provider checks access when the run starts.
+In **Settings → Agents**, expand an agent under **Agent status**. Choose a preset or select **Add model…**, paste the exact ID and choose **Add and use**. Select a saved custom ID to remove it. Claude presets show their version. Codex lists local models when available. Open **Connection details** for the account, exact model ID, version and executable. Your provider checks access when the run starts.
 
 **Auto** under Model uses the opening session’s model when available, then the agent’s own setting. Claude Code and Codex start with `xhigh` reasoning. **Auto** under Reasoning effort lets the agent decide. OpenCode takes a provider/model ID and uses the selected effort as its variant. Choose a variant the provider supports.
 

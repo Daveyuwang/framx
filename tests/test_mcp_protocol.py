@@ -172,7 +172,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertLess(len(json.dumps(brief)), 150)
                 self.assertNotIn("presets", brief)
                 choices = await call("settings", agent="claude", choices=True)
-                self.assertIn("claude-opus-5-5", choices["presets"])
+                self.assertEqual(choices["presets"], ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
                 self.assertIn("max", choices["levels"])
                 self.assertTrue((await client.call_tool("settings", {"effort": "high"})).is_error)
                 self.assertTrue((await client.call_tool("app", {"action": "inspect", "page": "../secret"})).is_error)

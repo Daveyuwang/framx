@@ -27,7 +27,7 @@ ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css
           "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
           "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
           "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
-          "/inter.woff2": "font/woff2"}
+          "/agents.svg": "image/svg+xml", "/inter.woff2": "font/woff2"}
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
 
 

@@ -20,6 +20,7 @@ async function runView(view, arg) {
       return;
     }
     cleanup = done;
+    if (seq > 1) $("view").querySelector(".mem-content, .settings-content, .brief-main, .page .clips")?.classList.add("panel-enter");
   } catch (err) {
     if (!isCurrent()) return;
     $("view").replaceChildren(h("div", { class: "page narrow" },
@@ -898,8 +899,8 @@ let preferenceRevision = 0;
 
 function settingSelect(key, label, options, initial, explain) {
   let current = initial;
-  const hint = h("p", { id: "hint-" + key }, explain(current));
-  const select = h("select", { id: "setting-" + key, "aria-describedby": hint.id,
+  const hint = explain && h("p", { id: "hint-" + key }, explain(current));
+  const select = h("select", { id: "setting-" + key, "aria-describedby": hint?.id,
     onchange: async () => {
       const value = select.value;
       preferenceRevision++;
@@ -907,7 +908,7 @@ function settingSelect(key, label, options, initial, explain) {
       try {
         const saved = await api("settings", { [key]: value });
         current = saved[key];
-        hint.textContent = explain(current);
+        if (hint) hint.textContent = explain(current);
         toast(label + " saved.");
       } catch (err) { toast(err.message, true); }
       finally {
@@ -919,26 +920,49 @@ function settingSelect(key, label, options, initial, explain) {
   select.sync = value => {
     if (select.disabled || current === value) return;
     select.value = current = value;
-    hint.textContent = explain(value);
+    if (hint) hint.textContent = explain(value);
   };
   return h("div", { class: "setting-row" }, h("div", {}, h("label", { for: "setting-" + key }, label), hint),
     select);
 }
 
-function modelSummary(config) {
-  return [h("span", {}, config.model || "Default model"), h("span", { class: "effort" },
-    "Reasoning effort ", h("b", {}, config.effort === "auto" ? "Auto" : config.effort))];
+function modelName(value) {
+  if (!value) return "Default model";
+  const claude = value.match(/^claude-(opus|sonnet|haiku)-(\d+)-(\d+)$/);
+  if (claude) return claude[1][0].toUpperCase() + claude[1].slice(1) + " " + claude[2] + "." + claude[3];
+  const gpt = value.match(/^gpt-([\d.]+)-(astra|sol|terra|luna)$/);
+  if (gpt) return "GPT-" + gpt[1] + " " + gpt[2][0].toUpperCase() + gpt[2].slice(1);
+  return value;
 }
 
-// Keep the same controls, focus and unfinished model ID when status or another preference changes.
+function modelSummary(config) {
+  const level = config.effort === "auto" ? "Auto" : config.effort;
+  return [h("span", { class: "model-name", title: config.model }, modelName(config.model)),
+    h("span", { class: "effort", title: "Reasoning effort" },
+      icon("effort", "Reasoning effort"), level)];
+}
+
+function agentMark(id) {
+  const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  mark.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(mark.namespaceURI, "use");
+  use.setAttribute("href", "/agents.svg#" + id);
+  mark.append(use);
+  return h("span", { class: "agent-mark" }, mark);
+}
+
+// Keep controls and unfinished IDs in place while login probes or other settings change.
 function agentRow(agent, initial) {
   const id = agent.id;
-  const summary = h("p", { class: "model-summary" });
+  const summary = h("span", { class: "model-summary" });
   const badge = h("span", { class: "state-tag" });
-  const detail = h("p", {});
-  const version = h("code", {});
+  const warning = h("p", { class: "agent-warning", hidden: true });
+  const details = h("dl", {});
+  const connection = h("details", { class: "connection" },
+    h("summary", {}, icon("chevron"), "Connection details"), h("div", { class: "reveal" }, details));
+  const saved = h("span", { class: "saved-state", role: "status" });
   const source = h("p", { id: "model-help-" + id });
-  const model = h("select", { id: "model-" + id, "aria-describedby": "model-help-" + id, onchange() {
+  const model = h("select", { id: "model-" + id, "aria-describedby": source.id, onchange() {
     if (model.value === "+add") {
       model.value = selected;
       form.hidden = false;
@@ -967,36 +991,52 @@ function agentRow(agent, initial) {
     h("button", { type: "button", class: "quiet", onclick: cancel }, "Cancel"));
   const remove = h("button", { class: "quiet", onclick: () => save({ remove: selected }, remove) }, "Remove model");
   const row = h("details", { class: "setup-row agent-config", id: "agent-" + id },
-    h("summary", {}, h("div", { class: "agent-name" }, agent.name, summary), badge, icon("chevron")),
-    h("div", { class: "setup-info" },
+    h("summary", {}, agentMark(id), h("span", { class: "agent-name" }, agent.name), summary, badge, icon("chevron")),
+    h("div", { class: "reveal" }, h("div", { class: "setup-info" },
+      warning,
       h("div", { class: "model-fields" }, h("label", { class: "field" }, "Model", model),
         h("label", { class: "field" }, "Reasoning effort", effort)),
-      form, h("div", { class: "model-help" }, source, remove), detail, version));
-  let current, selected;
+      form, h("div", { class: "model-help" }, source, remove),
+      h("div", { class: "agent-more" }, connection, saved))));
+  let current, selected, savedTimer;
   function display(config) {
     current = config;
     selected = config.from === "framx" ? config.model : "auto";
-    const option = (id, name) => h("option", { value: id }, name || id);
-    const group = (title, ids) => h("optgroup", { label: title }, ids.map(id => option(id)));
+    const option = (id, name) => h("option", { value: id, title: name && name !== id ? id : null }, name || id);
+    const group = (title, ids) => h("optgroup", { label: title }, ids.map(id => option(id, modelName(id))));
     const custom = config.custom.filter(x => !config.presets.includes(x));
     if (selected !== "auto" && !custom.includes(selected) && !config.presets.includes(selected)) custom.push(selected);
     summary.replaceChildren(...modelSummary(config));
-    model.replaceChildren(option("auto", config.auto ? "Auto (" + config.auto + ")" : "Auto"),
-      group("Presets", config.presets), ...(custom.length ? [group("Custom", custom)] : []), option("+add", "Add model…"));
+    model.replaceChildren(option("auto", "Auto"), group("Presets", config.presets),
+      ...(custom.length ? [group("Custom", custom)] : []), option("+add", "Add model…"));
     model.value = selected;
+    model.title = config.model || "Auto";
     const levels = Object.hasOwn(config.by_model, config.model) ? config.by_model[config.model] : config.levels;
     effort.replaceChildren(option("auto", "Auto"), ...levels.map(x => option(x)));
     effort.value = config.effort;
     effort.disabled = id === "opencode" && selected === "auto";
-    source.textContent = effort.disabled ? "Choose a provider/model to set its variant." :
-      id === "opencode" ? "Choose a variant supported by this provider." :
-      selected === "auto" ? "Model from " + config.from + "." :
-        config.custom.includes(selected) ? "Custom ID. Your agent checks availability when it starts." : "Saved for new runs on this Mac.";
-    remove.hidden = !config.custom.includes(selected);
+    const customID = config.custom.includes(selected);
+    source.textContent = effort.disabled ? "Select a provider/model to set its variant." :
+      id === "opencode" ? "Use a variant your provider supports." :
+      selected === "auto" && config.auto ? "Using " + modelName(config.auto) + " from " + config.from + "." :
+      customID ? "Availability is checked at launch." : "";
+    source.hidden = !source.textContent;
+    remove.hidden = !customID;
+    showConnection();
+  }
+  function showConnection() {
+    const line = (label, value, code) => value ? h("div", {}, h("dt", {}, label),
+      h("dd", {}, code ? h("code", {}, value) : value)) : null;
+    const info = [line("Account", agent.ready && agent.detail?.replace(/^signed in (with a |using |with )/, "")),
+      line("Model ID", current.model, true), line("Version", agent.version), line("Executable", agent.path, true)].filter(Boolean);
+    details.replaceChildren(...info);
+    connection.hidden = !info.length;
   }
   async function save(patch, trigger) {
     if (row.hasAttribute("aria-busy")) return;
     preferenceRevision++;
+    clearTimeout(savedTimer);
+    saved.replaceChildren();
     row.setAttribute("aria-busy", "true");
     const controls = row.querySelectorAll("input,select,button");
     controls.forEach(n => n.disabled = true);
@@ -1007,7 +1047,8 @@ function agentRow(agent, initial) {
         form.hidden = true;
         input.value = "";
       }
-      toast(agent.name + " settings saved.");
+      saved.replaceChildren(icon("check"), "Saved");
+      savedTimer = setTimeout(() => saved.replaceChildren(), 1600);
     } catch (err) { toast(err.message, true); }
     finally {
       preferenceRevision++;
@@ -1018,12 +1059,15 @@ function agentRow(agent, initial) {
         (trigger === effort ? effort : trigger === input && !form.hidden ? input : model).focus({ preventScroll: true });
     }
   }
-  row.sync = (config, a) => {
-    if (a) {
-      badge.className = "state-tag" + (a.ready ? " ready" : a.path ? " warn" : "");
-      badge.replaceChildren(...(a.ready ? [icon("check"), "Ready"] : [a.checking ? "Checking…" : a.path ? "Check setup" : "Not installed"]));
-      detail.textContent = a.detail || "";
-      version.textContent = [a.version, a.path].filter(Boolean).join("  ");
+  row.sync = (config, status) => {
+    if (status) {
+      agent = status;
+      badge.className = "state-tag" + (agent.ready ? " ready" : agent.path ? " warn" : "");
+      badge.replaceChildren(...(agent.ready ? [icon("check"), "Ready"] :
+        [agent.checking ? "Checking…" : agent.path ? "Check setup" : "Not installed"]));
+      warning.hidden = agent.ready || !agent.detail;
+      warning.textContent = warning.hidden ? "" : agent.detail;
+      if (current) showConnection();
     }
     if (config && !row.hasAttribute("aria-busy") && JSON.stringify(config) !== JSON.stringify(current)) display(config);
   };
@@ -1036,8 +1080,8 @@ function serviceRow(glyph, label, config, summary, detail, setup) {
     h("summary", {}, icon(glyph), h("div", {}, label, h("p", {}, summary)),
       h("span", { class: "state-tag" + (config.configured ? " ready" : config.error ? " warn" : "") },
         config.configured ? "On" : config.error ? "Check setup" : "Off"), icon("chevron")),
-    h("div", { class: "setup-info" }, config.configured ? detail :
-      h("p", {}, config.error || "To enable this service, start framx with the following configuration.", h("code", {}, setup))));
+    h("div", { class: "reveal" }, h("div", { class: "setup-info" }, config.configured ? detail :
+      h("p", {}, config.error || "To enable, set these variables and restart framx.", h("code", {}, setup)))));
 }
 
 async function settings(target, isCurrent, agentId) {
@@ -1061,10 +1105,9 @@ async function settings(target, isCurrent, agentId) {
     main.append(block);
     sections.push({ block, jump, glyph });
   }
-  page.append(h("div", { class: "page-head" }, h("h1", {}, "Settings"),
-    h("p", {}, "Choose how framx looks and which tools it uses on this Mac.")),
+  page.append(h("div", { class: "page-head" }, h("h1", {}, "Settings")),
     h("div", { class: "pref-layout" }, sidebar, main));
-  section("appearance", "Appearance", h("p", { class: "section-note" }, "System follows the light or dark appearance of your Mac."),
+  section("appearance", "Appearance", h("p", { class: "section-note" }, "System follows your Mac."),
     appearanceOptions());
   const pending = h("p", { class: "inline muted", role: "status" }, h("span", { class: "spin" }), "Checking agents…");
   main.append(pending);
@@ -1103,14 +1146,14 @@ async function settings(target, isCurrent, agentId) {
       refresh.disabled = false;
     }
   } }, icon("refresh"), "Check again");
-  section("agents", "Agents", h("div", { class: "setup-list" },
-    settingSelect("agent", "Default agent", Object.entries(AGENTS), d.settings.agent,
-      () => "Starts new clips using your own account, tools and skills."),
+  section("agents", "Agents", h("p", { class: "section-note" }, "Model and effort changes apply to new runs."),
+    h("div", { class: "setup-list" },
+    settingSelect("agent", "Default agent", Object.entries(AGENTS), d.settings.agent),
     settingSelect("access", "Tool access", [["own", "Agent permissions"], ["full", "Full access"]], d.settings.access,
-      access => access === "own" ? "Uses your agent’s permissions. Actions that need approval are blocked." :
-        "The agent can run commands, download media, write files and use generators without asking.")),
+      access => access === "own" ? "Actions that need approval are blocked." :
+        "Allows commands, downloads, file changes and generation without approval.")),
     h("div", { class: "setup-head" }, h("h3", {}, "Agent status"), refresh),
-    h("p", { class: "section-note" }, "Choose a model and reasoning effort for new runs. Existing conversations keep their settings."), agents);
+    agents);
   const c = d.cloud, g = d.generator || {}, lim = g.limits || {};
   section("cloud", "Cloud services", h("div", { class: "setup-list" },
     serviceRow("waveform", "Cloud listener", c,
@@ -1121,7 +1164,7 @@ async function settings(target, isCurrent, agentId) {
       g.configured ? g.image_model + " and " + g.video_model + " on " + g.host : "Create images and short video shots.",
       `Each material folder allows ${lim.images} images and ${lim.video_seconds} seconds of video. Daily limits are ${lim.daily_images} images and ${lim.daily_video_seconds} seconds of video. Drafts count toward these limits. Your account balance may limit usage further.`,
       "FRAMX_GEN_API_KEY (required), FRAMX_GEN_LIMIT (optional)")));
-  section("storage", "Storage", h("p", { class: "section-note" }, "Saved on this Mac."),
+  section("storage", "Storage",
     h("div", { class: "setup-list folders" }, [["New clips", d.settings.clips], ["Preferences and reviews", d.data],
       ["Transcripts and renders", d.cache]].map(([label, path], i) =>
       h("div", { class: "setting-row" }, h("b", {}, label), h("code", {}, path),
@@ -1146,7 +1189,6 @@ async function settings(target, isCurrent, agentId) {
   if (agentTarget) {
     const bounds = agentTarget.getBoundingClientRect();
     if (bounds.bottom > innerHeight - 16) agentTarget.scrollIntoView({ block: "center" });
-    agentTarget.querySelector("summary").focus({ preventScroll: true });
   }
   markCurrent();
   // A CLI or MCP patch can arrive from another process. Never reload a draft or poll agent logins.
