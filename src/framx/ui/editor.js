@@ -487,11 +487,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function candidateSwitch() {
     if (server.candidates.length < 2) return null;
     const outputs = server.run?.outputs || [];
-    const name = letter => server.run?.compare_prompt && outputs.length === 2
-      ? (letter === "A" ? "A Brief" : "B Idea") : `Clip ${letter}`;
+    const paired = server.run?.compare_prompt && outputs.length === 2 && server.candidates.every(x => outputs.includes(x.output));
+    const name = letter => paired ? (letter === "A" ? "A Brief" : "B Idea") : `Clip ${letter}`;
     const letter = (x, k) => String.fromCharCode(65 + (outputs.includes(x.output) ? outputs.indexOf(x.output) : k));
     const list = server.candidates.map((x, k) => ({ ...x, letter: letter(x, k) })).sort((a, b) => a.letter.localeCompare(b.letter));
-    return h("div", { class: "seg candidates", role: "group", "aria-label": "Candidate clips" }, list.map((x) => h("button", {
+    return h("div", { class: paired ? "seg candidates paired" : "seg candidates", role: "group", "aria-label": "Candidate clips" }, list.map((x) => h("button", {
       type: "button", "aria-pressed": String(x.id === server.clipId), title: x.output.split("/").pop(),
       onclick: () => {
         if (x.id === server.clipId) return;

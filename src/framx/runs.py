@@ -335,7 +335,7 @@ def new_run(agent: str, video: str | None, want: str, purpose: str | None, lengt
                "turns": 0, "base": base, "model": config["model"], "effort": config["effort"], "more": more or [],
                "music": music, "talk": bool(video) and talk, "propose": propose}, workspace=workspace)
     if compare_prompt:
-        if video or not video_prompt or video_prompt == "off" or len(outputs) != 2 or len(set(outputs)) != 2:
+        if video or not video_prompt or video_prompt == "off" or len(outputs) != 2 or uid(outputs[0]) == uid(outputs[1]):
             raise ValueError("Comparing a Video Prompt needs one idea and two separate clips from a description.")
         run.meta["compare_prompt"] = True
     if not video and video_prompt is not None:

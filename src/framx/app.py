@@ -137,7 +137,8 @@ NAMING = threading.Lock()
 
 def output_for(video: str | None, purpose: str | None, count: int = 1) -> list[str]:
     """Where a run's clips go: one name, or for several candidates the same name with -a, -b and so on."""
-    folder = Path(settings()["clips"]).expanduser()
+    # The renderer reports resolved paths. Aliases must keep the same candidate order on reload.
+    folder = Path(settings()["clips"]).expanduser().resolve()
     stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80] if video else "scene"
     taken = {o for m in runs.recent(200) for o in [m.get("output"), *(m.get("outputs") or [])]}  # not written yet
     tags = [""] if count == 1 else [f"-{chr(ord('a') + k)}" for k in range(count)]

@@ -150,7 +150,8 @@ class TestVideoPrompts(IsolatedTestCase):
                                 video_prompt=choice, compare_prompt=True)
 
         for choice, files, source in (("off", ["a", "b"], None), ("mono", "a", None),
-                                      ("mono", ["same", "same"], None), ("mono", ["a", "b"], "a.mp4")):
+                                      ("mono", ["same", "same"], None), ("mono", ["a", "./a"], None),
+                                      ("mono", ["a", "b"], "a.mp4")):
             with self.assertRaises(ValueError):
                 create(choice, files, source)
         run = create("mono", ["a.mp4", "b.mp4"])
