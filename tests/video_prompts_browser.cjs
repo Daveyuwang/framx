@@ -105,9 +105,10 @@ with tempfile.TemporaryDirectory() as folder:
       assert.equal(submitted.compare_prompt,false);
       assert.equal(submitted.prompt_timing,false);
       if (touch) {
-        const zh="雨后的城市街景，天刚黑，不要配乐。";
+        const zh="没有配乐的雨后城市街景，天刚黑。";
         await brief.fill(zh);
         await button("跟着一道光穿过街景").waitFor();
+        await panel.getByText(/不要配乐。/).waitFor();
         await panel.getByText(/倒影的角度/).waitFor();
         assert.equal(await panel.locator(".prompt-sheet").getAttribute("lang"),"zh");
         await p.evaluate(()=>Object.defineProperty(navigator, "clipboard", {value:undefined}));

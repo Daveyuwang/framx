@@ -36,7 +36,7 @@ framx app
 
 The first transcription downloads a speech model of about 1.6 GB. Open the result in **Library**. By default, framx saves the movie in `~/Movies/framx`.
 
-**No recording?** [Start from a description][description] like “A tram slips through the rain at midnight.” In 0.9.0, open [Video Prompts][prompts] to preview a shot and its timing. You can keep your brief, try an idea or make both versions and compare them.
+**No recording?** [Start from a description][description] like “A tram slips through a rainy city at midnight.” In 0.9.0, open [Video Prompts][prompts] to preview a shot and its timing. You can keep your brief, try an idea or make both versions and compare them.
 
 ## Review the cut
 

@@ -89,14 +89,35 @@ _NEGATIVE = re.compile(
     r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|不露|不让|不出镜|不入镜|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用|别(?!的)"
 )
 _CLAUSE = re.compile(r"[.,;:!?，。；：！？\n]|(?:\b(?:but|instead use|with|then|featuring|showing)\b|但是|而是|改成|只要)")
+# A restriction can modify a subject in the same clause. Only break at known
+# boundaries, so "不要音乐和舞蹈" and "no hands or coffee" still exclude both.
+_OPTION = (r"(?:背景音乐|音乐|配乐|字幕|文字|标题|字卡|旁白|音效|声音|水印|商标|转场|"
+           r"人物|真人|模特|人脸|露脸|人(?:物)?出镜|人|手部|手指|手掌|手)")
+_ZH_MODIFIER = re.compile(
+    rf"(?:没有|不要|不加|不带|不需要|不用|别加|无|不(?=露脸))(?:出现|加|有)?(?:任何)?"
+    rf"({_OPTION}(?:(?:和|或|、|以及){_OPTION})*)(?=的|[.,;:!?。；：！？]|\s(?!和|或|、|以及)|$)"
+    r"|无(声|人(?!机|物|脸|像|影))(?!\s*(?:和|或|、|以及))"
+)
+_EN_MODIFIER = re.compile(r"\b(?:no|without) (?:people|faces|hands|music|sound|audio|captions|text)(?= (?:in|of|for) )")
 # These common English homonyms are editing instructions, not subjects.
 _AMBIGUOUS = re.compile(r"\b(?:negative|white|empty|blank|more|some|breathing|colour|color|parking|office) space\b"
                         r"|\b(?:space for|street address|trailer hitch|running time|pet peeve)\b")
 
 
+def expand_restrictions(text):
+    """Mark the end of an exclusion in the search text. Leave the user's words intact."""
+    def expand(m):
+        names = {"人": "人物", "手": "手部", "声": "声音"}
+        terms = re.split(r"和|或|、|以及", m[1] or m[2])
+        return "".join("不要" + names.get(term, term) + "," for term in terms)
+    return _ZH_MODIFIER.sub(expand, text)
+
+
 def concepts(text: str):
     positive, excluded = {}, set()
-    for clause in _CLAUSE.split(_AMBIGUOUS.sub(" ", normalize(text))):
+    text = _AMBIGUOUS.sub(" ", normalize(text))
+    text = _EN_MODIFIER.sub(r"\g<0>,", expand_restrictions(text))
+    for clause in _CLAUSE.split(text):
         if not clause.strip():
             continue
         negative = _NEGATIVE.search(clause)

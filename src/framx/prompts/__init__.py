@@ -3,7 +3,7 @@ import re
 
 from . import chinese
 from .formatting import settings
-from .library import Shot, concepts, normalize, rank, shots
+from .library import Shot, concepts, expand_restrictions, normalize, rank, shots
 
 _OPTOUT = re.compile(
     r"\b(?:no|skip|without|avoid|ignore|disable|(?:don't|do not|never) (?:use|add|search for|look up|fetch|find|suggest|include)) "
@@ -32,11 +32,11 @@ _LOCKED = re.compile(r"\b(?:locked off|locked (?:camera|shot)|camera locked|fixe
                      r"|固定(?:机位|镜头|相机)|静止镜头|(?:镜头|相机|机位)(?:固定|别动|不动)|不要(?:运镜|镜头移动|移动镜头)")
 _CONTINUOUS = re.compile(r"\b(?:(?:one|single) (?:continuous |unbroken )?(?:shot|take)|uncut|(?:no|without) (?:any )?cuts?|continuous shot)\b"
                          r"|一镜到底|单镜头|长镜头|不(?:要)?(?:切镜|剪辑|转场)|别切|不切")
-_SILENT = re.compile(r"\b(?:silent|mute|no (?:sound|audio)|without (?:sound|audio))\b|静音|无声|不要声音|不带声音")
+_SILENT = re.compile(r"\b(?:silent|mute|no (?:sound|audio)|without (?:sound|audio))\b|静音|无声|没有声音|不要声音|不带声音")
 _NO_MUSIC = re.compile(r"\b(?:no|without|avoid|skip|don't add|do not add) (?:[a-z ]{1,30} (?:and|or) )?(?:background )?(?:music|score|soundtrack)\b"
-                       r"|(?:不要(?:加)?|不需要|无|不加|不用|别加)(?:背景)?(?:音乐|配乐|bgm)")
+                       r"|(?:不要(?:加)?|不需要|没有|无|不加|不用|别加)(?:背景)?(?:音乐|配乐|bgm)")
 _NO_TEXT = re.compile(r"\b(?:no|without|avoid) (?:[a-z ]{1,30} (?:and|or) )?(?:on screen )?(?:text|titles?|captions?|subtitles?|type|words)\b"
-                      r"|(?:不要(?:加)?|不需要|无|别加|不加|不用|不放)(?:任何)?(?:文字|字幕|字卡|标题|字)")
+                      r"|(?:不要(?:加)?|不需要|没有|无|别加|不加|不用|不放)(?:任何)?(?:文字|字幕|字卡|标题|字)")
 _NEUTRAL = ("Establish the subject and one stable visual anchor.",
             "Let one visible change carry the action.",
             "Leave time to read the consequence.")
@@ -56,8 +56,7 @@ def _constraints(query, rules, timed):
         text = re.sub(r"\b(no|without|avoid) ((?:(?:logos?|text|titles?|captions?|cuts?|music|sound|voiceover|"
                       r"subtitles?|narration)(?:, *| (?:and|or) ))+)(?=[a-z])", lambda m:
                       re.sub(r", *| (?:or|and) ", ", no ", m[0]), text)
-        return re.sub(r"(?:不要|不加|别加|不用|无)(?:文字|字幕|标题|音乐|配乐|旁白|音效|水印|商标|转场)"
-                      r"(?:和|、|或|以及)", lambda m: m[0] + "不要", text)
+        return expand_restrictions(text)
     query = expand(query)
     defaults = expand(". ".join(map(normalize, rules)))
 

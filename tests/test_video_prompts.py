@@ -43,6 +43,7 @@ class TestVideoPrompts(IsolatedTestCase):
                  ("a documentary about cooking", "food-asmr"),
                  ("2001风格的宇宙飞船", "sci-fi-space"), ("an fpv flythrough", "drone-fpv"),
                  ("urban neon in heavy rain", "cyberpunk-city"), ("白天固定机位拍花开延时", "nature-timelapse"),
+                 ("A tram slips through a rainy city at midnight.", "cyberpunk-city"),
                  ("sneaker product ad with a 360 spin", "sneaker-360-turntable-studio"),
                  ("一瓶精华液，玻璃上有水珠", "frost-glass-serum-condensation-macro")]
         for query, expected in cases:
@@ -149,6 +150,31 @@ class TestVideoPrompts(IsolatedTestCase):
         query = "First-person skincare demo"
         self.assertEqual(prompts.search(query)["selected"], "pov-morning-skincare-drop")
         self.assertEqual(prompts.search(query, rules=["No people."])["selected"], "frost-glass-serum-condensation-macro")
+
+    def test_negative_modifiers_leave_the_subject_searchable(self):
+        for q, key, expected in (
+            ("做一段无声的腕表特写", "watch-drawer-slide", ["Keep it silent."]),
+            ("无声城市夜景", "cyberpunk-city", ["Keep it silent."]),
+            ("无人街道，深夜下雨", "cyberpunk-city", []),
+            ("没有配乐的巴黎街景", "paris", ["No music."]),
+            ("做一条没有字幕和配乐的雨夜街景", "cyberpunk-city", ["No music.", "No added text."]),
+            ("不要加音乐和字幕的巴黎街景", "paris", ["No music.", "No added text."]),
+            ("无人机航拍", "drone-fpv", []),
+        ):
+            with self.subTest(q=q):
+                plan = prompts.search(q)
+                self.assertEqual(plan["selected"], key)
+                self.assertEqual(plan["directions"], expected)
+                self.assertTrue(prompts.enhanced(plan).startswith(q))
+        for q, forbidden in (("没有人的第一人称护肤广告", {"people"}), ("没有人和手的护肤广告", {"people", "hands"}),
+                             ("不露脸的护肤自拍", {"faces"}), ("No people in a first person skincare demo", {"people"})):
+            with self.subTest(q=q):
+                plan = prompts.search(q)
+                self.assertTrue(plan["matches"])
+                for m in plan["matches"]:
+                    self.assertFalse(forbidden & library.shots()[m["id"]].visible)
+        for q in ("不要无人机和街道", "不要音乐和舞蹈", "不要音乐 和舞蹈", "不要旅行风景和城市镜头", "No people or coffee"):
+            self.assertFalse(prompts.search(q)["matches"], q)
 
     def test_schedule_and_manual_timing(self):
         for query in ("8-second night street, 9:16", "8 秒的城市夜景，竖版", "9:16的8s城市街景"):
