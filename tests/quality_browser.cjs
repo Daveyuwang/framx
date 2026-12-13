@@ -11,7 +11,7 @@ const file = path.join(tmp,"blind.html");
 (async () => {
   execFileSync("python",["-c",`
 import sys
-from eval.quality.ballot import Path, build, BRIEFS, digest
+from eval.quality.ballot import Path, build, BRIEFS, digest, write_page
 from eval.quality.models import save
 from eval.quality.screen import _ff
 root=Path(sys.argv[1])
@@ -29,8 +29,13 @@ for case in BRIEFS:
   checks[key]=dict(failure="",sha256=digest(p.read_bytes()))
 save(root/"checks.json",checks)
 assert build(root,root/"blind.html",seed=9)==1
+_ff("-f","lavfi","-i","testsrc2=duration=1:size=180x320:rate=24","-f","lavfi","-i","anullsrc=d=1",
+    "-c:v","libx264","-c:a","aac",root/"sample.mp4")
+write_page(root/"sound.html", dict(seed=3,arms=["bare","framx"],reversed=[1],sound=True,excluded=0,
+           rows=[dict(case="01",brief="Assembly test",reels=["sample.mp4","sample.mp4"])]))
 `,tmp]);
-  const browser = await chromium.launch({channel:"chrome"});
+  // Keep audio tracks enabled with a clock even on headless Macs without an output device.
+  const browser = await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
   const errors=[];
   try {
     for(const width of [390,1440]){
@@ -64,6 +69,19 @@ assert build(root,root/"blind.html",seed=9)==1
       assert.equal(data.votes[0].case,"01");
       assert.equal(data.votes.length,1);
       assert.equal(data.kind,"human");
+      await p.goto(pathToFileURL(path.join(tmp,"sound.html")).href);
+      assert.equal(await p.locator("video:visible").count(),1);
+      assert.equal(await p.locator("video:visible").evaluate(v=>v.muted),false);
+      await p.locator("#play").click();
+      await p.waitForFunction(()=>document.querySelector("video").ended);
+      assert.ok(await p.locator("#a").isDisabled());
+      await p.locator("#takes button").nth(1).click();
+      assert.equal(await p.locator("video:visible").getAttribute("aria-label"),"B");
+      await p.locator("#play").click();
+      await p.waitForFunction(()=>!document.getElementById("a").disabled);
+      await p.locator("#a").click();
+      await p.locator("#next").click();
+      assert.match(await p.locator("#totals").innerText(),/framx 0.4.0 1/);
       await ctx.close();
     }
     assert.deepEqual(errors,[]);

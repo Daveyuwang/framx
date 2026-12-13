@@ -38,7 +38,8 @@ figcaption{font-size:14px;font-weight:700;margin-bottom:8px}
 #ballot{margin-top:22px;border-top:1px solid var(--rule);padding:22px 0}
 #question{font-size:18px;font-weight:620;margin:0 0 13px}
 .choices{gap:8px;flex-wrap:wrap}
-.choices button{flex:1;max-width:170px}
+.choices>button{flex:1;max-width:170px}
+nav button{white-space:nowrap}
 #next,.choices button[aria-pressed=true],#save{background:var(--text);color:var(--bg);border-color:var(--text)}
 #next:not(:disabled):hover,#save:hover{opacity:.86}
 .status{margin-top:14px;justify-content:space-between;flex-wrap:wrap;font-size:13px}
@@ -53,9 +54,16 @@ main{width:100%;padding:0 16px 22px}header{padding:8px 0;gap:8px}
 .stage{grid-template-columns:1fr;gap:10px;margin:14px 0}figcaption{margin:0;font-size:12px}
 video{max-height:26vh;object-fit:contain}.row{gap:8px}#time{min-width:64px;font-size:12px}
 h1{font-size:18px;margin:15px 0 7px}.muted,.status{font-size:13px}
+th,td{padding:9px 5px;font-size:13px;overflow-wrap:anywhere}
 .choices button{padding:8px}nav{flex-basis:100%;justify-content:flex-end}nav button{max-width:48%}
 #ballot{margin:10px 0 0;padding:12px 0}#question{font-size:15px;margin:0 0 8px}
 }
+.sound .stage{display:block;margin:8px 0 14px}
+.sound figcaption{display:none}
+.sound video{object-fit:contain;height:min(48vh,580px);max-height:none;aspect-ratio:auto}
+#takes{display:flex;gap:8px;margin:12px 0 0}
+#takes button{min-width:86px}
+#takes [aria-pressed=true]{background:var(--text);color:var(--panel)}
 </style>
 </head>
 <body>
@@ -64,6 +72,7 @@ h1{font-size:18px;margin:15px 0 7px}.muted,.status{font-size:13px}
 <section id="pair">
   <h1 id="brief"></h1>
   <p class="muted" id="guide"></p>
+  <div id="takes" hidden><button></button><button></button></div>
   <div class="stage">
     <figure><figcaption>A</figcaption><video muted playsinline preload="auto" aria-label="A"></video></figure>
     <figure><figcaption>B</figcaption><video muted playsinline preload="auto" aria-label="B"></video></figure>
@@ -101,17 +110,34 @@ const data=__BALLOT__;
 const $=id=>document.getElementById(id);
 const all=s=>Array.from(document.querySelectorAll(s));
 const videos=all("video"), choices=all("[data-pick]");
-let en=false, index=0, playing=false, serial=0, reveal=false, error=false;
+let en=false, index=0, playing=false, serial=0, reveal=false, error=false, active=0;
 const votes=data.rows.map(()=>null), watched=data.rows.map(()=>false);
+const played=data.rows.map(()=>[false,false]);
+const takes=all("#takes button");
+const players=()=>data.sound?[videos[active]]:videos;
+if(data.sound){
+  document.body.classList.add("sound");
+  $("takes").hidden=false;
+  videos.forEach(v=>{v.muted=false});
+  takes.forEach((button,j)=>button.onclick=()=>{
+    if(j!==active){stop();active=j;state();progress()}
+  });
+}
 const t=(zh,english)=>en?english:zh;
 const show=(k,s)=>{$(k).textContent=s};
-const arm=k=>({base:t("原始版","Base"),full:t("检索加增强","Full"),timing:t("仅节奏","Timing"),match:t("仅检索","Match")})[k];
+const arm=k=>({base:t("原始版","Base"),full:t("检索加增强","Full"),timing:t("仅节奏","Timing"),match:t("仅检索","Match"),
+  bare:t("仅 Claude Code","Claude Code alone"),framx:t("搭配 framx 0.4.0","With framx 0.4.0")})[k];
 const identity=(i,p)=>p===2?"tie":data.arms[p^data.reversed[i]];
 function state(){
-  const end=videos.every(v=>v.ended);
-  $("play").disabled=error||videos.some(v=>v.readyState<2);
+  if(data.sound) takes.forEach((button,j)=>{
+    button.setAttribute("aria-pressed",String(j===active));
+    button.textContent="AB"[j]+(played[index][j]?t(" 已看完"," Watched"):"");
+    videos[j].parentElement.hidden=j!==active;
+  });
+  const end=players().every(v=>v.ended);
+  $("play").disabled=error||players().some(v=>v.readyState<2);
   $("play").classList.toggle("playing",playing);
-  show("play",playing?t("暂停","Pause"):end?t("重播","Replay"):t("同步播放","Play both"));
+  show("play",playing?t("暂停","Pause"):end?t("重播","Replay"):data.sound?t("播放 ","Play ")+"AB"[active]:t("同步播放","Play both"));
   for(const b of choices){
     b.disabled=!watched[index];
     b.setAttribute("aria-pressed",String(votes[index]===Number(b.dataset.pick)));
@@ -121,6 +147,7 @@ function state(){
   show("next",index===data.rows.length-1?t("揭晓版本","Reveal"):t("下一组","Next pair"));
   show("hint",error?t("播放失败，请用 Chrome 或 Safari 打开。","Playback failed. Open this file in Chrome or Safari."):
     watched[index]?t("可以重播，也可以修改选择。","Replay or change your vote before revealing the versions."):
+    data.sound&&played[index][active]?t("切换到另一版，看完后再选。","Switch to the other film and watch it before voting."):
     t("看完两条片子再选。按空格键播放或暂停。","Watch both clips before voting. Space plays or pauses."));
 }
 function labels(){
@@ -129,7 +156,8 @@ function labels(){
   show("language",en?"中文":"English");
   document.title="framx | "+$("label").textContent;
   show("count",(index+1)+" / "+data.rows.length);
-  show("guide",t("两版都只有 6 秒，没有声音。留意画面是否符合描述，动作是否连贯，结尾是否到位。","Two silent six-second films. Consider how each fits the brief, how the motion reads and how the ending feels."));
+  show("guide",data.sound?t("分别播放 A 和 B，听原声、看剪辑，再选更符合要求的一版。","Play A and B separately with sound. Judge which edit better serves the brief."):
+    t("两版都只有 6 秒，没有声音。留意画面是否符合描述，动作是否连贯，结尾是否到位。","Two silent six-second films. Consider how each fits the brief, how the motion reads and how the ending feels."));
   show("question",t("你会交付哪一版？","Which would you deliver?"));
   show("a",t("选 A","Choose A"));show("b",t("选 B","Choose B"));show("tie",t("不分高下","Tie"));
   show("privacy",t("选择仅保留在本页，刷新会清空。","Votes stay on this page. Refreshing clears them."));
@@ -137,9 +165,10 @@ function labels(){
   if(reveal)results();else state();
 }
 function progress(){
-  const time=Math.min(...videos.map(v=>v.currentTime));
-  $("progress").style.width=(time/6*100)+"%";
-  show("time",time.toFixed(1)+" / 6.0 s");
+  const time=Math.min(...players().map(v=>v.currentTime));
+  const duration=players()[0].duration;
+  $("progress").style.width=(duration?time/duration*100:0)+"%";
+  show("time",time.toFixed(1)+" / "+(duration?duration.toFixed(1):"…")+" s");
 }
 function stop(){
   playing=false;
@@ -150,8 +179,9 @@ function stop(){
 function tick(n){
   if(!playing||n!==serial)return;
   progress();
-  if(videos.every(v=>v.ended)){
-    watched[index]=true;
+  if(players().every(v=>v.ended)){
+    played[index][active]=true;
+    watched[index]=!data.sound||played[index].every(Boolean);
     stop();
     return;
   }
@@ -160,19 +190,19 @@ function tick(n){
 async function toggle(){
   if($("play").disabled||reveal)return;
   if(playing){stop();return}
-  if(videos.every(v=>v.ended))videos.forEach(v=>{v.currentTime=0});
+  if(players().every(v=>v.ended))players().forEach(v=>{v.currentTime=0});
   const n=++serial;
   playing=true;
   state();
   try {
-    await Promise.all(videos.filter(v=>!v.ended).map(v=>v.play()));
+    await Promise.all(players().filter(v=>!v.ended).map(v=>v.play()));
     tick(n);
   }catch{
     if(n===serial){error=true;stop()}
   }
 }
 function load(i){
-  stop();index=i;error=false;
+  stop();index=i;error=false;active=0;
   const row=data.rows[i];
   show("brief",row.brief);
   videos.forEach((v,j)=>{v.src=row.reels[j];v.load()});
@@ -204,12 +234,12 @@ function results(){
   }));
 }
 videos.forEach(v=>{
-  v.addEventListener("loadeddata",state);
+  v.addEventListener("loadeddata",()=>{state();progress()});
   v.addEventListener("error",()=>{error=true;stop()});
   v.addEventListener("seeking",()=>{
     if(!watched[index]&&v.currentTime>0.1){stop();videos.forEach(x=>{x.currentTime=0})}
   });
-  v.addEventListener("ended",()=>{if(videos.every(m=>m.ended))tick(serial)});
+  v.addEventListener("ended",()=>{if(players().includes(v))tick(serial)});
 });
 $("play").onclick=toggle;
 $("language").onclick=()=>{en=!en;labels()};
