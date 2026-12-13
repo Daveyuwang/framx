@@ -24,6 +24,12 @@ export const TRANSITIONS = [
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 const ICONS = {
+  mark: '<path fill="currentColor" stroke="none" d="M2 1h13l-2.4 3.6H2zM2 6.6h9.2l-2.4 3.6H5.6V15H2z"/>',
+  previous: '<path d="M3 3v10m10-10L6 8l7 5z"/>',
+  next: '<path d="M13 3v10M3 3l7 5-7 5z"/>',
+  expand: '<path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/>',
+  collapse: '<path d="M6 2v4H2m12 0h-4V2m0 12v-4h4M2 10h4v4"/>',
+  search: '<circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.3 10.3l4 4"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
   check: '<path d="M3.5 8.5l3 3 6-7"/>',
   send: '<path d="M2.5 8h10M9 4l4 4-4 4"/>',
@@ -40,6 +46,16 @@ const ICONS = {
   film: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M5.5 3v10M10.5 3v10M2.5 8h11"/>',
   redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
   undo: '<path d="M3.5 6.5A5 5 0 1 1 3 10"/><path d="M3 3v3.5h3.5"/>',
+  history: '<path d="M2 7a6 6 0 1 1 1.2 4.7M2 3.5V7h3.5M8 5v3l2 1.5"/>',
+  bulb: '<path d="M6 12h4m-3 2h2M5.5 10C5.5 8.8 3.7 8 3.7 5.9a4.3 4.3 0 0 1 8.6 0c0 2.1-1.8 2.9-1.8 4.1"/>',
+  appearance: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.6"/><path d="M5 14h6M8 12v2M8 3v8"/><path fill="currentColor" stroke="none" d="M8 3h6v8H8z"/>',
+  agents: '<rect x="2" y="4.5" width="12" height="9" rx="2.5"/><path d="M8 2v2M5.7 8.5v1m4.6-1v1"/>',
+  cloud: '<path d="M4.5 12.5a3 3 0 0 1-.4-6 4.3 4.3 0 0 1 8.4.6 2.7 2.7 0 0 1-.3 5.4z"/>',
+  storage: '<path d="M1.5 9 3.4 3h9.2l1.9 6"/><rect x="1.5" y="8.6" width="13" height="4.7" rx="1.2"/><path d="M4.5 11h.1M7.2 11h.1"/>',
+  effort: '<path d="M2 13v-2m4 2V8m4 5V5m4 8V2"/>',
+  refresh: '<path d="M13 3v4H9M3 13V9h4M3 5a5.5 5.5 0 0 1 10 1m0 5a5.5 5.5 0 0 1-10-1"/>',
+  chevron: '<path d="m5.8 3.8 4.2 4.2-4.2 4.2"/>',
+  waveform: '<path d="M2 7v2m3-5v8m3-10v12m3-9v6m3-4v2"/>',
   bookmark: '<path d="M4.2 2.5h7.6v11l-3.8-2.5-3.8 2.5z"/>',
 };
 
@@ -128,16 +144,13 @@ export const go = (hash) => { location.hash = hash; };
 export function topbar({ nav, crumb, actions = [] }) {
   const links = [
     ["#/", "Home", "home"],
-    ["#/remembers", "What framx remembers", "remembers"],
+    ["#/remembers", "Memory", "remembers"],
     ["#/settings", "Settings", "settings"],
   ];
   $("top").replaceChildren(
-    h("a", { class: "brand", href: "#/", "aria-label": "framx home" }, "framx"),
+    h("a", { class: "brand", href: "#/", "aria-label": "framx home" }, icon("mark"), "framx"),
     crumb ? h("div", { class: "crumb" }, crumb) : h("nav", { class: "nav", "aria-label": "Main" }, links.map(([href, text, id]) =>
-      h("a", { href, "aria-current": nav === id ? "page" : null, "aria-label": id === "remembers" ? text : null },
-        id === "remembers"
-          ? [h("span", { class: "long" }, text), h("span", { class: "short", "aria-hidden": "true" }, "Remembers")]
-          : text))),
+      h("a", { href, "aria-current": nav === id ? "page" : null }, text))),
     h("div", { class: "actions" }, actions),
   );
 }

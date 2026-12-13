@@ -1,0 +1,771 @@
+{
+  "c00": {
+    "source": 5,
+    "task": "mute",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      95,
+      181
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "unknown",
+      "no_aac": "unknown",
+      "no_alignment": "false_alarm",
+      "no_window": "unknown",
+      "chronological": "unknown",
+      "all_frames": "clean"
+    }
+  },
+  "c01": {
+    "source": 2,
+    "task": "gain",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      107,
+      183
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c02": {
+    "source": 1,
+    "task": "mute",
+    "onset": 5.458333333333333,
+    "track": "mix",
+    "wall_ms": [
+      126,
+      218
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "miss",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      5.458333333333333,
+      3.3983333333333325,
+      0.9983333333333331
+    ]
+  },
+  "c03": {
+    "source": 0,
+    "task": "flash",
+    "onset": null,
+    "track": "picture",
+    "wall_ms": [
+      165,
+      210
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c04": {
+    "source": 2,
+    "task": "flash",
+    "onset": 6.208333333333333,
+    "track": "picture",
+    "wall_ms": [
+      108,
+      189
+    ],
+    "arms": {
+      "sampled": "miss",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "miss",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      6.208333333333333,
+      3.499999999999999,
+      1.0
+    ]
+  },
+  "c05": {
+    "source": 3,
+    "task": "mute",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      97,
+      188
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "false_alarm",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c06": {
+    "source": 4,
+    "task": "mute",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      102,
+      179
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "false_alarm",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c07": {
+    "source": 4,
+    "task": "gain",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      137,
+      213
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c08": {
+    "source": 3,
+    "task": "gain",
+    "onset": 5.458333333333333,
+    "track": "mix",
+    "wall_ms": [
+      103,
+      197
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      5.458333333333333,
+      3.498333333333333,
+      0.9983333333333331
+    ]
+  },
+  "c09": {
+    "source": 3,
+    "task": "mute",
+    "onset": 7.208333333333333,
+    "track": "mix",
+    "wall_ms": [
+      107,
+      204
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "miss",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      7.208333333333333,
+      2.008333333333332,
+      1.0083333333333329
+    ]
+  },
+  "c10": {
+    "source": 0,
+    "task": "gain",
+    "onset": 7.125,
+    "track": "mix",
+    "wall_ms": [
+      178,
+      217
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      7.125,
+      3.505,
+      1.005
+    ]
+  },
+  "c11": {
+    "source": 5,
+    "task": "gain",
+    "onset": 5.875,
+    "track": "mix",
+    "wall_ms": [
+      104,
+      197
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      5.875,
+      3.5149999999999997,
+      1.0149999999999997
+    ]
+  },
+  "c12": {
+    "source": 0,
+    "task": "mute",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      154,
+      195
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "false_alarm",
+      "no_alignment": "false_alarm",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c13": {
+    "source": 5,
+    "task": "flash",
+    "onset": 6.583333333333333,
+    "track": "picture",
+    "wall_ms": [
+      94,
+      187
+    ],
+    "arms": {
+      "sampled": "miss",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "miss",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      6.583333333333333,
+      3.499999999999999,
+      1.0
+    ]
+  },
+  "c14": {
+    "source": 0,
+    "task": "mute",
+    "onset": 7.041666666666667,
+    "track": "mix",
+    "wall_ms": [
+      158,
+      223
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "miss",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      7.041666666666667,
+      2.001666666666668,
+      1.001666666666667
+    ]
+  },
+  "c15": {
+    "source": 3,
+    "task": "flash",
+    "onset": null,
+    "track": "picture",
+    "wall_ms": [
+      104,
+      194
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c16": {
+    "source": 1,
+    "task": "flash",
+    "onset": 7.375,
+    "track": "picture",
+    "wall_ms": [
+      148,
+      208
+    ],
+    "arms": {
+      "sampled": "miss",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "miss",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      7.375,
+      3.5,
+      1.0
+    ]
+  },
+  "c17": {
+    "source": 0,
+    "task": "flash",
+    "onset": 5.375,
+    "track": "picture",
+    "wall_ms": [
+      162,
+      231
+    ],
+    "arms": {
+      "sampled": "miss",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "miss",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      5.375,
+      3.5,
+      1.0
+    ]
+  },
+  "c18": {
+    "source": 3,
+    "task": "gain",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      119,
+      204
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c19": {
+    "source": 2,
+    "task": "mute",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      104,
+      181
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "false_alarm",
+      "no_alignment": "false_alarm",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c20": {
+    "source": 5,
+    "task": "flash",
+    "onset": null,
+    "track": "picture",
+    "wall_ms": [
+      92,
+      185
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c21": {
+    "source": 2,
+    "task": "gain",
+    "onset": 5.208333333333333,
+    "track": "mix",
+    "wall_ms": [
+      115,
+      192
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      5.208333333333333,
+      3.508333333333333,
+      1.0083333333333329
+    ]
+  },
+  "c22": {
+    "source": 3,
+    "task": "flash",
+    "onset": 7.0,
+    "track": "picture",
+    "wall_ms": [
+      101,
+      190
+    ],
+    "arms": {
+      "sampled": "miss",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "miss",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      7.0,
+      3.5,
+      1.0
+    ]
+  },
+  "c23": {
+    "source": 5,
+    "task": "gain",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      89,
+      183
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c24": {
+    "source": 1,
+    "task": "mute",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      122,
+      189
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "false_alarm",
+      "no_aac": "false_alarm",
+      "no_alignment": "false_alarm",
+      "no_window": "false_alarm",
+      "chronological": "false_alarm",
+      "all_frames": "clean"
+    }
+  },
+  "c25": {
+    "source": 1,
+    "task": "flash",
+    "onset": null,
+    "track": "picture",
+    "wall_ms": [
+      129,
+      199
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c26": {
+    "source": 1,
+    "task": "gain",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      136,
+      197
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c27": {
+    "source": 4,
+    "task": "flash",
+    "onset": 6.208333333333333,
+    "track": "picture",
+    "wall_ms": [
+      133,
+      211
+    ],
+    "arms": {
+      "sampled": "miss",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "miss",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      6.208333333333333,
+      3.499999999999999,
+      1.0
+    ]
+  },
+  "c28": {
+    "source": 4,
+    "task": "flash",
+    "onset": null,
+    "track": "picture",
+    "wall_ms": [
+      119,
+      212
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c29": {
+    "source": 2,
+    "task": "flash",
+    "onset": null,
+    "track": "picture",
+    "wall_ms": [
+      111,
+      183
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c30": {
+    "source": 4,
+    "task": "mute",
+    "onset": 6.75,
+    "track": "mix",
+    "wall_ms": [
+      124,
+      190
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "miss",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      6.75,
+      2.01,
+      1.0099999999999998
+    ]
+  },
+  "c31": {
+    "source": 0,
+    "task": "gain",
+    "onset": null,
+    "track": "mix",
+    "wall_ms": [
+      183,
+      235
+    ],
+    "arms": {
+      "sampled": "clean",
+      "framx": "clean",
+      "no_aac": "clean",
+      "no_alignment": "clean",
+      "no_window": "clean",
+      "chronological": "clean",
+      "all_frames": "clean"
+    }
+  },
+  "c32": {
+    "source": 4,
+    "task": "gain",
+    "onset": 6.541666666666667,
+    "track": "mix",
+    "wall_ms": [
+      123,
+      220
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      6.541666666666667,
+      3.501666666666668,
+      1.001666666666667
+    ]
+  },
+  "c33": {
+    "source": 1,
+    "task": "gain",
+    "onset": 6.625,
+    "track": "mix",
+    "wall_ms": [
+      142,
+      219
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "hit",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      6.625,
+      3.505,
+      1.005
+    ]
+  },
+  "c34": {
+    "source": 5,
+    "task": "mute",
+    "onset": 6.666666666666667,
+    "track": "mix",
+    "wall_ms": [
+      103,
+      199
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "unknown",
+      "no_aac": "unknown",
+      "no_alignment": "miss",
+      "no_window": "unknown",
+      "chronological": "unknown",
+      "all_frames": "hit"
+    }
+  },
+  "c35": {
+    "source": 2,
+    "task": "mute",
+    "onset": 6.375,
+    "track": "mix",
+    "wall_ms": [
+      108,
+      202
+    ],
+    "arms": {
+      "sampled": "hit",
+      "framx": "hit",
+      "no_aac": "hit",
+      "no_alignment": "miss",
+      "no_window": "hit",
+      "chronological": "hit",
+      "all_frames": "hit"
+    },
+    "arrival_s": [
+      6.375,
+      1.995,
+      0.9950000000000001
+    ]
+  }
+}

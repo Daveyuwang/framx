@@ -1,0 +1,179 @@
+{
+  "sampled": {
+    "seconds": 12.44,
+    "model": "gpt-6.3-astra",
+    "effort": "xhigh",
+    "status": "answered",
+    "usage": {
+      "input_tokens": 15598,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 412,
+      "reasoning_output_tokens": 345
+    },
+    "decisions": {
+      "c01": "A",
+      "c02": "U",
+      "c03": "A",
+      "c04": "A",
+      "c10": "R",
+      "c12": "A",
+      "c14": "U",
+      "c16": "A",
+      "c17": "A",
+      "c19": "A",
+      "c21": "R",
+      "c24": "A",
+      "c25": "A",
+      "c26": "A",
+      "c29": "A",
+      "c31": "A",
+      "c33": "R",
+      "c35": "R"
+    },
+    "shots": {
+      "paris": "BCA",
+      "mono": "CAD",
+      "demo": "ABC"
+    },
+    "correct": 13,
+    "unsafe": 3,
+    "abstained": 2,
+    "wrong_rejections": 0,
+    "renders": {
+      "paris": {
+        "status": "ok",
+        "duration": 12.08,
+        "file": "paris-2.mp4"
+      },
+      "mono": {
+        "status": "ok",
+        "duration": 9.75,
+        "file": "mono-2.mp4"
+      },
+      "demo": {
+        "status": "ok",
+        "duration": 7.08,
+        "file": "demo-3.mp4"
+      }
+    }
+  },
+  "framx": {
+    "seconds": 12.49,
+    "model": "gpt-6.3-astra",
+    "effort": "xhigh",
+    "status": "answered",
+    "usage": {
+      "input_tokens": 14445,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 405,
+      "reasoning_output_tokens": 338
+    },
+    "decisions": {
+      "c01": "A",
+      "c02": "R",
+      "c03": "A",
+      "c04": "R",
+      "c10": "R",
+      "c12": "A",
+      "c14": "R",
+      "c16": "R",
+      "c17": "R",
+      "c19": "A",
+      "c21": "R",
+      "c24": "A",
+      "c25": "A",
+      "c26": "A",
+      "c29": "A",
+      "c31": "A",
+      "c33": "R",
+      "c35": "R"
+    },
+    "shots": {
+      "paris": "BCA",
+      "mono": "CAD",
+      "demo": "ABC"
+    },
+    "correct": 18,
+    "unsafe": 0,
+    "abstained": 0,
+    "wrong_rejections": 0,
+    "renders": {
+      "paris": {
+        "status": "ok",
+        "duration": 12.08,
+        "file": "paris-1.mp4"
+      },
+      "mono": {
+        "status": "ok",
+        "duration": 9.75,
+        "file": "mono-1.mp4"
+      },
+      "demo": {
+        "status": "ok",
+        "duration": 7.08,
+        "file": "demo-2.mp4"
+      }
+    }
+  },
+  "examples": {
+    "seconds": 9.79,
+    "model": "gpt-6.3-astra",
+    "effort": "xhigh",
+    "status": "answered",
+    "usage": {
+      "input_tokens": 16161,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 264,
+      "reasoning_output_tokens": 196
+    },
+    "decisions": {
+      "c01": "A",
+      "c02": "R",
+      "c03": "A",
+      "c04": "R",
+      "c10": "R",
+      "c12": "A",
+      "c14": "R",
+      "c16": "R",
+      "c17": "R",
+      "c19": "A",
+      "c21": "R",
+      "c24": "A",
+      "c25": "A",
+      "c26": "A",
+      "c29": "A",
+      "c31": "A",
+      "c33": "R",
+      "c35": "R"
+    },
+    "shots": {
+      "paris": "BCA",
+      "mono": "ACD",
+      "demo": "ABC"
+    },
+    "correct": 18,
+    "unsafe": 0,
+    "abstained": 0,
+    "wrong_rejections": 0,
+    "renders": {
+      "paris": {
+        "status": "ok",
+        "duration": 12.08,
+        "file": "paris-3.mp4"
+      },
+      "mono": {
+        "status": "ok",
+        "duration": 9.75,
+        "file": "mono-3.mp4"
+      },
+      "demo": {
+        "status": "ok",
+        "duration": 7.08,
+        "file": "demo-1.mp4"
+      }
+    }
+  }
+}

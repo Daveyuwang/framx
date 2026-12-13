@@ -119,12 +119,90 @@ class TestMCPProtocol(IsolatedTestCase):
 
         asyncio.run(run())
 
+    def test_diff_video_returns_full_verdict_and_structured_evidence(self):
+        original = _make_clip(self.root)
+        async def run():
+            async with Client(server.mcp) as client:
+                args = {"before": str(original), "after": str(original),
+                        "rules": {"version": 1, "require": [{"op": "duration_under", "seconds": 0.5}]}}
+                result = await client.call_tool("diff_video", args)
+                self.assertIn("Verification fail", result.content[0].text)
+                self.assertEqual(result.structured_content["verification"], "fail")
+                self.assertEqual(result.structured_content["total_changes"], 0)
+                args["rules"]["require"] = [{"op": "change_within", "track": "picture", "window_s": [0, 1]}]
+                result = await client.call_tool("diff_video", args)
+                self.assertEqual(result.structured_content["verification"], "fail")
+                self.assertEqual(result.structured_content["first_review"]["side"], "both")
+        asyncio.run(run())
+
+    def test_creative_tools_for_a_brief(self):
+        async def run():
+            async with Client(server.mcp) as client:
+                for brief, expected, absent in (("巴黎街景", "Poly Haven", "NASA"), ("spacecraft", "NASA", "Poly Haven")):
+                    result = await client.call_tool("creative_tools", {"brief": brief})
+                    self.assertIn(expected, result.content[0].text)
+                    self.assertIn("Blender", result.content[0].text)
+                    self.assertNotIn(absent, result.content[0].text)
+                args = {"brief": "cinematic Paris street", "examples": False}
+                output = (await client.call_tool("creative_tools", args)).content[0].text
+                self.assertIn("Blender", output)
+                self.assertNotIn("Optional example", output)
+                self.assertNotIn("video-prompts", output)
+        asyncio.run(run())
+
+    def test_agent_controls_use_saved_state_without_opening_a_browser(self):
+        output = _make_clip(self.root)
+        rule = fb.remember("Hold the reaction", "YouTube", confirmed=True)
+        run = runs.new_run("claude", None, "Opening", None, None, None, str(output))
+        run.set(status="done")
+        async def exercise():
+            async with Client(server.mcp) as client:
+                async def call(tool, **args):
+                    result = await client.call_tool(tool, args)
+                    self.assertFalse(result.is_error, result.content)
+                    self.assertEqual(len(result.content), 1)
+                    return json.loads(result.content[0].text)
+
+                change = await call("settings", agent="claude", model="claude-opus-5-5", effort="max",
+                                    default_agent="codex", appearance="light", access="own")
+                self.assertEqual(change["default_agent"], "codex")
+                self.assertEqual(change["effort"], "max")
+                self.assertEqual(change["from"], "framx")
+                brief = await call("settings", agent="claude")
+                self.assertLess(len(json.dumps(brief)), 150)
+                self.assertNotIn("presets", brief)
+                choices = await call("settings", agent="claude", choices=True)
+                self.assertEqual(choices["presets"], ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+                self.assertIn("max", choices["levels"])
+                self.assertTrue((await client.call_tool("settings", {"effort": "high"})).is_error)
+                self.assertTrue((await client.call_tool("app", {"action": "inspect", "page": "../secret"})).is_error)
+                self.assertEqual((await call("app", action="inspect", page="settings"))["agents"]["claude"]["effort"], "max")
+                cid = runs.uid(output)
+                for page in ("library", "new", "settings/appearance", "settings/cloud", "settings/storage",
+                             "memory", "memory/references", "memory/suggestions", "memory/activity", "run/" + run.id,
+                             "review/" + cid, "clip/" + cid, "clip/" + cid + "/checks", "clip/" + cid + "/settings",
+                             "clip/" + cid + "/assistant"):
+                    data = await call("app", action="inspect", page=page)
+                    self.assertNotIn(server.the_app().key, json.dumps(data))
+                saved = await call("app", action="inspect", page="memory/saved")
+                row = next(r for r in saved["items"] if r["id"] == rule["id"])
+                args = dict(action="pause", page="memory/saved", item=row["id"], version=row["version"])
+                self.assertTrue((await call("app", **args))["saved"])
+                self.assertTrue((await client.call_tool("app", args)).is_error)
+                self.assertTrue(fb.profile()["rules"][0]["paused"])
+                self.assertIsNone(server.the_app().server)
+        asyncio.run(exercise())
+        cli_result = subprocess.check_output([sys.executable, "-m", "framx", "settings", "--agent", "claude"], text=True)
+        self.assertEqual(json.loads(cli_result)["effort"], "max")
+        page = subprocess.check_output([sys.executable, "-m", "framx", "app", "--page", "settings/appearance", "--inspect"], text=True)
+        self.assertEqual(json.loads(page), {"appearance": "light"})
+
     def test_every_tool_is_also_a_framx_command(self):
         async def run():
             async with Client(server.mcp) as client:
                 return [t.name for t in (await client.list_tools()).tools
                         if ((t.meta or {}).get("ui") or {}).get("visibility") != ["app"]]
-        names = {"index_video": "index", "check_video": "check", "plan_cuts": "plan"}
+        names = {"index_video": "index", "check_video": "check", "plan_cuts": "plan", "diff_video": "diff"}
         usage = subprocess.run([sys.executable, "-m", "framx", "--help"], capture_output=True, text=True, check=True).stdout
         commands = set(usage[usage.index("{") + 1:usage.index("}")].split(","))
         self.assertEqual([t for t in asyncio.run(run()) if names.get(t, t.replace("_", "-")) not in commands], [])
@@ -388,6 +466,32 @@ class TestMCPProtocol(IsolatedTestCase):
             asyncio.run(run())
             transcribe.assert_called_once()
 
+    def test_learn_rules_discovery_preview_save_and_reuse(self):
+        for i in range(2):
+            fb.log(dict(output=f"/tmp/clip{i}.mp4", source=f"/tmp/input{i}.mov", purpose="LinkedIn",
+                        before={"cuts": [[0, 35]]}, ops=[dict(op="drop", s=0, text="Hello")]))
+        fb.mark_seen(["e1", "e2"])
+
+        async def run():
+            async with Client(server.mcp) as client:
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                schema = tools["learn_rules"].input_schema
+                self.assertFalse(schema["properties"]["save"]["default"])
+                args = {"purpose": "LinkedIn"}
+                result = await client.call_tool("learn_rules", args)
+                self.assertEqual(result.structured_content["rules"][0]["reviews"], ["e1", "e2"])
+                self.assertFalse(fb.profile()["rules"])
+                result = await client.call_tool("learn_rules", {**args, "save": True})
+                self.assertTrue(result.structured_content["saved"])
+                self.assertFalse((await client.call_tool("learn_rules", {**args, "save": True})).structured_content["saved"])
+                semantic = {**args, "rule": "Stay with the speaker", "save": True}
+                self.assertTrue((await client.call_tool("learn_rules", {**semantic, "reviews": ["e9"]})).is_error)
+                result = await client.call_tool("learn_rules", {**semantic, "reviews": ["e1", "e2"]})
+                self.assertEqual(result.structured_content["rules"][0]["status"], "active")
+                self.assertIn(semantic["rule"], (await client.call_tool("profile", args)).content[0].text)
+                self.assertNotIn(semantic["rule"], fb.confirmed_guidance("LinkedIn"))
+        asyncio.run(run())
+
     def test_proposal_server_restricts_catalog_and_dispatch(self):
         clip = _make_clip(self.root)
         movie = clip.read_bytes()
@@ -397,7 +501,7 @@ class TestMCPProtocol(IsolatedTestCase):
         entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["framx"]
         env = entry["environment"]
         disabled = set(env["FRAMX_DISABLED_TOOLS"].split(","))
-        self.assertTrue({"render", "remember", "framx_app_action"} <= disabled)
+        self.assertTrue({"render", "remember", "learn_rules", "framx_app_action", "app", "settings"} <= disabled)
 
         async def run():
             async with Client(StdioServerParameters(command=entry["command"][0], args=entry["command"][1:],
@@ -406,7 +510,8 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertTrue(names.isdisjoint(disabled))
                 self.assertIn("profile", names)
                 rpc = client.session._dispatcher.send_raw_request
-                for name, args in (("render", {"output": str(clip)}),
+                for name, args in (("settings", {"access": "full"}), ("render", {"output": str(clip)}),
+                                   ("learn_rules", {"purpose": "YouTube", "save": True}),
                                    ("framx_app_action", {"action": "forget", "id": rule["id"]})):
                     with self.assertRaisesRegex(MCPError, "disabled"):
                         await rpc("tools/call", {"name": name, "arguments": args, "_meta": {
@@ -670,6 +775,26 @@ class TestMCPProtocol(IsolatedTestCase):
                 sel = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
                 self.assertNotIn("frames", sel.structured_content)
+                for ok in (True, False):
+                    def signal(url):
+                        from urllib.parse import parse_qs, urlsplit
+                        endpoint, key = server._review_endpoint(url, "opened")
+                        if ok:
+                            ticket = parse_qs(urlsplit(url).query)["launch"][0]
+                            httpx.post(endpoint, headers={"X-Framx-Key": key}, json={"ticket": ticket},
+                                       trust_env=False).raise_for_status()
+                        return ok
+
+                    with mock.patch("framx.app.open_page", side_effect=signal) as launch:
+                        opened = await client.call_tool("framx_app_action", {"action": "open", "video": str(clip)})
+                        self.assertEqual(opened.structured_content, {"opened": ok, "editor_url": sel.structured_content["editor_url"]})
+                        launch.assert_called_once()
+                        self.assertIn("&launch=", launch.call_args.args[0])
+                        self.assertNotIn("launch=", opened.structured_content["editor_url"])
+                with mock.patch("framx.app.open_page") as launch:
+                    bad = await client.call_tool("framx_app_action", {"action": "open", "video": "https://example.invalid"})
+                    self.assertTrue(bad.is_error)
+                    launch.assert_not_called()
                 scrub = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip), "scrub": True})
                 frames = scrub.structured_content["frames"]
                 self.assertEqual(len(frames), 4)

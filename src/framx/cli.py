@@ -45,6 +45,16 @@ def main():
                    help="scan between main-language words for other languages (default: sample first)")
     md = sub.add_parser("media", help="what a file is, or the video, sound and picture files in a folder")
     md.add_argument("path")
+    ins = sub.add_parser("inspect", help="show a movie's streams, duration and render record status")
+    ins.add_argument("video")
+    ins.add_argument("--json", action="store_true")
+    diff = sub.add_parser("diff", help="compare the decoded picture and mix of two local deliveries")
+    diff.add_argument("before")
+    diff.add_argument("after")
+    diff.add_argument("--rules", type=Path, help="version 1 JSON or YAML preservation and duration rules")
+    diff.add_argument("--json", action="store_true")
+    diff.add_argument("--focus", type=Path, help="JSON list of review cues with track, at in seconds and label")
+    diff.add_argument("--ab", type=Path, help="save paired before/after highlights to a new MP4")
     sh = sub.add_parser("shots", help="contact sheets of a video's shots, saved as JPEG files")
     sh.add_argument("video")
     sh.add_argument("--start", type=edit.secs)
@@ -150,8 +160,24 @@ def main():
     aa.add_argument("why", help="why you leave it, which the user reads beside it; at most 300 characters")
     ap = sub.add_parser("app", help="open the framx app in your browser (serves until Ctrl-C)")
     ap.add_argument("--port", type=int, default=0)
-    ap.add_argument("--model", help="the model clips started in the app run on, such as claude-opus-5-5 "
-                                    "(default: your Claude Code or Codex setting)")
+    ap.add_argument("--page", default="library", help="library, new, run/ID, clip/ID, review/ID, memory or settings")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--inspect", dest="action", action="store_const", const="inspect", help="print saved state without a browser")
+    mode.add_argument("--action", choices=["open", "inspect", "pause", "resume", "dismiss", "restore"], default="open")
+    ap.add_argument("--item", default="", help="Memory rule ID or suggestion key")
+    ap.add_argument("--version", default="", help="Memory item version")
+    ap.add_argument("--offset", type=int, default=0, help="continue from next in a page result")
+    prefs = sub.add_parser("settings", help="read or change local app settings for future runs")
+    prefs.add_argument("--agent", choices=["claude", "codex", "dsh", "opencode"], default="", help="scope of the model and effort")
+    prefs.add_argument("--choices", action="store_true", help="include presets and effort levels for this agent")
+    prefs.add_argument("--model", default="", help="model ID to save and use, or auto to inherit")
+    prefs.add_argument("--effort", default="", help="reasoning effort, or auto to inherit")
+    prefs.add_argument("--remove", default="", help="forget a custom model ID")
+    prefs.add_argument("--default-agent", default="", help="agent selected for new clips")
+    prefs.add_argument("--access", choices=["own", "full"], default="")
+    prefs.add_argument("--appearance", choices=["system", "light", "dark"], default="")
+    prefs.add_argument("--clips", default="", help="absolute folder for new clips")
+    ap.add_argument("--model", help="opening model for Auto, such as claude-opus-5-5. A saved model takes priority")
     v = sub.add_parser("review", help="open a rendered video in the framx app (serves until Ctrl-C)")
     v.add_argument("video")
     v.add_argument("--port", type=int, default=0)
@@ -170,6 +196,11 @@ def main():
     us.add_argument("--json", action="store_true")
     pr = sub.add_parser("profile", help="your preferences: setting defaults, rules, reference cuts and spellings")
     pr.add_argument("--purpose")
+    learn = sub.add_parser("learn-rules", help="discover editorial rules from saved reviews and optionally save them")
+    learn.add_argument("--purpose", required=True)
+    learn.add_argument("--rule", help="a reusable editorial choice inferred from the cited reviews")
+    learn.add_argument("--reviews", nargs="+", metavar="ID", help="supporting review IDs for --rule")
+    learn.add_argument("--save", action="store_true", help="persist inferences (default: preview only)")
     rf = sub.add_parser("reference", help="save a finished clip as an approved reference cut for a purpose")
     rf.add_argument("video")
     rf.add_argument("--purpose")
@@ -187,7 +218,12 @@ def main():
     it.add_argument("--json", action="store_true")
     dr = sub.add_parser("doctor", help="check that framx works here and is set up in your agent harnesses")
     dr.add_argument("--json", action="store_true")
+    dr.add_argument("--creative", action="store_true", help="include optional tools for creating material")
     dr.add_argument("--no-live", action="store_true", help="skip starting the MCP server")
+    ct = sub.add_parser("creative-tools", help="find tools and resources for a shot without starting them")
+    ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
+    ct.add_argument("--json", action="store_true")
+    ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
     sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
     sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
     sk.add_argument("--install", metavar="DIR", help="write it as DIR/framx/SKILL.md (and references/), such as ~/.agents/skills")
@@ -264,6 +300,28 @@ def main():
         elif a.cmd == "timeline":
             from .render import render_timeline, report
             print(report(render_timeline(cut_list(a.timeline), a.output, a.draft, a.dry_run, preview_frames=a.preview_frames)))
+        elif a.cmd == "inspect":
+            from . import revision
+            info = revision.inspect(a.video)
+            print(json.dumps(info, indent=1) if a.json else
+                  f"{info['duration_s']:g} s, {info['width']}x{info['height']}, {info['fps']} fps, {info['format']}\n"
+                  f"Render record {info['record']}. Comparison covers {info['scope']}.")
+        elif a.cmd == "diff":
+            from . import revision, verify
+            try:
+                rules = verify.load(a.rules) if a.rules else None
+                focus = json.loads(a.focus.read_text()) if a.focus else None
+                if a.focus and not isinstance(focus, list):
+                    p.error("--focus needs a JSON list")
+                result = revision.compare(a.before, a.after, rules, report=progress, focus=focus)
+                if a.ab and result["highlights"]:
+                    result["ab"] = revision.export_ab(result, a.ab)
+                elif a.ab:
+                    print("No paired highlights. Review the full comparison.", file=sys.stderr)
+            except verify.InvalidRules as e:
+                p.error(str(e))
+            print(json.dumps(result, indent=1) if a.json else revision.summary(result))
+            sys.exit({"fail": 3, "unknown": 4}.get(result["verification"], 0))
         elif a.cmd == "check":
             from .capcheck import check_text
             print(check_text(a.video, a.source, progress, a.cloud))
@@ -298,10 +356,14 @@ def main():
                 sys.exit(1)
         elif a.cmd == "doctor":
             from . import doctor
-            r = doctor.run(live=not a.no_live)
+            r = doctor.run(live=not a.no_live, creative=a.creative)
             print(json.dumps(r, indent=1) if a.json else doctor.report(r))
             if not r["ok"]:
                 sys.exit(1)
+        elif a.cmd == "creative-tools":
+            from . import creative
+            inventory = creative.discover(a.brief, examples=not a.no_examples)
+            print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
         elif a.cmd == "skill":
             from . import skill
             if a.list:
@@ -316,12 +378,27 @@ def main():
         elif a.cmd == "ask-to-accept":
             from .checks import ask
             print(ask(a.video, a.problem, a.why))
+        elif a.cmd == "settings":
+            from .app import App
+            from .app_control import compact, configure
+            print(compact(configure(App(), agent=a.agent, model=a.model, effort=a.effort, remove=a.remove,
+                                    choices=a.choices, default_agent=a.default_agent, access=a.access,
+                                    appearance=a.appearance, clips=a.clips)))
         elif a.cmd in ("app", "review"):
+            from .app_control import compact, interact, route
             from .app import App, open_page
             page = App()
-            if a.cmd == "app" and a.model:
-                page.use_model(a.model)
-            url = page.url(port=a.port) if a.cmd == "app" else page.clip_url(a.video, a.port)
+            if a.cmd == "app":
+                if a.action and a.action != "open":
+                    if a.model:
+                        raise ValueError("Use --model only for open. Use settings to save a model.")
+                    print(compact(interact(page, a.page, a.action, a.offset, a.item, a.version)))
+                    return
+                if a.item or a.version or a.offset:
+                    raise ValueError("Specify --inspect for pagination or the Memory action.")
+                if a.model:
+                    page.use_model(a.model)
+            url = page.url(route(a.page), port=a.port) if a.cmd == "app" else page.clip_url(a.video, a.port)
             page.publish()
             print(url, flush=True)
             open_page(url)
@@ -344,10 +421,13 @@ def main():
                 rows, where = usage.read(since_days=a.since, run=a.run), str(usage.log_path())
                 print(json.dumps({"log": where, "calls": len(rows), "tools": usage.summary(rows)}, indent=1) if a.json
                       else usage.summary_text(rows, where))
-        elif a.cmd in ("feedback", "profile", "reference", "remember", "forget", "lessons"):
+        elif a.cmd in ("feedback", "learn-rules", "profile", "reference", "remember", "forget", "lessons"):
             from . import feedback
             if a.cmd == "feedback":
                 print(feedback.feedback_text(a.video, a.purpose))
+            elif a.cmd == "learn-rules":
+                from .learning import learn_rules
+                print(json.dumps(learn_rules(a.purpose, a.rule, a.reviews, a.save), ensure_ascii=False))
             elif a.cmd == "lessons":
                 from . import lessons
                 print(lessons.report())

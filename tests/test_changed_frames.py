@@ -10,6 +10,28 @@ from tests.helpers import IsolatedTestCase, make_music
 
 
 class TestChangedFrames(IsolatedTestCase):
+    def test_distant_titles_keep_the_gap_out_of_the_review(self):
+        tl = {"size": "96x54", "fps": 10, "video": [{"color": "#203040", "duration": 60}],
+              "overlays": [{"text": "old", "start": t, "end": t + 1} for t in (1, 58)]}
+        out = self.root / "titles.mp4"
+        render.render_timeline(tl, out)
+        self.assertEqual(render.render_timeline(tl, out, dry_run=True)["changed"]["ranges"], [])
+        for title in tl["overlays"]:
+            title["text"] = "new"
+        dry = render.render_timeline(tl, out, dry_run=True)
+        self.assertEqual(dry["changed"]["frames"], [10, 590])
+        self.assertEqual(dry["changed"]["ranges"], [[10, 20], [580, 590]])
+        self.assertIn("[10, 20), [580, 590)", render.report(dry))
+        self.assertEqual(render.render_timeline(tl, out)["changed"], dry["changed"])
+
+    def test_duplicate_and_adjacent_parts(self):
+        part = [4, 8, "same"]
+        rec = {"layout": {"whole": "a", "parts": [part, part]}}
+        new = {"whole": "a", "parts": [part, [8, 10, "b"], [15, 20, "c"]]}
+        self.assertEqual(render.changed_ranges(rec, new, 18), [[4, 10], [15, 18]])
+        self.assertEqual(render.changed_frames(rec, new, 18), [4, 18])
+        self.assertEqual(render.changed_ranges({**rec, "outside": True}, new, 18), [[0, 18]])
+
     def frames(self, tl, name):
         """Every output frame of a timeline, from a lossless render of all its frames. A delivery MP4 is not compared:
         H.264 carries quantisation noise from a changed frame into the frames predicted from it."""

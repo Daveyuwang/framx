@@ -8,6 +8,7 @@ import wave
 from email import policy
 from email.parser import BytesParser
 from fractions import Fraction
+from unittest import mock
 
 from framx import app, media, render, runs
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
@@ -36,6 +37,96 @@ class TestAppHTTP(IsolatedTestCase):
         req = urllib.request.Request(f"{self.base}{path}", headers=self.headers)
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, json.loads(r.read())
+
+    def test_agent_preferences_are_atomic_per_agent_and_apply_to_new_runs(self):
+        self.app.use_model("claude-sonnet-5-5")
+        original = self.get_json("/api/settings?models=1")[1]
+        self.assertEqual(original["models"]["claude"]["model"], "claude-sonnet-5-5")
+        self.assertEqual(original["models"]["claude"]["effort"], "xhigh")
+        model_id = "claude-studio-2099"
+        patch = {"agents": {"claude": {"model": model_id, "effort": "high"}}, "access": "own"}
+        result = self.post_json("/api/settings?models=1", patch)[1]
+        self.assertIn(model_id, result["models"]["claude"]["custom"])
+        run = runs.new_run("claude", None, "Make a clip", None, None, None, "a.mp4", model=self.app.models["claude"])
+        self.post_json("/api/settings", {"appearance": "dark", "agents": {"codex": {"effort": "auto"}}})
+        self.post_json("/api/settings", {"agents": {"claude": {"model": "auto", "effort": "auto"}}})
+        self.assertEqual(run.meta["model"], model_id)
+        self.assertEqual(run.meta["effort"], "high")
+        cmd = runs.command("claude", "claude", "resume", "abc", run.folder, run.meta["model"], effort=run.meta["effort"])
+        self.assertEqual(cmd[cmd.index("--model") + 1], model_id)
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
+        next_run = runs.new_run("claude", None, "Another clip", None, None, None, "b.mp4", model=self.app.models["claude"])
+        self.assertEqual(next_run.meta["model"], "claude-sonnet-5-5")
+        self.assertEqual(next_run.meta["effort"], "auto")
+        self.assertNotIn("--effort", runs.command("claude", "claude", "run", None, self.root, effort="auto"))
+        self.assertFalse(any("model_reasoning_effort=" in a for a in
+                             runs.command("codex", "codex", "run", None, self.root, effort="auto")))
+        self.assertIn('model_reasoning_effort="high"', runs.command("codex", "codex", "run", None, self.root, effort="high"))
+        self.assertIn("provider/model#high", runs.command("opencode", "opencode", "run", None, self.root,
+                                                       model="provider/model", effort="high"))
+        self.post_json("/api/settings", {"agents": {"claude": {"remove": model_id}}})
+        prefs = app.settings()
+        self.assertEqual(prefs["appearance"], "dark")
+        self.assertEqual(prefs["access"], "own")
+        self.assertEqual(prefs["agents"]["codex"]["effort"], "auto")
+        self.assertNotIn(model_id, prefs["agents"]["claude"]["custom"])
+        for bad in ({"claude": {"model": "-p"}}, {"codex": {"effort": "invalid"}}, {"opencode": {"model": "no-provider"}},
+                    {"dsh": {"model": "a\nb"}}, {"missing": {"model": "new"}}, {"codex": {"typo": 1}}):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                self.post_json("/api/settings", {"access": "full", "agents": bad})
+            self.assertEqual(err.exception.code, 400)
+            self.assertEqual(app.settings(), prefs)
+
+    def test_standalone_session_hint_and_active_run_are_read_without_restoring(self):
+        from framx import app_control
+        self.app.use_model("claude-sonnet-5-5")
+        self.app.publish()
+        try:
+            other = app.App()
+            self.assertEqual(app_control.configure(other, agent="claude")["model"], "claude-sonnet-5-5")
+            run = runs.new_run("claude", None, "test", None, None, None, "out.mp4")
+            run.set(status="working")
+            del runs.LIVE[run.id]
+            self.assertEqual(app_control.inspect_page(other, "run/" + run.id)["status"], "working")
+            self.assertNotIn(run.id, runs.LIVE)
+            run.set(status="done")
+            self.assertEqual(app_control.inspect_page(other, "run/" + run.id)["status"], "done")
+        finally:
+            self.app.unpublish()
+
+    def test_codex_visible_catalog_and_model_specific_effort(self):
+        home = self.root / "codex"
+        home.mkdir()
+        (home / "models_cache.json").write_text(json.dumps({"models": [
+            {"slug": "future-small", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}]},
+            {"slug": "private", "visibility": "hide", "supported_reasoning_levels": []}]}))
+        with mock.patch.dict("os.environ", {"CODEX_HOME": str(home)}):
+            patch = {"agents": {"codex": {"model": "future-small"}}}
+            config = self.post_json("/api/settings?models=1", patch)[1]["models"]["codex"]
+            self.assertEqual(config["presets"], ["future-small"])
+            self.assertEqual(config["effort"], "auto")
+            self.assertEqual(config["by_model"]["future-small"], ["low"])
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json("/api/settings", {"agents": {"codex": {"effort": "max"}}})
+            (home / "models_cache.json").write_text("partial")
+            self.assertTrue(self.get_json("/api/settings?models=1")[1]["models"]["codex"]["presets"])
+
+    def test_appearance_persists_and_is_safe_before_first_paint(self):
+        def html():
+            with urllib.request.urlopen(urllib.request.Request(self.base + "/", headers=self.headers)) as r:
+                return r.read().decode()
+        self.assertIn('data-appearance="system"', html())
+        self.post_json("/api/settings", {"appearance": "light"})
+        self.post_json("/api/settings", {"access": "own"})
+        self.assertIn('data-appearance="light"', html())
+        self.assertEqual(self.get_json("/api/settings")[1]["appearance"], "light")
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            self.post_json("/api/settings", {"appearance": '"><script>', "access": "full"})
+        self.assertEqual(err.exception.code, 400)
+        self.assertEqual(app.settings()["access"], "own")
+        self.assertEqual(app.settings()["appearance"], "light")
+        app.settings_path().write_text(json.dumps({"appearance": '"><script>'}))
+        self.assertIn('data-appearance="system"', html())
 
     def test_auth_rejects_missing_key_and_serves_home(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -68,6 +159,11 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(st["id"], cid)
         self.assertEqual(len(st["clips"]), 1)
+        status, card = self.get_json(f"/api/clips/{cid}/card?scrub=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(card["clip"]["output"], str(out.resolve()))
+        self.assertIsNone(card["editor_url"])
+        self.assertTrue(card["frames"])
         recording = f"/api/videos/{st['source_id']}"
         _, transcript = self.get_json(recording)
         self.assertNotIn("words", transcript)
@@ -91,6 +187,156 @@ class TestAppHTTP(IsolatedTestCase):
         )
         with urllib.request.urlopen(req, timeout=REQUEST) as r:
             return r.status, json.loads(r.read())
+
+    def _staged_edit(self):
+        src = make_video(self.media_dir / "review.mp4").resolve()
+        make_index(src, sample_words())
+        out = (self.root / "proposal.mp4").resolve()
+        render.render_timeline({"size": "320x180", "fps": 10, "captions": True,
+                                "video": [{"source": str(src), "in": 0, "out": 3}]}, out)
+        path = f"/api/clips/{runs.uid(out)}"
+        version = self.get_json(path)[1]["version"]
+        request = {"saved_version": version, "text": "Add a name", "agent": "claude",
+                   "rules": {"version": 1, "preserve": [{"track": "mix"}]}}
+        agent = self.root / "offline-edit"
+        return out, path + "/ask", request, agent
+
+    def _answer(self, agent, *, muted=False):
+        changes = {"overlays": [{"text": "Fran", "start": 1.8, "end": 2.1}]}
+        if muted:
+            changes["video"] = [{"source": str((self.media_dir / "review.mp4").resolve()), "mute": True, "out": 3}]
+        final = json.dumps({"changes": changes, "at": 0, "summary": "Added a name."})
+        result = json.dumps({"type": "result", "subtype": "success", "result": final})
+        agent.write_text("#!/bin/sh\ncat <<'END'\n" + result + "\nEND\n")
+        agent.chmod(0o755)
+
+    def _stage(self, path, request):
+        _, data = self.post_json(path, request)
+        job = self.app.proposals[data["id"]]
+        job.worker.join(30)
+        self.assertEqual(job.run.meta["status"], "done", job.run.events[-1])
+        return "/api/proposals/" + job.run.id
+
+    def test_protected_saved_cut_has_two_seekable_files_and_a_repair(self):
+        from framx import feedback, review
+        out, path, request, agent = self._staged_edit()
+        original = out.read_bytes()
+        with mock.patch("framx.runs.find", return_value=str(agent)):
+            self._answer(agent, muted=True)
+            first = self._stage(path, request)
+            report = self.get_json(first + "/comparison")[1]
+            self.assertEqual(report["verification"], "fail")
+            self.assertTrue(set(report["queue"][0]["ids"]) & set(report["rules"][0]["changes"]))
+            with self.assertRaises(urllib.error.HTTPError) as blocked:
+                self.post_json(first + "/accept", {})
+            self.assertIn(b"protections", blocked.exception.read())
+            self.assertEqual(original, out.read_bytes())
+            self._answer(agent)
+            repair = self._stage(first + "/repair", {"text": "Keep the audio"})
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json(first + "/repair", {"text": "Again"})
+            result = self.get_json(repair + "/comparison")[1]
+            self.assertEqual(result["verification"], "pass")
+            self.assertGreater(result["queue"][0]["after_s"][0], 0)
+            job = self.app.proposals[repair.split("/")[-1]]
+            movie = job.movie.read_bytes()
+            for suffix, expected in (("/before", original), ("/video", movie)):
+                req = urllib.request.Request(self.base + repair + suffix, headers={**self.headers, "Range": "bytes=8-63"})
+                with urllib.request.urlopen(req, timeout=5) as response:
+                    self.assertEqual(response.status, 206)
+                    self.assertEqual(response.read(), expected[8:64])
+            self.assertEqual(original, out.read_bytes())
+            self.post_json(first + "/discard", {"superseded": True})
+            self.assertFalse(feedback.edits(out, include_rejected=True))
+            self.post_json(repair + "/accept", {})
+            self.assertEqual(movie, out.read_bytes())
+            self.assertEqual(review.record(out)["comparison"]["verification"], "pass")
+            self.assertFalse(job.movie.parent.exists())
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json(repair + "/accept", {})
+            self.assertEqual(len(feedback.edits(out, include_rejected=True)), 1)
+
+    def test_cancel_while_comparing_or_replace_candidate_before_acceptance(self):
+        import threading
+        from framx import feedback
+        out, path, request, agent = self._staged_edit()
+        original = out.read_bytes()
+        entered = threading.Event()
+
+        def compare(*args, cancel, **kwargs):
+            entered.set()
+            if not cancel.wait(10):
+                raise RuntimeError("no cancellation")
+            media.check_cancel(cancel)
+
+        self._answer(agent)
+        with mock.patch("framx.runs.find", return_value=str(agent)):
+            with mock.patch("framx.revision.compare", side_effect=compare):
+                _, data = self.post_json(path, request)
+                job = self.app.proposals[data["id"]]
+                self.assertTrue(entered.wait(20))
+                self.post_json("/api/proposals/" + job.run.id + "/discard", {})
+                self.assertEqual(job.run.meta["status"], "cancelled")
+                self.assertFalse(job.movie.parent.exists())
+            pending = self._stage(path, request)
+            job = self.app.proposals[pending.split("/")[-1]]
+            job.movie.write_bytes(original)
+            with self.assertRaises(urllib.error.HTTPError) as stale:
+                self.post_json(pending + "/accept", {})
+            self.assertIn(b"changed", stale.exception.read())
+            self.post_json(pending + "/discard", {})
+        self.assertEqual(original, out.read_bytes())
+        self.assertFalse(feedback.edits(out, include_rejected=True))
+
+    def test_text_start_skips_index_and_can_resume_before_first_render(self):
+        brief = "雨后的巴黎街景\n先给方案，用 Blender 或其他 3D 工具"
+        reference = self.media_dir / "facade.png"
+        reference.touch()
+        music = self.media_dir / "rain.wav"
+        music.touch()
+        body = {"want": brief, "length": 12, "agent": "claude", "purpose": "private demo", "propose": True,
+                "more": [str(reference)], "music": str(music)}
+        agent = self.root / "offline-claude"
+        agent.write_text('#!/bin/sh\necho \'{"type":"system","subtype":"init","session_id":"scene-1"}\'\n'
+                         'echo \'{"type":"result","subtype":"success","result":"Use mesh instances?"}\'\n')
+        agent.chmod(0o755)
+        with mock.patch("framx.runs.find", return_value=str(agent)), mock.patch("framx.index.build") as index:
+            _, result = self.post_json("/api/runs", body)
+            path = "/api/runs/" + result["id"]
+            run = runs.get(result["id"])
+            with run.cond:
+                self.assertTrue(run.cond.wait_for(lambda: run.meta["status"] == "waiting", timeout=5), run.meta)
+            index.assert_not_called()
+            _, view = self.get_json(path)
+            self.assertIsNone(view["video_id"])
+            self.assertIsNone(view["video"])
+            self.assertFalse(view["talk"])
+            self.assertEqual(view["size"], "1920x1080")
+            self.assertTrue(view["output"].endswith("/scene.mp4"))
+            self.assertNotEqual(app.output_for(None, None)[0], view["output"])
+            self.assertNotIn("indexing", [e.get("status") for e in view["events"]])
+            prompt = runs.first_prompt(view)
+            for piece in (brief, "Proposal only", "Blender", "foreground landmark", str(music), str(reference)):
+                self.assertIn(piece, prompt)
+            for piece in ("already indexed", "NASA", "Save it as"):
+                self.assertNotIn(piece, prompt)
+            del runs.LIVE[run.id]
+            self.assertEqual(self.get_json(path)[1]["session"], "scene-1")
+            with mock.patch("framx.runs.turn") as turn:
+                import threading
+                called = threading.Event()
+                turn.side_effect = lambda *args, **kwargs: called.set()
+                self.post_json(path + "/ask", {"text": "Yes, go ahead"})
+                self.assertTrue(called.wait(5))
+                followup = turn.call_args.args[1]
+                self.assertIn("Yes, go ahead", followup)
+                self.assertIn(view["output"], followup)
+                self.assertNotIn("Proposal only", followup)
+                self.assertNotIn("None", followup)
+        for invalid in ({"want": "  "}, {**body, "video": "stale"}, {**body, "size": "source"}):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                self.post_json("/api/runs", invalid)
+            self.assertIn(err.exception.code, (400, 404))
 
     def test_export_writes_the_project_and_finder_may_show_it(self):
         src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="640x360", fps=30)
@@ -567,8 +813,8 @@ class TestCandidateRuns(IsolatedTestCase):
         launch.parent.mkdir(parents=True)
         launch.write_text("#!/bin/sh\nexit 0\n")
         launch.chmod(0o700)
-        expected = {"review", "app", "media"}
-        proposal_only = {"render", "adopt", "fix_words", "feedback", "remember", "forget", "ask_to_accept", "generate",
+        expected = {"review", "app", "settings", "media"}
+        proposal_only = {"render", "adopt", "fix_words", "feedback", "learn_rules", "remember", "forget", "ask_to_accept", "generate",
                          "framx_app_action"}
         with mock.patch("pathlib.Path.home", return_value=home), mock.patch.dict(os.environ, {
             "FRAMX_CLOUD_API_KEY": "test-cloud-key", "FRAMX_GEN_API_KEY": "test-gen-key", "FRAMX_DISABLED_TOOLS": "media",

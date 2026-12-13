@@ -29,6 +29,22 @@ class TestSequences(IsolatedTestCase):
             Image.fromarray(pixels).save(seq["pattern"] % (10 + i), lossless=True)
         return seq
 
+    def test_a_proposal_binds_every_numbered_source_frame(self):
+        from framx import proposals, review
+        import json
+        seq = self.sequence("png", 24, fps=12)
+        out = self.root / "movie.mp4"
+        render.render_timeline({"size": "320x180", "fps": 12, "captions": False, "video": [{"sequence": seq}]}, out)
+        p = proposals.Proposal(out, {"version": str(review.record(out)["mtime"])}, "Add a title", "claude", None, saved=True)
+        self.addCleanup(p.close)
+        p.finish(json.dumps({"changes": {"overlays": [{"text": "Title", "start": .2, "end": 1}]}}))
+        p.run.set(status="done")
+        original = out.read_bytes()
+        Image.new("RGB", (64, 48), "red").save(seq["pattern"] % 28)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            p.accept()
+        self.assertEqual(out.read_bytes(), original)
+
     def test_sequence_single_frame_edit_alpha_gap_and_export(self):
         for ext in ("png", "webp"):
             seq = self.sequence(ext, 9)

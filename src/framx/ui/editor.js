@@ -15,6 +15,8 @@ import { createProposal } from "./proposal.js";
 
 const REV_BY = { agent: "Agent", user: "Your save", revert: "Revert" };
 // Where a picture goes over the video: [x, y, width, height] as shares of the frame; it fits inside, centred.
+const OPEN_KEY = "framx.inspector";
+const OPEN_FIRST = ["format", "captions"];
 const PLACES = [
   ["top-right", "Top right", [0.64, 0.04, 0.32, 0.16]],
   ["top-left", "Top left", [0.04, 0.04, 0.32, 0.16]],
@@ -84,6 +86,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   // The bar above the tracks: what the edit holds, the transport, and what to do at the playhead.
   const editSaved = h("button", { class: "small", hidden: true, title: "Open the word or clip at the playhead", onclick: () => {
     video.pause();
+    if (shell.classList.contains("focus-view")) toggleViewer();
     const clips = server.clip.clips;
     editAtPlayhead(video.currentTime, clips.map((c) => [c.t, c.end]), clips.map((c) => c.mute || c.reverse ? null : c.in));
   } }, "Edit here");
@@ -92,10 +95,18 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const playBtn = h("button", { class: "play", "aria-label": "Play", onclick: togglePlay }, icon("play"));
   const nowTime = h("span", { class: "num", id: "now" }, "0:00.0");
   const totalTime = h("span", { class: "num", id: "total" });
-  const transport = h("div", { class: "transport", hidden: true }, nowTime, playBtn, totalTime);
+  const cutButton = (forward) => {
+    const label = forward ? "Next cut" : "Previous cut";
+    const key = forward ? "]" : "[";
+    return h("button", { class: "quiet icon jump", "aria-label": label, "aria-keyshortcuts": key,
+      title: `${label} (${key})`, onclick: () => jumpCut(forward) }, icon(forward ? "next" : "previous"));
+  };
+  const focusBtn = h("button", { class: "quiet icon focus-toggle", "aria-label": "Focus viewer",
+    "aria-pressed": "false", "aria-keyshortcuts": "f", title: "Focus viewer (F)", onclick: toggleViewer }, icon("expand"));
+  const transport = h("div", { class: "transport", hidden: true }, nowTime, cutButton(false), playBtn, cutButton(true), totalTime);
   const tlInfo = h("div", { class: "tl-info" });
   const tlBody = h("div", { class: "tl-body" });
-  el.timeline.append(h("div", { class: "tl-bar" }, tlInfo, transport, h("div", { class: "tl-actions" }, unsaved, editSaved, previewDraft)), tlBody);
+  el.timeline.append(h("div", { class: "tl-bar" }, tlInfo, transport, h("div", { class: "tl-actions" }, unsaved, editSaved, previewDraft, focusBtn)), tlBody);
   // The player keeps showing the last render while a draft is unsaved.
   const savedChip = h("span", { class: "saved-chip", hidden: true, title: "The player shows the last render. Preview changes plays your edits." }, "Saved video");
   const stageNote = h("p", { class: "stage-note", role: "note", hidden: true });
@@ -117,6 +128,21 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     stopListening();
     clearPreview();
     video.currentTime = Math.max(0, Math.min(t, video.duration || server.clip.duration));
+  }
+  function jumpCut(forward) {
+    if (!server.clip) return;
+    video.pause();
+    const t = video.currentTime;
+    const cuts = server.clip.clips.map(c => c.t).filter(Number.isFinite);
+    seek(forward ? cuts.find(c => c > t + .01) ?? server.clip.duration : cuts.reverse().find(c => c < t - .01) ?? 0);
+  }
+  function toggleViewer() {
+    const focus = shell.classList.toggle("focus-view");
+    focusBtn.setAttribute("aria-pressed", String(focus));
+    focusBtn.title = focus ? "Show editing panels (Esc)" : "Focus viewer (F)";
+    focusBtn.replaceChildren(icon(focus ? "collapse" : "expand"));
+    closePop();
+    drawTimeline();
   }
   function togglePlay() {
     if (video.paused) video.play().catch(() => {});
@@ -146,6 +172,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   video.addEventListener("timeupdate", tick);
   video.addEventListener("seeked", tick);
   video.addEventListener("loadedmetadata", tick);
+  video.addEventListener("loadeddata", () => {
+    // Swap the 480px poster for the decoded first frame, even before the first Play.
+    // A time selected in the review card or in Checks takes precedence.
+    if (video.paused && !video.seeking && video.currentTime === 0 && video.readyState >= 2) video.currentTime = 0;
+  });
 
   // Mutate draft through one funnel so Undo/Redo, topbar buttons, and the live timeline stay in sync.
   function mutate(fn, redraw) {
@@ -238,7 +269,18 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       stepHistory(e.shiftKey);
       return;
     }
-    if (inField || listening || !server.clip) return;
+    if (inField || listening || !server.clip || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key.toLowerCase() === "f" || (e.key === "Escape" && shell.classList.contains("focus-view"))) {
+      e.preventDefault();
+      toggleViewer();
+      focusBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (e.key === "[" || e.key === "]") {
+      e.preventDefault();
+      jumpCut(e.key === "]");
+      return;
+    }
     if (e.key === " " && tag !== "BUTTON") {
       e.preventDefault();
       togglePlay();
@@ -248,10 +290,20 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       seek(video.currentTime + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / 30 : 1));
     }
   };
-  document.fonts.ready.then(() => { if (shell.isConnected) drawTimeline(); });
+  let lastWidth = 0;
+  const timelineSize = new ResizeObserver(() => {
+    if (!shell.isConnected || tlBody.clientWidth === lastWidth) return;
+    lastWidth = tlBody.clientWidth;
+    drawTimeline();
+    drawTime();
+  });
+  timelineSize.observe(tlBody);
   const onLeave = (e) => { if (dirty()) e.preventDefault(); };
 
+  let peers;
   function teardown() {
+    timelineSize.disconnect();
+    peers?.close();
     stopListening();
     draftPreview.reset();
     proposal.cleanup();
@@ -264,7 +316,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     for (const v of [video, source, sentenceAudio]) { v.pause(); v.removeAttribute("src"); v.load(); }
   }
 
-  let clipSeq = 0;
+  let clipSeq = 0, retrying = false;
 
   // Initial load
   try {
@@ -281,7 +333,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else {
       await loadClip(id, false, true);
       if (!isCurrent()) { teardown(); return; }
-      if (panel === "checks" || server.clip.check?.findings.length) { ui.sideTab = "checks"; ui.pane = "side"; }
+      if (panel === "settings" || panel === "assistant") {
+        ui.sideTab = panel === "settings" ? "clip" : panel;
+        ui.pane = "side";
+      } else if (panel === "checks" || server.clip.check?.findings.length) { ui.sideTab = "checks"; ui.pane = "side"; }
       const last = server.clip.runs[0];
       if (last) {
         const run = await api(`runs/${last.id}`);
@@ -300,6 +355,35 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   addEventListener("beforeunload", onLeave);
   if (!server.clip && server.videoId) loadTranscript();
   drawAll();
+
+  // A launch acknowledgement belongs to this click, not to an earlier tab that may have closed.
+  if (kind === "clip" && server.clipId === id) {
+    const ticket = window.__framxLaunch;
+    const start = window.__framxStart === null ? null : Number(window.__framxStart);
+    window.__framxLaunch = window.__framxStart = null;
+    if (Number.isFinite(start)) seek(start);
+    if (ticket) api(`clips/${id}/opened`, { ticket }).catch(() => {});
+    if (typeof BroadcastChannel !== "undefined") {
+      peers = new BroadcastChannel(`framx-clip-${id}`);
+      const started = performance.now();
+      peers.onmessage = ({ data }) => {
+        if (!isCurrent() || !shell.isConnected || server.clipId !== id) return;
+        if (data.request) {
+          // A different review can have its own waiting agent. Never redirect its Done action.
+          const matches = data.eid === window.__framxEid && data.version === server.clip.version;
+          if (matches) window.focus();
+          if (matches && document.hasFocus() && Number.isFinite(data.start) && !dirty() && !proposal.dialog.open) seek(data.start);
+          peers.postMessage({ reply: data.request, unsaved: dirty() || proposal.dialog.open,
+            focused: document.hasFocus() && matches });
+        } else if (ticket && data.reply === ticket && performance.now() - started < 1500) {
+          // Browsers may decline focus. Leave the fresh editor usable in that case.
+          if (data.focused && document.hidden && !dirty() && !proposal.dialog.open && history.length === 1) window.close();
+          else if (data.unsaved) toast("Another tab has unsaved changes. This tab shows the saved cut.", true);
+        }
+      };
+      if (ticket) peers.postMessage({ request: ticket, eid: window.__framxEid, version: server.clip.version, start });
+    }
+  }
 
   function listen(from) {
     if (ui.es) ui.es.close();
@@ -382,10 +466,14 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ui.changesFirst = false;  // an agent's edit, not a save made in this view
         break;
       case "done":
+        if (!server.clipId && ev.ok && ev.text && server.convo.at(-1)?.text !== ev.text) {
+          server.convo.push({ type: "say", text: ev.text });
+        }
         server.convo.push({ type: "done", ok: ev.ok, text: ev.text, secs: ev.secs });
         if (ui.es) { ui.es.close(); ui.es = null; }
         if (live && server.clipId) loadClip(server.clipId, true);
-        if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
+        if (live && server.run?.status === "waiting") { ui.sideTab = "assistant"; ui.pane = "side"; }
+        else if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
           : server.clipId ? "The clip is ready for review." : "The agent finished.");
         break;
     }
@@ -508,6 +596,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const pane = ui.pane || (server.clip ? "script" : "side");
     if (listening && pane === "side" && mtabs.offsetWidth) stopListening();
     shell.dataset.pane = pane;
+    shell.classList.toggle("awaiting-reply", !server.clip && server.run?.status === "waiting");
     const current = pane === "script" ? "script" : ui.sideTab;
     mtabs.replaceChildren(tabs([["script", "Clips"], ["assistant", "Assistant"], ["clip", "Settings"], ["checks", "Checks"]], current, (v) => {
       if (v === "script") ui.pane = "script";
@@ -517,16 +606,16 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
 
   function title() {
-    const purpose = server.clip?.settings.purpose || server.run?.purpose;
-    return purpose || server.clip?.name || (server.run ? server.run.video.split("/").pop() : "Clip");
+    return server.clip?.name || server.clip?.output?.split("/").pop() || server.run?.purpose
+      || server.run?.video?.split("/").pop() || (server.run ? "New scene" : "Clip");
   }
 
   function drawTop() {
     const loaded = !!server.clip;
     const isDirtyNow = dirty();
-    askNote.textContent = isDirtyNow
-      ? "With unsaved edits, the agent proposes a change to your draft and you choose whether to use it."
-      : "The agent renders a new version. This one stays under Earlier versions.";
+    askNote.textContent = !server.clip ? "Your reply continues this conversation." : isDirtyNow
+      ? "Review changes against your unsaved draft."
+      : "You’ll review the cut before saving.";
     previewDraft.hidden = savedChip.hidden = !loaded || !isDirtyNow;
     editSaved.hidden = !loaded || isDirtyNow;
     previewDraft.disabled = editSaved.disabled = !!ui.busy;
@@ -538,8 +627,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       : outside ? `Changed outside framx after rendering (${outside}). Save and Revert render it without that change.` : "";
     stageNote.textContent = changedNote;
     stageNote.hidden = !changedNote;
-    const crumb = [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, title()),
-      server.clip ? ` from ${server.clip.source_name}` : server.run ? ` from ${server.run.video.split("/").pop()}` : ""];
+    const crumb = [h("a", { href: "#/" }, "Library"), " / ", h("b", {}, title()),
+      server.clip?.settings.purpose ? h("span", { class: "context" }, server.clip.settings.purpose) : null];
     if (!loaded) { topbar({ crumb, actions: [candidateSwitch()] }); return; }
     const waiting = server.reviewing;
     // One primary action: hand the review back as it is, or save the edit, which hands it back too.
@@ -821,7 +910,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     return h("div", { class: "media-row" },
       c.t !== undefined ? h("img", { class: "shot", alt: "", loading: "lazy", src: `/api/clips/${server.clipId}/thumb?t=${(c.t + c.d / 2).toFixed(2)}&v=${server.clip.version}` }) : null,
       h("div", {}, h("b", {}, name), h("span", { class: "kind" }, `${KIND[c.kind]}${c.mute === false ? ", with its sound" : ""}`),
-        c.made ? h("span", { class: "kind made", title: "From the record of how this file was made, beside it" }, sourceNote(c.made)) : null, times));
+        c.made ? h("span", { class: "kind made", title: "From the record of how this file was made, beside it" }, sourceNote(c.made)) : null), times);
   }
 
   // A source note with each web address shortened to its site's name, linked to the full address.
@@ -940,7 +1029,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
 
   function drawStage() {
-    transport.hidden = !server.clip;
+    focusBtn.hidden = transport.hidden = !server.clip;
     if (server.clip) {
       if (!el.stage.contains(video)) {
         el.stage.replaceChildren(stageNote, h("div", { class: "screen" }, video, savedChip));
@@ -966,7 +1055,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else if (working) {
       const running = Object.values(server.steps).filter((s) => s.state === "running").pop();
       const doing = running ? running.doing || running.label
-        : `${name} is ${server.picks || server.plan ? "building the edit" : server.run?.talk === false ? "looking over the footage" : "reading the transcript"}`;
+        : `${name} is ${server.picks || server.plan ? "building the edit" : !server.run?.video ? "planning the scene" : server.run?.talk === false ? "looking over the footage" : "reading the transcript"}`;
       const lit = shownPicks();
       if (lit?.length && server.videoId && server.live === "picks") {
         const [s] = lit[lit.length - 1];
@@ -982,6 +1071,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         h("p", { class: "small" }, server.run?.talk === false || server.live === "plan"
           ? "Clips appear on the timeline as it builds the edit."
           : "Picked passages light up in the source transcript as it goes."));
+    } else if (server.run?.status === "waiting") {
+      box.append(h("h2", {}, "Waiting for your reply"), h("p", {}, "Reply in the Assistant panel to continue."));
+    } else if (server.run?.status === "done") {
+      box.append(h("h2", {}, "No clip was made"), h("button", { onclick: retry }, icon("redo"), "Start again"));
     } else if (server.run?.status === "failed" || server.run?.status === "stopped") {
       const last = [...server.convo].reverse().find((x) => x.type === "done");
       box.append(h("h2", {}, server.run.status === "stopped" ? "This run stopped when framx closed" : "The agent stopped"),
@@ -1011,8 +1104,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   function drawSide() {
     const tab = ui.sideTab;
+    const previous = el.side.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab;
     keepScroll("side", () => {
-      const pane = h("div", { class: "pane" });
+      const pane = h("div", { class: previous && tab !== previous ? "pane panel-enter" : "pane" });
       el.side.replaceChildren(tabs([["assistant", "Assistant"], ["clip", "Settings"], ["checks", "Checks"]], tab,
         (v) => { ui.sideTab = v; drawSide(); drawTabs(); }, "Panels"), pane);
       if (tab === "assistant") { pane.classList.add("chat"); drawConvo(pane); el.side.append(askBox()); pane.scrollTop = pane.scrollHeight; }
@@ -1026,7 +1120,22 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const name = AGENTS[server.agent] || "Agent";
     const box = h("div", { class: "convo" });
     if (!server.run) {
-      box.append(h("p", { class: "muted small" }, "Describe a change and an agent makes it, for example “make it 30 seconds” or “end on the applause”."));
+      const suggest = (symbol, label, request) => h("button", {
+        class: "suggestion", title: request, onclick: () => {
+          const text = el.side.querySelector(".composer textarea");
+          if (!text) return;
+          text.value += (text.value.trim() ? "\n" : "") + request;
+          text.dispatchEvent(new Event("input"));
+          text.focus();
+          text.setSelectionRange(text.value.length, text.value.length);
+        },
+      }, icon(symbol), label, icon("plus"));
+      box.append(h("section", { class: "suggestions" },
+        h("h2", {}, "What would you change?"),
+        h("p", { class: "muted small" }, "Choose a starting point or write your own request."),
+        suggest("film", "Tighten the opening", "Start closer to the first action. Keep the ending."),
+        suggest("music", "Clean up the sound", "Reduce background noise while preserving voices, music and picture."),
+        suggest("next", "Refine the ending", "Finish on the strongest shot. Remove any unnecessary closing title.")));
     }
     // Proposals for a draft run outside the agent's session: place each before the turn that followed it.
     const asks = (server.clip?.asks || []).filter((a) => !server.run || a.t >= server.run.created);
@@ -1056,8 +1165,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       } else if (item.type === "changes") {
         box.append(drawChanges(item.data, true));
       } else if (item.type === "done") {
+        const model = server.model || server.run?.model;
+        const effort = server.run?.effort;
+        const finished = [`Finished in ${mins(item.secs || 0)}`, model && "on " + model,
+          effort && effort !== "auto" && "with " + effort + " effort"].filter(Boolean).join(" ");
         box.append(h("div", { class: "status-line" }, item.ok ? h("span", { class: "dot ok" }) : h("span", { class: "dot bad" }),
-          item.ok ? `Finished in ${mins(item.secs || 0)}${server.model || server.run?.model ? ` on ${server.model || server.run.model}` : ""}`
+          item.ok ? finished
             : (item.text === "Cancelled." ? "Cancelled" : `Stopped: ${item.text}`)));
       }
     }
@@ -1074,51 +1187,69 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function askBox() {
     const working = server.run && ACTIVE.includes(server.run.status);
     if (working) {
-      const what = server.run.status === "indexing" || server.run.status === "starting" ? "framx is indexing the video" : `${AGENTS[server.agent]} is working`;
+      const what = server.run.status === "indexing" ? "framx is indexing the video" : `${AGENTS[server.agent]} is working`;
       return h("div", { class: "pane-foot" }, h("div", { class: "ask-row" },
         h("span", { class: "status-line" }, h("span", { class: "spin" }), what),
         h("button", { class: "quiet", onclick: cancel }, icon("stop"), "Cancel")));
     }
-    if (!server.clip) return h("div");
+    if (!server.clip && server.run?.status !== "waiting") return h("div");
     const text = h("textarea", {
-      placeholder: "Ask for changes…", "aria-label": "Ask the agent for changes", "aria-describedby": askNote.id, rows: 2,
-      onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); },
+      placeholder: server.clip ? "Ask for changes…" : "Reply to the agent…", "aria-label": server.clip ? "Ask the agent for changes" : "Reply to the agent", "aria-describedby": askNote.id, rows: 2,
+      onkeydown: (e) => { if (!e.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); },
     });
     // A follow-up goes to the agent that made the clip. A clip from elsewhere picks one.
     const agent = server.run
       ? h("span", { class: "composer-agent" }, AGENTS[server.agent])
       : h("select", { class: "composer-agent", "aria-label": "Agent", onchange: (e) => { server.agent = e.target.value; } },
         Object.entries(AGENTS).map(([k, v]) => h("option", { value: k, selected: (server.agent || "claude") === k }, v)));
-    const btn = h("button", { class: "primary small", title: "Send (Cmd+Enter)", onclick: send }, icon("send"), "Send");
+    const protect = ["mix", "picture"].map((track) => {
+      const input = h("input", { type: "checkbox", checked: ui[track + "Lock"], onchange: () => {
+        ui[track + "Lock"] = input.checked;
+        update();
+      } });
+      return h("label", { class: "inline" }, input, track === "mix" ? "Keep the audio mix" : "Keep the picture");
+    });
+    const retained = h("label", { class: "inline" }, h("input", { type: "checkbox", checked: ui.retained,
+      onchange: (e) => { ui.retained = e.target.checked; update(); } }), "Allow trims at either end");
+    const rulesLabel = h("summary");
+    function update() {
+      const names = [ui.mixLock && "audio mix", ui.pictureLock && "picture"].filter(Boolean);
+      retained.hidden = !names.length;
+      rulesLabel.textContent = names.length ? "Keep " + names.join(" and ") + (ui.retained ? " after trims" : "") : "Protect parts of the edit";
+    }
+    update();
+    const btn = h("button", { class: server.clip ? "small" : "primary small", title: "Send (Cmd+Enter)", onclick: send }, icon("send"), "Send");
     async function send() {
       const t = text.value.trim();
       if (!t) { text.focus(); return; }
-      if (dirty()) {
+      if (server.clip) {
         video.pause();
         stopListening();
-        proposal.open(server.clipId, { text: t, agent: server.agent || "claude",
-          draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } });
+        const base = dirty() ? { draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } }
+          : { saved_version: server.clip.version };
+        const preserve = ["mix", "picture"].filter((track) => ui[track + "Lock"]).map((track) => ({ track, scope: ui.retained ? "retained" : "absolute" }));
+        proposal.open(server.clipId, { text: t, agent: server.agent || "claude", ...base,
+          rules: preserve.length ? { version: 1, preserve } : undefined });
         return;
       }
       btn.disabled = true;
       try {
-        const r = await api(`clips/${server.clipId}/ask`, { text: t, agent: server.agent || "claude" });
-        if (!shell.isConnected) return;
-        await attachRun(r.id);
+        const id = server.run.id;
+        await api(`runs/${id}/ask`, { text: t });
+        if (shell.isConnected) await attachRun(id);
       } catch (err) {
         if (shell.isConnected) toast(err.message, true);
         btn.disabled = false;
       }
     }
     return h("div", { class: "pane-foot" },
+      server.clip ? h("details", { class: "protections small" }, rulesLabel, protect, retained) : null,
       h("div", { class: "composer", onclick: (e) => { if (e.target === e.currentTarget) text.focus(); } },
         text, h("div", { class: "composer-foot" }, agent, btn)),
       askNote);
   }
 
   // Which inspector sections are open, kept between visits.
-  const OPEN_KEY = "framx.inspector";
-  const OPEN_FIRST = ["format", "captions"];
   function openSections() {
     try { return JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch { return {}; }
   }
@@ -1684,6 +1815,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     clearPreview();
     ui.openFindings.clear();
     ui.selected = null;
+    video.poster = `/api/clips/${clip.id}/thumb?t=0&v=${clip.version}`;
     video.src = `/api/clips/${clip.id}/video?v=${clip.version}`;
   }
 
@@ -1857,7 +1989,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       sentences: server.sentences,
       calm: calm.matches,
       tlDrawn: ui.tlDrawn,
-      onSelect: selectPassage,
+      onSelect: (segment) => {
+        if (shell.classList.contains("focus-view")) seekTimeline(segment.t);
+        else selectPassage(segment);
+      },
       onSeek: seekTimeline,
     });
     ui.span = out.span;
@@ -2090,7 +2225,6 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     drawAll();
   }
 
-  let retrying = false;
   async function retry() {
     if (retrying || !server.run) return;
     retrying = true;
@@ -2100,7 +2234,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ? await api(`clips/${m.base.clip}/ask`, { text: m.want, agent: m.agent })
         : await api("runs", {
           video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
-          agent: m.agent, talk: m.talk, music: m.music, more: m.more,
+          agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.outputs?.length, propose: m.propose,
         });
       if (!shell.isConnected || !isCurrent()) return;
       await attachRun(r.id);

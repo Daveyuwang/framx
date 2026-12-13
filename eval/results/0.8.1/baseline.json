@@ -1,0 +1,146 @@
+{
+  "version": "0.8.0",
+  "passed": 3,
+  "cases": [
+    {
+      "case": "one source saved six times",
+      "expected": [
+        [],
+        []
+      ],
+      "actual": [
+        [],
+        []
+      ],
+      "passed": true
+    },
+    {
+      "case": "independent agreement",
+      "expected": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "actual": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "passed": true
+    },
+    {
+      "case": "uneven save counts",
+      "expected": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "actual": [
+        [
+          "blur"
+        ],
+        [
+          12
+        ]
+      ],
+      "passed": false
+    },
+    {
+      "case": "last setting reversed",
+      "expected": [
+        [],
+        [
+          22
+        ]
+      ],
+      "actual": [
+        [
+          "blur"
+        ],
+        [
+          12
+        ]
+      ],
+      "passed": false
+    },
+    {
+      "case": "two against two",
+      "expected": [
+        [],
+        [
+          26
+        ]
+      ],
+      "actual": [
+        [
+          "blur",
+          "pad"
+        ],
+        [
+          26
+        ]
+      ],
+      "passed": false
+    },
+    {
+      "case": "three against two",
+      "expected": [
+        [
+          "pad"
+        ],
+        [
+          28
+        ]
+      ],
+      "actual": [
+        [
+          "blur",
+          "pad"
+        ],
+        [
+          28
+        ]
+      ],
+      "passed": false
+    },
+    {
+      "case": "different platforms",
+      "expected": [
+        [],
+        []
+      ],
+      "actual": [
+        [],
+        []
+      ],
+      "passed": true
+    },
+    {
+      "case": "lengthening after a cut",
+      "expected": [
+        [
+          "blur"
+        ],
+        []
+      ],
+      "actual": [
+        [
+          "blur"
+        ],
+        [
+          22
+        ]
+      ],
+      "passed": false
+    }
+  ]
+}

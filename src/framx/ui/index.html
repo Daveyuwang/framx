@@ -1,9 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-appearance="{{appearance}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
+<script>
+  // Resolve the saved choice before loading CSS, including on a new local server port.
+  const root = document.documentElement;
+  const systemDark = matchMedia("(prefers-color-scheme: dark)");
+  function resolveAppearance() {
+    const choice = root.dataset.appearance;
+    root.dataset.theme = choice === "system" ? (systemDark.matches ? "dark" : "light") : choice;
+    root.style.colorScheme = root.dataset.theme;
+  }
+  resolveAppearance();
+  systemDark.addEventListener("change", resolveAppearance);
+</script>
 <title>framx</title>
 <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">

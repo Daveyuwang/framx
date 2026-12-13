@@ -24,6 +24,60 @@ framx review clip.mp4
 
 Read the check’s findings, correct the source words or edit, and render again if needed. For several files, music, transitions or graphics, use `framx timeline`. [Build a timeline](timelines.md)
 
+## Create material from a description
+
+Run `framx creative-tools "a photorealistic Paris street"` for a short list of tools and references. `framx doctor --creative --json` includes the full optional inventory. Missing creative tools do not affect the ordinary doctor verdict. Set `FRAMX_BLENDER` or `FRAMX_HYTHON` to a specific executable to override discovery. The report distinguishes a missing or blocked executable, an available path and an unverified module or resource. Verify the selected interpreter, licence and cost before use. Discovery does not launch Blender or Houdini or fetch remote material.
+
+For a street scene, a product shot or a screen recording, the report can include one optional example from the project with a decision to try and a way to check it. The agent can use the suggestion offline. To omit examples and prompt collections, use `framx creative-tools --no-examples "Paris street"` or set `examples` to `false` in MCP `creative_tools`. Material sources and local tool checks remain available.
+
+## Compare two deliveries
+
+Keep the approved movie and the new render at separate paths. These commands work without indexing, a cloud listener or a render record.
+
+```bash
+framx inspect original.mp4 --json
+framx diff original.mp4 revised.mp4
+framx diff original.mp4 revised.mp4 --rules request.yaml --json
+framx diff original.mp4 revised.mp4 --focus topics.json --ab review.mp4
+```
+
+For a review about sound and an ending, put `[{"track":"mix","at":3.25,"label":"Room sound"},{"track":"picture","at":13,"label":"Ending"}]` in `topics.json`. The same list is optional as `focus` on `diff_video`. Give times in seconds on the revised movie. A hint must land on a detected change in that track. Without a hint, framx samples sustained changes.
+
+The report includes up to three paired `highlights`. Each side lasts at most 2.5 seconds. The optional MP4 needs a new path. Failed or uncertain protections, edits without a common clock and one-sided changes keep the full review path and skip the highlight export. Use the full report for acceptance. The highlights can omit other changes.
+
+When re-rendering an MP4, framx can copy one unchanged stream from a matching full-quality render. It verifies the previous file digest and compares source identities and settings. Adopted files, draft encodes and old records without a digest need a fresh encode. Waveform graphics depend on the sound and disable picture reuse. A changed stream is encoded in full.
+
+For a title revision between 8 and 12 seconds that must leave the mix untouched and stay under 60 seconds, save this as `request.yaml`.
+
+```yaml
+version: 1
+preserve:
+  - {id: sound, track: mix}
+require:
+  - {id: short, op: duration_under, seconds: 60}
+  - {id: title, op: change_within, track: picture, window_s: [8, 12]}
+```
+
+The same object works as inline `rules` for MCP `diff_video`. Rule IDs are optional and unique. The first implementation accepts the following checks.
+
+| Rule | What the result covers |
+| --- | --- |
+| `preserve` with `track: mix` | The rendered stereo mix within the reported tolerances. Independent music and narration checks return `unknown`. |
+| `preserve` with `track: picture` | The composite. A visible change fails. Unmatched decoded checksums without a localised change give `unknown`. |
+| `scope: retained` on a preservation rule | Exclude a detected head or tail cut from the comparison. The default `absolute` also protects placement. |
+| `require` with `op: change_within` | Detect at least one change on `picture` or `mix`. Every detected change on that track must fit in `window_s: [start, end]` on both clocks. Include the full frames or 20 ms audio blocks that may change. |
+| `require` with `op: duration_under` or `op: trim_head` | Supply positive `seconds`. The duration limit is strict. A head trim needs a distinctive retained picture sequence and allows one frame of rounding. |
+
+Use one change window per track. Protect the other track separately. The window rule needs a common clock and gives `unknown` for a head or tail trim. A missing edit fails the rule. A passing result cannot tell you whether the wording is correct or whether a subtle change fell below the detector's thresholds.
+
+Start at `first_review` in JSON or the suggested time in the text report. A failed rule moves its evidence ahead of unrelated changes, even when that evidence falls on another MCP page. The object includes the playback side, both intervals, the number of changes in this excerpt and up to twelve IDs. A deletion plays on the original. Missing evidence or an uncertain clock can require both movies in full.
+
+The JSON report separates observed `changes`, clock `alignment`, measurement `coverage`, individual `rules` and overall `verification`. Read `review.before_s` and `review.after_s` for playback windows with a second of context on each side. A missing side has a null interval and a seek anchor. Times and frame ranges exclude their end. MCP returns up to 100 changes per page with `offset`, `limit` and `total_changes`. The verdict covers every change.
+
+Exit 0 means comparison completed without rules or all rules passed. Exit 1 means an operational error, 2 invalid arguments or rules, 3 a failed rule and 4 inconclusive verification. Failure takes precedence over uncertainty. Without rules the verdict is `not_requested`.
+
+Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference needs a neighbouring change on the same channel or evidence of a clean gain adjustment. After a trim changes AAC frame boundaries, small differences need support over 200 ms. Large changes still count in a single block. Short, subtle changes can escape these checks. A consistent, distinctive delay of up to half a second can be reported separately. Brief codec differences can still produce extra findings. Small edits can escape the RGB grid. Timing changes in the middle of a clip, repeated scenes, independent stems and mixed frame rates can require a full watch. A protected mix cannot establish that a particular title changed. Inspect the title separately and run `framx check` for technical issues.
+
 ## Tool reference
 
 The first column gives the MCP name. Prefix entries in the CLI column with `framx`. MCP calls take absolute file paths.
@@ -32,6 +86,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 
 | MCP tool | CLI | Returns |
 | --- | --- | --- |
+| `creative_tools` | `creative-tools` | Local creation tools and optional reference leads for a brief. |
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
 | `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. `index_video` returns once the words and tagged shots are ready. The measurements and vectors follow; `shots` and `search` wait for them, and `framx index` exits once they are done. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
@@ -50,6 +105,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
 | `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). `references` (`--references`) keeps the subject or look of other pictures, `image` and `last_image` (`--image`, `--last-image`) set a shot's first and last frames, and `audio` (`--audio`) gives a shot sound made with it. |
 | `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` renders a range of output frames (`framx timeline --dry-run` and `--preview-frames`). A render or dry run to a file framx rendered before names the frames that may differ from it. |
+| `diff_video` | `diff` | Compare two local movies and optionally verify explicit rules. |
 | `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound, music timing, and frames or transparency lost in a change after the render. Measure stretches of one colour, exposure jumps at cuts, flicker, text contrast and text in AI-generated pictures. |
 | `ask_to_accept` | `ask-to-accept` | Ask the user to accept a problem that you leave as it is, by its number in your latest `check_video` report, with your reason in up to 300 characters. The report names the problems you can ask about. If the user accepted that problem, or the video was checked again since, it asks you to run `check_video` again. The problem stays until the user accepts it in the app. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |
@@ -63,17 +119,28 @@ Only the user accepts a problem, in the app's **Checks** tab. `check_video` list
 
 | MCP tool | CLI | Use |
 | --- | --- | --- |
+| `settings` | `settings` | Read local preferences or save a partial update for new runs. |
 | `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. In a chat that supports MCP Apps, `review` also shows a [review card](README.md#review-from-a-chat). |
 | `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
+| `learn_rules` | `learn-rules` | Inspect past reviews for one purpose. Save detected or agent-inferred editing rules with supporting review IDs. |
 | `profile` | `profile` | Read saved settings, rules, spellings, references and accepted problems for the clip’s purpose. |
 | `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut. |
 
 ```bash
 framx feedback clip.mp4
+framx learn-rules --purpose "LinkedIn reel"
+framx learn-rules --purpose "LinkedIn reel" --save
+framx learn-rules --purpose "LinkedIn reel" --rule "Keep the audience reaction after a joke." --reviews e3 e7 --save
 framx profile --purpose "LinkedIn reel"
 framx reference clip.mp4 --purpose "LinkedIn reel" --note "Keep the worked example"
 framx lessons
 ```
+
+Call `learn_rules` with a nonempty `purpose` to preview the repeated opening cuts, tentative rules and recent review excerpts for that purpose. It reads saved changes even after `feedback` has delivered them. Excerpts cover up to eight distinct sources. Treat them as evidence only. The scan leaves unread feedback intact.
+
+Set `save=true` to update the opening rule. For another reusable editorial choice, pass `rule` and `reviews` with the IDs that support it. Replace the sample IDs above with actual review IDs. framx validates the reviews and purpose. The agent judges what those reviews mean. A single source gives a tentative rule. Two different sources activate it. For edits without a source recording, each output path counts as one source. Clips with no purpose stay outside this workflow.
+
+The result reports whether a write occurred (`saved`). A preview reports the projected status. Repeating the same call keeps the same rule ID and evidence. A later scan can withdraw the detected opening rule if the supporting openings were restored. Removing or rewriting a rule blocks automatic replay of the same wording for that purpose. Manual confirmation remains available. Render settings, target length and approved references have separate controls.
 
 `lessons` lists recurring issues from previous checks, and how often users accepted each kind. A finding left unresolved on at least two videos and in at least half the videos where it appeared becomes a lesson for future edits.
 
@@ -91,6 +158,31 @@ For each tool call, the MCP server adds one line to `usage.jsonl` in framx's dat
 - `--static` lists each tool definition as Claude Code sends it to the API, in characters and estimated tokens, with the instructions and the skill. It flags text past Claude Code's limits: 4,096 characters of instructions, and of a tool description when tools load upfront, or 16,384 through tool search. `--without a,b` gives the total with those tools hidden, as `FRAMX_DISABLED_TOOLS=a,b` hides them. The rows count every tool even when this shell sets `FRAMX_DISABLED_TOOLS`, and a line names the tools it hides.
 - `--log FILE` reads a Claude Code stream-json log (`claude -p --output-format stream-json --verbose`): its API calls, input tokens and price at list prices. It splits what each call adds to the context between the agent's own output and the tool results, to show which tool's results later calls read again and what that cost. It separates the model's time from the tools' time, and adds framx's own time for the calls found in `usage.jsonl`.
 - `--json` prints any of them as JSON.
+
+## App settings and navigation
+
+Use one `settings` call to read or change the requested fields. Pass `agent` to scope a read, list choices or select a model. Pass `default_agent` to change the default for new clips. Agent IDs are `claude`, `codex`, `dsh` and `opencode`. The tool returns the saved result. Change permissions only at the user’s request. Editing runs cannot call this tool.
+
+```sh
+framx settings --agent claude --choices
+framx settings --agent claude --model claude-opus-5-5 --effort xhigh
+framx settings --agent codex --model auto --effort auto
+framx app --page settings/agents/claude
+framx app --page library --inspect
+```
+
+For MCP use `settings(agent="claude", choices=true)`. Set `model` to a preset or a new ID, `effort` to a listed level or `auto`, and `remove` to a saved custom ID to forget it. Use `appearance` (system/light/dark), `access` (own/full) or `clips` (absolute output folder) for other settings. Cloud services report configuration only. Keep keys in the local environment.
+
+Use `app(page="library", action="inspect")` for saved state without opening a browser. Pass the returned `next` as `offset` to continue. Omit `action` to open that page. Unsaved browser edits stay private.
+
+| Page | Available sections |
+| --- | --- |
+| `library`, `new`, `run/ID`, `review/ID` | Find clip and run IDs in the library. |
+| `clip/ID` | Append `/assistant`, `/settings` or `/checks`. |
+| `settings` | Append `/appearance`, `/agents`, `/agents/claude` (or another agent ID), `/cloud` or `/storage`. Inspect an agent page only if you need a sign-in check. |
+| `memory` | Append `/saved`, `/suggestions`, `/references` or `/activity`. |
+
+When the user asks, pass the inspected `version` and `item` (rule ID for `pause` or `resume`, suggestion key for `dismiss` or `restore`) to `app` with the same page and the desired action. If the item has changed, inspect again. Use `learn_rules` for inferences. Only the user confirms preferences and accepts review findings.
 
 ## Local files and help
 

@@ -6,3 +6,6 @@ dist/
 *.mov
 *.srt
 eval/runs/
+
+# Local showcase renders and machine-specific timelines
+/showcase/milestone-2/

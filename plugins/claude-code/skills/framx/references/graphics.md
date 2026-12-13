@@ -2,6 +2,12 @@
 
 Draw graphics with any tool you have, such as a script with Pillow, Cairo or matplotlib, a page in a headless browser, or an animation library. framx reads the frames you write, places and times them on the timeline, composites them with the footage, text and captions, and checks the result. It adds no look of its own.
 
+## A shot in 3D
+
+Blender can run a Python scene script with its own `bpy`. Test one small frame before relying on it. Use Geometry Nodes or mesh instances for repeated windows and rails. A rigid hinge needs no simulation. For a shot that does, check the Houdini licence before starting `hython`. Other tools are fine if they meet the brief.
+
+Save editable geometry, camera curves, timing parameters, seeds, dependency versions, frame range, colour settings and a rebuild command alongside the sequence. Estimate time and disk space from representative frames. Check an early, middle and late frame and a short motion preview for slipping contact points, occlusion and discontinuities. Change timing independently of camera and sound.
+
 ## Writing the frames
 
 - **Naming:** One still image per frame, PNG or WebP, numbered without gaps: `chart-0000.png`, `chart-0001.png` and on, read through the pattern `/absolute/path/chart-%04d.png` (`%d` or a zero-padded `%04d`, with no other `%` in the path). Every number from `start_number` to `start_number + count - 1` must exist, and every frame needs the size and pixel format of the first.

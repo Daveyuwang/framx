@@ -1,0 +1,254 @@
+[
+  {
+    "full": [
+      {
+        "step": "Remove the closing title",
+        "reused": null,
+        "render_s": 3.18,
+        "proposal_s": 3.972,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=a6dc591af2593995a5819424e262d94398e612c81851cd5934241cd7e1e0295a"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 4.667
+      },
+      {
+        "step": "Remove the hiss",
+        "reused": null,
+        "render_s": 3.13,
+        "proposal_s": 3.895,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 37,
+        "protected": "picture",
+        "ab_s": 4.0
+      },
+      {
+        "step": "Reframe the closing shot",
+        "reused": null,
+        "render_s": 3.19,
+        "proposal_s": 3.986,
+        "decoded": [
+          "0,v,SHA256=ee1b01a077d777d9cd5dfffd3931c716fb326be1566f8c2ffd30c859b7eb439f",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 5.0
+      }
+    ],
+    "reuse": [
+      {
+        "step": "Remove the closing title",
+        "reused": "mix",
+        "render_s": 3.05,
+        "proposal_s": 3.859,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=a6dc591af2593995a5819424e262d94398e612c81851cd5934241cd7e1e0295a"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 4.667
+      },
+      {
+        "step": "Remove the hiss",
+        "reused": "picture",
+        "render_s": 0.35,
+        "proposal_s": 1.11,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 37,
+        "protected": "picture",
+        "ab_s": 4.0
+      },
+      {
+        "step": "Reframe the closing shot",
+        "reused": "mix",
+        "render_s": 3.07,
+        "proposal_s": 3.862,
+        "decoded": [
+          "0,v,SHA256=ee1b01a077d777d9cd5dfffd3931c716fb326be1566f8c2ffd30c859b7eb439f",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 5.0
+      }
+    ]
+  },
+  {
+    "reuse": [
+      {
+        "step": "Remove the closing title",
+        "reused": "mix",
+        "render_s": 3.09,
+        "proposal_s": 3.918,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=a6dc591af2593995a5819424e262d94398e612c81851cd5934241cd7e1e0295a"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 4.667
+      },
+      {
+        "step": "Remove the hiss",
+        "reused": "picture",
+        "render_s": 0.35,
+        "proposal_s": 1.123,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 37,
+        "protected": "picture",
+        "ab_s": 4.0
+      },
+      {
+        "step": "Reframe the closing shot",
+        "reused": "mix",
+        "render_s": 3.08,
+        "proposal_s": 3.873,
+        "decoded": [
+          "0,v,SHA256=ee1b01a077d777d9cd5dfffd3931c716fb326be1566f8c2ffd30c859b7eb439f",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 5.0
+      }
+    ],
+    "full": [
+      {
+        "step": "Remove the closing title",
+        "reused": null,
+        "render_s": 3.32,
+        "proposal_s": 4.144,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=a6dc591af2593995a5819424e262d94398e612c81851cd5934241cd7e1e0295a"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 4.667
+      },
+      {
+        "step": "Remove the hiss",
+        "reused": null,
+        "render_s": 3.23,
+        "proposal_s": 4.03,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 37,
+        "protected": "picture",
+        "ab_s": 4.0
+      },
+      {
+        "step": "Reframe the closing shot",
+        "reused": null,
+        "render_s": 3.23,
+        "proposal_s": 4.038,
+        "decoded": [
+          "0,v,SHA256=ee1b01a077d777d9cd5dfffd3931c716fb326be1566f8c2ffd30c859b7eb439f",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 5.0
+      }
+    ]
+  },
+  {
+    "full": [
+      {
+        "step": "Remove the closing title",
+        "reused": null,
+        "render_s": 3.34,
+        "proposal_s": 4.184,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=a6dc591af2593995a5819424e262d94398e612c81851cd5934241cd7e1e0295a"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 4.667
+      },
+      {
+        "step": "Remove the hiss",
+        "reused": null,
+        "render_s": 3.27,
+        "proposal_s": 4.077,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 37,
+        "protected": "picture",
+        "ab_s": 4.0
+      },
+      {
+        "step": "Reframe the closing shot",
+        "reused": null,
+        "render_s": 3.26,
+        "proposal_s": 4.067,
+        "decoded": [
+          "0,v,SHA256=ee1b01a077d777d9cd5dfffd3931c716fb326be1566f8c2ffd30c859b7eb439f",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 5.0
+      }
+    ],
+    "reuse": [
+      {
+        "step": "Remove the closing title",
+        "reused": "mix",
+        "render_s": 3.17,
+        "proposal_s": 4.008,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=a6dc591af2593995a5819424e262d94398e612c81851cd5934241cd7e1e0295a"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 4.667
+      },
+      {
+        "step": "Remove the hiss",
+        "reused": "picture",
+        "render_s": 0.36,
+        "proposal_s": 1.132,
+        "decoded": [
+          "0,v,SHA256=f039b0b47c293eb38d8430b437334cc8b04fa0054c10c2821748af3532ca4be6",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 37,
+        "protected": "picture",
+        "ab_s": 4.0
+      },
+      {
+        "step": "Reframe the closing shot",
+        "reused": "mix",
+        "render_s": 3.26,
+        "proposal_s": 4.072,
+        "decoded": [
+          "0,v,SHA256=ee1b01a077d777d9cd5dfffd3931c716fb326be1566f8c2ffd30c859b7eb439f",
+          "1,a,SHA256=53e6d51a2a56a678b2311c2c74547f462eb62b6e7ca02ad64e182abce6d0f9f4"
+        ],
+        "changes": 1,
+        "protected": "mix",
+        "ab_s": 5.0
+      }
+    ]
+  }
+]

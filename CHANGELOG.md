@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.8.3 (unreleased)
+
+- Choose the model and reasoning effort for each agent in Settings. Save a custom model ID for future runs or return to Auto. Existing conversations keep their choices.
+- Agents can read and update preferences with `settings`, inspect saved page state, open a specific panel and pause or restore Memory items. Model and permission changes stay outside editing runs.
+- Agent status shows versioned Claude presets and puts technical information under Connection details. Rows expand and collapse with a short transition that respects reduced motion.
+- Settings loads before the sign-in checks finish. App and review metadata use spacing in place of middle dots.
+
+## 0.8.2 (unreleased)
+
+- Choose System, Light or Dark in Settings. The choice persists on this Mac. Local review cards follow the app and chat cards follow their host.
+- Memory groups rules, settings and spellings into readable lists. Open a review count to see the source clips, clear a filter or inspect the latest edit cost by category.
+- Settings groups agent permissions, status, cloud services and storage. Open an agent row to see its version, path and model.
+
+## 0.8.1 (unreleased)
+
+- Agents can detect and save editing rules from prior reviews with [`learn_rules`](docs/tools.md#review-and-remember). One video gives a tentative rule. A second source can activate it for the same purpose. **Add rule** is optional.
+
+- Memory separates saved preferences, suggestions, reference cuts and activity. Search by text, filter by purpose and open the supporting reviews. Pause, edit or resume a rule. Restore a dismissed suggestion.
+- New clip previews the confirmed rules included in the agent brief. Switching purposes clears an inherited duration while preserving a manual choice.
+- Count one setting choice per source. Require a strict majority and at least two matching sources. Recheck suggestions before saving and reject stale rule changes. [Decision replay](eval/results/0.8.1/README.md)
+- Review in the library now shows decoded video frames. The local card follows the app theme. Chat cards keep the host theme and use sharper samples when the host supports app tools.
+
+## 0.8.0 (unreleased)
+
+- Open a review from a chat or the library. Pick a frame in the filmstrip and carry its time into the editor. A local launch waits for confirmation from the requested clip and offers a browser link if it cannot confirm.
+- Search clips, compose a brief beside its output settings, jump between cuts and focus the viewer. Use **Play A/B** to hear or see each change in context.
+- Copy an unchanged MP4 stream when the previous file and its inputs still match. The [three-round replay](eval/results/0.8.0/README.md) measures render time and checks decoded output against a full build.
+- Propose a creative preference alongside a cut. Only **Keep preference** saves it. Compare named highlights from an agent or export a short local review with `framx diff --ab`.
+
+## 0.7.0 (unreleased)
+
+- The [revision pilot](eval/results/0.7.0/README.md) compares two FFmpeg baselines, four ablations and three Codex evidence conditions. It includes the false alarms and unverified cases.
+- Require a detected picture or mix change inside a single time window with `change_within`. The CLI and MCP reports point to the first excerpt to check, including violations beyond the first page.
+- Optional shot examples give the agent one concrete decision and a visual check. Skip them with `creative-tools --no-examples` or MCP `examples=false`.
+- Audio comparison rechecks weak isolated AAC differences on the same clock. Short changes can still escape detection. [Three local edits](eval/showcase/README.md) include verification of the final stereo mix.
+- Review revisions to saved clips and unsaved drafts before publishing. Compare aligned excerpts, protect the picture or mix, and ask for one repair at a time. A failed or unverified protection blocks saving. [Review guide](docs/README.md#review-a-proposed-edit)
+
+- **New clip** can start from a description. Ask for a plan first, reply in the Assistant panel, and add optional music or reference images. A recording still follows the usual indexing path.
+- `framx creative-tools`, MCP `creative_tools` and `framx doctor --creative` report local tools, their discovery context and optional sources of material. Creative tools remain optional.
+- Renders expose disjoint ranges alongside the existing preview bounds. `framx inspect` describes a delivery. `framx diff` and MCP `diff_video` compare two files locally, with optional mix, picture, duration and head-trim rules. Review windows and uncertain results are part of the report. [Commands and limits](docs/tools.md#compare-two-deliveries)
+
 ## 0.5.0 (2026-12-06)
 
 **What framx sends an agent**

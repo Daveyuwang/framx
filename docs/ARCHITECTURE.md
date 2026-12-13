@@ -43,6 +43,12 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 
 `dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. Each render record keeps digests of what each clip, overlay and line of text draws over its span of output frames, so the next render or dry run to that file names the frames that may differ. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
 
+## Compare two deliveries
+
+`revision.py` decodes each delivery with the bundled FFmpeg. It reads presentation times and frame checksums, builds a 96 by 54 RGB grid for every frame, measures edges in a central patch up to 256 pixels square and compares 48 kHz stereo in 20 ms blocks. The grids and sound use temporary memory-mapped files. Render records provide context only. The first alignment pass accepts a common clock or a distinctive head or tail edit. A visual delay estimate never shifts the audio to match.
+
+`verify.py` validates explicit revision rules and evaluates them against the observations. An uncertain alignment preserves the entire review window. A matching record alone cannot verify decoded output. The CLI and MCP use the same report. The app pairs excerpts on both clocks and gives priority to sustained violations. A proposal pins the saved version, draft, material, constraints and delivered files. A repair reuses the original comparison base. Acceptance rechecks identities under the app lock and rolls back the movie, subtitles, word timings and history on a write failure. The technical check remains separate.
+
 ## Check the rendered file
 
 Apple Vision reads the visible captions, and Whisper transcribes the render’s own audio. If their words differ, a second speech model listens to the disputed line. framx uses the configured cloud listener or Apple’s SpeechTranscriber on macOS 26. Without a second listener, disputed lines stay flagged. A supplied name gets the same second listen.

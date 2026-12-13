@@ -9,7 +9,7 @@ framx has two interfaces: the local app (`framx app`) and the review card an age
 1. **The words lead.** A spoken clip is shown as the words it plays, and changing the words changes the cut. Clips without speech show their picture and their times.
 2. **Show the agent's work.** The user sees what the agent chose, in plain steps with the time each took, in the same script and timeline they edit afterwards.
 3. **Review is one step away, never in the way.** A finished clip plays first. Checks, settings and what framx learns wait in the side panel.
-4. **Nothing is learned without consent.** framx asks before it keeps a preference, and the user can read and forget everything it keeps.
+4. **Show what the agent learns.** Mark rules inferred from reviews and let the user inspect, pause or forget them. Only an explicit choice counts as user confirmation.
 5. **Local first.** The interface says exactly what leaves the Mac.
 6. **One job per surface.** Each screen and each card answers one question and has one primary action.
 
@@ -27,9 +27,9 @@ The editor uses the layout that transcript editors share: script on the left, pi
 | Side panel | Assistant, Settings, Checks | A fourth tab without a job of its own |
 
 - **A control sits beside the thing it changes.** The transport is on the timeline bar, on the editor's column grid, so the play button stays centred under the picture.
-- **One violet button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
+- **One blue button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
 - **New controls go into an existing region.** A new setting becomes a row in a Settings section, or a new section when none fits.
-- **Pages are one centred column**: 1180px for Home, 760px for forms and lists. A page has one `h1` and a one-sentence description under it.
+- **Centre each page around its task.** The library uses up to 1180px. New clip pairs the brief with output settings in 1120px, stacking them at 900px. Use 760px for lists and 640px of content for the review card. Give the page a single heading.
 
 ## Keep the resting state quiet
 
@@ -45,6 +45,8 @@ At rest a screen shows its content and one primary action. Controls appear when 
 
 ## State and feedback
 
+**New clip** offers a description alongside library videos under **Starting point**. A description requires a brief and hides speech and source-size controls. While a run waits for its first reply, show the conversation and composer without an empty timeline. Reopen it from **Waiting for your reply** on Home.
+
 - **The draft's state has one home.** Unsaved changes show on the timeline bar ("Unsaved changes, about 21.4 s") and as a "Saved video" chip on the player. They enable the primary button and add **Discard** to the top bar.
 - **A button reports its own progress.** A button that starts work shows a spinner and the verb ("Rendering…") in place and stays disabled until the work ends. A toast then repeats the action in the past tense ("Rendered."). A failure says what went wrong and what to do next.
 - **Agent state is explicit.** "Your agent is waiting" shows in the top bar only while an agent waits for this review. A save tells the agent, and the toast says so.
@@ -54,7 +56,7 @@ At rest a screen shows its content and one primary action. Controls appear when 
 
 ## Visual system
 
-The interface is dark only. Depth comes from four stepped surfaces and 1px hairlines.
+The app offers **System**, **Light** and **Dark** in Settings. System follows the Mac. In light mode, white panels sit on a cool grey ground. Dark mode uses four levels of graphite. Use 1px hairlines to separate regions. Keep the video stage dark in both modes.
 
 | Tokens | Use |
 | --- | --- |
@@ -64,18 +66,22 @@ The interface is dark only. Depth comes from four stepped surfaces and 1px hairl
 | `--hover` | Hover fills |
 | `--line`, `--line-strong` | Dividers between regions and rows, and the borders of controls |
 | `--ink`, `--muted`, `--faint` | Primary text, secondary text and the quietest text |
-| `--violet`, `--violet-hover`, `--violet-soft`, `--violet-line`, `--violet-text` | Choice, the action that commits, focus, links, progress and the video track |
-| `--green`, `--green-text` | Sound tracks, done and ready |
+| `--accent`, `--accent-hover`, `--accent-soft`, `--accent-line`, `--accent-text` | Selection, primary actions, focus, links and progress |
+| `--video-track`, `--video-edge`, `--video-selected`, `--title-track` | Video clips, their leading edge and selection fill, and title cards |
+| `--green`, `--green-text`, `--green-soft` | Sound tracks, done and ready |
 | `--amber`, `--red` and their `-soft` fills | Unsure and warnings, errors |
-| `--stage` | The ground behind the picture |
+| `--stage`, `--on-stage`, `--stage-muted` | Picture backing and legible player overlays in both themes |
+| `--r-group` | 14px corners for grouped preferences |
+| `--sun`, `--far`, `--near`, `--lake`, `--ridge` | Original day and night landscape artwork, scoped to each illustration |
+| `--mini-accent`, `--mini-audio`, `--mini-playhead` | Track samples in the fixed appearance previews |
 
-- **One accent.** Violet marks what is chosen, the action that commits, focus and progress. No surface turns violet for decoration.
-- **Tracks keep their colours.** Video is violet, text over the video is the violet wash, captions are grey and every sound track is green, in every state.
+- **One accent.** Use blue for selections, primary actions, focus and progress. Keep surfaces neutral.
+- **Tracks keep their colours.** Video is blue, titles use a blue tint, captions are grey and sound tracks are green in both themes.
 - **One shadow.** `--pop` belongs to layers that float over content: the word menu, toasts and the status chip. Panels, rows and buttons stay flat.
-- **One typeface.** Inter, on whole-pixel sizes from 10 to 24px: 14px body, 13px labels, 15px script words. Every time, length and count uses tabular numerals (`.num`).
+- **One typeface.** Inter, on whole-pixel sizes from 10 to 28px: 14px body, 13px labels, 15px script words. Memory and Settings use 15px body text, 16px rule titles and 13–14px secondary information. Every time, length and count uses tabular numerals (`.num`).
 - **Radii follow size.** 4px for blocks on tracks and word highlights, 6px (`--r-sm`) for rows and options, 8px (`--r`) for controls, panels and menus.
 - **Controls are 32px tall**, small ones 26px, row tools 22px.
-- **Text contrast is at least 4.5:1** against its own background. `--faint` passes on `--bg`, `--panel` and `--raised` only. On `--hover` or `--violet-soft`, use `--ink` or `--violet-text`.
+- **Text contrast is at least 4.5:1** against its own background. `--faint` passes on `--bg`, `--panel` and `--raised` only. On `--hover` or `--accent-soft`, use `--ink` or `--accent-text`.
 - **New values become tokens.** Add the token to `:root` and a line to this page. Do not write a new colour, radius or shadow at the point of use.
 
 ## Words
@@ -84,25 +90,26 @@ The interface is dark only. Depth comes from four stepped surfaces and 1px hairl
 - **A button says what happens when it is pressed**: **Save and render**, **Export project**, **Use as reference**. The same words carry through the flow: **Export project** shows "Exporting…" while it works and "Exported" in its section's summary.
 - **Sentence case, no exclamation marks.** An error states the fact and the fix and does not apologise.
 - **"framx" is lowercase everywhere**, also at the start of a sentence. Interface copy is English.
-- **Commas join metadata**: "20.9 s, 9:16, Today 05:04 AM". The interface never uses the middle dot as a separator. Breadcrumb levels join with " / ".
+- **Separate compact facts with spacing** in tiles, card metadata and comparisons. Avoid middle dots in interface copy. Use commas in sentences and " / " between breadcrumb levels.
 - **Times have fixed formats**: "0:13" for a place in a source, "0:09.0" for a place in the clip, and "9.2 s" for a length, with a space before the unit.
 - **Progress and file pickers end with the ellipsis character**: "Rendering…", "Choose a file…".
-- **Icons stand alone only for play, undo, redo, move up, move down and Show in Finder.** Each carries an `aria-label` and a `title`, and the title names the shortcut ("Undo (Cmd+Z)").
+- **Use standalone icons for familiar controls** such as transport, focus view, undo and redo. Include the accessible name and a title with the shortcut where available.
 
 ## Motion
 
 - State changes take 150 to 200ms on `--ease`.
 - The live pick is the one authored sequence: while the agent plans, its passages light up one at a time and their clips grow on the video track.
 - The spinner, the skeleton and the meter show progress.
-- Under `prefers-reduced-motion`, transitions and animations drop to 1ms and the live pick appears whole.
+- Expand and collapse disclosure rows over 200ms. Let the browser follow the content height and reverse direction on a second click. Use a short fade and 4px of travel for a newly selected panel. Keep repeated updates to the same panel still.
+- With reduced motion enabled, switch panels immediately and show the whole live pick.
 - Nothing animates for decoration: no motion on load, on scroll or on hovering content.
 
 ## Keyboard, touch and narrow screens
 
-- **Everything works from the keyboard**, word-level editing included. Tab order follows reading order, and `:focus-visible` draws a 2px `--violet-text` outline.
+- **Everything works from the keyboard**, word-level editing included. Tab order follows reading order, and `:focus-visible` draws a 2px `--accent-text` outline.
 - **Focus stays with the thing acted on.** A moved row keeps focus on its Move button, Remove leaves focus on Restore, and Escape closes a menu and returns focus to its word.
 - **Native elements come first**: `button`, `select`, `details`, `input type=range`. ARIA roles are for patterns without a native element, such as the tabs.
-- **Shortcuts mirror visible controls.** Space plays and pauses, the arrow keys step one second (a thirtieth with Shift), Cmd+Z and Shift+Cmd+Z undo and redo, and Cmd+Enter sends to the agent.
+- **Shortcuts mirror visible controls.** Space toggles playback. Arrows step one second (a thirtieth with Shift). Use `[` and `]` for adjacent cuts and F for focus view. Escape leaves focus view. Cmd+Z and Shift+Cmd+Z undo and redo. Cmd+Enter sends to the agent.
 - **Touch gets larger targets.** Coarse pointers get 32px row tools and 44px section headers.
 - **Three widths matter.** At 1100px the side columns narrow. At 900px the editor becomes one column: picture, timeline, a tab bar, then the chosen pane. At 560px some buttons keep their icon and drop their text, with the name kept for assistive technology.
 
@@ -112,13 +119,29 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 
 - **One clip per card.** It answers three questions in order: what was made (picture, name, purpose, length, shape), whether it is ready (checks passed, or up to three issues with their times), and what to do next.
 - **Two actions.** **Open in editor** is the primary one and **Done reviewing** ends the review. The card never edits. Editing happens in the app.
-- **The host owns the structure, framx owns the accent.** Surfaces, borders, text colours, the radius and the font come from the host's style variables, with framx's values as fallbacks, so the card follows the host's light and dark themes. The violet action, the focus ring and the dark stage behind the picture are framx's in every host.
-- **It fits a chat column from 320px.** A portrait clip stands beside its text at every width, a landscape clip from 540px.
+- **The host owns the structure, framx owns the accent.** Surfaces, borders, text colours, the radius and the font come from the host's style variables, with framx's values as fallbacks, so the card follows the host's light and dark themes. The blue action, the focus ring and the dark stage behind the picture are framx's in every host.
+- **It fits a chat column from 320px.** Give the landscape picture the full width. A portrait picture stands beside its text.
 - **No inner scrolling, tabs or nested cards.** What does not fit goes to the editor ("and 2 more in the editor").
-- **The picture scrubs** where the host passes the card's requests on. The pointer or the arrow keys move through the clip on the picture and on the strip under it, and an issue row jumps to its time.
-- **It works with what the host allows.** Some hosts draw the card but do not pass its requests to framx, and open `https` links only. There the strip is a still map of the cut with no time label, **Open in editor** shows the address to copy, and **Done reviewing** sends "I'm done reviewing <name>." as a chat message. A request to framx gives up after a few seconds, and no control waits on one.
-- **It is self-contained.** Styles and script are inline, frames arrive as data through the app's own tool, and the card requests nothing from the network.
+- **Seek from the card.** Hover to preview. Click to pin a time or use the strip with arrow keys, Home and End. Escape clears it. Enter opens at the selected time. A timed issue selects its own moment.
+- **Confirm the destination.** Ask framx to open the saved clip in the default browser. A host without tool support can open a link instead. Only confirm success after the requested editor loads. Bound the wait, ignore late replies and offer **Open in browser**, **Copy** and a selectable address on failure or uncertainty. Keep unsaved work safe on repeat visits. If the host blocks tools, the picture can remain still and **Done reviewing** can send a message to the chat.
+- **Keep the chat card self-contained.** Styles and script are inline. Request higher resolution samples through the app-only tool. Only the local library can decode the rendered movie directly for a sharp, frame-accurate preview. Use the app theme there.
 - **It confirms in place.** After **Done reviewing** the button keeps focus and shows a tick, and a line says "Review sent back to your agent.", or "Passed to the chat. Continue there." in a host that takes the chat message.
+
+## App settings
+
+Use the same sidebar and content widths as Memory. Jump to **Appearance**, **Agents**, **Cloud services** or **Storage**. Keep the three appearance previews in one row. Pair the selection ring with a check mark. Use native radio keys and apply the change without reloading. Save the choice on this Mac so it survives port changes. Leave chat cards under host control.
+
+Put the default agent and its permissions above readiness rows. Preserve permission choices on theme changes. Show access implications before the next run. Disclose versions, paths and setup details on demand. Keep a text label beside each status indicator. Show the model and reasoning effort in the closed row. On expansion replace that summary with two labelled native selectors and **Add model…**. Keep setup problems visible. Put the account, exact model ID, version and executable in **Connection details**. Confirm a save in the row. Failed saves restore the last saved choice and keep unfinished custom IDs. Status checks must leave the controls usable.
+
+## Memory
+
+Use a section list beside a single working area. At 900px and below, put navigation above the content. Lead with saved choices and keep metrics in Activity. The empty Saved view explains that the agent can learn from reviews and links to existing suggestions. **Add rule** opens the optional manual form. Cancel or Escape returns focus to the button. Never populate a real profile with sample preferences.
+
+- **Prioritize the instruction.** Group related rows and keep the title above the purpose, source and evidence. Update result counts during filtering. Offer **Clear filters** when nothing matches.
+- **Keep evidence close to each choice.** Expand the review count to inspect contributing edits. Link only to available clips. Keep a scope label beside each rule.
+- **Separate an inference from a decision.** Distinguish suggested, confirmed, inferred and paused rules. Label active inferences **Learned by your agent** and show their supporting reviews. Require confirmation to forget an item. Keep dismissed suggestions recoverable while they still qualify.
+- **Preview the actual brief.** The brief and the preview share a selector. A purpose change must not carry an inherited duration into another platform.
+- **Protect concurrent edits.** If a rule or suggestion changed after the page loaded, show a recovery message instead of overwriting the newer change. Use a single write for a grouped default.
 
 ## Making a change
 
@@ -130,22 +153,34 @@ Before:
 
 After, in a running app (see the recipes in [`.claude/skills/verify-framx/features`](../.claude/skills/verify-framx/features/README.md)):
 
-- At rest, the screen shows its content and one violet button, and nothing new competes with them.
+- At rest, the screen shows its content and one blue button, and nothing new competes with them.
 - Every state the change touches is drawn: empty, loading, unsaved, saving, failed, agent waiting, removed, selected, playing.
 - With the keyboard alone, the control can be reached and used, and focus lands where the next key press is useful.
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
 - Reduced motion is honoured, and each new colour pair passes 4.5:1.
-- `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol` pass.
+- Run `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol tests.test_revision_workflow`. With the project environment active, Chrome installed and Playwright available to Node, run `node tests/review_card.cjs` and `node tests/editor_browser.cjs`. Keep development captures local.
+- For appearance and settings changes, run `node tests/appearance_browser.cjs`. Verify live system changes, persistence on a second port, keyboard and touch use, rapid choices, offline recovery and contrast in both modes.
+- For memory changes, run `python -m unittest tests.test_memory tests.test_review_feedback tests.test_learning`, `node tests/memory_browser.cjs` and `python eval/memory_replay.py`. Check the empty view and populated lists with synthetic data.
 - This page and the recipes change with the code when a rule or a control's name changes.
 
 ## References
 
 The patterns follow shipped products and platform guidance.
 
+- [Radix Accordion](https://www.radix-ui.com/primitives/docs/components/accordion) informed the disclosure motion. The app keeps native `details` and `summary` elements. The four agent marks come from [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons) under the MIT license included in [the SVG sprite](../src/framx/ui/agents.svg).
+
+- The appearance choices follow the [macOS appearance previews](https://support.apple.com/guide/mac-help/mh15217/mac). [Uber Settings](https://mobbin.com/screens/39b5270b-994a-4e31-a711-f16f0de5f5e1) informed the grouping and secondary labels. [Revolut Appearance](https://mobbin.com/screens/75e5ed75-8729-4632-bdbc-b1b0cf05a623) informed the icon alignment and current values. The artwork is original.
+- The Memory design uses search and correction patterns described in [ChatGPT’s memory guide](https://help.openai.com/en/articles/8590148-memory-in-chatgpt) and topic grouping and source links described in [Claude’s memory guide](https://support.claude.com/en/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context). These are documented interaction references.
+
 - Script, picture and side panel: [Descript's editor](https://help.descript.com/descript-tour/the-editor-interface). Tools on the selection: [Descript's selection toolbar](https://help.descript.com/descript-tour/selection-toolbar).
 - Inspector sections with a value in the header: [Final Cut Pro's inspector](https://support.apple.com/guide/final-cut-pro/work-with-built-in-effects-verfc8a4bdc/mac) and Apple's [disclosure controls](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls).
 - Showing less at rest: Nielsen Norman Group on [progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) and [accordions on desktop](https://www.nngroup.com/articles/accordions-on-desktop/).
 - One primary action: Apple's [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) and Carbon's [button usage](https://carbondesignsystem.com/components/button/usage/).
+- Paired playback of the same moment follows the [Frame.io comparison viewer](https://help.frame.io/en/articles/9952618-comparison-viewer).
 - Transport on the timeline: DaVinci Resolve's [cut page](https://www.blackmagicdesign.com/products/davinciresolve/cut).
 - The composer: AI Elements' [prompt input](https://elements.ai-sdk.dev/components/prompt-input).
 - The review card: the [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) and Claude's [design guidelines for MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/design-guidelines.md).
+
+## Proposed edit
+
+Assistant keeps protections collapsed with the active choices in the summary. The proposal dialog owns the player and the single blue **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.

@@ -14,48 +14,25 @@ import threading
 import time
 import urllib.parse
 import wave
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import __version__, checks, cloud, edit, feedback, lessons, proposals, review, runs
 from .runs import uid
+from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
 UI = Path(__file__).with_name("ui")
-ASSETS = {"/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
           "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
           "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
           "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
-          "/inter.woff2": "font/woff2"}
+          "/agents.svg": "image/svg+xml", "/inter.woff2": "font/woff2"}
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
 
 
 def videos_path() -> Path:
     return feedback.data_dir() / "videos.json"
-
-
-def settings_path() -> Path:
-    return feedback.data_dir() / "app.json"
-
-
-def settings() -> dict:
-    s = {"clips": str(Path.home() / "Movies" / "framx"), "agent": "claude", "access": "full"}
-    path = settings_path()
-    if path.exists():
-        s.update(json.loads(path.read_text()))
-    return s
-
-
-def update_settings(body: dict) -> dict:
-    with feedback.locked():
-        s = settings()
-        if body.get("agent") in runs.NAMES:
-            s["agent"] = body["agent"]
-        if body.get("clips"):
-            s["clips"] = str(Path(body["clips"]).expanduser())
-        if body.get("access") in runs.ACCESS:
-            s["access"] = body["access"]
-        feedback._write(settings_path(), s)
-    return s
 
 
 def indexed(path) -> dict | None:
@@ -111,7 +88,8 @@ def clips(*, with_checks=False) -> list[dict]:
         if "timeline" not in rec:
             continue
         st = rec["settings"]
-        files = list(dict.fromkeys(c.get("source") or c.get("image") for c in rec["timeline"]["video"] if c.get("source") or c.get("image")))
+        files = list(dict.fromkeys(p for c in rec["timeline"]["video"]
+                                  if (p := c.get("source") or c.get("image") or (c.get("sequence") or {}).get("pattern"))))
         row = {"id": uid(o), "output": str(o), "name": o.name, "source": rec.get("source"),
                "source_name": Path(files[0]).name if len(files) == 1 else f"{len(files)} files" if files else "titles",
                "size": st.get("size"), "purpose": st.get("purpose"), "duration": round(rec["timeline"]["duration"], 2),
@@ -147,10 +125,10 @@ def clip_state(cid: str) -> dict:
 NAMING = threading.Lock()
 
 
-def output_for(video: str, purpose: str | None, count: int = 1) -> list[str]:
+def output_for(video: str | None, purpose: str | None, count: int = 1) -> list[str]:
     """Where a run's clips go: one name, or for several candidates the same name with -a, -b and so on."""
     folder = Path(settings()["clips"]).expanduser()
-    stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80]
+    stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80] if video else "scene"
     taken = {o for m in runs.recent(200) for o in [m.get("output"), *(m.get("outputs") or [])]}  # not written yet
     tags = [""] if count == 1 else [f"-{chr(ord('a') + k)}" for k in range(count)]
     n = 1
@@ -228,13 +206,21 @@ def thumb(path: str, t: float) -> bytes:
 
 def remembers() -> dict:
     """The profile as the page shows it: typed defaults, rules, grounded examples, suggestions and check lessons."""
-    rows = [{"id": e["id"], "time": e["time"], "name": Path(e["output"]).name, "purpose": e.get("purpose"),
-             "cost": e["cost"]} for e in feedback.edits()]
-    sources = feedback.edit_sources()
-    prof = feedback.profile()
-    clip_ids = {c["output"]: c["id"] for c in clips()}
+    library = clips()
+    clip_ids = {c["output"]: c["id"] for c in library}
+    with feedback.locked():
+        prof = feedback.profile()
+        history = feedback.edits(include_chat=True, include_rejected=True)
+        suggestions = feedback.suggestions(include_dismissed=True, rows=history)
+    sources = {e["id"]: e.get("source") or e.get("output") for e in history if e.get("kind") != "proposal_rejected"}
+    evidence = {e["id"]: {"id": e["id"], "time": e.get("time"), "name": Path(e["output"]).name,
+                          "clip_id": clip_ids.get(e["output"]), "purpose": e.get("purpose")}
+                for e in history if e.get("output")}
+    rows = [{**evidence[e["id"]], "cost": e["cost"]} for e in history
+            if e["id"] in evidence and e.get("cost") and e.get("kind", "review") == "review"]
     for r in prof["rules"]:
-        r.update(active=feedback.active(r, sources), videos=feedback.videos_behind(r, sources))
+        r.update(version=feedback.memory_version(r), active=feedback.active(r, sources),
+                 videos=feedback.videos_behind(r, sources), stated=feedback.stated(r))
     for d in prof["defaults"]:
         d["group"] = feedback.where(d.get("purpose"))
     for r in prof["rules"]:
@@ -248,30 +234,24 @@ def remembers() -> dict:
                     "left": r["left"], "pattern": k in pats, "videos": r["videos"][-4:]}
                    for k, r in sorted(lessons.summary().items(), key=lambda kv: (-kv[1]["left"], -kv[1]["found"]))
                    if r["left"] > 0]
-    purposes = list(dict.fromkeys(p for p in [*(c.get("purpose") for c in clips()),
+    purposes = list(dict.fromkeys(p for p in [*(c.get("purpose") for c in library),
                                               *(r.get("purpose") for r in prof["rules"]),
                                               *(d.get("purpose") for d in prof["defaults"]),
                                               *(x.get("purpose") for x in prof["examples"])] if p))
     accepted = [{"id": x["id"], "text": feedback.describe(x), "scope": x["scope"], "clip_id": clip_ids.get(x["output"])}
                 for x in feedback.accepted()]
     return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows,
-            "examples": prof["examples"], "suggestions": feedback.suggestions(),
+            "examples": prof["examples"], "evidence": evidence,
+            "suggestions": [s for s in suggestions if not s["dismissed"]],
+            "dismissed": [s for s in suggestions if s["dismissed"]],
             "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes, "accepted": accepted}
 
 
-def models(app: "App") -> dict:
-    """The model each agent's runs use, and where that comes from."""
-    out = {}
-    for agent in runs.NAMES:
-        if app.models.get(agent):
-            out[agent] = {"model": app.models[agent], "from": "the session that opened framx"}
-        else:
-            got, where = runs.default_model(agent)
-            out[agent] = {"model": got, "from": where}
-    return out
+def models(sessions: dict, prefs: dict, *, choices=True) -> dict:
+    return {agent: resolve(prefs, agent, sessions.get(agent), choices=choices) for agent in runs.NAMES}
 
 
-def about() -> dict:
+def services() -> dict:
     try:
         cfg = cloud.config()
         listener = {"configured": bool(cfg), "host": cfg and cfg["host"], "model": cfg and cfg["model"]}
@@ -283,8 +263,13 @@ def about() -> dict:
         maker = {"configured": bool(cfg), **(generate.describe(cfg) if cfg else {})}
     except ValueError as e:
         maker = {"configured": False, "error": str(e)}
-    return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()), "cloud": listener,
-            "generator": maker, "settings": settings(), "agents": runs.statuses()}
+    return {"cloud": listener, "generator": maker}
+
+
+def about(*, quick=False) -> dict:
+    return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()),
+            **services(), "settings": settings(),
+            "agents": [{"id": k, "name": v, "checking": True} for k, v in runs.NAMES.items()] if quick else runs.statuses()}
 
 
 PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
@@ -336,8 +321,8 @@ def app_state_path() -> Path:
     return edit.cache_dir() / "app.json"
 
 
-def running_app(route: str = "", eid: str = "") -> str | None:
-    """If a standalone `framx app` process is alive on localhost, return its URL for `route`."""
+def running_instance() -> dict | None:
+    """Read the published state only while the standalone server is alive."""
     path = app_state_path()
     if not path.is_file():
         return None
@@ -350,6 +335,15 @@ def running_app(route: str = "", eid: str = "") -> str | None:
             pass
     except (OSError, ValueError, KeyError):
         return None
+    return {"port": port, "key": key, "models": info.get("models", {})}
+
+
+def running_app(route: str = "", eid: str = "") -> str | None:
+    """If a standalone `framx app` process is alive on localhost, return its URL for `route`."""
+    info = running_instance()
+    if not info:
+        return None
+    port, key = info["port"], info["key"]
     q = f"k={key}" + (f"&eid={urllib.parse.quote(eid)}" if eid else "")
     return f"http://127.0.0.1:{port}/?{q}" + (f"#{route}" if route else "")
 
@@ -362,13 +356,13 @@ class App:
         self.proposals = {}
         self.models = {}  # the model of the harness session that opened the app, per agent
         self._waiter_lock = threading.Lock()
+        self.opened = deque(maxlen=32)
+        self.opened_changed = threading.Condition()
         self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
         self._published = False
 
     def use_model(self, model: str):
-        """Runs this app starts with that agent use the model of the session that opened it: a Claude model for Claude
-        Code, an OpenAI one for Codex. Another harness's model (Gemini, DeepSeek) runs on neither, so it is not kept and
-        the app's runs keep each agent's own default."""
+        """Offer a compatible session hint to agents whose model is set to Auto."""
         m = model.split("/")[-1]  # without a provider prefix (anthropic/..., openai/...), which the agents' CLIs refuse
         low = m.lower()
         agent = "claude" if low.startswith(("claude", "sonnet", "opus", "haiku", "fable")) else \
@@ -393,7 +387,7 @@ class App:
         path = app_state_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"pid": os.getpid(), "port": port, "key": self.key}))
+        tmp.write_text(json.dumps({"pid": os.getpid(), "port": port, "key": self.key, "models": self.models}))
         tmp.chmod(0o600)
         os.replace(tmp, path)
         self._published = True
@@ -466,8 +460,11 @@ def open_page(url: str) -> bool:
     """Open the page in the default browser, unless FRAMX_NO_BROWSER is set."""
     if os.environ.get("FRAMX_NO_BROWSER"):
         return False
-    subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return True
+    try:
+        return subprocess.run(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=3).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def handler(app: App):
@@ -514,22 +511,28 @@ def handler(app: App):
                 return self.reply(403, b"Open framx with the address `framx app` printed.", "text/plain; charset=utf-8")
             if path == "/":
                 cookie = f"framx{self.port}={app.key}; Path=/; HttpOnly; SameSite=Strict"
-                return self.reply(200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8",
-                                  [("Set-Cookie", cookie)])
+                # Only the allowlisted mode is embedded. Apply it before the stylesheet's first paint.
+                page = (UI / "index.html").read_bytes().replace(b"{{appearance}}", settings()["appearance"].encode())
+                return self.reply(200, page, "text/html; charset=utf-8", [("Set-Cookie", cookie)])
             parts = path.strip("/").split("/")
             if parts[0] != "api" or len(parts) < 2:
                 return self.reply(404, b"not found", "text/plain")
             post = self.command == "POST"
             what, rid, sub = parts[1], parts[2] if len(parts) > 2 else None, parts[3] if len(parts) > 3 else None
             if what == "home":
+                prefs = settings()
                 return self.send_json({"videos": videos(), "clips": clips(with_checks=True), "runs": runs.recent(12),
-                                       "agents": runs.statuses(), "settings": settings()})
+                                       "agents": runs.statuses(), "settings": prefs, "models": models(app.models, prefs, choices=False)})
             if what == "about":
                 if query.get("fresh"):
                     runs.statuses(fresh=True)
-                return self.send_json({**about(), "models": models(app)})
-            if what == "settings" and post:
-                return self.send_json(update_settings(self.body()))
+                info = about(quick=bool(query.get("quick")))
+                return self.send_json({**info, "models": models(app.models, info["settings"])})
+            if what == "settings":
+                prefs = update_settings(self.body(), app.models) if post else settings()
+                if query.get("models"):
+                    return self.send_json({"settings": prefs, "models": models(app.models, prefs)})
+                return self.send_json(prefs)
             if what == "pick" and post:
                 kind = self.body().get("kind", "video")
                 chosen = pick(kind if kind in PICK else "video")
@@ -551,14 +554,40 @@ def handler(app: App):
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
                 if sub == "discard" and post:
+                    superseded = self.body().get("superseded") is True
                     should_log, row = False, None
                     with app.lock:
                         closing = app.proposals.pop(rid, None)
                         if closing:
-                            should_log = closing.mark_discard()
+                            if parent := app.proposals.get(getattr(closing, "parent_id", None)):
+                                parent.repairing = False
+                            should_log = closing.mark_discard() and not superseded
                     if closing:
                         row = closing.finish_discard(should_log)
                     return self.send_json({"ok": True, "ask": review.asked(row) if row else None})
+                if sub == "repair" and post:
+                    text = str(self.body().get("text") or "").strip()
+                    with app.lock:
+                        parent = app.proposals.get(rid)
+                        if not parent:
+                            raise LookupError("This proposal has expired.")
+                        if parent.repairing:
+                            raise ValueError("A repair is already in progress.")
+                        parent.repairing = True
+                    try:
+                        retry = parent.retry(text, app.models.get(parent.run.meta["agent"]))
+                        with app.lock:
+                            if app.proposals.get(rid) is not parent:
+                                retry.close()
+                                raise LookupError("This proposal has expired.")
+                            retry.parent_id = rid
+                            app.proposals[retry.run.id] = retry
+                            retry.worker.start()
+                    except Exception:
+                        with app.lock:
+                            parent.repairing = False
+                        raise
+                    return self.send_json({"id": retry.run.id})
                 if sub == "accept" and post:
                     with app.lock:
                         proposal = app.proposals.get(rid)
@@ -575,8 +604,11 @@ def handler(app: App):
                     proposal = app.proposals.get(rid)
                 if not proposal:
                     raise LookupError("This proposal has expired.")
-                if sub == "video" and proposal.run.meta["status"] == "done":
-                    return self.file(str(proposal.movie))
+                if not post and proposal.run.meta["status"] == "done" and proposal.comparison:
+                    if sub == "comparison":
+                        return self.send_json(proposal.comparison)
+                    if sub in ("before", "video"):
+                        return self.file(str(proposal.before if sub == "before" else proposal.movie))
                 raise ValueError("Unknown proposal action.")
             if what == "runs" and rid:
                 run = runs.get(rid)
@@ -590,6 +622,17 @@ def handler(app: App):
                     return self.send_json({"ok": True})
                 return self.send_json(run.view())
             if what == "clips" and rid:
+                if sub == "opened":
+                    # Separate from Done reviewing. Each press needs confirmation from its own editor tab.
+                    ticket = (rid, self.body()["ticket"] if post else query["ticket"][0])
+                    with app.opened_changed:
+                        if post:
+                            app.opened.append(ticket)
+                            app.opened_changed.notify_all()
+                        else:
+                            app.opened_changed.wait_for(lambda: ticket in app.opened, timeout=2.5)
+                        opened = ticket in app.opened
+                    return self.send_json({"opened": opened})
                 if sub == "wait":
                     if post:
                         body = self.body()
@@ -604,6 +647,9 @@ def handler(app: App):
                 c = clip(rid)
                 if sub is None:
                     return self.send_json({**clip_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
+                if sub == "card" and not post:
+                    from .mcp_app import review_card_payload
+                    return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"], local=True))
                 if sub == "video":
                     return self.file(c["output"])
                 if sub == "thumb":  # the rendered video at a time, by default near its start
@@ -661,7 +707,8 @@ def handler(app: App):
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
                 purpose = query.get("purpose", [None])[0]
-                return self.send_json({**feedback.defaults(purpose), "group": feedback.where(purpose)})
+                return self.send_json({**feedback.defaults(purpose), "group": feedback.where(purpose),
+                                       "rules": feedback.brief_rules(purpose)})
             if what == "remembers":
                 return self.send_json(remembers())
             if what == "keep" and post:
@@ -679,9 +726,16 @@ def handler(app: App):
                 return self.send_json({"example": item, "profile": feedback.profile()})
             if what == "rules" and post:
                 b = self.body()
+                if rid:
+                    feedback.change_rule(rid, b.get("version"), b.get("action"), b.get("text"), b.get("purpose"))
+                    return self.send_json({"ok": True})
                 item = feedback.remember(b.get("text") or "", purpose=b.get("purpose") or None,
                                          replaces=b.get("replaces") or (), confirmed=True, origin="note")
                 return self.send_json({"rule": item, "profile": feedback.profile()})
+            if what == "suggestions" and rid == "decide" and post:
+                b = self.body()
+                feedback.decide_suggestion(b.get("key"), b.get("version"), b.get("action"))
+                return self.send_json({"ok": True})
             if what == "suggestions" and rid == "dismiss" and post:
                 feedback.dismiss(self.body().get("key") or "")
                 return self.send_json({"ok": True})
@@ -692,7 +746,11 @@ def handler(app: App):
                 kept = feedback.answer(b.get("purpose"), b.get("edit"), b.get("text") or "", b.get("replaces") or (), b.get("seconds"))
                 return self.send_json({"kept": kept, "profile": feedback.profile()})
             if what == "forget" and post:
-                return self.send_json({"said": feedback.forget(self.body()["id"]), "profile": feedback.profile()})
+                b = self.body()
+                if "ids" in b:
+                    feedback.forget_defaults(b["ids"])
+                    return self.send_json({"ok": True})
+                return self.send_json({"said": feedback.forget(b["id"]), "profile": feedback.profile()})
             if what == "exceptions" and post:  # the user accepts a problem of a clip's check, or declines the agent's ask
                 b = self.body()
                 if b.get("action") not in ("accept", "decline"):
@@ -710,9 +768,14 @@ def handler(app: App):
             return self.reply(404, b"not found", "text/plain")
 
         def new_run(self, b: dict) -> dict:
-            v = next((v for v in videos() if v["id"] == b.get("video")), None)
-            if not v:
-                raise LookupError("choose a video first")
+            want = str(b.get("want") or "").strip()
+            video = None
+            if b.get("video") is not None:
+                video = next((v["path"] for v in videos() if v["id"] == b["video"]), None)
+                if not video:
+                    raise LookupError("choose a video in the library")
+            elif not want:
+                raise ValueError("choose a video or describe the clip")
             more = [str(Path(f).expanduser()) for f in b.get("more") or []]
             music = str(Path(b["music"]).expanduser()) if b.get("music") else None
             for f in [*more, *([music] if music else [])]:
@@ -726,13 +789,19 @@ def handler(app: App):
             if length is not None and not 5 <= length <= 600:
                 raise ValueError("give a length between 5 and 600 seconds")
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
-            want = " ".join(str(b.get("want") or "").split())
+            if not video:
+                if size == "source":
+                    raise ValueError("choose a shape for the new scene")
+                if not size:
+                    default = feedback.defaults(purpose).get("size")
+                    size = default if default in SHAPES[1:] else "1920x1080"
             count = int(b.get("count") or 1)
             if not 1 <= count <= 5:
                 raise ValueError("ask for 1 to 5 clips")
             with NAMING:  # two runs started together get two files
-                run = runs.new_run(agent, v["path"], want, purpose, length, size, output_for(v["path"], purpose, count),
-                                   model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False)
+                run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
+                                   model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
+                                   propose=not video and b.get("propose") is True)
             runs.start(run)
             return {"id": run.id}
 
@@ -741,16 +810,24 @@ def handler(app: App):
             text = " ".join(str(b.get("text") or "").split())
             if not text:
                 raise ValueError("say what to change")
-            if "draft" in b:
-                body = b["draft"]
+            if "draft" in b or "saved_version" in b:
+                saved = "saved_version" in b
+                if saved and "draft" in b:
+                    raise ValueError("Choose one base for the comparison.")
+                body = {"version": b["saved_version"]} if saved else b["draft"]
                 if not isinstance(body, dict) or not body.get("version"):
                     raise ValueError("Reopen the clip to send its current draft.")
+                if not saved and not isinstance(body.get("clips"), list):
+                    raise ValueError("Include the current draft's clips.")
                 agent = b.get("agent") or settings()["agent"]
+                proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent),
+                                              saved=saved, rules=b.get("rules"))
                 with app.lock:
-                    proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent))
                     app.proposals[proposal.run.id] = proposal
                     proposal.worker.start()
                 return {"id": proposal.run.id}
+            if "rules" in b:
+                raise ValueError("A protected edit needs a saved version or draft.")
             last = next((m for m in runs.for_output(c["output"]) if m.get("agent")), None)
             same_agent = not b.get("agent") or b["agent"] == (last or {}).get("agent")
             if last and runs.get(last["id"]).meta.get("session") and same_agent:

@@ -7,23 +7,23 @@
 <title>framx Review</title>
 <style>
   /* The card takes the host's colours and type where the host sends them, and framx's own otherwise.
-     The violet and the dark stage behind the picture are framx's in every host. */
+     The blue accent and the dark stage behind the picture are framx's in every host. */
   :root {
     color-scheme: light dark;
-    --fx-surface: #1A1B1F; --fx-line: #2A2B32; --fx-line-strong: #383944;
-    --fx-ink: #E6E6EA; --fx-muted: #A0A0AA; --fx-faint: #8A8A95;
-    --fx-ok: #6FD3A8; --fx-warn: #F2B64A; --fx-bad: #FF8178; --fx-accent-text: #B9A9FF;
+    --fx-surface: #1A1E22; --fx-line: #30373D; --fx-line-strong: #495660;
+    --fx-ink: #F4F7F9; --fx-muted: #BBC8D0; --fx-faint: #9AA8B3;
+    --fx-ok: #6FD3A8; --fx-warn: #F2B64A; --fx-bad: #FF8178; --fx-accent-text: #9ED5FA;
   }
   :root[data-theme=light] {
-    --fx-surface: #FFFFFF; --fx-line: #E4E4E9; --fx-line-strong: #D0D0D8;
-    --fx-ink: #1B1B1F; --fx-muted: #5F5F6B; --fx-faint: #6E6E7A;
-    --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #5B3FD9;
+    --fx-surface: #FFFFFF; --fx-line: #D9E1E6; --fx-line-strong: #B7C6D0;
+    --fx-ink: #19242C; --fx-muted: #495965; --fx-faint: #586572;
+    --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #154F80;
   }
   @media (prefers-color-scheme: light) {
     :root:not([data-theme]) {
-      --fx-surface: #FFFFFF; --fx-line: #E4E4E9; --fx-line-strong: #D0D0D8;
-      --fx-ink: #1B1B1F; --fx-muted: #5F5F6B; --fx-faint: #6E6E7A;
-      --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #5B3FD9;
+      --fx-surface: #FFFFFF; --fx-line: #D9E1E6; --fx-line-strong: #B7C6D0;
+      --fx-ink: #19242C; --fx-muted: #495965; --fx-faint: #586572;
+      --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #154F80;
     }
   }
   :root {
@@ -37,7 +37,7 @@
     --warn: var(--color-border-warning, var(--fx-warn));
     --bad: var(--color-text-danger, var(--fx-bad));
     --hover: color-mix(in srgb, var(--ink) 7%, transparent);
-    --accent: #7556F5; --accent-hover: #6A4BE8; --accent-text: var(--fx-accent-text);
+    --accent: #21679B; --accent-hover: #1A537F; --accent-text: var(--fx-accent-text);
     --stage: #0C0D0F;
     --r: var(--border-radius-md, 8px);
     --small: var(--font-text-xs-size, 12px);
@@ -56,34 +56,63 @@
   ul { padding: 0; list-style: none; }
   .num { font-variant-numeric: tabular-nums; }
 
-  /* A portrait clip stands beside its text at every width, a landscape one from 540px. There the actions end
-     level with the picture's lower edge, and the line that answers them sits beside the strip. */
+  /* Keep the film full width for a landscape cut. A portrait sits beside the details. */
   .card {
-    display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 16px; max-width: 640px; padding: 14px; container-type: inline-size;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 16px; max-width: 640px; padding: 12px; container-type: inline-size;
     background: var(--surface); border: var(--border-width-regular, 1px) solid var(--line); border-radius: var(--border-radius-xl, 12px);
   }
-  .media { margin-bottom: 12px; }
-  .note { margin-top: 8px; }
-  .card[data-shape=tall] { grid-template-columns: clamp(96px, 28%, 148px) minmax(0, 1fr); }
-  .card[data-shape=tall] .media { grid-row: 1 / span 2; margin-bottom: 0; }
-  .card[data-shape=tall] .body { align-self: start; min-height: calc(clamp(96px, 28cqw, 148px) * var(--h) / var(--w)); }
-  .card[data-shape=tall] .note { grid-column: 2; margin-top: 4px; }
-  @media (min-width: 540px) {
-    .card[data-shape=wide] { grid-template-columns: minmax(0, 11fr) minmax(264px, 9fr); }
-    .card[data-shape=wide] .media { grid-row: 1 / span 2; margin-bottom: 0; }
-    .card[data-shape=wide] .body { align-self: start; min-height: calc(min(100cqw - 280px, (100cqw - 16px) * 0.55) * var(--h) / var(--w)); }
-    .card[data-shape=wide] .note { grid-column: 2; margin-top: 4px; }
+  .card[data-shape=tall] { grid-template-columns: clamp(100px, 34%, 186px) minmax(0, 1fr); }
+  .card[data-shape=tall] .body { align-self: center; }
+  .note { grid-column: 1 / -1; min-width: 0; }
+  .identity { display: flex; align-items: baseline; gap: 5px 14px; flex-wrap: wrap; justify-content: space-between; }
+  .facts { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+  .facts span { white-space: nowrap; }
+  .body { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 0 2px 2px; }
+  .name { font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
+  .purpose { margin-top: 2px; }
+  .state { display: flex; align-items: center; gap: 6px; font-size: var(--small); font-weight: 500; color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
+  .state svg { width: 15px; height: 15px; color: var(--ok); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .state:has(svg) { color: var(--fx-ok); }
+  .dot.warn { background: var(--warn); }
+  .footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .actions button { font-size: 13px; font-weight: 550; height: 34px; padding-inline: 11px; }
+  .actions .primary { gap: 8px; }
+  @container (max-width: 470px) {
+    .actions { width: 100%; }
+    .actions button { flex: 1; }
   }
-
+  [data-shape=tall] .actions button { flex: 1 1 100%; }
+  [data-shape=tall] .actions { width: 100%; }
+  [data-shape=tall] .footer { gap: 10px; }
+  [data-shape=tall] .facts { gap: 2px 12px; }
+  .strip .samples { position: absolute; inset: 0 0 5px; border-radius: 4px; overflow: hidden; background: var(--stage); }
+  .samples img { position: absolute; height: 100%; object-fit: cover; pointer-events: none; }
+  .media:not(.map) .strip { height: clamp(27px, 5.8cqw, 38px); cursor: ew-resize; }
+  .media:not(.map) .seg { top: auto; bottom: 0; height: 3px; }
+  .media:not(.map) .frame { cursor: ew-resize; }
+  .media:not(.map) .mark { bottom: 0; top: 0; }
+  .media:not(.map) .head { bottom: -1px; top: -1px; background: #fff; box-shadow: 0 0 0 1px #0c0d0f; }
+  .media.pinned .head { background: #fff; box-shadow: 0 0 0 2px var(--accent); }
+  .media.pinned .time { opacity: 1; background: #132F42; }
+  .map .samples { display: none; }
+  .copy-row { display: flex; gap: 6px; align-items: stretch; margin-top: 6px; }
+  .copy-row input { min-width: 0; }
+  .copy-row button { flex: none; font-size: var(--small); }
+  .note:not(:empty) { border-top: 1px solid var(--line); padding-top: 10px; }
+  .note a { color: var(--accent-text); font-weight: 600; text-underline-offset: 2px; }
   /* the picture, and under it the cut: one bar per clip, a tick per issue */
   .media { min-width: 0; }
   .frame { position: relative; aspect-ratio: var(--w, 16) / var(--h, 9); background: var(--stage); border-radius: var(--r); overflow: hidden; touch-action: pan-y; }
   .frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--border-width-regular, 1px) var(--line); pointer-events: none; }
-  .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+  .frame :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+  .frame video { pointer-events: none; }
   .frame .still { visibility: hidden; }
   .frame .still.on { visibility: visible; }
   .time {
-    position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 5px; background: rgb(12 13 15 / 0.78); color: #fff;
+    position: absolute; right: 6px; top: 6px; padding: 1px 6px; border-radius: 5px; background: rgb(12 13 15 / 0.78); color: #fff;
     font-size: var(--small); line-height: 1.5; opacity: 0; transition: opacity 120ms ease-out; pointer-events: none;
   }
   .strip { position: relative; height: 14px; margin-top: 6px; border-radius: 4px; cursor: pointer; touch-action: pan-y; }
@@ -96,13 +125,6 @@
   .map .strip { cursor: default; }
   .map .time { display: none; }
 
-  .body { display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
-  .name { font-size: var(--font-heading-sm-size, 14px); font-weight: var(--font-weight-semibold, 600); line-height: 1.35; overflow-wrap: anywhere; }
-  .meta { margin-top: 2px; color: var(--faint); font-size: var(--small); }
-  .state { display: flex; align-items: center; gap: 8px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
-  .dot.ok { background: var(--ok); }
-  .dot.warn { background: var(--warn); }
   .issues { display: grid; gap: 1px; margin-top: -4px; }
   .issue:is(button):hover { background: var(--hover); }
   .issue {
@@ -113,7 +135,6 @@
   .issue .at { color: var(--faint); }
   .more { color: var(--faint); font-size: var(--small); }
 
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 2px; }
   button {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: var(--border-width-regular, 1px) solid var(--line-strong);
     border-radius: var(--r); background: transparent; color: var(--ink); font: inherit; font-weight: var(--font-weight-medium, 500); white-space: nowrap; cursor: pointer;
@@ -127,11 +148,8 @@
   button.text { height: 24px; padding: 0 6px; border-color: transparent; color: var(--muted); font-size: var(--small); }
   button.text:hover { color: var(--ink); }
   button svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  @container (max-width: 18.5em) {
-    .actions button { flex: 1 1 100%; }
-  }
   @media (pointer: coarse) {
-    button, button.text { height: 44px; }
+    button, button.text, .actions button { height: 44px; }
     button.issue { min-height: 44px; align-items: center; }
     .strip { height: 28px; }
     .seg { top: 11px; }
@@ -142,7 +160,7 @@
   .note:empty { display: none; }
   .note.bad { color: var(--bad); }
   .note input {
-    display: block; width: 100%; margin-top: 6px; padding: 5px 8px; border: var(--border-width-regular, 1px) solid var(--line-strong); border-radius: 6px; background: transparent;
+    display: block; width: 100%; padding: 5px 8px; border: var(--border-width-regular, 1px) solid var(--line-strong); border-radius: 6px; background: transparent;
     color: var(--ink); font: var(--small) / 1.4 var(--font-mono, ui-monospace, "SF Mono", monospace);
   }
 
@@ -168,6 +186,13 @@
   .sk.line.short { width: 44%; }
   .sk.btn { width: 116px; height: 32px; margin-top: 44px; border-radius: var(--r); }
   @keyframes breathe { to { opacity: 0.45; } }
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (interpolate-size: allow-keywords) {
+      .rules::details-content { interpolate-size: allow-keywords; block-size: 0; overflow: clip; opacity: 0;
+        transition: block-size 180ms ease-out, opacity 150ms ease-out, content-visibility 180ms allow-discrete; }
+      .rules[open]::details-content { block-size: auto; opacity: 1; }
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; }
   }
@@ -187,8 +212,10 @@
   const asked = new Set();    // clips whose frames are on their way
   let nextId = 1;
   let caps = {};
+  let serverReady = false;
   let data = null;            // the review on screen
   let wanted = null;          // the video the review tool was called with
+  let pinned = null;         // chosen by click, touch, keyboard or an issue row
   let at = null;              // where the scrubber is, in seconds; null shows the poster
   let done = null;            // how Done reviewing ended for the clip on screen
   let note = null;            // { text, bad, url } under the actions
@@ -200,23 +227,20 @@
   // ----- the host -----
   const post = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
   const notify = (method, params = {}) => post({ method, params });
-  const request = (method, params) => new Promise((resolve, reject) => {
+  const request = (method, params, wait = 8000) => new Promise((resolve, reject) => {
     const id = nextId++;
-    pending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new DOMException("This chat did not answer in time.", "TimeoutError"));
+    }, wait);
+    pending.set(id, { resolve, reject, timer });
     post({ id, method, params });
   });
-  // Some hosts draw the card but do not pass its requests on to framx: they refuse them or never answer.
-  // The card says so in its own words. Only framx's own errors are shown as framx wrote them.
-  async function act(args, wait = 8000) {
-    let timer;
-    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("framx did not answer.")), wait); });
-    const sent = request("tools/call", { name: "framx_app_action", arguments: args })
-      .catch(() => { throw new Error("This chat does not pass the card's requests to framx."); });
-    try {
-      const r = await Promise.race([sent, late]);
-      if (r?.isError) throw new Error(r.content?.[0]?.text || "framx could not do that.");
-      return r;
-    } finally { clearTimeout(timer); }
+  async function act(args, wait) {
+    const r = await request("tools/call", { name: "framx_app_action", arguments: args }, wait);
+    if (r?.isError) throw new Error(r.content?.[0]?.text || "framx could not do that.");
+    if (r?.structuredContent) serverReady = true;
+    return r;
   }
 
   function applyContext(ctx) {
@@ -257,6 +281,7 @@
     if (m.method === undefined) {
       const waiting = pending.get(m.id);
       if (!waiting) return;
+      clearTimeout(waiting.timer);
       pending.delete(m.id);
       if (m.error) waiting.reject(new Error(m.error.message || "The app did not answer."));
       else waiting.resolve(m.result);
@@ -284,11 +309,11 @@
     n.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
     return n;
   }
-  function tick() {
+  function statusIcon(open = false) {
     const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     s.setAttribute("viewBox", "0 0 16 16");
     s.setAttribute("aria-hidden", "true");
-    s.innerHTML = '<path d="M3.5 8.5l3 3 6-7"/>';
+    s.innerHTML = open ? '<path d="M4 12l8-8M4 4h8v8"/>' : '<circle cx="8" cy="8" r="7"/><path d="M5 8l2 2 4-4"/>';
     return s;
   }
   const clock = (t) => {
@@ -308,7 +333,9 @@
   function show(next) {
     const same = data?.clip && next?.clip && keyOf(data) === keyOf(next);
     if (next?.frames && next.clip) scrubs.set(keyOf(next), next.frames);
-    if (!same) { at = null; done = null; note = null; }
+    else if (same && scrubs.has(keyOf(next))) next.poster = data.poster;
+    if (!same) { pinned = at = null; done = null; note = null; }
+    else if (note?.url && next.editor_url) note.url = editorAddress(next.editor_url, pinned);
     data = next;
     asOf = Date.now();
     draw();
@@ -321,7 +348,7 @@
     try {
       const r = await act({ action: "select", video: d.clip.output, eid: d.eid || undefined, scrub: true });
       const got = r?.structuredContent;
-      if (!got?.frames || !data?.clip || keyOf(data) !== key) return;
+      if (!got?.frames || !got.clip || !data?.clip || keyOf(data) !== key || keyOf(got) !== key) return;
       scrubs.set(key, got.frames);
       if (got.poster) data.poster = got.poster;
       const frame = card.querySelector(".frame");
@@ -331,7 +358,7 @@
 
   // A save in the editor renders the clip again: read it afresh when the user comes back to the card.
   async function refresh() {
-    if (!data?.clip || done === "busy" || Date.now() - asOf < 4000) return;
+    if (!data?.clip || note?.opening || done === "busy" || Date.now() - asOf < 4000) return;
     asOf = Date.now();
     try {
       const r = await act({ action: "select", video: data.clip.output, eid: data.eid || undefined });
@@ -340,8 +367,33 @@
     } catch { /* keep what is shown */ }
   }
 
+  // The library can decode the actual local movie. A chat card only receives stills,
+  // and never builds a media URL from a host-supplied path.
+  function localPreview(frame) {
+    if (location.hostname !== "127.0.0.1" || !/^[a-f0-9]{10}$/.test(data.localClip)) return;
+    const c = data.clip;
+    const video = h("video", { muted: true, playsinline: true, preload: "metadata", hidden: true,
+      "aria-hidden": "true", src: `/api/clips/${data.localClip}/video?v=${encodeURIComponent(c.version)}` });
+    video.muted = true;
+    const posterTime = Math.min(1.5, c.duration / 2);
+    // Coalesce pointer moves during a seek. Never replace an already decoded frame
+    // with the strip's thumbnail while the next full-resolution frame loads.
+    function update() {
+      if (!frame.isConnected || video.seeking || !Number.isFinite(video.duration)) return;
+      const t = Math.max(0, Math.min(at ?? posterTime, video.duration - 0.001));
+      if (Math.abs(video.currentTime - t) > 0.001) video.currentTime = t;
+      else if (video.readyState >= 2) video.hidden = false;
+    }
+    video.addEventListener("loadedmetadata", update);
+    video.addEventListener("loadeddata", update);
+    video.addEventListener("seeked", update);
+    video.addEventListener("error", () => video.remove());
+    frame.insertBefore(video, frame.querySelector(".time"));
+    return update;
+  }
+
   function fillFrame(frame) {
-    const time = frame.querySelector(".time");
+    const time = frame.querySelector("video, .time");
     frame.querySelectorAll("img").forEach((img) => img.remove());
     if (data.poster) frame.insertBefore(h("img", { class: "poster", src: data.poster, alt: `A frame of ${data.clip.name}`, draggable: "false" }), time);
     const stills = scrubs.get(keyOf(data)) || [];
@@ -349,9 +401,19 @@
     // Without frames to step through, the strip is a map of the cut: it shows where, and the picture stays.
     const box = frame.closest(".media"), strip = box.querySelector(".strip");
     box.classList.toggle("map", !stills.length);
+    // Allocate each sample the interval over which it is the nearest frame.
+    const total = data.clip.duration || 1;
+    const edge = i => i === 0 ? 0 : i === stills.length ? 100 : 50 * (stills[i - 1].t + stills[i].t) / total;
+    strip.querySelector(".samples").replaceChildren(...stills.map((f, i) => h("img", { src: f.src, alt: "",
+      draggable: false, style: `left:${edge(i)}%;width:calc(${edge(i + 1) - edge(i)}% + 1px)` })));
     strip.tabIndex = stills.length ? 0 : -1;
     if (stills.length) strip.removeAttribute("aria-disabled"); else strip.setAttribute("aria-disabled", "true");
     setAt(at);
+  }
+
+  function pin(t) {
+    pinned = t;
+    setAt(t);
   }
 
   function setAt(t) {
@@ -361,6 +423,9 @@
     const total = data.clip.duration || 1;
     const strip = media.querySelector(".strip");
     media.classList.toggle("scrubbing", t !== null);
+    media.classList.toggle("pinned", pinned !== null && t === pinned);
+    const open = card.querySelector(".primary");
+    if (open) open.title = pinned === null ? "Open in editor" : "Open at " + clock(pinned);
     let near = -1;
     if (t !== null) {
       const frames = scrubs.get(keyOf(data)) || [];
@@ -369,6 +434,7 @@
       media.querySelector(".time").textContent = clock(t);
     }
     media.querySelectorAll(".still").forEach((img, i) => img.classList.toggle("on", i === near));
+    media.querySelector(".frame").updatePreview?.();
     strip.setAttribute("aria-valuenow", (t ?? 0).toFixed(1));
     strip.setAttribute("aria-valuetext", t === null ? `Not scrubbing, ${clock(total)} long` : `${clock(t)} of ${clock(total)}`);
   }
@@ -393,13 +459,16 @@
         else if (e.key === "ArrowLeft" || e.key === "ArrowDown") to = [...times].reverse().find((x) => x < cur - 0.01) ?? (times.length ? times[0] : Math.max(0, cur - step));
         else if (e.key === "Home") to = times[0] ?? 0;
         else if (e.key === "End") to = times[times.length - 1] ?? total;
-        else if (e.key === "Escape") { setAt(null); return; }
+        else if (e.key === "Escape") { pin(null); return; }
+        else if (e.key === "Enter" && data.editor_url) { openEditor(); return; }
         if (to === null) return;
         e.preventDefault();
-        setAt(to);
+        pin(to);
       },
-      onblur: () => setAt(null),
+      onblur: () => setAt(pinned),
+      title: "Choose a time to open in the editor. Escape clears it.",
     },
+    h("div", { class: "samples", "aria-hidden": "true" }),
     segs.map((s, i) => {
       const end = i + 1 < segs.length ? Math.min(s.t + s.d, from[i + 1]) : s.t + s.d;
       return h("i", { class: `seg${s.kind === "title" || s.kind === "color" ? " plain" : ""}`,
@@ -414,29 +483,41 @@
       };
       const live = () => scrubs.get(keyOf(data))?.length > 0;
       el.addEventListener("pointermove", (e) => { if (live() && (e.pointerType === "mouse" || e.buttons)) setAt(where(e)); });
-      el.addEventListener("pointerdown", (e) => { if (live()) setAt(where(e)); });
-      el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && document.activeElement !== strip) setAt(null); });
+      el.addEventListener("click", (e) => {
+        if (!live()) return;
+        strip.focus({ preventScroll: true });
+        pin(where(e));
+      });
+      el.addEventListener("pointercancel", () => setAt(pinned));
+      el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setAt(pinned); });
     }
-    const box = h("div", { class: "media" }, frame, strip);
+    const box = h("div", { class: "media map" }, frame, strip);
+    frame.updatePreview = localPreview(frame);
     queueMicrotask(() => fillFrame(frame));
     return box;
   }
 
   function heading() {
     const c = data.clip;
-    const facts = [c.purpose, `${(+c.duration).toFixed(1)} s`, shape(c.width, c.height)].filter(Boolean).join(", ");
-    return h("div", {}, h("h1", { class: "name" }, c.name), h("p", { class: "meta num" }, facts));
+    return h("div", {}, h("h1", { class: "name" }, c.name), c.purpose ? h("p", { class: "purpose meta" }, c.purpose) : null);
+  }
+
+  function facts() {
+    const c = data.clip;
+    return h("div", { class: "facts meta num" },
+      [clock(c.duration), shape(c.width, c.height), data.segments?.length && plural(data.segments.length, "clip")]
+        .filter(Boolean).map(value => h("span", {}, value)));
   }
 
   function state() {
     const found = data.check?.findings || [];
     if (!data.check) return [h("p", { class: "state" }, h("i", { class: "dot" }), "Not checked yet")];
-    if (!found.length) return [h("p", { class: "state" }, h("i", { class: "dot ok" }), "Checks passed")];
+    if (!found.length) return [h("p", { class: "state" }, statusIcon(), "Checks passed")];
     const rows = [...found].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 3).map((f) => {
       const timed = f.at !== null && f.at !== undefined;
       return h("li", {}, h(timed ? "button" : "div", {
         class: "issue", type: timed ? "button" : null, title: f.detail || null,
-        onclick: timed ? () => { card.querySelector(".strip").focus({ preventScroll: true }); setAt(Math.min(f.at, data.clip.duration)); } : null,
+        onclick: timed ? () => { card.querySelector(".strip").focus({ preventScroll: true }); pin(Math.min(f.at, data.clip.duration)); } : null,
       }, h("span", { class: "at num" }, timed ? clock(f.at) : ""), h("span", {}, f.title)));
     });
     return [
@@ -447,19 +528,45 @@
   }
 
   function actions() {
-    const open = data.editor_url ? h("button", { class: "primary", type: "button", onclick: openEditor }, "Open in editor") : null;
+    const open = data.editor_url ? h("button", { class: "primary", type: "button", onclick: openEditor }, "Open in editor", statusIcon(true)) : null;
     // Done stays focusable once used, so the keyboard keeps its place.
     const finish = h("button", { type: "button", "aria-disabled": done ? "true" : null, onclick: () => { if (!done) finishReview(); } },
-      done === "sent" ? tick() : null, "Done reviewing");
+      done === "sent" ? statusIcon() : null, "Done reviewing");
     return h("div", { class: "actions" }, open, finish);
+  }
+
+  function editorAddress(url, t) {
+    const link = new URL(url);
+    if (t !== null) link.searchParams.set("start", t.toFixed(3));
+    return link.href;
+  }
+
+  function addressRow(url) {
+    const input = h("input", { readonly: true, value: url, "aria-label": "Editor address", onfocus: e => e.target.select() });
+    const copy = h("button", { type: "button", onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        copy.textContent = "Copied";
+        setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+      } catch {
+        input.focus();
+        input.select();
+        copy.textContent = "⌘C to copy";
+      }
+    } }, "Copy");
+    return h("span", { class: "copy-row" }, input, copy);
   }
 
   function drawNote() {
     const said = JSON.stringify(note);
     if (noteLine.dataset.said !== said) {
+      const keepSelection = noteLine.contains(document.activeElement);
       noteLine.dataset.said = said;
       noteLine.replaceChildren(...[note?.text || null,
-        note?.url ? h("input", { readonly: true, value: note.url, "aria-label": "Editor address", onfocus: (e) => e.target.select() }) : null].filter(Boolean));
+        note?.url ? h("a", { href: note.url, target: "_blank", rel: "noopener noreferrer" }, "Open in browser") : null,
+        note?.url ? " or copy the address." : null,
+        note?.url ? addressRow(note.url) : null].filter(Boolean));
+      if (keepSelection) noteLine.querySelector("input")?.focus({ preventScroll: true });
     }
     noteLine.className = `note${note?.bad ? " bad" : ""}`;
     return noteLine;
@@ -494,19 +601,48 @@
     card.dataset.shape = c.width && c.height && c.width > c.height * 1.2 ? "wide" : "tall";
     card.style.setProperty("--w", c.width || 16);
     card.style.setProperty("--h", c.height || 9);
-    card.replaceChildren(media(), h("div", { class: "body" }, [heading(), state(), rules(), actions()].flat().filter(Boolean)), drawNote());
+    const [status, ...issues] = state();
+    card.replaceChildren(media(), h("div", { class: "body" },
+      h("div", { class: "identity" }, heading(), status), issues, rules(),
+      h("div", { class: "footer" }, facts(), actions())), drawNote());
   }
 
   // ----- what the buttons do -----
   async function openEditor() {
+    if (note?.opening || done === "busy") return;
+    const opening = note = { opening: true, text: "Opening the editor…" };
+    drawNote();
+    const start = pinned;
+    let url = editorAddress(data.editor_url, start);
+    let sent = false;
     try {
-      const r = await request("ui/open-link", { url: data.editor_url });
-      if (r?.isError) throw new Error("declined");
-      if (note?.url) { note = null; draw(); }
-    } catch {
-      note = { text: "The link did not open. Copy this address into a browser:", url: data.editor_url };
-      draw();
-    }
+      if (caps.serverTools || serverReady) {
+        // Hosts can block loopback links. Ask framx to launch the recorded clip on this Mac.
+        const r = await act({ action: "open", video: data.clip.output, eid: data.eid || undefined, at: start ?? undefined }, 6000)
+          .catch(err => {
+            // A late native request may still open a tab. Retry via the host only on definite rejection.
+            if (err.name === "TimeoutError") throw err;
+            return null;
+          });
+        if (note !== opening) return;
+        if (r?.structuredContent?.editor_url) url = r.structuredContent.editor_url;
+        if (!r?.structuredContent) sent = !(await request("ui/open-link", { url }, 2500))?.isError;
+        if (r?.structuredContent?.opened) {
+          note = { text: "Editor opened in your browser." };
+          drawNote();
+          return;
+        }
+      } else {
+        const r = await request("ui/open-link", { url }, 2500);
+        sent = !r?.isError;
+      }
+    } catch { /* A denied or unanswered request still leaves a working address. */ }
+    if (note !== opening) return;
+    note = {
+      text: sent ? "If the editor didn’t open, try the link. " : "Couldn’t confirm the editor opened. ",
+      url,
+    };
+    drawNote();
   }
 
   async function finishReview() {

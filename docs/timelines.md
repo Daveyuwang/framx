@@ -114,6 +114,8 @@ framx reads every numbered frame before it renders, so a missing file stops the 
 
 ## Preview a frame range
 
+For two changed titles at seconds 1 and 58 of a 10 fps timeline, the Python render result can contain `changed.ranges = [[10, 20], [580, 590]]`. Each interval includes the first frame and excludes the end. The older `changed.frames` field still covers `[10, 590]`. These ranges predict where the timeline can affect the render. [Compare the deliveries](tools.md#compare-two-deliveries) to check the encoded result.
+
 For an edit at least eight seconds long, use a fresh path to preview a local change. At 30 fps this renders seconds 6 through 8, including frame 180 and ending before frame 240.
 
 ```bash

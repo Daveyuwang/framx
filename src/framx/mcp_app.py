@@ -69,9 +69,9 @@ def _scrub_times(segments: list[dict], duration: float) -> list[float]:
 
 
 def review_card_payload(video: str | None, editor_url: str | None = None, eid: str | None = None,
-                        scrub: bool = False) -> dict[str, Any]:
+                        scrub: bool = False, *, local: bool = False) -> dict[str, Any]:
     """What ui://framx/review-card.html shows. scrub adds the frames its scrubber steps through and a sharper
-    poster, for the app-only tool: without them the payload stays under 100 KB."""
+    poster, for the app-only tool. The library uses the movie itself and needs only small strip images."""
     from . import app as app_mod
     from . import checks, feedback, review, timeline
     from .media import probe
@@ -97,17 +97,24 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
         chk = checks.latest(review.record_path(out_path), str(out_path.stat().st_mtime_ns))
     except (OSError, ValueError, LookupError):
         pass
-    wide = bool(width and height and width > height)
+    wide = bool(width and height and width > height * 1.2)
     poster, frames = None, None
     at = min(1.5, max(0.0, duration / 2))
     try:
         if scrub:
             times = _scrub_times(segments, duration)
-            frames = [{"t": t, "src": _data_uri(jpg)} for t, jpg in zip(times, _stills(out_path, times, 400 if wide else 240))]
-            poster = _data_uri(_stills(out_path, [at], 800 if wide else 480)[0])
+            # The wide card has a 614 CSS px stage. Give it two physical pixels per CSS pixel.
+            stage = min(width or 1280, 1280 if wide else 480)
+            poster = _data_uri(_stills(out_path, [at], stage)[0])
+            sample = min(stage, 400 if wide else 240) if local else stage
+            images = _stills(out_path, times, sample)
+            # Bound large app-only transfers for grainy footage without reducing the poster.
+            if sample > 800 and sum(map(len, images)) > 1_500_000:
+                images = _stills(out_path, times, 800)
+            frames = [{"t": t, "src": _data_uri(jpg)} for t, jpg in zip(times, images)]
         else:
             for w in (640, 320) if wide else (360, 240):
-                jpg = _stills(out_path, [at], w)[0]
+                jpg = _stills(out_path, [at], min(w, width or w))[0]
                 if len(jpg) <= POSTER_LIMIT:
                     poster = _data_uri(jpg)
                     break
