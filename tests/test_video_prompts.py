@@ -186,6 +186,18 @@ class TestVideoPrompts(IsolatedTestCase):
                 self.assertNotIn("Optional shot", prompt)
                 self.assertNotIn("shot_note", run.meta)
 
+    def test_screen_review_is_targeted_and_needs_no_recording_lookup(self):
+        def instructions(video, want, pick):
+            run = runs.new_run("codex", video, want, None, 10, "1920x1080", "out.mp4", video_prompt=pick)
+            return runs.first_prompt(run.meta)
+
+        check = "before the click and after the change"
+        self.assertIn(check, instructions(None, "A software demo", "screen"))
+        with mock.patch.object(prompts, "search", side_effect=AssertionError("no example lookup")):
+            self.assertIn(check, instructions("clip.mp4", "把这段录屏剪成操作演示", None))
+            self.assertNotIn(check, instructions("clip.mp4", "Cut an interview", None))
+            self.assertNotIn(check, instructions(None, "A software demo", "off"))
+
     def test_invalid_parameters(self):
         for bad in ("", None, "a" * 16001, False):
             with self.assertRaises(ValueError):

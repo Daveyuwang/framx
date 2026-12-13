@@ -435,6 +435,12 @@ def first_prompt(m: dict) -> str:
             lines.append("Proposal only. Explain your preferred route, setup and cost plus one alternative. "
                          "Wait for a reply before creating assets, fetching references or rendering.")
             return "\n".join(x for x in lines if x)
+    if (m.get("video_prompt") == "screen" or (not scene and re.search(
+            r"\b(?:screencast|screen (?:recording|capture)|(?:app|software|UI) (?:demo|walkthrough))\b|录屏|屏幕录制|操作演示|软件演示",
+            m["want"] or "", re.I))):
+        lines.append("For the screen demo, inspect the exported frames before the click and after the change. "
+                     "Can viewers read the control and see the result? Check narration against the action. "
+                     "Keep subtitles clear of existing text and show the whole result at delivery size.")
     lines += [
              f"Save them as {', '.join(outputs)}, in that order." if several else f"Save it as {m['output']}.",
              ("Unless the user asks for a proposal first, name your chosen tool in one line and make a cheap preview. "
