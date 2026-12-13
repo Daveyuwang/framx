@@ -20,6 +20,7 @@ class TestVideoPrompts(IsolatedTestCase):
         self.assertEqual(len(shots), 77)
         self.assertEqual(set(shots) - library.LOCAL.keys(),
                          set(json.loads((library.HERE / "sources.json").read_text())["items"]))
+        aliases = {key: words for key, *words in library._rows("terms.txt")}
         for entry in shots.values():
             with self.subTest(id=entry.key):
                 self.assertTrue(entry.subjects and all(entry.beats) and entry.idea and entry.check)
@@ -28,9 +29,11 @@ class TestVideoPrompts(IsolatedTestCase):
                 self.assertRegex(entry.key, r"^[a-z0-9-]+$")
                 self.assertRegex(entry.url, r"^https://github\.com/[\w-]+/[\w-]+/blob/[a-f0-9]{40}/")
                 self.assertIn(entry.license, ("MIT", "CC BY 4.0", "Apache-2.0"))
-                terms = {k: k for k in entry.subjects | entry.traits}
-                candidates = library.rank(terms, set(), entry.length, entry.shape, limit=2)
-                self.assertIn(entry.key, [shot.key for shot, _ in candidates])
+                # Catch entries that rank internally but cannot be found via the public search.
+                for english in (True, False):
+                    query = " ".join(next(w for w in aliases[t] if w.isascii() == english)
+                                     for t in sorted(entry.subjects | entry.traits))
+                    self.assertEqual(prompts.search(query)["selected"], entry.key, query)
 
     def test_bilingual_search_and_provenance(self):
         cases = [("A glass bottle product spot", "mono"), ("录屏操作演示", "screen"),
