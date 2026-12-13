@@ -89,7 +89,7 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 - **A button says what happens when it is pressed**: **Save and render**, **Export project**, **Use as reference**. The same words carry through the flow: **Export project** shows "Exporting…" while it works and "Exported" in its section's summary.
 - **Sentence case, no exclamation marks.** An error states the fact and the fix and does not apologise.
 - **"framx" is lowercase everywhere**, also at the start of a sentence. Interface copy is English.
-- **Separate compact facts with a middle dot** in tiles, card metadata and comparisons. Use commas in sentences and " / " between breadcrumb levels.
+- **Separate compact facts with spacing** in tiles, card metadata and comparisons. Avoid middle dots in interface copy. Use commas in sentences and " / " between breadcrumb levels.
 - **Times have fixed formats**: "0:13" for a place in a source, "0:09.0" for a place in the clip, and "9.2 s" for a length, with a space before the unit.
 - **Progress and file pickers end with the ellipsis character**: "Rendering…", "Choose a file…".
 - **Use standalone icons for familiar controls** such as transport, focus view, undo and redo. Include the accessible name and a title with the shortcut where available.
@@ -129,7 +129,7 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 
 Use the same sidebar and content widths as Memory. Jump to **Appearance**, **Agents**, **Cloud services** or **Storage**. Keep the three appearance previews in one row. Pair the selection ring with a check mark. Use native radio keys and apply the change without reloading. Save the choice on this Mac so it survives port changes. Leave chat cards under host control.
 
-Put the default agent and its permissions above readiness rows. Preserve permission choices on theme changes. Show access implications before the next run. Disclose versions, paths and setup details on demand. Keep a text label beside each status indicator.
+Put the default agent and its permissions above readiness rows. Preserve permission choices on theme changes. Show access implications before the next run. Disclose versions, paths and setup details on demand. Keep a text label beside each status indicator. Show the model and reasoning effort in the closed row. Expand it for two labelled native selectors and **Add model…**. Failed saves restore the last saved choice and keep unfinished custom IDs. Status checks must leave the controls usable.
 
 ## Memory
 

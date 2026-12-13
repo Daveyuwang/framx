@@ -15,6 +15,8 @@ import { createProposal } from "./proposal.js";
 
 const REV_BY = { agent: "Agent", user: "Your save", revert: "Revert" };
 // Where a picture goes over the video: [x, y, width, height] as shares of the frame; it fits inside, centred.
+const OPEN_KEY = "framx.inspector";
+const OPEN_FIRST = ["format", "captions"];
 const PLACES = [
   ["top-right", "Top right", [0.64, 0.04, 0.32, 0.16]],
   ["top-left", "Top left", [0.04, 0.04, 0.32, 0.16]],
@@ -314,7 +316,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     for (const v of [video, source, sentenceAudio]) { v.pause(); v.removeAttribute("src"); v.load(); }
   }
 
-  let clipSeq = 0;
+  let clipSeq = 0, retrying = false;
 
   // Initial load
   try {
@@ -331,7 +333,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else {
       await loadClip(id, false, true);
       if (!isCurrent()) { teardown(); return; }
-      if (panel === "checks" || server.clip.check?.findings.length) { ui.sideTab = "checks"; ui.pane = "side"; }
+      if (panel === "settings" || panel === "assistant") {
+        ui.sideTab = panel === "settings" ? "clip" : panel;
+        ui.pane = "side";
+      } else if (panel === "checks" || server.clip.check?.findings.length) { ui.sideTab = "checks"; ui.pane = "side"; }
       const last = server.clip.runs[0];
       if (last) {
         const run = await api(`runs/${last.id}`);
@@ -1159,8 +1164,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       } else if (item.type === "changes") {
         box.append(drawChanges(item.data, true));
       } else if (item.type === "done") {
+        const model = server.model || server.run?.model;
+        const effort = server.run?.effort;
+        const finished = [`Finished in ${mins(item.secs || 0)}`, model && "on " + model,
+          effort && effort !== "auto" && "with " + effort + " effort"].filter(Boolean).join(" ");
         box.append(h("div", { class: "status-line" }, item.ok ? h("span", { class: "dot ok" }) : h("span", { class: "dot bad" }),
-          item.ok ? `Finished in ${mins(item.secs || 0)}${server.model || server.run?.model ? ` on ${server.model || server.run.model}` : ""}`
+          item.ok ? finished
             : (item.text === "Cancelled." ? "Cancelled" : `Stopped: ${item.text}`)));
       }
     }
@@ -1240,8 +1249,6 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
 
   // Which inspector sections are open, kept between visits.
-  const OPEN_KEY = "framx.inspector";
-  const OPEN_FIRST = ["format", "captions"];
   function openSections() {
     try { return JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch { return {}; }
   }
@@ -2217,7 +2224,6 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     drawAll();
   }
 
-  let retrying = false;
   async function retry() {
     if (retrying || !server.run) return;
     retrying = true;

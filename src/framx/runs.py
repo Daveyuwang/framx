@@ -14,13 +14,14 @@ import threading
 import time
 from pathlib import Path
 
-from . import edit, feedback
+from . import agent_settings, edit, feedback
+from .agent_settings import NAMES
+
 
 def runs_dir() -> Path:
     return feedback.data_dir() / "runs"
 
 
-NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "opencode": "OpenCode"}
 PLACES = {
     "claude": ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"],
     "codex": ["/opt/homebrew/bin/codex", "/usr/local/bin/codex",
@@ -119,32 +120,6 @@ def status(agent: str, fresh=False) -> dict:
             out["detail"] = f"could not ask {NAMES[agent]}: {e}"
     _status[agent] = (time.time(), out)
     return out
-
-
-def default_model(agent: str) -> tuple[str | None, str]:
-    """The model a run uses when nobody named one, and where that comes from: the user's own setting for
-    the agent's command line tool, else the tool's default."""
-    got = None
-    try:
-        if agent == "claude":
-            got = json.loads((Path.home() / ".claude" / "settings.json").read_text()).get("model")
-        elif agent == "codex":
-            import tomllib
-            got = tomllib.loads((Path.home() / ".codex" / "config.toml").read_text()).get("model")
-        elif agent == "opencode":
-            cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "opencode" / "opencode.json"
-            got = json.loads(cfg.read_text()).get("model")
-        elif agent == "dsh":
-            dsh_home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh")).expanduser()
-            for candidate in (dsh_home / "profiles" / "headless" / "cordis.patch.yml", dsh_home / "cordis.patch.yml"):
-                if candidate.is_file():
-                    m = re.search(r"agent-default-model[\s\S]{0,200}?\bmodel:\s*['\"]?([^\s'\"#]+)", candidate.read_text())
-                    if m:
-                        got = m[1]
-                        break
-    except (OSError, ValueError):
-        got = None
-    return (got, f"your {NAMES[agent]} setting") if got else (None, f"{NAMES[agent]}'s default")
 
 
 def statuses(fresh=False) -> list[dict]:
@@ -353,9 +328,10 @@ def new_run(agent: str, video: str | None, want: str, purpose: str | None, lengt
     if agent not in NAMES:
         raise ValueError(f"unknown agent {agent}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+    config = agent_settings.resolve(agent_settings.settings(), agent, model)
     run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
                "size": size, "output": outputs[0], "outputs": outputs, "status": "starting", "session": None, "created": time.time(),
-               "turns": 0, "base": base, "model": model or default_model(agent)[0], "more": more or [],
+               "turns": 0, "base": base, "model": config["model"], "effort": config["effort"], "more": more or [],
                "music": music, "talk": bool(video) and talk, "propose": propose}, workspace=workspace)
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
@@ -388,7 +364,7 @@ def recent(n=12) -> list[dict]:
             m = LIVE[p.stem].meta if p.stem in LIVE else json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        metas.append({k: m.get(k) for k in ("id", "agent", "video", "purpose", "output", "outputs", "status", "created")})
+        metas.append({k: m.get(k) for k in ("id", "agent", "model", "effort", "video", "purpose", "output", "outputs", "status", "created")})
     return metas
 
 
@@ -485,12 +461,9 @@ def change_prompt(m: dict, text: str, output: str | None = None) -> str:
             "rendering. Do not call review. " + MATERIAL.format(folder=Path(m["output"]).parent / "material"))
 
 
-EFFORT = "xhigh"  # how hard the agent thinks: editing choices are worth it, and runs stay a few minutes
-
-
 ACCESS = {"full": "every tool the agent has, without asking: the web, the shell, files and its other MCP servers",
           "own": "what the user's own Claude Code or Codex settings allow; anything else is refused, since nobody is there to approve it"}
-LOOP = ("review", "app")  # the one thing a run may not do: open the framx app again from inside it
+LOOP = ("review", "app", "settings")  # Nested runs must not reopen the app or change their own permissions.
 
 
 def access() -> str:
@@ -500,11 +473,24 @@ def access() -> str:
     return got if got in ACCESS else "full"
 
 
-def _dsh_patch_file(folder: Path, server: list[str], run_env: dict[str, str]) -> Path:
+def _dsh_patch_file(folder: Path, server: list[str], run_env: dict[str, str], path, model, effort) -> Path:
     """Write a per-run Cordis patch overlay mounting framx's MCP server (and saved credentials if present) for dsh headless."""
     folder.mkdir(parents=True, exist_ok=True)
     dsh_home = Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh")).expanduser()
     lines: list[str] = []
+    if model or effort != "auto":
+        # Cordis replaces the whole config object. Keep the installed provider and unspecified fields.
+        import yaml
+        raw = subprocess.run([path, "--profile", "headless", "--dump-config"], capture_output=True,
+                             stdin=subprocess.DEVNULL, timeout=10, check=True, text=True).stdout
+        entries = yaml.load(raw, Loader=yaml.BaseLoader)  # no object constructors, including custom Cordis tags
+        original = next((e["config"] for e in entries if e.get("id") == "agent-default-model"), {})
+        if not all(isinstance(original.get(k), str) for k in ("model", "provider")):
+            raise ValueError("Check the DeepSeek headless provider and model before overriding them.")
+        selection = {"provider": original["provider"], "model": model or original["model"]}
+        if effort != "auto" or original.get("reasoningEffort"):
+            selection["reasoningEffort"] = original["reasoningEffort"] if effort == "auto" else effort
+        lines.extend(["- id: agent-default-model", "  config: " + json.dumps(selection)])
     if (dsh_home / ".credentials.yaml").is_file():
         lines += [
             "- id: credentials",
@@ -547,10 +533,11 @@ def _dsh_patch_file(folder: Path, server: list[str], run_env: dict[str, str]) ->
 
 
 def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None,
-            access: str = "full", proposal=False) -> list[str]:
+            access: str = "full", proposal=False, effort: str | None = None) -> list[str]:
     """The agent's command line. framx adds its tools and leaves the agent's own: its tools, skills, MCP servers
     and settings. With access "full" the agent may use all of them without asking, since a run has nobody to
     approve a step; with "own" the user's own permission settings decide."""
+    effort = effort or agent_settings.default_effort(agent)
     server = [sys.executable, "-m", "framx", "mcp"]
     disabled = set(LOOP)
     disabled.update(t.strip() for t in os.getenv("FRAMX_DISABLED_TOOLS", "").split(",") if t.strip())
@@ -571,17 +558,19 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
         return [path, "-p", prompt, "--output-format", "stream-json", "--verbose", "--mcp-config", json.dumps(cfg),
                 "--allowedTools", "mcp__framx", "--disallowedTools", *loop,
                 *(["--permission-mode", "bypassPermissions"] if access == "full" else []),
-                "--effort", EFFORT] + (["--model", model] if model else []) + (["--resume", session] if session else [])
+                *(["--effort", effort] if effort != "auto" else [])] + (["--model", model] if model else []) + (["--resume", session] if session else [])
     if agent == "dsh":
         launch = Path.home() / ".config" / "framx" / "launch"
         if launch.is_file() and os.access(launch, os.X_OK):
             server = [str(launch), "mcp"]
-        patch = _dsh_patch_file(folder, server, run_env)
+        patch = _dsh_patch_file(folder, server, run_env, path, model, effort)
         return [path, "--profile", "headless", "--patch", str(patch), "--json",
                 *(["--permission-mode", "danger-full-access"] if access == "full" else []),
                 "--approval-policy", "never",
                 *(["--session-id", session] if session else []), prompt]
     if agent == "opencode":
+        if model and effort != "auto":
+            model = f"{model}#{effort}"
         # OpenCode 2 loads the working directory's config after the user config.
         folder.mkdir(parents=True, exist_ok=True)
         entry = {"type": "local", "command": server, "environment": run_env,
@@ -601,7 +590,9 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
             "mcp_servers.framx.startup_timeout_sec=60", "mcp_servers.framx.tool_timeout_sec=1800",
             'mcp_servers.framx.default_tools_approval_mode="approve"', f"mcp_servers.framx.disabled_tools={json.dumps(sorted(disabled))}",
             f"mcp_servers.framx.env={{{plain}}}",
-            f"mcp_servers.framx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}", f'model_reasoning_effort="{EFFORT}"']
+            f"mcp_servers.framx.env_vars={json.dumps([k for k in ours if k.endswith('_KEY')])}"]
+    if effort != "auto":
+        conf.append(f'model_reasoning_effort={json.dumps(effort)}')
     opts = ["--json", "--skip-git-repo-check", *(["--sandbox", "read-only"] if proposal else ["--sandbox", "danger-full-access"] if access == "full" else []), "-C", str(folder)] \
         + (["-m", model] if model else [])
     flags = [x for c in conf for x in ("-c", c)]
@@ -887,7 +878,7 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
         with (run.folder / "agent.err").open("a") as err:
             planning = run.meta.get("propose") and run.meta["turns"] == 1
             cmd = command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
-                          proposal=finish is not None or planning)
+                          proposal=finish is not None or planning, effort=run.meta.get("effort"))
             with subprocess.Popen(cmd, cwd=run.folder,
                                   env={**os.environ, "FRAMX_NONINTERACTIVE": "1"},
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True,

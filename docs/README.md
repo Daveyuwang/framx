@@ -23,6 +23,14 @@ Keep a previous delivery as a separate file if you want to [compare two versions
 
 Open **Settings → Appearance** and choose **System**, **Light** or **Dark**. System follows your Mac by default. framx keeps your choice on this Mac. Local reviews follow the app and chat cards follow their host. Changing the theme leaves the picture and your draft untouched.
 
+### Model and reasoning effort
+
+In **Settings → Agents**, expand an agent under **Agent status**. Choose a preset or select **Add model…**, paste the exact ID and choose **Add and use**. Select a saved custom ID to remove it. The list includes local Codex models when available. Your provider checks access when the run starts.
+
+**Auto** under Model uses the opening session’s model when available, then the agent’s own setting. Claude Code and Codex start with `xhigh` reasoning. **Auto** under Reasoning effort lets the agent decide. OpenCode takes a provider/model ID and uses the selected effort as its variant. Choose a variant the provider supports.
+
+These choices apply to new runs on this Mac. Existing conversations keep their original choices. Agents can also [read or change app settings](tools.md#app-settings-and-navigation).
+
 ### Agent access
 
 The app runs Claude Code, Codex, OpenCode or DeepSeek Harness through its installed CLI and sign-in. By default, an unattended run can use the agent’s shell, downloads and connected accounts. To restrict access, open **Settings → Agents** and set **Tool access** to **Agent permissions**. The agent can save additional material beside the clip and record its source and license.

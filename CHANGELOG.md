@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3 (unreleased)
+
+- Choose the model and reasoning effort for each agent in Settings. Save a custom model ID for future runs or return to Auto. Existing conversations keep their choices.
+- Agents can read and update preferences with `settings`, inspect saved page state, open a specific panel and pause or restore Memory items. Model and permission changes stay outside editing runs.
+- Settings loads before the sign-in checks finish. App and review metadata use spacing in place of middle dots.
+
 ## 0.8.2 (unreleased)
 
 - Choose System, Light or Dark in Settings. The choice persists on this Mac. Local review cards follow the app and chat cards follow their host.

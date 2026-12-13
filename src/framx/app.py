@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import __version__, checks, cloud, edit, feedback, lessons, proposals, review, runs
 from .runs import uid
+from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
 UI = Path(__file__).with_name("ui")
 ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
@@ -32,40 +33,6 @@ SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
 
 def videos_path() -> Path:
     return feedback.data_dir() / "videos.json"
-
-
-def settings_path() -> Path:
-    return feedback.data_dir() / "app.json"
-
-
-APPEARANCES = ("system", "light", "dark")
-
-
-def settings() -> dict:
-    s = {"clips": str(Path.home() / "Movies" / "framx"), "agent": "claude", "access": "full"}
-    path = settings_path()
-    if path.exists():
-        s.update(json.loads(path.read_text()))
-    if s.get("appearance") not in APPEARANCES:
-        s["appearance"] = "system"
-    return s
-
-
-def update_settings(body: dict) -> dict:
-    with feedback.locked():
-        s = settings()
-        if "appearance" in body:
-            if body["appearance"] not in APPEARANCES:
-                raise ValueError("Choose system, light or dark.")
-            s["appearance"] = body["appearance"]
-        if body.get("agent") in runs.NAMES:
-            s["agent"] = body["agent"]
-        if body.get("clips"):
-            s["clips"] = str(Path(body["clips"]).expanduser())
-        if body.get("access") in runs.ACCESS:
-            s["access"] = body["access"]
-        feedback._write(settings_path(), s)
-    return s
 
 
 def indexed(path) -> dict | None:
@@ -280,19 +247,11 @@ def remembers() -> dict:
             "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes, "accepted": accepted}
 
 
-def models(app: "App") -> dict:
-    """The model each agent's runs use, and where that comes from."""
-    out = {}
-    for agent in runs.NAMES:
-        if app.models.get(agent):
-            out[agent] = {"model": app.models[agent], "from": "the session that opened framx"}
-        else:
-            got, where = runs.default_model(agent)
-            out[agent] = {"model": got, "from": where}
-    return out
+def models(sessions: dict, prefs: dict, *, choices=True) -> dict:
+    return {agent: resolve(prefs, agent, sessions.get(agent), choices=choices) for agent in runs.NAMES}
 
 
-def about() -> dict:
+def services() -> dict:
     try:
         cfg = cloud.config()
         listener = {"configured": bool(cfg), "host": cfg and cfg["host"], "model": cfg and cfg["model"]}
@@ -304,8 +263,13 @@ def about() -> dict:
         maker = {"configured": bool(cfg), **(generate.describe(cfg) if cfg else {})}
     except ValueError as e:
         maker = {"configured": False, "error": str(e)}
-    return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()), "cloud": listener,
-            "generator": maker, "settings": settings(), "agents": runs.statuses()}
+    return {"cloud": listener, "generator": maker}
+
+
+def about(*, quick=False) -> dict:
+    return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()),
+            **services(), "settings": settings(),
+            "agents": [{"id": k, "name": v, "checking": True} for k, v in runs.NAMES.items()] if quick else runs.statuses()}
 
 
 PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
@@ -357,8 +321,8 @@ def app_state_path() -> Path:
     return edit.cache_dir() / "app.json"
 
 
-def running_app(route: str = "", eid: str = "") -> str | None:
-    """If a standalone `framx app` process is alive on localhost, return its URL for `route`."""
+def running_instance() -> dict | None:
+    """Read the published state only while the standalone server is alive."""
     path = app_state_path()
     if not path.is_file():
         return None
@@ -371,6 +335,15 @@ def running_app(route: str = "", eid: str = "") -> str | None:
             pass
     except (OSError, ValueError, KeyError):
         return None
+    return {"port": port, "key": key, "models": info.get("models", {})}
+
+
+def running_app(route: str = "", eid: str = "") -> str | None:
+    """If a standalone `framx app` process is alive on localhost, return its URL for `route`."""
+    info = running_instance()
+    if not info:
+        return None
+    port, key = info["port"], info["key"]
     q = f"k={key}" + (f"&eid={urllib.parse.quote(eid)}" if eid else "")
     return f"http://127.0.0.1:{port}/?{q}" + (f"#{route}" if route else "")
 
@@ -389,9 +362,7 @@ class App:
         self._published = False
 
     def use_model(self, model: str):
-        """Runs this app starts with that agent use the model of the session that opened it: a Claude model for Claude
-        Code, an OpenAI one for Codex. Another harness's model (Gemini, DeepSeek) runs on neither, so it is not kept and
-        the app's runs keep each agent's own default."""
+        """Offer a compatible session hint to agents whose model is set to Auto."""
         m = model.split("/")[-1]  # without a provider prefix (anthropic/..., openai/...), which the agents' CLIs refuse
         low = m.lower()
         agent = "claude" if low.startswith(("claude", "sonnet", "opus", "haiku", "fable")) else \
@@ -416,7 +387,7 @@ class App:
         path = app_state_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"pid": os.getpid(), "port": port, "key": self.key}))
+        tmp.write_text(json.dumps({"pid": os.getpid(), "port": port, "key": self.key, "models": self.models}))
         tmp.chmod(0o600)
         os.replace(tmp, path)
         self._published = True
@@ -549,14 +520,19 @@ def handler(app: App):
             post = self.command == "POST"
             what, rid, sub = parts[1], parts[2] if len(parts) > 2 else None, parts[3] if len(parts) > 3 else None
             if what == "home":
+                prefs = settings()
                 return self.send_json({"videos": videos(), "clips": clips(with_checks=True), "runs": runs.recent(12),
-                                       "agents": runs.statuses(), "settings": settings()})
+                                       "agents": runs.statuses(), "settings": prefs, "models": models(app.models, prefs, choices=False)})
             if what == "about":
                 if query.get("fresh"):
                     runs.statuses(fresh=True)
-                return self.send_json({**about(), "models": models(app)})
+                info = about(quick=bool(query.get("quick")))
+                return self.send_json({**info, "models": models(app.models, info["settings"])})
             if what == "settings":
-                return self.send_json(update_settings(self.body()) if post else settings())
+                prefs = update_settings(self.body(), app.models) if post else settings()
+                if query.get("models"):
+                    return self.send_json({"settings": prefs, "models": models(app.models, prefs)})
+                return self.send_json(prefs)
             if what == "pick" and post:
                 kind = self.body().get("kind", "video")
                 chosen = pick(kind if kind in PICK else "video")

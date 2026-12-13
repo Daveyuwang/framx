@@ -73,7 +73,7 @@ async function route() {
     run: (x, isCurrent) => editor("run", x, undefined, isCurrent),
     clip: (x, isCurrent) => editor("clip", x, panel, isCurrent),
     remembers,
-    settings,
+    settings: (x, isCurrent) => settings(x, isCurrent, panel),
   };
   const view = views[page] || home;
   await runView(view, id);
@@ -157,7 +157,7 @@ function clipLibrary(clips) {
         h("div", { class: "thumb" }, h("img", { src: `/api/clips/${c.id}/thumb?v=${c.time}`, alt: "", loading: "lazy" }),
           h("span", { class: "duration num" }, mins(Math.ceil(c.duration)))),
         h("b", { title: c.name }, c.name.replace(/\.[^.]+$/, "")),
-        h("span", { class: "meta num" }, [shape(c.size), when(c.time)].join("   ·   ")),
+        h("span", { class: "meta num" }, h("span", {}, shape(c.size)), h("span", {}, when(c.time))),
         h("span", { class: "status-line" }, h("span", { class: `dot ${status === "issues" ? "warn" : status === "passed" ? "ok" : ""}` }),
           c.issues ? `${plural(c.issues, "issue")} to review` : labels[status])),
         h("a", { class: "quick-review", href: `#/review/${c.id}`, "aria-label": `Review card for ${c.name}` }, icon("film"), "Review"));
@@ -357,7 +357,7 @@ async function brief(vid, isCurrent = () => true) {
   loadHint();
   const agents = h("div", { class: "agents", role: "radiogroup", "aria-label": "Agent" }, d.agents.map((a) => h("label", { class: "agent" },
     h("input", { type: "radio", name: "agent", value: a.id, checked: a.id === f.agent, disabled: !a.ready, onchange: () => { f.agent = a.id; check(); } }),
-    h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.detail)))));
+    h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.ready && d.models?.[a.id] ? modelSummary(d.models[a.id]) : a.detail)))));
   const start = h("button", { class: "primary", type: "submit" }, "Make the clip");
   const count = h("div", { class: "seg", role: "group", "aria-label": "How many clips" });
   const drawCount = () => {
@@ -649,8 +649,8 @@ async function remembers(view, isCurrent = () => true) {
     list("Saved examples", d.examples.slice().reverse().map(x => {
       const cut = x.example_kind === "cut";
       const title = cut ? link({ ...x, name: x.name || x.output?.split("/").pop() || "Clip" }) : x.instruction || "Revision";
-      const detail = cut ? x.note || x.digest?.opening || x.digest?.summary : (x.highlights || []).slice(0, 2).join(" · ");
-      const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && "Imported"].filter(Boolean).join(" · ")
+      const detail = cut ? x.note || x.digest?.opening || x.digest?.summary : (x.highlights || []).slice(0, 2).join(", ");
+      const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && "Imported"].filter(Boolean).map(value => h("span", {}, value))
         : x.seconds?.before != null ? secs(x.seconds.before) + " → " + secs(x.seconds.after) : "Revision example";
       return row({ key: x.id, title: [title, detail ? h("p", {}, detail) : null], group: x.group, info,
         image: x.clip_id ? h("img", { src: "/api/clips/" + x.clip_id + "/thumb", alt: "", loading: "lazy" }) : null,
@@ -661,11 +661,11 @@ async function remembers(view, isCurrent = () => true) {
     if (d.edits.length) main.append(costChart(d.edits.slice(-40), d.proposals));
     else empty("No manual reviews yet", "After you edit and save a clip, you’ll see what changed here.");
     list("Recurring checks", d.lessons.map(x => row({ title: x.label,
-      info: "Unresolved in " + x.left + " of " + plural(x.found, "video") + (x.pattern ? " · Shown to the agent" : "") })));
+      info: "Unresolved in " + x.left + " of " + plural(x.found, "video") + (x.pattern ? ". Shown to the agent" : "") })));
     list("Accepted findings", d.accepted.map(x => row({ key: x.id, title: x.clip_id ? h("a", { href: "#/clip/" + x.clip_id }, x.text) : x.text,
       info: x.scope === "purpose" ? "Applies to similar clips" : "Only for this render", actions: [forget(x)] })));
     list("Recent reviews", d.edits.slice(-40).reverse().map(x => row({ key: x.id, title: link(x),
-      info: [x.time, x.purpose, "Edit cost " + x.cost.total].filter(Boolean).join(" · ") })));
+      info: [x.time, x.purpose, "Edit cost " + x.cost.total].filter(Boolean).map(value => h("span", {}, value)) })));
   }
 
   if (rows.length) {
@@ -802,7 +802,7 @@ function costChart(rows, propStats) {
   const edits = [["words", "Speech"], ["settings", "Settings"], ["spellings", "Captions"], ["clips", "Timeline"]];
   return h("section", { class: "chart panel card-pad" },
     h("h3", {}, "Changes per review"), svg,
-    h("p", { class: "latest-edit" }, h("b", { class: "num" }, "Latest edit cost · " + last.cost.total), last.name),
+    h("p", { class: "latest-edit" }, h("b", { class: "num" }, "Latest edit cost " + last.cost.total), last.name),
     h("dl", { class: "edit-counts" }, edits.map(([key, label]) =>
       h("div", {}, h("dt", {}, label), h("dd", { class: "num" }, String(last.cost[key] || 0))))),
     h("p", { class: "muted num" }, "Edit cost counts changes to speech, settings, captions and timeline items.", trend, props));
@@ -834,6 +834,7 @@ addEventListener("focus", refreshMode);
 if (appearanceBus) appearanceBus.onmessage = refreshMode;
 
 async function chooseMode(event) {
+  preferenceRevision++;
   const group = event.target.closest("fieldset");
   const previous = document.documentElement.dataset.appearance;
   displayMode(event.target.value);
@@ -857,6 +858,7 @@ async function chooseMode(event) {
       }
     }
   } finally {
+    preferenceRevision++;
     savingMode = false;
     group.removeAttribute("aria-busy");
     appearanceBus?.postMessage("changed");
@@ -892,12 +894,15 @@ function appearanceOptions() {
         h("span", { class: "theme-caption" }, label, icon("check")))));
 }
 
+let preferenceRevision = 0;
+
 function settingSelect(key, label, options, initial, explain) {
   let current = initial;
   const hint = h("p", { id: "hint-" + key }, explain(current));
   const select = h("select", { id: "setting-" + key, "aria-describedby": hint.id,
     onchange: async () => {
       const value = select.value;
+      preferenceRevision++;
       select.disabled = true;
       try {
         const saved = await api("settings", { [key]: value });
@@ -906,28 +911,124 @@ function settingSelect(key, label, options, initial, explain) {
         toast(label + " saved.");
       } catch (err) { toast(err.message, true); }
       finally {
+        preferenceRevision++;
         select.value = current;
         select.disabled = false;
       }
     } }, options.map(([value, name]) => h("option", { value, selected: current === value }, name)));
+  select.sync = value => {
+    if (select.disabled || current === value) return;
+    select.value = current = value;
+    hint.textContent = explain(value);
+  };
   return h("div", { class: "setting-row" }, h("div", {}, h("label", { for: "setting-" + key }, label), hint),
     select);
 }
 
-function agentRows(d) {
-  return d.agents.map(a => {
-    const model = d.models?.[a.id];
-    const status = a.ready ? "Ready" : a.path ? "Check setup" : "Not installed";
-    const badge = h("span", { class: "state-tag" + (a.ready ? " ready" : a.path ? " warn" : "") },
-      a.ready ? icon("check") : null, status);
-    const name = h("div", { class: "agent-name" }, a.name,
-      model?.model && a.path ? h("p", {}, model.model) : null);
-    if (!a.path) return h("div", { class: "setup-row" }, name, badge);
-    return h("details", { class: "setup-row" }, h("summary", {}, name, badge, icon("chevron")),
-      h("div", { class: "setup-info" }, h("p", {}, a.detail),
-        model ? h("p", {}, (model.model || "Default model") + " · " + model.from) : null,
-        h("p", {}, a.version, " ", h("code", {}, a.path))));
-  });
+function modelSummary(config) {
+  return [h("span", {}, config.model || "Default model"), h("span", { class: "effort" },
+    "Reasoning effort ", h("b", {}, config.effort === "auto" ? "Auto" : config.effort))];
+}
+
+// Keep the same controls, focus and unfinished model ID when status or another preference changes.
+function agentRow(agent, initial) {
+  const id = agent.id;
+  const summary = h("p", { class: "model-summary" });
+  const badge = h("span", { class: "state-tag" });
+  const detail = h("p", {});
+  const version = h("code", {});
+  const source = h("p", { id: "model-help-" + id });
+  const model = h("select", { id: "model-" + id, "aria-describedby": "model-help-" + id, onchange() {
+    if (model.value === "+add") {
+      model.value = selected;
+      form.hidden = false;
+      input.focus();
+    } else save({ model: model.value }, model);
+  } });
+  const effort = h("select", { id: "effort-" + id, onchange: () => save({ effort: effort.value }, effort) });
+  const input = h("input", { type: "text", required: true, maxlength: 160, autocomplete: "off", spellcheck: "false",
+    "aria-label": "Custom model ID", placeholder: id === "opencode" ? "provider/model" : "Exact model ID",
+    onkeydown(event) { if (event.key === "Escape") cancel(); } });
+  function cancel() {
+    input.value = "";
+    form.hidden = true;
+    model.focus();
+  }
+  const form = h("form", { hidden: true, class: "add-model", onsubmit(event) {
+    event.preventDefault();
+    const value = input.value.trim();
+    if (!value || value === "auto") {
+      toast("Enter a model ID.", true);
+      input.focus();
+      return;
+    }
+    save({ model: value }, input);
+  } }, input, h("button", { type: "submit" }, "Add and use"),
+    h("button", { type: "button", class: "quiet", onclick: cancel }, "Cancel"));
+  const remove = h("button", { class: "quiet", onclick: () => save({ remove: selected }, remove) }, "Remove model");
+  const row = h("details", { class: "setup-row agent-config", id: "agent-" + id },
+    h("summary", {}, h("div", { class: "agent-name" }, agent.name, summary), badge, icon("chevron")),
+    h("div", { class: "setup-info" },
+      h("div", { class: "model-fields" }, h("label", { class: "field" }, "Model", model),
+        h("label", { class: "field" }, "Reasoning effort", effort)),
+      form, h("div", { class: "model-help" }, source, remove), detail, version));
+  let current, selected;
+  function display(config) {
+    current = config;
+    selected = config.from === "framx" ? config.model : "auto";
+    const option = (id, name) => h("option", { value: id }, name || id);
+    const group = (title, ids) => h("optgroup", { label: title }, ids.map(id => option(id)));
+    const custom = config.custom.filter(x => !config.presets.includes(x));
+    if (selected !== "auto" && !custom.includes(selected) && !config.presets.includes(selected)) custom.push(selected);
+    summary.replaceChildren(...modelSummary(config));
+    model.replaceChildren(option("auto", config.auto ? "Auto (" + config.auto + ")" : "Auto"),
+      group("Presets", config.presets), ...(custom.length ? [group("Custom", custom)] : []), option("+add", "Add model…"));
+    model.value = selected;
+    const levels = Object.hasOwn(config.by_model, config.model) ? config.by_model[config.model] : config.levels;
+    effort.replaceChildren(option("auto", "Auto"), ...levels.map(x => option(x)));
+    effort.value = config.effort;
+    effort.disabled = id === "opencode" && selected === "auto";
+    source.textContent = effort.disabled ? "Choose a provider/model to set its variant." :
+      id === "opencode" ? "Choose a variant supported by this provider." :
+      selected === "auto" ? "Model from " + config.from + "." :
+        config.custom.includes(selected) ? "Custom ID. Your agent checks availability when it starts." : "Saved for new runs on this Mac.";
+    remove.hidden = !config.custom.includes(selected);
+  }
+  async function save(patch, trigger) {
+    if (row.hasAttribute("aria-busy")) return;
+    preferenceRevision++;
+    row.setAttribute("aria-busy", "true");
+    const controls = row.querySelectorAll("input,select,button");
+    controls.forEach(n => n.disabled = true);
+    try {
+      const result = await api("settings?models=1", { agents: { [id]: patch } });
+      current = result.models[id];
+      if (trigger === input) {
+        form.hidden = true;
+        input.value = "";
+      }
+      toast(agent.name + " settings saved.");
+    } catch (err) { toast(err.message, true); }
+    finally {
+      preferenceRevision++;
+      row.removeAttribute("aria-busy");
+      controls.forEach(n => n.disabled = false);
+      display(current);
+      if (document.activeElement === document.body && row.open)
+        (trigger === effort ? effort : trigger === input && !form.hidden ? input : model).focus({ preventScroll: true });
+    }
+  }
+  row.sync = (config, a) => {
+    if (a) {
+      badge.className = "state-tag" + (a.ready ? " ready" : a.path ? " warn" : "");
+      badge.replaceChildren(...(a.ready ? [icon("check"), "Ready"] : [a.checking ? "Checking…" : a.path ? "Check setup" : "Not installed"]));
+      detail.textContent = a.detail || "";
+      version.textContent = [a.version, a.path].filter(Boolean).join("  ");
+    }
+    if (config && !row.hasAttribute("aria-busy") && JSON.stringify(config) !== JSON.stringify(current)) display(config);
+  };
+  row.sync(initial, agent);
+  return row;
 }
 
 function serviceRow(glyph, label, config, summary, detail, setup) {
@@ -939,7 +1040,7 @@ function serviceRow(glyph, label, config, summary, detail, setup) {
       h("p", {}, config.error || "To enable this service, start framx with the following configuration.", h("code", {}, setup))));
 }
 
-async function settings(_, isCurrent) {
+async function settings(target, isCurrent, agentId) {
   topbar({ nav: "settings" });
   const page = h("div", { class: "page preferences settings-page" });
   const main = h("div", { class: "settings-content" });
@@ -958,7 +1059,7 @@ async function settings(_, isCurrent) {
     } }, icon(glyph), label);
     nav.append(jump);
     main.append(block);
-    sections.push({ block, jump });
+    sections.push({ block, jump, glyph });
   }
   page.append(h("div", { class: "page-head" }, h("h1", {}, "Settings"),
     h("p", {}, "Choose how framx looks and which tools it uses on this Mac.")),
@@ -968,18 +1069,32 @@ async function settings(_, isCurrent) {
   const pending = h("p", { class: "inline muted", role: "status" }, h("span", { class: "spin" }), "Checking agents…");
   main.append(pending);
   $("view").replaceChildren(page);
-  const d = await api("about");
+  const d = await api("about?quick=1");
   if (!isCurrent()) return;
   pending.remove();
   sidebar.append(h("p", { class: "app-version num" }, icon("mark"), "framx " + d.version));
-  const agents = h("div", { class: "setup-list" }, agentRows(d));
+  const rows = d.agents.map(a => agentRow(a, d.models[a.id]));
+  const agents = h("div", { class: "setup-list" }, rows);
+  let revision = 0;
+  function sync(result, rev) {
+    if (!isCurrent()) return;
+    // Login probes can finish after a faster preference patch. Keep only their status in that case.
+    const current = rev === preferenceRevision;
+    rows.forEach((row, i) => row.sync(current && result.models[d.agents[i].id], result.agents?.[i]));
+    if (!current) return;
+    for (const key of ["access", "agent"]) $("setting-" + key).sync(result.settings[key]);
+    const folder = main.querySelector(".folders code");
+    if (folder.textContent !== result.settings.clips) folder.textContent = result.settings.clips;
+    if (!savingMode && result.settings.appearance !== document.documentElement.dataset.appearance) displayMode(result.settings.appearance);
+  }
   const refresh = h("button", { class: "quiet", onclick: async () => {
     refresh.disabled = true;
     refresh.replaceChildren(h("span", { class: "spin" }), "Checking…");
     try {
+      const request = ++revision, rev = preferenceRevision;
       const result = await api("about?fresh=1");
-      if (isCurrent()) {
-        agents.replaceChildren(...agentRows(result));
+      if (isCurrent() && request === revision) {
+        sync(result, rev);
         toast("Agent status updated.");
       }
     } catch (err) { toast(err.message, true); }
@@ -994,15 +1109,16 @@ async function settings(_, isCurrent) {
     settingSelect("access", "Tool access", [["own", "Agent permissions"], ["full", "Full access"]], d.settings.access,
       access => access === "own" ? "Uses your agent’s permissions. Actions that need approval are blocked." :
         "The agent can run commands, download media, write files and use generators without asking.")),
-    h("div", { class: "setup-head" }, h("h3", {}, "Agent status"), refresh), agents);
+    h("div", { class: "setup-head" }, h("h3", {}, "Agent status"), refresh),
+    h("p", { class: "section-note" }, "Choose a model and reasoning effort for new runs. Existing conversations keep their settings."), agents);
   const c = d.cloud, g = d.generator || {}, lim = g.limits || {};
   section("cloud", "Cloud services", h("div", { class: "setup-list" },
     serviceRow("waveform", "Cloud listener", c,
-      c.configured ? c.model + " · " + c.host : "Optional second check for unclear speech.",
+      c.configured ? c.model + " on " + c.host : "Optional second check for unclear speech.",
       "When local transcripts disagree, framx sends those audio segments with one extra second on each side. Indexing reports how much audio was sent.",
       "FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY, FRAMX_CLOUD_MODEL"),
     serviceRow("film", "Generator", g,
-      g.configured ? g.image_model + " · " + g.video_model + " · " + g.host : "Create images and short video shots.",
+      g.configured ? g.image_model + " and " + g.video_model + " on " + g.host : "Create images and short video shots.",
       `Each material folder allows ${lim.images} images and ${lim.video_seconds} seconds of video. Daily limits are ${lim.daily_images} images and ${lim.daily_video_seconds} seconds of video. Drafts count toward these limits. Your account balance may limit usage further.`,
       "FRAMX_GEN_API_KEY (required), FRAMX_GEN_LIMIT (optional)")));
   section("storage", "Storage", h("p", { class: "section-note" }, "Saved on this Mac."),
@@ -1010,7 +1126,7 @@ async function settings(_, isCurrent) {
       ["Transcripts and renders", d.cache]].map(([label, path], i) =>
       h("div", { class: "setting-row" }, h("b", {}, label), h("code", {}, path),
         i < 2 ? h("button", { class: "quiet", "aria-label": "Show " + label.toLowerCase() + " in Finder",
-          onclick: () => api("reveal", { path }).catch(err => toast(err.message, true)) }, icon("folder"), "Show") : null))));
+          onclick: e => api("reveal", { path: e.currentTarget.parentElement.querySelector("code").textContent }).catch(err => toast(err.message, true)) }, icon("folder"), "Show") : null))));
   function markCurrent() {
     const top = $("top").getBoundingClientRect().bottom + 32;
     const index = sections.findLastIndex(({ block }) => block.getBoundingClientRect().top <= top);
@@ -1024,10 +1140,40 @@ async function settings(_, isCurrent) {
       else jump.removeAttribute("aria-current");
     });
   }
+  const agentTarget = target === "agents" && agentId && $("agent-" + agentId);
+  if (agentTarget) agentTarget.open = true;
+  sections.find(s => s.glyph === target)?.jump.click();
+  if (agentTarget) {
+    const bounds = agentTarget.getBoundingClientRect();
+    if (bounds.bottom > innerHeight - 16) agentTarget.scrollIntoView({ block: "center" });
+    agentTarget.querySelector("summary").focus({ preventScroll: true });
+  }
   markCurrent();
+  // A CLI or MCP patch can arrive from another process. Never reload a draft or poll agent logins.
+  api("about").then(result => {
+    if (isCurrent() && !revision) rows.forEach((row, i) => row.sync(null, result.agents[i]));
+  }).catch(err => { if (isCurrent()) toast(err.message, true); });
+  let checking = false, synced = preferenceRevision;
+  const timer = setInterval(async () => {
+    if (checking || document.hidden || refresh.disabled) return;
+    checking = true;
+    const request = revision, rev = preferenceRevision;
+    try {
+      const prefs = await api("settings");
+      if (!isCurrent() || (synced === rev && JSON.stringify(prefs) === JSON.stringify(d.settings))) return;
+      const result = await api("settings?models=1");
+      if (request === revision && rev === preferenceRevision && !page.querySelector('[aria-busy],select:disabled:not([id^="effort-"])')) {
+        sync(result, rev);
+        synced = rev;
+        d.settings = result.settings;
+      }
+    } catch { /* Keep the last saved state while the local server is offline. */ }
+    finally { checking = false; }
+  }, 2500);
   addEventListener("scroll", markCurrent, { passive: true });
   addEventListener("resize", markCurrent);
   return () => {
+    clearInterval(timer);
     removeEventListener("scroll", markCurrent);
     removeEventListener("resize", markCurrent);
   };

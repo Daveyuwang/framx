@@ -170,8 +170,8 @@ export function createProposal(shell, onAccept, onDiscard) {
       });
       const unique = [...new Set(kinds)];
       const topic = w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
-      const label = full ? "Full review" : (index + 1) + " of " + queue.length + " · " + topic;
-      info.textContent = label + " · " + start.toFixed(2) + " to " + end.toFixed(2) + " s";
+      const label = full ? "Full review" : (index + 1) + " of " + queue.length + ", " + topic;
+      info.replaceChildren(h("span", {}, label), h("span", {}, start.toFixed(2) + " to " + end.toFixed(2) + " s"));
       player.setAttribute("aria-label", old ? "Original video" : "Proposed video");
       player.pause();
       player.onloadedmetadata = () => {

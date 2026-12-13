@@ -41,6 +41,10 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
     }
+    for (const [target, tab] of [["settings","clip"],["assistant","assistant"],["checks","checks"]]) {
+      await page.goto(root + "#" + clip + "/" + target);
+      await page.locator('[aria-label=Panels] [data-tab="' + tab + '"][aria-selected=true]:visible').first().waitFor();
+    }
     await page.goto(root);
     await page.getByLabel("Search clips").fill("missing");
     await page.getByText("No clips match your search.").waitFor();

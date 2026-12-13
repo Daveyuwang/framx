@@ -38,6 +38,79 @@ class TestAppHTTP(IsolatedTestCase):
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, json.loads(r.read())
 
+    def test_agent_preferences_are_atomic_per_agent_and_apply_to_new_runs(self):
+        self.app.use_model("claude-sonnet-5-5")
+        original = self.get_json("/api/settings?models=1")[1]
+        self.assertEqual(original["models"]["claude"]["model"], "claude-sonnet-5-5")
+        self.assertEqual(original["models"]["claude"]["effort"], "xhigh")
+        model_id = "claude-studio-2099"
+        patch = {"agents": {"claude": {"model": model_id, "effort": "high"}}, "access": "own"}
+        result = self.post_json("/api/settings?models=1", patch)[1]
+        self.assertIn(model_id, result["models"]["claude"]["custom"])
+        run = runs.new_run("claude", None, "Make a clip", None, None, None, "a.mp4", model=self.app.models["claude"])
+        self.post_json("/api/settings", {"appearance": "dark", "agents": {"codex": {"effort": "auto"}}})
+        self.post_json("/api/settings", {"agents": {"claude": {"model": "auto", "effort": "auto"}}})
+        self.assertEqual(run.meta["model"], model_id)
+        self.assertEqual(run.meta["effort"], "high")
+        cmd = runs.command("claude", "claude", "resume", "abc", run.folder, run.meta["model"], effort=run.meta["effort"])
+        self.assertEqual(cmd[cmd.index("--model") + 1], model_id)
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "high")
+        next_run = runs.new_run("claude", None, "Another clip", None, None, None, "b.mp4", model=self.app.models["claude"])
+        self.assertEqual(next_run.meta["model"], "claude-sonnet-5-5")
+        self.assertEqual(next_run.meta["effort"], "auto")
+        self.assertNotIn("--effort", runs.command("claude", "claude", "run", None, self.root, effort="auto"))
+        self.assertFalse(any("model_reasoning_effort=" in a for a in
+                             runs.command("codex", "codex", "run", None, self.root, effort="auto")))
+        self.assertIn('model_reasoning_effort="high"', runs.command("codex", "codex", "run", None, self.root, effort="high"))
+        self.assertIn("provider/model#high", runs.command("opencode", "opencode", "run", None, self.root,
+                                                       model="provider/model", effort="high"))
+        self.post_json("/api/settings", {"agents": {"claude": {"remove": model_id}}})
+        prefs = app.settings()
+        self.assertEqual(prefs["appearance"], "dark")
+        self.assertEqual(prefs["access"], "own")
+        self.assertEqual(prefs["agents"]["codex"]["effort"], "auto")
+        self.assertNotIn(model_id, prefs["agents"]["claude"]["custom"])
+        for bad in ({"claude": {"model": "-p"}}, {"codex": {"effort": "invalid"}}, {"opencode": {"model": "no-provider"}},
+                    {"dsh": {"model": "a\nb"}}, {"missing": {"model": "new"}}, {"codex": {"typo": 1}}):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                self.post_json("/api/settings", {"access": "full", "agents": bad})
+            self.assertEqual(err.exception.code, 400)
+            self.assertEqual(app.settings(), prefs)
+
+    def test_standalone_session_hint_and_active_run_are_read_without_restoring(self):
+        from framx import app_control
+        self.app.use_model("claude-sonnet-5-5")
+        self.app.publish()
+        try:
+            other = app.App()
+            self.assertEqual(app_control.configure(other, agent="claude")["model"], "claude-sonnet-5-5")
+            run = runs.new_run("claude", None, "test", None, None, None, "out.mp4")
+            run.set(status="working")
+            del runs.LIVE[run.id]
+            self.assertEqual(app_control.inspect_page(other, "run/" + run.id)["status"], "working")
+            self.assertNotIn(run.id, runs.LIVE)
+            run.set(status="done")
+            self.assertEqual(app_control.inspect_page(other, "run/" + run.id)["status"], "done")
+        finally:
+            self.app.unpublish()
+
+    def test_codex_visible_catalog_and_model_specific_effort(self):
+        home = self.root / "codex"
+        home.mkdir()
+        (home / "models_cache.json").write_text(json.dumps({"models": [
+            {"slug": "future-small", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}]},
+            {"slug": "private", "visibility": "hide", "supported_reasoning_levels": []}]}))
+        with mock.patch.dict("os.environ", {"CODEX_HOME": str(home)}):
+            patch = {"agents": {"codex": {"model": "future-small"}}}
+            config = self.post_json("/api/settings?models=1", patch)[1]["models"]["codex"]
+            self.assertEqual(config["presets"], ["future-small"])
+            self.assertEqual(config["effort"], "auto")
+            self.assertEqual(config["by_model"]["future-small"], ["low"])
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json("/api/settings", {"agents": {"codex": {"effort": "max"}}})
+            (home / "models_cache.json").write_text("partial")
+            self.assertTrue(self.get_json("/api/settings?models=1")[1]["models"]["codex"]["presets"])
+
     def test_appearance_persists_and_is_safe_before_first_paint(self):
         def html():
             with urllib.request.urlopen(urllib.request.Request(self.base + "/", headers=self.headers)) as r:
@@ -740,7 +813,7 @@ class TestCandidateRuns(IsolatedTestCase):
         launch.parent.mkdir(parents=True)
         launch.write_text("#!/bin/sh\nexit 0\n")
         launch.chmod(0o700)
-        expected = {"review", "app", "media"}
+        expected = {"review", "app", "settings", "media"}
         proposal_only = {"render", "adopt", "fix_words", "feedback", "learn_rules", "remember", "forget", "ask_to_accept", "generate",
                          "framx_app_action"}
         with mock.patch("pathlib.Path.home", return_value=home), mock.patch.dict(os.environ, {

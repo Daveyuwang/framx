@@ -119,6 +119,7 @@ Only the user accepts a problem, in the app's **Checks** tab. `check_video` list
 
 | MCP tool | CLI | Use |
 | --- | --- | --- |
+| `settings` | `settings` | Read local preferences or save a partial update for new runs. |
 | `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. In a chat that supports MCP Apps, `review` also shows a [review card](README.md#review-from-a-chat). |
 | `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
 | `learn_rules` | `learn-rules` | Inspect past reviews for one purpose. Save detected or agent-inferred editing rules with supporting review IDs. |
@@ -157,6 +158,31 @@ For each tool call, the MCP server adds one line to `usage.jsonl` in framx's dat
 - `--static` lists each tool definition as Claude Code sends it to the API, in characters and estimated tokens, with the instructions and the skill. It flags text past Claude Code's limits: 4,096 characters of instructions, and of a tool description when tools load upfront, or 16,384 through tool search. `--without a,b` gives the total with those tools hidden, as `FRAMX_DISABLED_TOOLS=a,b` hides them. The rows count every tool even when this shell sets `FRAMX_DISABLED_TOOLS`, and a line names the tools it hides.
 - `--log FILE` reads a Claude Code stream-json log (`claude -p --output-format stream-json --verbose`): its API calls, input tokens and price at list prices. It splits what each call adds to the context between the agent's own output and the tool results, to show which tool's results later calls read again and what that cost. It separates the model's time from the tools' time, and adds framx's own time for the calls found in `usage.jsonl`.
 - `--json` prints any of them as JSON.
+
+## App settings and navigation
+
+Use one `settings` call to read or change the requested fields. Pass `agent` to scope a read, list choices or select a model. Pass `default_agent` to change the default for new clips. Agent IDs are `claude`, `codex`, `dsh` and `opencode`. The tool returns the saved result. Change permissions only at the user’s request. Editing runs cannot call this tool.
+
+```sh
+framx settings --agent claude --choices
+framx settings --agent claude --model claude-opus-5-5 --effort xhigh
+framx settings --agent codex --model auto --effort auto
+framx app --page settings/agents/claude
+framx app --page library --inspect
+```
+
+For MCP use `settings(agent="claude", choices=true)`. Set `model` to a preset or a new ID, `effort` to a listed level or `auto`, and `remove` to a saved custom ID to forget it. Use `appearance` (system/light/dark), `access` (own/full) or `clips` (absolute output folder) for other settings. Cloud services report configuration only. Keep keys in the local environment.
+
+Use `app(page="library", action="inspect")` for saved state without opening a browser. Pass the returned `next` as `offset` to continue. Omit `action` to open that page. Unsaved browser edits stay private.
+
+| Page | Available sections |
+| --- | --- |
+| `library`, `new`, `run/ID`, `review/ID` | Find clip and run IDs in the library. |
+| `clip/ID` | Append `/assistant`, `/settings` or `/checks`. |
+| `settings` | Append `/appearance`, `/agents`, `/agents/claude` (or another agent ID), `/cloud` or `/storage`. Inspect an agent page only if you need a sign-in check. |
+| `memory` | Append `/saved`, `/suggestions`, `/references` or `/activity`. |
+
+When the user asks, pass the inspected `version` and `item` (rule ID for `pause` or `resume`, suggestion key for `dismiss` or `restore`) to `app` with the same page and the desired action. If the item has changed, inspect again. Use `learn_rules` for inferences. Only the user confirms preferences and accepts review findings.
 
 ## Local files and help
 

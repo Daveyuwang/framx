@@ -29,3 +29,9 @@ Preconditions: `vv doctor` passes and its last line names an agent. The sample i
 - A run spends the user's Claude or ChatGPT subscription and takes minutes. Do one, not a batch.
 - Runs may use every tool the agent has unless Settings says otherwise, so keep the brief to the sample.
 - End or cancel a run (`vv api runs/<id>/cancel '{}'`) before `vv down`, so no agent keeps working after the app is gone.
+
+## Model and effort
+
+- Open **Settings → Agents**. Check model and reasoning effort before opening a row. Choose a preset, add a custom ID, switch away, reload and choose it again. Remove it and verify Auto. Repeat with the keyboard and touch.
+- In an isolated profile, compare the same choices through `framx settings --agent claude` and the MCP settings tool. Change one field while a different row has an unfinished custom ID. Verify that the text survives. Check that a resumed run keeps its original model and effort.
+- Run `node tests/appearance_browser.cjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol`. Inspect the saved library, editor panels and Memory from MCP without launching a browser. A stale Memory version must fail.

@@ -150,6 +150,53 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertNotIn("video-prompts", output)
         asyncio.run(run())
 
+    def test_agent_controls_use_saved_state_without_opening_a_browser(self):
+        output = _make_clip(self.root)
+        rule = fb.remember("Hold the reaction", "YouTube", confirmed=True)
+        run = runs.new_run("claude", None, "Opening", None, None, None, str(output))
+        run.set(status="done")
+        async def exercise():
+            async with Client(server.mcp) as client:
+                async def call(tool, **args):
+                    result = await client.call_tool(tool, args)
+                    self.assertFalse(result.is_error, result.content)
+                    self.assertEqual(len(result.content), 1)
+                    return json.loads(result.content[0].text)
+
+                change = await call("settings", agent="claude", model="claude-opus-5-5", effort="max",
+                                    default_agent="codex", appearance="light", access="own")
+                self.assertEqual(change["default_agent"], "codex")
+                self.assertEqual(change["effort"], "max")
+                self.assertEqual(change["from"], "framx")
+                brief = await call("settings", agent="claude")
+                self.assertLess(len(json.dumps(brief)), 150)
+                self.assertNotIn("presets", brief)
+                choices = await call("settings", agent="claude", choices=True)
+                self.assertIn("claude-opus-5-5", choices["presets"])
+                self.assertIn("max", choices["levels"])
+                self.assertTrue((await client.call_tool("settings", {"effort": "high"})).is_error)
+                self.assertTrue((await client.call_tool("app", {"action": "inspect", "page": "../secret"})).is_error)
+                self.assertEqual((await call("app", action="inspect", page="settings"))["agents"]["claude"]["effort"], "max")
+                cid = runs.uid(output)
+                for page in ("library", "new", "settings/appearance", "settings/cloud", "settings/storage",
+                             "memory", "memory/references", "memory/suggestions", "memory/activity", "run/" + run.id,
+                             "review/" + cid, "clip/" + cid, "clip/" + cid + "/checks", "clip/" + cid + "/settings",
+                             "clip/" + cid + "/assistant"):
+                    data = await call("app", action="inspect", page=page)
+                    self.assertNotIn(server.the_app().key, json.dumps(data))
+                saved = await call("app", action="inspect", page="memory/saved")
+                row = next(r for r in saved["items"] if r["id"] == rule["id"])
+                args = dict(action="pause", page="memory/saved", item=row["id"], version=row["version"])
+                self.assertTrue((await call("app", **args))["saved"])
+                self.assertTrue((await client.call_tool("app", args)).is_error)
+                self.assertTrue(fb.profile()["rules"][0]["paused"])
+                self.assertIsNone(server.the_app().server)
+        asyncio.run(exercise())
+        cli_result = subprocess.check_output([sys.executable, "-m", "framx", "settings", "--agent", "claude"], text=True)
+        self.assertEqual(json.loads(cli_result)["effort"], "max")
+        page = subprocess.check_output([sys.executable, "-m", "framx", "app", "--page", "settings/appearance", "--inspect"], text=True)
+        self.assertEqual(json.loads(page), {"appearance": "light"})
+
     def test_every_tool_is_also_a_framx_command(self):
         async def run():
             async with Client(server.mcp) as client:
@@ -454,7 +501,7 @@ class TestMCPProtocol(IsolatedTestCase):
         entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["framx"]
         env = entry["environment"]
         disabled = set(env["FRAMX_DISABLED_TOOLS"].split(","))
-        self.assertTrue({"render", "remember", "learn_rules", "framx_app_action"} <= disabled)
+        self.assertTrue({"render", "remember", "learn_rules", "framx_app_action", "app", "settings"} <= disabled)
 
         async def run():
             async with Client(StdioServerParameters(command=entry["command"][0], args=entry["command"][1:],
@@ -463,7 +510,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertTrue(names.isdisjoint(disabled))
                 self.assertIn("profile", names)
                 rpc = client.session._dispatcher.send_raw_request
-                for name, args in (("render", {"output": str(clip)}),
+                for name, args in (("settings", {"access": "full"}), ("render", {"output": str(clip)}),
                                    ("learn_rules", {"purpose": "YouTube", "save": True}),
                                    ("framx_app_action", {"action": "forget", "id": rule["id"]})):
                     with self.assertRaisesRegex(MCPError, "disabled"):

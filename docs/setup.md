@@ -49,7 +49,7 @@ claude plugin marketplace add Daveyuwang/framx
 claude plugin install framx@framx
 ```
 
-Type `/framx` to open the app, or give it a brief such as `/framx a 45-second LinkedIn reel from ~/Movies/talk.mp4`. Clips started in the app opened this way use the session’s model.
+Type `/framx` to open the app, or give it a brief such as `/framx a 45-second LinkedIn reel from ~/Movies/talk.mp4`. With the model set to Auto in Settings, clips started this way use the session’s model when available.
 
 **Codex**
 
