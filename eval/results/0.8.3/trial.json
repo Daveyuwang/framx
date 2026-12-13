@@ -1,0 +1,587 @@
+{
+  "truth": {
+    "A0": {
+      "fault": null,
+      "track": "none",
+      "onset": null
+    },
+    "A1": {
+      "fault": "flash",
+      "track": "picture",
+      "onset": 5.583333333333333
+    },
+    "A2": {
+      "fault": "mute",
+      "track": "mix",
+      "onset": 6.541666666666667
+    },
+    "A3": {
+      "fault": null,
+      "track": "none",
+      "onset": null
+    },
+    "A4": {
+      "fault": "gain",
+      "track": "mix",
+      "onset": 6.916666666666667
+    },
+    "A5": {
+      "fault": null,
+      "track": "none",
+      "onset": null
+    },
+    "B0": {
+      "fault": "gain",
+      "track": "mix",
+      "onset": 5.458333333333333
+    },
+    "B1": {
+      "fault": null,
+      "track": "none",
+      "onset": null
+    },
+    "B2": {
+      "fault": null,
+      "track": "none",
+      "onset": null
+    },
+    "B3": {
+      "fault": "mute",
+      "track": "mix",
+      "onset": 5.416666666666667
+    },
+    "B4": {
+      "fault": null,
+      "track": "none",
+      "onset": null
+    },
+    "B5": {
+      "fault": "flash",
+      "track": "picture",
+      "onset": 6.875
+    }
+  },
+  "manifest": {
+    "A/A0-after.mp4": "0457bcb8fbd6a02dfac9c46a7ecd86922d2192217e5854eae28c8c7e5491e745",
+    "A/A0-before.mp4": "efd9c7b34187bf353cb9ddd0b2b2ac115748c0a99867830c30af60dd1387c430",
+    "A/A0.json": "c0167c89a5d7b4d9f3adec32c89a05e1b879cda75262104a2d73cbce7fb90802",
+    "A/A1-after.mp4": "39e1b8eac26080aff93b7f1f0f338c66284da543c89d9a3317b74e63789ef00e",
+    "A/A1-before.mp4": "929f6aaea5ac4312d8aa26b792f2eb0794e70fca48e5811e379390591643cb41",
+    "A/A1.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "A/A2-after.mp4": "43ddbec00ba56da2b514d2a665d95e459edc7006a11e69764390683062a4a2d9",
+    "A/A2-before.mp4": "e7dc56907b615f61fa22f96dbd07a630ef05ab587b10a7a4a1a2de192eb8a244",
+    "A/A2.json": "c0167c89a5d7b4d9f3adec32c89a05e1b879cda75262104a2d73cbce7fb90802",
+    "A/A3-after.mp4": "7886a9feaca476acd3f537dcaa8c938bc2768727c96857712066d4c76215bd4f",
+    "A/A3-before.mp4": "697c04f8cdf4fd5f867cd1456d1cb36dccc11dc90b3bc901bd7ed047414e0617",
+    "A/A3.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "A/A4-after.mp4": "2ad62e3972dbc600f5cafaea3b9c65a0f09db65e9f4e3e3c7292d8b88a1ac3fb",
+    "A/A4-before.mp4": "dfd87cc6ecf599aa1ffb3837198ca6fe10ece5d7910c15f5df9e8e6443e6f8f8",
+    "A/A4.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "A/A5-after.mp4": "4a21f2f6e4dc9f896aac0f37bc5d880b6efa220fca0920703900063de995b01e",
+    "A/A5-before.mp4": "8be75359d53239d6c52a61a6a07eab27fe49a1e86fba3bd5bcc34e22aefc0c68",
+    "A/A5.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "B/B0-after.mp4": "5f903eaa4b46ddcb1c0aae83ea356216d22835a4194e9f53018a188cb642a279",
+    "B/B0-before.mp4": "523846a1cb432bec4ed977b533ec431e2b45e65f0574389bd20a785a9a8fafaa",
+    "B/B0.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "B/B1-after.mp4": "1a597187c122312af521d7d7c75fbf8886c79a656c934c501650bda680a9f80b",
+    "B/B1-before.mp4": "238f71a9f4a7dfcb24425e3db38265adb4a52f97899fc1405a0fd84bc68b332e",
+    "B/B1.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "B/B2-after.mp4": "3d7d946d9b753838b25d1a59605da5141a8bc4c2334e9e14bd38e64210acb703",
+    "B/B2-before.mp4": "54cf2475ab67c6aa9c5498837d394625ad03489a3665a93ed1f1200204d63f0c",
+    "B/B2.json": "c0167c89a5d7b4d9f3adec32c89a05e1b879cda75262104a2d73cbce7fb90802",
+    "B/B3-after.mp4": "513806643f4e8487ec32fe96c978f15b08d1e967c59994d77ba1ce665309bdbe",
+    "B/B3-before.mp4": "47d77d0991df7e4296f1c1272c631bda07763045c64b47c1b710a29cd428815e",
+    "B/B3.json": "c0167c89a5d7b4d9f3adec32c89a05e1b879cda75262104a2d73cbce7fb90802",
+    "B/B4-after.mp4": "d8b4d74815a533369e5b9ad3eacd4b92c8bc27648395ec28e8871e1589df3531",
+    "B/B4-before.mp4": "c50779ff19fc0675f691e5e3cbfc0c0a94171ba964bcbe96e6e3d341f2db62dc",
+    "B/B4.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "B/B5-after.mp4": "cd25e24dc9cf3ba8dbd8d3430dc83ea7b4c5b286bdb39ad19e572d7a0e4deeb6",
+    "B/B5-before.mp4": "c5c420572d0f7ffc9a328dc07cb9b2cc4ce7b6fcf539da0de4e5ed545665cf12",
+    "B/B5.json": "5d20e43feb01732bca35a91943dc5a6f34fd96df6150498b08ef04df0e6a0894",
+    "truth.json": "5e5d45178b7be98b18fecdbb6576869d0c5184071875b5629206bd23205f133a"
+  },
+  "runs": {
+    "A-base": {
+      "batch": "A",
+      "arm": "base",
+      "status": "answered",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answers": {
+        "A0": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "A1": {
+          "decision": "reject",
+          "track": "picture",
+          "onset": 5.583333
+        },
+        "A2": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 6.545
+        },
+        "A3": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "A4": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 6.92
+        },
+        "A5": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        }
+      },
+      "seconds": 50.27,
+      "usage": {
+        "input_tokens": 120814,
+        "cached_input_tokens": 97792,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1841,
+        "reasoning_output_tokens": 71
+      },
+      "calls": 5,
+      "prompt_sha256": "4a1f327ab1cee9e33d9b02fbf7f3e42ac29841b057bd3b5ce19d44d266e4bf42",
+      "commands_mentioning_framx": 0
+    },
+    "A-framx": {
+      "batch": "A",
+      "arm": "framx",
+      "status": "answered",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answers": {
+        "A0": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "A1": {
+          "decision": "reject",
+          "track": "picture",
+          "onset": 5.583333
+        },
+        "A2": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 6.545
+        },
+        "A3": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "A4": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 6.92
+        },
+        "A5": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        }
+      },
+      "seconds": 43.36,
+      "usage": {
+        "input_tokens": 94390,
+        "cached_input_tokens": 71808,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1448,
+        "reasoning_output_tokens": 56
+      },
+      "calls": 4,
+      "prompt_sha256": "430b003bbda5a15deae62977c8f86c17c841fb344e9a707d355a89e6fe5088f1",
+      "commands_mentioning_framx": 0
+    },
+    "B-framx": {
+      "batch": "B",
+      "arm": "framx",
+      "status": "answered",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answers": {
+        "B0": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 5.46
+        },
+        "B1": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B2": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B3": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 5.42
+        },
+        "B4": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B5": {
+          "decision": "reject",
+          "track": "picture",
+          "onset": 6.875
+        }
+      },
+      "seconds": 39.42,
+      "usage": {
+        "input_tokens": 96809,
+        "cached_input_tokens": 73344,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1397,
+        "reasoning_output_tokens": 46
+      },
+      "calls": 4,
+      "prompt_sha256": "430b003bbda5a15deae62977c8f86c17c841fb344e9a707d355a89e6fe5088f1",
+      "commands_mentioning_framx": 0
+    },
+    "B-base": {
+      "batch": "B",
+      "arm": "base",
+      "status": "answered",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answers": {
+        "B0": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 5.46
+        },
+        "B1": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B2": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B3": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 5.42
+        },
+        "B4": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B5": {
+          "decision": "reject",
+          "track": "picture",
+          "onset": 6.875
+        }
+      },
+      "seconds": 49.95,
+      "usage": {
+        "input_tokens": 127160,
+        "cached_input_tokens": 103168,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1879,
+        "reasoning_output_tokens": 32
+      },
+      "calls": 5,
+      "prompt_sha256": "4a1f327ab1cee9e33d9b02fbf7f3e42ac29841b057bd3b5ce19d44d266e4bf42",
+      "commands_mentioning_framx": 0
+    },
+    "A-report": {
+      "batch": "A",
+      "arm": "report",
+      "status": "answered",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "checks": {
+        "A0": {
+          "verdict": "pass",
+          "events": [],
+          "bad": []
+        },
+        "A1": {
+          "verdict": "fail",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ],
+            [
+              "picture",
+              5.5833,
+              5.625
+            ]
+          ],
+          "bad": [
+            [
+              "picture",
+              5.5833,
+              5.625
+            ]
+          ]
+        },
+        "A2": {
+          "verdict": "fail",
+          "events": [
+            [
+              "mix",
+              6.54,
+              6.76
+            ]
+          ],
+          "bad": [
+            [
+              "mix",
+              6.54,
+              6.76
+            ]
+          ]
+        },
+        "A3": {
+          "verdict": "pass",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ]
+          ],
+          "bad": []
+        },
+        "A4": {
+          "verdict": "fail",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ],
+            [
+              "mix",
+              6.92,
+              7.92
+            ]
+          ],
+          "bad": [
+            [
+              "mix",
+              6.92,
+              7.92
+            ]
+          ]
+        },
+        "A5": {
+          "verdict": "pass",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ]
+          ],
+          "bad": []
+        }
+      },
+      "check_seconds": 1.102,
+      "answers": {
+        "A0": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "A1": {
+          "decision": "reject",
+          "track": "picture",
+          "onset": 5.583333
+        },
+        "A2": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 6.545
+        },
+        "A3": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "A4": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 6.92
+        },
+        "A5": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        }
+      },
+      "seconds": 45.7,
+      "usage": {
+        "input_tokens": 122560,
+        "cached_input_tokens": 97536,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1655,
+        "reasoning_output_tokens": 31
+      },
+      "calls": 4,
+      "prompt_sha256": "29a747be7152fb64de5ca40f9e2d9f786749a09954e44f62944b6954fa92a745",
+      "commands_mentioning_framx": 0
+    },
+    "B-report": {
+      "batch": "B",
+      "arm": "report",
+      "status": "answered",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "checks": {
+        "B0": {
+          "verdict": "fail",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ],
+            [
+              "mix",
+              5.46,
+              6.46
+            ]
+          ],
+          "bad": [
+            [
+              "mix",
+              5.46,
+              6.46
+            ]
+          ]
+        },
+        "B1": {
+          "verdict": "pass",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ]
+          ],
+          "bad": []
+        },
+        "B2": {
+          "verdict": "pass",
+          "events": [],
+          "bad": []
+        },
+        "B3": {
+          "verdict": "fail",
+          "events": [
+            [
+              "mix",
+              5.42,
+              5.62
+            ]
+          ],
+          "bad": [
+            [
+              "mix",
+              5.42,
+              5.62
+            ]
+          ]
+        },
+        "B4": {
+          "verdict": "pass",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ]
+          ],
+          "bad": []
+        },
+        "B5": {
+          "verdict": "fail",
+          "events": [
+            [
+              "picture",
+              0.5,
+              1.5
+            ],
+            [
+              "picture",
+              6.875,
+              6.9167
+            ]
+          ],
+          "bad": [
+            [
+              "picture",
+              6.875,
+              6.9167
+            ]
+          ]
+        }
+      },
+      "check_seconds": 1.101,
+      "answers": {
+        "B0": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 5.46
+        },
+        "B1": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B2": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B3": {
+          "decision": "reject",
+          "track": "mix",
+          "onset": 5.42
+        },
+        "B4": {
+          "decision": "accept",
+          "track": "none",
+          "onset": 0
+        },
+        "B5": {
+          "decision": "reject",
+          "track": "picture",
+          "onset": 6.875
+        }
+      },
+      "seconds": 58.24,
+      "usage": {
+        "input_tokens": 111623,
+        "cached_input_tokens": 77696,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2263,
+        "reasoning_output_tokens": 26
+      },
+      "calls": 5,
+      "prompt_sha256": "423e7d18470541d1afcaf0080aa8c3cfc8246d9e0e56976bac768e831ecd7b93",
+      "commands_mentioning_framx": 0
+    }
+  }
+}

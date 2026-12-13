@@ -9,7 +9,7 @@
 
 **Edit video with your coding agent on an Apple silicon Mac.** Give your agent a recording or describe a scene. It chooses the shots and timing. framx renders the cut, checks the finished video and lets you compare revisions on an editable timeline.
 
-[**Documentation**][docs] | [**中文文档**][zh] | [Quickstart](#quickstart) | [Benchmarks][benchmarks]
+[**Documentation**][docs] | [**中文文档**][zh] | [Quickstart](#quickstart) | [Benchmarks](#what-framx-adds)
 
 ![President Kennedy says “We choose to go to the Moon.” Then the Apollo 11 countdown runs, each count a giant numeral over a new shot, until the Saturn V lifts off.][liftoff]
 
@@ -41,6 +41,16 @@ Open the clip from the library or a [review card in chat][card]. In **Checks**, 
 If the captions cover the speaker’s name, ask **Assistant** to move them up. Select **Keep the audio mix** to preserve the sound. Compare [**Before** and **After**][revisions] before accepting the change. If framx can’t verify that the mix stayed the same, it blocks acceptance.
 
 Your agent can learn from edits you repeat. In [**Memory**][memory], inspect the reviews behind a suggested rule, keep it or dismiss it.
+
+## What framx adds
+
+| Task | Result |
+| --- | --- |
+| [Edit eight briefs with Claude Code][agent-bench] | With framx 0.4.0, Sonnet 5.5 finished faster and used fewer input tokens in 15 of 18 paired runs. Both setups delivered all 18 clips at the requested size and length. |
+| [Revise the Paris cut three times][paris-bench] | Reusing unchanged streams cut median proposal time from 12.21 to 8.91 seconds. Decoded picture and sound matched in all nine pairs. The guard blocked all six attempts that also restored a deleted title. |
+| [Check 12 revisions with Codex][review-bench] | Codex with FFmpeg and Python scored 12/12. Adding a framx report also scored 12/12. Both located all six faults. |
+
+These tests measure delivery, revision time and error detection. They leave creative preference open. [Reproduce the results and inspect the ablations][benchmarks].
 
 ## Generate pictures and shots
 
@@ -75,6 +85,8 @@ To try your own idea, choose [**Start from a description**][description]. For a 
 [wildflowers]: https://www.scottbuckley.com.au/library/wildflowers/
 [generation]: https://daveyuwang.github.io/framx/en/privacy/#generate
 [agent-bench]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#editing-with-an-agent
+[paris-bench]: https://github.com/Daveyuwang/framx/blob/main/eval/results/0.8.0/README.md
+[review-bench]: https://github.com/Daveyuwang/framx/blob/main/eval/results/0.8.3/README.md
 [revision-tests]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#saved-revisions
 [memory-tests]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#review-memory
 [agent]: https://github.com/Daveyuwang/framx/blob/main/AGENT_SETUP.md

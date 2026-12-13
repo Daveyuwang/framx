@@ -2,6 +2,21 @@
 
 [Project home](../README.md) · [Architecture](../docs/ARCHITECTURE.md)
 
+## Run a quick review benchmark
+
+Run these from the checkout with the framx environment active. All four commands work offline.
+
+| Command | What it checks |
+| --- | --- |
+| `python eval/review_bench.py` | Recompute decisions, fault locations, timing and token totals from [six recorded Codex sessions](results/0.8.3/README.md). |
+| `python eval/review_bench.py "$(mktemp -d)"` | Generate 12 pairs and run the current picture and sound checks. This took 4.53 seconds locally, including fixture generation. |
+| `python eval/replay_evidence.py` | Recompute the [36-case revision study and ablations](results/0.7.0/README.md), plus the earlier 18-case text-only pilot. |
+| `python eval/memory_replay.py` | Check saved preferences against [eight constructed histories](results/0.8.1/README.md). |
+
+The new tool-use trial was a tie. Codex reviewed 12/12 correctly using FFmpeg and Python, with the same score when given a framx report. Making the CLI available on its own led to zero framx calls. [See the protocol and optional live runs](results/0.8.3/README.md).
+
+In the earlier ablation, framx located 17/18 faults. Removing trim alignment reduced that to 12 and removing the allowed picture window reduced it to 11. A full-frame FFmpeg script with the correct trim offset supplied located all 18. [Inspect the controls and false alarms](results/0.7.0/README.md).
+
 ## Saved revisions
 
 [Three Paris edits](results/0.8.0/README.md) compare a full render with stream reuse and test whether a repair restores the approved picture. The replay runs locally without a model.
@@ -15,9 +30,11 @@ For framx 0.4.0, Claude Code (Sonnet 5.5) edited ten briefs three ways: with no 
 | Delivered at the asked size and length | 18 | 18 | 18 |
 | READY on the file | 11 | 9 | 13 |
 | READY with the findings shown wrong set aside | 15 | 14 | 16 |
-| Minutes per run, median | 16.95 | 9.05 | 10.2 |
+| Minutes per run, median | 16.94 | 9.07 | 10.18 |
 | Input tokens, total | 133.2 M | 55.0 M | 65.9 M |
 | Full renders, total | 82 | 60 | 66 |
+
+Pairing by brief and repeat, Sonnet 5.5 with 0.4.0 used less time and fewer input tokens than the same agent without framx in 15 of 18 pairs. The agent could still use shell tools, including FFmpeg. The medians above use [raw elapsed seconds](runs/agents/release-0.4.0.json) before rounding. The tool setup combined the MCP server and skill. The web editor was outside this comparison.
 
 On review, 29 of the check's 39 findings on these briefs were wrong: most were other text low in the frame, such as the recorded app's interface or a chart's labels, read as captions. The audiovisual judge picked the intact clip in both orders on 3 of 14 damaged controls, below the required 12, so the edits have no audiovisual ranking. On the two spoken briefs, a transcript judge preferred the bare agent's clip to 0.4.0's in 3 of 4 pairs, and 0.4.0's to 0.3.0's in 3 of 4.
 
