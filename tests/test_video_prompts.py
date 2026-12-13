@@ -136,6 +136,28 @@ class TestVideoPrompts(IsolatedTestCase):
                       "spacecraft from 00:02 to 00:05"):
             self.assertNotIn("start", prompts.search(query, 6)["beats"][0])
 
+    def test_limits_are_not_exact_lengths_or_global_directions(self):
+        for q in ("城市街景，最多十五秒", "录屏在 15 秒内", "No longer than 15 seconds of city lights",
+                  "A city film up to 15s", "A coffee commercial, 15 seconds or less"):
+            with self.subTest(q=q):
+                self.assertEqual(prompts.search(q, 12)["beats"][-1]["end"], 12)
+                self.assertEqual(prompts.search(q, 15)["status"], "matched")
+                self.assertEqual(prompts.search(q, 16)["status"], "conflict")
+        for q in ("手表广告，少于十二秒", "a watch ad under 12 seconds"):
+            self.assertEqual(prompts.search(q, 12)["status"], "conflict")
+            self.assertEqual(prompts.search(q, 10)["status"], "matched")
+        for q in ("录屏，至少三十秒", "at least 30s of a street"):
+            self.assertEqual(prompts.search(q, 12)["status"], "conflict")
+            self.assertEqual(prompts.search(q, 31)["status"], "matched")
+        for q in ("前两秒固定机位，然后跟拍街景", "A café. No music for the first two seconds. Add piano later."):
+            plan = prompts.search(q, 8)
+            self.assertNotIn("start", plan["beats"][0])
+            self.assertFalse(plan["directions"])
+            self.assertTrue(prompts.enhanced(plan).startswith(q))
+        self.assertEqual(prompts.search("９：１６ 的街景，八秒")["beats"][-1]["end"], 8)
+        self.assertEqual(prompts.search("录屏，十秒时长，不需要音乐")["length"], 10)
+        self.assertIn("No music.", prompts.search("录屏，不需要音乐")["directions"])
+
     def test_pick_an_alternative_and_lock_it_for_the_run(self):
         brief = "A cinematic street in Paris at night"
         a, b = prompts.preview(brief, 10, "1920x1080", [])["choices"]

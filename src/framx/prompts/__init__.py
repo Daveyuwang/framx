@@ -1,8 +1,8 @@
 """Local Video Prompts search. Suggestions are separate from the user's words."""
-import math
 import re
 
 from . import chinese
+from .formatting import settings
 from .library import Shot, concepts, normalize, rank, shots
 
 _OPTOUT = re.compile(
@@ -23,47 +23,18 @@ _EDIT = re.compile(
     r"|只(?:需|要)?(?:改|修|剪|裁|删|换|调|导出|转码|去掉|翻译)|(?:字幕|错字|片名|名字|音量|音轨|错别字).{0,20}(?:改|修|删|调|替换)"
     r"|(?:改|修正|纠正|换|删除|删掉|调节|翻译|校对|同步|去掉).{0,20}(?:字幕|错字|片名|名字|音量|音轨|错别字)"
 )
-_LOCKED = re.compile(r"\b(?:locked off|locked (?:camera|shot)|camera locked|fixed camera|static (?:camera|shot)|stationary camera|tripod|no camera (?:move|motion|movement))\b"
-                     r"|固定(?:机位|镜头|相机)|静止镜头|(?:镜头|相机|机位)(?:固定|别动|不动)|不要运镜")
+_LOCKED = re.compile(r"\b(?:locked off|locked (?:camera|shot)|camera locked|fixed camera|static (?:camera|shot)|stationary camera|tripod|(?:no|without) (?:any )?camera (?:move|motion|movement))\b"
+                     r"|固定(?:机位|镜头|相机)|静止镜头|(?:镜头|相机|机位)(?:固定|别动|不动)|不要(?:运镜|镜头移动|移动镜头)")
 _CONTINUOUS = re.compile(r"\b(?:(?:one|single) (?:continuous |unbroken )?(?:shot|take)|uncut|no cuts?|without cuts?|continuous shot)\b"
                          r"|一镜到底|单镜头|长镜头|不(?:要)?(?:切镜|剪辑|转场)|别切|不切")
 _SILENT = re.compile(r"\b(?:silent|mute|no (?:sound|audio)|without (?:sound|audio))\b|静音|无声|不要声音|不带声音")
 _NO_MUSIC = re.compile(r"\b(?:no|without|avoid|skip|don't add|do not add) (?:[a-z ]{1,30} (?:and|or) )?(?:background )?(?:music|score|soundtrack)\b"
-                       r"|(?:不要|无|不加|不用|别加)(?:背景)?(?:音乐|配乐|bgm)")
+                       r"|(?:不要(?:加)?|不需要|无|不加|不用|别加)(?:背景)?(?:音乐|配乐|bgm)")
 _NO_TEXT = re.compile(r"\b(?:no|without|avoid) (?:[a-z ]{1,30} (?:and|or) )?(?:on screen )?(?:text|titles?|captions?|subtitles?|type|words)\b"
-                      r"|(?:不要|无|别加|不加|不用)(?:任何)?(?:文字|字幕|字卡|标题|字)")
-_EXPLICIT_TIMES = re.compile(r"\b(?:at|after|from|until|first|last) \d+(?:\.\d+)?\s*(?:s|seconds?)\b"
-                             r"|\b(?:first|last) second\b|\d+:\d\d|\d+\s*(?:s|秒)?\s*(?:-|–|—|到|至|to)\s*\d+\s*(?:s|秒)"
-                             r"|(?:前|后|第|最后)\s*(?:\d+|[一二两三四五六七八九十]+)\s*秒")
-_SHAPES = {"1920x1080": "16:9", "1080x1920": "9:16", "1080x1080": "1:1", "1080x1350": "4:5"}
+                      r"|(?:不要(?:加)?|不需要|无|别加|不加|不用|不放)(?:任何)?(?:文字|字幕|字卡|标题|字)")
 _NEUTRAL = ("Establish the subject and one stable visual anchor.",
             "Let one visible change carry the action.",
             "Leave time to read the consequence.")
-
-
-def _timed(brief):
-    return _EXPLICIT_TIMES.search(re.sub(r"(?<!\d)(?:9:16|16:9|4:5|1:1)(?!\d)", "", brief.casefold()))
-
-
-def _format(text, length, shape):
-    brief = normalize(text)
-    if length is None:
-        # Avoid inventing the running time from a timestamp, range or an end hold.
-        times = re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:秒|s(?:ec(?:ond)?s?)?(?![a-z]))", brief)
-        if len(times) == 1 and not _timed(text) and 1 <= float(times[0]) <= 600:
-            length = float(times[0])
-    elif isinstance(length, bool) or not isinstance(length, (float, int)) or not math.isfinite(length) or not 1 <= length <= 600:
-        raise ValueError("give a duration of 1 to 600 seconds")
-    if shape in (None, ""):
-        if match := re.search(r"(?<!\d)(9:16|16:9|4:5|1:1)(?!\d)", brief):
-            shape = match.group(0)
-        elif re.search(r"square (?:format|frame|video|clip)|正方形画幅|方屏|方形视频", brief):
-            shape = "1:1"
-        elif re.search(r"portrait (?:format|orientation|video|clip)|vertical (?:format|video|clip|reel)|竖屏|竖版", brief):
-            shape = "9:16"
-    if shape and shape not in _SHAPES and shape not in _SHAPES.values():
-        raise ValueError("choose 16:9, 9:16, 4:5 or 1:1")
-    return length, _SHAPES.get(shape, shape)
 
 
 _NO_LOCK = re.compile(r"\b(?:no|avoid|without) (?:a )?(?:locked|static|fixed)|(?:不要|避免|别)(?:用)?固定")
@@ -73,7 +44,7 @@ _TEXT = re.compile(r"\b(?:text|titles?|captions?|subtitles?|typography)\b|文字
 _MONTAGE = re.compile(r"\b(?:montage|jump cuts?|hard cut|cut to|multiple shots)\b|蒙太奇|跳切|切到|多镜头")
 
 
-def _constraints(query, rules):
+def _constraints(query, rules, timed):
     # Repeated negatives in short lists are often implicit ("no logos, music or titles").
     def expand(text):
         text = re.sub(r"\b(no|without|avoid) ((?:(?:logos?|text|titles?|captions?|cuts?|music|sound|voiceover|"
@@ -85,7 +56,10 @@ def _constraints(query, rules):
     defaults = expand(". ".join(map(normalize, rules)))
 
     def applies(rule, override):
-        return rule.search(query) or (not override.search(query) and rule.search(defaults))
+        # A timed instruction may apply to one beat only. Keep it verbatim in the brief.
+        if rule.search(query):
+            return not timed
+        return not override.search(query) and rule.search(defaults)
 
     return (applies(_LOCKED, _MOTION) and not _NO_LOCK.search(query),
             applies(_CONTINUOUS, _MONTAGE), applies(_SILENT, _SOUND),
@@ -95,8 +69,12 @@ def _constraints(query, rules):
 def treatment(brief: str, length=None, shape=None, *, shot: Shot | None = None, rules=()):
     """Compose beats, not cuts. An explicit beat sheet keeps its own timings."""
     query = normalize(brief)
-    length, shape = _format(brief, length, shape)
-    locked, continuous, silent, no_music, no_text = _constraints(query, rules)
+    length, shape, _, timed = settings(brief, length, shape)
+    return _plan(shot, concepts(query)[0], length, shape, timed, _constraints(query, rules, timed))
+
+
+def _plan(shot, terms, length, shape, timed, constraints):
+    locked, continuous, silent, no_music, no_text = constraints
     directions = []
     if locked:
         directions.append("Lock the camera. Stage the change within the frame.")
@@ -112,7 +90,6 @@ def treatment(brief: str, length=None, shape=None, *, shot: Shot | None = None, 
         directions.append("Stage the action in depth so it reads in the narrow frame.")
     elif shape == "1:1":
         directions.append("Keep the action clear of all four edges.")
-    terms, _ = concepts(query)
     marks = (.28, .76)
     if {"speed", "sports", "rhythm"} & terms.keys():
         marks = (.18, .72)
@@ -120,7 +97,7 @@ def treatment(brief: str, length=None, shape=None, *, shot: Shot | None = None, 
         marks = (.32, .70)
     steps = shot.beats if shot else _NEUTRAL
     beats = [dict(label=label, action=action) for label, action in zip(("Open", "Turn", "Resolve"), steps)]
-    if length and not _timed(brief):
+    if length and not timed:
         edges = [0, *(round(length * ratio, 1) for ratio in marks), length]
         for beat, start, end in zip(beats, edges, edges[1:]):
             beat.update(start=start, end=end)
@@ -136,21 +113,21 @@ def search(brief: str, length=None, shape=None, *, pick=None, rules=()):
     if not isinstance(shape, (str, type(None))) or not isinstance(pick, (str, type(None))):
         raise ValueError("choose a valid shape and Video Prompt")
     query = normalize(brief)
-    length, shape = _format(brief, length, shape)
+    length, shape, conflict, timed = settings(brief, length, shape)
     result = dict(brief=brief, length=length, shape=shape, matches=[], selected=None)
     if pick == "off" or _OPTOUT.search(query) or any(_OPTOUT.search(normalize(r)) for r in rules):
         return dict(result, status="off", message="Keep the original brief without examples.")
     if _EDIT.search(query) or re.search(r"https?://", query):
         return dict(result, status="original", message="Use the requested edit or supplied reference directly.")
-    requested_length, requested_shape = _format(brief, None, None)
-    if ((requested_length and length != requested_length) or (requested_shape and shape != requested_shape)):
+    if conflict:
         return dict(result, status="conflict",
                     message="The description and output settings disagree. Check the length and shape before adding an idea.")
     terms, omit = concepts(query)
     for rule in rules:
         _, avoid = concepts(rule)
         omit.update(avoid - terms.keys())
-    locked, _, silent, no_music, _ = _constraints(query, rules)
+    constraints = _constraints(query, rules, timed)
+    locked, _, silent, no_music, _ = constraints
     if locked:
         omit.update({"handheld", "drone", "whip"})
     if silent or no_music:
@@ -163,7 +140,7 @@ def search(brief: str, length=None, shape=None, *, pick=None, rules=()):
         return dict(result, status="unmatched", message="No close match. Keep the brief or describe the subject and what changes.",
                     question="What should viewers see change?" if not re.search("[\u3400-\u9fff]", query) else "你希望观众看到什么变化？")
     key = pick or result["matches"][0]["id"]
-    plan = treatment(brief, length, shape, shot=shots()[key], rules=rules)
+    plan = _plan(shots()[key], terms, length, shape, timed, constraints)
     return dict(result, status="matched", selected=key, **plan)
 
 
