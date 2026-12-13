@@ -11,16 +11,18 @@
 
 [**Quickstart**](#quickstart) | [App tour][tour] | [Documentation][docs] | [中文文档][zh] | [Examples](#examples) | [Benchmarks](#what-framx-adds)
 
+In [18 paired edits](#what-framx-adds), Claude Code used **50.5% fewer input tokens** with framx 0.4.0. Median editing time fell **39.9%**.
+
 ![The framx editor at 7.7 seconds. Four shots sit above the music waveform. In Assistant, a request to zoom in on the final reflection has Keep audio mix selected.][editor]
 
-*Paris after rain* in framx 0.8.3 on `main`. Four shots, 14.5 seconds, one 132 BPM score. [Light mode][light] | [How the Blender shots were made][paris]
+[*Paris after rain*][film] in framx 0.8.3. Four shots, 14.5 seconds, one 132 BPM score. [Light mode][light] | [How the Blender shots were made][paris]
 
 ## Quickstart
 
-Use [uv](https://docs.astral.sh/uv/), Python 3.12 or later and the Xcode Command Line Tools. Sign in to Claude Code, Codex or another [supported agent][models] on your Mac. These commands install the version shown above. For the PyPI release, see [Setup][setup].
+Use [uv](https://docs.astral.sh/uv/), Python 3.12 or later and the Xcode Command Line Tools. Sign in to Claude Code, Codex or another [supported agent][models] on your Mac. If you installed framx from PyPI before, replace the first command with `uv tool upgrade framx`.
 
 ```bash
-uv tool install git+https://github.com/Daveyuwang/framx@main
+uv tool install framx
 framx init
 framx doctor
 framx app
@@ -46,13 +48,20 @@ Choose **Review** in the library or open a [review card in chat][card]. Click th
 
 ## What framx adds
 
-| Task | Result |
-| --- | --- |
-| [Edit eight held-out briefs with Claude Code][agent-bench] | With framx 0.4.0, Sonnet 5.5 finished faster and used fewer input tokens in 15 of 18 paired runs. Both setups delivered all 18 clips at the requested size and length. |
-| [Revise the Paris cut three times][paris-bench] | Reusing unchanged video or audio cut the median time for all three proposals from 12.21 to 8.91 seconds. Decoded picture and sound matched in all nine pairs. The guard blocked all six attempts that also restored a deleted title. |
-| [Check 12 revisions with Codex][review-bench] | Codex with FFmpeg and Python scored 12/12, both with and without a framx report. Both setups located all six faults. |
+In the [Claude Code benchmark][agent-bench], Sonnet 5.5 edited eight held-out briefs. With framx, it finished faster and used fewer input tokens in **15 of 18 pairs**.
 
-These tests measure delivery, revision time and error detection. They leave creative preference open. [Reproduce the results and inspect the ablations][benchmarks].
+| Metric | Claude Code alone | With framx 0.4.0 | Reduction |
+| --- | ---: | ---: | ---: |
+| Total input tokens, including cache | 133.2M | **65.9M** | **50.5%** |
+| Median time per edit | 16.94 min | **10.18 min** | **39.9%** |
+| Full renders | 82 | **66** | **19.5%** |
+
+Both setups delivered **18/18** clips at the requested size and length. Creative quality remains an open question.
+
+- **27.0% less revision time.** In the [Paris test][paris-bench] (0.8.0), reusing unchanged streams cut the median for three revisions from **12.21 s to 8.91 s**. Decoded picture and sound matched in **9/9** pairs. The guard blocked **6/6** attempts to restore a deleted title.
+- **12/12 correct decisions with 0 model calls.** The [local checks in 0.8.3][review-bench] located **6/6** injected faults in 12 synthetic revisions. Codex with FFmpeg and Python also scored **12/12** with or without a framx report.
+
+[Reproduce the results and inspect the ablations][benchmarks].
 
 ## Examples
 
@@ -71,6 +80,7 @@ These tests measure delivery, revision time and error detection. They leave crea
 | [Architecture][architecture] | See how framx renders a clip and checks the result. |
 | [Benchmarks][benchmarks] | Explore the [agent comparison][agent-bench], [revision tests][revision-tests] and [memory evaluation][memory-tests]. |
 
+[film]: https://github.com/Daveyuwang/framx/releases/download/v0.8.3/paris-after-rain.mp4
 [editor]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/editor.png
 [light]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/editor-light.png
 [docs]: https://daveyuwang.github.io/framx/en/

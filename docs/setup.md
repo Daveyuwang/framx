@@ -6,26 +6,26 @@
 
 framx uses Apple silicon, Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Install the Xcode Command Line Tools with `xcode-select --install` if needed. framx compiles its Apple Vision helpers on first use and ships a copy of FFmpeg.
 
-To match the screenshots and commands in these guides, install from `main`. Sign in to the agent you want to use through its CLI.
+Sign in to your agent’s CLI and install framx from PyPI.
 
 ```bash
-uv tool install git+https://github.com/Daveyuwang/framx@main
+uv tool install framx
 framx init
 framx doctor
 framx app
 ```
 
-For the published release, replace the first line with `uv tool install framx`. Update a PyPI install with `uv tool upgrade framx`. To run your checkout, install with `uv tool install .` from its root. Use `framx --version` to check which version you’re running.
+Update a PyPI install with `uv tool upgrade framx`. For the development version, use `uv tool install git+https://github.com/Daveyuwang/framx@main`. To run your checkout, install with `uv tool install .` from its root. Use `framx --version` to check which version you’re running.
 
 ### Optional visual search
 
 To find shots by what they show, install the `visual` extra. Use this command in place of the first install command above.
 
 ```bash
-uv tool install 'framx[visual] @ git+https://github.com/Daveyuwang/framx@main'
+uv tool install 'framx[visual]'
 ```
 
-For PyPI, use `uv tool install 'framx[visual]'`. The first visual search or index downloads Google’s SigLIP 2 model (about 1.5 GB). Run `framx doctor` to check whether the model is ready.
+The first visual search or index downloads Google’s SigLIP 2 model (about 1.5 GB). Run `framx doctor` to check whether the model is ready.
 
 Indexing samples several frames per shot. Allow up to half a minute extra for ten minutes of 1080p H.264, and longer for AV1. For previously indexed videos, the first visual search fills in the missing frames.
 

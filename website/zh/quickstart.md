@@ -6,10 +6,10 @@
 
 先装好 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.12 或更高版本，以及 Xcode 命令行工具。缺少命令行工具时，在终端运行 `xcode-select --install`。
 
-下面的命令安装 GitHub 主分支上的版本，与本文档一致。如果想用 PyPI 正式版，把第一行换成 `uv tool install framx` 即可。
+首次安装时，依次运行下面的命令。如果之前用 uv 从 PyPI 装过 framx，把第一行换成 `uv tool upgrade framx` 即可。
 
 ```bash
-uv tool install git+https://github.com/Daveyuwang/framx@main
+uv tool install framx
 framx init
 framx doctor
 framx app

@@ -6,10 +6,10 @@ Turn a recorded talk into a 45-second vertical clip. You’ll need an Apple sili
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), Python 3.12 or later and the Xcode Command Line Tools. To install the command line tools, run `xcode-select --install`.
 
-These guides follow the version on GitHub’s `main` branch. For the published package, use `uv tool install framx` in place of the first line.
+For an existing PyPI installation managed by uv, replace the first command with `uv tool upgrade framx`.
 
 ```bash
-uv tool install git+https://github.com/Daveyuwang/framx@main
+uv tool install framx
 framx init
 framx doctor
 framx app
