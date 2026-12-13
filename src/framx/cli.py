@@ -229,6 +229,7 @@ def main():
     vp.add_argument("brief", help="what you want to see")
     vp.add_argument("--length", type=float, help="seconds for this shot")
     vp.add_argument("--shape", choices=("16:9", "9:16", "1:1", "4:5"))
+    vp.add_argument("--timing", action="store_true", help="include the optional three-part shot plan")
     vp.add_argument("--pick", help="use a matching ID, or off for the untouched brief")
     vp.add_argument("--purpose", help="respect saved editing rules for this audience")
     view = vp.add_mutually_exclusive_group()
@@ -377,7 +378,8 @@ def main():
             print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
         elif a.cmd == "video-prompts":
             from . import feedback, prompts
-            result = prompts.search(a.brief, a.length, a.shape, pick=a.pick, rules=feedback.brief_rules(a.purpose))
+            result = prompts.search(a.brief, a.length, a.shape, pick=a.pick, rules=feedback.brief_rules(a.purpose),
+                                    timing=a.timing)
             if a.json:
                 print(json.dumps(dict(result, enhanced=prompts.enhanced(result)), indent=1, ensure_ascii=False))
             else:

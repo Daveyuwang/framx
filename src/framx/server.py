@@ -330,12 +330,13 @@ def creative_tools(brief: str = "", examples: bool = True, purpose: str | None =
 
 @tool(annotations=READ)
 def video_prompts(brief: str, length: float | None = None, shape: str | None = None,
-                  pick: str | None = None, purpose: str | None = None, prompt_only: bool = False) -> str:
-    """Find up to two local examples for a new shot. Get beats, source and check. Length in seconds.
-    Shape 16:9, 9:16, 4:5 or 1:1. Pick a returned ID for its timing. Set prompt_only for a portable
+                  pick: str | None = None, purpose: str | None = None, prompt_only: bool = False,
+                  timing: bool = False) -> str:
+    """Find up to two local shot ideas with sources and a check. Pick a returned ID. Length in seconds.
+    Shape 16:9, 9:16, 4:5 or 1:1. Set timing for an optional beat plan. Set prompt_only for a portable
     draft without links, keeping the original wording first. No network or generation."""
     from . import feedback, prompts
-    result = prompts.search(brief, length, shape, pick=pick, rules=feedback.brief_rules(purpose))
+    result = prompts.search(brief, length, shape, pick=pick, rules=feedback.brief_rules(purpose), timing=timing)
     return prompts.enhanced(result) if prompt_only else prompts.report(result)
 
 

@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     const retry = await ctx.newPage();
     await retry.route("**/api/runs/failed-pair", r => r.fulfill({json:{
       id:"failed-pair", agent:"codex", status:"failed", events:[], outputs:["A","B"],
-      want:"A product commercial", video_prompt:"mono", compare_prompt:true
+      want:"A product commercial", video_prompt:"mono", compare_prompt:true, prompt_timing:true
     }}));
     let request;
     await retry.route("**/api/runs", r => {
@@ -102,6 +102,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await retry.getByRole("group", {name:"Candidate clips"}).waitFor();
     assert.equal(request.video_prompt, "mono");
     assert.equal(request.compare_prompt, true);
+    assert.equal(request.prompt_timing, true);
     assert.equal(request.count, 2);
     await retry.close();
     for (const [target, tab] of [["settings","clip"],["assistant","assistant"],["checks","checks"]]) {

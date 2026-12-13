@@ -119,7 +119,7 @@ def _plan(shot, terms, length, shape, timed, constraints):
     return dict(beats=beats, directions=directions)
 
 
-def search(brief: str, length=None, shape=None, *, pick=None, rules=()):
+def search(brief: str, length=None, shape=None, *, pick=None, rules=(), timing=True):
     """Return at most two relevant choices and a treatment for the selected one."""
     if not isinstance(brief, str) or not brief.strip():
         raise ValueError("describe what you want to see")
@@ -156,6 +156,8 @@ def search(brief: str, length=None, shape=None, *, pick=None, rules=()):
                     question="What should viewers see change?" if not re.search("[\u3400-\u9fff]", query) else "你希望观众看到什么变化？")
     key = pick or result["matches"][0]["id"]
     plan = _plan(shots()[key], terms, length, shape, timed, constraints)
+    if not timing or timed:
+        plan["beats"] = []
     return dict(result, status="matched", selected=key, **plan)
 
 
@@ -164,10 +166,11 @@ def preview(brief, length, shape, rules):
     result = search(brief, length, shape, rules=rules)
     options = []
     for match in result["matches"]:
-        beats = [dict(b, action=action) for b, action in zip(result["beats"], shots()[match["id"]].beats, strict=True)]
+        beats = [dict(b, action=action) for b, action in zip(result["beats"], shots()[match["id"]].beats)]
         plan = chinese.display(dict(result, selected=match["id"], beats=beats))
         options.append(dict(selected(plan), lang=plan.get("lang", "en"), beats=plan["beats"],
-                            directions=plan["directions"], enhanced=enhanced(plan)))
+                            directions=plan["directions"], enhanced=enhanced(plan),
+                            idea_only=enhanced(dict(plan, beats=[]))))
     return dict(choices=options, message=None if options else chinese.display(result)["message"])
 
 
@@ -198,7 +201,7 @@ def enhanced(result):
         directions = [d for d in result["directions"]
                       if d.rstrip(".。").casefold() not in result["brief"].casefold()]
         text = format_beats(dict(result, directions=directions))
-        return f"{result['brief']}\n\n{prefix}{shot['idea']}\n{text}"
+        return f"{result['brief']}\n\n{prefix}{shot['idea']}" + (f"\n{text}" if text else "")
     return result["brief"]
 
 
@@ -220,4 +223,4 @@ def report(result, *, compact=False):
             if match != shot:
                 lines.extend([f"Alternative {match['id']} ({', '.join(match['why'])}). {match['idea']}",
                               f"{match['license']} {match['url']}"])
-    return "\n".join(lines)
+    return "\n".join(filter(None, lines))

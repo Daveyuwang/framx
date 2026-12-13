@@ -36,11 +36,11 @@ Search when you want to try a different way to stage a new shot. No network, ren
 
 ```bash
 framx video-prompts "A rainy city street after dark" --length 8 --shape 9:16
-framx video-prompts "A rainy city street after dark" --pick cyberpunk-city --length 8 --prompt
+framx video-prompts "A rainy city street after dark" --pick cyberpunk-city --length 8 --timing --prompt
 framx video-prompts "巴黎街道折叠，固定机位，不要配乐" --length 12 --json
 ```
 
-The MCP tool `video_prompts` accepts `brief`, `length`, `shape`, `pick` and an optional audience `purpose`. Set `prompt_only=true` for a draft you can send to a renderer. Use 1 to 600 seconds, and 16:9, 9:16, 4:5 or 1:1. Each lookup returns up to two sources. Choose a returned ID to see its timing and check. The CLI also offers `--prompt` for a portable draft, `--pick off --prompt` for the unchanged request and `--json` for both versions and source metadata.
+The MCP tool `video_prompts` accepts `brief`, `length`, `shape`, `pick` and an optional audience `purpose`. Set `prompt_only=true` for a draft you can send to a renderer. Use 1 to 600 seconds, and 16:9, 9:16, 4:5 or 1:1. Each lookup returns up to two sources. Choose a returned ID to use its idea and review check. Add `--timing` or MCP `timing=true` for a three-part plan. If framx detects your own timing cues, it leaves the schedule to you. The CLI also offers `--prompt` for a portable draft, `--pick off --prompt` for the unchanged request and `--json` for both versions and source metadata.
 
 Pass `purpose` to either `creative_tools` or `video_prompts` to apply confirmed rules for that audience. On the command line, use `--purpose`. A subject or form must match. English and Chinese search terms cover subjects, styles and actions. Length and frame shape can break close matches. Generic requests, edit-only instructions, excluded examples and supplied links may return no suggestion. Check every draft against your wording. The matcher cannot understand every restriction. In **New clip**, the app only attaches an idea after you select it. Starting with a recording skips Video Prompts.
 

@@ -2239,7 +2239,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ? await api(`clips/${m.base.clip}/ask`, { text: m.want, agent: m.agent })
         : await api("runs", {
           video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
-          video_prompt: m.video_prompt, compare_prompt: m.compare_prompt,
+          video_prompt: m.video_prompt, compare_prompt: m.compare_prompt, prompt_timing: m.prompt_timing,
           agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.outputs?.length, propose: m.propose,
         });
       if (!shell.isConnected || !isCurrent()) return;

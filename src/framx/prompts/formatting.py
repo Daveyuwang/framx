@@ -7,10 +7,12 @@ _RATIO = re.compile(r"(?<!\d)(?:9:16|16:9|4:5|1:1)(?!\d)")
 _NUM = r"(?:\d+(?:\.\d+)?|[一二两三四五六七八九十]{1,3})"
 _DURATION = re.compile(rf"(?<![\d.一二两三四五六七八九十百])({_NUM})\s*(?:秒|s(?:ec(?:ond)?s?)?(?![a-z]))")
 _TIMING = re.compile(
-    r"\b(?:at|after|from|until|first|last) (?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:s|seconds?)\b"
-    r"|\b(?:first|last) second\b|(?<!\d)\d+:\d\d"
+    r"\b(?:at|after|from|until|first|last|final|opening|closing) (?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:s|seconds?)\b"
+    r"|\b(?:hold|linger|pause|wait|freeze|fade)(?: (?:still|it|there|out|in))? (?:for )?\d+(?:\.\d+)?\s*(?:s|seconds?)\b"
+    r"|\b(?:first|last|final|opening|closing)[ -](?:second|frame|beat)\b|(?<!\d)\d+:\d\d"
     rf"|(?<!\d){_NUM}\s*(?:s|秒)?\s*(?:-|–|—|到|至|to)\s*{_NUM}\s*(?:s|秒)"
-    rf"|(?:前|后|第|最后|每隔)\s*{_NUM}\s*秒|(?<!\d){_NUM}\s*秒(?:后|时(?!长)|开始)"
+    rf"|(?:前|后|第|最后|结尾|开头|末尾|每隔|停留|定格|停顿|保持)\s*{_NUM}\s*秒|(?<!\d){_NUM}\s*秒(?:后|时(?!长)|开始)"
+    r"|(?:最后|结尾|开头|末尾)(?:一|1)(?:帧|拍)"
 )
 _DIGITS = {c: i for i, c in enumerate("零一二三四五六七八九")} | {"两": 2}
 
@@ -25,11 +27,9 @@ def _number(s):
     return _DIGITS.get(s)
 
 
-def _seconds(text, length, timed):
+def _seconds(text, length):
     if length is not None and (type(length) not in (float, int) or not 1 <= length <= 600):
         raise ValueError("give a duration of 1 to 600 seconds")
-    if timed:
-        return length, False
     durations = list(_DURATION.finditer(text))
     if len(durations) != 1:
         return length, False
@@ -52,8 +52,9 @@ def _seconds(text, length, timed):
 def settings(brief, length, shape):
     """Return duration, aspect, whether settings conflict, and whether the author owns timing."""
     text = unicodedata.normalize("NFKC", brief).casefold()
-    timed = bool(_TIMING.search(_RATIO.sub("", text)))
-    length, conflict = _seconds(re.sub(r"[\s_‐‑-]+", " ", text), length, timed)
+    # A local cue such as "hold for 2s" must not hide a separate limit on the whole film.
+    delivery, cues = _TIMING.subn(" ", _RATIO.sub(" ", text))
+    length, conflict = _seconds(re.sub(r"[\s_‐‑-]+", " ", delivery), length)
     specified = None
     if match := _RATIO.search(text):
         specified = match[0]
@@ -64,4 +65,4 @@ def settings(brief, length, shape):
     if shape and shape not in _SHAPES and shape not in _SHAPES.values():
         raise ValueError("choose 16:9, 9:16, 4:5 or 1:1")
     shape = _SHAPES.get(shape, shape) or specified
-    return length, shape, conflict or bool(specified and shape != specified), timed
+    return length, shape, conflict or bool(specified and shape != specified), bool(cues)

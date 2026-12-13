@@ -161,8 +161,15 @@ class TestVideoPrompts(IsolatedTestCase):
             self.assertTrue(all(b["end"] > b["start"] for b in beats))
             self.assertTrue(all(a["end"] == b["start"] for a, b in zip(beats, beats[1:])))
         for query in ("0–3s city. 3–6s skyline.", "产品片，最后两秒留白", "a car appears at 2 seconds",
-                      "spacecraft from 00:02 to 00:05"):
-            self.assertNotIn("start", prompts.search(query, 6)["beats"][0])
+                      "spacecraft from 00:02 to 00:05", "A street scene. The final second is dark.",
+                      "A street. Freeze on the closing frame.", "A tram on a street. A glow in the final two seconds.",
+                      "开头三秒的街景里不要出现人", "街景，最后一帧停下"):
+            with self.subTest(query=query):
+                result = prompts.search(query, 6)
+                self.assertEqual(result["beats"], [])
+                self.assertTrue(prompts.enhanced(result).startswith(query))
+                self.assertTrue(all(not plan["beats"] and plan["idea_only"] == plan["enhanced"]
+                                    for plan in prompts.preview(query, 6, "16:9", [])["choices"]))
 
     def test_limits_are_not_exact_lengths_or_global_directions(self):
         for q in ("城市街景，最多十五秒", "录屏在 15 秒内", "No longer than 15 seconds of city lights",
@@ -179,12 +186,18 @@ class TestVideoPrompts(IsolatedTestCase):
             self.assertEqual(prompts.search(q, 31)["status"], "matched")
         for q in ("前两秒固定机位，然后跟拍街景", "A café. No music for the first two seconds. Add piano later."):
             plan = prompts.search(q, 8)
-            self.assertNotIn("start", plan["beats"][0])
+            self.assertEqual(plan["beats"], [])
             self.assertFalse(plan["directions"])
             self.assertTrue(prompts.enhanced(plan).startswith(q))
         self.assertEqual(prompts.search("９：１６ 的街景，八秒")["beats"][-1]["end"], 8)
         self.assertEqual(prompts.search("录屏，十秒时长，不需要音乐")["length"], 10)
         self.assertIn("No music.", prompts.search("录屏，不需要音乐")["directions"])
+        for q in ("A street, max 8s. Keep the last second black.", "一条街景，最多八秒，最后一秒留白。",
+                  "An 8-second car ad. Hold for 2s at the end.", "耳机广告，8秒，定格两秒"):
+            with self.subTest(q=q):
+                self.assertEqual(prompts.search(q, 12)["status"], "conflict")
+                self.assertEqual(prompts.search(q, 8)["beats"], [])
+                self.assertEqual(prompts.search(q)["length"], 8)
 
     def test_pick_an_alternative_and_lock_it_for_the_run(self):
         brief = "A cinematic street in Paris at night"
@@ -192,6 +205,8 @@ class TestVideoPrompts(IsolatedTestCase):
         self.assertNotEqual(a["id"], b["id"])
         plan = prompts.search(brief, 10, "16:9", pick=b["id"])
         self.assertEqual(prompts.enhanced(plan), b["enhanced"])
+        self.assertEqual(prompts.enhanced(prompts.search(brief, 10, "16:9", pick=b["id"], timing=False)), b["idea_only"])
+        self.assertNotIn(b["beats"][0]["action"], b["idea_only"])
         run = runs.new_run("codex", None, brief, None, 10, "1920x1080", str(self.root / "out.mp4"),
                            video_prompt=b["id"], propose=True)
         with mock.patch.object(prompts, "search", side_effect=AssertionError("repeat")):
@@ -200,6 +215,7 @@ class TestVideoPrompts(IsolatedTestCase):
                 self.assertEqual(text.count(brief), 1)
                 self.assertEqual(text.count(b["url"]), 1)
                 self.assertIn(b["check"], text)
+                self.assertNotIn(b["beats"][0]["action"], text)
                 self.assertNotIn(a["idea"], text)
                 self.assertIn(b["title"], runs.brief(m))
             self.assertLess(len(run.meta["shot_note"]), 900)
@@ -271,6 +287,9 @@ class TestVideoPrompts(IsolatedTestCase):
         plan = json.loads(call("--length", "8", "--shape", "1:1", "--purpose", "Training", "--json"))
         self.assertIn("No music.", plan["directions"])
         self.assertEqual(plan["selected"], "mono")
+        self.assertEqual(plan["beats"], [])
+        self.assertNotIn("0–", call("--length", "8", "--prompt"))
+        self.assertIn("0–", call("--timing", "--length", "8", "--prompt"))
         self.assertIn("从一处会动的细节", call("--prompt"))
         self.assertEqual(call("--pick", "off", "--prompt"), "产品广告\n")
 
@@ -313,6 +332,8 @@ class TestVideoPrompts(IsolatedTestCase):
             async with Client(server.mcp) as client:
                 result = await client.call_tool("video_prompts", {"brief": "dancing", "length": 7})
                 self.assertIn("dancer", result.content[0].text)
+                self.assertNotIn("0–", result.content[0].text)
+                result = await client.call_tool("video_prompts", {"brief": "dancing", "length": 7, "timing": True})
                 self.assertIn("7s", result.content[0].text)
                 self.assertNotIn("FFmpeg", result.content[0].text)
                 query = dict(brief="巴黎街道", length=6, prompt_only=True)

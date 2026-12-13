@@ -52,7 +52,9 @@ with tempfile.TemporaryDirectory() as folder:
       const title = "A fixed point in a shifting street";
       await button(title).waitFor();
       await p.locator(".prompt-sheet").getByText("No music.", {exact:true}).waitFor();
-      assert.equal(await panel.locator(".prompt-sheet li").count(), 3);
+      const timing = panel.getByRole("checkbox", {name:"Include suggested timing"});
+      assert.equal(await timing.isChecked(),false);
+      assert.equal(await panel.locator(".prompt-sheet li:visible").count(), 0);
       assert.equal(await panel.locator(".prompt-summary").innerText(), "Original brief");
       assert.equal(await panel.locator("a").getAttribute("rel"),"noopener noreferrer");
       await click(button("Light travels across a city"));
@@ -60,7 +62,11 @@ with tempfile.TemporaryDirectory() as folder:
       assert.equal(await panel.locator(".prompt-summary").innerText(), "Idea selected");
       await click(button(title));
       assert.equal(await panel.locator(".chosen").innerText(), "Light travels across a city");
+      await click(timing);
+      assert.equal(await panel.locator(".prompt-sheet li:visible").count(), 3);
+      assert.equal(await panel.locator(".prompt-summary").innerText(), "Idea selected");
       await click(button("Use this idea instead"));
+      assert.equal(await panel.locator(".prompt-summary").innerText(), "Idea with timing");
       assert.equal(await brief.inputValue(),input);
       await click(button("6 s"));
       await panel.locator(".num").filter({hasText:/–6 s$/}).waitFor();
@@ -86,6 +92,7 @@ with tempfile.TemporaryDirectory() as folder:
       await p.getByText("Stopped before agent start",{exact:true}).waitFor();
       assert.equal(submitted.video_prompt,"paris");
       assert.equal(submitted.compare_prompt,true);
+      assert.equal(submitted.prompt_timing,true);
       assert.equal(submitted.count,2);
       assert.equal(submitted.want,input);
       await click(button("Use original brief"));
@@ -96,6 +103,7 @@ with tempfile.TemporaryDirectory() as folder:
       await original;
       assert.equal(submitted.video_prompt,"off");
       assert.equal(submitted.compare_prompt,false);
+      assert.equal(submitted.prompt_timing,false);
       if (touch) {
         const zh="雨后的城市街景，天刚黑，不要配乐。";
         await brief.fill(zh);
@@ -106,11 +114,20 @@ with tempfile.TemporaryDirectory() as folder:
         await click(button("Copy prompt"));
         const manual=panel.getByLabel("Brief and shot idea");
         assert.ok((await manual.inputValue()).startsWith(zh+"\n\n6 秒，9:16。"));
+        assert.ok(!(await manual.inputValue()).includes("0–"));
         assert.equal(await manual.evaluate(e=>e.readOnly && e.selectionEnd===e.value.length),true);
+        await click(timing);
+        assert.equal(await manual.count(),0);
+        await click(button("Copy prompt"));
+        assert.ok((await manual.inputValue()).includes("0–"));
         await click(button("前景不动，街道翻转"));
+        assert.equal(await timing.isChecked(),false);
         assert.equal(await manual.count(),0);
         assert.equal(await panel.locator(".prompt-summary").innerText(),"Original brief");
         assert.equal(await brief.inputValue(),zh);
+        await brief.fill("街景，最后一秒定格。");
+        await panel.getByText("沿用你指定的节奏。").waitFor();
+        assert.equal(await timing.count(),0);
       }
       if (width===900 && colorScheme==="light") {
         // Only the latest brief can publish its response.

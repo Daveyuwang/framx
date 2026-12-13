@@ -406,7 +406,7 @@ async function brief(vid, isCurrent = () => true) {
       try {
         const r = await api("runs", {
           video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
-          video_prompt: f.video ? undefined : ideas.pick, compare_prompt: compare.checked,
+          video_prompt: f.video ? undefined : ideas.pick, compare_prompt: compare.checked, prompt_timing: ideas.timing,
           talk: !!f.video && f.talk, propose: !f.video && propose.checked, music: f.music?.path || null, more: f.more.map((m) => m.path), count: f.count,
         });
         if (isCurrent()) go(`#/run/${r.id}`);

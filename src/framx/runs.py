@@ -321,7 +321,7 @@ class Run:
 def new_run(agent: str, video: str | None, want: str, purpose: str | None, length, size, output: str | list[str],
             base: dict | None = None, model: str | None = None, more: list | None = None, music: str | None = None,
             talk: bool = True, workspace=None, propose: bool = False, video_prompt: str | None = None,
-            compare_prompt: bool = False) -> Run:
+            compare_prompt: bool = False, prompt_timing: bool = False) -> Run:
     """Start from a recording or a brief, with optional additional footage and music."""
     if not video and not want.strip():
         raise ValueError("choose a video or describe the clip")
@@ -344,12 +344,14 @@ def new_run(agent: str, video: str | None, want: str, purpose: str | None, lengt
             run.meta["video_prompt"] = "off"
         else:
             from . import prompts
-            result = prompts.search(want, length, size, pick=video_prompt, rules=feedback.brief_rules(purpose))
+            result = prompts.search(want, length, size, pick=video_prompt, rules=feedback.brief_rules(purpose),
+                                    timing=prompt_timing)
             shot = prompts.selected(result)
             if not video_prompt or not shot:
                 raise ValueError("Choose a matching Video Prompt or keep the original brief.")
             title = prompts.selected(prompts.chinese.display(result))["title"]
-            run.meta.update(video_prompt=shot["id"], shot_title=title, shot_note=prompts.report(result, compact=True))
+            run.meta.update(video_prompt=shot["id"], shot_title=title, prompt_timing=bool(result["beats"]),
+                            shot_note=prompts.report(result, compact=True))
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
     LIVE[rid] = run
@@ -430,7 +432,8 @@ def first_prompt(m: dict) -> str:
         if m.get("video_prompt") == "off":
             lines.append("Use the original brief. Skip Video Prompts and example searches.")
         elif m.get("shot_note"):
-            lines.append("The user chose this idea. Skip further example searches. Check it on the exported clip.")
+            lines.append("The user chose this idea. Skip further searches. Keep the requested action, emotional change "
+                         "and ending ahead of the example. Check those moments in the export.")
         if m.get("propose"):
             lines.append("Proposal only. Explain your preferred route, setup and cost plus one alternative. "
                          "Wait for a reply before creating assets, fetching references or rendering.")

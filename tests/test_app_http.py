@@ -320,6 +320,11 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertEqual(p.count(idea["check"]), 1)
             self.assertIn("Clip A uses the original brief alone", p)
             self.assertNotIn(body["shot_note"], p)
+            self.assertNotIn(idea["beats"][0]["action"], p)
+            _, timed = self.post_json("/api/runs", dict(body, prompt_timing=True))
+            meta = runs.get(timed["id"]).meta
+            self.assertTrue(meta["prompt_timing"])
+            self.assertIn(idea["beats"][0]["action"], runs.first_prompt(meta))
 
     def test_text_start_skips_index_and_can_resume_before_first_render(self):
         brief = "雨后的巴黎街景\n先给方案，用 Blender 或其他 3D 工具"

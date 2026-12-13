@@ -14,17 +14,19 @@ New scenes start at 12 seconds. Choose a shape or use your saved preference. Wit
 
 Open **Video Prompts** below your description. Try “A city street after dark. Rain in the puddles. No music.” You can follow the light across a reflection or keep a landmark in view as the street changes.
 
-1. Preview a suggestion. Each one includes a source, a sequence of actions and something to check in the export. The times can all belong to one continuous shot.
+1. Preview a suggestion. Each has a source and a check for the finished clip. Select **Include suggested timing** to add a three-part plan. All three actions can happen in one continuous shot.
 2. Choose **Use this idea** to send it alongside your words. **Copy prompt** copies a draft for use elsewhere. **Use original brief** removes the suggestion.
 3. For a comparison, choose **2** under **How many clips** and tick the option to keep A on your original brief. Switch between **A Brief** and **B Idea** in the editor. A second clip takes extra render time.
+
+If you already specified when something should happen, keep your own timing. For example, if a watch should catch the light in the last second, check the highlight actually lands there.
 
 Search works on this Mac. If nothing fits, your brief stays as written. More detail about the subject or movement can narrow the search.
 
 ```bash
-framx video-prompts "a rainy street after dark" --length 8 --shape 9:16
+framx video-prompts "a rainy street after dark" --length 8 --shape 9:16 --timing
 ```
 
-Agents can call `video_prompts` with the same brief, length and shape. Set `pick` to a returned ID to try the alternative. Use `prompt_only=true` to get the draft without source links. See [commands](../commands/#tools).
+Agents can call `video_prompts` with the same brief, length and shape. Set `pick` to a returned ID to try the alternative. Set `timing=true` to add the optional plan. Use `prompt_only=true` to get the draft without source links. See [commands](../commands/#tools).
 
 ## Choose a method {#method}
 

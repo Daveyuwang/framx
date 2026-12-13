@@ -24,7 +24,7 @@ To compare approaches before rendering, select **Show me a plan before making an
 
 ![A 12-second scene brief with planning enabled, a saved rule for short films and Codex selected](new-clip.png)
 
-Open **Video Prompts** below the description to preview up to two ways to stage the shot. Choose **Use this idea** to attach one. **Use original brief** removes it. To keep both versions, choose two clips and tick the comparison option. **A Brief** uses the original request. **B Idea** adds your choice. [Search from the terminal](tools.md#video-prompts).
+Open **Video Prompts** below the description to preview up to two ways to stage the shot. Choose **Use this idea** to attach one. Tick **Include suggested timing** only if you want the three-part plan too. **Use original brief** removes it. To keep both versions, choose two clips and tick the comparison option. **A Brief** uses the original request. **B Idea** adds your choice. [Search from the terminal](tools.md#video-prompts).
 
 ![A light travels from the street to a reflection over twelve seconds. The selected idea includes a visual check and a link to the source.](video-prompts.png)
 

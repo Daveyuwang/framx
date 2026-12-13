@@ -40,7 +40,7 @@ def display(result):
     book = copybook()
     steps = book[result["selected"]]["steps"]
     beats = [dict(beat, label=label, action=action) for beat, label, action in
-             zip(result["beats"], ("开场", "变化", "收尾"), steps, strict=True)]
+             zip(result["beats"], ("开场", "变化", "收尾"), steps, strict=True)] if result["beats"] else []
     matches = []
     for item in result["matches"]:
         shot = book[item["id"]]
@@ -56,4 +56,4 @@ def report(plan, text):
         if other != item:
             lines.extend([f"另一种拍法 {other['id']}（{'、'.join(other['why'])}）。{other['idea']}",
                           f"{other['license']} {other['url']}"])
-    return "\n".join(lines)
+    return "\n".join(filter(None, lines))
