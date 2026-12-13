@@ -87,6 +87,18 @@ class QualityStudy(TestCase):
         self.assertAlmostEqual(score.binomial(7, 0)["p"], .015625)
         self.assertEqual(score.binomial(0, 7)["interval"], [0.0, .40962])
 
+    def test_selection_keeps_the_evaluating_judge_blind(self):
+        data = records()
+        change_rank(data, "01", "astra", "base", 1)
+        change_rank(data, "02", "opus", "base", 1)
+        d = score.score(data)["selection"]
+        self.assertEqual(d["astra"]["cases"]["01"], "retained")
+        self.assertIn(d["opus"]["cases"]["01"], ["WT", "TW"])
+        self.assertEqual(d["opus"]["cases"]["02"], "retained")
+        self.assertEqual(d["astra"]["counts"]["WW"], 10)
+        change_rank(data, "cal1", "astra", "base", 2)
+        self.assertEqual(score.score(data)["selection"], {})
+
     def test_changed_inputs_wrong_media_and_missing_arms_rejected(self):
         original = records()
         for alter in (lambda d: d["art"].pop("08-full"),

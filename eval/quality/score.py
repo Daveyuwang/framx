@@ -94,6 +94,26 @@ def contrast(cases, checks, votes, judges, left, right):
                 "?" not in pair and pair[0] != pair[1] for pair in v["votes"].values())]}
 
 
+def selection(eligible, votes, checks):
+    """Hold out one judge. Never promote a version using its eventual evaluation."""
+    if len(eligible) != 2:
+        return {}
+    result = {}
+    for selector, evaluator in (eligible, eligible[::-1]):
+        outcomes = {}
+        for case in BRIEFS:
+            if any(checks[f"{case}-{arm}"]["failure"] for arm in ("base", "full")):
+                outcomes[case] = "incomplete"
+                continue
+            pair = votes[selector][case]
+            if not all(_vote(v, "full", "base") == "W" and not v["full"]["violation"].strip() for v in pair):
+                outcomes[case] = "retained"
+                continue
+            outcomes[case] = "".join(_vote(v, "full", "base") for v in votes[evaluator][case])
+        result[selector] = dict(evaluator=evaluator, cases=outcomes, counts=dict(Counter(outcomes.values())))
+    return result
+
+
 def totals(records):
     usage = Counter()
     for r in records:
@@ -154,6 +174,7 @@ def score(data):
                                               for pair in votes[judge].values() for v in pair for detail in v.values()))
     eligible = [j for j in JUDGES if calibration[j]["eligible"]]
     results = dict(calibration=calibration, eligible=eligible, flags=notes,
+                   selection=selection(eligible, votes, checks),
                    failures={k: checks[k]["failure"] for k in art if checks[k]["failure"]},
                    judge_cost={j: totals(rs) for j, rs in data["judges"].items()})
     for label, cases in [("primary", BRIEFS), ("overlap", OVERLAP)]:

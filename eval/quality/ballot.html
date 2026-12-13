@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>framx | 成片盲评</title>
+<style>
+:root { color-scheme:light dark; --bg:#f6f6f5; --panel:white; --text:#1c1c1b; --sub:#60605f; --rule:#d9d9d7; --mark:#d4560c; --hover:#e9e9e7 }
+@media(prefers-color-scheme:dark){:root{--bg:#121212; --panel:#1e1e1e; --text:#f4f4f3; --sub:#b7b7b5; --rule:#414141; --mark:#ff914d; --hover:#313130}}
+*{box-sizing:border-box}
+body{margin:0; background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+main{width:min(1320px,95vw);margin:auto;padding:0 16px 32px}
+header,.row,nav,.choices,.status{display:flex;align-items:center;gap:12px}
+header{padding:24px 0 16px;border-bottom:1px solid var(--rule);color:var(--sub);font-size:14px}
+header b{font-size:23px;letter-spacing:-1px;color:var(--text);line-height:1}
+#count,nav{margin-left:auto}
+button{font:inherit;font-size:14px;font-weight:550;border:1px solid var(--rule);border-radius:10px;padding:10px 18px;color:var(--text);background:var(--panel);min-height:44px;cursor:pointer}
+button:not(:disabled):hover{background:var(--hover)}
+button:disabled{opacity:.52;cursor:default}
+button:focus-visible{outline:3px solid var(--mark);outline-offset:3px}
+#language,#back{font-size:13px;background:transparent;color:var(--sub);border-color:transparent;padding:6px}
+#language:hover,#back:hover{color:var(--text)}
+h1{font-size:clamp(20px,2.1vw,30px);max-width:42em;line-height:1.38;letter-spacing:-.025em;margin:clamp(18px,4vh,44px) 0 12px}
+p{margin:0}
+.muted,.status{color:var(--sub);font-size:14px}
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:22px 0 16px}
+figure{margin:0;min-width:0}
+video{display:block;width:100%;aspect-ratio:16/9;background:#080808;border-radius:11px;box-shadow:0 0 0 1px var(--rule)}
+figcaption{font-size:14px;font-weight:700;margin-bottom:8px}
+#play{padding:9px 19px;display:flex;align-items:center;gap:8px;justify-content:center;min-width:110px}
+#play::before{content:"";border:6px solid transparent;border-left:10px solid currentColor;margin-right:-4px}
+#play.playing::before{border:0;border-inline:3px solid currentColor;height:13px;width:4px;margin-right:0}
+#rail{background:var(--rule);height:5px;flex:1;overflow:hidden;border-radius:6px}
+#progress{height:100%;width:0;background:var(--mark)}
+#time{font-size:13px;min-width:81px;color:var(--sub)}
+#ballot{margin-top:22px;border-top:1px solid var(--rule);padding:22px 0}
+#question{font-size:18px;font-weight:620;margin:0 0 13px}
+.choices{gap:8px;flex-wrap:wrap}
+.choices button{flex:1;max-width:170px}
+#next,.choices button[aria-pressed=true],#save{background:var(--text);color:var(--bg);border-color:var(--text)}
+#next:not(:disabled):hover,#save:hover{opacity:.86}
+.status{margin-top:14px;justify-content:space-between;flex-wrap:wrap;font-size:13px}
+#result{max-width:820px;margin:36px auto}
+table{width:100%;text-align:left;border-collapse:collapse;margin:26px 0}
+th,td{padding:12px 10px;border-bottom:1px solid var(--rule)}
+td:first-child{color:var(--sub)}
+th:first-child,td:first-child{padding-left:0}
+@media(prefers-reduced-motion:no-preference){button{transition:background .16s,color .16s,border-color .16s}#pair:not([hidden]){animation:enter .2s ease-out}@keyframes enter{from{opacity:0;transform:translateY(4px)}}}
+@media(max-width:720px){
+main{width:100%;padding:0 16px 22px}header{padding:8px 0;gap:8px}
+.stage{grid-template-columns:1fr;gap:10px;margin:14px 0}figcaption{margin:0;font-size:12px}
+video{max-height:26vh;object-fit:contain}.row{gap:8px}#time{min-width:64px;font-size:12px}
+h1{font-size:18px;margin:15px 0 7px}.muted,.status{font-size:13px}
+.choices button{padding:8px}nav{flex-basis:100%;justify-content:flex-end}nav button{max-width:48%}
+#ballot{margin:10px 0 0;padding:12px 0}#question{font-size:15px;margin:0 0 8px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><b>framx</b><span id="label"></span><span id="count"></span><button id="language"></button></header>
+<section id="pair">
+  <h1 id="brief"></h1>
+  <p class="muted" id="guide"></p>
+  <div class="stage">
+    <figure><figcaption>A</figcaption><video muted playsinline preload="auto" aria-label="A"></video></figure>
+    <figure><figcaption>B</figcaption><video muted playsinline preload="auto" aria-label="B"></video></figure>
+  </div>
+  <div class="row">
+    <button id="play" disabled></button>
+    <div id="rail"><div id="progress"></div></div>
+    <span id="time">0.0 / 6.0 s</span>
+  </div>
+  <section id="ballot">
+    <p id="question"></p>
+    <div class="choices" role="group" aria-labelledby="question">
+      <button id="a" data-pick="0"></button>
+      <button id="tie" data-pick="2"></button>
+      <button id="b" data-pick="1"></button>
+      <nav><button id="back"></button><button id="next"></button></nav>
+    </div>
+    <div class="status"><span id="hint" role="status"></span><span id="privacy"></span></div>
+  </section>
+</section>
+<section id="result" hidden>
+  <h1 id="heading"></h1>
+  <p id="totals"></p>
+  <p class="muted" id="scope"></p>
+  <table>
+    <thead><tr><th id="item"></th><th>A</th><th>B</th><th id="pick"></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <button id="save"></button>
+</section>
+</main>
+<script>
+"use strict";
+const data=__BALLOT__;
+const $=id=>document.getElementById(id);
+const all=s=>Array.from(document.querySelectorAll(s));
+const videos=all("video"), choices=all("[data-pick]");
+let en=false, index=0, playing=false, serial=0, reveal=false, error=false;
+const votes=data.rows.map(()=>null), watched=data.rows.map(()=>false);
+const t=(zh,english)=>en?english:zh;
+const show=(k,s)=>{$(k).textContent=s};
+const arm=k=>({base:t("原始版","Base"),full:t("检索加增强","Full"),timing:t("仅节奏","Timing"),match:t("仅检索","Match")})[k];
+const identity=(i,p)=>p===2?"tie":data.arms[p^data.reversed[i]];
+function state(){
+  const end=videos.every(v=>v.ended);
+  $("play").disabled=error||videos.some(v=>v.readyState<2);
+  $("play").classList.toggle("playing",playing);
+  show("play",playing?t("暂停","Pause"):end?t("重播","Replay"):t("同步播放","Play both"));
+  for(const b of choices){
+    b.disabled=!watched[index];
+    b.setAttribute("aria-pressed",String(votes[index]===Number(b.dataset.pick)));
+  }
+  $("back").disabled=index===0;
+  $("next").disabled=votes[index]===null;
+  show("next",index===data.rows.length-1?t("揭晓版本","Reveal"):t("下一组","Next pair"));
+  show("hint",error?t("播放失败，请用 Chrome 或 Safari 打开。","Playback failed. Open this file in Chrome or Safari."):
+    watched[index]?t("可以重播，也可以修改选择。","Replay or change your vote before revealing the versions."):
+    t("看完两条片子再选。按空格键播放或暂停。","Watch both clips before voting. Space plays or pauses."));
+}
+function labels(){
+  document.documentElement.lang=en?"en":"zh-CN";
+  show("label",t("成片盲评","Blind review"));
+  show("language",en?"中文":"English");
+  document.title="framx | "+$("label").textContent;
+  show("count",(index+1)+" / "+data.rows.length);
+  show("guide",t("两版都只有 6 秒，没有声音。留意画面是否符合描述，动作是否连贯，结尾是否到位。","Two silent six-second films. Consider how each fits the brief, how the motion reads and how the ending feels."));
+  show("question",t("你会交付哪一版？","Which would you deliver?"));
+  show("a",t("选 A","Choose A"));show("b",t("选 B","Choose B"));show("tie",t("不分高下","Tie"));
+  show("privacy",t("选择仅保留在本页，刷新会清空。","Votes stay on this page. Refreshing clears them."));
+  show("back",t("上一组","Previous"));
+  if(reveal)results();else state();
+}
+function progress(){
+  const time=Math.min(...videos.map(v=>v.currentTime));
+  $("progress").style.width=(time/6*100)+"%";
+  show("time",time.toFixed(1)+" / 6.0 s");
+}
+function stop(){
+  playing=false;
+  serial++;
+  videos.forEach(v=>v.pause());
+  state();
+}
+function tick(n){
+  if(!playing||n!==serial)return;
+  progress();
+  if(videos.every(v=>v.ended)){
+    watched[index]=true;
+    stop();
+    return;
+  }
+  requestAnimationFrame(()=>tick(n));
+}
+async function toggle(){
+  if($("play").disabled||reveal)return;
+  if(playing){stop();return}
+  if(videos.every(v=>v.ended))videos.forEach(v=>{v.currentTime=0});
+  const n=++serial;
+  playing=true;
+  state();
+  try {
+    await Promise.all(videos.filter(v=>!v.ended).map(v=>v.play()));
+    tick(n);
+  }catch{
+    if(n===serial){error=true;stop()}
+  }
+}
+function load(i){
+  stop();index=i;error=false;
+  const row=data.rows[i];
+  show("brief",row.brief);
+  videos.forEach((v,j)=>{v.src=row.reels[j];v.load()});
+  progress();
+  labels();
+}
+function vote(p){
+  if(!watched[index]||reveal)return;
+  votes[index]=p;state();
+}
+function entries(){
+  return data.rows.map((r,i)=>({case:r.case,display:[identity(i,0),identity(i,1)],choice:votes[i]===2?"tie":"AB"[votes[i]],preferred:identity(i,votes[i])}));
+}
+function results(){
+  stop();reveal=true;
+  $("pair").hidden=true;$("result").hidden=false;
+  show("heading",t("你的选择","Your votes"));
+  const list=entries();
+  const counts=[...data.arms,"tie"].map(k=>(arm(k)||t("平局","Ties"))+" "+list.filter(e=>e.preferred===k).length);
+  show("totals",counts.join("  /  "));
+  show("scope",t("只统计你完整看过的配对。未成对的片子有 "+data.excluded+" 组。","Only pairs you watched in full count. Missing pairs: "+data.excluded+"."));
+  show("item",t("描述","Brief"));show("pick",t("选择","Vote"));show("save",t("保存结果","Save results"));
+  document.querySelector("tbody").replaceChildren(...list.map((entry,i)=>{
+    const tr=document.createElement("tr");
+    for(const word of [data.rows[i].brief,...entry.display.map(arm),entry.choice==="tie"?t("平局","Tie"):entry.choice]){
+      const td=document.createElement("td");td.textContent=word;tr.append(td);
+    }
+    return tr;
+  }));
+}
+videos.forEach(v=>{
+  v.addEventListener("loadeddata",state);
+  v.addEventListener("error",()=>{error=true;stop()});
+  v.addEventListener("seeking",()=>{
+    if(!watched[index]&&v.currentTime>0.1){stop();videos.forEach(x=>{x.currentTime=0})}
+  });
+  v.addEventListener("ended",()=>{if(videos.every(m=>m.ended))tick(serial)});
+});
+$("play").onclick=toggle;
+$("language").onclick=()=>{en=!en;labels()};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
+choices.forEach(b=>{b.onclick=()=>vote(Number(b.dataset.pick))});
+$("back").onclick=()=>{if(index)load(index-1)};
+$("next").onclick=()=>{
+  if(votes[index]===null)return;
+  if(index+1===votes.length)results();else load(index+1);
+  window.scrollTo(0,0);
+};
+$("save").onclick=()=>{
+  const body={version:1,seed:data.seed,kind:"human",votes:entries()};
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(body,null,2)],{type:"application/json"}));
+  a.download="framx-votes-"+data.seed+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};
+document.addEventListener("keydown",e=>{
+  if(reveal||e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
+  if(e.code==="Space"&&e.target.tagName!=="BUTTON"){e.preventDefault();toggle()}
+  if(e.key==="1"||e.key==="2")vote(Number(e.key)-1);
+  if(e.key==="0")vote(2);
+});
+load(0);
+</script>
+</body>
+</html>
