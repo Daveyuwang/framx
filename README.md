@@ -34,7 +34,9 @@ framx app
 
 > Open with the speaker’s strongest claim. Keep the example that backs it up, skip the introductions and add captions.
 
-The first transcription downloads a speech model of about 1.6 GB. Open the result in **Library**. By default, framx saves the movie in `~/Movies/framx`. No recording? [Start from a description][description] and ask for a plan first.
+The first transcription downloads a speech model of about 1.6 GB. Open the result in **Library**. By default, framx saves the movie in `~/Movies/framx`.
+
+**No recording?** [Start from a description][description] like “A tram slips through the rain at midnight.” In 0.9.0, open [Video Prompts][prompts] to preview a shot and its timing. You can keep your brief, try an idea or make both versions and compare them.
 
 ## Review the cut
 
@@ -56,7 +58,7 @@ In the [Claude Code benchmark][agent-bench], Sonnet 5.5 edited eight held-out br
 | Median time per edit | 16.94 min | **10.18 min** | **39.9%** |
 | Full renders | 82 | **66** | **19.5%** |
 
-Both setups delivered **18/18** clips at the requested size and length. Creative quality remains an open question.
+Both setups delivered **18/18** clips at the requested size and length. In a [blind review of the same exports][visual-edits], two models agreed on **4 wins for framx**, **2 for Claude Code alone** and left **12 unresolved**. They saw frames and transcripts. They could not hear the audio.
 
 - **27.0% less revision time.** In the [Paris test][paris-bench] (0.8.0), reusing unchanged streams cut the median for three revisions from **12.21 s to 8.91 s**. Decoded picture and sound matched in **9/9** pairs. The guard blocked **6/6** attempts to restore a deleted title.
 - **12/12 correct decisions with 0 model calls.** The [local checks in 0.8.3][review-bench] located **6/6** injected faults in 12 synthetic revisions. Codex with FFmpeg and Python also scored **12/12** with or without a framx report.
@@ -91,6 +93,8 @@ Both setups delivered **18/18** clips at the requested size and length. Creative
 [revisions]: https://daveyuwang.github.io/framx/en/review/#compare
 [memory]: https://daveyuwang.github.io/framx/en/memory/
 [description]: https://daveyuwang.github.io/framx/en/create/
+[prompts]: https://daveyuwang.github.io/framx/en/create/#prompts
+[visual-edits]: https://github.com/Daveyuwang/framx/blob/main/eval/results/0.9.0/editing/README.md
 [paris]: https://github.com/Daveyuwang/framx/blob/main/eval/paris/README.md
 [nasa]: https://images.nasa.gov/details/KSC_69-71212-sRGB
 [buckley]: https://www.scottbuckley.com.au/library/born-of-the-sky/
