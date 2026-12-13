@@ -27,7 +27,7 @@ The editor uses the layout that transcript editors share: script on the left, pi
 | Side panel | Assistant, Settings, Checks | A fourth tab without a job of its own |
 
 - **A control sits beside the thing it changes.** The transport is on the timeline bar, on the editor's column grid, so the play button stays centred under the picture.
-- **One violet button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
+- **One blue button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
 - **New controls go into an existing region.** A new setting becomes a row in a Settings section, or a new section when none fits.
 - **Centre each page around its task.** The library uses up to 1180px. New clip pairs the brief with output settings in 1120px, stacking them at 900px. Use 760px for lists and 640px of content for the review card. Give the page a single heading.
 
@@ -66,7 +66,8 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 | `--hover` | Hover fills |
 | `--line`, `--line-strong` | Dividers between regions and rows, and the borders of controls |
 | `--ink`, `--muted`, `--faint` | Primary text, secondary text and the quietest text |
-| `--violet`, `--violet-hover`, `--violet-soft`, `--violet-line`, `--violet-text` | Choice, the action that commits, focus, links, progress and the video track |
+| `--accent`, `--accent-hover`, `--accent-soft`, `--accent-line`, `--accent-text` | Selection, primary actions, focus, links and progress |
+| `--video-track`, `--video-edge`, `--video-selected`, `--title-track` | Video clips, their leading edge and selection fill, and title cards |
 | `--green`, `--green-text`, `--green-soft` | Sound tracks, done and ready |
 | `--amber`, `--red` and their `-soft` fills | Unsure and warnings, errors |
 | `--stage`, `--on-stage`, `--stage-muted` | Picture backing and legible player overlays in both themes |
@@ -74,13 +75,13 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 | `--sun`, `--far`, `--near`, `--lake`, `--ridge` | Original day and night landscape artwork, scoped to each illustration |
 | `--mini-accent`, `--mini-audio`, `--mini-playhead` | Track samples in the fixed appearance previews |
 
-- **One accent.** Violet marks what is chosen, the action that commits, focus and progress. No surface turns violet for decoration.
-- **Tracks keep their colours.** Video is violet, text over the video is the violet wash, captions are grey and every sound track is green, in every state.
+- **One accent.** Use blue for selections, primary actions, focus and progress. Keep surfaces neutral.
+- **Tracks keep their colours.** Video is blue, titles use a blue tint, captions are grey and sound tracks are green in both themes.
 - **One shadow.** `--pop` belongs to layers that float over content: the word menu, toasts and the status chip. Panels, rows and buttons stay flat.
 - **One typeface.** Inter, on whole-pixel sizes from 10 to 28px: 14px body, 13px labels, 15px script words. Memory and Settings use 15px body text, 16px rule titles and 13–14px secondary information. Every time, length and count uses tabular numerals (`.num`).
 - **Radii follow size.** 4px for blocks on tracks and word highlights, 6px (`--r-sm`) for rows and options, 8px (`--r`) for controls, panels and menus.
 - **Controls are 32px tall**, small ones 26px, row tools 22px.
-- **Text contrast is at least 4.5:1** against its own background. `--faint` passes on `--bg`, `--panel` and `--raised` only. On `--hover` or `--violet-soft`, use `--ink` or `--violet-text`.
+- **Text contrast is at least 4.5:1** against its own background. `--faint` passes on `--bg`, `--panel` and `--raised` only. On `--hover` or `--accent-soft`, use `--ink` or `--accent-text`.
 - **New values become tokens.** Add the token to `:root` and a line to this page. Do not write a new colour, radius or shadow at the point of use.
 
 ## Words
@@ -105,7 +106,7 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 
 ## Keyboard, touch and narrow screens
 
-- **Everything works from the keyboard**, word-level editing included. Tab order follows reading order, and `:focus-visible` draws a 2px `--violet-text` outline.
+- **Everything works from the keyboard**, word-level editing included. Tab order follows reading order, and `:focus-visible` draws a 2px `--accent-text` outline.
 - **Focus stays with the thing acted on.** A moved row keeps focus on its Move button, Remove leaves focus on Restore, and Escape closes a menu and returns focus to its word.
 - **Native elements come first**: `button`, `select`, `details`, `input type=range`. ARIA roles are for patterns without a native element, such as the tabs.
 - **Shortcuts mirror visible controls.** Space toggles playback. Arrows step one second (a thirtieth with Shift). Use `[` and `]` for adjacent cuts and F for focus view. Escape leaves focus view. Cmd+Z and Shift+Cmd+Z undo and redo. Cmd+Enter sends to the agent.
@@ -118,7 +119,7 @@ After a render the agent shows a card in its chat ([`review-card.html`](../src/f
 
 - **One clip per card.** It answers three questions in order: what was made (picture, name, purpose, length, shape), whether it is ready (checks passed, or up to three issues with their times), and what to do next.
 - **Two actions.** **Open in editor** is the primary one and **Done reviewing** ends the review. The card never edits. Editing happens in the app.
-- **The host owns the structure, framx owns the accent.** Surfaces, borders, text colours, the radius and the font come from the host's style variables, with framx's values as fallbacks, so the card follows the host's light and dark themes. The violet action, the focus ring and the dark stage behind the picture are framx's in every host.
+- **The host owns the structure, framx owns the accent.** Surfaces, borders, text colours, the radius and the font come from the host's style variables, with framx's values as fallbacks, so the card follows the host's light and dark themes. The blue action, the focus ring and the dark stage behind the picture are framx's in every host.
 - **It fits a chat column from 320px.** Give the landscape picture the full width. A portrait picture stands beside its text.
 - **No inner scrolling, tabs or nested cards.** What does not fit goes to the editor ("and 2 more in the editor").
 - **Seek from the card.** Hover to preview. Click to pin a time or use the strip with arrow keys, Home and End. Escape clears it. Enter opens at the selected time. A timed issue selects its own moment.
@@ -152,7 +153,7 @@ Before:
 
 After, in a running app (see the recipes in [`.claude/skills/verify-framx/features`](../.claude/skills/verify-framx/features/README.md)):
 
-- At rest, the screen shows its content and one violet button, and nothing new competes with them.
+- At rest, the screen shows its content and one blue button, and nothing new competes with them.
 - Every state the change touches is drawn: empty, loading, unsaved, saving, failed, agent waiting, removed, selected, playing.
 - With the keyboard alone, the control can be reached and used, and focus lands where the next key press is useful.
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
@@ -182,4 +183,4 @@ The patterns follow shipped products and platform guidance.
 
 ## Proposed edit
 
-Assistant keeps protections collapsed with the active choices in the summary. The proposal dialog owns the player and the single violet **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.
+Assistant keeps protections collapsed with the active choices in the summary. The proposal dialog owns the player and the single blue **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.

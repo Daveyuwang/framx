@@ -57,9 +57,9 @@ with tempfile.TemporaryDirectory() as folder:
       const issues = [];
       for (const [fg, bgs] of Object.entries({
         ink:["bg","panel","raised","hover","cc"], muted:["bg","panel","raised","hover"],
-        faint:["bg","panel","raised"], "violet-text":["bg","panel","raised","hover","violet-soft"],
+        faint:["bg","panel","raised"], "accent-text":["bg","panel","raised","hover","accent-soft"],
         amber:["bg","panel","amber-soft"], red:["bg","panel","red-soft"], "green-text":["panel","green-soft"],
-        "on-stage":["stage","violet","violet-hover"], "stage-muted":["stage"],
+        "on-stage":["stage","accent","accent-hover","video-track","video-selected","title-track"], "stage-muted":["stage"],
       })) for (const bg of bgs) {
         const [a,b] = [luminance(fg),luminance(bg)].sort((a,b) => a-b);
         if (!((b + .05)/(a + .05) >= 4.5)) issues.push([fg,bg,(b + .05)/(a + .05)]);

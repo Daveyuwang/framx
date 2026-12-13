@@ -7,23 +7,23 @@
 <title>framx Review</title>
 <style>
   /* The card takes the host's colours and type where the host sends them, and framx's own otherwise.
-     The violet and the dark stage behind the picture are framx's in every host. */
+     The blue accent and the dark stage behind the picture are framx's in every host. */
   :root {
     color-scheme: light dark;
-    --fx-surface: #1A1B1F; --fx-line: #2A2B32; --fx-line-strong: #383944;
-    --fx-ink: #E6E6EA; --fx-muted: #A0A0AA; --fx-faint: #8A8A95;
-    --fx-ok: #6FD3A8; --fx-warn: #F2B64A; --fx-bad: #FF8178; --fx-accent-text: #B9A9FF;
+    --fx-surface: #1A1E22; --fx-line: #30373D; --fx-line-strong: #495660;
+    --fx-ink: #F4F7F9; --fx-muted: #BBC8D0; --fx-faint: #9AA8B3;
+    --fx-ok: #6FD3A8; --fx-warn: #F2B64A; --fx-bad: #FF8178; --fx-accent-text: #9ED5FA;
   }
   :root[data-theme=light] {
-    --fx-surface: #FFFFFF; --fx-line: #E4E4E9; --fx-line-strong: #D0D0D8;
-    --fx-ink: #1B1B1F; --fx-muted: #5F5F6B; --fx-faint: #6E6E7A;
-    --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #5B3FD9;
+    --fx-surface: #FFFFFF; --fx-line: #D9E1E6; --fx-line-strong: #B7C6D0;
+    --fx-ink: #19242C; --fx-muted: #495965; --fx-faint: #586572;
+    --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #154F80;
   }
   @media (prefers-color-scheme: light) {
     :root:not([data-theme]) {
-      --fx-surface: #FFFFFF; --fx-line: #E4E4E9; --fx-line-strong: #D0D0D8;
-      --fx-ink: #1B1B1F; --fx-muted: #5F5F6B; --fx-faint: #6E6E7A;
-      --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #5B3FD9;
+      --fx-surface: #FFFFFF; --fx-line: #D9E1E6; --fx-line-strong: #B7C6D0;
+      --fx-ink: #19242C; --fx-muted: #495965; --fx-faint: #586572;
+      --fx-ok: #1E7A57; --fx-warn: #8A5A00; --fx-bad: #B93A2E; --fx-accent-text: #154F80;
     }
   }
   :root {
@@ -37,7 +37,7 @@
     --warn: var(--color-border-warning, var(--fx-warn));
     --bad: var(--color-text-danger, var(--fx-bad));
     --hover: color-mix(in srgb, var(--ink) 7%, transparent);
-    --accent: #7556F5; --accent-hover: #6A4BE8; --accent-text: var(--fx-accent-text);
+    --accent: #21679B; --accent-hover: #1A537F; --accent-text: var(--fx-accent-text);
     --stage: #0C0D0F;
     --r: var(--border-radius-md, 8px);
     --small: var(--font-text-xs-size, 12px);
@@ -96,7 +96,7 @@
   .media:not(.map) .mark { bottom: 0; top: 0; }
   .media:not(.map) .head { bottom: -1px; top: -1px; background: #fff; box-shadow: 0 0 0 1px #0c0d0f; }
   .media.pinned .head { background: #fff; box-shadow: 0 0 0 2px var(--accent); }
-  .media.pinned .time { opacity: 1; background: #211b39; }
+  .media.pinned .time { opacity: 1; background: #132F42; }
   .map .samples { display: none; }
   .copy-row { display: flex; gap: 6px; align-items: stretch; margin-top: 6px; }
   .copy-row input { min-width: 0; }
