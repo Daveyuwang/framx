@@ -24,6 +24,10 @@ To compare approaches before rendering, select **Show me a plan before making an
 
 ![A 12-second scene brief with planning enabled, a saved rule for short films and Codex selected](new-clip.png)
 
+Open **Video Prompts** below the description to preview up to two ways to stage the shot. Choose **Use this idea** to attach one. **Use original brief** removes it. To keep both versions, choose two clips and tick the comparison option. **A Brief** uses the original request. **B Idea** adds your choice. [Search from the terminal](tools.md#video-prompts).
+
+![A light travels from the street to a reflection over twelve seconds. The selected idea includes a visual check and a link to the source.](video-prompts.png)
+
 Planning and private review turns restrict framx tools and omit automatic full-access flags. The host controls the agent’s other tools and network access. See [available methods and tools](https://daveyuwang.github.io/framx/en/create/#method).
 
 Keep a previous delivery as a separate file if you want to [compare two versions](tools.md#compare-two-deliveries). The comparison runs locally.

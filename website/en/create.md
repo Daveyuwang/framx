@@ -10,6 +10,22 @@ Choose **New clip → Start from a description**. Name what changes on screen, w
 
 New scenes start at 12 seconds. Choose a shape or use your saved preference. Without a preference, framx uses 16:9. To see an approach before rendering, select **Show me a plan before making anything**.
 
+## Try a shot idea {#prompts}
+
+Open **Video Prompts** below your description. Try “A city street after dark. Rain in the puddles. No music.” You can follow the light across a reflection or keep a landmark in view as the street changes.
+
+1. Preview a suggestion. Each one includes a source, a sequence of actions and something to check in the export. The times can all belong to one continuous shot.
+2. Choose **Use this idea** to send it alongside your words. **Copy prompt** copies a draft for use elsewhere. **Use original brief** removes the suggestion.
+3. For a comparison, choose **2** under **How many clips** and tick the option to keep A on your original brief. Switch between **A Brief** and **B Idea** in the editor. A second clip takes extra render time.
+
+Search works on this Mac. If nothing fits, your brief stays as written. More detail about the subject or movement can narrow the search.
+
+```bash
+framx video-prompts "a rainy street after dark" --length 8 --shape 9:16
+```
+
+Agents can call `video_prompts` with the same brief, length and shape. Set `pick` to a returned ID to try the alternative. See [commands](../commands/#tools).
+
 ## Choose a method {#method}
 
 Click **Ask for a plan**. Review the proposed tools, cost and first preview. Reply in **Assistant** or find the conversation in **Library → Waiting for your reply**.

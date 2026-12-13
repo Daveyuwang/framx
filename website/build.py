@@ -138,7 +138,7 @@ def build():
     for name in ("inter.woff2", "OFL-Inter.txt"):
         shutil.copyfile(APP / "ui" / name, OUT / "assets" / name)
     screens = {}
-    for name in ("editor", "editor-light", "review-card", "agent-settings", "new-clip", "memory"):
+    for name in ("editor", "editor-light", "review-card", "agent-settings", "new-clip", "video-prompts", "memory"):
         source = HERE.parent / "docs" / f"{name}.png"
         with source.open("rb") as image:
             # Read the PNG's intrinsic dimensions so the page can reserve space before loading.

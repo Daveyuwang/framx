@@ -41,6 +41,7 @@ framx review clip.mp4
 | `snap` | `snap` | 把切点对齐到节拍或停顿。 |
 | `plan` | `plan_cuts` | 按目标时长调整剪辑方案。 |
 | `fix-words` | `fix_words` | 改正转写中的错字。 |
+| `video-prompts` | `video_prompts` | 查找镜头参考，查看时间安排和出处。 |
 | `creative-tools` | `creative_tools` | 查找适合当前镜头的创作工具。 |
 | `generate` | `generate` | 生成图片或视频片段。 |
 | `narrate` | `narrate` | 用 Mac 的系统语音合成旁白。 |

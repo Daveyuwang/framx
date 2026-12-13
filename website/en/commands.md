@@ -41,6 +41,7 @@ Prefix the first column with `framx`. Append `--help` to see options for a comma
 | `snap` | `snap` | Align cuts to beats or pauses. |
 | `plan` | `plan_cuts` | Adjust a cut list to fit a duration. |
 | `fix-words` | `fix_words` | Correct the transcript. |
+| `video-prompts` | `video_prompts` | Preview a shot idea with timing and a source. |
 | `creative-tools` | `creative_tools` | Find tools for a shot. |
 | `generate` | `generate` | Generate an image or a shot. |
 | `narrate` | `narrate` | Record a voice-over with a Mac voice. |

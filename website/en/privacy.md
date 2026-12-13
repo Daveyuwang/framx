@@ -16,6 +16,8 @@ Tool usage logs can include paths, durations and result sizes. To disable new en
 
 Your agent’s provider can receive transcripts, frames or other tool results. Review [tool access](../agents/#access) and your provider’s data terms before working with private footage. Keep local editor links private because they can contain a session key.
 
+[Video Prompts](../create/#prompts) searches a bundled library locally. It does not send the brief to GitHub. A source link opens GitHub in your browser. Starting a run shares your brief and any selected idea with your agent and saves them in the local run history.
+
 ## Check disputed speech {#speech}
 
 On macOS 26, framx can use Apple’s speech model for a second listen. An optional cloud listener can receive disputed audio, surrounding context and spelling hints. Configure `FRAMX_CLOUD_BASE_URL`, `FRAMX_CLOUD_API_KEY` and `FRAMX_CLOUD_MODEL` for an audio-capable endpoint.

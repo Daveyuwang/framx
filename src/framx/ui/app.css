@@ -541,6 +541,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .prompt-choices button { min-width: 0; flex: 1; padding: 8px 10px; height: auto; white-space: normal; line-height: 1.4;
   text-align: left; border-color: var(--line); background: transparent; font-weight: 500; color: var(--muted); }
 .prompt-choices button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
+.prompt-idea { width: 100%; }
 .prompt-sheet { display: grid; gap: 12px; line-height: 1.55; }
 .prompt-credit { display: flex; gap: 5px 12px; flex-wrap: wrap; justify-content: space-between; color: var(--muted); font-size: 12px; }
 .prompt-credit a { display: inline-flex; align-items: center; gap: 4px; }
