@@ -7,6 +7,12 @@ const isDark = () => html.dataset.theme ? html.dataset.theme === "dark" : system
 function setTheme(dark) {
   html.style.colorScheme = dark ? "dark" : "light";
   theme.setAttribute("aria-pressed", dark);
+  const source = $(".screen-editor source");
+  if (source) {
+    source.media = dark ? "not all" : "all";
+    const link = source.closest("a");
+    link.href = dark ? link.querySelector("img").src : source.srcset;
+  }
 }
 setTheme(isDark());
 system.onchange = () => setTheme(isDark());
@@ -15,6 +21,38 @@ theme.onclick = () => {
   setTheme(isDark());
   try { localStorage.setItem("framx-docs-theme", html.dataset.theme); } catch {}
 };
+
+const viewer = $("#viewer");
+const viewport = viewer.querySelector(".viewport");
+const preview = viewport.querySelector("img");
+const zoom = $("#zoom");
+function resizePreview(enlarge, x = 0.5, y = 0.5) {
+  viewport.classList.toggle("zoomed", enlarge);
+  zoom.querySelector("span").textContent = enlarge ? tr("Fit to screen","适应屏幕") : tr("Zoom in","放大查看");
+  if (enlarge) {
+    viewport.scrollTo(preview.width * x - viewport.clientWidth / 2, preview.height * y - viewport.clientHeight / 2);
+    viewport.focus({preventScroll:true});
+  }
+}
+zoom.onclick = () => resizePreview(!viewport.classList.contains("zoomed"));
+preview.onclick = e => resizePreview(!viewport.classList.contains("zoomed"), e.offsetX / preview.width, e.offsetY / preview.height);
+for (const link of document.querySelectorAll(".screen a")) {
+  const image = link.querySelector("img");
+  link.setAttribute("aria-haspopup", "dialog");
+  link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !image.naturalWidth) return;
+    event.preventDefault();
+    preview.src = image.currentSrc;
+    preview.alt = image.alt;
+    // The captures use two image pixels per CSS pixel. On a phone, open
+    // the tapped control at its original size so the label is readable.
+    preview.style.setProperty("--native-width", image.naturalWidth / 2 + "px");
+    const detail = matchMedia("(max-width: 620px)").matches;
+    const point = event.target === image ? [event.offsetX / image.width, event.offsetY / image.height] : [];
+    viewer.showModal();
+    resizePreview(detail, ...point);
+  };
+}
 
 const menu = $("#mobile");
 const nav = $("#nav");
@@ -27,7 +65,7 @@ $("#open-nav").onclick = () => {
 };
 menu.onclose = () => $("#rail").append(nav);
 matchMedia("(min-width: 861px)").onchange = e => { if (e.matches) menu.close(); };
-for (const modal of [menu, search]) {
+for (const modal of [menu, search, viewer]) {
   modal.querySelector(".close").onclick = () => modal.close();
   modal.onclick = e => {
     if (e.target !== modal) return;
@@ -97,6 +135,7 @@ function find() {
 }
 function openSearch() {
   menu.close();
+  viewer.close();
   query.value = "";
   search.showModal();
   query.focus();

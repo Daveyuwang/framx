@@ -6,6 +6,7 @@
 import json
 import re
 import shutil
+import struct
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -136,6 +137,14 @@ def build():
         shutil.copyfile(HERE / name, dest)
     for name in ("inter.woff2", "OFL-Inter.txt"):
         shutil.copyfile(APP / "ui" / name, OUT / "assets" / name)
+    screens = {}
+    for name in ("editor", "editor-light", "review-card", "agent-settings", "new-clip", "memory"):
+        source = HERE.parent / "docs" / f"{name}.png"
+        with source.open("rb") as image:
+            # Read the PNG's intrinsic dimensions so the page can reserve space before loading.
+            image.seek(16)
+            screens[name] = struct.unpack(">II", image.read(8))
+        shutil.copyfile(source, OUT / "assets" / source.name)
     for lang, pages in books.items():
         def tr(en, zh):
             return zh if lang == "zh" else en
@@ -153,7 +162,7 @@ def build():
             group = next(label for label, keys in groups if slug in keys)
             data = TEMPLATE.get_template("page.html").render(
                 lang=lang, tr=tr, page=page, pages=pages, home=home, group=group, groups=groups,
-                prefix=prefix, root=prefix+lang+"/", repo=REPO, version=VERSION,
+                prefix=prefix, root=prefix+lang+"/", repo=REPO, version=VERSION, screens=screens,
                 prev=pages[ORDER[i-1]] if i else None,
                 next=pages[ORDER[i+1]] if i+1 < len(ORDER) else None)
             write(OUT / path / "index.html", data)

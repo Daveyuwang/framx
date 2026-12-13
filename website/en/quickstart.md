@@ -15,11 +15,11 @@ framx doctor
 framx app
 ```
 
-`init` registers framx with installed agents. To see the changes first, run `framx init --dry-run`. After setup, start a new agent session. [Check the connection](../agents/#connect) if your agent is missing.
+`init` registers framx with installed agents. To see the changes first, run `framx init --dry-run`. To use framx in chat, start a new agent session after registration. [Check the connection](../agents/#connect) if your agent is missing.
 
 ## Choose a recording {#source}
 
-Before your first run, check **Settings → Agents**. The default **Full access** allows unattended tool calls. Choose **Agent permissions** to use the agent’s own permission settings.
+Before your first run, check **Settings → Agents**. The default **Full access** allows unattended tool calls. With **Agent permissions**, actions that require approval are blocked. [Choose a model and reasoning effort](../agents/#model) for new runs.
 
 Open **New clip**, click **Choose a file…** and pick a talk. Select **What is said**, **45 s** and **9:16**. If you have an idea but no footage, [start from a description](../create/) instead.
 
@@ -33,4 +33,4 @@ Choose your agent and click **Make the clip**. The first transcription downloads
 
 ## Find the result {#result}
 
-Open the finished clip from Home. By default, the movie is in `~/Movies/framx`. In **Checks**, select any flagged time and play it in context. You can [change the cut or ask for a revision](../review/) before sharing it.
+Open **Library → Recent clips** and click the thumbnail to edit. Choose **Review** for a quick preview. By default, the movie is in `~/Movies/framx`. In **Checks**, select any flagged time and play it in context. You can [change the cut or ask for a revision](../review/) before sharing it.

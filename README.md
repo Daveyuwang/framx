@@ -9,15 +9,15 @@
 
 **Edit video with your coding agent on an Apple silicon Mac.** Give your agent a recording or describe a scene. It chooses the shots and timing. framx renders the cut, checks the finished video and lets you compare revisions on an editable timeline.
 
-[**Documentation**][docs] | [**中文文档**][zh] | [Quickstart](#quickstart) | [Benchmarks](#what-framx-adds)
+[**Quickstart**](#quickstart) | [App tour][tour] | [Documentation][docs] | [中文文档][zh] | [Examples](#examples) | [Benchmarks](#what-framx-adds)
 
-![President Kennedy says “We choose to go to the Moon.” Then the Apollo 11 countdown runs, each count a giant numeral over a new shot, until the Saturn V lifts off.][liftoff]
+![The framx editor at 7.7 seconds. Four shots sit above the music waveform. In Assistant, a request to zoom in on the final reflection has Keep audio mix selected.][editor]
 
-In *Liftoff*, Claude cut 20 seconds of Apollo 11 footage to the announcer’s countdown and drew the clock in code. framx checked the captions against the recording. [NASA][nasa] supplied the public domain footage and voices. “Born of the Sky” by [Scott Buckley][buckley] is licensed under CC BY 4.0.
+*Paris after rain* in framx 0.8.3 on `main`. Four shots, 14.5 seconds, one 132 BPM score. [Light mode][light] | [How the Blender shots were made][paris]
 
 ## Quickstart
 
-This walkthrough uses the development version on `main`. You’ll need [uv](https://docs.astral.sh/uv/), Python 3.12 or later and the Xcode Command Line Tools. For the PyPI release, see [Setup][setup].
+Use [uv](https://docs.astral.sh/uv/), Python 3.12 or later and the Xcode Command Line Tools. Sign in to Claude Code, Codex or another [supported agent][models] on your Mac. These commands install the version shown above. For the PyPI release, see [Setup][setup].
 
 ```bash
 uv tool install git+https://github.com/Daveyuwang/framx@main
@@ -26,39 +26,40 @@ framx doctor
 framx app
 ```
 
-Choose a signed-in agent such as Claude Code or Codex. In **Settings → Agents**, you can pick a [model and reasoning effort][models]. To limit the default full tool access, switch **Tool access** to **Agent permissions**.
-
-In **New clip**, choose a recording of a talk and select **What is said**. Set the length to **45 s** and the shape to **9:16**. Try this brief.
+1. In **Settings → Agents**, choose your [model and reasoning effort][models]. **Full access** lets the agent run tools without asking. Choose **Agent permissions** to block actions that require approval.
+2. Open **New clip → Choose a file…** and pick a recorded talk. Select **What is said**, **45 s** and **9:16**.
+3. Describe the cut and click **Make the clip**. Try a request like this.
 
 > Open with the speaker’s strongest claim. Keep the example that backs it up, skip the introductions and add captions.
 
-Click **Make the clip**. The first transcription downloads a speech model (about 1.6 GB). New clips go to `~/Movies/framx`.
+The first transcription downloads a speech model of about 1.6 GB. Open the result in **Library**. By default, framx saves the movie in `~/Movies/framx`. No recording? [Start from a description][description] and ask for a plan first.
 
-## Review the result
+## Review the cut
 
-Open the clip from the library or a [review card in chat][card]. In **Checks**, jump to a flagged moment to hear a clipped word or inspect a mistimed caption. Click a word in the transcript to adjust the cut.
+Choose **Review** in the library or open a [review card in chat][card]. Click the filmstrip to pin a moment. **Open in editor** takes you there.
 
-If the captions cover the speaker’s name, ask **Assistant** to move them up. Select **Keep the audio mix** to preserve the sound. Compare [**Before** and **After**][revisions] before accepting the change. If framx can’t verify that the mix stayed the same, it blocks acceptance.
+<img src="https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/review-card.png" width="638" alt="Paris after rain in the local review card, paused at 3.3 seconds with checks passed.">
 
-Your agent can learn from edits you repeat. In [**Memory**][memory], inspect the reviews behind a suggested rule, keep it or dismiss it.
+- **Check the render.** Play a flagged moment in **Checks**. Click a word in the transcript to correct a caption or adjust the cut.
+- **Protect the mix.** To reframe a shot without changing the sound, select **Assistant → Protect parts of the edit → Keep the audio mix**. Compare [Before and After][revisions]. If framx can’t verify the mix, it blocks acceptance.
+- **Reuse an edit.** Your agent can learn from repeated changes. In [Memory][memory], see which reviews support a rule, pause it or edit its wording.
 
 ## What framx adds
 
 | Task | Result |
 | --- | --- |
-| [Edit eight briefs with Claude Code][agent-bench] | With framx 0.4.0, Sonnet 5.5 finished faster and used fewer input tokens in 15 of 18 paired runs. Both setups delivered all 18 clips at the requested size and length. |
-| [Revise the Paris cut three times][paris-bench] | Reusing unchanged streams cut median proposal time from 12.21 to 8.91 seconds. Decoded picture and sound matched in all nine pairs. The guard blocked all six attempts that also restored a deleted title. |
-| [Check 12 revisions with Codex][review-bench] | Codex with FFmpeg and Python scored 12/12. Adding a framx report also scored 12/12. Both located all six faults. |
+| [Edit eight held-out briefs with Claude Code][agent-bench] | With framx 0.4.0, Sonnet 5.5 finished faster and used fewer input tokens in 15 of 18 paired runs. Both setups delivered all 18 clips at the requested size and length. |
+| [Revise the Paris cut three times][paris-bench] | Reusing unchanged video or audio cut the median time for all three proposals from 12.21 to 8.91 seconds. Decoded picture and sound matched in all nine pairs. The guard blocked all six attempts that also restored a deleted title. |
+| [Check 12 revisions with Codex][review-bench] | Codex with FFmpeg and Python scored 12/12, both with and without a framx report. Both setups located all six faults. |
 
 These tests measure delivery, revision time and error detection. They leave creative preference open. [Reproduce the results and inspect the ablations][benchmarks].
 
-## Generate pictures and shots
+## Examples
 
-![A cherry tree on a hill passes from snow to blossom, to full leaf, to red leaves and back to snow, while a marker travels around a year dial and the month’s name changes.][year]
-
-In *One year*, Claude used [framx generate][generation] with Seedream 5.5 and Seedance 2.5 to make four seasonal views of a tree and the shots between them. It drew the dial in code and gave each month two beats of “Wildflowers” by [Scott Buckley][wildflowers] (CC BY 4.0). The loop lasts 14 seconds.
-
-To try your own idea, choose [**Start from a description**][description]. For a local 3D example, see how [a Paris street folds overhead in Blender][paris].
+| Watch | How it was cut |
+| --- | --- |
+| [Liftoff, 20 seconds][liftoff] | Claude timed public domain [NASA][nasa] footage to the Apollo 11 countdown. framx checked the captions. Music by Scott Buckley, [Born of the Sky][buckley] (CC BY 4.0). |
+| [One year, 14 seconds][year] | A tree cycles through four seasons, with two beats for each month. [Generated shots][generation] by Seedream 5.5 and Seedance 2.5. Music by Scott Buckley, [Wildflowers][wildflowers] (CC BY 4.0). |
 
 ## Documentation
 
@@ -70,6 +71,8 @@ To try your own idea, choose [**Start from a description**][description]. For a 
 | [Architecture][architecture] | See how framx renders a clip and checks the result. |
 | [Benchmarks][benchmarks] | Explore the [agent comparison][agent-bench], [revision tests][revision-tests] and [memory evaluation][memory-tests]. |
 
+[editor]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/editor.png
+[light]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/editor-light.png
 [docs]: https://daveyuwang.github.io/framx/en/
 [zh]: https://daveyuwang.github.io/framx/zh/
 [liftoff]: https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/liftoff.webp
@@ -90,6 +93,7 @@ To try your own idea, choose [**Start from a description**][description]. For a 
 [revision-tests]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#saved-revisions
 [memory-tests]: https://github.com/Daveyuwang/framx/blob/main/eval/README.md#review-memory
 [agent]: https://github.com/Daveyuwang/framx/blob/main/AGENT_SETUP.md
+[tour]: https://github.com/Daveyuwang/framx/blob/main/docs/README.md
 [guide]: https://daveyuwang.github.io/framx/en/cut/
 [setup]: https://github.com/Daveyuwang/framx/blob/main/docs/setup.md
 [tools]: https://daveyuwang.github.io/framx/en/commands/

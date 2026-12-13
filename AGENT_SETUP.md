@@ -14,11 +14,11 @@ command -v uv
 ## 2. Install
 
 ```bash
-uv tool install framx
+uv tool install git+https://github.com/Daveyuwang/framx@main
 framx --version
 ```
 
-If framx is already installed, run `uv tool upgrade framx` instead. If `framx` is not found afterwards, use `~/.local/bin/framx` for the rest of these steps.
+The command above matches the guides on `main`. If the user wants the PyPI release, use `uv tool install framx` for a new installation or `uv tool upgrade framx` for an existing PyPI installation. If `framx` is not found afterwards, use `~/.local/bin/framx` for the rest of these steps.
 
 ## 3. Register it with your harness
 

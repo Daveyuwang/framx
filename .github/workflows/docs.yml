@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - website/**
+      - docs/*.png
       - src/framx/__init__.py
       - src/framx/ui/inter.woff2
       - src/framx/ui/OFL-Inter.txt
@@ -11,6 +12,7 @@ on:
   pull_request:
     paths:
       - website/**
+      - docs/*.png
       - .github/workflows/docs.yml
   workflow_dispatch:
 

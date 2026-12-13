@@ -4,15 +4,15 @@
 
 ## 写一段能拍出来的描述 {#idea}
 
-点 **New clip → Start from a description**。例如，想做一条书店开业短片，可以这样写。
+点 **New clip → Start from a description**。以雨后的巴黎街景为例，写清楚镜头位置、画面变化和收尾方式。
 
-> 12 秒，镜头对着桌上的一本书。书页翻开，纸做的街巷从中间立起来。让红色招牌一直留在画面里，最后推近到店名。只用本机工具，先给我看低清预览。
+> 雨刚停，镜头贴着街面往前看。对面的街道沿屋顶翻过来，直到遮住天空。机位先别动，最后切到水洼里的庭院倒影。
 
-默认时长是 12 秒。画幅优先沿用已保存的偏好，没有偏好时用 16:9。做竖屏视频时，可以直接选 9:16。
+新场景默认 12 秒。画幅沿用已保存的偏好，没有偏好时用 16:9。想先商量拍法，就勾选 **Show me a plan before making anything**。
 
 ## 先看做法，再决定是否开工 {#method}
 
-勾选 **Show me a plan before making anything**，点 **Ask for a plan**。看完不同做法后，在 **Assistant** 里回复。离开页面后，可以从首页的 **Waiting for your reply** 找回对话。
+点 **Ask for a plan**。看方案时，先确认要用哪些工具、是否收费、第一版准备让你看什么。在 **Assistant** 里回复，离开页面后也能从 **Library → Waiting for your reply** 找回对话。
 
 | 想做什么 | 怎么提要求 |
 | --- | --- |
@@ -23,7 +23,7 @@
 ## 看看本机能用什么 {#tools}
 
 ```bash
-framx creative-tools "用 Blender 做纸雕街景"
+framx creative-tools "用 Blender 做一条从屋顶翻过来的巴黎街道"
 framx doctor --creative
 ```
 
@@ -31,4 +31,6 @@ framx doctor --creative
 
 ## 怎么看预览 {#preview}
 
-先看开头和结尾，再看动作最快的地方。如果招牌突然移位，告诉智能体具体是第几秒。修改后[对照两版画面](../review/#compare)，确认无误再采用。
+先看开头和结尾，再看动作最快的地方。如果屋檐突然跳了一下，告诉智能体是第几秒，哪一部分应该保持不动。修改后[对照两版画面](../review/#compare)，确认无误再采用。
+
+可以用下面的 12 秒示意动画试试。拖动播放头，找到帆船经过太阳正下方的那一刻，再连起来播放，看看在哪里切镜头最自然。

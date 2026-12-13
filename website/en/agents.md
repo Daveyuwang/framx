@@ -20,7 +20,7 @@ In **Settings → Agents**, click **Check again**. Expand a row and open **Conne
 2. Select a preset. For a new model, choose **Add model…**, enter its exact ID and select **Add and use**. OpenCode expects `provider/model`.
 3. Choose a **Reasoning effort** supported by the model. Claude Code and Codex default to `xhigh`. With **Auto**, the agent decides the effort.
 
-For **Model**, **Auto** uses the opening session’s model if available, then the agent’s own configuration. Changes apply to new runs. Your provider checks model access at launch.
+For **Model**, **Auto** uses the opening session’s model if available, then the agent’s own configuration. New runs use your changes. Existing conversations keep their choices. Your provider checks model access at launch.
 
 ## Inspect settings from a terminal {#settings}
 
@@ -35,4 +35,4 @@ An agent can also use the `settings` MCP tool from the parent conversation. Edit
 
 ## Set tool access {#access}
 
-Under **Tool access**, **Full access** lets unattended runs use the shell, downloads and connected tools without approval. Choose **Agent permissions** to follow the agent’s own policy. Check [what leaves your Mac](../privacy/) before using private footage.
+Under **Tool access**, **Full access** lets unattended runs use the shell, downloads and connected tools without approval. With **Agent permissions**, the agent’s own policy applies. Actions that require approval are blocked during an unattended run. Check [what leaves your Mac](../privacy/) before using private footage.

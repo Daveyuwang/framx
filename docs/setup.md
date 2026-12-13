@@ -1,20 +1,35 @@
 # Setup and integrations
 
-[Project home](../README.md) · [Agent-led installation](../AGENT_SETUP.md) · [Editing guide](README.md)
+[Project home](../README.md) | [Agent-led installation](../AGENT_SETUP.md) | [Editing guide](README.md)
 
 ## Install on a Mac
 
 framx uses Apple silicon, Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Install the Xcode Command Line Tools with `xcode-select --install` if needed. framx compiles its Apple Vision helpers on first use and ships a copy of FFmpeg.
 
+To match the screenshots and commands in these guides, install from `main`. Sign in to the agent you want to use through its CLI.
+
 ```bash
-uv tool install framx
+uv tool install git+https://github.com/Daveyuwang/framx@main
 framx init
 framx doctor
+framx app
 ```
 
-Use `uv tool upgrade framx` for an existing installation. To try the development version, use `uv tool install git+https://github.com/Daveyuwang/framx`, or `uv tool install .` from a clone. Some timeline features in the repository documentation are available first in the development version.
+For the published release, replace the first line with `uv tool install framx`. Update a PyPI install with `uv tool upgrade framx`. To run your checkout, install with `uv tool install .` from its root. Use `framx --version` to check which version you’re running.
 
-To let `search` find shots by what they show, install the optional `visual` extra: `uv tool install 'framx[visual]'`. Its first use downloads Google's SigLIP 2 model (about 1.5 GB), which then runs on this Mac. Indexing then also reads a few pictures of each shot: up to about half a minute for ten minutes of 1080p H.264, and longer for AV1. A video indexed before the extra was installed reads them on its first search. With the extra, `framx doctor` adds a picture model line that says whether the model is downloaded.
+### Optional visual search
+
+To find shots by what they show, install the `visual` extra. Use this command in place of the first install command above.
+
+```bash
+uv tool install 'framx[visual] @ git+https://github.com/Daveyuwang/framx@main'
+```
+
+For PyPI, use `uv tool install 'framx[visual]'`. The first visual search or index downloads Google’s SigLIP 2 model (about 1.5 GB). Run `framx doctor` to check whether the model is ready.
+
+Indexing samples several frames per shot. Allow up to half a minute extra for ten minutes of 1080p H.264, and longer for AV1. For previously indexed videos, the first visual search fills in the missing frames.
+
+### Speech and privacy
 
 The first speech index downloads Whisper large-v3-turbo (about 1.6 GB). After that, local transcription, rendering and checks work offline. The agent’s model provider still receives the material you share through its tools, such as transcripts or frames. A second independent listen for disputed captions uses Apple’s speech model on macOS 26. On earlier macOS, disputed lines remain flagged unless you configure a [cloud listener](#cloud-listener).
 

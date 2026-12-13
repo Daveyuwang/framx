@@ -15,11 +15,11 @@ framx doctor
 framx app
 ```
 
-`init` 会为本机已安装的智能体配置 framx。如果只想预览配置变更，先运行 `framx init --dry-run`。配置好后新开一次对话。如果列表里找不到智能体，请[检查连接](../agents/#connect)。
+`init` 会为本机已安装的智能体配置 framx。如果只想预览配置变更，先运行 `framx init --dry-run`。想在聊天里剪片，配置好后新开一次对话。如果列表里找不到智能体，请[检查连接](../agents/#connect)。
 
 ## 选一段有对白的素材 {#source}
 
-先到 **Settings → Agents** 看一下工具权限。默认的 **Full access** 允许智能体直接调用工具。想沿用智能体原本的授权设置，就把 **Tool access** 改成 **Agent permissions**。
+先到 **Settings → Agents** 看一下工具权限。默认的 **Full access** 允许智能体直接调用工具。如果改为 **Agent permissions**，需要你批准的操作会被拦下。你还可以[指定模型和推理强度](../agents/#model)。
 
 点 **New clip → Choose a file…** 导入视频。按说话内容来剪，选 **What is said**。时长选 **45 s**，画幅选 **9:16**。手头没有素材也可以[从一个想法开始](../create/)。
 
@@ -33,4 +33,4 @@ framx app
 
 ## 找到成片 {#result}
 
-回到首页点开刚剪好的视频。成片默认保存在 `~/Movies/framx`。如果 **Checks** 里有提示，点时间码，再播放前后几秒。发现问题可以[自己改，或让智能体再剪一版](../review/)。
+在 **Library → Recent clips** 找到成片。点缩略图进入编辑器，点 **Review** 快速审片。成片默认保存在 `~/Movies/framx`。如果 **Checks** 里有提示，点时间码，再播放前后几秒。发现问题可以[自己改，或让智能体再剪一版](../review/)。

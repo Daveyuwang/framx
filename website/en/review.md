@@ -4,9 +4,11 @@ Check the rendered movie, ask for a focused change and compare the result before
 
 ## Open at a specific moment {#open}
 
-Choose **Review** on a clip in the library. In a chat that supports MCP Apps, you can also open the review card. Click the filmstrip to pin a time, then choose **Open in editor**. With the filmstrip focused, use the arrow keys to move and Enter to open.
+Choose **Review** in **Library**, or open the card in a chat that supports MCP Apps. The local card previews the rendered movie. Chat cards show sampled frames.
 
-To reopen a closed editor, choose **Open in editor** again. A browser may open a second tab. Your unsaved changes stay in the first tab. [If the button doesn’t open a window](../help/#browser), use the fallback link.
+1. Click the filmstrip or a timestamped finding to pin a moment. Click the same finding again to clear it.
+2. Choose **Open in editor**. With the filmstrip focused, the arrow keys step between samples, Enter opens the editor and Escape clears the pin.
+3. If you closed the editor, open it again from the card. If your browser opens a second tab, unsaved changes stay in the first one. [Use the fallback link](../help/#browser) if no window appears.
 
 ## Check a flagged cut {#checks}
 
@@ -21,7 +23,7 @@ In **Assistant**, open **Protect parts of the edit** before sending your request
 | Request | Select |
 | --- | --- |
 | Remove the hiss without changing the image. | **Keep the picture** |
-| Replace the closing title without changing the sound. | **Keep the audio mix** |
+| Zoom in on the last reflection and keep the original sound. | **Keep the audio mix** |
 | Also allow shortening the beginning or end. | **Allow trims at either end** to check the retained portion. |
 
 If you’ve already made changes, framx compares the proposal with a private render of your draft.

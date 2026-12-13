@@ -6,13 +6,13 @@ Describe a shot, set its length and choose how much freedom to give your agent. 
 
 Choose **New clip → Start from a description**. Name what changes on screen, what stays fixed and how the shot ends.
 
-> Make a 12-second shot of a paper city unfolding on a desk. Keep the red tram in view as the buildings rise. End on the tram crossing a bridge. Use local tools only.
+> After the rain, a Paris street folds over the rooftops. Hold the camera at street level until the sky disappears. End on the courtyard reflected in a puddle.
 
-The starting length is 12 seconds. A saved shape can override the usual 16:9. Set the shape explicitly for a vertical clip.
+New scenes start at 12 seconds. Choose a shape or use your saved preference. Without a preference, framx uses 16:9. To see an approach before rendering, select **Show me a plan before making anything**.
 
 ## Choose a method {#method}
 
-Select **Show me a plan before making anything** and click **Ask for a plan**. Compare the options before the agent starts. Reply in **Assistant** or reopen **Waiting for your reply** on Home.
+Click **Ask for a plan**. Review the proposed tools, cost and first preview. Reply in **Assistant** or find the conversation in **Library → Waiting for your reply**.
 
 | Material | Approach |
 | --- | --- |
@@ -23,7 +23,7 @@ Select **Show me a plan before making anything** and click **Ask for a plan**. C
 ## Check available tools {#tools}
 
 ```bash
-framx creative-tools "a miniature city in Blender"
+framx creative-tools "a Paris street folding overhead in Blender"
 framx doctor --creative
 ```
 
@@ -31,4 +31,6 @@ Discovery lists tools and possible sources without launching Blender or download
 
 ## Review the preview {#preview}
 
-Watch the first and last frames, then the moment of fastest motion. If a landmark drifts, name the time and ask for a correction. [Compare the next version](../review/#compare) before accepting it.
+Watch the first and last frames, then the moment of fastest motion. If a rooftop jumps between frames, give the agent the time and describe what should stay still. [Compare revisions](../review/#compare) before accepting.
+
+Try scrubbing this 12-second illustration. Find the moment the sailboat passes under the sun, then play through it to check the timing.

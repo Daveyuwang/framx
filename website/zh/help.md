@@ -19,7 +19,7 @@ framx doctor
 
 ## 点了 Open in editor 没反应 {#browser}
 
-点 **Open in browser**，或复制卡片里的地址，在同一台 Mac 的浏览器里打开。页面过期时，运行 `framx app`，从片库重新打开。知道成片路径的话，也可以把下面的路径换成自己的文件，直接打开。
+点 **Open in browser**，或复制卡片里的地址，在同一台 Mac 的浏览器里打开。地址里带有会话密钥，请勿转发。页面过期时，运行 `framx app`，从 **Library** 重新打开。知道成片路径的话，也可以把下面的路径换成自己的文件，直接打开。
 
 ```bash
 framx review "/成片目录/访谈精剪.mp4"

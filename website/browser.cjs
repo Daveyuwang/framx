@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const dist = path.join(__dirname, "dist");
-const mime = { ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".woff2":"font/woff2", ".svg":"image/svg+xml" };
+const mime = { ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".woff2":"font/woff2", ".svg":"image/svg+xml", ".png":"image/png" };
 const server = http.createServer((req, res) => {
   const file = path.resolve(dist, req.url.slice("/framx/".length) + (req.url.endsWith("/") ? "index.html" : ""));
   if (!req.url.startsWith("/framx/") || !file.startsWith(dist+path.sep) || !fs.existsSync(file)) {
@@ -36,6 +36,12 @@ async function test(browser, origin) {
       await page.evaluate(() => document.fonts.ready);
       assert.equal(await page.locator("h1").count(), 1);
       assert.equal(await page.locator("#nav [aria-current]").evaluate(n => n.href), url);
+      for (const img of await page.locator(".screen img").all()) {
+        await img.scrollIntoViewIfNeeded();
+        await img.evaluate(el => el.decode());
+        assert.ok(await img.evaluate(el => el.alt && el.naturalWidth === +el.getAttribute("width")
+          && el.naturalHeight === +el.getAttribute("height") && el.currentSrc === el.closest("a").href));
+      }
       for (const width of [1440,1024,768,390,320]) {
         await page.setViewportSize({width,height:810});
         const overflow = await page.evaluate(() => [...document.querySelectorAll("html,main,article,section,pre,td,.bar,.tasks a")]
@@ -47,16 +53,39 @@ async function test(browser, origin) {
   console.log(slugs.length*2 + " pages checked at five widths.");
 
   await page.goto(root+"zh/");
+  const screen = page.locator(".screen a");
+  const viewer = page.locator("#viewer");
+  const thumbnail = screen.locator("img");
+  await thumbnail.evaluate(img => img.decode());
+  const dimensions = await thumbnail.boundingBox();
+  await thumbnail.tap({position:{x:Math.floor(dimensions.width*0.92), y:50}});
+  await viewer.waitFor();
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor-light.png"));
+  const viewport = viewer.locator(".viewport");
+  assert.ok(await viewport.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollLeft > 0.8 * (el.scrollWidth - el.clientWidth)));
+  await page.locator("#zoom").tap();
+  assert.ok(await viewport.evaluate(el => el.scrollWidth === el.clientWidth));
+  await viewer.locator(".close").tap();
+  await page.locator("#theme").tap();
+  await page.waitForFunction(() => document.querySelector(".screen img").currentSrc.endsWith("/editor.png"));
+  await screen.press("Enter");
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor.png"));
+  await page.keyboard.press("Escape");
+  assert.ok(await screen.evaluate(el => el === document.activeElement));
+  await page.locator("#theme").tap();
+
+  await page.goto(root+"zh/create/#preview");
+  const start = await page.evaluate(() => scrollY);
   const cdp = await page.context().newCDPSession(page);
   const box = await page.locator("#seek").boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   for (let dy = 0; dy <= 150; dy += 15) {
     await cdp.send("Input.dispatchTouchEvent", {
-      type: dy ? "touchMove" : "touchStart", touchPoints:[{x, y:y-dy}],
+      type: dy ? "touchMove" : "touchStart", touchPoints:[{x, y:y+dy}],
     });
   }
   await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
-  await page.waitForFunction(() => scrollY > 20);
+  await page.waitForFunction(initial => scrollY < initial - 20, start);
   await cdp.detach();
   await page.locator("#open-nav").tap();
   await page.locator('#mobile [href$="review/"]').tap();
@@ -123,7 +152,7 @@ async function test(browser, origin) {
     await page.waitForURL(root+lang+"/commands/#cmd-"+name);
     await page.setViewportSize({width:320,height:620});
   }
-  await page.goto(root+"en/");
+  await page.goto(root+"en/create/#preview");
   await page.locator("#play").click();
   await page.waitForFunction(() => document.querySelector("#seek").valueAsNumber > 4.1);
   await page.locator("#play").click();
@@ -135,7 +164,7 @@ async function test(browser, origin) {
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#search").isVisible(),false);
   assert.deepEqual(errors, []);
-  console.log("Navigation, theme, language, keyboard search, clipboard and player passed.");
+  console.log("Navigation, theme, language, keyboard search, clipboard, screenshots and player passed.");
 }
 
 (async () => {

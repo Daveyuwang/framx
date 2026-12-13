@@ -19,7 +19,7 @@ Sign in through the agent’s CLI, run `framx init` and open a new conversation.
 
 ## Open in editor does nothing {#browser}
 
-Choose **Open in browser** or copy the address into a browser on the same Mac. If the session expired, run `framx app` and reopen the clip from the library. To open a render directly, replace the path below with your file.
+Choose **Open in browser** or copy the address into a browser on the same Mac. Keep the link private. It contains a session key. If the session expired, run `framx app` and reopen the clip in **Library**. To open a render directly, replace the path below with your file.
 
 ```bash
 framx review "/path/to/clip.mp4"

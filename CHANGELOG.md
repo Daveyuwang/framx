@@ -2,7 +2,8 @@
 
 ## 0.8.3 (unreleased)
 
-- Read the [English](https://daveyuwang.github.io/framx/en/) or [Chinese](https://daveyuwang.github.io/framx/zh/) guides. Search by task or command and switch languages without losing your place.
+- Read the [English](https://daveyuwang.github.io/framx/en/) or [Chinese](https://daveyuwang.github.io/framx/zh/) guides. Explore the editor, review card, Memory and agent settings in full-size screenshots. Search by task or command and switch languages without losing your place.
+- Pin a timestamped finding on a review card to open the editor at that moment. Click the finding again to clear the selection.
 - Choose the model and reasoning effort for each agent in Settings. Save a custom model ID for future runs or return to Auto. Existing conversations keep their choices.
 - Agents can read and update preferences with `settings`, inspect saved page state, open a specific panel and pause or restore Memory items. Model and permission changes stay outside editing runs.
 - Agent status shows versioned Claude presets and puts technical information under Connection details. Rows expand and collapse with a short transition that respects reduced motion.

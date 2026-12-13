@@ -22,7 +22,7 @@ framx doctor
 2. 在 **Model** 中选模型。新模型还没列出来时，点 **Add model…**，粘贴完整 ID，再点 **Add and use**。OpenCode 使用 `提供商/模型` 的格式。
 3. 在 **Reasoning effort** 里选推理强度。Claude Code 和 Codex 默认用 `xhigh`。选 **Auto** 则交给智能体决定。
 
-模型也有 **Auto**。它优先沿用打开 framx 的那次会话所用的模型，其次读取智能体自己的配置。设置只对新任务生效。能否调用所填模型，取决于服务商在启动时对账号权限的检查。
+模型也有 **Auto**。它优先沿用打开 framx 的那次会话所用的模型，其次读取智能体自己的配置。改动只对新任务生效，已有对话仍用原来的设置。启动任务时，服务商会检查账号能否使用该模型。
 
 ## 从终端查看或重设 {#settings}
 
@@ -37,4 +37,4 @@ framx settings --agent codex --model auto --effort auto
 
 ## 控制工具权限 {#access}
 
-**Tool access** 默认是 **Full access**。无人值守时，智能体可以直接运行终端命令、下载文件和使用已连接的工具。想沿用原有的授权限制，选 **Agent permissions**。处理未公开的素材前，先了解[哪些内容可能发到云端](../privacy/)。
+**Tool access** 默认是 **Full access**。无人值守时，智能体可以直接运行终端命令、下载文件和使用已连接的工具。选 **Agent permissions** 后，沿用智能体自己的权限设置。无人值守时，需要批准的操作会被拦下。处理未公开的素材前，先了解[哪些内容可能发到云端](../privacy/)。

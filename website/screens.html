@@ -1,0 +1,42 @@
+{% macro screenshot(name, alt, caption) %}
+  {% set src = prefix ~ 'assets/' ~ name ~ '.png' %}
+  {% set size = screens[name] %}
+  <figure class="screen screen-{{ name }}">
+    <a href="{{ src }}">
+      <picture>
+        {% if name == 'editor' %}
+        <source media="(prefers-color-scheme: light)" srcset="{{ prefix }}assets/editor-light.png">
+        {% endif %}
+        <img src="{{ src }}" alt="{{ alt }}" width="{{ size[0] }}" height="{{ size[1] }}"
+             {% if home %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
+      </picture>
+      <span class="caption">{{ caption }}<span>{{ icon('expand') }}{{ tr('Enlarge','放大') }}</span></span>
+    </a>
+  </figure>
+{% endmacro %}
+
+{% macro guide_screen(slug, anchor) %}
+  {% if (slug, anchor) == ('create', 'idea') %}
+    {{ screenshot('new-clip',
+        tr('New clip with a 12-second brief, one saved rule and Codex selected.', '新建片段时，时长选了 12 秒，用途下方列出一条已保存的规则，智能体选了 Codex。'),
+        tr('Ask for a plan before the first render.', '勾选后，先看方案，再决定怎么拍。')) }}
+  {% elif (slug, anchor) == ('agents', 'model') %}
+    {{ screenshot('agent-settings',
+        tr('Agent status with Codex expanded. Model and Reasoning effort appear side by side.', '展开 Codex 后，左侧选模型，右侧选推理强度。'),
+        tr('Example settings for a new Codex run.', '示例配置会用于下一次 Codex 任务。')) }}
+  {% elif (slug, anchor) == ('review', 'open') %}
+    {{ screenshot('review-card',
+        tr('Local review card showing a courtyard reflected in water and a pin at 3.3 seconds.', '本机审片卡显示雨后庭院的倒影，胶片条停在第 3.3 秒。'),
+        tr('Open the editor at 3.3 seconds.', '点 Open in editor，从第 3.3 秒接着看。')) }}
+  {% elif (slug, anchor) == ('memory', 'evidence') %}
+    {{ screenshot('memory',
+        tr('Memory lists two example recordings behind a rule to open interviews on the main point.', '示例中，智能体根据两条访谈的审片记录，归纳出开场直奔主题的偏好。'),
+        tr('Expand “2 reviews” to see both sources.', '展开 2 reviews，就能看到两条依据。')) }}
+  {% elif (slug, anchor) == ('cut', 'music') %}
+    {{ screenshot('editor',
+        tr('Four shots over the music waveform. The playhead crosses the third shot at 7.7 seconds.', '四个镜头下方是配乐波形，橙色播放头停在全片第 7.7 秒，正放到第三个镜头。'),
+        tr('The vertical lines mark the beats at 132 BPM.', '配乐每分钟 132 拍，竖线标出每一拍。')) }}
+  {% elif (slug, anchor) == ('create', 'preview') %}
+    {% include 'player.html' %}
+  {% endif %}
+{% endmacro %}

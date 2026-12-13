@@ -1,11 +1,15 @@
 <section class="hero">
   <div class="lead">
-    <h1>{{ tr("Edit video with your agent","和智能体一起剪视频") }}</h1>
-    <p>{{ tr("Start with a recording or an idea. Your agent makes the first cut on your Mac. Use framx to check the result, compare changes and keep the edits you like.", "给一段素材，或说说想拍什么。智能体在 Mac 上剪出初版，你用 framx 检查字幕和声音，对比修改前后的效果。") }}</p>
+    <div>
+      <h1>{{ tr("Edit video with your agent","和智能体一起剪视频") }}</h1>
+      <p>{{ tr("Give your agent a recording or a scene idea. Review the cut on your Mac, check the sound and captions, then compare revisions.", "从一段素材或一句想法开始。智能体剪出初版，你在 Mac 上核对字幕和声音，对比前后两版，再决定用哪一版。") }}</p>
+    </div>
     <div class="actions"><a class="primary" href="{{ url('quickstart') }}">{{ tr("Quickstart","快速上手") }}{{ icon("right") }}</a>
       <a href="{{ url('commands') }}">{{ tr("CLI & MCP","命令行与 MCP") }}</a></div>
   </div>
-  {% include "player.html" %}
+  {{ screenshot('editor',
+      tr('In the editor, a Paris street folds overhead. Assistant has a request to zoom in on the last reflection with Keep audio mix selected.', '编辑器里，巴黎的街道翻到屋顶上方。右侧已勾选保留混音，准备让智能体拉近片尾倒影。'),
+      tr('Paris after rain. Four shots in 14.5 seconds.', '《雨后巴黎》，四个镜头，共 14.5 秒。')) }}
 </section>
 <h2>{{ tr("Editing guides","剪辑指南") }}</h2>
 <div class="tasks">

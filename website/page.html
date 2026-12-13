@@ -1,4 +1,5 @@
 {% from "icons.html" import icon %}
+{% from "screens.html" import screenshot, guide_screen with context %}
 {% macro url(slug) -%}{{ root }}{% if slug != "home" %}{{ slug }}/{% endif %}{%- endmacro %}
 {% set other=tr("zh","en") %}
 {% set site=tr("framx Docs","framx 文档") %}
@@ -69,6 +70,7 @@ try {
       {% for section in page.sections %}
       <section><h2 id="{{ section.id }}"><a href="#{{ section.id }}">{{ section.label }}</a></h2>
         {{ section.html|safe }}
+        {{ guide_screen(page.slug, section.id) }}
       </section>
       {% endfor %}
       <nav class="pager" aria-label="{{ tr('More pages','继续阅读') }}">
@@ -82,6 +84,13 @@ try {
   {% endif %}
   </main>
 </div>
+<dialog id="viewer" aria-label="{{ tr('Screenshot','界面截图') }}">
+  <div class="viewer-tools">
+    <button id="zoom">{{ icon('expand') }}<span>{{ tr('Zoom in','放大查看') }}</span></button>
+    <button class="close" autofocus aria-label="{{ tr('Close screenshot','关闭截图') }}">{{ icon("close") }}</button>
+  </div>
+  <div class="viewport" tabindex="0"><img alt=""></div>
+</dialog>
 <dialog id="mobile" aria-label="{{ menu }}"><button class="close" aria-label="{{ tr('Close menu','关闭导航') }}">{{ icon("close") }}</button></dialog>
 <dialog id="search" aria-label="{{ search }}">
   <div class="query">{{ icon("search") }}<input autofocus type="search" placeholder="{{ search }}" aria-label="{{ search }}" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="true">
