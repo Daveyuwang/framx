@@ -50,6 +50,15 @@ def primary(data):
 
 
 class QualityStudy(TestCase):
+    def test_published_counts_survive_offline_replay(self):
+        summary = score.replay(score.RESULTS)
+        self.assertEqual(summary["eligible"], ["astra", "opus"])
+        self.assertEqual(summary["failures"], {"02-base": "timeout"})
+        comparisons = summary["primary"]["comparisons"]
+        self.assertEqual(comparisons["full_base"]["joint"]["valid_counts"], {"W": 2, "L": 3, "T": 0, "?": 6})
+        self.assertEqual(comparisons["match_base"]["joint"]["valid_counts"], {"W": 4, "L": 3, "T": 0, "?": 4})
+        self.assertEqual(summary["selection"]["opus"]["counts"], {"WW": 2, "retained": 9, "incomplete": 1})
+
     def test_local_lookup_keeps_coverage_and_abstains(self):
         data = lookup.evaluate()
         self.assertEqual((data["queries"], data["skip"]), (24, 16))

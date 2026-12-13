@@ -51,16 +51,15 @@ JUDGE_SCHEMA = fields(**{letter: fields(rank={"type": "integer", "enum": [1, 2, 
                                       violation={"type": "string"}, evidence={"type": "string"}) for letter in "ABCD"})
 
 
-def baseline(briefs):
-    """Read examples in the actual prior build, outside this interpreter."""
+def _archived(revision, command, data):
+    """Run the pinned framx build in isolation, without changing the checkout."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        archive = subprocess.check_output(["git", "archive", "--format=tar", LEGACY, "src/framx"], cwd=HERE.parents[1])
+        archive = subprocess.check_output(["git", "archive", "--format=tar", revision, "src/framx"], cwd=HERE.parents[1])
         subprocess.run(["tar", "-xf", "-", "-C", tmp], input=archive, check=True)
-        command = ("import sys,json;sys.path.insert(0, 'src');from framx import creative;"
-                   "print(json.dumps({k:creative.discover(b).get('example') for k,b in json.load(sys.stdin).items()}))")
-        return json.loads(subprocess.check_output([sys.executable, "-I", "-c", command], cwd=root,
-                                                 text=True, input=json.dumps(briefs)))
+        setup = "import sys,json;sys.path[:0]=['src',sys.argv[1]];data=json.load(sys.stdin);"
+        return json.loads(subprocess.check_output([sys.executable, "-I", "-c", setup+command, HERE.parents[1]],
+                                                 cwd=root, text=True, input=json.dumps(data)))
 
 
 def contexts(brief, example):
@@ -87,14 +86,19 @@ def inputs():
     cases = {**BRIEFS, **OVERLAP}
     untouched = {"outside": "Two tuning forks ring in a vacuum.", "skip": "Paris without examples",
                  "edit": "Correct a name in the captions."}
-    old = baseline({**cases, **untouched})
-    for name, brief in untouched.items():
-        notes, _ = contexts(brief, old[name])
+    briefs = {**cases, **untouched}
+    old = _archived(LEGACY, "from framx import creative;"
+                    "print(json.dumps({k:creative.discover(b).get('example') for k,b in data.items()}))", briefs)
+    treatments = _archived(ENGINE, "from eval.quality.study import contexts;"
+                           "print(json.dumps({k:contexts(*v) for k,v in data.items()}))",
+                           {k: [brief, old[k]] for k, brief in briefs.items()})
+    for name in untouched:
+        notes, _ = treatments[name]
         if not notes["base"] == notes["match"] == notes["full"] == "":
             raise AssertionError(f"Unexpected treatment for {name}")
     data = {}
     for case, brief in cases.items():
-        notes, chosen = contexts(brief, old[case])
+        notes, chosen = treatments[case]
         data[case] = dict(brief=brief, old=old[case], match=chosen, notes=notes)
     plan = dict(cases=data, untouched=untouched, author=AUTHOR, judge=RUBRIC, engine=ENGINE, legacy=LEGACY)
     verify_inputs(plan)
