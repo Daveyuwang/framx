@@ -94,7 +94,7 @@ class TestVideoPrompts(IsolatedTestCase):
                 plan = prompts.search(q, 9, "4:5")
                 self.assertNotIn("mono", [m["id"] for m in plan["matches"]])
                 self.assertEqual(plan["selected"], "product-commercial")
-                self.assertIn("9s, 4:5", prompts.enhanced(plan))
+                self.assertIn("9 秒，4:5" if q.startswith("产品") else "9s, 4:5", prompts.enhanced(plan))
         for q in ("A product ad without a product shown", "cut out the scene of the product",
                   "tutorial for installing a drone app"):
             self.assertFalse(prompts.search(q)["matches"])
@@ -193,8 +193,38 @@ class TestVideoPrompts(IsolatedTestCase):
         plan = json.loads(call("--length", "8", "--shape", "1:1", "--purpose", "Training", "--json"))
         self.assertIn("No music.", plan["directions"])
         self.assertEqual(plan["selected"], "mono")
-        self.assertIn(plan["matches"][0]["idea"], call("--prompt"))
+        self.assertIn("从一处会动的细节", call("--prompt"))
         self.assertEqual(call("--pick", "off", "--prompt"), "产品广告\n")
+
+    def test_chinese_previews_preserve_ids_and_agent_inputs(self):
+        table = prompts.chinese.copybook()
+        self.assertEqual(table.keys(), library.shots().keys())
+        self.assertEqual(len(table), len(list(library._rows("shots.zh.txt"))))
+        for key, entry in table.items():
+            self.assertEqual(len(entry["steps"]), 3)
+            self.assertTrue(entry["title"] and entry["idea"] and entry["check"] and all(entry["steps"]))
+            shot = library.shots()[key]
+            original = dict(brief="试拍", selected=key, matches=[shot.reference()],
+                            **prompts.treatment("试拍", 12, "16:9", shot=shot))
+            localized = prompts.chinese.display(original)
+            self.assertEqual(localized["matches"][0]["url"], shot.url)
+            self.assertEqual([b["start"] for b in original["beats"]], [b["start"] for b in localized["beats"]])
+            self.assertEqual([b["end"] for b in original["beats"]], [b["end"] for b in localized["beats"]])
+            self.assertEqual([b["action"] for b in localized["beats"]], list(entry["steps"]))
+        query = "巴黎街头，固定镜头，一镜到底，不要配乐，不要字幕"
+        choices = prompts.preview(query, 7, "9:16", [])["choices"]
+        self.assertEqual(len(choices), 2)
+        for option in choices:
+            plan = prompts.search(query, 7, "9:16", pick=option["id"])
+            canonical = prompts.selected(plan)
+            self.assertEqual(option["enhanced"], prompts.enhanced(plan))
+            self.assertTrue(option["enhanced"].startswith(query + "\n"))
+            self.assertIn("7 秒，9:16", option["enhanced"])
+            self.assertIn("固定机位", option["enhanced"])
+            self.assertIn(option["idea"], prompts.report(plan))
+            self.assertNotIn(canonical["idea"], option["enhanced"])
+            self.assertIn(canonical["idea"], prompts.report(plan, compact=True))
+            self.assertEqual(option["url"], canonical["url"])
 
     def test_mcp_tool(self):
         from framx import server

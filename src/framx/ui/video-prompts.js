@@ -50,18 +50,18 @@ export function videoPrompts(form, isCurrent, check) {
     }
     function draw() {
       tabs.forEach((t, i) => t.setAttribute("aria-pressed", String(choices[i] === current)));
-      const c = current;
+      const c = current, zh = c.lang === "zh";
       const source = h("a", { href: c.url, rel: "noopener noreferrer", target: "_blank",
         title: c.credit + " (" + c.license + ")", "aria-label": "Open source on GitHub, " + c.credit + ", " + c.license },
         c.credit.split("/")[0] + " (" + c.license + ")", icon("sourceLink"));
-      idea.replaceChildren(h("div", { class: "prompt-sheet" },
-        h("div", { class: "prompt-credit" }, h("span", {}, "Matched ", c.why.join(", ")), source),
+      idea.replaceChildren(h("div", { class: "prompt-sheet", lang: c.lang },
+        h("div", { class: "prompt-credit" }, h("span", {}, zh ? "匹配到 " : "Matched ", c.why.join(zh ? "、" : ", ")), source),
         h("p", {}, c.idea),
         h("ol", {}, c.beats.map(b => h("li", {},
-          h("span", { class: "num" }, b.start == null ? b.label : b.start + "–" + b.end + "s"),
+          h("span", { class: "num" }, b.start == null ? b.label : b.start + "–" + b.end + (zh ? " 秒" : " s")),
           h("span", {}, b.action)))),
         c.directions.length ? h("p", { class: "hint" }, c.directions.join(" ")) : null,
-        h("p", { class: "prompt-check" }, h("b", {}, "Review"), " ", c.check)));
+        h("p", { class: "prompt-check" }, h("b", {}, zh ? "看片时" : "Review"), " ", c.check)));
       action();
     }
     content.replaceChildren(tabs.length === 1 ? h("b", {}, current.title)

@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as folder:
       await click(button("Use this idea instead"));
       assert.equal(await brief.inputValue(),input);
       await click(button("6 s"));
-      await panel.locator(".num").filter({hasText:/–6s$/}).waitFor();
+      await panel.locator(".num").filter({hasText:/–6 s$/}).waitFor();
       await click(button("9:16"));
       await panel.getByText(/narrow frame/).waitFor();
       assert.equal(await panel.locator("li").count(),3);
@@ -96,6 +96,22 @@ with tempfile.TemporaryDirectory() as folder:
       await original;
       assert.equal(submitted.video_prompt,"off");
       assert.equal(submitted.compare_prompt,false);
+      if (touch) {
+        const zh="雨后的城市街景，天刚黑，不要配乐。";
+        await brief.fill(zh);
+        await button("跟着一道光穿过街景").waitFor();
+        await panel.getByText(/倒影的角度/).waitFor();
+        assert.equal(await panel.locator(".prompt-sheet").getAttribute("lang"),"zh");
+        await p.evaluate(()=>Object.defineProperty(navigator, "clipboard", {value:undefined}));
+        await click(button("Copy prompt"));
+        const manual=panel.getByLabel("Brief and shot idea");
+        assert.ok((await manual.inputValue()).startsWith(zh+"\n\n6 秒，9:16。"));
+        assert.equal(await manual.evaluate(e=>e.readOnly && e.selectionEnd===e.value.length),true);
+        await click(button("前景不动，街道翻转"));
+        assert.equal(await manual.count(),0);
+        assert.equal(await panel.locator(".prompt-summary").innerText(),"Original brief");
+        assert.equal(await brief.inputValue(),zh);
+      }
       if (width===900 && colorScheme==="light") {
         // Only the latest brief can publish its response.
         let release;

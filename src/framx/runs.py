@@ -348,7 +348,8 @@ def new_run(agent: str, video: str | None, want: str, purpose: str | None, lengt
             shot = prompts.selected(result)
             if not video_prompt or not shot:
                 raise ValueError("Choose a matching Video Prompt or keep the original brief.")
-            run.meta.update(video_prompt=shot["id"], shot_title=shot["title"], shot_note=prompts.report(result, compact=True))
+            title = prompts.selected(prompts.chinese.display(result))["title"]
+            run.meta.update(video_prompt=shot["id"], shot_title=title, shot_note=prompts.report(result, compact=True))
     run.folder.mkdir(parents=True, exist_ok=True)
     run.save()
     LIVE[rid] = run

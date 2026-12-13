@@ -21,7 +21,7 @@
         tr('New clip with a 12-second brief, one saved rule and Codex selected.', '新建片段时，时长选了 12 秒，用途下方列出一条已保存的规则，智能体选了 Codex。'),
         tr('Ask for a plan before the first render.', '勾选后，先看方案，再决定怎么拍。')) }}
   {% elif (slug, anchor) == ('create', 'prompts') %}
-    {{ screenshot('video-prompts',
+    {{ screenshot(tr('video-prompts', 'video-prompts-zh'),
         tr('A selected street lighting reference with three beats over 12 seconds.', '选中的街景参考把 12 秒分为三段，画面跟随光线变化。'),
         tr('Use the last check to inspect the reflection.', '看片时检查倒影的方向，确认光源和反光对得上。')) }}
   {% elif (slug, anchor) == ('agents', 'model') %}

@@ -2,6 +2,7 @@
 import math
 import re
 
+from . import chinese
 from .library import Shot, concepts, normalize, rank, shots
 
 _OPTOUT = re.compile(
@@ -172,9 +173,10 @@ def preview(brief, length, shape, rules):
     options = []
     for match in result["matches"]:
         beats = [dict(b, action=action) for b, action in zip(result["beats"], shots()[match["id"]].beats, strict=True)]
-        plan = dict(result, selected=match["id"], beats=beats)
-        options.append(dict(match, beats=beats, directions=plan["directions"], enhanced=enhanced(plan)))
-    return dict(choices=options, message=result.get("message"))
+        plan = chinese.display(dict(result, selected=match["id"], beats=beats))
+        options.append(dict(selected(plan), lang=plan.get("lang", "en"), beats=plan["beats"],
+                            directions=plan["directions"], enhanced=enhanced(plan)))
+    return dict(choices=options, message=None if options else chinese.display(result)["message"])
 
 
 def selected(result):
@@ -183,27 +185,40 @@ def selected(result):
 
 def format_beats(plan):
     steps = []
+    unit = " 秒" if plan.get("lang") == "zh" else "s"
     for b in plan["beats"]:
-        span = f"{b['start']:g}–{b['end']:g}s" if "start" in b else b["label"]
+        span = f"{b['start']:g}–{b['end']:g}{unit}" if "start" in b else b["label"]
         steps.append(f"{span} {b['action']}")
-    return " ".join([*steps, *plan["directions"]])
+    joiner = "\n" if plan.get("lang") == "zh" else " "
+    return joiner.join([*steps, *plan["directions"]])
 
 
 def enhanced(result):
     """A portable version for a generator. Never send a URL, a second choice or an agent instruction."""
+    result = chinese.display(result)
     if shot := selected(result):
-        specs = [f"{result['length']:g}s"] if result.get("length") else []
+        zh = result.get("lang") == "zh"
+        unit = " 秒" if zh else "s"
+        specs = [f"{result['length']:g}{unit}"] if result.get("length") else []
         if result.get("shape"):
             specs.append(result["shape"])
-        prefix = ", ".join(specs) + ". " if specs else ""
-        return f"{result['brief']}\n\n{prefix}{shot['idea']} {format_beats(result)}"
+        prefix = (("，" if zh else ", ").join(specs) + ("。" if zh else ". ")) if specs else ""
+        directions = [d for d in result["directions"]
+                      if d.rstrip(".。").casefold() not in result["brief"].casefold()]
+        text = format_beats(dict(result, directions=directions))
+        return f"{result['brief']}\n\n{prefix}{shot['idea']}\n{text}"
     return result["brief"]
 
 
 def report(result, *, compact=False):
+    # Use canonical shot instructions for the agent run in either language.
+    if not compact:
+        result = chinese.display(result)
     shot = selected(result)
     if not shot:
         return result["message"] + (" " + result["question"] if "question" in result else "")
+    if result.get("lang") == "zh":
+        return chinese.report(result, format_beats(result))
     lines = ["Optional shot idea. Keep the brief and confirmed choices first. Borrow only the relevant action.",
              shot["idea"], format_beats(result), "Check the export. " + shot["check"],
              f"{shot['id']} ({shot['license']}) {shot['url']}"]

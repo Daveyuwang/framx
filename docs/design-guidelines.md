@@ -94,7 +94,7 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 - **Name things by what the user sees**, never by how the code is built: "clip", "passage", "end card", "reference cut".
 - **A button says what happens when it is pressed**: **Save and render**, **Export project**, **Use as reference**. The same words carry through the flow: **Export project** shows "Exporting…" while it works and "Exported" in its section's summary.
 - **Sentence case, no exclamation marks.** An error states the fact and the fix and does not apologise.
-- **"framx" is lowercase everywhere**, also at the start of a sentence. Interface copy is English.
+- **"framx" is lowercase everywhere**, also at the start of a sentence. Interface controls use English. The shot ideas, timing notes and review prompts inside Video Prompts follow the language of the brief.
 - **Separate compact facts with spacing** in tiles, card metadata and comparisons. Avoid middle dots in interface copy. Use commas in sentences and " / " between breadcrumb levels.
 - **Times have fixed formats**: "0:13" for a place in a source, "0:09.0" for a place in the clip, and "9.2 s" for a length, with a space before the unit.
 - **Progress and file pickers end with the ellipsis character**: "Rendering…", "Choose a file…".
