@@ -22,6 +22,8 @@ OVERLAP = {
 }
 LEGACY = "a171e74580aacfa0e3542e5d4cda1f1fbcd225d7"
 ENGINE = "08ee09e76e285e80dafb58b6a4706014d5e9f01f"
+# Includes all 60 treatments, prompts, IDs, links and both source revisions.
+INPUT_SHA256 = "7b7ea80d0a4b9a0cd59ccc0c84bc3f2727aab251257c959263a2a8c48a289fca"
 AUTHOR = """Make an original silent motion illustration, 6 seconds, 960 by 540, 24 fps, for this request:
 {brief}
 
@@ -82,11 +84,6 @@ def contexts(brief, example):
 
 
 def inputs():
-    for filename in ("__init__.py", "library.py", "terms.txt", "shots.txt", "sources.json"):
-        path = "src/framx/prompts/" + filename
-        expected = subprocess.check_output(["git", "show", ENGINE + ":" + path], cwd=HERE)
-        if (HERE.parents[1] / path).read_bytes() != expected:
-            raise ValueError(f"Run preparation at the frozen matcher revision {ENGINE} ({filename})")
     cases = {**BRIEFS, **OVERLAP}
     untouched = {"outside": "Two tuning forks ring in a vacuum.", "skip": "Paris without examples",
                  "edit": "Correct a name in the captions."}
@@ -99,7 +96,15 @@ def inputs():
     for case, brief in cases.items():
         notes, chosen = contexts(brief, old[case])
         data[case] = dict(brief=brief, old=old[case], match=chosen, notes=notes)
-    return dict(cases=data, untouched=untouched, author=AUTHOR, judge=RUBRIC, engine=ENGINE, legacy=LEGACY)
+    plan = dict(cases=data, untouched=untouched, author=AUTHOR, judge=RUBRIC, engine=ENGINE, legacy=LEGACY)
+    verify_inputs(plan)
+    return plan
+
+
+def verify_inputs(plan):
+    # Permit unrelated bug fixes only when every experimental input remains byte-identical.
+    if digest(json.dumps(plan, indent=2, ensure_ascii=False) + "\n") != INPUT_SHA256:
+        raise ValueError(f"Inputs no longer match {ENGINE}. Use the archived inputs.json for this experiment.")
 
 
 def order():
@@ -118,6 +123,7 @@ def author_prompt(inputs, case, arm):
 
 def produce(root, jobs):
     plan = read(root / "inputs.json")
+    verify_inputs(plan)
 
     def render(job):
         case, arm = job
@@ -145,6 +151,7 @@ def positions():
 def review(root, judge, jobs):
     from .screen import sheets, CONTROLS
     plan = read(root / "inputs.json")
+    verify_inputs(plan)
     model = {"opus": CLAUDE, "astra": CODEX}[judge]
 
     def grade(task):

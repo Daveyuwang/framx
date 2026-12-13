@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from .models import CLAUDE, CODEX, digest, read, save
-from .study import ARMS, BRIEFS, OVERLAP, author_prompt, order, positions
+from .study import ARMS, BRIEFS, OVERLAP, author_prompt, order, positions, verify_inputs
 
 JUDGES = {"astra": CODEX, "opus": CLAUDE}
 CONTRASTS = (("full", "base"), ("match", "base"), ("timing", "base"), ("full", "match"), ("full", "timing"))
@@ -208,6 +208,7 @@ def collect(root):
 
 def replay(root):
     data = read(root / "trial.json")
+    verify_inputs(data["inputs"])
     observed = score(data)
     if read(root / "summary.json") != observed:
         raise ValueError("stored summary differs from the recorded decisions")

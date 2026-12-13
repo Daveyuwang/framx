@@ -2,7 +2,7 @@
 # A + marks context-specific shots. At least one marked modifier must match.
 # Original work in this repository
 paris|paris street city|fold dream architecture cinematic|A fixed point in a shifting street|Keep a foreground landmark in view while the skyline moves. Animate the layers separately.|Find a near edge against a distant roofline.|Let the distance between the two change.|Settle the far silhouette against the same edge.|Compare both edges and their shadows before and after the move.
-mono|product|studio reveal design commercial|From detail to silhouette|Let one moving detail introduce the whole design.|Catch a small change on a textured edge.|Repeat its shape in the larger outline.|Leave the silhouette clear for the last beat.|Check the control stays on the same side and the outline reads at delivery size.
+mono|product|macro reveal design commercial|From detail to silhouette|Let one moving detail introduce the whole design.|Catch a small change on a textured edge.|Repeat its shape in the larger outline.|Leave the silhouette clear for the last beat.|Check the control stays on the same side and the outline reads at delivery size.
 screen|screen|demo tutorial|A visible consequence|Keep the control and the effect in the same visual path.|Locate the control in the interface.|Show the decisive gesture without a wait.|Let the new state stay readable.|Follow the pointer through the change and check that nothing covers the result.
 # jnMetaCode / ai-shortfilm-prompts
 15s-transformation|transform|reveal fantasy|A change in place|Hold an identifying contour through the transformation.|Establish the original outline.|Let one change travel along it.|Show the altered form at the same scale.|Compare the pivot point before and after.

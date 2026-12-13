@@ -80,7 +80,7 @@ def vocabulary():
 
 _NEGATIVE = re.compile(
     r"\b(?:do not|don't|doesn't|no|not|without|exclude|avoid|skip|never|remove|excluding|instead of|except)\b"
-    r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|没有|不用|无需|去掉|不出现|不使用|别(?!的)"
+    r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用|别(?!的)"
 )
 _CLAUSE = re.compile(r"[.,;:!?，。；：！？\n]|(?:\b(?:but|instead use|with|then|featuring|showing)\b|但是|而是|改成|只要)")
 # These common English homonyms are editing instructions, not subjects.
@@ -98,7 +98,7 @@ def concepts(text: str):
             match = pattern.search(clause)
             if not match:
                 continue
-            if negative and match.start() >= negative.start():
+            if negative and pattern.search(clause, negative.start()):
                 excluded.add(key)
             else:
                 positive.setdefault(key, match.group())

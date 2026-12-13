@@ -17,10 +17,12 @@ _EDIT = re.compile(
     r"|\b(?:only|just) (?:trim|cut|crop|export|replace|rename|fix|mute|correct|edit)\b"
     r"|\b(?:cut|trim|remove|transcribe|export|mute|crop)\b.{0,25}\b(?:from|out of|my|existing|recorded|section|segment)\b"
     r"|(?:剪掉|剪去|删除|导出|转码|截掉|裁掉|截取|压缩|静音处理).{0,48}(?:段|画面|片段|视频|文件|录音|录像|镜头)"
+    r"|\b(?:cut out|cut off|trim out|copy my|re export|use my existing)\b"
+    r"|\b(?:install|installing|update|configure)\b.{0,32}\b(?:app|driver|software)\b"
     r"|只(?:需|要)?(?:改|修|剪|裁|删|换|调|导出|转码|去掉|翻译)|(?:字幕|错字|片名|名字|音量|音轨|错别字).{0,20}(?:改|修|删|调|替换)"
     r"|(?:改|修正|纠正|换|删除|删掉|调节|翻译|校对|同步|去掉).{0,20}(?:字幕|错字|片名|名字|音量|音轨|错别字)"
 )
-_LOCKED = re.compile(r"\b(?:locked(?: off)?|fixed camera|static (?:camera|shot)|stationary camera|tripod|no camera (?:move|motion|movement))\b"
+_LOCKED = re.compile(r"\b(?:locked off|locked (?:camera|shot)|camera locked|fixed camera|static (?:camera|shot)|stationary camera|tripod|no camera (?:move|motion|movement))\b"
                      r"|固定(?:机位|镜头|相机)|静止镜头|(?:镜头|相机|机位)(?:固定|别动|不动)|不要运镜")
 _CONTINUOUS = re.compile(r"\b(?:(?:one|single) (?:continuous |unbroken )?(?:shot|take)|uncut|no cuts?|without cuts?|continuous shot)\b"
                          r"|一镜到底|单镜头|长镜头|不(?:要)?(?:切镜|剪辑|转场)|别切|不切")
@@ -39,21 +41,25 @@ _NEUTRAL = ("Establish the subject and one stable visual anchor.",
 
 
 def _timed(brief):
-    return _EXPLICIT_TIMES.search(re.sub(r"\b(?:9:16|16:9|4:5|1:1)\b", "", brief.casefold()))
+    return _EXPLICIT_TIMES.search(re.sub(r"(?<!\d)(?:9:16|16:9|4:5|1:1)(?!\d)", "", brief.casefold()))
 
 
 def _format(text, length, shape):
     brief = normalize(text)
     if length is None:
         # Avoid inventing the running time from a timestamp, range or an end hold.
-        times = re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:秒|s(?:ec(?:ond)?s?)?\b)", brief)
+        times = re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:秒|s(?:ec(?:ond)?s?)?(?![a-z]))", brief)
         if len(times) == 1 and not _timed(text) and 1 <= float(times[0]) <= 600:
             length = float(times[0])
     elif isinstance(length, bool) or not isinstance(length, (float, int)) or not math.isfinite(length) or not 1 <= length <= 600:
         raise ValueError("give a duration of 1 to 600 seconds")
     if shape in (None, ""):
-        match = re.search(r"\b(9:16|16:9|4:5|1:1)\b", brief)
-        shape = match.group(0) if match else ("9:16" if re.search(r"portrait|vertical|竖屏|竖版", brief) else None)
+        if match := re.search(r"(?<!\d)(9:16|16:9|4:5|1:1)(?!\d)", brief):
+            shape = match.group(0)
+        elif re.search(r"square (?:format|frame|video|clip)|正方形画幅|方屏|方形视频", brief):
+            shape = "1:1"
+        elif re.search(r"portrait (?:format|orientation|video|clip)|vertical (?:format|video|clip|reel)|竖屏|竖版", brief):
+            shape = "9:16"
     if shape and shape not in _SHAPES and shape not in _SHAPES.values():
         raise ValueError("choose 16:9, 9:16, 4:5 or 1:1")
     return length, _SHAPES.get(shape, shape)
@@ -135,6 +141,10 @@ def search(brief: str, length=None, shape=None, *, pick=None, rules=()):
         return dict(result, status="off", message="Keep the original brief without examples.")
     if _EDIT.search(query) or re.search(r"https?://", query):
         return dict(result, status="original", message="Use the requested edit or supplied reference directly.")
+    requested_length, requested_shape = _format(brief, None, None)
+    if ((requested_length and length != requested_length) or (requested_shape and shape != requested_shape)):
+        return dict(result, status="conflict",
+                    message="The description and output settings disagree. Check the length and shape before adding an idea.")
     terms, omit = concepts(query)
     for rule in rules:
         _, avoid = concepts(rule)
@@ -161,8 +171,9 @@ def preview(brief, length, shape, rules):
     result = search(brief, length, shape, rules=rules)
     options = []
     for match in result["matches"]:
-        plan = treatment(brief, length, shape, shot=shots()[match["id"]], rules=rules)
-        options.append(dict(match, **plan, enhanced=enhanced(dict(result, selected=match["id"], **plan))))
+        beats = [dict(b, action=action) for b, action in zip(result["beats"], shots()[match["id"]].beats, strict=True)]
+        plan = dict(result, selected=match["id"], beats=beats)
+        options.append(dict(match, beats=beats, directions=plan["directions"], enhanced=enhanced(plan)))
     return dict(choices=options, message=result.get("message"))
 
 
@@ -181,7 +192,11 @@ def format_beats(plan):
 def enhanced(result):
     """A portable version for a generator. Never send a URL, a second choice or an agent instruction."""
     if shot := selected(result):
-        return f"{result['brief']}\n\n{shot['idea']} {format_beats(result)}"
+        specs = [f"{result['length']:g}s"] if result.get("length") else []
+        if result.get("shape"):
+            specs.append(result["shape"])
+        prefix = ", ".join(specs) + ". " if specs else ""
+        return f"{result['brief']}\n\n{prefix}{shot['idea']} {format_beats(result)}"
     return result["brief"]
 
 

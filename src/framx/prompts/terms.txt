@@ -39,7 +39,7 @@ running|jogging|running race|running workout|city run|runner|runners|marathon|�
 screen|screen recording|screen capture|screencast|software demo|app demo|ui walkthrough|录屏|操作演示|软件演示|界面演示|屏幕录制
 shoe|shoe|shoes|sneakers|sneaker|footwear|trainer|trainers|球鞋|跑鞋|鞋子|运动鞋|鞋底|鞋履
 skincare|skincare|skin care|serum|moisturizer|cosmetics|face cream|护肤|精华液|精华瓶|面霜|化妆品
-space|spacecraft|outer space|space|spaceship|rocket|satellite|satellites|astronaut|asteroid|galaxy|planet|planetary|lunar|cosmos|nebula|earth orbit|太空|航天|飞船|卫星|宇航|火箭|星球|星空|星系|宇宙|行星|月球|星云
+space|spacecraft|outer space|moon|moonlit planet|月亮|space|spaceship|rocket|satellite|satellites|astronaut|asteroid|galaxy|planet|planetary|lunar|cosmos|nebula|earth orbit|太空|航天|飞船|卫星|宇航|火箭|星球|星空|星系|宇宙|行星|月球|星云
 sports|sport|sports|athlete|athletics|athletic|basketball|football|soccer|skateboard|surfing|sprint|tennis|足球|篮球|网球|运动员|体育|运动广告|冲刺|冲浪|滑板
 street|street|streets|streetscape|boulevard|alley|avenue|street scene|街头|街道|街景|小巷|巷子|街角|马路
 supplement|nutrition supplement|supplements|营养补剂|膳食补充剂
@@ -83,7 +83,7 @@ growth|growth|growing|grows|grow|bloom|成长|生长|绽放
 handheld|handheld|hand held|手持|晃动
 light|lighting|light|光影|灯光|光线
 liquid|liquid|fluid|splash|液体|飞溅
-macro|macro|close up|closeup|tight shot|特写|微距
+macro|macro|close up|close ups|closeup|closeups|tight shot|特写|微距|细节镜头
 mirror|mirror|镜子|镜面
 morning|morning|dawn|sunrise|daybreak|早晨|清晨|晨光|黎明|晨曦|早上
 music|music|soundtrack|song|beat|音乐|配乐|歌曲

@@ -1,0 +1,44 @@
+# Diagnostic queries with acceptable reference IDs. A dash means no suggestion.
+# Broad briefs include the three settings supported before 0.9.
+A Parisian street turns upside down in a dream|paris
+产品广告，先看设计，再看全貌|mono product-commercial
+Keep the clicks readable in this screen recording|screen
+录屏操作演示，落点要清楚|screen
+一台赛车沿公路疾驰|car-commercial
+Take an FPV flight through an arch|drone-fpv
+A ballet duet performed in one take|dance
+用定格动画讲一个玩具的故事|claymation
+A flight through a distant nebula|sci-fi-space
+想看四季变化的延时摄影|nature-timelapse
+Make an appetising shot of a freshly baked cake|food-asmr
+海岸旅行，想留点回忆|travel-vlog
+# Style and context separate examples in the same family.
+Skincare unboxing with a glass bottle|glass-serum-unbox
+博主在镜子前自拍护肤过程|bathroom-mirror-skincare-truth
+A candle glows on a rainy night|candle-cozy-rainy-night
+解释蜡烛的内部结构，做个分解图|exploded-assembly-reveal-clean-burn-candle
+Coffee during a quiet morning at my desk|desk-coffee-morning-ritual
+棚拍咖啡倒进杯子的瞬间，微距|espresso-pour-crema-physics
+Before and after, the fog clears from my glasses|foggy-lens-to-sharp
+正午，墨镜广告要有高级感|eyewear-desert-noon
+The sneaker opens in an X-ray cross section to explain the sole|x-ray-energy-return-running-midsole
+球鞋转台摄影，转一整圈|sneaker-360-turntable-studio
+Compare two running shoes in a split screen|this-or-that-sneaker-split
+球鞋开箱，听纸张摩擦的 ASMR|sneaker-tissue-reveal
+# Requests where a reference can get in the way.
+Fix the spelling in the product subtitles|-
+剪掉前面的街景片段|-
+A perfume ad, no examples please|-
+不用参考，拍一个城市夜景|-
+Use only my brief for the candle commercial|-
+只改录屏里的名字|-
+A nature film without references|-
+不需要外部提示词，想做一条美食短片|-
+Don't look up any references. Product shot.|-
+按这个链接的节奏拍摄时装片 https://example.org/reference|-
+Fewer words in this comparison|-
+做一条很酷的短片|-
+Keep some negative space for a byline|-
+按之前的要求导出录音文件|-
+Without headphones or a moving car|-
+不要旅行风景和城市镜头|-

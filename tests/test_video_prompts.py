@@ -88,8 +88,25 @@ class TestVideoPrompts(IsolatedTestCase):
         self.assertEqual(prompts.search("a product shot with music", rules=["No music."])["directions"], [])
         self.assertFalse(prompts.search("Paris", rules=["No examples"])["matches"])
 
+    def test_protect_specific_instructions_and_portable_output(self):
+        for q in ("A product video without close-ups", "产品广告，无特写"):
+            with self.subTest(q=q):
+                plan = prompts.search(q, 9, "4:5")
+                self.assertNotIn("mono", [m["id"] for m in plan["matches"]])
+                self.assertEqual(plan["selected"], "product-commercial")
+                self.assertIn("9s, 4:5", prompts.enhanced(plan))
+        for q in ("A product ad without a product shown", "cut out the scene of the product",
+                  "tutorial for installing a drone app"):
+            self.assertFalse(prompts.search(q)["matches"])
+        self.assertEqual(prompts.search("Portrait of an astronaut, square format")["shape"], "1:1")
+        self.assertIsNone(prompts.search("Portrait of an astronaut")["shape"])
+        self.assertEqual(prompts.search("a street with a locked door")["directions"], [])
+        for q in ("4秒钟的城市街景", "Paris street, 9:16"):
+            self.assertEqual(prompts.search(q, 12, "16:9")["status"], "conflict")
+            self.assertEqual(prompts.enhanced(prompts.search(q, 12, "16:9")), q)
+
     def test_schedule_and_manual_timing(self):
-        for query in ("8-second night street, 9:16", "8 秒的城市夜景，竖版"):
+        for query in ("8-second night street, 9:16", "8 秒的城市夜景，竖版", "9:16的8s城市街景"):
             plan = prompts.search(query)
             self.assertEqual(plan["shape"], "9:16")
             self.assertEqual(plan["length"], 8)
