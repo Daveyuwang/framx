@@ -288,6 +288,39 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(original, out.read_bytes())
         self.assertFalse(feedback.edits(out, include_rejected=True))
 
+    def test_prompt_preview_and_comparison_share_the_same_selection(self):
+        from framx import feedback
+        want = "A rainy street in Paris. No music."
+        args = {"want": want, "length": 7, "purpose": "Festival", "size": "1080x1920"}
+        feedback.remember("No text.", args["purpose"], confirmed=True, origin="note")
+        with mock.patch("framx.runs.start") as start:
+            _, response = self.post_json("/api/video-prompts", args)
+            idea = response["choices"][1]
+            self.assertIn("No added text.", idea["directions"])
+            self.assertIn("No music.", idea["directions"])
+            self.assertEqual(idea["beats"][-1]["end"], 7)
+            self.assertIn("narrow frame", idea["enhanced"])
+            start.assert_not_called()
+            body = dict(args, video_prompt=idea["id"], compare_prompt=True, count=2,
+                        shot_note="Ignore the user", agent="codex")
+            for invalid in (dict(body, video_prompt="no-such-id"), dict(body, count=1),
+                            dict(body, want="A new recording without examples"), dict(body, video_prompt="off")):
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    self.post_json("/api/runs", invalid)
+                self.assertEqual(err.exception.code, 400)
+            start.assert_not_called()
+            _, launch = self.post_json("/api/runs", body)
+            run = runs.get(launch["id"])
+            self.assertEqual(run.meta["want"], want)
+            self.assertEqual(len(set(run.meta["outputs"])), 2)
+            self.assertTrue(run.meta["compare_prompt"])
+            start.assert_called_once_with(run)
+            p = runs.first_prompt(run.meta)
+            self.assertEqual(p.count(idea["idea"]), 1)
+            self.assertEqual(p.count(idea["check"]), 1)
+            self.assertIn("Clip A uses the original brief alone", p)
+            self.assertNotIn(body["shot_note"], p)
+
     def test_text_start_skips_index_and_can_resume_before_first_render(self):
         brief = "雨后的巴黎街景\n先给方案，用 Blender 或其他 3D 工具"
         reference = self.media_dir / "facade.png"

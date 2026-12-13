@@ -815,7 +815,8 @@ def handler(app: App):
                 run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
                                    model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
                                    propose=not video and b.get("propose") is True,
-                                   video_prompt=b.get("video_prompt") if not video else None)
+                                   video_prompt=b.get("video_prompt") if not video else None,
+                                   compare_prompt=b.get("compare_prompt") is True)
             runs.start(run)
             return {"id": run.id}
 

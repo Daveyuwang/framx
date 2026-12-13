@@ -127,6 +127,22 @@ class TestVideoPrompts(IsolatedTestCase):
             with self.subTest(stale=stale), self.assertRaises(ValueError):
                 runs.new_run("codex", None, "a puppy", None, 10, None, "out.mp4", video_prompt=stale)
 
+    def test_paired_takes_require_an_explicit_choice_and_distinct_outputs(self):
+        def create(choice, files, video=None):
+            return runs.new_run("codex", video, "A product commercial", None, 7, None, files,
+                                video_prompt=choice, compare_prompt=True)
+
+        for choice, files, source in (("off", ["a", "b"], None), ("mono", "a", None),
+                                      ("mono", ["same", "same"], None), ("mono", ["a", "b"], "a.mp4")):
+            with self.assertRaises(ValueError):
+                create(choice, files, source)
+        run = create("mono", ["a.mp4", "b.mp4"])
+        prompt = runs.first_prompt(run.meta)
+        self.assertIn("Clip A uses the original brief alone", prompt)
+        self.assertIn("For clip B only", prompt)
+        self.assertIn("a.mp4, b.mp4", prompt)
+        self.assertIn("A follows the brief", runs.brief(run.meta))
+
     def test_skip_and_recording_never_add_a_shot(self):
         with mock.patch.object(prompts, "search", side_effect=AssertionError("lookup")):
             for video, choice in [(None, "off"), ("real.mp4", "paris")]:

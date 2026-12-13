@@ -77,15 +77,25 @@ with tempfile.TemporaryDirectory() as folder:
         await panel.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/panel-"+width+"-"+colorScheme+".png"});
         if(width===1440) await p.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/brief-"+colorScheme+".png",fullPage:true});
       }
-      await click(button("Make the clip"));
+      const compare = p.getByRole("checkbox", { name:/Keep clip A/ });
+      assert.ok(await compare.isHidden());
+      await click(button("2"));
+      await click(compare);
+      assert.equal(await compare.isChecked(), true);
+      await click(button("Make 2 clips"));
       await p.getByText("Stopped before agent start",{exact:true}).waitFor();
       assert.equal(submitted.video_prompt,"paris");
+      assert.equal(submitted.compare_prompt,true);
+      assert.equal(submitted.count,2);
       assert.equal(submitted.want,input);
       await click(button("Use original brief"));
+      assert.ok(await compare.isHidden());
+      await click(button("1"));
       const original = p.waitForResponse(/api\/runs/);
       await click(button("Make the clip"));
       await original;
       assert.equal(submitted.video_prompt,"off");
+      assert.equal(submitted.compare_prompt,false);
       if (width===900 && colorScheme==="light") {
         // Only the latest brief can publish its response.
         let release;

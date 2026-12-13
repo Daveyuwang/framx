@@ -197,6 +197,8 @@ label.field { display: grid; gap: 6px; }
 .brief .inline { flex-wrap: wrap; }
 .brief .field-row { flex-wrap: wrap; row-gap: 8px; }
 .brief .field { min-width: 0; }
+.brief .compare-idea { display: grid; grid-template-columns: auto 1fr; align-items: baseline; font-size: 13px; cursor: pointer; }
+.compare-idea input { margin: 0; accent-color: var(--accent); }
 .picker { display: grid; gap: 6px; }
 .field { display: grid; gap: 8px; }
 .field > .seg, .field > .chips { justify-self: start; }

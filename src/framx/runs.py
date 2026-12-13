@@ -320,7 +320,8 @@ class Run:
 
 def new_run(agent: str, video: str | None, want: str, purpose: str | None, length, size, output: str | list[str],
             base: dict | None = None, model: str | None = None, more: list | None = None, music: str | None = None,
-            talk: bool = True, workspace=None, propose: bool = False, video_prompt: str | None = None) -> Run:
+            talk: bool = True, workspace=None, propose: bool = False, video_prompt: str | None = None,
+            compare_prompt: bool = False) -> Run:
     """Start from a recording or a brief, with optional additional footage and music."""
     if not video and not want.strip():
         raise ValueError("choose a video or describe the clip")
@@ -333,6 +334,10 @@ def new_run(agent: str, video: str | None, want: str, purpose: str | None, lengt
                "size": size, "output": outputs[0], "outputs": outputs, "status": "starting", "session": None, "created": time.time(),
                "turns": 0, "base": base, "model": config["model"], "effort": config["effort"], "more": more or [],
                "music": music, "talk": bool(video) and talk, "propose": propose}, workspace=workspace)
+    if compare_prompt:
+        if video or not video_prompt or video_prompt == "off" or len(outputs) != 2 or len(set(outputs)) != 2:
+            raise ValueError("Comparing a Video Prompt needs one idea and two separate clips from a description.")
+        run.meta["compare_prompt"] = True
     if not video and video_prompt is not None:
         # Freeze the trusted suggestion with the run for proposal follow-ups and replay.
         if video_prompt == "off":
@@ -416,6 +421,10 @@ def first_prompt(m: dict) -> str:
                   "Do not install software, spend money or upload private material without user approval.",
                   creative.report(creative.discover(m["want"], examples=not m.get("video_prompt"),
                                                     rules=feedback.brief_rules(m["purpose"])), compact=True),
+                  ("Make a matched comparison. Clip A uses the original brief alone. For clip B only, try the idea below. "
+                   "Keep the same subject, source material, length, format and other choices in both. "
+                   "Preserve both versions separately. Review both exports and report any tradeoffs with timestamps."
+                   if m.get("compare_prompt") else None),
                   m.get("shot_note")]
         if m.get("video_prompt") == "off":
             lines.append("Use the original brief. Skip Video Prompts and example searches.")
@@ -1019,7 +1028,10 @@ def brief(m: dict) -> str:
     if m.get("propose"):
         head = "Propose a plan first. " + head
     if m.get("shot_title"):
-        head += f". Video Prompt: {m['shot_title']}"
+        if m.get("compare_prompt"):
+            head += f". A follows the brief. B tries {m['shot_title']}"
+        else:
+            head += f". Video Prompt: {m['shot_title']}"
     return f"{head}. {m['want']}" if m["want"] else f"{head}."
 
 

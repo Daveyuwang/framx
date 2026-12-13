@@ -368,6 +368,9 @@ async function brief(vid, isCurrent = () => true) {
   };
   const why = h("span", { class: "hint" });
   let sending = false;
+  const compare = h("input", { type: "checkbox" });
+  const compareOption = h("label", { class: "inline compare-idea", hidden: true },
+    compare, h("span", {}, "Keep clip A on the original brief. Try the idea in B."));
   const ideas = videoPrompts(f, isCurrent, check);
   drawCount();
   function selectSource(video) {
@@ -384,6 +387,8 @@ async function brief(vid, isCurrent = () => true) {
   function check() {
     const missing = !f.video && !f.want.trim() ? "Describe the clip or choose a video." : !f.agent ? "No agent is ready. See Settings." : "";
     start.textContent = !f.video && propose.checked ? "Ask for a plan" : f.count > 1 ? `Make ${f.count} clips` : "Make the clip";
+    compareOption.hidden = !!f.video || ideas.pick === "off" || f.count !== 2;
+    if (compareOption.hidden) compare.checked = false;
     start.disabled = sending || !!missing || ideas.waiting;
     why.textContent = missing;
   }
@@ -401,7 +406,7 @@ async function brief(vid, isCurrent = () => true) {
       try {
         const r = await api("runs", {
           video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
-          video_prompt: f.video ? undefined : ideas.pick,
+          video_prompt: f.video ? undefined : ideas.pick, compare_prompt: compare.checked,
           talk: !!f.video && f.talk, propose: !f.video && propose.checked, music: f.music?.path || null, more: f.more.map((m) => m.path), count: f.count,
         });
         if (isCurrent()) go(`#/run/${r.id}`);
@@ -427,7 +432,7 @@ async function brief(vid, isCurrent = () => true) {
   h("section", { class: "brief-output", "aria-label": "Output" },
   h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Length in seconds"), h("div", { class: "inline" }, lengthInput, chips), lengthHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "How many clips"), count,
-    h("span", { class: "hint" }, "Each extra take adds render time.")),
+    h("span", { class: "hint" }, "Each extra take adds render time."), compareOption),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Agent"), agents, h("span", { class: "hint" }, ...accessNote)),
   h("div", { class: "go" }, start, why)));

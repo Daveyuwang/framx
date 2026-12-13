@@ -487,6 +487,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function candidateSwitch() {
     if (server.candidates.length < 2) return null;
     const outputs = server.run?.outputs || [];
+    const name = letter => server.run?.compare_prompt && outputs.length === 2
+      ? (letter === "A" ? "A Brief" : "B Idea") : `Clip ${letter}`;
     const letter = (x, k) => String.fromCharCode(65 + (outputs.includes(x.output) ? outputs.indexOf(x.output) : k));
     const list = server.candidates.map((x, k) => ({ ...x, letter: letter(x, k) })).sort((a, b) => a.letter.localeCompare(b.letter));
     return h("div", { class: "seg candidates", role: "group", "aria-label": "Candidate clips" }, list.map((x) => h("button", {
@@ -496,7 +498,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         if (dirty()) { toast("Save or discard your edits before you open another clip.", true); return; }
         loadClip(x.id, true);
       },
-    }, `Clip ${x.letter}`)));
+    }, name(x.letter))));
   }
 
   function shownPicks() { return server.picks ? server.picks.slice(0, ui.shown ?? server.picks.length) : null; }
