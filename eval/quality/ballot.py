@@ -8,12 +8,14 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .models import digest, read
-from .study import HERE, BRIEFS, OVERLAP
+from .study import ARMS, HERE, BRIEFS, OVERLAP
 
 
 def arrange(usable, seed):
     if not usable:
         raise ValueError("No complete pairs.")
+    if type(seed) is not int or abs(seed) >= 2**53:
+        raise ValueError("Use an integer seed that a browser can represent exactly.")
     rng = random.Random(seed)
     rng.shuffle(usable)
     sides = [i % 2 for i in range(len(usable))]
@@ -34,13 +36,31 @@ def write_page(target, payload):
     return len(payload["rows"])
 
 
-def build(root, target, *, seed=None, include_overlap=False, left="base", right="full"):
-    if left == right or {left, right} - {"base", "timing", "match", "full"}:
+def fingerprint(arms, movies):
+    """Bind each ballot to the exact requests, files and contrast without storing the films in a vote."""
+    return digest(json.dumps([arms, movies], ensure_ascii=False, sort_keys=True))
+
+
+def shots(checks, arms, include_overlap):
+    if len(set(arms)) != 2 or len(arms) != 2 or set(arms) - set(ARMS):
         raise ValueError("choose two different arms")
-    checks = read(root / "checks.json")
     cases = {**BRIEFS, **(OVERLAP if include_overlap else {})}
+    return {k: [brief, *[checks[f"{k}-{a}"]["sha256"] for a in arms]] for k, brief in cases.items()
+            if all(not checks[f"{k}-{a}"]["failure"] for a in arms)}
+
+
+def edits(media):
+    from .archive import TASKS, pairs
+    return {k: [TASKS[v["task"]]["brief"], *[media[v["arms"][arm]]["sha256"] for arm in ("bare", "framx")]]
+            for k, v in pairs().items()}
+
+
+def build(root, target, *, seed=None, include_overlap=False, left="base", right="full"):
+    checks = read(root / "checks.json")
+    arms = [left, right]
+    movies = shots(checks, arms, include_overlap)
     seed = seed if seed is not None else secrets.randbits(48)
-    usable = [k for k in cases if all(not checks[f"{k}-{a}"]["failure"] for a in [left, right])]
+    usable = list(movies)
     sides = arrange(usable, seed)
     rows = []
     for k, swap in zip(usable, sides, strict=True):
@@ -51,16 +71,20 @@ def build(root, target, *, seed=None, include_overlap=False, left="base", right=
             if digest(data) != checks[name]["sha256"]:
                 raise ValueError(f"Movie changed: {name}")
             reels.append("data:video/mp4;base64," + base64.b64encode(data).decode("ascii"))
-        rows.append(dict(case=k, brief=cases[k], reels=reels))
-    payload = dict(rows=rows, arms=[left, right], reversed=sides, seed=seed, excluded=len(cases) - len(rows))
+        rows.append(dict(case=k, brief=movies[k][0], reels=reels))
+    total = len(BRIEFS) + (len(OVERLAP) if include_overlap else 0)
+    payload = dict(rows=rows, arms=arms, reversed=sides, seed=seed, excluded=total - len(rows),
+                   fingerprint=fingerprint(arms, movies), overlap=include_overlap)
     return write_page(target, payload)
 
 
 def editing(root, target, runs, seed=None):
     """A local ballot with the original sound. Never copy the benchmark videos into the repository."""
-    from .archive import TASKS, pairs
+    from .archive import pairs
     seed = seed if seed is not None else secrets.randbits(48)
     cases = pairs()
+    arms = ["bare", "framx"]
+    movies = edits({n: read(root / "media" / (n+".json")) for row in cases.values() for n in row["arms"].values()})
     keys = list(cases)
     sides = arrange(keys, seed)
     folder = target.with_name(target.stem + "-media")
@@ -69,19 +93,20 @@ def editing(root, target, runs, seed=None):
     rows, links = [], []
     for i, (key, swap) in enumerate(zip(keys, sides, strict=True)):
         reels = []
-        for j, arm in enumerate(("bare", "framx")):
+        for j, arm in enumerate(arms):
             name = cases[key]["arms"][arm]
             path = (runs / name / "clip.mp4").resolve()
-            if digest(path.read_bytes()) != read(root / "media" / (name+".json"))["sha256"]:
+            if digest(path.read_bytes()) != movies[key][j+1]:
                 raise ValueError(f"Movie changed: {name}")
             label = f"{i:02}-{'AB'[j ^ swap]}.mp4"
             links.append((folder / label, path))
             reels.append(quote(folder.name) + "/" + label)
-        rows.append(dict(case=key, brief=TASKS[cases[key]["task"]]["brief"], reels=reels[::-1] if swap else reels))
+        rows.append(dict(case=key, brief=movies[key][0], reels=reels[::-1] if swap else reels))
     folder.mkdir(parents=True)
     for link, source in links:
         link.symlink_to(source)
-    return write_page(target, dict(rows=rows, arms=["bare", "framx"], reversed=sides, seed=seed, sound=True, excluded=0))
+    return write_page(target, dict(rows=rows, arms=arms, reversed=sides, seed=seed, sound=True, excluded=0,
+                                   fingerprint=fingerprint(arms, movies)))
 
 
 if __name__ == "__main__":

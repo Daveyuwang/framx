@@ -64,11 +64,14 @@ write_page(root/"sound.html", dict(seed=3,arms=["bare","framx"],reversed=[1],sou
       assert.ok(await p.locator("#result").isVisible());
       const download = p.waitForEvent("download");
       await p.locator("#save").click();
-      const data=JSON.parse(fs.readFileSync(await (await download).path()));
+      const vote=await (await download).path();
+      const data=JSON.parse(fs.readFileSync(vote));
       assert.equal(data.votes[0].preferred,"tie");
       assert.equal(data.votes[0].case,"01");
       assert.equal(data.votes.length,1);
       assert.equal(data.kind,"human");
+      const tally=execFileSync("python",["-m","eval.quality.tally",vote,"--checks",path.join(tmp,"checks.json")]);
+      assert.deepEqual(JSON.parse(tally).cases.primary["01"],{base:0,full:0,tie:1});
       await p.goto(pathToFileURL(path.join(tmp,"sound.html")).href);
       assert.equal(await p.locator("video:visible").count(),1);
       assert.equal(await p.locator("video:visible").evaluate(v=>v.muted),false);

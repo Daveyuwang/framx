@@ -252,7 +252,8 @@ $("next").onclick=()=>{
   window.scrollTo(0,0);
 };
 $("save").onclick=()=>{
-  const body={version:1,seed:data.seed,kind:"human",votes:entries()};
+  const body={version:2,seed:data.seed,kind:"human",arms:data.arms,overlap:!!data.overlap,
+    fingerprint:data.fingerprint,votes:entries()};
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(body,null,2)],{type:"application/json"}));
   a.download="framx-votes-"+data.seed+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);

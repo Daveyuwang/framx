@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
-from eval.quality import score, study
+from eval.quality import ballot, lookup, score, study, tally
 
 
 def records():
@@ -50,6 +50,51 @@ def primary(data):
 
 
 class QualityStudy(TestCase):
+    def test_local_lookup_keeps_coverage_and_abstains(self):
+        data = lookup.evaluate()
+        self.assertEqual((data["queries"], data["skip"]), (24, 16))
+        for row in data["results"]:
+            with self.subTest(brief=row["query"]):
+                if row["allowed"]:
+                    self.assertIn(row["full"][0], row["allowed"])
+                else:
+                    self.assertFalse(row["full"])
+
+    def test_human_ballots_bind_movies_and_order_and_reject_duplicates(self):
+        checks = {k: dict(failure="", sha256=study.digest(k)) for k in records()["checks"]}
+        checks["02-base"]["failure"] = "timeout"
+        arms = ["base", "full"]
+        movies = ballot.shots(checks, arms, True)
+
+        def page(seed, choice):
+            keys = list(movies)
+            sides = ballot.arrange(keys, seed)
+            votes = []
+            for key, swap in zip(keys, sides, strict=True):
+                display = arms[::-1] if swap else arms
+                votes.append(dict(case=key, display=display, choice=choice,
+                                  preferred="tie" if choice == "tie" else display[0]))
+            return dict(kind="human", version=2, seed=seed, votes=votes, arms=arms, overlap=True,
+                        fingerprint=ballot.fingerprint(arms, movies))
+
+        record = page(3, "A")
+        result = tally.tally([record, page(4, "tie")], checks)
+        self.assertEqual(result["ballots"], 2)
+        self.assertNotIn("02", result["cases"]["primary"])
+        self.assertEqual(len(result["cases"]["overlap"]), 3)
+        self.assertEqual(result["cases"]["primary"]["01"]["tie"], 1)
+        for alter in (lambda d: d.update(kind="model"), lambda d: d["votes"].pop(),
+                      lambda d: d["votes"][0].update(preferred="tie"), lambda d: d["votes"][0]["display"].reverse()):
+            changed = copy.deepcopy(record)
+            alter(changed)
+            with self.assertRaises(ValueError):
+                tally.tally([changed], checks)
+        with self.assertRaises(ValueError):
+            tally.tally([record, record], checks)
+        checks["01-full"]["sha256"] = "changed"
+        with self.assertRaises(ValueError):
+            tally.tally([record], checks)
+
     def test_reversal_and_separate_case_sets(self):
         positions = study.positions()
         self.assertEqual(len(study.order()), 60)

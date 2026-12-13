@@ -32,6 +32,16 @@ The default is Base against Full on complete primary pairs. Use `--left match --
 
 The renderer parses the stored drawings with scripting and network access disabled. Use that restricted renderer for these untrusted model outputs. Encoded bytes and decoded image hashes can vary with browser, codec, hardware or library versions. Recounting the published ballots uses the original hashes.
 
+## Count viewer choices
+
+Generate one HTML file per viewer. Each page gets its own random seed. After watching the full pairs, each viewer can save a JSON file. Keep each comparison in its own directory. Count the files from your render with this command.
+
+```bash
+python -m eval.quality.tally --checks "$out/clips/checks.json" votes/*.json
+```
+
+For the original archived edits, omit `--checks`. The tally verifies the file fingerprints recorded when the page was made, the complete case list and the assignment of A and B. It rejects duplicate page seeds and mixed comparisons. It reports counts per pair, separates the three older prompts and keeps human votes separate from model decisions. A saved vote cannot establish viewer identity or attention.
+
 ## Run fresh trials
 
 The following stages spend model quota. They require signed-in Codex and Claude Code CLIs. Use a full Git checkout for the two source revisions. Run the study in a new directory and keep output separate from the published results. The prepare step verifies the frozen input digest.
