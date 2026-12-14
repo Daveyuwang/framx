@@ -36,7 +36,7 @@ framx app
 
 The first transcription downloads a speech model of about 1.6 GB. Open the result in **Library**. By default, framx saves the movie in `~/Movies/framx`.
 
-**No recording?** [Start from a description][description] like “A tram slips through a rainy city at midnight.” In 0.9.0, open [Video Prompts][prompts] to preview a shot and its timing. You can keep your brief, try an idea or make both versions and compare them.
+**No recording?** [Start from a description][description] like “A tram slips through a rainy city at midnight.” In the 0.9.0 preview, [Video Prompts][prompts] offers up to two local shot ideas. Browse them or copy a draft. Your clip request stays unchanged.
 
 ## Review the cut
 
@@ -60,18 +60,9 @@ In the [Claude Code benchmark][agent-bench], Sonnet 5.5 edited eight held-out br
 
 Both setups delivered **18/18** clips at the requested size and length. In a [blind review of the same exports][visual-edits], two models agreed on **4 wins for framx** and **2 for Claude Code alone**. **12 pairs remained unresolved.** Reviewers saw sampled frames and transcripts without audio.
 
-**Video Prompts in 0.9.0.** The first suggestion matched **24/24** constructed requests with context, up from **16/24** using subjects alone. Both searches skipped **16/16** requests that needed no example.
-
-Two models judged [short animations made from 12 briefs][visual-prompts] in both orders. One original timed out. On the **11 complete pairs** per comparison, no treatment showed a consistent creative advantage.
-
-| Added to the original brief | Wins | Losses | Unresolved |
-| --- | ---: | ---: | ---: |
-| Generic timing | 3 | 1 | 7 |
-| Matched shot idea | 4 | 3 | 4 |
-| Matched idea and timing | 2 | 3 | 6 |
-
-[Compare the same moments side by side][visual-frames]. The app keeps both the idea and its timing optional.
-
+- **Video Prompts runs on request.** The 0.9.0 preview kept the app’s **24 tools** and [81/81 initial messages][isolation] unchanged from 0.8.3. Decoded picture and sound matched on **17/17** valid timelines. Both builds caught the faulty music edit.
+- **81.7% shorter search replies.** Median reply size fell from **189 to 34.5 tokens** since the earlier preview. The first suggestion matched [24/24 constructed requests][visual-prompts], up from **16/24** with subjects alone.
+- **Why keep suggestions optional?** In a [blind comparison][visual-prompts], adding an idea and timing won **2** pairs, lost **3** and left **6** unresolved. One original timed out. [Compare the frames][visual-frames].
 - **27.0% less revision time.** In the [Paris test][paris-bench] (0.8.0), reusing unchanged streams cut the median for three revisions from **12.21 s to 8.91 s**. Decoded picture and sound matched in **9/9** pairs. The guard blocked **6/6** attempts to restore a deleted title.
 - **12/12 correct decisions with 0 model calls.** The [local checks in 0.8.3][review-bench] located **6/6** injected faults in 12 synthetic revisions. Codex with FFmpeg and Python also scored **12/12** with or without a framx report.
 
@@ -105,10 +96,11 @@ Two models judged [short animations made from 12 briefs][visual-prompts] in both
 [revisions]: https://daveyuwang.github.io/framx/en/review/#compare
 [memory]: https://daveyuwang.github.io/framx/en/memory/
 [description]: https://daveyuwang.github.io/framx/en/create/
-[prompts]: https://github.com/Daveyuwang/framx/blob/a5f647afbd9ca81c863e442f10335056513dbc2e/docs/README.md#start-from-a-description
-[visual-edits]: https://github.com/Daveyuwang/framx/blob/a5f647afbd9ca81c863e442f10335056513dbc2e/eval/results/0.9.0/editing/README.md
-[visual-prompts]: https://github.com/Daveyuwang/framx/blob/a5f647afbd9ca81c863e442f10335056513dbc2e/eval/results/0.9.0/README.md
-[visual-frames]: https://github.com/Daveyuwang/framx/blob/a5f647afbd9ca81c863e442f10335056513dbc2e/eval/results/0.9.0/README.md#requirements-and-visible-defects
+[prompts]: https://github.com/Daveyuwang/framx/blob/2d10dd238b4624d83bfb31b82a9c837bbe444138/docs/README.md#start-from-a-description
+[visual-edits]: https://github.com/Daveyuwang/framx/blob/2d10dd238b4624d83bfb31b82a9c837bbe444138/eval/results/0.9.0/editing/README.md
+[isolation]: https://github.com/Daveyuwang/framx/blob/2d10dd238b4624d83bfb31b82a9c837bbe444138/eval/results/0.9.0/isolation.md
+[visual-prompts]: https://github.com/Daveyuwang/framx/blob/2d10dd238b4624d83bfb31b82a9c837bbe444138/eval/results/0.9.0/README.md
+[visual-frames]: https://github.com/Daveyuwang/framx/blob/2d10dd238b4624d83bfb31b82a9c837bbe444138/eval/results/0.9.0/README.md#requirements-and-visible-defects
 [paris]: https://github.com/Daveyuwang/framx/blob/main/eval/paris/README.md
 [nasa]: https://images.nasa.gov/details/KSC_69-71212-sRGB
 [buckley]: https://www.scottbuckley.com.au/library/born-of-the-sky/
