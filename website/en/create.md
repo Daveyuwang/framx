@@ -10,23 +10,24 @@ Choose **New clip → Start from a description**. Name what changes on screen, w
 
 New scenes start at 12 seconds. Choose a shape or use your saved preference. Without a preference, framx uses 16:9. To see an approach before rendering, select **Show me a plan before making anything**.
 
-## Try a shot idea {#prompts}
+## Preview a shot idea {#prompts}
 
-Open **Video Prompts** below your description. Try “A city street after dark. Rain in the puddles. No music.” You can follow the light across a reflection or keep a landmark in view as the street changes.
+In **New clip**, start from a description. Try “A city street after dark. Rain in the puddles. No music.” Open **Video Prompts** to see up to two ways to stage the shot.
 
-1. Preview a suggestion. Each has a source and a check for the finished clip. Select **Include suggested timing** to add a three-part plan. All three actions can happen in one continuous shot.
-2. Choose **Use this idea** to send it alongside your words. **Copy prompt** copies a draft for use elsewhere. **Use original brief** removes the suggestion.
-3. For a comparison, choose **2** under **How many clips** and tick the option to keep A on your original brief. Switch between **A Brief** and **B Idea** in the editor. A second clip takes extra render time.
+1. Select a title. Read the idea, follow its source or see what to check in the finished shot.
+2. For a three-part plan, turn on **Include suggested timing**. The beats can fit a single take. If framx recognises timing in your description, it leaves those cues alone.
+3. **Copy prompt** puts your description and the idea on the clipboard. To use a detail, put it in the description yourself. For example, add “Let one passing light travel across the puddle.”
 
-If you already specified when something should happen, keep your own timing. For example, if a watch should catch the light in the last second, check the highlight actually lands there.
+**Make the clip** uses the description in the text box. Browsing ideas never starts a render, changes the clip count or adds the preview to the agent’s instructions. You can start while the search is still running.
 
-Search works on this Mac. If nothing fits, your brief stays as written. More detail about the subject or movement can narrow the search.
+### Search from a terminal
 
 ```bash
-framx video-prompts "a rainy street after dark" --length 8 --shape 9:16 --timing
+framx video-prompts "a rainy street after dark"
+framx video-prompts "a rainy street after dark" --pick cyberpunk-city --length 8 --timing --prompt
 ```
 
-Agents can call `video_prompts` with the same brief, length and shape. Set `pick` to a returned ID to try the alternative. Set `timing=true` to add the optional plan. Use `prompt_only=true` to get the draft without source links. See [commands](../commands/#tools).
+The first command shows short ideas and IDs. The second prints a draft for one idea. Add `--details` to a search to see sources and checks. See [commands and MCP tools](../commands/#tools) for agent access.
 
 ## Choose a method {#method}
 

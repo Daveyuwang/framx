@@ -27,6 +27,8 @@ For several files, graphics or a soundtrack, use a [JSON timeline](../timeline/)
 
 ## Match a command to a tool {#tools}
 
+To let an agent [search for shot ideas](../create/#prompts), start the server with `framx mcp --video-prompts`. This adds the read-only `video_prompts` tool. In clients that support MCP prompts, you can also open the `video_prompts` prompt yourself without enabling the tool.
+
 Prefix the first column with `framx`. Append `--help` to see options for a command.
 
 | CLI | MCP | Purpose |
@@ -41,7 +43,7 @@ Prefix the first column with `framx`. Append `--help` to see options for a comma
 | `snap` | `snap` | Align cuts to beats or pauses. |
 | `plan` | `plan_cuts` | Adjust a cut list to fit a duration. |
 | `fix-words` | `fix_words` | Correct the transcript. |
-| `video-prompts` | `video_prompts` | Preview a shot idea and its source. Add `--timing` for a plan. |
+| `video-prompts` | `video_prompts` | Preview shot ideas. The MCP tool is optional. |
 | `creative-tools` | `creative_tools` | Find tools for a shot. |
 | `generate` | `generate` | Generate an image or a shot. |
 | `narrate` | `narrate` | Record a voice-over with a Mac voice. |

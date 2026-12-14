@@ -2,7 +2,7 @@
 
 **Better retrieval did not establish better films.** On the 11 complete pairs, both reviewers agreed on **2 wins for the full suggestion, 3 losses and 6 unresolved cases**. The clearest gains came from making a movement easier to read. The clearest losses came when staging displaced the requested ending or feeling.
 
-**What to use.** Start with the brief. Try a shot idea if a visual choice is still open. Include the suggested timing only when the action and payoff have room to move. Keep the original when comparing two takes. The app defaults to the original brief and leaves suggested timing off.
+**How 0.9.0 uses this result.** Video Prompts previews up to two ideas. You can copy a draft with or without timing. Browsing ideas leaves the production request unchanged. The [search and delivery tests](isolation.md) measure that separation and report the costs of an explicit lookup.
 
 This experiment tests **six-second silent motion illustrations**. An [independent review of earlier edits](editing/README.md) covers screen recordings, speech, sports and music-led edits. The two studies use different movies, authors and versions.
 
@@ -17,7 +17,7 @@ This experiment tests **six-second silent motion illustrations**. An [independen
 
 These are [constructed bilingual requests](../../quality/lookup.txt) with one or more acceptable IDs. Both searches require a subject and respect explicit opt-outs. The first drops descriptive modifiers and format evidence. Some examples require a specific action or setting. Dropping those words prevents them from qualifying. This diagnostic checks the index against its own scope. It does not measure general recall or video quality.
 
-After warming the index, 1,000 searches on an Apple M5 took **0.105 ms median** and **0.283 ms at the 95th percentile**. This measures the search function in one Python process. It excludes startup, reading saved rules, browser interaction and model calls. Run `python -m eval.quality.lookup --time --details` to see every query and time your machine.
+See [response times and additional queries](isolation.md) for the current matcher. Run `python -m eval.quality.lookup --time --details` to see every query and time your machine.
 
 ## What changed in the films
 
@@ -32,7 +32,7 @@ One author, GPT-6.3 Astra at high reasoning effort in Codex, received the same b
 
 The [12 primary briefs](../../quality/briefs.json) were written with knowledge of the source collections before the matcher was built. They include six English and six Chinese requests. **0.8.3 matched none of them.** The three older examples in the separate comparison below check a different question, what changes when both versions already have a match. We also checked that an unrelated request, a request to skip examples and a caption correction received exactly the same unenhanced input. We did not charge for identical generations.
 
-The [protocol](../../quality/protocol.md), [coverage and selection rules](../../quality/addendum.md) and [frozen prompts](../../quality/study.py) specify the comparisons. Rebuilding the study inputs from both pinned revisions reproduced the original SHA-256 digest. Each finished clip is one draw, so random differences between renders count toward the uncertainty. The comparison isolates prompt content. It excludes the app's other agent instructions, UI, source links and tool discovery. A two-clip app request uses one agent session and can share context between takes.
+The [protocol](../../quality/protocol.md), [coverage and selection rules](../../quality/addendum.md) and [frozen prompts](../../quality/study.py) specify the comparisons. Rebuilding the study inputs from both pinned revisions reproduced the original SHA-256 digest. Each finished clip is one draw, so random differences between renders count toward the uncertainty. The comparison isolates prompt content. It excludes the app's other agent instructions, UI, source links and tool discovery. The app never assigns different prompt treatments to a pair of clips.
 
 ## Results on the 12 primary briefs
 
@@ -60,7 +60,7 @@ This count excludes missing or invalid deliveries on either side. A timeout cann
 
 **Match alone won four complete pairs. Adding timing to Match won two and lost three in the direct comparison.** Full lost to generic Timing on five of twelve briefs. The other seven included two wins and five unresolved cases. No contrast demonstrated a general creative advantage. A held pose, a new angle or an extra detail can help one brief and distract from another.
 
-The study used the [frozen matcher](https://github.com/Daveyuwang/framx/commit/08ee09e76e285e80dafb58b6a4706014d5e9f01f). Its Full arm supplied a schedule for the watch even though the brief specified the last second. After the study we separated timing from the shot idea in the app, CLI and MCP, extended recognition of explicit cues and asked agents to check the requested action and ending. Tests verify these controls. The study does not measure a creative gain from the later changes.
+The study used the [frozen matcher](https://github.com/Daveyuwang/framx/commit/08ee09e76e285e80dafb58b6a4706014d5e9f01f). Its Full arm supplied a schedule for the watch even though the brief specified the last second. The current preview offers timing separately and recognises more cues in the brief. It never chooses a treatment for the agent. Tests verify these controls. The study does not measure a creative gain from the later changes.
 
 The two-sided exact sign test and the 95% Clopper-Pearson interval use decisive briefs only. The interval estimates the share of wins **among decisions**, so unresolved cases still matter. An advantage requires p below 0.05 on the primary comparison, wins on a majority of all 12 briefs and no additional delivery failures. An inconclusive result cannot establish equality.
 
@@ -85,7 +85,7 @@ We tested a rule an editor could use after rendering two candidates. One reviewe
 | Opus, checked by Astra | 9 | 2 | **2** | 0 | 0 |
 | Astra, checked by Opus | 7 | 4 | **2** | 1 | 1 |
 
-Both selected the earbuds and noodles. Astra also selected the car, which Opus rejected twice, and the lighthouse, where Opus changed its vote. **Keeping an original is not a win.** The two directions reuse the same films and ratings. Reviewers saw all four versions, so these are simulations of selection. Two accepted replacements are too few to promise no loss. This workflow requires a second render and review. The app leaves the choice with the user.
+Both selected the earbuds and noodles. Astra also selected the car, which Opus rejected twice, and the lighthouse, where Opus changed its vote. **Keeping an original is not a win.** The two directions reuse the same films and ratings. Reviewers saw all four versions, so these are simulations of selection. Two accepted replacements are too few to promise no loss. This workflow requires a second render and review. The app never launches this comparison automatically.
 
 ## How to read the ballots
 

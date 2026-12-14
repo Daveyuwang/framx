@@ -2,10 +2,10 @@
 
 ## 0.9.0 (unreleased)
 
-- In **New clip**, start from a description and open **Video Prompts**. Preview up to two ideas from 77 local references. Each includes its source and a check for the finished video. Turn on **Include suggested timing** for a three-part plan. Copy the draft or send one idea to your agent alongside your original words.
-- Choose **2** clips and keep A on the original brief to try a suggestion in B. Both files stay in the library. The editor remembers the selected clip on reload and keeps unsaved edits when the other clip finishes.
-- Search in English or Chinese with [`framx video-prompts` or MCP `video_prompts`](docs/tools.md#video-prompts). Search runs locally. A recording, a request to skip examples or a poor match leaves the original brief alone.
-- [Replay the comparisons](eval/quality/README.md) without model calls. Reviewers compared new animations and revisited [18 pairs of archived edits](eval/results/0.9.0/editing/README.md). Agents now check that the viewer can see a screen control at the click and the result afterwards.
+- Preview up to two shot ideas from 77 local references. In **New clip**, start from a description, open **Video Prompts** and choose **Copy prompt** for a draft. Suggested timing is optional. Search never starts a render or changes your description.
+- Search in English or Chinese with [`framx video-prompts`](docs/tools.md#video-prompts). Look up sources and checks by ID. MCP clients can invoke a prompt or opt into the read-only tool.
+- Switch between candidate clips and reopen the selected clip after reloading. Unsaved changes stay in place when another clip finishes.
+- [Replay the comparisons](eval/quality/README.md) locally. They cover retrieval, agent inputs, decoded picture and sound, blind comparisons of motion illustrations and [18 pairs of earlier edits](eval/results/0.9.0/editing/README.md).
 
 ## 0.8.3 (2026-12-12)
 

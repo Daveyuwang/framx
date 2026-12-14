@@ -2,7 +2,7 @@
 
 [Results](../results/0.9.0/README.md) | [New shots](protocol.md) | [Controls and selection](addendum.md) | [Archived edits](archive.md)
 
-Run from the repository root with the framx Python environment active. The three replays below make no model calls.
+Use a full checkout with the framx Python environment active. The replays below do not start an agent or call a generator.
 
 | Command | What it measures |
 | --- | --- |
@@ -11,6 +11,21 @@ Run from the repository root with the framx Python environment active. The three
 | `python -m eval.quality.editorial` | Recount the earlier paired edits by individual render and by original brief. |
 
 A replay checks consistency against the published records. It cannot authenticate a remote model, restore an unrecorded attempt or recover human judgments.
+
+## Verify the local search and delivery path
+
+For a quick regression check, run `python -m eval.quality.lookup --set stress` and `python -m eval.quality.lookup --set transfer`. Add `--details` to inspect expected and returned IDs.
+
+```bash
+python -m eval.quality.retrieval
+python -m eval.quality.isolation --browser
+```
+
+Each command accepts a commit as a positional argument, defaulting to `HEAD`. Both read archived revisions with `git archive`. They ignore uncommitted edits. See the [measured revisions and environment](../results/0.9.0/isolation.md).
+
+- **Retrieval** compares individual rows, including losses masked by an improvement on another row. To repeat the source checks, save the pinned [ad catalogue](https://raw.githubusercontent.com/LichAmnesia/awesome-ad-video-prompts/ac5b61177a81343e958f63212c4df7f25dc4c265/prompts.json) and [film template index](https://raw.githubusercontent.com/jnMetaCode/ai-shortfilm-prompts/7faf58c7e0bc05887e7db4cf6b24794d7957f13b/templates/index.json) as `prompts.json` and `templates.json`. Add `--ads prompts.json --films templates.json`. The script checks file fingerprints and reports row numbers without copying the source text.
+- **Isolation** starts each version in its own temporary directory. It checks production messages, MCP tools, bundled instructions and decoded media. It requires the local Whisper weights used by `check_video` and `tiktoken==0.14.0` with the `o200k_base` encoding cached. To prepare the encoding, run `python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"` once with network access. Skip `--browser` if Chrome, Node or Playwright is unavailable.
+- **Archived films** are an additional check. Pass `--exports "$out/clips/exports"` to `isolation` after rendering the drawings below. The input MP4s must match the hashes in [trial.json](../results/0.9.0/trial.json). Encoder and browser versions can affect their bytes. Without that flag the three synthetic timelines and the faulty join still run.
 
 ## Watch the new shots locally
 

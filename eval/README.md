@@ -4,6 +4,8 @@
 
 ## Does a shot idea help?
 
+[Search and delivery checks](results/0.9.0/isolation.md) compare the local search with its earlier implementation and the ordinary edit with 0.8.3. They measure response time, context, retrieval misses and decoded picture and sound.
+
 The [Video Prompts study](results/0.9.0/README.md) separates finding a relevant example from making a better film. It compares the same short brief four ways, with and without a matched idea and a timing plan. The [archived editing review](results/0.9.0/editing/README.md) asks what happened to the quality of the cuts that saved time and tokens in 0.4.0.
 
 Run these checks offline from the repository root. The [reproduction guide](quality/README.md) explains how to play the finished clips anonymously.

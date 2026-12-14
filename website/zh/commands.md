@@ -27,6 +27,8 @@ framx review clip.mp4
 
 ## 命令与工具对照 {#tools}
 
+要让智能体自己[查拍法](../create/#prompts)，用 `framx mcp --video-prompts` 启动服务。这样才会把只读工具 `video_prompts` 加入工具列表。如果客户端支持 MCP 提示词，也可以直接选择同名提示词，手动查一次，无需开启工具。
+
 在表中第一列的命令前加 `framx`。想查具体参数，在命令末尾加 `--help`。
 
 | 命令 | MCP 工具 | 用途 |
@@ -41,7 +43,7 @@ framx review clip.mp4
 | `snap` | `snap` | 把切点对齐到节拍或停顿。 |
 | `plan` | `plan_cuts` | 按目标时长调整剪辑方案。 |
 | `fix-words` | `fix_words` | 改正转写中的错字。 |
-| `video-prompts` | `video_prompts` | 查找拍法和出处。加 `--timing` 查看分段安排。 |
+| `video-prompts` | `video_prompts` | 查找拍法。MCP 工具需单独开启。 |
 | `creative-tools` | `creative_tools` | 查找适合当前镜头的创作工具。 |
 | `generate` | `generate` | 生成图片或视频片段。 |
 | `narrate` | `narrate` | 用 Mac 的系统语音合成旁白。 |
