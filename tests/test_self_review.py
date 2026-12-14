@@ -79,7 +79,7 @@ class ReviewTurn(TestCase):
         result = dict(verification="pass", alignment=[{}], changes=[picture], picture_guard=ok)
         self.assertEqual(self_review.protection(result, {"clipped": []}), "")
         for bad in [dict(mix_equal=False), dict(clock_equal=False), dict(outside_min_ssim=.989),
-                    dict(outside_min_ssim=None)]:
+                    dict(outside_min_ssim=None), dict(title_gap_frames=[15, 17]), dict(swap_min_ssim=.96)]:
             self.assertTrue(self_review.protection(dict(result, picture_guard=dict(ok, **bad)), {"clipped": []}))
         for bad in [dict(after_frames=[9, 21]), dict(kind="black"), dict(kind="detail_loss"),
                     dict(kind="shift"), dict(track="mix")]:
@@ -87,6 +87,9 @@ class ReviewTurn(TestCase):
         for bad in [dict(verification="unknown"), dict(alignment=[]), dict(changes=[])]:
             self.assertTrue(self_review.protection(dict(result, **bad), {"clipped": []}))
         self.assertTrue(self_review.protection(result, {"clipped": ["caption"]}))
+        base = {"width": 1920, "height": 1080, "fps": "24/1", "frames": 30}
+        for key in base:
+            self.assertTrue(self_review.protection(dict(result, base=base, candidate={**base, key: 0}), {"clipped": []}))
 
 
 class SelfReview(IsolatedTestCase):
@@ -156,6 +159,33 @@ class SelfReview(IsolatedTestCase):
                 with self.assertRaises(ValueError):
                     p.accept()
 
+    def test_unsaved_trim_is_the_baseline_and_survives_the_proposal(self):
+        body = dict(version=self.version, settings={"size": "480x270"},
+                    clips=[{"i": 0, "in": .5, "out": 3.5}])
+        p = self.proposal(saved=False, body=body)
+        calls = self.exercise(p)
+        self.assertEqual(len(calls), 2, p.run.events[-1])
+        self.assertNotEqual(p.before.read_bytes(), self.original)
+        self.assertEqual(p._before_record["request"]["video"][0]["in"], .5)
+        self.assertEqual(p.stats["decision"], "proposed")
+        self.assertEqual(json.loads(p.record.read_text())["request"]["video"][0]["in"], .5)
+        self.assertEqual(json.loads(p.record.read_text())["request"]["overlays"][0]["start"], 2)
+        self.assertEqual(review.record(self.out)["request"]["video"][0]["in"], 0)
+        p.body["clips"][0]["in"] = 1
+        with self.assertRaisesRegex(ValueError, "changed"):
+            p.accept()
+        self.assertEqual(self.out.read_bytes(), self.original)
+
+    def test_review_stops_when_the_first_model_uses_the_budget(self):
+        p = self.proposal()
+        with mock.patch.object(review_agent, "ask", return_value=(decision(), {"seconds": 90})) as ask:
+            p.worker.run()
+        self.assertEqual(ask.call_count, 1)
+        self.assertFalse(p.movie.exists())
+        self.assertIn("timed out", p.run.events[-1]["text"])
+        self.assertIsNone(p.comparison)
+        self.assertEqual(self.out.read_bytes(), self.original)
+
     def test_uncertainty_or_changed_source_blocks_acceptance(self):
         p = self.proposal()
         self.exercise(p, side="A")
@@ -217,6 +247,13 @@ class SelfReview(IsolatedTestCase):
         ask.assert_not_called()
         self.assertEqual(p.run.meta["status"], "failed")
 
+    def test_low_resolution_export_is_not_a_review_base(self):
+        draft = self.root / "low.mp4"
+        render.render_timeline(self.tl, draft, draft=True, use_defaults=False)
+        with self.assertRaisesRegex(ValueError, "full-quality"):
+            proposals.Proposal(draft, {"version": review.record(draft)["mtime"]}, "Timing", "codex", None,
+                               saved=True, visual=True)
+
     def test_only_selected_shot_or_title_can_change(self):
         tl = dict(self.tl, video=[{"source": str(self.src), "in": k, "out": k + 1, "mute": True} for k in range(3)])
         n = timeline.normalize(tl)
@@ -251,6 +288,38 @@ class SelfReview(IsolatedTestCase):
         diff = revision.compare(self.out, other, picture_window=(0, 72))
         self.assertFalse(diff["picture_guard"]["mix_equal"])
 
+    def test_preserves_reading_time_for_long_titles(self):
+        for text in ["WALK BACK TO THE STATION", "回到我们第一次见面的车站"]:
+            tl = dict(self.tl, overlays=[dict(self.tl["overlays"][0], text=text)])
+            n = timeline.normalize(tl)
+            frames = review_frames.pick(n)
+            with self.assertRaisesRegex(ValueError, "outside"):
+                self_review.edit(decision(values=[2.5, 3]), self_review.choices(n, frames), frames, tl, n)
+
+    def test_moving_a_title_cannot_cite_the_clear_gap_between_placements(self):
+        tl = dict(self.tl, overlays=[dict(self.tl["overlays"][0], start=0, end=1)])
+        n = timeline.normalize(tl)
+        with self.assertRaisesRegex(ValueError, "outside the title"):
+            self_review.edit(decision(frame=36), self_review.choices(n, [0, 36]), [0, 36], tl, n)
+
+    def test_swap_matches_unequal_shots_and_rejects_blur(self):
+        src = str(self.src)
+        parts = [{"source": src, "in": 0, "out": 1, "mute": True},
+                 {"source": src, "in": 2, "out": 3.5, "mute": True}]
+        tl = dict(self.tl, video=parts, overlays=[])
+        n = timeline.normalize(tl)
+        paths = [self.root / f"order-{i}.mp4" for i in range(3)]
+        render.render_timeline(tl, paths[0], use_defaults=False)
+        render.render_timeline(dict(tl, video=parts[::-1]), paths[1], use_defaults=False)
+        blurred = [parts[1], dict(parts[0], filters="gblur=sigma=18")]
+        render.render_timeline(dict(tl, video=blurred), paths[2], use_defaults=False)
+        for i in (1, 2):
+            score = review_frames.swapped_similarity([paths[0], paths[i]], n, 0, None)
+            self.assertEqual(score >= self_review.MIN_SSIM, i == 1, score)
+        self.assertIsNone(review_frames.swapped_similarity(paths[:2], dict(n, captions=True), 0, None))
+        with_title = timeline.normalize(dict(tl, overlays=[dict(self.tl["overlays"][0], end=1)]))
+        self.assertIsNone(review_frames.swapped_similarity(paths[:2], with_title, 0, None))
+
     def test_a_moved_title_does_not_hide_a_real_loss_of_detail(self):
         src = make_video(self.media_dir / "scene.mp4", duration=4, size="640x360", fps=24)
         paths = []
@@ -280,6 +349,7 @@ class SelfReview(IsolatedTestCase):
             result = self_review.review_copy(self.out, "Save reveal for the end", "codex", target)
         self.assertEqual(self.out.read_bytes(), self.original)
         self.assertEqual(Path(result["candidate"]), target)
+        self.assertEqual((result["move"], result["at"], result["checked_at"]), ("time", .5, .5))
         self.assertEqual(render._movie_hash(target), review.record(target)["movie_hash"])
         self.assertEqual(review.record(target)["request"]["overlays"][0]["start"], 2)
         self.assertEqual(json.loads(target.with_suffix(".words.json").read_text())["output"], str(target))
@@ -297,3 +367,21 @@ class SelfReview(IsolatedTestCase):
         ask.assert_not_called()
         self.assertEqual(p.run.meta["status"], "cancelled")
         self.assertEqual(len([e for e in p.run.events if e["kind"] == "done"]), 1)
+
+    def test_cancel_during_copy_rolls_back_files(self):
+        cancel = threading.Event()
+        out = self.root / "new.mp4"
+        link = os.link
+
+        def stop_after_one_file(source, dest):
+            link(source, dest)
+            cancel.set()
+
+        with mock.patch.object(review_agent, "ask", side_effect=[(decision(), {"seconds": 1}), (prefer(), {"seconds": 1})]), \
+                mock.patch("secrets.choice", return_value="B"), mock.patch.object(os, "link", stop_after_one_file):
+            with self.assertRaises(self_review.media.CancelledError):
+                self_review.review_copy(self.out, "Save the reveal", "codex", out, cancel=cancel)
+        self.assertFalse(out.exists())
+        self.assertFalse(render.record_path(out).exists())
+        self.assertFalse(out.with_suffix(".words.json").exists())
+        self.assertEqual(self.out.read_bytes(), self.original)

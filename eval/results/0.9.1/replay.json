@@ -1,0 +1,208 @@
+{
+  "revision": "20561ac12fa22cb0fb61f4ef120e035a79c60bfc",
+  "first_calls": 48,
+  "candidate_hashes": 35,
+  "changes": {
+    "dawn-note-focused": {
+      "guard": {
+        "window_frames": [
+          0,
+          89
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.993184,
+        "swap_min_ssim": 0.991966
+      },
+      "status": "proposed",
+      "blocked": "",
+      "second": {
+        "prompt": "05b38433e1a0ab17bc5c936b164a83190a26a9dfb7495e58f096de4093e8834e",
+        "image": "439372e6b8e6a6c19867c7bef8fea2859aa5001ced27edcbbe54cdeb9b94083d",
+        "prompt_bytes": 797,
+        "image_bytes": 155035,
+        "seconds": 11.636,
+        "usage": {
+          "input_tokens": 6928,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 159,
+          "reasoning_output_tokens": 98
+        },
+        "served": [],
+        "answer": {
+          "choice": "A",
+          "risk": false,
+          "frame": 88,
+          "reason": "烛光渐暗后接挑起的热面，再转向枝头新芽，让最后一口面成为熬夜结束的转折。"
+        }
+      },
+      "candidate_side": "A"
+    },
+    "dawn-note-plain": {
+      "guard": {
+        "window_frames": [
+          0,
+          89
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.993184,
+        "swap_min_ssim": 0.991966
+      },
+      "status": "staged",
+      "blocked": ""
+    },
+    "hop-note-focused": {
+      "guard": {
+        "window_frames": [
+          0,
+          84
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "swap_min_ssim": 0.99473
+      },
+      "status": "proposed",
+      "second": {
+        "prompt": "18e40ceaff5232541db209572cc35a5335b2d0c35d59808b39c591e28a5a0799",
+        "image": "6ca2f00339b35fdc037ad198f31c45519546dd748f3877f721f15859d959a9f9",
+        "prompt_bytes": 779,
+        "image_bytes": 136805,
+        "seconds": 7.216,
+        "usage": {
+          "input_tokens": 6936,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 166,
+          "reasoning_output_tokens": 105
+        },
+        "served": [],
+        "answer": {
+          "choice": "A",
+          "risk": false,
+          "frame": 23,
+          "reason": "A先让耳机亮相，再让小鸟张翅蹦起，最后切到鞋，模仿的笑点更清楚。"
+        }
+      },
+      "candidate_side": "A"
+    },
+    "hop-note-plain": {
+      "guard": {
+        "window_frames": [
+          0,
+          84
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "swap_min_ssim": 0.99473
+      }
+    },
+    "scales-note-focused": {
+      "guard": {
+        "window_frames": [
+          0,
+          96
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.994408,
+        "swap_min_ssim": 0.99026
+      },
+      "second": {
+        "prompt": "bd3ea3b0df9e58a9fe1549bd6efba7a94594defba95bbe63d414f785621b78f1",
+        "image": "179169f64725149fb7d1c9821eb5dd576eaedfed8ee8934910dbd7bf4e898c33",
+        "prompt_bytes": 798,
+        "image_bytes": 204357,
+        "seconds": 4.213,
+        "usage": {
+          "input_tokens": 7012,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 67,
+          "reasoning_output_tokens": 27
+        },
+        "served": [],
+        "answer": {
+          "choice": "B",
+          "risk": false,
+          "frame": 71,
+          "reason": "The watch interrupts the blooming branches before the cut to orbit."
+        }
+      },
+      "candidate_side": "B"
+    },
+    "scales-note-plain": {
+      "guard": {
+        "window_frames": [
+          0,
+          96
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.994408,
+        "swap_min_ssim": 0.99026
+      }
+    },
+    "steam-note-focused": {
+      "guard": {
+        "window_frames": [
+          3,
+          46
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.995127,
+        "title_context_min_ssim": 0.992932
+      },
+      "status": "proposed",
+      "blocked": "",
+      "second": {
+        "prompt": "2c6742461d437c3b8c1b1d3240448a7801ecab8a7725c580c634e4e3c3d9ca3f",
+        "image": "e34c1926cd1f3ebafd29bcf3e88304edaec86e3b8271bcaa808d63fa3c56c07f",
+        "prompt_bytes": 657,
+        "image_bytes": 132328,
+        "seconds": 6.668,
+        "usage": {
+          "input_tokens": 6900,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 125,
+          "reasoning_output_tokens": 67
+        },
+        "served": [],
+        "answer": {
+          "choice": "B",
+          "risk": false,
+          "frame": 34,
+          "reason": "片名如小页眉置于上方，给烛焰和暖光留出空间，原有顺序不变。"
+        }
+      },
+      "candidate_side": "B"
+    },
+    "steam-note-plain": {
+      "guard": {
+        "window_frames": [
+          3,
+          46
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.995127,
+        "title_context_min_ssim": 0.992932
+      },
+      "status": "staged",
+      "blocked": ""
+    }
+  }
+}

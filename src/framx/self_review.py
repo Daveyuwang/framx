@@ -149,6 +149,8 @@ def edit(answer, options, frames, tl, n):
                 raise ValueError(invalid)
             item.update(start=v[0], end=v[1])
             a, b = timeline.overlay_frames(item, rate)
+            if not (start <= answer["frame"] < end or a <= answer["frame"] < b):
+                raise ValueError("The cited frame is outside the title change. Your edit is unchanged.")
             start, end = min(start, a), max(end, b)
     end = min(end, n["frames"])
     if not start <= answer["frame"] < end:
@@ -162,6 +164,8 @@ def protection(result, rendered):
         return "A requested protection could not be verified."
     if not guard["clock_equal"] or not guard["mix_equal"] or not result["alignment"]:
         return "The frame times or decoded sound changed."
+    if "base" in result and any(result["base"][k] != result["candidate"][k] for k in ("width", "height", "fps", "frames")):
+        return "The delivered size or frame rate changed."
     if not guard["outside_exact"] and (guard["outside_min_ssim"] or 0) < MIN_SSIM:
         return "Picture quality outside the edit could not be preserved."
     if guard.get("swap_min_ssim", 1) < MIN_SSIM:
@@ -180,6 +184,8 @@ def protection(result, rendered):
         a, b = c["after_frames"]
         if not start <= a < b <= end:
             return "Picture changes extend beyond the intended edit."
+        if (gap := guard.get("title_gap_frames")) and a < gap[1] and gap[0] < b:
+            return "The picture changed between the old and new title times."
     return "" if any(c["kind"] == "replace" for c in result["changes"]) else "No visible improvement was detected."
 
 
@@ -266,6 +272,8 @@ def run(proposal, n):
     change = edit(answer, options, frames, proposal.timeline, n)
     if not change:
         return finish("Kept your edit. " + answer["reason"])
+    if stats["turns"][0]["seconds"] >= BUDGET:
+        raise ValueError("Review timed out. Your edit is unchanged.")
     delta, window = change
     if answer["move"] == "place":
         overlay = n["overlays"][int(answer["target"][1:]) - 1]
@@ -275,6 +283,11 @@ def run(proposal, n):
     result, rendered = proposal.stage(delta, [dict(at=at, track="picture", label="Visual review")], window)
     guard = result["picture_guard"]
     index = int(answer["target"][1:]) - 1
+    if answer["move"] == "time":
+        old, new = n["overlays"][index], delta["overlays"][index]
+        early, late = sorted(timeline.overlay_frames(o, timeline.rate(n)) for o in (old, new))
+        if early[1] < late[0]:
+            guard["title_gap_frames"] = [early[1], late[0]]
     if answer["move"] == "swap" and guard["clock_equal"]:
         score = review_frames.swapped_similarity([proposal.before, proposal.movie], n, index, job.cancel_event)
         if score is not None:
@@ -354,8 +367,9 @@ def review_copy(video, goal, agent, output, *, cancel=None):
                   "agent": agent, "model": p.run.meta["model"], "effort": p.run.meta["effort"]}
         if p.comparison:
             _publish(p, out)
+            finding = p.comparison["self_review"]
             result.update(candidate=str(out), guard=p.comparison["picture_guard"],
-                          evidence=p.comparison["self_review"]["evidence"], at=p.comparison["self_review"]["at"])
+                          **{key: finding[key] for key in ("move", "evidence", "at", "checked_at")})
         return result
     finally:
         p.close()

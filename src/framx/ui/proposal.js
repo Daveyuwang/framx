@@ -119,13 +119,19 @@ export function createProposal(shell, onAccept, onDiscard) {
     } }, "Try repair");
     const reasons = rules.map((r) => h("p", { class: r.state === "pass" ? "muted" : "blocked" },
       r.state === "unknown" ? "Unverified. " : "", r.reason));
-    job.panel = h("fieldset", { hidden: true },
-      finding ? h("p", { class: "review-evidence" },
-        h("button", { class: "num small", title: "Inspect the original frame", onclick: () => {
+    function inspectFrame(original) {
+      const at = original ? finding.at : finding.checked_at;
+      const label = original ? "Original" : "Result";
+      return h("button", { class: "num small", title: original ? "Inspect the original frame" : "Inspect the reviewed frame",
+        onclick: () => {
           pairMode(false);
           full = true;
-          play(true, finding.at, true);
-        } }, icon("film"), finding.at.toFixed(2) + "s"), finding.evidence) : null,
+          play(original, at, true);
+        } }, icon("film"), label + " " + at.toFixed(2) + "s");
+    }
+    job.panel = h("fieldset", { hidden: true },
+      finding ? h("div", { class: "review-evidence" }, h("p", {}, finding.evidence),
+        h("div", { class: "compare-row" }, inspectFrame(true), inspectFrame(false))) : null,
       reasons,
       !alignment.length ? h("p", { class: "blocked" }, "No common clock. Review both full videos.") : null,
       h("div", { class: "compare-row" }, h("div", { class: "seg" }, before, after), paired, all, whole),
@@ -174,11 +180,13 @@ export function createProposal(shell, onAccept, onDiscard) {
         const value = c.offset_s != null ? " " + Math.round(c.offset_s * 1000) + " ms"
           : Math.abs(c.gain_db) >= 0.05 ? " " + c.gain_db.toFixed(1) + " dB" : "";
         const labels = { replace: "changed", shift: "shifted", mute: "muted", resize: "resized",
-          black: "went black", detail_loss: result.picture_guard?.title_context_min_ssim ? "title changed" : "lost detail" };
+          black: "went black", detail_loss: "lost detail" };
         return (c.track === "mix" ? "Audio" : "Picture") + " " + (labels[c.kind] || c.kind) + value;
       });
       const unique = [...new Set(kinds)];
-      const topic = w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
+      const reviewed = { time: "Title timing", place: "Title position", swap: "Shot order",
+        pace: "Cut timing", fit: "Framing", frame: "Framing" }[finding?.move];
+      const topic = reviewed || w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
       const label = full ? "Full review" : queue.length === 1 ? topic : (index + 1) + " of " + queue.length + ", " + topic;
       info.replaceChildren(h("span", {}, label), h("span", {}, start.toFixed(2) + " to " + end.toFixed(2) + " s"));
       player.setAttribute("aria-label", old ? "Original video" : "Proposed video");

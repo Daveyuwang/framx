@@ -1,0 +1,397 @@
+{
+  "study": {
+    "dawn-brief-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          107,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.998044
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "dawn-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          89
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.993184,
+        "swap_min_ssim": 0.991966
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "departure-brief-focused": {
+      "decision": "kept"
+    },
+    "departure-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          82,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.990546
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "distance-brief-focused": {
+      "decision": "kept"
+    },
+    "distance-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          86,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.995865
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "hop-brief-focused": {
+      "decision": "kept"
+    },
+    "hop-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          84
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "swap_min_ssim": 0.99473
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "leap-brief-focused": {
+      "decision": "kept"
+    },
+    "leap-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          43
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "reach-brief-focused": {
+      "decision": "kept"
+    },
+    "reach-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          96,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.996027
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "return-brief-focused": {
+      "decision": "kept"
+    },
+    "return-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_gap_frames": [
+          52,
+          120
+        ]
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "scales-brief-focused": {
+      "decision": "kept"
+    },
+    "scales-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          96
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.994408,
+        "swap_min_ssim": 0.99026
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "speed-brief-focused": {
+      "decision": "kept"
+    },
+    "speed-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          91
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "status-brief-focused": {
+      "decision": "blocked"
+    },
+    "status-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_gap_frames": [
+          33,
+          108
+        ]
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "steam-brief-focused": {
+      "decision": "kept"
+    },
+    "steam-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          3,
+          46
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.995127,
+        "title_context_min_ssim": 0.992932
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "warmth-brief-focused": {
+      "decision": "kept"
+    },
+    "warmth-note-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          2,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.992202,
+        "title_gap_frames": [
+          50,
+          102
+        ]
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    }
+  },
+  "portrait": {
+    "01-brief-focused": {
+      "decision": "kept"
+    },
+    "02-brief-focused": {
+      "decision": "kept"
+    },
+    "03-brief-focused": {
+      "decision": "kept"
+    },
+    "04-brief-focused": {
+      "decision": "kept"
+    },
+    "05-brief-focused": {
+      "decision": "kept"
+    },
+    "06-brief-focused": {
+      "decision": "kept"
+    },
+    "07-brief-focused": {
+      "decision": "kept"
+    },
+    "08-brief-focused": {
+      "decision": "kept"
+    },
+    "09-brief-focused": {
+      "decision": "kept"
+    },
+    "10-brief-focused": {
+      "decision": "kept"
+    }
+  },
+  "titles": {
+    "01-brief-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "03-brief-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.993993
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "06-brief-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "07-brief-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "08-brief-focused": {
+      "decision": "declined"
+    },
+    "12-brief-focused": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    }
+  }
+}

@@ -105,7 +105,7 @@ class Proposal:
                 raise ValueError("Choose Codex or Claude Code for a visual review.")
             if not 0 < len(self.request_text) <= self_review.MAX_BRIEF:
                 raise ValueError("Give a visual goal of up to 800 characters.")
-            if rec.get("outside") or rec.get("draft") or self.output.suffix.lower() != ".mp4":
+            if rec.get("outside") or not rec.get("movie_hash") or self.output.suffix.lower() != ".mp4":
                 raise ValueError("Review a full-quality framx MP4 without external changes.")
             if any(r.get("track") == "picture" for r in (self.rules or {}).get("preserve", [])):
                 raise ValueError("The picture is protected. A visual review cannot change it.")
@@ -263,7 +263,8 @@ class Proposal:
             raise ValueError("The proposed cut or its material changed during review.")
 
     def stage(self, changes, focus, window=None):
-        self.check_files()
+        if self.visual:
+            self.check_files()
         self.changes = changes
         options = dict(fixes=self.body.get("fixes") or [], use_defaults=False, cancel=self.run.cancel_event)
         before_version = self._copied_before

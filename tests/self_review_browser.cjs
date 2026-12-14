@@ -19,7 +19,7 @@ def answer(meta, text, schema, image, cancel, timeout):
     if "Invalid reply" in text:
         raise ValueError("Could not read the answer. Your edit is unchanged.")
     if "choice" in schema["properties"]:
-        return dict(choice="B", frame=12, risk=False, reason="A clean ending."), dict(seconds=1)
+        return dict(choice="B", frame=29, risk=False, reason="A clean ending."), dict(seconds=1)
     if "Keep this" in text:
         return dict(move="keep", target="", frame=0, values=[], reason="The ending already reads."), dict(seconds=1)
     return dict(move="time", target="t1", frame=12, values=[2,3],
@@ -117,6 +117,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
       await fit("composer");
       await button("Review").click();
       await dialog.getByText(/gives the name/).waitFor();
+      await dialog.getByText("Title timing", { exact: true }).waitFor();
       await fit("comparison");
       await page.getByTitle("Inspect the original frame").click();
       await page.waitForFunction(() => {
@@ -124,7 +125,12 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
         return v.paused && Math.abs(v.currentTime - .5) < .04;
       });
       assert.equal(await button("Before").getAttribute("aria-pressed"), "true");
-      await button("After").click();
+      await page.getByTitle("Inspect the reviewed frame").click();
+      await page.waitForFunction(() => {
+        const v = document.querySelector(".proposed video");
+        return v.paused && Math.abs(v.currentTime - 29 / 24) < .04;
+      });
+      assert.equal(await button("After").getAttribute("aria-pressed"), "true");
       await button("Play A/B").click();
       await button("Stop A/B").click();
       if (scheme === "light" && width === 1440) {
