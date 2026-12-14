@@ -79,7 +79,8 @@ def _files(movie, record):
 
 
 class Proposal:
-    def __init__(self, output, body, text, agent, model, *, saved=False, rules=None, previous=None, repair="", visual=False):
+    def __init__(self, output, body, text, agent, model, *, saved=False, rules=None, previous=None, repair="",
+                 visual=False, original_brief=False):
         self.output = Path(output).resolve()
         self.body = body = copy.deepcopy(body)
         self.rules = copy.deepcopy(rules)
@@ -98,6 +99,9 @@ class Proposal:
         rec = review._current_render(str(self.output), body)
         self.source = rec.get("source")
         self.purpose = rec.get("settings", {}).get("purpose")
+        if type(original_brief) is not bool or (original_brief and not visual):
+            raise ValueError("Choose self-review to use the original brief.")
+        self.original_brief = original_brief
         self.visual = visual
         if visual:
             from . import review_agent, self_review

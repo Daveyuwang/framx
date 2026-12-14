@@ -1,5 +1,10 @@
 """Preview a bounded visual edit directly from the export graph, without mixing or encoding."""
+import hashlib
 import io
+import secrets
+import threading
+import time
+from collections import OrderedDict
 import tempfile
 from dataclasses import dataclass
 
@@ -143,3 +148,71 @@ def matches(take, path, cancel):
         if delta.mean() > 4 or (delta.max(axis=2) > 32).mean() > .005:
             return False
     return True
+
+
+# Cache the decision only within this process. Do not retain pictures, paths or a copy of the brief.
+_votes = OrderedDict()
+_lock = threading.Lock()
+
+
+def _key(proposal, takes):
+    meta = proposal.run.meta
+    h = hashlib.sha256()
+    for part in (proposal.request_text, proposal.rules, proposal.body, proposal.saved,
+                 sorted(proposal.base_versions.items()),
+                 meta["agent"], meta["model"], meta["effort"]):
+        h.update(repr(part).encode())
+        h.update(b"\0")
+    for take in takes:
+        h.update(repr((take.option, take.evidence, list(take.pictures))).encode())
+        for image in take.pictures.values():
+            h.update(image.tobytes())
+    return h.digest()
+
+
+def order(count):
+    return secrets.SystemRandom().sample(range(count), count)
+
+
+def vote(proposal, n, takes, ask):
+    """A single, blinded choice. Resolve a letter to an edit only after validating the response."""
+    key = _key(proposal, takes)
+    frames = list(takes[0].pictures)
+    with _lock:
+        while _votes and next(iter(_votes.values()))[0] < time.monotonic() - 600:
+            _votes.popitem(last=False)
+        saved = _votes.get(key)
+    media.check_cancel(proposal.run.cancel_event)
+    if saved:
+        proposal.stats["cached"] = True
+        _, index, frame, reason = saved
+    else:
+        indices = order(len(takes))
+        labels = "ABC"[:len(takes)]
+        choices = [*labels, "tie", "unsure"]
+        prompt = (
+            f"Same short film, anonymous columns {'/'.join(labels)}. Each row is one instant, top to bottom. "
+            "Which cut would you deliver for the brief? Require a clear visible gain in focus, story, timing "
+            "or payoff. Respect restraint. Tie for style alone. Use unsure for insufficient evidence. "
+            "Risk is true if a strength, legibility, continuity or constraint could be lost. Ignore sound. "
+            'Return JSON {"choice":one column letter or "tie" or "unsure","risk":boolean,'
+            '"frame":F number showing the difference,"reason":one short visible reason in the brief language}. '
+            f"Length {n['duration']}s. Original brief\n{proposal.request_text}"
+        )
+        schema = self_review._schema(choice={"type": "string", "enum": choices}, risk={"type": "boolean"},
+                                     frame=self_review.FRAME, reason=self_review.TEXT)
+        answer = ask(prompt, schema, sheet(n, [takes[i] for i in indices]))
+        self_review._cited(answer, frames, schema)
+        choice, frame, reason = answer["choice"], answer["frame"], answer["reason"]
+        if choice not in choices or type(answer["risk"]) is not bool:
+            raise ValueError("Invalid preview vote. Your edit is unchanged.")
+        index = indices[labels.index(choice)] if choice in labels and not answer["risk"] else 0
+        with _lock:
+            _votes.pop(key, None)
+            _votes[key] = (time.monotonic(), index, frame, reason)
+            if len(_votes) > 32:
+                _votes.popitem(last=False)
+    if not index or frame not in takes[index].evidence:
+        return None, None
+    take = takes[index]
+    return take, take.option.answer(frame, reason)

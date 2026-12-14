@@ -13,6 +13,7 @@ from . import media, render, review, review_agent, review_frames, timeline
 from .edit import width
 
 BUDGET = 90  # combined model seconds, no retries
+PREVIEW_BUDGET = 30
 MAX_BRIEF = 800
 MIN_SSIM = .99
 MOVES = {
@@ -225,7 +226,7 @@ def describe(answer):
 
 
 def run(proposal, n):
-    """One diagnosis, at most one render, then a fresh blind comparison. Only a pass can reach accept()."""
+    """Use the original brief or a specific direction. Both routes share full export protection."""
     job = proposal.run
     started = time.monotonic()
     goal = proposal.request_text
@@ -239,15 +240,20 @@ def run(proposal, n):
 
     def ask(text, schema, paths, frames):
         proposal._check_base()
-        image = review_frames.sheet(n, paths, frames, job.cancel_event)
+        return send(text, schema, review_frames.sheet(n, paths, frames, job.cancel_event))
+
+    def send(text, schema, image):
         proposal.check_files()
         used = sum(t["seconds"] for t in stats["turns"])
-        if used >= BUDGET:
+        limit = PREVIEW_BUDGET if proposal.original_brief else BUDGET
+        if used >= limit:
             raise ValueError("Review timed out. Your edit is unchanged.")
-        answer, usage = review_agent.ask(job.meta, text, schema, image, job.cancel_event, BUDGET - used)
+        answer, usage = review_agent.ask(job.meta, text, schema, image, job.cancel_event, limit - used)
         stats["turns"].append(usage)
         media.check_cancel(job.cancel_event)
         proposal.check_files()
+        if proposal.original_brief and usage["seconds"] >= PREVIEW_BUDGET:
+            raise ValueError("Review timed out. Your edit is unchanged.")
         return answer
 
     def finish(reason, decision="kept"):
@@ -256,10 +262,19 @@ def run(proposal, n):
         job.emit("step", id="self-review", state="done", review=stats)
         job.finish_turn("done", True, reason, secs=stats["seconds"])
 
-    frames = review_frames.pick(n)
-    options = choices(n, frames)
-    if not options or len(options) > 24:
-        return finish("No clear shot or title to isolate. Your edit is unchanged.")
+    take = None
+    if proposal.original_brief:
+        from . import review_intent, review_preview
+        stats.update(mode="brief", previews=0, cached=False)
+        intent = review_intent.read(goal)
+        offers = review_intent.options(n, intent)
+        if not offers:
+            return finish("Kept your edit. No isolated visual change suited this brief.")
+    else:
+        frames = review_frames.pick(n)
+        options = choices(n, frames)
+        if not options or len(options) > 24:
+            return finish("No clear shot or title to isolate. Your edit is unchanged.")
     proposal.prepare_base()
     if proposal.saved:
         from .capcheck import changed_since
@@ -267,15 +282,29 @@ def run(proposal, n):
         if (changed_since(n, rec.get("rendered_at", 0)) or rec.get("movie_hash") != render._movie_hash(proposal.before)
                 or (rec["timeline"]["frames"], rec["timeline"]["fps"]) != (n["frames"], n["fps"])):
             raise ValueError("The material no longer matches this cut. Render a fresh MP4 before self-review.")
-    step("Checking the cut against your goal")
-    answer = ask(prompt(goal, options, n["duration"]), EDIT, [proposal.before], frames)
+    if proposal.original_brief:
+        step("Previewing the change locally")
+        takes = review_preview.previews(n, proposal.timeline, proposal.before, offers, intent, job.cancel_event)
+        proposal.check_files()
+        stats["previews"] = len(takes) - 1
+        if len(takes) < 2:
+            return finish("Kept your edit. No clear difference to compare.")
+        frames = list(takes[0].pictures)
+        options = choices(n, frames)
+        step("Comparing anonymous previews against the original brief")
+        take, answer = review_preview.vote(proposal, n, takes, send)
+        if not take:
+            return finish("Kept your edit. No clear, safe gain in the previews.", "declined")
+    else:
+        step("Checking the cut against your goal")
+        answer = ask(prompt(goal, options, n["duration"]), EDIT, [proposal.before], frames)
     change = edit(answer, options, frames, proposal.timeline, n)
     if not change:
         return finish("Kept your edit. " + answer["reason"])
-    if stats["turns"][0]["seconds"] >= BUDGET:
+    if not take and stats["turns"][0]["seconds"] >= BUDGET:
         raise ValueError("Review timed out. Your edit is unchanged.")
     delta, window = change
-    if answer["move"] == "place":
+    if not take and answer["move"] == "place":
         overlay = n["overlays"][int(answer["target"][1:]) - 1]
         if not review_frames.title_fits(n, overlay, answer["values"], job.cancel_event):
             return finish("The title may extend outside the frame. Kept your edit.", "blocked")
@@ -299,11 +328,20 @@ def run(proposal, n):
     if problem := protection(result, rendered):
         return finish(problem + " Kept your edit.", "blocked")
     changed = [c["after_frames"] for c in result["changes"] if c["kind"] == "replace"]
-    vote = second_look(proposal, ask, n, changed, answer["frame"], matched_shots="swap_min_ssim" in guard)
-    if not vote:
-        return finish("Kept your edit. The second look found no clear, safe gain.", "declined")
+    if take:
+        if (not any(a <= answer["frame"] < b for a, b in changed)
+                or not review_preview.matches(take, proposal.movie, job.cancel_event)):
+            return finish("The export did not confirm the preview. Kept your edit.", "blocked")
+        proposal.check_files()
+        vote = answer
+    else:
+        vote = second_look(proposal, ask, n, changed, answer["frame"], matched_shots="swap_min_ssim" in guard)
+        if not vote:
+            return finish("Kept your edit. The second look found no clear, safe gain.", "declined")
     result["self_review"] = dict(move=answer["move"], at=at, evidence=answer["reason"],
                                  checked_at=float(vote["frame"] / timeline.rate(n)), turns=stats["turns"])
+    if take:
+        result["self_review"].update(mode="brief", previews=stats["previews"], cached=stats["cached"])
     proposal.summary = describe(answer)
     proposal.offer(result)
     finish(proposal.summary, "proposed")
@@ -344,7 +382,7 @@ def _publish(p, out):
             raise
 
 
-def review_copy(video, goal, agent, output, *, cancel=None):
+def review_copy(video, goal, agent, output, *, cancel=None, original_brief=False):
     from .proposals import Proposal
     base = Path(video).expanduser().resolve(strict=True)
     out = Path(output).expanduser().absolute()
@@ -354,7 +392,8 @@ def review_copy(video, goal, agent, output, *, cancel=None):
     if any(os.path.lexists(path) for path in (out, out.with_suffix(".words.json"), out.with_suffix(".srt"),
                                                render.record_path(out))):
         raise ValueError("Choose a fresh output name. The movie, sidecars or render record already exist.")
-    p = Proposal(base, {"version": review.record(base)["mtime"]}, goal, agent, None, saved=True, visual=True)
+    p = Proposal(base, {"version": review.record(base)["mtime"]}, goal, agent, None, saved=True, visual=True,
+                 original_brief=original_brief)
     try:
         if cancel is not None:
             p.run.cancel_event = cancel
