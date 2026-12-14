@@ -43,6 +43,34 @@ def fits_at(n, bounds, position):
     return 0 < left + x and 0 < top + y and right + x < w and bottom + y < h
 
 
+def title_regions(before, after, cancel):
+    """Bound both glyph runs on the native ASS clock. Leave the surrounding picture measurable."""
+    if (before["size"] != after["size"] or before["frames"] != after["frames"]
+            or timeline.rate(before) != timeline.rate(after)):
+        return ()
+    w, h = before["size"]
+    regions = []
+    for n in (before, after):
+        if (n["filters"] or n["subtitles"] or n["caption_file"] or n["captions"]
+                or len(n["overlays"]) != 1 or n["overlays"][0]["kind"] != "text"):
+            return ()
+        title = n["overlays"][0]
+        bounds = title_bounds(n, title, cancel)
+        p = title["position"]
+        xy = (.5 if isinstance(p, str) else p[0], render.text_y(title, n, None))
+        if not fits_at(n, bounds, xy):
+            return ()
+        left, top, right, bottom = bounds
+        x, y = round(w * xy[0]), round(h * xy[1])
+        a, z = render._shown(render.ass_time(title["start"]), render.ass_time(title["end"]), timeline.rate(n))
+        if x + left < 2 or y + top < 2 or x + right > w - 2 or y + bottom > h - 2 or a >= z:
+            return ()
+        regions.append((x + left - 2, y + top - 2, right - left + 4, bottom - top + 4, a, z))
+    if sum(dw * dh for _, _, dw, dh, _, _ in regions) > .25 * w * h:
+        return ()
+    return tuple(regions)
+
+
 def title_context(paths, records, index, cancel):
     """A disappearing title can account for lost edges. Verify the area around it at native size."""
     n = records[0]["timeline"]

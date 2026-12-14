@@ -66,6 +66,15 @@ class OriginalBrief(IsolatedTestCase):
         self.assertEqual(self.run_once(self.proposal("A new opening"), ballot("tie")), 1)
         self.assertEqual(self.run_once(self.proposal(model="other-model"), ballot("tie")), 1)
 
+    def test_every_title_review_checks_the_background_even_without_a_loss_flag(self):
+        p = self.proposal()
+        with mock.patch.object(self_review.revision, "native_similarity", return_value=[.989] * 96) as compare:
+            self.assertEqual(self.run_once(p), 1)
+        self.assertEqual(p.stats["decision"], "blocked")
+        self.assertIsNone(p.comparison)
+        self.assertEqual(len(compare.call_args.kwargs["masks"]), 2)
+        self.assertIn("around the title", p.run.events[-1]["text"])
+
     def test_never_render_on_tie_original_risk_unchanged_evidence_or_invalid_vote(self):
         for i, answer in enumerate([ballot("A"), ballot("tie"), ballot("unsure"), ballot(risk=True),
                                     ballot(frame=14), ballot(frame=True), ballot(risk=0), ballot("C")]):

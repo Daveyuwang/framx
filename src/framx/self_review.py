@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import media, render, review, review_agent, review_frames, timeline
+from . import media, render, review, review_agent, review_frames, revision, timeline
 from .edit import width
 
 BUDGET = 90  # combined model seconds, no retries
@@ -169,6 +169,8 @@ def protection(result, rendered):
         return "The delivered size or frame rate changed."
     if not guard["outside_exact"] and (guard["outside_min_ssim"] or 0) < MIN_SSIM:
         return "Picture quality outside the edit could not be preserved."
+    if "title_context_min_ssim" in guard and (guard["title_context_min_ssim"] or 0) < MIN_SSIM:
+        return "The picture around the title could not be preserved."
     if guard.get("swap_min_ssim", 1) < MIN_SSIM:
         return "The reordered shots did not preserve all the original pictures."
     if rendered["clipped"]:
@@ -309,7 +311,14 @@ def run(proposal, n):
         if not review_frames.title_fits(n, overlay, answer["values"], job.cancel_event):
             return finish("The title may extend outside the frame. Kept your edit.", "blocked")
     at = float(answer["frame"] / timeline.rate(n))
-    result, rendered = proposal.stage(delta, [dict(at=at, track="picture", label="Visual review")], window)
+    regions = ()
+    if take and "overlays" in delta:
+        after = timeline.normalize({**proposal.timeline, **delta})
+        regions = review_frames.title_regions(n, after, job.cancel_event)
+        if not regions:
+            return finish("The title boundary could not be verified. Kept your edit.", "blocked")
+        window = min(r[4] for r in regions), min(n["frames"], max(r[5] for r in regions))
+    result, rendered = proposal.stage(delta, [dict(at=at, track="picture", label="Visual review")], window, regions)
     guard = result["picture_guard"]
     index = int(answer["target"][1:]) - 1
     if answer["move"] == "time":
@@ -321,7 +330,11 @@ def run(proposal, n):
         score = review_frames.swapped_similarity([proposal.before, proposal.movie], n, index, job.cancel_event)
         if score is not None:
             guard["swap_min_ssim"] = score
-    if answer["move"] in ("time", "place") and any(c["kind"] == "detail_loss" for c in result["changes"]):
+    if regions and guard["clock_equal"]:
+        scores = revision.native_similarity([proposal.before, proposal.movie], n["frames"], job.cancel_event,
+                                            masks=regions)
+        guard["title_context_min_ssim"] = min(scores)
+    elif answer["move"] in ("time", "place") and any(c["kind"] == "detail_loss" for c in result["changes"]):
         records = [proposal._before_record, json.loads(proposal.record.read_text())]
         guard["title_context_min_ssim"] = review_frames.title_context(
             [proposal.before, proposal.movie], records, index, job.cancel_event)

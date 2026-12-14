@@ -48,6 +48,38 @@ class Preview(IsolatedTestCase):
         for t in takes[1:]:
             self.check_export(t)
 
+    def test_verified_title_patches_follow_rendered_glyphs_and_cannot_chain(self):
+        from framx import review, revision
+
+        render.render_timeline(self.tl, self.out, use_defaults=False)
+        orig = review.record(self.out)
+        layer = dict(self.tl["overlays"][0], position=[.6, .18], size=.10, start=.501, end=3.334,
+                     background="#101010BF")
+        request = dict(self.tl, overlays=[layer])
+        n = timeline.normalize(request)
+        regions = review_frames.title_regions(orig["timeline"], n, self.cancel)
+        self.assertGreater(regions[1][2], regions[0][2])
+        self.assertEqual(regions[1][-2:], render._shown("0:00:00.50", "0:00:03.33", timeline.rate(n)))
+        self.assertFalse(review_frames.title_regions(orig["timeline"], dict(n, filters="negate"), self.cancel))
+        bad = dict(n, overlays=[dict(n["overlays"][0], position=[.99, .5])])
+        self.assertFalse(review_frames.title_regions(orig["timeline"], bad, self.cancel))
+        patch = self.root / "patched.mp4"
+        clean = self.root / "clean.mp4"
+        render.render_timeline(request, clean, use_defaults=False)
+        with mock.patch.object(render, "_patch_titles", wraps=render._patch_titles) as compose:
+            render.render_timeline(request, patch, use_defaults=False, private_record=render.record_path(patch),
+                                   reuse_from=(self.out, orig), title_regions=regions)
+            self.assertTrue(review.record(patch)["patched_title"])
+            self.assertEqual(compose.call_count, 1)
+            self.assertGreater(min(revision.native_similarity([patch, clean], n["frames"], self.cancel)), .98)
+            for i, (base, tl) in enumerate([(patch, self.tl),
+                                            (self.out, dict(request, fade_out=.3))]):
+                dest = self.root / f"recheck-{i}.mp4"
+                render.render_timeline(tl, dest, use_defaults=False, private_record=render.record_path(dest),
+                                       reuse_from=(base, review.record(base)), title_regions=regions)
+                self.assertNotIn("patched_title", review.record(dest))
+                self.assertEqual(compose.call_count, 1)
+
     def test_positioning_short_title_keeps_outside_context(self):
         self.tl["overlays"][0].update(start=2.7, end=3.6, fade=0)
         takes = self.preview("Natural")

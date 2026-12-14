@@ -1382,9 +1382,26 @@ def picture_graph(n, pic, origin, captioned, preview_frames, tmp):
     return ins, filters
 
 
+def _patch_titles(filters, source, n, regions):
+    """Restore old text and draw new text from the clean graph over the verified first cut."""
+    w, h = n["size"]
+    fps = float(timeline.rate(n))
+    # Decode the old movie once. Each patch comes from the same, fully composited new picture.
+    graph = [filters, "[outv]split=2[oldbox][newbox]", f"[{source}:V:0]setpts=PTS-STARTPTS[base0]"]
+    for i, (label, region) in enumerate(zip(("oldbox", "newbox"), regions, strict=True)):
+        x, y, width, height, start, end = region
+        # Expand the measured region by two pixels, rounding out to 4:2:0 chroma boundaries.
+        right, bottom = min(w, (x + width + 3) // 2 * 2), min(h, (y + height + 3) // 2 * 2)
+        x, y = max(0, (x - 2) // 2 * 2), max(0, (y - 2) // 2 * 2)
+        graph.append(f"[{label}]crop={right-x}:{bottom-y}:{x}:{y}[patch{i}]")
+        graph.append(f"[base{i}][patch{i}]overlay={x}:{y}:eof_action=endall:format=yuv420:"
+                     f"enable='between(t,{(start-.5)/fps:.9f},{(end-.5)/fps:.9f})'[base{i+1}]")
+    return ";".join(graph)
+
+
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
             cancel: threading.Event | None = None, preview_frames=None, *,
-            copy_picture=None, copy_mix=None) -> dict:
+            copy_picture=None, copy_mix=None, title_regions=()) -> dict:
     out = Path(out).expanduser().resolve()
     report(0.05, "building timeline graph")
     if cancel and cancel.is_set():
@@ -1406,6 +1423,8 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         if copy_mix:
             prior, stats = copy_mix
             sounds = ["-i", str(prior)]
+            if title_regions:
+                filters = _patch_titles(filters, k, n, title_regions)
         elif preview_frames:
             mixfile, voicefile, method = sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
             stats = {"mix": method}
@@ -1430,10 +1449,11 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         try:
             sequences = [item["sequence"] for item in (*n["video"], *n["overlays"]) if "sequence" in item]
             lossless = preview_frames and out.suffix.lower() == ".mov"
-            video_quality = ["-qp", "0"] if lossless else ["-crf", "28" if draft else "20"]
+            crf = "28" if draft else "15" if title_regions else "20"
+            video_quality = ["-qp", "0"] if lossless else ["-crf", crf]
             audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
             picture = ["-map", "0:v:0", "-c:v", "copy"] if copy_picture else [
-                "-filter_complex", filters, "-map", "[outv]", "-c:v", "libx264",
+                "-filter_complex", filters, "-map", "[base2]" if title_regions else "[outv]", "-c:v", "libx264",
                 "-preset", "ultrafast" if draft else "fast", *video_quality, "-pix_fmt", "yuv420p"]
             audio = ["-c:a", "copy"] if copy_mix else [*audio_codec, "-ar", "48000"]
             args = [ffmpeg(), "-v", "error", *(["-xerror"] if sequences else []), "-y", *ins, *sounds,
@@ -1714,7 +1734,7 @@ def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
-                    cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None) -> dict:
+                    cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=()) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
@@ -1804,12 +1824,17 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     had_srt = bool(prev and prev.get("cues"))
     source, baseline = reuse_from if reuse_from else (out, prev)
     reused = None if draft or out.suffix.lower() != ".mp4" else reusable_stream(baseline, source, layout)
+    # Never patch an earlier patch. Re-render from clean sources and run the same delivery checks.
+    if title_regions and (not private_record or not reuse_from or reused != "mix" or baseline.get("patched_title")
+                          or _digest({**baseline["timeline"], "overlays": []}) != _digest({**n, "overlays": []})):
+        title_regions = ()
     result["reused"] = reused
     if reused:
         report(0.03, f"Reusing the unchanged {reused}")
     stats = _encode(n, out, captioned, draft, report=report, cancel=cancel,
                     copy_picture=source if reused == "picture" else None,
-                    copy_mix=(source, baseline["sound"]) if reused == "mix" else None)
+                    copy_mix=(source, baseline["sound"]) if reused == "mix" else None,
+                    title_regions=title_regions)
     if drawn:
         result["srt"] = str(out.with_suffix(".srt"))
         out.with_suffix(".srt").write_text(edit.srt(drawn))
@@ -1832,6 +1857,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "caption_box": [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
         caption_box(n, look, max([len(rows) for _, _, rows in captioned[0]] + [look["rows"] if n["subtitles"] else 1]))
         if cues or n["subtitles"] else None,
+        **({"patched_title": True} if title_regions or (reused == "picture" and baseline.get("patched_title")) else {}),
         "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": reused,
         "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
