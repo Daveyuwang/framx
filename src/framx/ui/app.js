@@ -242,6 +242,14 @@ function shotIdeas(form, isCurrent) {
     content.removeAttribute("aria-busy");
     content.replaceChildren();
   }
+  function typing(event) {
+    if (!visible()) return;
+    if (event.isComposing) { cancel(); return; }
+    // Collapse a stream of keystrokes into one lookup. A paste or replacement can return sooner.
+    const key = event.inputType?.startsWith("delete") ||
+      (event.inputType === "insertText" && (event.data?.length ?? 0) <= 1);
+    update(key ? 220 : 90);
+  }
   function update(delay = 90) {
     if (!visible()) return;
     cancel();
@@ -284,7 +292,7 @@ function shotIdeas(form, isCurrent) {
     if (delay) timer = setTimeout(search, delay);
     else search();
   }
-  return { panel, update, cancel };
+  return { panel, update, typing, cancel };
 }
 
 async function brief(vid, isCurrent = () => true) {
@@ -324,8 +332,7 @@ async function brief(vid, isCurrent = () => true) {
   const wantLabel = h("span", { class: "field-label" });
   const describe = (e) => {
     f.want = e.target.value;
-    if (e.isComposing) preview.cancel();
-    else preview.update();
+    preview.typing(e);
     check();
   };
   const wantBox = h("textarea", { oninput: describe, oncompositionend: describe });
@@ -376,7 +383,7 @@ async function brief(vid, isCurrent = () => true) {
 
   const lengthInput = h("input", {
     type: "number", min: 5, max: 600, step: 1, value: f.length, id: "len",
-    oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); preview.update(); },
+    oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); preview.update(220); },
   });
   const lengthHint = h("span", { class: "hint" });
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Common lengths" });
@@ -486,7 +493,8 @@ async function brief(vid, isCurrent = () => true) {
   h("label", { class: "field" }, h("span", { class: "field-label" }, "Who is it for, and where will it go?"),
     h("input", {
       type: "text", list: "purposes", placeholder: "LinkedIn reel for managers", autocomplete: "off",
-      oninput: (e) => { f.purpose = e.target.value; loadHint(); preview.update(); },
+      oninput: (e) => { f.purpose = e.target.value; loadHint(); preview.typing(e); },
+      oncompositionend: (e) => { f.purpose = e.target.value; preview.typing(e); },
     }),
     h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
     h("span", { class: "hint" }, "Preferences are grouped by audience and purpose.")), memoryHint),

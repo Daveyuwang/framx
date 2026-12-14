@@ -6,7 +6,7 @@ const fs = require("node:fs");
 (async () => {
   const { url, queries } = JSON.parse(fs.readFileSync(0, "utf8"));
   const browser = await chromium.launch({ channel: "chrome" });
-  const samples = { open: [], replace: [], scriptsBeforeOpen: 0, searchesBeforeOpen: 0 };
+  const samples = { open: [], replace: [], burstRequests: [], scriptsBeforeOpen: 0, searchesBeforeOpen: 0 };
   try {
     for (let i = 0; i < queries.length; i += 4) {
       const page = await browser.newPage({ reducedMotion: "reduce" });
@@ -44,6 +44,11 @@ const fs = require("node:fs");
         samples[text === null ? "open" : "replace"].push(elapsed);
       }
       assert.equal(searches, 1 + queries.slice(i, i+4).length);
+      const before = searches;
+      await input.fill("");
+      await input.pressSequentially("street at dusk", { delay: 120 });
+      await page.locator(".prompt-sheet").waitFor();
+      samples.burstRequests.push(searches - before);
       await page.close();
     }
     console.log(JSON.stringify(samples));

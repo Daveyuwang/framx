@@ -130,6 +130,11 @@ with tempfile.TemporaryDirectory() as folder:
         assert.equal(await timing.count(),0);
       }
       if (width===900 && colorScheme==="light") {
+        const beforeKeys=requests;
+        await brief.fill("");
+        await brief.pressSequentially("street at dusk",{delay:120});
+        await button("Copy prompt").waitFor();
+        assert.equal(requests,beforeKeys+1);
         // Provisional IME text must not issue one search per character.
         const beforeTyping=requests;
         await brief.evaluate(el=>{
