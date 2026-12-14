@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.1 (unreleased)
+## 0.9.1 (2026-12-13)
 
 - In **Assistant → Self-review**, give a visual goal to Codex or Claude Code. The agent can try one change to framing, shot order, pacing or a title. It can also keep your edit.
 - Inspect the original and result at the cited frames. Compare both versions before saving. The sound and frame clock must match. Ordinary edits make no review calls.

@@ -96,7 +96,7 @@ Both setups delivered **18/18** clips at the requested size and length. In a [bl
 [card]: https://daveyuwang.github.io/framx/en/review/#open
 [models]: https://daveyuwang.github.io/framx/en/agents/#model
 [self-review]: https://daveyuwang.github.io/framx/en/review/#self-review
-[review-study]: https://github.com/Daveyuwang/framx/blob/main/eval/results/0.9.1/README.md
+[review-study]: https://github.com/Daveyuwang/framx/blob/v0.9.1/eval/results/0.9.1/README.md
 [revisions]: https://daveyuwang.github.io/framx/en/review/#compare
 [memory]: https://daveyuwang.github.io/framx/en/memory/
 [description]: https://daveyuwang.github.io/framx/en/create/
