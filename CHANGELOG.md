@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## 0.9.0 (2026-12-13)
 
 - Preview up to two shot ideas from 77 local references. In **New clip**, start from a description, open **Video Prompts** and choose **Copy prompt** for a draft. Suggested timing is optional. Search never starts a render or changes your description.
 - Search in English or Chinese with [`framx video-prompts`](docs/tools.md#video-prompts). Look up sources and checks by ID. MCP clients can invoke a prompt or opt into the read-only tool.
