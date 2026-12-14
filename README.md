@@ -96,11 +96,11 @@ Both setups delivered **18/18** clips at the requested size and length. In a [bl
 [revisions]: https://daveyuwang.github.io/framx/en/review/#compare
 [memory]: https://daveyuwang.github.io/framx/en/memory/
 [description]: https://daveyuwang.github.io/framx/en/create/
-[prompts]: https://github.com/Daveyuwang/framx/blob/e5e4e73ef8a8020b8d105fdb851c1fbb82b4361b/docs/README.md#start-from-a-description
-[visual-edits]: https://github.com/Daveyuwang/framx/blob/e5e4e73ef8a8020b8d105fdb851c1fbb82b4361b/eval/results/0.9.0/editing/README.md
-[isolation]: https://github.com/Daveyuwang/framx/blob/e5e4e73ef8a8020b8d105fdb851c1fbb82b4361b/eval/results/0.9.0/isolation.md
-[visual-prompts]: https://github.com/Daveyuwang/framx/blob/e5e4e73ef8a8020b8d105fdb851c1fbb82b4361b/eval/results/0.9.0/README.md
-[visual-frames]: https://github.com/Daveyuwang/framx/blob/e5e4e73ef8a8020b8d105fdb851c1fbb82b4361b/eval/results/0.9.0/README.md#requirements-and-visible-defects
+[prompts]: https://github.com/Daveyuwang/framx/blob/57b7d1033569ef9049fac1bf10f7dab6ee85b415/docs/README.md#start-from-a-description
+[visual-edits]: https://github.com/Daveyuwang/framx/blob/57b7d1033569ef9049fac1bf10f7dab6ee85b415/eval/results/0.9.0/editing/README.md
+[isolation]: https://github.com/Daveyuwang/framx/blob/57b7d1033569ef9049fac1bf10f7dab6ee85b415/eval/results/0.9.0/isolation.md
+[visual-prompts]: https://github.com/Daveyuwang/framx/blob/57b7d1033569ef9049fac1bf10f7dab6ee85b415/eval/results/0.9.0/README.md
+[visual-frames]: https://github.com/Daveyuwang/framx/blob/57b7d1033569ef9049fac1bf10f7dab6ee85b415/eval/results/0.9.0/README.md#requirements-and-visible-defects
 [paris]: https://github.com/Daveyuwang/framx/blob/main/eval/paris/README.md
 [nasa]: https://images.nasa.gov/details/KSC_69-71212-sRGB
 [buckley]: https://www.scottbuckley.com.au/library/born-of-the-sky/
