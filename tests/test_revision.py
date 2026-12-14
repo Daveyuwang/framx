@@ -5,6 +5,8 @@ import sys
 import threading
 from concurrent.futures import CancelledError
 
+from unittest.mock import patch
+
 import numpy as np
 
 from framx import media, revision
@@ -61,6 +63,30 @@ class TestRevision(IsolatedTestCase):
         result = revision.compare(base, other)
         self.assertFalse(result["alignment"])
         self.assertEqual(result["candidate"]["fps"], "30000/1001")
+
+    def test_interleaved_audio_header_requires_an_independent_complete_picture_clock(self):
+        source = self.movie("still", "color")
+        capture = media.capture
+        info = revision.inspect(source)
+        original = revision._decode(dict(info), self.root / "expected", None)
+
+        def interleaved(args, **kwargs):
+            result = capture(args, **kwargs)
+            if "0:a:0" in args or also_break_second_read:
+                result.stderr = result.stderr.replace(b"] n:", b"] encoder : n:", 1)
+            return result
+
+        also_break_second_read = False
+        with patch.object(media, "capture", side_effect=interleaved) as read:
+            recovered = revision._decode(dict(info), self.root / "recovered", None)
+            self.assertEqual(read.call_count, 2)
+            self.assertNotIn("0:a:0", read.call_args.args[0])
+            for field in ("times", "detail", "picture", "audio", "checksums"):
+                np.testing.assert_array_equal(getattr(original, field), getattr(recovered, field))
+            also_break_second_read = True
+            with self.assertRaisesRegex(ValueError, "complete picture timeline"):
+                revision._decode(dict(info), self.root / "broken", None)
+            self.assertEqual(read.call_count, 4)
 
     def test_fractional_frame_trim_uses_the_measured_frame_duration(self):
         rate = "30000/1001"
