@@ -21,7 +21,7 @@ dependencies = [
     "mlx-whisper>=0.4.3",
     "numpy>=1.26",
     "opencv-python>=4.8",
-    "Pillow>=10",
+    "Pillow>=10.1",
     "pyyaml>=6",
     "scenedetect>=0.7",
 ]

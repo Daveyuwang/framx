@@ -224,6 +224,14 @@ def main():
     ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
     ct.add_argument("--json", action="store_true")
     ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
+    sr = sub.add_parser("self-review", help="send a goal, edit details and sampled frames to your agent for one visual revision",
+                        description="Review a framx MP4. Sends the goal, shot and title details and sampled frames to "
+                                    "your chosen agent in up to two calls. The original stays in place.")
+    sr.add_argument("video")
+    sr.add_argument("--goal", required=True, help="what should the viewer notice or feel?")
+    sr.add_argument("--agent", choices=["claude", "codex"], required=True)
+    sr.add_argument("--out", required=True, help="a new MP4 to create only if the edit passes review")
+    sr.add_argument("--json", action="store_true")
     vp = sub.add_parser("video-prompts", help="preview local shot ideas without starting an edit")
     vp.add_argument("brief", help="what you want to see")
     vp.add_argument("--length", type=float, help="seconds for this shot")
@@ -242,6 +250,7 @@ def main():
     sk.add_argument("--list", action="store_true", help="list bundled skill files")
     mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
     mc.add_argument("--video-prompts", action="store_true", help="also expose the read-only video_prompts tool")
+    mc.add_argument("--self-review", action="store_true", help="expose self_review, which sends frames to Codex or Claude Code")
     mc.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
     mc.add_argument("--http", action="store_true", help="shorthand for --transport streamable-http on 127.0.0.1")
     mc.add_argument("--host", default="127.0.0.1", help="loopback bind host for HTTP mode (default 127.0.0.1)")
@@ -376,6 +385,15 @@ def main():
             from . import creative
             inventory = creative.discover(a.brief, examples=not a.no_examples)
             print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
+        elif a.cmd == "self-review":
+            from .self_review import review_copy
+            result = review_copy(a.video, a.goal, a.agent, a.out)
+            if a.json:
+                print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+            else:
+                print(result["message"])
+                if "candidate" in result:
+                    print(f'{result["at"]:.2f}s  {result["evidence"]}\nCompare with {result["candidate"]}')
         elif a.cmd == "video-prompts":
             from . import prompts
             result = prompts.lookup(a.brief, a.length, a.shape, pick=a.pick, purpose=a.purpose, timing=a.timing)
@@ -469,7 +487,7 @@ def main():
             from .server import serve
             transport = "streamable-http" if a.http else a.transport
             serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth,
-                  prompt_tool=a.video_prompts)
+                  prompt_tool=a.video_prompts, review_tool=a.self_review)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
         sys.exit(f"framx: {e}")
     except Exception as e:  # a tool's own error, raised for the agent: its message is the whole story

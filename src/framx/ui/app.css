@@ -334,9 +334,16 @@ label.field { display: grid; gap: 6px; }
 .suggestion .i { color: var(--accent-text); }
 .suggestion .i:last-child { color: var(--muted); margin-left: auto; }
 .suggestion:hover .i:last-child { color: var(--ink); }
-.pane.chat:has(.suggestions) { justify-content: center; }
+.pane.chat:has(.suggestions) { justify-content: safe center; }
 .pane.chat:has(.suggestions) .convo { margin-top: 0; }
 .pane-foot:has(.composer) { border-top: 1px solid var(--line); padding-top: 14px; }
+.ask-modes { display: grid; grid-template-columns: 1fr 1.3fr; }
+.ask-modes button { justify-content: center; font-size: 12px; gap: 6px; }
+.ask-modes button[aria-pressed=true] svg { color: var(--accent-text); }
+.review-disclosure { text-wrap: pretty; }
+.review-evidence { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 14px; overflow-wrap: anywhere; }
+.review-evidence p { flex: 1 1 300px; margin: 0; }
+.review-evidence .num { background: var(--raised); padding: 4px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .media-row .shot { width: 90px; aspect-ratio: 16 / 9; object-fit: contain; background: var(--stage); border-radius: 4px; }
 .media-row b { display: block; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-row .kind { display: block; font-size: 12px; color: var(--muted); }
@@ -895,7 +902,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
    including on reversal, with no measured height or timer controlling the open state. */
 .reveal { min-height: 0; min-width: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .prompt-sheet, .prompt-beats { animation: enter-controls 160ms var(--ease); }
+  .prompt-sheet, .prompt-beats, .review-disclosure:not([hidden]) { animation: enter-controls 160ms var(--ease); }
   .setup-row > summary { transition: background-color 160ms var(--ease); }
   .setup-row > summary:active { background: var(--raised); }
   .model-summary { transition: opacity 160ms var(--ease), visibility 160ms, max-height 180ms var(--ease); }

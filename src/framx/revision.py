@@ -435,7 +435,45 @@ def _identity(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None):
+def native_similarity(paths, frames, cancel, *, masks=(), offsets=None):
+    """Per-frame YUV SSIM. Compare matching content, even if a shot has moved in time."""
+    cover = ",".join(f"drawbox=x={x}:y={y}:w={w}:h={h}:color=black:t=fill:enable='between(n,{a},{b-1})'"
+                     for x, y, w, h, a, b in masks)
+    graph = "[0:V:0][1:V:0]"
+    if offsets is not None:
+        graph = "".join(f"[{i}:V:0]trim=start_frame={start}:end_frame={start + frames},"
+                        f"setpts=PTS-STARTPTS[s{i}];" for i, start in enumerate(offsets)) + "[s0][s1]"
+    elif cover:
+        graph = f"[0:V:0]{cover}[a];[1:V:0]{cover}[b];[a][b]"
+    graph += "ssim=shortest=1:stats_file=-"
+    args = [media.ffmpeg(), "-v", "error", "-nostdin", "-xerror", "-i", str(paths[0]), "-i", str(paths[1]),
+            "-filter_complex", graph, "-an", "-f", "null", "-"]
+    r = media.capture(args, cancel=cancel)
+    rows = re.findall(rb"^n:(\d+) .*?All:([\d.-]+)", r.stdout, re.M)
+    if r.returncode or len(rows) != frames or any(int(row[0]) != i + 1 for i, row in enumerate(rows)):
+        raise ValueError("Could not verify all matching frames. Your edit is unchanged.")
+    return [float(value) for _, value in rows]
+
+
+def _picture_guard(a, b, window, paths, cancel):
+    """A visual proposal may change one span only. Reuse both decodes, including the full PCM mix."""
+    start, end = window
+    exact = a.checksums[:start] == b.checksums[:start] and a.checksums[end:] == b.checksums[end:]
+    clock = np.array_equal(a.times, b.times)
+    outside = None
+    if clock and not exact:
+        scores = native_similarity(paths, len(a.picture), cancel)
+        outside = min(scores[:start] + scores[end:])
+    return {
+        "window_frames": [start, end],
+        "clock_equal": clock,
+        "mix_equal": (a.audio is b.audio if a.audio is None or b.audio is None else np.array_equal(a.audio, b.audio)),
+        "outside_exact": exact,
+        "outside_min_ssim": outside,
+    }
+
+
+def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None, picture_window=None):
     from . import verify
     request = verify.parse(rules)
     paths = [Path(p).expanduser().resolve(strict=True) for p in (before, after)]
@@ -447,6 +485,8 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
         a = _decode(base, Path(folder) / "before", cancel)
         report(0.4, "Decoding the revision")
         b = _decode(candidate, Path(folder) / "after", cancel)
+        if picture_window is not None:
+            guard = _picture_guard(a, b, picture_window, paths, cancel)
         report(0.75, "Comparing pictures and sound")
         match = _align(a, b, cancel)
         if match is None or len(a.picture) == len(b.picture):
@@ -487,6 +527,8 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
               for key, info in (("before_s", base), ("after_s", candidate))}
     result = dict(schema=1, base=base, candidate=candidate, alignment=alignment, changes=changes, review=review,
                   tolerances=TOLERANCES, coverage=coverage)
+    if picture_window is not None:
+        result["picture_guard"] = guard
     verify.evaluate(request, result)
     result["highlights"] = highlights(result, focus)
     first = review_queue(result)[0]

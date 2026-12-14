@@ -827,6 +827,9 @@ def handler(app: App):
 
         def change(self, c: dict, b: dict) -> dict:
             """Ask for a change to a clip: continue its last run's session, or start a new one from the clip."""
+            visual = b.get("self_review", False)
+            if type(visual) is not bool or visual and not ("draft" in b or "saved_version" in b):
+                raise ValueError("A self-review needs the exact saved version or draft.")
             text = " ".join(str(b.get("text") or "").split())
             if not text:
                 raise ValueError("say what to change")
@@ -841,7 +844,7 @@ def handler(app: App):
                     raise ValueError("Include the current draft's clips.")
                 agent = b.get("agent") or settings()["agent"]
                 proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent),
-                                              saved=saved, rules=b.get("rules"))
+                                              saved=saved, rules=b.get("rules"), visual=visual)
                 with app.lock:
                     app.proposals[proposal.run.id] = proposal
                     proposal.worker.start()

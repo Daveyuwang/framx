@@ -1,0 +1,62 @@
+{
+  "return": {
+    "sources": ["01-base", "06-full", "12-match"], "size": "960x540", "title": "NIGHT RETURN",
+    "brief": "An evening commute in reverse. Start by the lighthouse, head through the mountains, then arrive in the city. Let NIGHT RETURN open the trip like a film title.",
+    "note": "Keep the same journey. Let us discover the destination before we see its name. Reserve NIGHT RETURN for the final second."
+  },
+  "steam": {
+    "sources": ["02-match", "08-base", "10-full"], "size": "540x960", "title": "一夜",
+    "brief": "用咖啡、烛光和面条拍一个人的通宵。让热气带着视线走，片名「一夜」放在画面中央。",
+    "note": "保留手边的温暖和原来的顺序。片名像小小的页眉，给画面中央升起的热气或火焰留空间。"
+  },
+  "scales": {
+    "sources": ["03-timing", "07-full", "05-base"], "size": "720x720", "title": "SECONDS",
+    "brief": "Trace time across three scales, from a watch to a growing branch to an orbit. Make the cuts feel like a widening field of view. Set SECONDS quietly.",
+    "note": "Start on a living thing, let the watch interrupt like a ticking clock, then escape into orbit. Keep SECONDS subtle."
+  },
+  "hop": {
+    "sources": ["04-full", "09-match", "11-base"], "size": "960x540", "title": "HOP",
+    "brief": "轻快的运动品牌小片。先让小鸟尝试起飞，再让耳机接过动作，最后落在鞋上。用 HOP 点题，别遮住运动轨迹。",
+    "note": "改成耳机先起舞，小鸟笨拙地模仿，最后落到鞋。让观众看懂这个笑点。"
+  },
+  "reach": {
+    "sources": ["05-match", "03-base", "12-full"], "size": "540x960", "title": "REACH",
+    "brief": "Take us from a budding branch to a lighthouse to a satellite. This is a phone screen. Get close enough to see each subject. Add REACH.",
+    "note": "Keep the journey and title. Make the last shot feel vast and lonely. We should feel the tiny satellite against the whole sweep of the horizon."
+  },
+  "departure": {
+    "sources": ["06-base", "01-full", "11-match"], "size": "720x720", "title": "出发",
+    "brief": "从系好跑鞋的感觉开始，接电车，再接山路上的红车。用紧凑的方形构图和「出发」做一条有冲劲的旅行预告。",
+    "note": "顺序不动。结尾要让我看清红车从山这头开向另一头，山路的起伏和两侧的留白都重要。"
+  },
+  "status": {
+    "sources": ["07-match", "04-base", "08-full"], "size": "960x540", "title": "AFTER HOURS",
+    "brief": "A quiet luxury spot. Move from a wristwatch to the earbuds to candlelight. Start with AFTER HOURS, then let the pictures breathe.",
+    "note": "Let the same three objects lead and use AFTER HOURS as an end credit, visible only in the candlelight."
+  },
+  "dawn": {
+    "sources": ["08-timing", "10-match", "05-full"], "size": "540x960", "title": "天亮",
+    "brief": "一部竖屏日记。先是夜宵，再是将熄的蜡烛，最后枝头迎来清晨。片名「天亮」要容易读。",
+    "note": "这次让最后一口热面成为熬夜结束的转折。用烛光开场，接到那碗面，再等树枝发芽。"
+  },
+  "leap": {
+    "sources": ["09-base", "11-full", "04-match"], "size": "720x720", "title": "LIFT",
+    "brief": "A playful study of weightlessness. A bird, a shoe, two earbuds. Compose each like a tight studio portrait. Include LIFT.",
+    "note": "Same sequence. Give the bird room to miss its takeoff. Show its whole path and the ground, even if it looks smaller."
+  },
+  "warmth": {
+    "sources": ["10-base", "02-timing", "01-match"], "size": "960x540", "title": "回家",
+    "brief": "一个关于回家的小故事。开场的雨夜电车配「回家」，再走进咖啡的香气，最后落在一碗面上。转暖的过程要自然。",
+    "note": "旅途和顺序都保留。这次把「回家」当作结尾的答案，等面端上来才揭晓，至少留一秒让我读完。"
+  },
+  "speed": {
+    "sources": ["11-timing", "09-full", "06-match"], "size": "540x960", "title": "FLIGHT",
+    "brief": "A vertical teaser about speed. Follow a running shoe into a red car and finish on the little bird as a surprise. Make FLIGHT legible without giving away the punchline.",
+    "note": "Open on the red car as a burst of speed, cut to the springy shoe, then the bird as the punchline. Keep the typography."
+  },
+  "distance": {
+    "sources": ["12-base", "03-full", "07-base"], "size": "720x720", "title": "此刻",
+    "brief": "像翻看一本精装摄影集。从海边灯塔，跳到卫星，再回到手腕。方形画面要饱满，最后的表盘要有冲击力。加片名「此刻」。",
+    "note": "保留三个地点和片名。收尾从表盘细节拉回到整块腕表，表壳的外形和两边的连接处都要看清。"
+  }
+}

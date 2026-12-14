@@ -16,6 +16,8 @@ Tool usage logs can include paths, durations and result sizes. To disable new en
 
 Your agent’s provider can receive transcripts, frames or other tool results. Review [tool access](../agents/#access) and your provider’s data terms before working with private footage. Keep local editor links private because they can contain a session key.
 
+[Self-review](../review/#self-review) is optional. Selecting **Review** sends your goal, shot and title details and up to 12 frames to the selected agent. A second call may include up to six matched pairs. framx does not send the audio or attach the source files to these calls.
+
 [Video Prompts](../create/#prompts) searches on this Mac. Opening a source link takes you to GitHub. **Copy prompt** writes a draft to your clipboard. Starting a run sends the description you entered to the agent and saves it in local history. Previewed ideas stay out of that request unless you put them in the description. A search requested through a chat client is visible to that client.
 
 ## Check disputed speech {#speech}

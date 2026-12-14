@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1 (unreleased)
+
+- In **Assistant → Self-review**, give a visual goal to Codex or Claude Code. The agent can try one change to framing, shot order, pacing or a title. It can also keep your edit.
+- Inspect the original and result at the cited frames. Compare both versions before saving. The sound and frame clock must match. Ordinary edits make no review calls.
+- Use [`framx self-review`](docs/tools.md#self-review) or enable `framx mcp --self-review` to create a separate, editable option. Both send sampled frames and edit details to the selected agent.
+- [Compare the results](eval/results/0.9.1/README.md) for first cuts, follow-up directions and default titles. Replay the decisions offline or watch the pairs in random order.
+
 ## 0.9.0 (2026-12-13)
 
 - Preview up to two shot ideas from 77 local references. In **New clip**, start from a description, open **Video Prompts** and choose **Copy prompt** for a draft. Suggested timing is optional. Search never starts a render or changes your description.

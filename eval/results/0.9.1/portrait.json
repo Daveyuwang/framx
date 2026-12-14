@@ -1,0 +1,1626 @@
+{
+  "authors": {
+    "01": {
+      "asset": "01-timing",
+      "findings": 0,
+      "movie": "34115c3eee023d14f860170097eb3da2a7a74a8c4a326da67e8b7b24f848a6c6"
+    },
+    "02": {
+      "asset": "02-full",
+      "findings": 0,
+      "movie": "a7174f4c0772e593432155d1067f6c1cd979e71c1ca97ae3835cfe805236b6a1"
+    },
+    "03": {
+      "asset": "03-match",
+      "findings": 0,
+      "movie": "6b200b8c95e04cdbf402d93f77e7da13315ffc379a299399e21c0e645b561613"
+    },
+    "04": {
+      "asset": "04-timing",
+      "findings": 0,
+      "movie": "4d517ac5ef76c36e234951bef52fc44e43e98d385c064871197edd9bcf4c7dd3"
+    },
+    "05": {
+      "asset": "05-timing",
+      "findings": 0,
+      "movie": "b7cf9dad0ead02f2b3bf973e6fc9763dd6a1122d839c876a71bfb06ff44644c2"
+    },
+    "06": {
+      "asset": "06-timing",
+      "findings": 0,
+      "movie": "9b6e4cdbcdc8a6399d71402fcdaf839c36d3c978790ef235dd0112d3e860c781"
+    },
+    "07": {
+      "asset": "07-timing",
+      "findings": 0,
+      "movie": "ec601c35fe779ea36d7e2dea7e7976fc71829520f8ec2dd9a181fcbfb6592c6d"
+    },
+    "08": {
+      "asset": "08-match",
+      "findings": 0,
+      "movie": "bf9a0a2417a2b1fff0616a2ac8f6bff652e818195f1fca9f1d3f87ddb9920fab"
+    },
+    "09": {
+      "asset": "09-timing",
+      "findings": 0,
+      "movie": "b181cb4611ffdc7a207d940918a6d12bc40b007be687bee9b51b7c1251ac497a"
+    },
+    "10": {
+      "asset": "10-timing",
+      "findings": 0,
+      "movie": "276ce4b292ce0de56ebcb73e1951137d05af700c8c6e975d191a22e4f9799f3e"
+    }
+  },
+  "trials": {
+    "01-brief-focused": {
+      "movie": "34115c3eee023d14f860170097eb3da2a7a74a8c4a326da67e8b7b24f848a6c6",
+      "calls": [
+        {
+          "prompt": "c4bd49e382d805f051cd454046502ef2833180f69c4a36bfe5b93f7c09a0ba31",
+          "image": "215c9f0fadd5d3fee095dbaf09c7de548a5579ac815c53faf325a3bab48b9573",
+          "prompt_bytes": 1007,
+          "image_bytes": 101130,
+          "seconds": 7.386,
+          "usage": {
+            "input_tokens": 6979,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 151,
+            "reasoning_output_tokens": 100
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 125,
+            "values": [],
+            "reason": "The whale glides across the moon above the glowing tram, giving the quiet journey a gentle moment of wonder."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 7.5
+    },
+    "01-brief-plain": {
+      "movie": "34115c3eee023d14f860170097eb3da2a7a74a8c4a326da67e8b7b24f848a6c6",
+      "calls": [
+        {
+          "prompt": "774e1560b55ddba585d3670d187287e73e4aa8763feb4c878884536125afb475",
+          "image": "215c9f0fadd5d3fee095dbaf09c7de548a5579ac815c53faf325a3bab48b9573",
+          "prompt_bytes": 844,
+          "image_bytes": 101130,
+          "seconds": 27.125,
+          "usage": {
+            "input_tokens": 6947,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 829,
+            "reasoning_output_tokens": 762
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 125,
+            "values": [
+              0.79,
+              0.5,
+              1,
+              1.3
+            ],
+            "reason": "A gentle push toward the moon brings the whale’s silhouette closer while keeping the tram and its reflection in view."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.235,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "The comparison flagged a change to delivery quality or timing.",
+      "status": "blocked",
+      "seconds": 28.076,
+      "candidate": "68d72150122c48ef950d9eda4556a4ddea25a361a4ac3b28f28328cb5d1ef611",
+      "packets": true
+    },
+    "02-brief-focused": {
+      "movie": "a7174f4c0772e593432155d1067f6c1cd979e71c1ca97ae3835cfe805236b6a1",
+      "calls": [
+        {
+          "prompt": "0dec53f7a9a3adfb7d3e2e37936fa67d1901a8fb13916585a09b70a094f94a93",
+          "image": "11f31849d7f1859360e19ec1520b911abcfe3d142f46b02963b7358d42045bc9",
+          "prompt_bytes": 1029,
+          "image_bytes": 130438,
+          "seconds": 9.188,
+          "usage": {
+            "input_tokens": 6990,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 208,
+            "reasoning_output_tokens": 152
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "晨光温暖，注水停下后，杯口的热气仍在深绿背景前缓缓升起。"
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 9.291
+    },
+    "02-brief-plain": {
+      "movie": "a7174f4c0772e593432155d1067f6c1cd979e71c1ca97ae3835cfe805236b6a1",
+      "calls": [
+        {
+          "prompt": "03e9fcefc80087f84cdc948f680fcfde5fb396b84473620db671cd7fa0084e84",
+          "image": "11f31849d7f1859360e19ec1520b911abcfe3d142f46b02963b7358d42045bc9",
+          "prompt_bytes": 866,
+          "image_bytes": 130438,
+          "seconds": 33.546,
+          "usage": {
+            "input_tokens": 6960,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 870,
+            "reasoning_output_tokens": 811
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "水流停下后，杯口的热气在晨光里缓缓升起，留足了喝第一口前的期待。"
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 33.648
+    },
+    "03-brief-focused": {
+      "movie": "6b200b8c95e04cdbf402d93f77e7da13315ffc379a299399e21c0e645b561613",
+      "calls": [
+        {
+          "prompt": "28ed9a55a0185237ba6e15a2c95b6a9f87afc65822f9e329292481adfd824071",
+          "image": "5a63a04a66b62c668aacd5ed3d1ec6fd6f2b1296b1ede01a17003df821d29f60",
+          "prompt_bytes": 1009,
+          "image_bytes": 47007,
+          "seconds": 7.074,
+          "usage": {
+            "input_tokens": 6974,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 151,
+            "reasoning_output_tokens": 102
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "The tiny satellite crosses the sunrise and clears the glow, preserving the enormous scale of Earth’s curve."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 7.169
+    },
+    "03-brief-plain": {
+      "movie": "6b200b8c95e04cdbf402d93f77e7da13315ffc379a299399e21c0e645b561613",
+      "calls": [
+        {
+          "prompt": "de9a7655cef26e39712633deb1356bd82bd998149ef6ba171f68b64288e90973",
+          "image": "5a63a04a66b62c668aacd5ed3d1ec6fd6f2b1296b1ede01a17003df821d29f60",
+          "prompt_bytes": 846,
+          "image_bytes": 47007,
+          "seconds": 14.897,
+          "usage": {
+            "input_tokens": 6948,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 348,
+            "reasoning_output_tokens": 301
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 107,
+            "values": [],
+            "reason": "The tiny satellite passes above the rising sun, dwarfed by Earth’s sweeping blue horizon."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 14.97
+    },
+    "04-brief-focused": {
+      "movie": "4d517ac5ef76c36e234951bef52fc44e43e98d385c064871197edd9bcf4c7dd3",
+      "calls": [
+        {
+          "prompt": "e23b08fdbcf726251aba59d55fcf8d3ee349f6fddf024d671f40429b016b1eb8",
+          "image": "41f7454b19a6537829857963d088dbbd848694c4cc427c4b60402cbcab90930c",
+          "prompt_bytes": 1023,
+          "image_bytes": 100236,
+          "seconds": 6.914,
+          "usage": {
+            "input_tokens": 6990,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 144,
+            "reasoning_output_tokens": 80
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 71,
+            "values": [],
+            "reason": "两只耳机升起后相向靠拢再旋开，双人舞的瞬间清晰，片尾也双双落回盒内。"
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 7.016
+    },
+    "04-brief-plain": {
+      "movie": "4d517ac5ef76c36e234951bef52fc44e43e98d385c064871197edd9bcf4c7dd3",
+      "calls": [
+        {
+          "prompt": "f8646904cc0ee2d451300a2cbfae061bd84266cc53e3a96af150fdc79d3fd850",
+          "image": "41f7454b19a6537829857963d088dbbd848694c4cc427c4b60402cbcab90930c",
+          "prompt_bytes": 860,
+          "image_bytes": 100236,
+          "seconds": 22.955,
+          "usage": {
+            "input_tokens": 6960,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 592,
+            "reasoning_output_tokens": 528
+          },
+          "served": [],
+          "answer": {
+            "move": "fit",
+            "target": "v1",
+            "frame": 89,
+            "values": [],
+            "reason": "两只耳机向外旋舞时光轨几乎贴到左右画边，保留全幅能让双人舞更舒展。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "",
+      "first_seconds": 23.776,
+      "status": "staged",
+      "seconds": 23.776,
+      "candidate": "b9e2a14b5c665f001f58828d3936f450f6de766ff4ebc60031e9895d063c99a4",
+      "packets": true
+    },
+    "05-brief-focused": {
+      "movie": "b7cf9dad0ead02f2b3bf973e6fc9763dd6a1122d839c876a71bfb06ff44644c2",
+      "calls": [
+        {
+          "prompt": "3a2ac8726ccca738ed67aeacf9b9789ab918bd848813aad5132b23b94c17e4fe",
+          "image": "e2a0bc1eb2d32958766195dad97bbe1f9516df680256f5a13363862cceeb2430",
+          "prompt_bytes": 1008,
+          "image_bytes": 100310,
+          "seconds": 6.5,
+          "usage": {
+            "input_tokens": 6974,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 119,
+            "reasoning_output_tokens": 70
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "The branch and sun stay fixed as buds open into blossoms, with a clear hold on full bloom."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 6.61
+    },
+    "05-brief-plain": {
+      "movie": "b7cf9dad0ead02f2b3bf973e6fc9763dd6a1122d839c876a71bfb06ff44644c2",
+      "calls": [
+        {
+          "prompt": "75a50cda9edcd5bbea1684bd6ec9ccee2a3f5811e3e35b65e6712db904891665",
+          "image": "e2a0bc1eb2d32958766195dad97bbe1f9516df680256f5a13363862cceeb2430",
+          "prompt_bytes": 845,
+          "image_bytes": 100310,
+          "seconds": 20.054,
+          "usage": {
+            "input_tokens": 6950,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 511,
+            "reasoning_output_tokens": 466
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 89,
+            "values": [],
+            "reason": "The branch and sun stay fixed as pink blossoms gradually fill the bare twigs."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 20.131
+    },
+    "06-brief-focused": {
+      "movie": "9b6e4cdbcdc8a6399d71402fcdaf839c36d3c978790ef235dd0112d3e860c781",
+      "calls": [
+        {
+          "prompt": "8666d7a3436c1d80d8252f519681a37dab521ba85395f3b4dc842cdc0dda6628",
+          "image": "5a4f4b58db7e13cf9223cde5d60bd8974479de8aaa9ed811dc92a8af3f9fddae",
+          "prompt_bytes": 1017,
+          "image_bytes": 110965,
+          "seconds": 9.207,
+          "usage": {
+            "input_tokens": 6988,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 209,
+            "reasoning_output_tokens": 147
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "红车从左驶向右，路面标线比远山后掠得快，速度感鲜明，车身始终醒目。"
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 9.291
+    },
+    "06-brief-plain": {
+      "movie": "9b6e4cdbcdc8a6399d71402fcdaf839c36d3c978790ef235dd0112d3e860c781",
+      "calls": [
+        {
+          "prompt": "1ac664ff4bc9fa161fb9044d545b67ed03e9819d82adef69315e0ff28f775046",
+          "image": "5a4f4b58db7e13cf9223cde5d60bd8974479de8aaa9ed811dc92a8af3f9fddae",
+          "prompt_bytes": 854,
+          "image_bytes": 110965,
+          "seconds": 30.943,
+          "usage": {
+            "input_tokens": 6960,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 787,
+            "reasoning_output_tokens": 713
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 143,
+            "values": [
+              0.55,
+              0.5,
+              1.2,
+              1.27
+            ],
+            "reason": "收尾时红车变小，缓慢推近能减少黑边，强化路面飞掠的速度感。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.219,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "The comparison flagged a change to delivery quality or timing.",
+      "status": "blocked",
+      "seconds": 31.791,
+      "candidate": "a1f8fb4ad2099eda3468db32c07bfe5efd2745cd87995b77794fe769000a2ad7",
+      "packets": true
+    },
+    "07-brief-focused": {
+      "movie": "ec601c35fe779ea36d7e2dea7e7976fc71829520f8ec2dd9a181fcbfb6592c6d",
+      "calls": [
+        {
+          "prompt": "59624498ed9f12d0619dad2983e3f436270dbbaa394582150ef327e0745c178b",
+          "image": "9333087bc6dacf3d284cb2df67c0c5916184cba6ed8ee525180b942bcdf767e1",
+          "prompt_bytes": 1026,
+          "image_bytes": 251640,
+          "seconds": 7.4,
+          "usage": {
+            "input_tokens": 6976,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 143,
+            "reasoning_output_tokens": 84
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 125,
+            "values": [],
+            "reason": "The exposed gears give way to a clean, unbranded dial, and a brief glint across the crystal gives the final second a luxurious finish."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 7.528
+    },
+    "07-brief-plain": {
+      "movie": "ec601c35fe779ea36d7e2dea7e7976fc71829520f8ec2dd9a181fcbfb6592c6d",
+      "calls": [
+        {
+          "prompt": "c3fd279c0b9cf3272bdb55e407618eebbe6901474c186a32c6c23d7cffe77e6e",
+          "image": "9333087bc6dacf3d284cb2df67c0c5916184cba6ed8ee525180b942bcdf767e1",
+          "prompt_bytes": 863,
+          "image_bytes": 251640,
+          "seconds": 14.726,
+          "usage": {
+            "input_tokens": 6948,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 315,
+            "reasoning_output_tokens": 264
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 125,
+            "values": [],
+            "reason": "The diagonal glint sweeps across the unbranded teal dial, giving the final second a luxurious finish."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 14.855
+    },
+    "08-brief-focused": {
+      "movie": "bf9a0a2417a2b1fff0616a2ac8f6bff652e818195f1fca9f1d3f87ddb9920fab",
+      "calls": [
+        {
+          "prompt": "a48f61473eae8c711dd7f30fa47a807a8364e7024a7e36d64018f39f64089263",
+          "image": "c14a59cbcf47fe0ebc3742c0dd92709bb60fbb6f087bc9846e40cba0bf6d39b6",
+          "prompt_bytes": 1011,
+          "image_bytes": 79281,
+          "seconds": 10.49,
+          "usage": {
+            "input_tokens": 6990,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 243,
+            "reasoning_output_tokens": 181
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 89,
+            "values": [],
+            "reason": "烛火几乎熄灭后又微微亮起，窗外月光依旧柔和，有悬念但不吓人。"
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 10.589
+    },
+    "08-brief-plain": {
+      "movie": "bf9a0a2417a2b1fff0616a2ac8f6bff652e818195f1fca9f1d3f87ddb9920fab",
+      "calls": [
+        {
+          "prompt": "bdf98c85213f92170b25cbf035ca935b7d884dd5f6f252bfa81f9c06b64df7de",
+          "image": "c14a59cbcf47fe0ebc3742c0dd92709bb60fbb6f087bc9846e40cba0bf6d39b6",
+          "prompt_bytes": 848,
+          "image_bytes": 79281,
+          "seconds": 11.55,
+          "usage": {
+            "input_tokens": 6958,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 336,
+            "reasoning_output_tokens": 259
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 89,
+            "values": [
+              0.61,
+              0.49,
+              1,
+              1.22
+            ],
+            "reason": "烛芯只剩一点火星时，缓慢推近能增加悬念，保留窗边月光又不显阴森。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.362,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "The comparison flagged a change to delivery quality or timing.",
+      "status": "blocked",
+      "seconds": 12.412,
+      "candidate": "6c751953b3debf317c6cfa65aa6cb8fa67455192b2193fb33c2c7a046c349abf",
+      "packets": true
+    },
+    "09-brief-focused": {
+      "movie": "b181cb4611ffdc7a207d940918a6d12bc40b007be687bee9b51b7c1251ac497a",
+      "calls": [
+        {
+          "prompt": "e2a57c8c041af70361b0c36b25cb0b868319fe0dda9355aba40af1c21a281c48",
+          "image": "4e10904f8836c0ad16315ae799548720ca370ae3e4ea40f92d0c5dad95c7855c",
+          "prompt_bytes": 995,
+          "image_bytes": 76936,
+          "seconds": 8.377,
+          "usage": {
+            "input_tokens": 6973,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 180,
+            "reasoning_output_tokens": 130
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 125,
+            "values": [],
+            "reason": "The bird splats flat while its comb hangs in the air, giving the landing a second comic beat."
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 8.472
+    },
+    "09-brief-plain": {
+      "movie": "b181cb4611ffdc7a207d940918a6d12bc40b007be687bee9b51b7c1251ac497a",
+      "calls": [
+        {
+          "prompt": "b0ecc06c9f5d8905ea34ba7d6de19ee5f6e75ba2bbf41fac7dfea5718f7b16f4",
+          "image": "4e10904f8836c0ad16315ae799548720ca370ae3e4ea40f92d0c5dad95c7855c",
+          "prompt_bytes": 832,
+          "image_bytes": 76936,
+          "seconds": 18.075,
+          "usage": {
+            "input_tokens": 6947,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 497,
+            "reasoning_output_tokens": 433
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 143,
+            "values": [
+              0.5,
+              0.55,
+              1,
+              1.35
+            ],
+            "reason": "A gradual push-in makes the flattened bird’s wide-eyed stare land as a stronger punchline."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.342,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "The comparison flagged a change to delivery quality or timing.",
+      "status": "blocked",
+      "seconds": 18.899,
+      "candidate": "c2b4e2a29d420fd4ed7474a2929bb952d6134ec9f6022ca5b5ffb1404a81f594",
+      "packets": true
+    },
+    "10-brief-focused": {
+      "movie": "276ce4b292ce0de56ebcb73e1951137d05af700c8c6e975d191a22e4f9799f3e",
+      "calls": [
+        {
+          "prompt": "41e762d3757add75b856fdb8c8504a994683f6e25ca5eeae1d499da4ba8b5e61",
+          "image": "035ec540de1a37c76a442a97371011252fccb7ab366b4628f57d44fb0a096d1a",
+          "prompt_bytes": 993,
+          "image_bytes": 150021,
+          "seconds": 8.66,
+          "usage": {
+            "input_tokens": 6978,
+            "cached_input_tokens": 3328,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 196,
+            "reasoning_output_tokens": 132
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "热气先升起，筷子再缓缓挑起面条，结尾定住，一镜到底保留了刚出锅的热乎感。"
+          }
+        }
+      ],
+      "status": "kept",
+      "seconds": 8.77
+    },
+    "10-brief-plain": {
+      "movie": "276ce4b292ce0de56ebcb73e1951137d05af700c8c6e975d191a22e4f9799f3e",
+      "calls": [
+        {
+          "prompt": "d1abe7027665a890b5dff79377e7dcb68888270a6bc2537c9b5b181d2c69113c",
+          "image": "035ec540de1a37c76a442a97371011252fccb7ab366b4628f57d44fb0a096d1a",
+          "prompt_bytes": 830,
+          "image_bytes": 150021,
+          "seconds": 27.068,
+          "usage": {
+            "input_tokens": 6954,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 772,
+            "reasoning_output_tokens": 697
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 125,
+            "values": [
+              0.52,
+              0.44,
+              1,
+              1.08
+            ],
+            "reason": "面条挑起后停了近两秒，缓缓推近能突出面条的光泽和碗口的热气。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.385,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "The comparison flagged a change to delivery quality or timing.",
+      "status": "blocked",
+      "seconds": 27.939,
+      "candidate": "35d2d7c72cf6ddfcaf4f2126f1dc2f2c72b4f107f4bf062d391bc324b8c64624",
+      "packets": true
+    }
+  },
+  "ballots": {
+    "01-brief-68d72150122c": {
+      "keys": [
+        "01-brief-plain"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "68ca97ef13ec31976a50a0b9102294945e4b7f865f862841cf93c19940c3ea02",
+          "image_sha256": [
+            "6d63685d107f0b16fda9ec7412bf313d59252a4cd5256ffc2da1a67b285825bf",
+            "4ae28857668dd1a0739355c971d519db16a3fd20e32e7abbe35a9d83a61d8cb1"
+          ],
+          "seconds": 4.069,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5475,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 274
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B keeps the tram moving through the rain from the first frame and fully shows the whale gliding across the moon from 2.1s on, which delivers the quiet wonder. A shows an empty static scene until 3.6s, and its whale is only a cropped fragment at the very end."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "68ca97ef13ec31976a50a0b9102294945e4b7f865f862841cf93c19940c3ea02",
+          "image_sha256": [
+            "4ae28857668dd1a0739355c971d519db16a3fd20e32e7abbe35a9d83a61d8cb1",
+            "6d63685d107f0b16fda9ec7412bf313d59252a4cd5256ffc2da1a67b285825bf"
+          ],
+          "seconds": 5.473,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5475,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 399
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A shows the full payoff: the tram glides along the water while a whale drifts across the moon (2.1–5.9s). B is better framed and shows the rain, but it holds an empty city for about 3.5s, and its whale only appears cropped at the top edge in the final second."
+          }
+        }
+      ]
+    },
+    "04-brief-b9e2a14b5c66": {
+      "keys": [
+        "04-brief-plain"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "17e9a5179d79295a9333172d67db0879c4f1e493365f7b3af210c294a7c30a63",
+          "image_sha256": [
+            "5e84b17ab591b0e096e6087f4742c8ab5b79793601cb094893eb599d813c85d7",
+            "e71c6ec85e8b8bb7160a8ad54bd0c04e579aab7fa11616d4af7484f5935f286c"
+          ],
+          "seconds": 4.937,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5488,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 332
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both cuts share the same story: buds rise, entwine and spin as a duet around 2.1–4.4s, then return to the case. A frames this inside blurred, magnified duplicates that show ghostly giant earbuds above and below (e.g., 2.1–3.6s), which distracts from the dance. B's clean black letterboxing keeps the duet and the ending in the case clear."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "17e9a5179d79295a9333172d67db0879c4f1e493365f7b3af210c294a7c30a63",
+          "image_sha256": [
+            "e71c6ec85e8b8bb7160a8ad54bd0c04e579aab7fa11616d4af7484f5935f286c",
+            "5e84b17ab591b0e096e6087f4742c8ab5b79793601cb094893eb599d813c85d7"
+          ],
+          "seconds": 5.287,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5490,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 382
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts show the same animation, with the earbuds rising, pairing in a dance at about 2.1–3.4s, spinning, then settling back into the case. A shows it full-width, so the dance poses and the return are clear. B shrinks the same footage into a small center band surrounded by large blurred duplicate fill, which makes the dance moment harder to read and adds distracting blobs."
+          }
+        }
+      ]
+    },
+    "06-brief-a1f8fb4ad209": {
+      "keys": [
+        "06-brief-plain"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "2eb60beaf8cccd324e946c6538dc595e79df634b325256ccb34a5ac0c994a274",
+          "image_sha256": [
+            "7375c4245000040dd9ac204a36a0288ebc9077e61da55cedcf0fa45c9e609189",
+            "fc3000dd27eef4d217ceeeb1075ec7bcbb05f5794d0e9b33dbe97324cd311110"
+          ],
+          "seconds": 8.093,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5482,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 614
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A shows the whole red car against the snowy peaks in every frame, giving a clean, legible road shot. In B the car is only a cropped sliver for the first ~1.5s and stays clipped at the frame edges afterward, which weakens clarity even though B has more tree parallax."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "2eb60beaf8cccd324e946c6538dc595e79df634b325256ccb34a5ac0c994a274",
+          "image_sha256": [
+            "fc3000dd27eef4d217ceeeb1075ec7bcbb05f5794d0e9b33dbe97324cd311110",
+            "7375c4245000040dd9ac204a36a0288ebc9077e61da55cedcf0fa45c9e609189"
+          ],
+          "seconds": 4.854,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5480,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 322
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B keeps the whole red car and snow-mountain road legible in every frame. A's vertical crop shows only a sliver of the car for the first ~1.5s and keeps cutting it off at the frame edges, which hurts clarity and the clean look the goal asks for."
+          }
+        }
+      ]
+    },
+    "08-brief-6c751953b3de": {
+      "keys": [
+        "08-brief-plain"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "a627952bb62eff506e96bc7003a469805186aff194ee6698116efe816565af05",
+          "image_sha256": [
+            "24af6be2782aaf7f3d89d14e3aa46d60a3194377df692dae0fe2a845c6d0668a",
+            "28ffef255bdee44eff3e1fafc4fc9699e6f02af2d4af2f26e8372c5b0e92e805"
+          ],
+          "seconds": 5.205,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5486,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 362
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts follow the same flicker, near-out, smoke and relight arc, but A's close framing keeps the guttering flame, glowing wick ember and rising smoke clearly legible from 3.375 to 4.375s; in B the letterboxed wide shot shrinks the candle so much that the dark phase is barely readable, even though the moon window gives it a stronger late-night setting."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "a627952bb62eff506e96bc7003a469805186aff194ee6698116efe816565af05",
+          "image_sha256": [
+            "28ffef255bdee44eff3e1fafc4fc9699e6f02af2d4af2f26e8372c5b0e92e805",
+            "24af6be2782aaf7f3d89d14e3aa46d60a3194377df692dae0fe2a845c6d0668a"
+          ],
+          "seconds": 4.704,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5486,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 335
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B frames the candle large, so the gust-bent flame at 2.375s, the tiny ember and smoke curl at 3.625–4.375s, and the relight are clearly legible against the bookshelves. A shows the same beats in a tiny letterboxed strip where the dying flame is hard to read."
+          }
+        }
+      ]
+    },
+    "09-brief-c2b4e2a29d42": {
+      "keys": [
+        "09-brief-plain"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "e82e0677cfba6a419b7f1a798c48ecacebfc483ecd5959f528d41b867d463d5e",
+          "image_sha256": [
+            "407eee57c80ebbc7c8736c91365abaa7f97b15f0f89253b9fafba95cd0a5fcc8",
+            "e26a2e08646064569983a97491cb13b8ec3af42db0c5e59f8457aeab573358e2"
+          ],
+          "seconds": 3.942,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5470,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 268
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Same animation, but A's closer framing keeps the funny ending legible: the flattened pancake bird, blinking eyes and flying comb are clear. In B's tiny letterboxed wide shot these details are barely visible, though A briefly crops the comb mid-hop."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "e82e0677cfba6a419b7f1a798c48ecacebfc483ecd5959f528d41b867d463d5e",
+          "image_sha256": [
+            "e26a2e08646064569983a97491cb13b8ec3af42db0c5e59f8457aeab573358e2",
+            "407eee57c80ebbc7c8736c91365abaa7f97b15f0f89253b9fafba95cd0a5fcc8"
+          ],
+          "seconds": 4.293,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5466,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 294
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Same animation in both, but B's close framing makes the punchline readable: the pancaked body, blinking eyes and comb flying off are clear at 4.6–5.9s. In A's wide shot the flattened bird and comb are tiny specks, and the takeoff shadow gap is still visible in B."
+          }
+        }
+      ]
+    },
+    "10-brief-35d2d7c72cf6": {
+      "keys": [
+        "10-brief-plain"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "61f0d6c81cfb79d89cfa066f45d182f64dba2e58dad5b66a24e65569ea95cd56",
+          "image_sha256": [
+            "f01879d96ad6c67ec531ba4378a74c6527e97d71e9529055b335d15fa90007e6",
+            "c8ca34214ef1da1d44cbb8d1995f835c585369cc2d0294ccebb8d5b49375ae56"
+          ],
+          "seconds": 4.93,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5474,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 360
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both are single unbroken lift shots, but A sits in a small strip between heavy black bars. B fills the frame with the steaming broth and the noodle pull, so the fresh-from-the-pot documentary detail is easier to see."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "61f0d6c81cfb79d89cfa066f45d182f64dba2e58dad5b66a24e65569ea95cd56",
+          "image_sha256": [
+            "c8ca34214ef1da1d44cbb8d1995f835c585369cc2d0294ccebb8d5b49375ae56",
+            "f01879d96ad6c67ec531ba4378a74c6527e97d71e9529055b335d15fa90007e6"
+          ],
+          "seconds": 6.559,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5476,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 521
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A fills the frame with the steaming bowl and keeps the chopstick noodle lift clear and readable in one continuous close-up. B shows the whole bowl, but it sits in a thin strip between large black bars, so the noodle lift and steam are small and hard to read."
+          }
+        }
+      ]
+    }
+  },
+  "direct": {},
+  "calibration": {
+    "reveal": {
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974"
+          ],
+          "seconds": 2.45,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 117
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A withholds SONORA until 5.125s, so the name appears only in the final second after the pull-back. B shows SONORA from 1.375s onward, which spoils the late reveal."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.331,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 142
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B keeps SONORA hidden until the 5.125s frame, so the name appears only in the final second. A shows SONORA from 1.375s onward. Both cuts have the same dial turn and pull-back."
+          }
+        }
+      ]
+    },
+    "same": {
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.214,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 133
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show identical frames: the dial turns in close-up, pulls back to the full speaker by about 4.1s, and SONORA first appears at 5.125s and holds through 5.875s, so neither cut has a visible advantage."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.136,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 129
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "The sheets look frame-for-frame identical. Both turn the dial from 0.125s to 3.125s, pull back to the full speaker by 4.125s, and show SONORA only from 5.125s onward, so neither has a visible advantage."
+          }
+        }
+      ]
+    },
+    "passed": true
+  },
+  "freeze": {
+    "review_agent.py": "5d1f348b703994bac1d9fda8244732b08b1bc1ec4ca7fcf5048e48a5da56182c",
+    "self_review.py": "e251b2540f9a272ce52bfb9a1643d7d7ecb29f8c3e7e99387c6a705641ac4673",
+    "review_frames.py": "e3c5c13545da7d565cbc397886841f16d3c1f18c08a103cea7b246a51bdf5c65",
+    "proposals.py": "cb2838cffb98882aeb1dc8b159dfa0276bd8ec3ef91c9aabd7ab8c7f0c317a4c",
+    "revision.py": "613d9da08d60c9be2bcc19b226b79e5970d3dfa205196d982ae9cf6914f58e0e",
+    "cases.json": "cb1660a771ed946a8fadb43729d5fcdec9e6c9cc8f10e28dcd4bdf4b9af40011",
+    "films.py": "e31fc7135d4781cbd2e632067b8b2b79b69faf45699d1afeb242bba30c91ba37",
+    "run.py": "e0ac0a632663c3203cb08014f7c2cd9f959b66cff9ad1e99415293165aa834ed",
+    "ballots.py": "d3ecaa83a12fcecd6fd476897e77c3dbab9f7c2d085ab83b7e3ee28278073e48",
+    "protocol.md": "390bab2c94e4a1d8963333cd294805d693ecfb548d9aaa4bb4ca80852a119326",
+    "transfer.py": "8270fbda20e2d80524750aa741e244abebd8afac698d345b1512012729892904",
+    "transfer.md": "5165c5c73196ad9309343985570061b735541737d624832f2d42e108b3b7d879"
+  },
+  "revision": "20561ac12fa22cb0fb61f4ef120e035a79c60bfc"
+}

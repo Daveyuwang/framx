@@ -189,4 +189,6 @@ The patterns follow shipped products and platform guidance.
 
 ## Proposed edit
 
+**Self-review** shares the existing Assistant composer with **Edit**. Keep separate text for the goal and edit request. Show the chosen agent, the material it receives and the two-call limit before submission. The goal view offers visual examples only. In the proposal, keep the observation next to two timestamps. Each pauses playback on its own cited frame. Allow A/B playback and full review. A skipped, blocked or declined change has no save action. Run `node tests/self_review_browser.cjs` for keyboard, touch, cancellation, failed and successful comparisons in both themes.
+
 Assistant keeps protections collapsed with the active choices in the summary. The proposal dialog owns the player and the single **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.

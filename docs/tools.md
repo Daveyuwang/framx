@@ -57,6 +57,30 @@ Search requires a relevant subject or form. Actions and visual details refine th
 
 The local library contains three framx studies, 22 [short film templates](https://github.com/jnMetaCode/ai-shortfilm-prompts) and 52 [advertising examples](https://github.com/LichAmnesia/awesome-ad-video-prompts), adapted into shot decisions and checks. [Credits and licences](../src/framx/prompts/NOTICE.txt) and [pinned source entries](../src/framx/prompts/sources.json) ship with the package. A link opens the specific revision. The search never uploads the brief or reads an external prompt at runtime.
 
+## Self-review
+
+Start with a full-quality MP4 rendered by framx. Keep the render record and sources available. The app can also compare against a private render of your unsaved draft.
+
+```bash
+framx self-review clip.mp4 --agent codex --out option.mp4 \
+  --goal "Save the brand name for the final second." --json
+```
+
+Choose `codex` or `claude`. The selected CLI uses your model and reasoning effort. It receives the goal (up to 800 characters), shot and title details, and a labelled sheet of up to 12 frames. If a candidate passes local checks, a fresh session gets up to six matching pairs in random order. Audio and source files stay local. These calls can count against your usage limits. The two calls share a 90-second inference budget.
+
+| Result | What to do |
+| --- | --- |
+| `kept` | The agent saw no clear need for a change, or there was no suitable shot or title. Keep the original. |
+| `blocked` | A local check ruled out the edit. Read `message`. |
+| `declined` | The second look did not find a clear, low-risk advantage at a changed frame. |
+| `proposed` | Inspect `at` in the original and `checked_at` in the candidate, in seconds. Play both in full, then run `framx check`. |
+
+Only `proposed` writes a copy. Give it a fresh path, including the associated render record and sidecars. Invalid responses, stale material, timeouts and setup failures return an error. The original stays in place.
+
+The agent can reframe one shot, exchange adjacent muted shots, retime their cut within 25% of each length, or adjust the position or timing of existing title text. It cannot add sources, rewrite words or change the mix. framx compares decoded frame times and stereo audio and checks for visible differences outside the edit. H.264 encoding can affect untouched frames. If their checksums change, the minimum full-resolution SSIM outside the edit span must reach 0.99. A title move spans its old and new times. framx also checks for visible changes in the gap. Subtle differences can pass these checks. Watch the entire movie.
+
+Start `framx mcp --self-review` to enable the optional `self_review` tool. Give it `video` and `output` as absolute paths, plus `goal` and `agent`. Only request it when the user has chosen to share frames. Ordinary tools and unattended app runs do not expose it.
+
 ## Compare two deliveries
 
 Keep the approved movie and the new render at separate paths. These commands work without indexing, a cloud listener or a render record.

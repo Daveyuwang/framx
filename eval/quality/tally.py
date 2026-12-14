@@ -15,8 +15,14 @@ def tally(records, checks=None):
         raise ValueError("No completed ballots.")
     arms = records[0]["arms"]
     editing = arms == ["bare", "framx"]
+    review = arms == ["original", "reviewed"]
     overlap = records[0]["overlap"]
-    if editing:
+    if review:
+        from .self_review.watch import movies as reviewed
+        if checks is not None or overlap:
+            raise ValueError("Use the fixed self-review comparison.")
+        movies = reviewed()
+    elif editing:
         if checks is not None or overlap:
             raise ValueError("The editing comparison only uses the archived films.")
         movies = edits(read(RESULTS / "editing" / "trial.json")["media"])
@@ -48,6 +54,8 @@ def tally(records, checks=None):
     groups = {}
     for case, votes in counts.items():
         group = "editing" if editing else "overlap" if case in OVERLAP else "primary"
+        if review:
+            group = "titles" if case.startswith("titles-") else case.split("-")[2]
         groups.setdefault(group, {})[case] = {name: votes[name] for name in [*arms, "tie"]}
     return dict(ballots=len(seen), fingerprint=key, cases=groups)
 

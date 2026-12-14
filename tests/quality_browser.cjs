@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(),"framx-vote-"));
 const file = path.join(tmp,"blind.html");
 (async () => {
   execFileSync("python",["-c",`
-import sys
+import base64, sys
 from eval.quality.ballot import Path, build, BRIEFS, digest, write_page
 from eval.quality.models import save
 from eval.quality.screen import _ff
@@ -33,6 +33,9 @@ _ff("-f","lavfi","-i","testsrc2=duration=1:size=180x320:rate=24","-f","lavfi","-
     "-c:v","libx264","-c:a","aac",root/"sample.mp4")
 write_page(root/"sound.html", dict(seed=3,arms=["bare","framx"],reversed=[1],sound=True,excluded=0,
            rows=[dict(case="01",brief="Assembly test",reels=["sample.mp4","sample.mp4"])]))
+demo="data:video/mp4;base64,"+base64.b64encode((root/"sample.mp4").read_bytes()).decode()
+write_page(root/"preview.html", dict(review=True,preview=True,arms=["original","reviewed"],reversed=[0,0],
+           rows=[dict(case=k,brief=k,shape="tall",reels=[demo,demo]) for k in ("One","Two")]))
 `,tmp]);
   // Keep audio tracks enabled with a clock even on headless Macs without an output device.
   const browser = await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
@@ -85,6 +88,24 @@ write_page(root/"sound.html", dict(seed=3,arms=["bare","framx"],reversed=[1],sou
       await p.locator("#a").click();
       await p.locator("#next").click();
       assert.match(await p.locator("#totals").innerText(),/framx 0.4.0 1/);
+      await p.goto(pathToFileURL(path.join(tmp,"preview.html")).href);
+      assert.equal(await p.locator("#label").innerText(),"本地预览");
+      assert.ok(await p.locator("#question").isHidden());
+      assert.equal(await p.locator("[data-pick]:visible").count(),0);
+      assert.ok(await p.locator("#back").isDisabled());
+      await p.locator("#language").click();
+      assert.match(await p.locator("#guide").innerText(),/Voting is disabled/);
+      assert.deepEqual(await p.locator("figcaption").allTextContents(),["Original","Self-review"]);
+      await p.locator("#play").click();
+      await p.waitForFunction(()=>[...document.querySelectorAll("video")].every(v=>v.ended));
+      await p.keyboard.press("1");
+      await p.locator("#next").click();
+      assert.equal(await p.locator("#brief").innerText(),"Two");
+      assert.ok(await p.locator("#next").isDisabled());
+      assert.ok(await p.locator("#result").isHidden());
+      await p.locator("#browse").selectOption("0");
+      assert.equal(await p.locator("#brief").innerText(),"One");
+      assert.ok(await p.evaluate(()=>document.body.scrollWidth<=innerWidth && !document.getElementById("save").onclick));
       await ctx.close();
     }
     assert.deepEqual(errors,[]);

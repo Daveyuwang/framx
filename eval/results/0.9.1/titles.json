@@ -1,0 +1,1263 @@
+{
+  "authors": {
+    "01": {
+      "asset": "01-full",
+      "findings": 0,
+      "movie": "a1c41c3d6ec7037df2ae7f19d3f7ef6c06d39f7a24dba35b230116eb44919ca2"
+    },
+    "03": {
+      "asset": "03-full",
+      "findings": 0,
+      "movie": "f140d4cf3dbfde2680ab033c457bd68331ea8c28279d0931e88188773ecbf279"
+    },
+    "06": {
+      "asset": "06-full",
+      "findings": 0,
+      "movie": "bd6ba7ed632a19af7f31d87dfbd7f92cf4776d20e4f0fb9e7f84d6ec9ec74211"
+    },
+    "07": {
+      "asset": "07-full",
+      "findings": 0,
+      "movie": "f6e8adee503b5aba85383b84bfe9c26bf88dd03e7031fc380b33545d04715faa"
+    },
+    "08": {
+      "asset": "08-full",
+      "findings": 0,
+      "movie": "a660f4e344f222aa90270ee5b763c2d0bda3f93413530bcd6736e6a7cf70dd20"
+    },
+    "12": {
+      "asset": "12-full",
+      "findings": 0,
+      "movie": "bb1d7764a74e8808050fa078b0a93432194beeca8ec34a8815a800a2647b37e8"
+    }
+  },
+  "trials": {
+    "01-brief-focused": {
+      "movie": "a1c41c3d6ec7037df2ae7f19d3f7ef6c06d39f7a24dba35b230116eb44919ca2",
+      "calls": [
+        {
+          "prompt": "28a769d840faf632e5efeeca9bfc8b4179346787a774896f1790b54e2f6e4409",
+          "image": "7d30ac1e551199265e96c6486e67e3ff15e0be964a85d15b7df26ba93d9f1093",
+          "prompt_bytes": 1292,
+          "image_bytes": 223303,
+          "seconds": 13.922,
+          "usage": {
+            "input_tokens": 7113,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 275,
+            "reasoning_output_tokens": 215
+          },
+          "served": [],
+          "answer": {
+            "move": "place",
+            "target": "t1",
+            "frame": 71,
+            "values": [
+              0.5,
+              0.18
+            ],
+            "reason": "The title competes with the glowing tram windows; the dark sky beside the moon gives it quiet space."
+          }
+        },
+        {
+          "prompt": "58cfa848ab4d83ee3a5cbed6ec58d4a828f656b98666292bd7ff8349aef2df9a",
+          "image": "638882613db84c76e46019149193a8e071efb7e314db5df9b21506087938b30f",
+          "prompt_bytes": 650,
+          "image_bytes": 226680,
+          "seconds": 5.428,
+          "usage": {
+            "input_tokens": 6904,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 73,
+            "reasoning_output_tokens": 25
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 71,
+            "reason": "NIGHT LINE sits quietly beside the moon, leaving the glowing tram and its passengers unobstructed."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "",
+      "first_seconds": 15.004,
+      "candidate_side": "B",
+      "status": "proposed",
+      "seconds": 20.562,
+      "candidate": "610ee3986e3a68950f738e2462989c4e5bbfdd03ed0f9ca7ad34bbe8a3f96cd2",
+      "packets": true
+    },
+    "03-brief-focused": {
+      "movie": "f140d4cf3dbfde2680ab033c457bd68331ea8c28279d0931e88188773ecbf279",
+      "calls": [
+        {
+          "prompt": "4b9147807cd433d173ae4ae85683deccbf66d7188766917c661495ec1d10fd00",
+          "image": "1041bd1265a03cf0ed9efb608df4cd49df93017d3fa0878f3aa3a117f1f057ac",
+          "prompt_bytes": 1290,
+          "image_bytes": 98813,
+          "seconds": 9.265,
+          "usage": {
+            "input_tokens": 7113,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 247,
+            "reasoning_output_tokens": 183
+          },
+          "served": [],
+          "answer": {
+            "move": "place",
+            "target": "t1",
+            "frame": 89,
+            "values": [
+              0.5,
+              0.8
+            ],
+            "reason": "The satellite nearly merges with DAYBREAK as the sun rises. Moving the title onto the dark planet keeps the tiny silhouette clear."
+          }
+        },
+        {
+          "prompt": "02267d0c4e3e713d767c77b00e5d98bcde4d531c002517ae71395012634eda93",
+          "image": "e47241d41b5bdb8fdadc623c9177ded273da15c4b555fd61f196af45e6bb875d",
+          "prompt_bytes": 650,
+          "image_bytes": 103593,
+          "seconds": 6.135,
+          "usage": {
+            "input_tokens": 6899,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 111,
+            "reasoning_output_tokens": 66
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 71,
+            "reason": "DAYBREAK sits below the horizon, leaving the tiny satellite distinct against the vast sky."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.993993
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.372,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "",
+      "first_seconds": 10.273,
+      "candidate_side": "B",
+      "status": "proposed",
+      "seconds": 16.483,
+      "candidate": "9abffeec6c0116e7b4f92a4f10857f8d5d84ec9cc2d61e55a24a73e994970ca5",
+      "packets": true
+    },
+    "06-brief-focused": {
+      "movie": "bd6ba7ed632a19af7f31d87dfbd7f92cf4776d20e4f0fb9e7f84d6ec9ec74211",
+      "calls": [
+        {
+          "prompt": "b275245d28d8a513bd3a2119b2897c78257985d4501f45d1be3246b86c600c89",
+          "image": "86e38477671c9c97161d786173ff41dbdfff64fe869c6917f953ab186cb75de7",
+          "prompt_bytes": 1298,
+          "image_bytes": 227178,
+          "seconds": 14.613,
+          "usage": {
+            "input_tokens": 7128,
+            "cached_input_tokens": 3328,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 366,
+            "reasoning_output_tokens": 297
+          },
+          "served": [],
+          "answer": {
+            "move": "place",
+            "target": "t1",
+            "frame": 54,
+            "values": [
+              0.5,
+              0.13
+            ],
+            "reason": "片名落在树梢间，紧挨红车车顶，移到上方蓝天留白处更清爽。"
+          }
+        },
+        {
+          "prompt": "4c420dee28007cfe0096bd1c89227f9a7ff1a1d9ad183d8eed8bd78bb009d3d3",
+          "image": "8dd9aa736bab4c60b1fac6cb476cffad7bb752e59568ec8dfce7d752ba2f0219",
+          "prompt_bytes": 654,
+          "image_bytes": 231111,
+          "seconds": 4.748,
+          "usage": {
+            "input_tokens": 6912,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 107,
+            "reasoning_output_tokens": 49
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 107,
+            "reason": "片名置于天空留白处，清晰易读，不与红车和树林争抢视线，画面更干净。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "",
+      "first_seconds": 15.621,
+      "candidate_side": "A",
+      "status": "proposed",
+      "seconds": 20.466,
+      "candidate": "535f99d98033f27be5dd790976ed05cf049d6fc49e8dd67028618054b83231a4",
+      "packets": true
+    },
+    "07-brief-focused": {
+      "movie": "f6e8adee503b5aba85383b84bfe9c26bf88dd03e7031fc380b33545d04715faa",
+      "calls": [
+        {
+          "prompt": "89cc14e98ae28b137282585b19e8d714f4897ea45687101b0dcc7dcf38fb458a",
+          "image": "47621681b7f41ed8a8b9de4f8ab3d2379a500129a83f6c2e8cce3265bddbd4d2",
+          "prompt_bytes": 1305,
+          "image_bytes": 107140,
+          "seconds": 8.175,
+          "usage": {
+            "input_tokens": 7116,
+            "cached_input_tokens": 3328,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 199,
+            "reasoning_output_tokens": 139
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 125,
+            "values": [
+              0,
+              2.25
+            ],
+            "reason": "SECONDS competes with the watch hands during the final hold. Ending it before the reveal lets the dial stand alone."
+          }
+        },
+        {
+          "prompt": "d6ad854e288e2321555510ed34e9d04323c424622d90c55ce0111a702e2abe37",
+          "image": "fc3960cec15ea39f3edd8c7ee6b19a2c05414c5308c5e4fb461c0f8d20519246",
+          "prompt_bytes": 666,
+          "image_bytes": 142695,
+          "seconds": 9.247,
+          "usage": {
+            "input_tokens": 6901,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 109,
+            "reasoning_output_tokens": 57
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 143,
+            "reason": "The title clears before the final reveal, leaving the gold hands and exposed movement unobstructed for a more luxurious finish."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            54,
+            144
+          ],
+          "after_frames": [
+            54,
+            144
+          ],
+          "before_s": [
+            2.25,
+            6.0
+          ],
+          "after_s": [
+            2.25,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "",
+      "first_seconds": 8.885,
+      "candidate_side": "B",
+      "status": "proposed",
+      "seconds": 18.207,
+      "candidate": "3417bdedb6e12e6fef986406f36c9e526c8b8ba5a72c429bd75b3250605357b9",
+      "packets": true
+    },
+    "08-brief-focused": {
+      "movie": "a660f4e344f222aa90270ee5b763c2d0bda3f93413530bcd6736e6a7cf70dd20",
+      "calls": [
+        {
+          "prompt": "4a26ee681e0ed2163b26ecbaad21bd14e54f423736db2c746e3cec0977d86275",
+          "image": "e04cd088a171054c34d9bd560265e83c0010d2bd910c67eeb48ef4d5d6095f9e",
+          "prompt_bytes": 1280,
+          "image_bytes": 129883,
+          "seconds": 12.19,
+          "usage": {
+            "input_tokens": 7124,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 339,
+            "reasoning_output_tokens": 270
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 125,
+            "values": [
+              0,
+              2
+            ],
+            "reason": "结尾火苗只剩一点，旁边的白色片名容易抢走视线，削弱烛火将熄的悬念。"
+          }
+        },
+        {
+          "prompt": "4febab58c6c424b61c61065c5b37e82c135c9b6538822d99de1de26d9dbabc59",
+          "image": "3718f09ef1d1eb87c9949e84b70e224a704fe5ea1e290c3aae4eac470ca2b83f",
+          "prompt_bytes": 642,
+          "image_bytes": 120160,
+          "seconds": 16.114,
+          "usage": {
+            "input_tokens": 6916,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 406,
+            "reasoning_output_tokens": 347
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": true,
+            "frame": 125,
+            "reason": "片名退场后，微弱的火苗更牵动视线，悬念更足，但片名停留较短。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            48,
+            144
+          ],
+          "after_frames": [
+            48,
+            144
+          ],
+          "before_s": [
+            2.0,
+            6.0
+          ],
+          "after_s": [
+            2.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "",
+      "first_seconds": 12.956,
+      "candidate_side": "B",
+      "status": "declined",
+      "seconds": 29.145,
+      "candidate": "357281da2e8c23b728141a9ee95fc8628aef340ab0df74552b2abf23f6c38b82",
+      "packets": true
+    },
+    "12-brief-focused": {
+      "movie": "bb1d7764a74e8808050fa078b0a93432194beeca8ec34a8815a800a2647b37e8",
+      "calls": [
+        {
+          "prompt": "99e7a87ddfa61c18b37eb5d425a5b2b01043446ba3e2d14c05edcb01effc4806",
+          "image": "a904e0ef4f61d0d229cdc8e1fe7a5d65bd99e9e54c406f2faf615b529f3c960a",
+          "prompt_bytes": 1292,
+          "image_bytes": 147862,
+          "seconds": 18.864,
+          "usage": {
+            "input_tokens": 7126,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 502,
+            "reasoning_output_tokens": 440
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 125,
+            "values": [
+              0,
+              3.7
+            ],
+            "reason": "片名随落日退场，把最后两秒留给灯塔的光和海面上的余晖。"
+          }
+        },
+        {
+          "prompt": "52d56a13c8454679edacc21b2f38dc16111c59cc7d3d794d871cae4a35b54633",
+          "image": "9b1a459f81537ae5272a09ecf40a91e929dc49e207307e32aac4f67fbdcb502b",
+          "prompt_bytes": 648,
+          "image_bytes": 143114,
+          "seconds": 11.92,
+          "usage": {
+            "input_tokens": 6909,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 268,
+            "reasoning_output_tokens": 210
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 143,
+            "reason": "片名退去后，灯塔的光独自伸向远方，收尾更有依依不舍的余韵。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            89,
+            144
+          ],
+          "after_frames": [
+            89,
+            144
+          ],
+          "before_s": [
+            3.708333333333333,
+            6.0
+          ],
+          "after_s": [
+            3.708333333333333,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "blocked": "",
+      "first_seconds": 19.69,
+      "candidate_side": "A",
+      "status": "proposed",
+      "seconds": 31.692,
+      "candidate": "9fa8fd8696ce9aa7f2ef392f17aee7943e75000dc4ac919c1ceab235dc4033e2",
+      "packets": true
+    }
+  },
+  "ballots": {
+    "01-brief-610ee3986e3a": {
+      "keys": [
+        "01-brief-focused"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "b24c7c4b49af99ae15048ee44481f62f1d2426ee80b07a828aabcf1198de4a8e",
+          "image_sha256": [
+            "6c541ecd77fef4320012569f0c679e63f27a2c61c3310faab13f933d96b2c36c",
+            "4892a64e6f08e193c691799f7fc7554832079c347bf3aab4de8d45163d6207cc"
+          ],
+          "seconds": 2.184,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5688,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 92
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A keeps the NIGHT LINE title in the clear sky beside the moon throughout, fully legible; in B the title sits at tram height and is overlapped by the passing tram from about 1.4s to 4.4s, making it unreadable."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "b24c7c4b49af99ae15048ee44481f62f1d2426ee80b07a828aabcf1198de4a8e",
+          "image_sha256": [
+            "4892a64e6f08e193c691799f7fc7554832079c347bf3aab4de8d45163d6207cc",
+            "6c541ecd77fef4320012569f0c679e63f27a2c61c3310faab13f933d96b2c36c"
+          ],
+          "seconds": 1.922,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5690,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 90
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "In A the NIGHT LINE title sits at tram height and is overlapped by the passing tram from about 1.6s to 4.1s, hurting legibility; in B the title sits in the sky beside the moon and stays clear throughout."
+          }
+        }
+      ]
+    },
+    "03-brief-9abffeec6c01": {
+      "keys": [
+        "03-brief-focused"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "160e10e18caa1106d8e72af40af8f5c2381f767f0e7280941f285cfde8cbdf68",
+          "image_sha256": [
+            "d9ad32df66cce875cf530269fa8d2c35ce3d611ed16f5b0da41c744f120837cc",
+            "dd827bea0a99039998018422117835913b5f84ffad59b2de167690eba65d22ae"
+          ],
+          "seconds": 3.092,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5688,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 178
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "In A the DAYBREAK title sits clear below the horizon throughout; in B the title is placed in the satellite's path and overlaps it from about 2.875s to 4.125s, cluttering both the title and the sunrise moment."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "160e10e18caa1106d8e72af40af8f5c2381f767f0e7280941f285cfde8cbdf68",
+          "image_sha256": [
+            "dd827bea0a99039998018422117835913b5f84ffad59b2de167690eba65d22ae",
+            "d9ad32df66cce875cf530269fa8d2c35ce3d611ed16f5b0da41c744f120837cc"
+          ],
+          "seconds": 3.192,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5682,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 201
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "In A the DAYBREAK title sits mid-frame on the satellite's path and collides with it around 3.1–4.9s, cluttering the sunrise moment. In B the title sits low over the dark Earth and stays legible throughout, while the satellite and sunrise read cleanly."
+          }
+        }
+      ]
+    },
+    "06-brief-535f99d98033": {
+      "keys": [
+        "06-brief-focused"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "36717a10f305242d6ba4dbdeb7a2cdefaf12c70e0d6cc2af3d533d85b1d2987f",
+          "image_sha256": [
+            "2b656b1817a0eb8e18e5d339a68a83a444053ace63eb87a2e384efa37ae05fa2",
+            "53c6dc9355c99acc926dcf50ddef630cb89c90d8213aa13d51e26188c5429c59"
+          ],
+          "seconds": 3.204,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5689,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 234
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "The two cuts are otherwise identical. B keeps the small 「越过雪山」 title in clear sky above the peaks. In A the title sits mid-frame over the mountains and trees (e.g., overlapping a pine at 1.625s and 3.875s), which makes it harder to read and the frame less clean."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "36717a10f305242d6ba4dbdeb7a2cdefaf12c70e0d6cc2af3d533d85b1d2987f",
+          "image_sha256": [
+            "53c6dc9355c99acc926dcf50ddef630cb89c90d8213aa13d51e26188c5429c59",
+            "2b656b1817a0eb8e18e5d339a68a83a444053ace63eb87a2e384efa37ae05fa2"
+          ],
+          "seconds": 3.106,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5687,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 202
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts share the same car motion and ending, but A keeps the small title 「越过雪山」 up in the clear sky area. B places it mid-frame over the trees, just above the car's roof, where it clutters the subject and reads less clearly (e.g., 3.875s, 4.625s). That goes against the 'clean frame' goal."
+          }
+        }
+      ]
+    },
+    "07-brief-3417bdedb6e1": {
+      "keys": [
+        "07-brief-focused"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "669542a1124b12e26bb098880ec0d9ed96098db7c4ad798572d1776a698f38be",
+          "image_sha256": [
+            "043f222612d000211bd1c4a712740e8f04ea7e85503bb52119665148c1f656db",
+            "b97b9058826ec672889ce22f78d1122c62130d4391e473fcb02c24eb97a64264"
+          ],
+          "seconds": 3.512,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5688,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 232
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both establish the SECONDS title over the opening sweep, but A clears it once the dial arrives (~2.375s), leaving a clean, unbranded rose-gold watch for the final second. B keeps the title over the dial centre through 5.875s, where it collides with the hands and cheapens the ending."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "669542a1124b12e26bb098880ec0d9ed96098db7c4ad798572d1776a698f38be",
+          "image_sha256": [
+            "b97b9058826ec672889ce22f78d1122c62130d4391e473fcb02c24eb97a64264",
+            "043f222612d000211bd1c4a712740e8f04ea7e85503bb52119665148c1f656db"
+          ],
+          "seconds": 3.544,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5686,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 205
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "In A the SECONDS title stays centered over the dial and hands through 5.875s, cluttering the final shot. B shows the title during the reveal, then clears it from 2.375s, so the last second is a clean, premium unbranded watch."
+          }
+        }
+      ]
+    },
+    "08-brief-357281da2e8c": {
+      "keys": [
+        "08-brief-focused"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "win",
+        "loss"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "886b2edbe40fbab54376e1018bfa8284ceabc019a7343a85d6f3d81459ab1c10",
+          "image_sha256": [
+            "6a29d1dc46d7b208d3ba0a060779eec521622920eddfab2b7f16a2afe7447b02",
+            "c5b5e7ddcb698559a651a96b12a04ec3135ad683d8483782cf5c0f5f72a31bfb"
+          ],
+          "seconds": 4.982,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5687,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 378
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts show the same candle dimming, but A shows the small '夜读' label only during the opening 2s. B keeps it floating beside the candle through the dark ending (4.6–5.9s), where it clutters the suspenseful final moment."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "886b2edbe40fbab54376e1018bfa8284ceabc019a7343a85d6f3d81459ab1c10",
+          "image_sha256": [
+            "c5b5e7ddcb698559a651a96b12a04ec3135ad683d8483782cf5c0f5f72a31bfb",
+            "6a29d1dc46d7b208d3ba0a060779eec521622920eddfab2b7f16a2afe7447b02"
+          ],
+          "seconds": 5.917,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5689,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 456
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "The frames are otherwise identical. A keeps the small 「夜读」 title steady beside the candle for the whole cut. In B the title blinks out at 1.625s, returns at 1.875s, then disappears, which reads as a continuity glitch rather than a deliberate title exit."
+          }
+        }
+      ]
+    },
+    "12-brief-9fa8fd8696ce": {
+      "keys": [
+        "12-brief-focused"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "tie",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "49940051eecb059257ace59827dc3e10b05e24d19c07e1e6cb6b541a3e29893f",
+          "image_sha256": [
+            "82230ff62046cd34f490521df58d135edd8f6a17519356098495f43b890b3856",
+            "c95cdbab20a211244c4a9ac5c24e322f5c41d8e48630aa03aa78f8f701ba0c39"
+          ],
+          "seconds": 2.613,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5686,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 157
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show the same frames: the sunset fades to dusk, the lighthouse beam sweeps across the sky, and the small 「最后一晚」 title sits over the water until about 3.6s. I see no visible difference in framing, timing or ending."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "49940051eecb059257ace59827dc3e10b05e24d19c07e1e6cb6b541a3e29893f",
+          "image_sha256": [
+            "c95cdbab20a211244c4a9ac5c24e322f5c41d8e48630aa03aa78f8f701ba0c39",
+            "82230ff62046cd34f490521df58d135edd8f6a17519356098495f43b890b3856"
+          ],
+          "seconds": 5.65,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5690,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 365
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts have the same footage, and the tiny 「最后一晚」 title shows clearly through 3.625s in each; A then drops it so the lighthouse beam sweep and glow (4.125–5.875s) end on a clean, lingering image, while B keeps the small title over the beam and glow to the last frame, cluttering the farewell moment."
+          }
+        }
+      ]
+    }
+  },
+  "direct": {},
+  "calibration": {
+    "reveal": {
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974"
+          ],
+          "seconds": 2.45,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 117
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A withholds SONORA until 5.125s, so the name appears only in the final second after the pull-back. B shows SONORA from 1.375s onward, which spoils the late reveal."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.331,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 142
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B keeps SONORA hidden until the 5.125s frame, so the name appears only in the final second. A shows SONORA from 1.375s onward. Both cuts have the same dial turn and pull-back."
+          }
+        }
+      ]
+    },
+    "same": {
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.214,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 133
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show identical frames: the dial turns in close-up, pulls back to the full speaker by about 4.1s, and SONORA first appears at 5.125s and holds through 5.875s, so neither cut has a visible advantage."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.136,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 129
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "The sheets look frame-for-frame identical. Both turn the dial from 0.125s to 3.125s, pull back to the full speaker by 4.125s, and show SONORA only from 5.125s onward, so neither has a visible advantage."
+          }
+        }
+      ]
+    },
+    "passed": true
+  },
+  "freeze": {
+    "review_agent.py": "5d1f348b703994bac1d9fda8244732b08b1bc1ec4ca7fcf5048e48a5da56182c",
+    "self_review.py": "e251b2540f9a272ce52bfb9a1643d7d7ecb29f8c3e7e99387c6a705641ac4673",
+    "review_frames.py": "e3c5c13545da7d565cbc397886841f16d3c1f18c08a103cea7b246a51bdf5c65",
+    "proposals.py": "cb2838cffb98882aeb1dc8b159dfa0276bd8ec3ef91c9aabd7ab8c7f0c317a4c",
+    "revision.py": "613d9da08d60c9be2bcc19b226b79e5970d3dfa205196d982ae9cf6914f58e0e",
+    "cases.json": "cb1660a771ed946a8fadb43729d5fcdec9e6c9cc8f10e28dcd4bdf4b9af40011",
+    "films.py": "e31fc7135d4781cbd2e632067b8b2b79b69faf45699d1afeb242bba30c91ba37",
+    "run.py": "e0ac0a632663c3203cb08014f7c2cd9f959b66cff9ad1e99415293165aa834ed",
+    "ballots.py": "d3ecaa83a12fcecd6fd476897e77c3dbab9f7c2d085ab83b7e3ee28278073e48",
+    "protocol.md": "390bab2c94e4a1d8963333cd294805d693ecfb548d9aaa4bb4ca80852a119326",
+    "titles.md": "67cdf2fd4356122ef760e6e2f2d6dd6889955178c0dadddc4676256f55893fe7",
+    "titles.py": "90e92bf6690f8b2d959e99b29759a96b4801ded706eb0c862ebbf0dce9617d86"
+  },
+  "revision": "ca7091293b23d79def78f0970872eca3a37f6f40"
+}

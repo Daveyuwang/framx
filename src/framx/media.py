@@ -47,14 +47,14 @@ def check_cancel(cancel):
         raise CancelledError("operation cancelled")
 
 
-def capture(args, *, cancel=None, input=None, text=False, env=None, timeout=None, check=False):
+def capture(args, *, cancel=None, input=None, text=False, env=None, timeout=None, check=False, cwd=None):
     """Capture a media helper's output and reap the helper on cancellation or timeout."""
     if cancel is None:
-        return subprocess.run(args, input=input, capture_output=True, text=text, env=env, timeout=timeout, check=check)
+        return subprocess.run(args, input=input, capture_output=True, text=text, env=env, timeout=timeout, check=check, cwd=cwd)
     check_cancel(cancel)
     deadline = time.monotonic() + timeout if timeout is not None else None
     with subprocess.Popen(args, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text, env=env, start_new_session=True) as proc, \
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text, env=env, cwd=cwd, start_new_session=True) as proc, \
             ThreadPoolExecutor(max_workers=1) as io:
         try:
             # One communicate call owns all three pipes until EOF, even when a large stdin write blocks.

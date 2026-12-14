@@ -49,6 +49,12 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 
 `verify.py` validates explicit revision rules and evaluates them against the observations. An uncertain alignment preserves the entire review window. A matching record alone cannot verify decoded output. The CLI and MCP use the same report. The app pairs excerpts on both clocks and gives priority to sustained violations. A proposal pins the saved version, draft, material, constraints and delivered files. A repair reuses the original comparison base. Acceptance rechecks identities under the app lock and rolls back the movie, subtitles, word timings and history on a write failure. The technical check remains separate.
 
+## Visual self-review
+
+An explicit request uses the same private proposal workspace as an edit. `review_frames.py` samples the saved MP4 or an exact draft render by frame number. `self_review.py` offers a short list of edits tied to those samples. Only validated values reach the timeline. `review_agent.py` runs the selected vision CLI in a separate temporary directory with one JPEG and no framx tools. Neither the original production prompt nor the default MCP tool list includes this workflow.
+
+The first call can stop at the current cut. If it requests one change, the app checks the frame clock, decoded stereo mix, changed span and delivery findings. It measures the area around a title separately when removing the lettering changes local detail. For an unobstructed exchange of muted shots, it checks each moved frame against its original position. It tells the judge when both sequences contain the same shots without revealing which version came first. A second, independent session sees the two cuts in random order and must prefer the candidate at a changed frame without reporting a risk. The app still needs explicit acceptance. The CLI and opt-in MCP tool write only to a fresh destination.
+
 ## Check the rendered file
 
 Apple Vision reads the visible captions, and Whisper transcribes the render’s own audio. If their words differ, a second speech model listens to the disputed line. framx uses the configured cloud listener or Apple’s SpeechTranscriber on macOS 26. Without a second listener, disputed lines stay flagged. A supplied name gets the same second listen.

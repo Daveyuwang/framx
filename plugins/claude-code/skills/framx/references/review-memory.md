@@ -6,6 +6,10 @@ Keep the approved file intact and render the candidate separately. Call `diff_vi
 
 For separate feedback topics, give `diff_video` an optional `focus` list. Each entry names a `track` of `picture` or `mix`, `at` in revised output seconds and a short neutral `label`. Read `highlights` as samples only. A failed protection takes priority. A user can choose **Keep preference** independently of accepting an edit. Preserve that distinction when reporting what changed.
 
+## Visual self-review
+
+Use `self_review` only when requested and the user agrees to send the goal, edit details and sampled frames to Codex or Claude Code. It requires `framx mcp --self-review`. Supply `goal`, `agent` and absolute paths for `video` and a fresh `output`. If proposed, compare `at` on the original with `checked_at` on the candidate. Play both and check delivery. Let the user choose. A keep is a valid result.
+
 ## Human review loop
 
 - Call `review` with the rendered clip's path to open it in the framx app, where the user can adjust words, cut edges, clips, transitions, speed, music, text and settings.
