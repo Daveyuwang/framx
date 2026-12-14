@@ -22,8 +22,12 @@ def _codex(path, folder, model, effort, schema, image, prompt):
            "--sandbox", "read-only", "--json", "--output-schema", "schema.json", "-o", "result.json",
            "-c", f'model_instructions_file={json.dumps(str(folder / "task.md"))}', "-c", 'web_search="disabled"',
            "-c", "skills.include_instructions=false", "-c", "project_doc_max_bytes=0"]
+    # Supplying the image directly avoids loading unrelated tools into either turn.
     for feature in ("apps", "plugins", "hooks", "multi_agent", "shell_tool", "unified_exec"):
         cmd.extend(["--disable", feature])
+    for feature in ("computer_use", "browser_use", "in_app_browser", "image_generation", "goals",
+                    "sleep_tool", "tool_suggest", "view_image"):
+        cmd.extend(["-c", f"features.{feature}=false"])
     if model:
         cmd.extend(["-m", model])
     if effort != "auto":

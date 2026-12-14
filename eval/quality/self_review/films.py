@@ -45,8 +45,9 @@ def setup(root):
         os.environ.pop(name, None)
 
 
-def sources(root, assets=None):
-    keys = sorted({k for c in CASES.values() for k in c["sources"]})
+def sources(root, assets=None, keys=None):
+    if keys is None:
+        keys = sorted({k for c in CASES.values() for k in c["sources"]})
     original = read(ART)
     if not assets:
         for k in keys:
@@ -158,4 +159,4 @@ if __name__ == "__main__":
     root = args.root.resolve()
     setup(root)
     assets = sources(root, args.assets.resolve() if args.assets else None)
-    prepare(root, assets, args.jobs, None if args.author else read(RESULTS / "authors.json"))
+    prepare(root, assets, args.jobs, None if args.author else read(RESULTS / "records.json")["authors"])

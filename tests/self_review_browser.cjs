@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     out = Path(folder)/"A quiet entrance.mp4"
     render.render_timeline(dict(size="640x360", fps=24, captions=False, loudness=False,
         video=[{"source":str(src), "in":0, "out":3}],
-        overlays=[{"text":"AFTER HOURS","position":"top","size":.085,"start":.5,"end":3,"background":"#161616"}]), out)
+        overlays=[{"text":"AFTER HOURS","position":"center","size":.085,"start":.5,"end":3,"background":"#161616"}]), out)
     a = app.App()
     print(a.clip_url(out)+"/assistant")
     sys.stdin.read()

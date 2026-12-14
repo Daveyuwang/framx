@@ -174,7 +174,7 @@ export function createProposal(shell, onAccept, onDiscard) {
         const value = c.offset_s != null ? " " + Math.round(c.offset_s * 1000) + " ms"
           : Math.abs(c.gain_db) >= 0.05 ? " " + c.gain_db.toFixed(1) + " dB" : "";
         const labels = { replace: "changed", shift: "shifted", mute: "muted", resize: "resized",
-          black: "went black", detail_loss: "lost detail" };
+          black: "went black", detail_loss: result.picture_guard?.title_context_min_ssim ? "title changed" : "lost detail" };
         return (c.track === "mix" ? "Audio" : "Picture") + " " + (labels[c.kind] || c.kind) + value;
       });
       const unique = [...new Set(kinds)];

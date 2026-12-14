@@ -1,8 +1,10 @@
 """Rendered, isolated review workflows. No model or network required."""
+import asyncio
 import io
 import json
 import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from unittest import TestCase, mock
@@ -139,6 +141,8 @@ class SelfReview(IsolatedTestCase):
         self.assertNotEqual(preview, self.original)
         self.assertEqual(review.record(self.out)["request"]["overlays"][0]["start"], 2)
         self.assertEqual(len(review.record(self.out)["history"]), 1)
+        self.assertEqual(review.record(self.out)["self_review"]["move"], "time")
+        self.assertFalse(review.state(str(self.out))["asks"])
 
     def test_abstention_and_invalid_output_stop_before_render(self):
         with mock.patch.object(proposals, "render_timeline", side_effect=AssertionError("rendered on keep")):
@@ -166,6 +170,29 @@ class SelfReview(IsolatedTestCase):
         with self.assertRaises(ValueError):
             q.accept()
         self.assertEqual(self.out.read_bytes(), self.original)
+
+    def test_mcp_is_opt_in_and_not_available_in_inner_agent_runs(self):
+        from mcp import Client
+        from mcp.client.stdio import StdioServerParameters
+
+        def start(*args, **env):
+            settings = {"FRAMX_DATA": str(self.data_dir), "FRAMX_CACHE": str(self.cache_dir), **env}
+            return Client(StdioServerParameters(command=sys.executable, args=["-m", "framx", "mcp", *args], env=settings))
+
+        async def check():
+            for args, env in [([], {}), (["--self-review"], {"FRAMX_DISABLED_TOOLS": "self_review"}),
+                              (["--self-review"], {"FRAMX_NONINTERACTIVE": "1"})]:
+                async with start(*args, **env) as client:
+                    self.assertNotIn("self_review", {t.name for t in (await client.list_tools()).tools})
+            async with start("--self-review") as client:
+                tool, = [t for t in (await client.list_tools()).tools if t.name == "self_review"]
+                self.assertTrue(tool.annotations.open_world_hint)
+                self.assertFalse(tool.annotations.read_only_hint)
+                result = await client.call_tool("self_review", dict(video=str(self.out), goal="Reveal",
+                                                agent="codex", output=str(self.out)))
+                self.assertTrue(result.is_error)
+                self.assertIn("fresh", result.content[0].text)
+        asyncio.run(check())
 
     def test_user_constraints_apply_before_and_after_review(self):
         with self.assertRaisesRegex(ValueError, "protected"):
@@ -223,6 +250,28 @@ class SelfReview(IsolatedTestCase):
         render.render_timeline(dict(self.tl, video=[dict(self.tl["video"][0], gain=-5)]), other, use_defaults=False)
         diff = revision.compare(self.out, other, picture_window=(0, 72))
         self.assertFalse(diff["picture_guard"]["mix_equal"])
+
+    def test_a_moved_title_does_not_hide_a_real_loss_of_detail(self):
+        src = make_video(self.media_dir / "scene.mp4", duration=4, size="640x360", fps=24)
+        paths = []
+        for i, start in enumerate((.5, 2, 2)):
+            shot = {"source": str(src), "in": 0, "out": 3}
+            if i == 2:
+                shot["filters"] = "gblur=sigma=18"
+            tl = dict(size="640x360", fps=24, captions=False, loudness=False, video=[shot],
+                      overlays=[dict(text="AFTER HOURS", position="center", size=.085,
+                                     start=start, end=3, background="#161616")])
+            paths.append(self.root / f"take-{i}.mp4")
+            render.render_timeline(tl, paths[-1], use_defaults=False)
+        for i in (1, 2):
+            pair = paths[0], paths[i]
+            score = review_frames.title_context(pair, [review.record(s) for s in pair], 0, None)
+            self.assertEqual(score >= self_review.MIN_SSIM, i == 1)
+            diff = revision.compare(*pair, picture_window=(0, 72))
+            self.assertIn("detail_loss", {c["kind"] for c in diff["changes"]})
+            self.assertTrue(self_review.protection(diff, {"clipped": []}))
+            diff["picture_guard"]["title_context_min_ssim"] = score
+            self.assertEqual(bool(self_review.protection(diff, {"clipped": []})), i == 2)
 
     def test_cli_keeps_an_editable_copy_and_refuses_overwrite(self):
         target = (self.root / "review.mp4").resolve()

@@ -250,6 +250,7 @@ def main():
     sk.add_argument("--list", action="store_true", help="list bundled skill files")
     mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
     mc.add_argument("--video-prompts", action="store_true", help="also expose the read-only video_prompts tool")
+    mc.add_argument("--self-review", action="store_true", help="expose self_review, which sends frames to Codex or Claude Code")
     mc.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
     mc.add_argument("--http", action="store_true", help="shorthand for --transport streamable-http on 127.0.0.1")
     mc.add_argument("--host", default="127.0.0.1", help="loopback bind host for HTTP mode (default 127.0.0.1)")
@@ -486,7 +487,7 @@ def main():
             from .server import serve
             transport = "streamable-http" if a.http else a.transport
             serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth,
-                  prompt_tool=a.video_prompts)
+                  prompt_tool=a.video_prompts, review_tool=a.self_review)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
         sys.exit(f"framx: {e}")
     except Exception as e:  # a tool's own error, raised for the agent: its message is the whole story

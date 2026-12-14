@@ -1,0 +1,904 @@
+{
+  "brief": {
+    "plain_raw": {
+      "win": 2,
+      "loss": 1,
+      "tie": 2,
+      "unresolved": 4,
+      "kept": 3,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 3,
+      "test": {
+        "n": 3,
+        "p": 1,
+        "interval": [
+          0.0943,
+          0.9916
+        ]
+      },
+      "cases": {
+        "return": "kept",
+        "steam": "tie",
+        "scales": "unresolved",
+        "hop": "kept",
+        "reach": "tie",
+        "departure": "loss",
+        "status": "unresolved",
+        "dawn": "win",
+        "leap": "unresolved",
+        "warmth": "kept",
+        "speed": "unresolved",
+        "distance": "win"
+      }
+    },
+    "plain_local": {
+      "win": 2,
+      "loss": 1,
+      "tie": 2,
+      "unresolved": 3,
+      "kept": 4,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 3,
+      "test": {
+        "n": 3,
+        "p": 1,
+        "interval": [
+          0.0943,
+          0.9916
+        ]
+      },
+      "cases": {
+        "return": "kept",
+        "steam": "tie",
+        "scales": "unresolved",
+        "hop": "kept",
+        "reach": "tie",
+        "departure": "loss",
+        "status": "kept",
+        "dawn": "win",
+        "leap": "unresolved",
+        "warmth": "kept",
+        "speed": "unresolved",
+        "distance": "win"
+      }
+    },
+    "focused_raw": {
+      "win": 0,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 2,
+      "kept": 10,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 0,
+        "p": null,
+        "interval": null
+      },
+      "cases": {
+        "return": "kept",
+        "steam": "kept",
+        "scales": "kept",
+        "hop": "kept",
+        "reach": "kept",
+        "departure": "kept",
+        "status": "unresolved",
+        "dawn": "unresolved",
+        "leap": "kept",
+        "warmth": "kept",
+        "speed": "kept",
+        "distance": "kept"
+      }
+    },
+    "focused_local": {
+      "win": 0,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 1,
+      "kept": 11,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 0,
+        "p": null,
+        "interval": null
+      },
+      "cases": {
+        "return": "kept",
+        "steam": "kept",
+        "scales": "kept",
+        "hop": "kept",
+        "reach": "kept",
+        "departure": "kept",
+        "status": "kept",
+        "dawn": "unresolved",
+        "leap": "kept",
+        "warmth": "kept",
+        "speed": "kept",
+        "distance": "kept"
+      }
+    },
+    "checked": {
+      "win": 0,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 1,
+      "kept": 11,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 0,
+        "p": null,
+        "interval": null
+      },
+      "cases": {
+        "return": "kept",
+        "steam": "kept",
+        "scales": "kept",
+        "hop": "kept",
+        "reach": "kept",
+        "departure": "kept",
+        "status": "kept",
+        "dawn": "unresolved",
+        "leap": "kept",
+        "warmth": "kept",
+        "speed": "kept",
+        "distance": "kept"
+      }
+    },
+    "versus_plain": {
+      "win": 1,
+      "loss": 1,
+      "tie": 2,
+      "unresolved": 4,
+      "kept": 0,
+      "same": 4,
+      "missing": 0,
+      "any_adverse": 4,
+      "test": {
+        "n": 2,
+        "p": 1,
+        "interval": [
+          0.01258,
+          0.98742
+        ]
+      },
+      "cases": {
+        "return": "same",
+        "steam": "tie",
+        "scales": "unresolved",
+        "hop": "same",
+        "reach": "tie",
+        "departure": "win",
+        "status": "same",
+        "dawn": "unresolved",
+        "leap": "unresolved",
+        "warmth": "same",
+        "speed": "unresolved",
+        "distance": "loss"
+      }
+    }
+  },
+  "note": {
+    "plain_raw": {
+      "win": 12,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 0,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 12,
+        "p": 0.00048828,
+        "interval": [
+          0.73535,
+          1
+        ]
+      },
+      "cases": {
+        "return": "win",
+        "steam": "win",
+        "scales": "win",
+        "hop": "win",
+        "reach": "win",
+        "departure": "win",
+        "status": "win",
+        "dawn": "win",
+        "leap": "win",
+        "warmth": "win",
+        "speed": "win",
+        "distance": "win"
+      }
+    },
+    "plain_local": {
+      "win": 10,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 2,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 10,
+        "p": 0.00195312,
+        "interval": [
+          0.6915,
+          1
+        ]
+      },
+      "cases": {
+        "return": "win",
+        "steam": "kept",
+        "scales": "win",
+        "hop": "win",
+        "reach": "win",
+        "departure": "win",
+        "status": "win",
+        "dawn": "kept",
+        "leap": "win",
+        "warmth": "win",
+        "speed": "win",
+        "distance": "win"
+      }
+    },
+    "focused_raw": {
+      "win": 12,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 0,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 12,
+        "p": 0.00048828,
+        "interval": [
+          0.73535,
+          1
+        ]
+      },
+      "cases": {
+        "return": "win",
+        "steam": "win",
+        "scales": "win",
+        "hop": "win",
+        "reach": "win",
+        "departure": "win",
+        "status": "win",
+        "dawn": "win",
+        "leap": "win",
+        "warmth": "win",
+        "speed": "win",
+        "distance": "win"
+      }
+    },
+    "focused_local": {
+      "win": 10,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 2,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 10,
+        "p": 0.00195312,
+        "interval": [
+          0.6915,
+          1
+        ]
+      },
+      "cases": {
+        "return": "win",
+        "steam": "kept",
+        "scales": "win",
+        "hop": "win",
+        "reach": "win",
+        "departure": "win",
+        "status": "win",
+        "dawn": "kept",
+        "leap": "win",
+        "warmth": "win",
+        "speed": "win",
+        "distance": "win"
+      }
+    },
+    "checked": {
+      "win": 9,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 3,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 9,
+        "p": 0.00390625,
+        "interval": [
+          0.66373,
+          1
+        ]
+      },
+      "cases": {
+        "return": "win",
+        "steam": "kept",
+        "scales": "win",
+        "hop": "kept",
+        "reach": "win",
+        "departure": "win",
+        "status": "win",
+        "dawn": "kept",
+        "leap": "win",
+        "warmth": "win",
+        "speed": "win",
+        "distance": "win"
+      }
+    },
+    "versus_plain": {
+      "win": 2,
+      "loss": 1,
+      "tie": 1,
+      "unresolved": 0,
+      "kept": 0,
+      "same": 8,
+      "missing": 0,
+      "any_adverse": 1,
+      "test": {
+        "n": 3,
+        "p": 1,
+        "interval": [
+          0.0943,
+          0.9916
+        ]
+      },
+      "cases": {
+        "return": "same",
+        "steam": "same",
+        "scales": "same",
+        "hop": "loss",
+        "reach": "same",
+        "departure": "same",
+        "status": "win",
+        "dawn": "same",
+        "leap": "same",
+        "warmth": "win",
+        "speed": "same",
+        "distance": "tie"
+      }
+    }
+  },
+  "cost": {
+    "brief": {
+      "plain": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 12,
+          "p95": 1,
+          "maximum": 1
+        },
+        "seconds": {
+          "median": 20.737,
+          "total": 265.692,
+          "p95": 43.907,
+          "maximum": 43.907
+        },
+        "input": {
+          "median": 7955.0,
+          "total": 95517,
+          "p95": 8040,
+          "maximum": 8040
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "output": {
+          "median": 485.0,
+          "total": 6027,
+          "p95": 1142,
+          "maximum": 1142
+        },
+        "tokens": {
+          "median": 8429.5,
+          "total": 101544,
+          "p95": 9042,
+          "maximum": 9042
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "focused": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 12,
+          "p95": 1,
+          "maximum": 1
+        },
+        "seconds": {
+          "median": 9.029,
+          "total": 131.685,
+          "p95": 26.736,
+          "maximum": 26.736
+        },
+        "input": {
+          "median": 7981.0,
+          "total": 95859,
+          "p95": 8070,
+          "maximum": 8070
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 4096,
+          "p95": 4096,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 184.0,
+          "total": 2644,
+          "p95": 483,
+          "maximum": 483
+        },
+        "tokens": {
+          "median": 8186.0,
+          "total": 98503,
+          "p95": 8418,
+          "maximum": 8418
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "checked": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 13,
+          "p95": 2,
+          "maximum": 2
+        },
+        "seconds": {
+          "median": 9.029,
+          "total": 138.859,
+          "p95": 26.736,
+          "maximum": 26.736
+        },
+        "input": {
+          "median": 7987.5,
+          "total": 103478,
+          "p95": 15554,
+          "maximum": 15554
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 4096,
+          "p95": 4096,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 184.0,
+          "total": 2785,
+          "p95": 624,
+          "maximum": 624
+        },
+        "tokens": {
+          "median": 8186.0,
+          "total": 106263,
+          "p95": 16178,
+          "maximum": 16178
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      }
+    },
+    "note": {
+      "plain": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 12,
+          "p95": 1,
+          "maximum": 1
+        },
+        "seconds": {
+          "median": 9.988,
+          "total": 128.311,
+          "p95": 20.519,
+          "maximum": 20.519
+        },
+        "input": {
+          "median": 7944.0,
+          "total": 95441,
+          "p95": 8028,
+          "maximum": 8028
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 4096,
+          "p95": 4096,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 188.5,
+          "total": 2462,
+          "p95": 566,
+          "maximum": 566
+        },
+        "tokens": {
+          "median": 8119.0,
+          "total": 97903,
+          "p95": 8594,
+          "maximum": 8594
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "focused": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 12,
+          "p95": 1,
+          "maximum": 1
+        },
+        "seconds": {
+          "median": 11.861,
+          "total": 167.468,
+          "p95": 29.085,
+          "maximum": 29.085
+        },
+        "input": {
+          "median": 7971.0,
+          "total": 95783,
+          "p95": 8056,
+          "maximum": 8056
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 4096,
+          "p95": 4096,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 213.5,
+          "total": 3179,
+          "p95": 653,
+          "maximum": 653
+        },
+        "tokens": {
+          "median": 8171.0,
+          "total": 98962,
+          "p95": 8575,
+          "maximum": 8575
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "checked": {
+        "n": 12,
+        "calls": {
+          "median": 2.0,
+          "total": 22,
+          "p95": 2,
+          "maximum": 2
+        },
+        "seconds": {
+          "median": 21.188,
+          "total": 256.855,
+          "p95": 39.969,
+          "maximum": 39.969
+        },
+        "input": {
+          "median": 15590.5,
+          "total": 172311,
+          "p95": 15772,
+          "maximum": 15772
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 4096,
+          "p95": 4096,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 419.5,
+          "total": 5099,
+          "p95": 848,
+          "maximum": 848
+        },
+        "tokens": {
+          "median": 16020.0,
+          "total": 177410,
+          "p95": 16413,
+          "maximum": 16413
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      }
+    },
+    "all": {
+      "plain": {
+        "n": 24,
+        "calls": {
+          "median": 1.0,
+          "total": 24,
+          "p95": 1,
+          "maximum": 1
+        },
+        "seconds": {
+          "median": 13.145,
+          "total": 394.003,
+          "p95": 28.865,
+          "maximum": 43.907
+        },
+        "input": {
+          "median": 7949.5,
+          "total": 190958,
+          "p95": 8031,
+          "maximum": 8040
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 4096,
+          "p95": 0,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 249.0,
+          "total": 8489,
+          "p95": 650,
+          "maximum": 1142
+        },
+        "tokens": {
+          "median": 8226.5,
+          "total": 199447,
+          "p95": 8637,
+          "maximum": 9042
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "focused": {
+        "n": 24,
+        "calls": {
+          "median": 1.0,
+          "total": 24,
+          "p95": 1,
+          "maximum": 1
+        },
+        "seconds": {
+          "median": 9.407,
+          "total": 299.153,
+          "p95": 26.736,
+          "maximum": 29.085
+        },
+        "input": {
+          "median": 7975.5,
+          "total": 191642,
+          "p95": 8061,
+          "maximum": 8070
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 8192,
+          "p95": 4096,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 196.5,
+          "total": 5823,
+          "p95": 517,
+          "maximum": 653
+        },
+        "tokens": {
+          "median": 8184.0,
+          "total": 197465,
+          "p95": 8573,
+          "maximum": 8575
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "checked": {
+        "n": 24,
+        "calls": {
+          "median": 1.0,
+          "total": 35,
+          "p95": 2,
+          "maximum": 2
+        },
+        "seconds": {
+          "median": 13.62,
+          "total": 395.714,
+          "p95": 32.126,
+          "maximum": 39.969
+        },
+        "input": {
+          "median": 8065.5,
+          "total": 275789,
+          "p95": 15762,
+          "maximum": 15772
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 8192,
+          "p95": 4096,
+          "maximum": 4096
+        },
+        "output": {
+          "median": 258.5,
+          "total": 7884,
+          "p95": 641,
+          "maximum": 848
+        },
+        "tokens": {
+          "median": 8315.5,
+          "total": 283673,
+          "p95": 16374,
+          "maximum": 16413
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      }
+    },
+    "authors": {
+      "n": 12,
+      "calls": {
+        "median": 1.0,
+        "total": 12,
+        "p95": 1,
+        "maximum": 1
+      },
+      "seconds": {
+        "median": 44.929,
+        "total": 563.905,
+        "p95": 71.561,
+        "maximum": 71.561
+      },
+      "input": {
+        "median": 7644.0,
+        "total": 91732,
+        "p95": 7657,
+        "maximum": 7657
+      },
+      "cached": {
+        "median": 0.0,
+        "total": 4096,
+        "p95": 4096,
+        "maximum": 4096
+      },
+      "output": {
+        "median": 1281.0,
+        "total": 15731,
+        "p95": 1985,
+        "maximum": 1985
+      },
+      "tokens": {
+        "median": 8923.0,
+        "total": 107463,
+        "p95": 9639,
+        "maximum": 9639
+      },
+      "unknown": {
+        "median": 0.0,
+        "total": 0,
+        "p95": 0,
+        "maximum": 0
+      }
+    },
+    "ballots": {
+      "n": 64,
+      "calls": {
+        "median": 1.0,
+        "total": 64,
+        "p95": 1,
+        "maximum": 1
+      },
+      "seconds": {
+        "median": 3.963,
+        "total": 267.364,
+        "p95": 7.266,
+        "maximum": 8.011
+      },
+      "input": {
+        "median": 6264.0,
+        "total": 400314,
+        "p95": 6348,
+        "maximum": 6350
+      },
+      "cached": {
+        "median": 649.0,
+        "total": 41536,
+        "p95": 649,
+        "maximum": 649
+      },
+      "output": {
+        "median": 235.5,
+        "total": 17105,
+        "p95": 573,
+        "maximum": 603
+      },
+      "tokens": {
+        "median": 6528.5,
+        "total": 417419,
+        "p95": 6799,
+        "maximum": 6851
+      },
+      "unknown": {
+        "median": 0.0,
+        "total": 0,
+        "p95": 0,
+        "maximum": 0
+      }
+    }
+  },
+  "delivery": {
+    "proposed": 10,
+    "clock": 10,
+    "mix": 10,
+    "exact_outside": 4,
+    "unchanged_packets": 10
+  },
+  "status": {
+    "plain": {
+      "staged": 18,
+      "blocked": 3,
+      "kept": 3
+    },
+    "focused": {
+      "proposed": 10,
+      "blocked": 3,
+      "kept": 10,
+      "declined": 1
+    }
+  }
+}

@@ -85,12 +85,12 @@ def calibrate(root, assets=None):
     print("Calibration", result["passed"], flush=True)
 
 
-def judge(root):
+def judge(root, cases=CASES, goals=("brief", "note")):
     if not read(root / "calibration.json")["passed"]:
         raise ValueError("Failed calibration")
     pairs = {}
-    for name in CASES:
-        for goal in ("brief", "note"):
+    for name in cases:
+        for goal in goals:
             for arm in ("plain", "focused"):
                 key = f"{name}-{goal}-{arm}"
                 path = root / "trials" / f"{key}.json"
@@ -109,7 +109,7 @@ def judge(root):
         if digest(old.read_bytes()) != read(root / "authors" / f"{name}.json")["movie"] or digest(new.read_bytes()) != movie:
             raise ValueError("An export changed")
         reverse = bool(rng.randrange(2))
-        result = ballot(root, key, CASES[name][goal], [old, new], reverse)
+        result = ballot(root, key, cases[name][goal], [old, new], reverse)
         save(root / "ballots" / f"{key}.json", dict(keys=keys, **result))
 
 

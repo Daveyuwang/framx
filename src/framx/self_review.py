@@ -10,9 +10,11 @@ import time
 from pathlib import Path
 
 from . import media, render, review, review_agent, review_frames, timeline
+from .edit import width
 
 BUDGET = 90  # combined model seconds, no retries
 MAX_BRIEF = 800
+MIN_SSIM = .99
 MOVES = {
     "swap": "exchange this shot with the next []",
     "pace": "retime this shot and the next to put their cut at [second], within 25% of each length",
@@ -141,7 +143,9 @@ def edit(answer, options, frames, tl, n):
                 raise ValueError(invalid)
             item["position"] = v
         else:
-            if not (0 <= v[0] < v[1] <= n["duration"] and v[1] - v[0] >= max(.5, 2 * old["fade"])):
+            # Do not shorten a busy title below its reading time. Count wide glyphs twice.
+            readable = min(old["end"] - old["start"], width(old["text"]) / 16 + old["fade"])
+            if not (0 <= v[0] < v[1] <= n["duration"] and v[1] - v[0] >= max(.5, 2 * old["fade"], readable)):
                 raise ValueError(invalid)
             item.update(start=v[0], end=v[1])
             a, b = timeline.overlay_frames(item, rate)
@@ -158,20 +162,25 @@ def protection(result, rendered):
         return "A requested protection could not be verified."
     if not guard["clock_equal"] or not guard["mix_equal"] or not result["alignment"]:
         return "The frame times or decoded sound changed."
-    if not guard["outside_exact"] and (guard["outside_min_ssim"] or 0) < .99:
+    if not guard["outside_exact"] and (guard["outside_min_ssim"] or 0) < MIN_SSIM:
         return "Picture quality outside the edit could not be preserved."
+    if guard.get("swap_min_ssim", 1) < MIN_SSIM:
+        return "The reordered shots did not preserve all the original pictures."
     if rendered["clipped"]:
         return "The candidate has unresolved delivery problems."
     start, end = guard["window_frames"]
     if not result["changes"]:
         return "No visible improvement was detected."
     for c in result["changes"]:
+        if c["kind"] == "detail_loss" and max(guard.get("title_context_min_ssim") or 0,
+                                             guard.get("swap_min_ssim", 0)) >= MIN_SSIM:
+            continue
         if c["track"] != "picture" or c["kind"] != "replace":
             return "The comparison flagged a change to delivery quality or timing."
         a, b = c["after_frames"]
         if not start <= a < b <= end:
             return "Picture changes extend beyond the intended edit."
-    return ""
+    return "" if any(c["kind"] == "replace" for c in result["changes"]) else "No visible improvement was detected."
 
 
 def preferred(answer, frames, changed, candidate):
@@ -180,14 +189,16 @@ def preferred(answer, frames, changed, candidate):
             and any(a <= answer["frame"] < b for a, b in changed))
 
 
-def second_look(proposal, ask, n, changed, evidence):
+def second_look(proposal, ask, n, changed, evidence, *, matched_shots=False):
     frames = review_frames.pick(n, 6, changed=changed, evidence=evidence)
     paths = [proposal.before, proposal.movie]
     candidate = secrets.choice("AB")
     if candidate == "A":
         paths.reverse()
     proposal.run.emit("step", id="self-review", state="running", doing="Comparing both cuts in random order")
-    vote = ask(CHECK + f"Duration {n['duration']}s. Goal {proposal.request_text}", VOTE, paths, frames)
+    context = ("Both takes contain the same shots in different orders. Every moved frame was matched. "
+               "Judge the sequence, not apparent omissions between samples. " if matched_shots else "")
+    vote = ask(CHECK + context + f"Duration {n['duration']}s. Goal {proposal.request_text}", VOTE, paths, frames)
     return vote if preferred(vote, frames, changed, candidate) else None
 
 
@@ -262,10 +273,20 @@ def run(proposal, n):
             return finish("The title may extend outside the frame. Kept your edit.", "blocked")
     at = float(answer["frame"] / timeline.rate(n))
     result, rendered = proposal.stage(delta, [dict(at=at, track="picture", label="Visual review")], window)
+    guard = result["picture_guard"]
+    index = int(answer["target"][1:]) - 1
+    if answer["move"] == "swap" and guard["clock_equal"]:
+        score = review_frames.swapped_similarity([proposal.before, proposal.movie], n, index, job.cancel_event)
+        if score is not None:
+            guard["swap_min_ssim"] = score
+    if answer["move"] in ("time", "place") and any(c["kind"] == "detail_loss" for c in result["changes"]):
+        records = [proposal._before_record, json.loads(proposal.record.read_text())]
+        guard["title_context_min_ssim"] = review_frames.title_context(
+            [proposal.before, proposal.movie], records, index, job.cancel_event)
     if problem := protection(result, rendered):
         return finish(problem + " Kept your edit.", "blocked")
-    changed = [c["after_frames"] for c in result["changes"]]
-    vote = second_look(proposal, ask, n, changed, answer["frame"])
+    changed = [c["after_frames"] for c in result["changes"] if c["kind"] == "replace"]
+    vote = second_look(proposal, ask, n, changed, answer["frame"], matched_shots="swap_min_ssim" in guard)
     if not vote:
         return finish("Kept your edit. The second look found no clear, safe gain.", "declined")
     result["self_review"] = dict(move=answer["move"], at=at, evidence=answer["reason"],
@@ -300,6 +321,7 @@ def _publish(p, out):
         written = []
         try:
             for source, target in [*files, (movie, out)]:
+                media.check_cancel(p.run.cancel_event)
                 os.link(source, target)
                 written.append((source, target))
         except BaseException:
@@ -309,7 +331,7 @@ def _publish(p, out):
             raise
 
 
-def review_copy(video, goal, agent, output):
+def review_copy(video, goal, agent, output, *, cancel=None):
     from .proposals import Proposal
     base = Path(video).expanduser().resolve(strict=True)
     out = Path(output).expanduser().absolute()
@@ -321,7 +343,10 @@ def review_copy(video, goal, agent, output):
         raise ValueError("Choose a fresh output name. The movie, sidecars or render record already exist.")
     p = Proposal(base, {"version": review.record(base)["mtime"]}, goal, agent, None, saved=True, visual=True)
     try:
+        if cancel is not None:
+            p.run.cancel_event = cancel
         p.worker.run()
+        media.check_cancel(cancel)
         last = p.run.events[-1]
         if p.run.meta["status"] != "done":
             raise ValueError(last["text"])

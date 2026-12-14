@@ -5,10 +5,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import media, render, timeline
+from . import media, render, revision, timeline
 
 
-def title_fits(n, title, position, cancel):
+def title_bounds(n, title, cancel):
     """Measure the whole glyph run with the renderer's own font fallback, outline and backing."""
     w, h = n["size"]
     sample = dict(title, position="center", start=0, end=1, fade=0)
@@ -21,14 +21,59 @@ def title_fits(n, title, position, cancel):
                            "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
                           cwd=folder, cancel=cancel)
     if r.returncode or len(r.stdout) != w * h:
-        return False
+        return None
     box = Image.frombytes("L", (w, h), r.stdout).getbbox()
     if not box:
-        return False
+        return None
     left, top, right, bottom = box
-    dx, dy = round(w * position[0]) - w // 2, round(h * position[1]) - h // 2
-    return (0 < left and 0 < top and right < w and bottom < h
-            and 0 < left + dx and 0 < top + dy and right + dx < w and bottom + dy < h)
+    if 0 < left and 0 < top and right < w and bottom < h:
+        return left - w // 2, top - h // 2, right - w // 2, bottom - h // 2
+
+
+def title_fits(n, title, position, cancel):
+    bounds = title_bounds(n, title, cancel)
+    if bounds is None:
+        return False
+    w, h = n["size"]
+    left, top, right, bottom = bounds
+    x, y = round(w * position[0]), round(h * position[1])
+    return 0 < left + x and 0 < top + y and right + x < w and bottom + y < h
+
+
+def title_context(paths, records, index, cancel):
+    """A disappearing title can account for lost edges. Verify the area around it at native size."""
+    n = records[0]["timeline"]
+    if n["filters"]:
+        return None
+    w, h = n["size"]
+    bounds = title_bounds(n, n["overlays"][index], cancel)
+    if not bounds:
+        return None
+    left, top, right, bottom = bounds
+    masks = []
+    for rec in records:
+        o = rec["timeline"]["overlays"][index]
+        x = round(w * (.5 if isinstance(o["position"], str) else o["position"][0]))
+        y = round(h * render.text_y(o, n, rec.get("caption_box")))
+        a, b = timeline.overlay_frames(o, timeline.rate(n))
+        masks.append((x + left - 2, y + top - 2, right - left + 4, bottom - top + 4, a, b))
+    if sum(dw * dh for _, _, dw, dh, _, _ in masks) > .25 * w * h:
+        return None
+    return min(revision.native_similarity(paths, n["frames"], cancel, masks=masks))
+
+
+def swapped_similarity(paths, n, index, cancel):
+    """Match the two silent shots on their own clocks. Exclude edits under other visible layers."""
+    left, right = n["video"][index:index+2]
+    a, b, c = left["start"], right["start"], right["start"] + right["frames"]
+    if n["caption_file"] or n["subtitles"] or n["filters"] or n["captions"] or n["fade_in"] or n["fade_out"]:
+        return None
+    if any(s < c and e > a for s, e in (timeline.overlay_frames(o, timeline.rate(n)) for o in n["overlays"])):
+        return None
+    if b != a + left["frames"] or c > n["frames"]:
+        return None
+    return min(min(revision.native_similarity(paths, length, cancel, offsets=(old, new)))
+               for old, new, length in ((a, a + right["frames"], b - a), (b, a, c - b)))
 
 
 def pick(n, limit=12, *, changed=None, evidence=None):

@@ -126,6 +126,14 @@ class Proposal:
         self.manual_source = next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)
         self.manual_settings = rec["settings"] if saved else review_settings(tl, normalized, tl["captions"], music)
         self.manual_duration = normalized["duration"]
+        if not visual:
+            speech = draft_speech(normalized, body.get("fixes") or [])
+            purpose = tl.get("purpose")  # without one, no platform's preferences apply, as in a render
+            prefs = (f"The user's preferences for this purpose, as the profile tool gives them. Use them to decide how to "
+                     f"make the requested change; change nothing else in the draft to match them. Settings you leave out "
+                     f"of changes are not filled from these defaults here: give the value you want. The kept defaults as "
+                     f"values: {json.dumps(feedback.defaults(purpose), ensure_ascii=False)}\n{feedback.profile_text(purpose)}\n"
+                     if purpose else "")
         workspace = tempfile.TemporaryDirectory(dir=self.output.parent, prefix=".framx-proposal-")
         self.movie = Path(workspace.name) / ("candidate" + self.output.suffix)
         self.before = self.movie.with_stem("before")
@@ -138,13 +146,6 @@ class Proposal:
             self.worker = threading.Thread(target=runs._guard, args=(self.run, lambda: self_review.run(self, normalized)),
                                            daemon=True)
             return
-        speech = draft_speech(normalized, body.get("fixes") or [])
-        purpose = tl.get("purpose")  # without one, no platform's preferences apply, as in a render
-        prefs = (f"The user's preferences for this purpose, as the profile tool gives them. Use them to decide how to "
-                 f"make the requested change; change nothing else in the draft to match them. Settings you leave out "
-                 f"of changes are not filled from these defaults here: give the value you want. The kept defaults as "
-                 f"values: {json.dumps(feedback.defaults(purpose), ensure_ascii=False)}\n{feedback.profile_text(purpose)}\n"
-                 if purpose else "")
         context = ""
         if previous:
             context = (f"Previous attempt relative to the original: {json.dumps(previous.changes, ensure_ascii=False)}\n"
@@ -311,6 +312,8 @@ class Proposal:
             raise ValueError("The proposed cut or its material changed after comparison. Request a new proposal.")
         rec = json.loads(self.record.read_text())
         rec["comparison"] = {k: self.comparison[k] for k in ("schema", "verification", "rules", "review")}
+        if self.visual:
+            rec["self_review"] = self.comparison["self_review"]
         rec["comparison"].update(base_version=str(old["mtime"]), base="saved" if self.saved else "draft",
                                  changes=len(self.comparison["changes"]))
         # Both movies share a filesystem. Publish the actual preview bytes, including its exact timestamp.
@@ -386,19 +389,21 @@ class Proposal:
         try:
             fixes = review.apply_fixes(self.body, cache(edit.Index))
             idx = index_of(rec["source"]) if rec.get("source") and rec.get("source") == self.manual_source else None
-            prop_ch = feedback.changes(idx, self.manual_settings, rec["settings"], [])
+            # A review goal describes one film. Do not teach it as an editing instruction or infer
+            # a standing preference from the agent's own suggestion. Keep the user's manual edits.
+            notes = {} if self.visual else dict(
+                instruction=self.request_text, outcome="accepted", proposal_summary=self.summary,
+                proposal_ops=feedback.changes(idx, self.manual_settings, rec["settings"], [])["ops"])
             self.accepted.update(review.log_review(str(self.output), old, self.manual_settings,
                                                    rec["timeline"]["duration"], self.body, fixes, final_rec=rec,
-                                                   instruction=self.request_text, outcome="accepted",
-                                                   proposal_summary=self.summary, proposal_ops=prop_ch["ops"],
-                                                   after_source=self.manual_source))
+                                                   after_source=self.manual_source, **notes))
         except (OSError, LookupError, ValueError) as err:
             self.accepted["warning"] = f"Saved the cut. Could not record all review details: {err}"
         return self.accepted
 
     def mark_discard(self) -> bool:
         """Reserve discarding under the app lock; returns True if a rejection should be logged."""
-        should_log = (not self.discarded and not self.accept_attempted and self.accepted is None
+        should_log = (not self.visual and not self.discarded and not self.accept_attempted and self.accepted is None
                       and self.run.meta["status"] == "done" and self.comparison is not None
                       and self.comparison["verification"] in ("pass", "not_requested"))
         self.discarded = True

@@ -26,10 +26,10 @@ def assignments():
     return [(key, goal, arm, rng.choice("AB")) for key, goal, arm in queue]
 
 
-def run(root, assignment):
+def run(root, assignment, cases=CASES, replay=None):
     key, goal, arm, side = assignment
     name = f"{key}-{goal}-{arm}"
-    path = root / "trials" / f"{name}.json"
+    path = root / ("replay" if replay is not None else "trials") / f"{name}.json"
     if path.exists():
         return
     author = read(root / "authors" / f"{key}.json")
@@ -41,7 +41,7 @@ def run(root, assignment):
         raise ValueError("First cut changed")
     result = dict(movie=author["movie"], calls=[])
     started = time.monotonic()
-    p = proposals.Proposal(base, {"version": review.record(base)["mtime"]}, CASES[key][goal],
+    p = proposals.Proposal(base, {"version": review.record(base)["mtime"]}, cases[key][goal],
                            AUTHOR["agent"], AUTHOR["model"], saved=True, visual=True)
     call, look, stage = review_agent.ask, self_review.second_look, p.stage
 
@@ -50,22 +50,33 @@ def run(root, assignment):
             raise ValueError("Reviewer configuration differs from author")
         trace = dict(prompt=digest(text), image=digest(image), prompt_bytes=len(text.encode()), image_bytes=len(image))
         result["calls"].append(trace)
+        if replay is not None:
+            i = len(result["calls"]) - 1
+            if i < len(replay["calls"]):
+                old = replay["calls"][i]
+                if old["prompt"] == trace["prompt"] and old["image"] == trace["image"]:
+                    trace.update(old, replay=True)
+                    return old["answer"], dict(seconds=old["seconds"], usage=old["usage"], served=old["served"])
+            if not i:
+                raise ValueError("First review changed")
+            if (key, goal, arm) not in RECHECK:
+                raise ValueError("Unexpected new second look")
         answer, usage = call(meta, text, schema, image, cancel, timeout)
         trace.update(usage, answer=answer)
         return answer, usage
 
-    def compare(*args):
+    def compare(*args, **kwargs):
         result["first_seconds"] = round(time.monotonic() - started, 3)
         if arm == "plain":
             return None
         result["candidate_side"] = side
-        return look(*args)
+        return look(*args, **kwargs)
 
     def record(*args):
         diff, rendered = stage(*args)
         result.update(guard=diff["picture_guard"], verification=diff["verification"], changes=diff["changes"],
-                      alignment=diff["alignment"], clipped=len(rendered["clipped"]), reused=rendered["reused"],
-                      blocked=self_review.protection(diff, rendered))
+                      alignment=diff["alignment"], clipped=len(rendered["clipped"]), reused=rendered["reused"])
+        result["blocked"] = self_review.protection(diff, rendered)
         return diff, rendered
 
     try:
@@ -82,6 +93,8 @@ def run(root, assignment):
         status = p.stats.get("decision", "error")
         if arm == "plain" and status == "declined":
             status = "staged"
+        if status in ("proposed", "staged", "declined"):
+            result["blocked"] = ""
         if not last["ok"]:
             reason = last["text"]
             if reason.startswith("Review timed out"):
@@ -95,14 +108,21 @@ def run(root, assignment):
                 raise ValueError(f"Review unavailable on {name}: {reason}")
         result.update(status=status, seconds=seconds)
         if p.movie.exists() and "guard" in result:
-            target = root / "candidates" / f"{name}.mp4"
-            target.parent.mkdir(exist_ok=True)
-            shutil.copyfile(p.movie, target)
-            result["candidate"] = digest(target.read_bytes())
+            if replay is None:
+                target = root / "candidates" / f"{name}.mp4"
+                target.parent.mkdir(exist_ok=True)
+                shutil.copyfile(p.movie, target)
+            result["candidate"] = digest(p.movie.read_bytes())
+        if replay is not None and replay.get("candidate") != result.get("candidate"):
+            raise ValueError("Replay changed a movie")
         save(path, result)
         print(name, status, seconds, flush=True)
     finally:
         p.close()
+
+
+# New evidence is available only for these inspected cases. No resampling the first call.
+RECHECK = {(name, "note", "focused") for name in ("steam", "dawn", "hop", "scales")}
 
 
 def freeze():
