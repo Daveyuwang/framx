@@ -54,11 +54,18 @@ def requests(data):
                              more=sources[1:], propose=mode == "proposal", **original).meta
             cases[f"{key}/{mode}"] = m
 
+    # Repeat a short scene to isolate the cost of scanning long descriptions.
+    single = next(m for m in cases.values() if not m["video"] and len(m["outputs"]) == 1 and not m["propose"])
+    long = {name: dict(single, want=(line * (15000 // len(line) + 1))[:15000]) for name, line in (
+        ("long_en", "A city street in the rain, cinematic camera. "),
+        ("long_zh", "拍一段写实的街景，慢慢压暗路灯，镜头固定在车站。"))}
+
     def read():
         return dict(first={key: runs.first_prompt(m) for key, m in cases.items()},
                     revision={key: runs.change_prompt(m, "Keep the last frame.") for key, m in cases.items()},
+                    long={key: runs.first_prompt(m) for key, m in long.items()},
                     discovery={key: creative.report(creative.discover(t["brief"])) for key, t in data["tasks"].items()})
-    return read, cases
+    return read, cases, long
 
 
 def preview(data):
@@ -234,7 +241,7 @@ def sample(data):
     ctx = asyncio.run(context())
     if "mode" in data:
         return ctx
-    read, cases = requests(data)
+    read, cases, long = requests(data)
     before = read()
     result = dict(context=ctx, loaded="framx.prompts" in sys.modules, requests=before)
     result["assembly_ms"] = {
@@ -242,6 +249,8 @@ def sample(data):
                       for m in cases.values() if bool(m["video"]) == source])
         for label, source in (("footage", True), ("description", False))
     }
+    for label, message in long.items():
+        result["assembly_ms"][label] = stats([timed(lambda: runs.first_prompt(message))[1] for _ in range(60)])
     if data["search"]:
         result["search"] = preview(data)
     if data["check"]:

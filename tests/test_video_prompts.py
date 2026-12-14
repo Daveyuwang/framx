@@ -91,6 +91,17 @@ class TestVideoPrompts(IsolatedTestCase):
                   "剪辑这段已录好的汽车视频，只做调色", "把街景视频转成竖版"):
             self.assertEqual(prompts.search(q)["status"], "original")
 
+    def test_late_instructions_in_mixed_language_briefs(self):
+        for intro in ("A Paris street at dusk. " * 500, "雨后的巴黎街景。镜头停在路口。" * 900):
+            self.assertIn("example", creative.discover(intro))
+            for ending, status in (("别再找示例。", "off"), ("只改字幕。", "original"),
+                                   ("Ｄｏｎ’ｔ look for any references.", "off"),
+                                   ("Only replace the captions.", "original")):
+                brief = intro + ending
+                with self.subTest(ending=ending, start=intro[:8]):
+                    self.assertEqual(prompts.search(brief)["status"], status)
+                    self.assertNotIn("example", creative.discover(brief))
+
     def test_avoid_inverting_or_broadening_camera_and_sound_instructions(self):
         for q in ("Don't make it a single take. A street, montage.", "This is not a silent film, city in rain",
                   "街景，别用一镜到底", "不要静音，城市街头", "A street, no tripod", "不要用固定机位，城市街道",
