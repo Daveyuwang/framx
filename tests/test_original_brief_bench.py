@@ -6,7 +6,7 @@ from unittest.mock import patch
 from eval.quality.ballot import arrange, fingerprint
 from eval.quality.original_brief import archive, ballots, score, watch
 from eval.quality.tally import tally
-from eval.quality.original_brief.films import HERE, SOURCES, read
+from eval.quality.original_brief.films import CANYON, HERE, SOURCES, assignment, read
 
 
 class Evidence(unittest.TestCase):
@@ -32,6 +32,23 @@ class Evidence(unittest.TestCase):
             self.assertEqual(len(group), 12)
             self.assertEqual(sum(not c["title"] for c in group), 0 if kind == "default" else 6)
         self.assertEqual(len({c["brief"] for c in test.values()}), len(test))
+
+    def test_followup_uses_new_sources_and_lets_the_author_design_titles(self):
+        cases = read(HERE / "canyon.json")
+        self.assertEqual(len(cases), 36)
+        files = [k for case in cases.values() for k in case["sources"]]
+        self.assertEqual(len(files), 48)
+        self.assertEqual(set(files), set(CANYON))
+        self.assertEqual(len({r["sha256"] for r in [*SOURCES.values(), *CANYON.values()]}), len(SOURCES) + 48)
+        for kind in ("default", "solo", "pair"):
+            group = [c for c in cases.values() if c["kind"] == kind]
+            self.assertEqual(len(group), 12)
+            self.assertEqual(sum(any("\u4e00" <= char <= "\u9fff" for char in c["brief"]) for c in group), 6)
+            self.assertEqual(sum(not c["title"] for c in group), 0 if kind == "default" else 6)
+            for c in group:
+                if c["title"] and kind != "default":
+                    choices = assignment(c)[1]["properties"]["title"]["properties"]
+                    self.assertEqual(set(choices), {"x", "y", "start", "end", "size", "backing", "fade"})
 
     def test_keeps_are_in_the_denominator_but_never_count_as_wins(self):
         with patch("subprocess.run", side_effect=AssertionError("Offline only")):
@@ -76,6 +93,26 @@ class Evidence(unittest.TestCase):
         row["fingerprint"] = "changed"
         with self.assertRaises(ValueError):
             tally([row])
+
+    def test_independent_followup_cannot_reuse_missing_masks_or_other_films(self):
+        study = score.RESULTS / "canyon"
+        with patch("subprocess.run", side_effect=AssertionError("Offline only")):
+            result = score.recount(study)
+        self.assertEqual(result, read(study / "scores.json"))
+        self.assertEqual(result["costs"]["brief"]["all"]["n"], 36)
+        self.assertEqual(result["costs"]["brief"]["active"]["n"], 14)
+        self.assertLessEqual(result["model_calls"], 368)
+        data = read(study / "records.json")
+        movies = watch.movies(data)
+        self.assertEqual(len(movies), result["delivery"]["brief"]["proposed"])
+        self.assertTrue(set(movies).isdisjoint(watch.movies()))
+        self.assertEqual(result["comparisons"]["brief_vs_local"]["same"], 35)
+        missing = copy.deepcopy(data)
+        del missing["trials"]["c01-brief"]["guard"]["title_context_min_ssim"]
+        with self.assertRaisesRegex(ValueError, "Missing native title check"):
+            score.validate(missing, read(HERE / "canyon.json"))
+        with self.assertRaisesRegex(ValueError, "Unexpected sample"):
+            score.validate(data, read(HERE / "test.json"))
 
     def test_no_ballot_substitution(self):
         for change in ("missing", "wrong_goal", "order", "image", "tamper"):
