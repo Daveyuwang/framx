@@ -64,6 +64,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const st = result.state;
     server.clip = st;
     hist = createHistory(createDraft(st));
+    visual.edit = "";
     server.changes = result.cost ? result : null;
     ui.sideTab = "clip";
     ui.changesFirst = true;
@@ -83,6 +84,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   });
   // Says what Send will do; drawTop keeps it in step with the draft.
   const askNote = h("p", { class: "hint", id: "ask-mode" });
+  const visual = { active: false, goal: null, edit: "", agent: null };
   // The bar above the tracks: what the edit holds, the transport, and what to do at the playhead.
   const editSaved = h("button", { class: "small", hidden: true, title: "Open the word or clip at the playhead", onclick: () => {
     video.pause();
@@ -1121,27 +1123,38 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     if (tab === "assistant") { const p = el.side.querySelector(".pane"); p.scrollTop = p.scrollHeight; }
   }
 
-  function drawConvo(pane) {
-    const name = AGENTS[server.agent] || "Agent";
-    const box = h("div", { class: "convo" });
-    if (!server.run) {
-      const suggest = (symbol, label, request) => h("button", {
-        class: "suggestion", title: request, onclick: () => {
-          const text = el.side.querySelector(".composer textarea");
-          if (!text) return;
-          text.value += (text.value.trim() ? "\n" : "") + request;
-          text.dispatchEvent(new Event("input"));
-          text.focus();
-          text.setSelectionRange(text.value.length, text.value.length);
-        },
-      }, icon(symbol), label, icon("plus"));
-      box.append(h("section", { class: "suggestions" },
+  function suggestions() {
+    const suggest = (symbol, label, request) => h("button", {
+      class: "suggestion", title: request, onclick: () => {
+        const text = el.side.querySelector(".composer textarea");
+        if (!text) return;
+        const next = text.value + (text.value.trim() ? "\n" : "") + request;
+        if (visual.active && next.length > 800) return toast("Keep the review goal under 800 characters.", true);
+        text.value = next;
+        text.dispatchEvent(new Event("input"));
+        text.focus();
+        text.setSelectionRange(text.value.length, text.value.length);
+      },
+    }, icon(symbol), label, icon("plus"));
+    return visual.active
+      ? h("section", { class: "suggestions panel-enter" },
+        h("h2", {}, "What should the viewer notice?"),
+        h("p", { class: "muted small" }, "Review one visual choice. Preview a change only if it helps."),
+        suggest("expand", "Framing", "Keep the main subject and its entire movement in view."),
+        suggest("film", "Pacing", "Give each action room to finish before the next shot begins."),
+        suggest("next", "Final reveal", "Let the ending land as a surprise. Avoid giving it away early."))
+      : h("section", { class: "suggestions" },
         h("h2", {}, "What would you change?"),
         h("p", { class: "muted small" }, "Choose a starting point or write your own request."),
         suggest("film", "Tighten the opening", "Start closer to the first action. Keep the ending."),
         suggest("music", "Clean up the sound", "Reduce background noise while preserving voices, music and picture."),
-        suggest("next", "Refine the ending", "Finish on the strongest shot. Remove any unnecessary closing title.")));
-    }
+        suggest("next", "Refine the ending", "Finish on the strongest shot. Remove any unnecessary closing title."));
+  }
+
+  function drawConvo(pane) {
+    const name = AGENTS[server.agent] || "Agent";
+    const box = h("div", { class: "convo" });
+    if (!server.run) box.append(suggestions());
     // Proposals for a draft run outside the agent's session: place each before the turn that followed it.
     const asks = (server.clip?.asks || []).filter((a) => !server.run || a.t >= server.run.created);
     let shownAsks = 0;
@@ -1198,9 +1211,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         h("button", { class: "quiet", onclick: cancel }, icon("stop"), "Cancel")));
     }
     if (!server.clip && server.run?.status !== "waiting") return h("div");
+    const reviewing = () => !!server.clip && visual.active;
     const text = h("textarea", {
       placeholder: server.clip ? "Ask for changes…" : "Reply to the agent…", "aria-label": server.clip ? "Ask the agent for changes" : "Reply to the agent", "aria-describedby": askNote.id, rows: 2,
       onkeydown: (e) => { if (!e.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); },
+      oninput: () => { if (server.clip) visual[reviewing() ? "goal" : "edit"] = text.value; },
     });
     // A follow-up goes to the agent that made the clip. A clip from elsewhere picks one.
     const agent = server.run
@@ -1224,7 +1239,47 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     }
     update();
     const btn = h("button", { class: server.clip ? "small" : "primary small", title: "Send (Cmd+Enter)", onclick: send }, icon("send"), "Send");
+    const visionAgent = h("select", { class: "composer-agent", "aria-label": "Review agent", onchange: () => {
+      visual.agent = visionAgent.value;
+      describe();
+    } }, ["claude", "codex"].map(k => h("option", { value: k, selected: (visual.agent || server.agent) === k }, AGENTS[k])));
+    const note = h("p", { class: "hint review-disclosure", id: "review-disclosure" });
+    const protections = h("details", { class: "protections small" }, rulesLabel, protect, retained);
+    const editMode = h("button", { onclick: () => mode(false) }, icon("film"), "Edit");
+    const reviewMode = h("button", { onclick: () => mode(true) }, icon("search"), "Self-review");
+    const modes = h("div", { class: "seg ask-modes", role: "group", "aria-label": "Assistant mode" }, editMode, reviewMode);
+    function describe() {
+      note.textContent = ui.pictureLock
+        ? "The picture is locked. Unlock it in Edit to try a visual change."
+        : `Sends your goal, shot and title details, and sampled frames to ${AGENTS[visionAgent.value]}. Up to two calls. Audio stays local.`;
+    }
+    function mode(on) {
+      const changed = visual.active !== on;
+      visual.active = on;
+      if (changed) el.side.querySelector(".suggestions")?.replaceWith(suggestions());
+      if (visual.goal === null) {
+        const brief = server.run?.want?.trim() || "";
+        visual.goal = brief.length <= 800 ? brief : "";
+      }
+      editMode.setAttribute("aria-pressed", String(!on));
+      reviewMode.setAttribute("aria-pressed", String(on));
+      agent.hidden = protections.hidden = askNote.hidden = on;
+      note.hidden = visionAgent.hidden = !on;
+      text.value = on ? visual.goal : visual.edit;
+      text.placeholder = on ? "Describe the intended effect…" : "Ask for changes…";
+      text.setAttribute("aria-label", on ? "Visual goal" : "Ask the agent for changes");
+      text.setAttribute("aria-describedby", on ? note.id : askNote.id);
+      if (on) text.maxLength = 800;
+      else text.removeAttribute("maxlength");
+      btn.replaceChildren(icon(on ? "search" : "send"), on ? "Review" : "Send");
+      btn.disabled = on && !!ui.pictureLock;
+      btn.title = on ? "Review the cut (Cmd+Enter)" : "Send (Cmd+Enter)";
+      describe();
+    }
+    if (server.clip) mode(visual.active);
+    else askNote.hidden = false;
     async function send() {
+      if (btn.disabled) return;
       const t = text.value.trim();
       if (!t) { text.focus(); return; }
       if (server.clip) {
@@ -1233,7 +1288,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         const base = dirty() ? { draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } }
           : { saved_version: server.clip.version };
         const preserve = ["mix", "picture"].filter((track) => ui[track + "Lock"]).map((track) => ({ track, scope: ui.retained ? "retained" : "absolute" }));
-        proposal.open(server.clipId, { text: t, agent: server.agent || "claude", ...base,
+        const action = reviewing() ? { self_review: true, agent: visionAgent.value } : { agent: server.agent || "claude" };
+        proposal.open(server.clipId, { text: t, ...action, ...base,
           rules: preserve.length ? { version: 1, preserve } : undefined });
         return;
       }
@@ -1248,10 +1304,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       }
     }
     return h("div", { class: "pane-foot" },
-      server.clip ? h("details", { class: "protections small" }, rulesLabel, protect, retained) : null,
+      server.clip ? [modes, protections] : null,
       h("div", { class: "composer", onclick: (e) => { if (e.target === e.currentTarget) text.focus(); } },
-        text, h("div", { class: "composer-foot" }, agent, btn)),
-      askNote);
+        text, h("div", { class: "composer-foot" }, agent, server.clip ? visionAgent : null, btn)),
+      server.clip ? note : null, askNote);
   }
 
   // Which inspector sections are open, kept between visits.

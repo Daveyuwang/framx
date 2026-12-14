@@ -1,0 +1,250 @@
+"""Rendered, isolated review workflows. No model or network required."""
+import io
+import json
+import os
+import subprocess
+import threading
+from pathlib import Path
+from unittest import TestCase, mock
+
+from PIL import Image
+
+from framx import proposals, render, review, review_agent, review_frames, revision, self_review, timeline
+from tests.helpers import IsolatedTestCase, make_video
+
+
+def decision(move="time", target="t1", values=None, frame=12):
+    return dict(move=move, target=target, frame=frame, values=[2, 3] if values is None else values,
+                reason="The name appears before the reveal.")
+
+
+def prefer(side="B", risk=False, frame=12):
+    return dict(choice=side, risk=risk, frame=frame, reason="The name now follows the action.")
+
+
+class ReviewTurn(TestCase):
+    def test_commands_disallow_tools_and_keep_the_goal_and_images_off_the_command_line(self):
+        for engine in review_agent.AGENTS:
+            def run(args, **kw):
+                self.assertNotIn("private goal", " ".join(args))
+                self.assertIn("private goal", kw["input"])
+                self.assertNotIn("FRAMX_GEN_API_KEY", kw["env"])
+                self.assertGreater(kw["timeout"], 0)
+                if engine == "codex":
+                    self.assertIn("read-only", args)
+                    self.assertIn("--ignore-user-config", args)
+                    self.assertIn("shell_tool", args)
+                    self.assertIn("--ephemeral", args)
+                    self.assertEqual((Path(kw["cwd"]) / "frame.jpg").read_bytes(), b"sample")
+                    (Path(kw["cwd"]) / "result.json").write_text(json.dumps(prefer()))
+                    event = dict(type="turn.completed", usage={"input_tokens": 123})
+                else:
+                    self.assertEqual(args[args.index("--tools") + 1], "")
+                    self.assertIn("--strict-mcp-config", args)
+                    self.assertIn("--no-session-persistence", args)
+                    event = dict(type="result", result=json.dumps(prefer()), usage={"input_tokens": 123})
+                return subprocess.CompletedProcess(args, 0, json.dumps(event))
+            with self.subTest(engine=engine), mock.patch.object(review_agent.runs, "find", return_value="agent"), \
+                    mock.patch.object(review_agent.media, "capture", run), mock.patch.dict(os.environ, FRAMX_GEN_API_KEY="no"):
+                res, stats = review_agent.ask(dict(agent=engine, model="test", effort="high"), "private goal",
+                                              self_review.VOTE, b"sample", threading.Event(), 10)
+                self.assertEqual(res, prefer())
+                self.assertEqual(stats["usage"], {"input_tokens": 123})
+
+    def test_timeout_bad_reply_and_tool_use_fail_closed_without_retrying(self):
+        for engine in review_agent.AGENTS:
+            tool = (dict(type="item.completed", item={"type": "command_execution"}) if engine == "codex" else
+                    dict(type="assistant", message={"content": [{"type": "tool_use"}]}))
+            for response in [subprocess.TimeoutExpired("secret", 1), subprocess.CompletedProcess([], 1, "secret"),
+                             subprocess.CompletedProcess([], 0, json.dumps(tool))]:
+                with mock.patch.object(review_agent.runs, "find", return_value="agent"), \
+                        mock.patch.object(review_agent.media, "capture", side_effect=[response]) as send:
+                    with self.assertRaisesRegex(ValueError, "unchanged") as exc:
+                        review_agent.ask(dict(agent=engine, effort="auto"), "a", {}, b"", threading.Event(), 1)
+                    self.assertNotIn("secret", str(exc.exception))
+                    self.assertEqual(send.call_count, 1)
+
+    def test_checks_are_strict_about_frame_risk_and_side(self):
+        for vote in (prefer("A"), prefer(risk=True), prefer("tie"), prefer(risk=0), prefer(frame=23)):
+            self.assertFalse(self_review.preferred(vote, [12, 23], [[12, 23]], "B"))
+        self.assertTrue(self_review.preferred(prefer(), [12, 23], [[12, 23]], "B"))
+        with self.assertRaises(ValueError):
+            self_review.preferred(prefer(frame=True), [1], [[0, 2]], "B")
+
+    def test_guards_cover_leaks_detail_loss_and_unknown_protections(self):
+        ok = dict(clock_equal=True, mix_equal=True, outside_exact=False, outside_min_ssim=.995, window_frames=[10, 22])
+        picture = dict(track="picture", kind="replace", after_frames=[11, 21])
+        result = dict(verification="pass", alignment=[{}], changes=[picture], picture_guard=ok)
+        self.assertEqual(self_review.protection(result, {"clipped": []}), "")
+        for bad in [dict(mix_equal=False), dict(clock_equal=False), dict(outside_min_ssim=.989),
+                    dict(outside_min_ssim=None)]:
+            self.assertTrue(self_review.protection(dict(result, picture_guard=dict(ok, **bad)), {"clipped": []}))
+        for bad in [dict(after_frames=[9, 21]), dict(kind="black"), dict(kind="detail_loss"),
+                    dict(kind="shift"), dict(track="mix")]:
+            self.assertTrue(self_review.protection(dict(result, changes=[dict(picture, **bad)]), {"clipped": []}))
+        for bad in [dict(verification="unknown"), dict(alignment=[]), dict(changes=[])]:
+            self.assertTrue(self_review.protection(dict(result, **bad), {"clipped": []}))
+        self.assertTrue(self_review.protection(result, {"clipped": ["caption"]}))
+
+
+class SelfReview(IsolatedTestCase):
+    def setUp(self):
+        super().setUp()
+        self.src = make_video(self.media_dir / "a-private-name.mp4", duration=4, size="480x270", fps=24).resolve()
+        self.out = self.root / "cut.mp4"
+        self.tl = dict(video=[{"source": str(self.src), "in": 0, "out": 3}], captions=False, fps=24,
+                       size="480x270", loudness=False, overlays=[dict(text="REVEAL", start=.5, end=3,
+                                                                   position="center", size=.12, background="#111111")])
+        render.render_timeline(self.tl, self.out, use_defaults=False)
+        self.version = str(review.record(self.out)["mtime"])
+        self.original = self.out.read_bytes()
+
+    def proposal(self, **kw):
+        p = proposals.Proposal(self.out, kw.pop("body", {"version": self.version}), "Reveal in the last second.",
+                               kw.pop("agent", "codex"), None, saved=kw.pop("saved", True), visual=True, **kw)
+        self.addCleanup(p.close)
+        return p
+
+    def exercise(self, p, edit=None, vote=None, side="B"):
+        calls = []
+        def ask(meta, text, schema, sheet, cancel, timeout):
+            self.assertNotIn(self.src.name, text)
+            self.assertNotIn(str(self.root), text)
+            self.assertLessEqual(timeout, 90 - len(calls))
+            self.assertLessEqual(Image.open(io.BytesIO(sheet)).width, 1280)
+            calls.append(text)
+            if len(calls) == 1:
+                return edit or decision(), {"seconds": 1}
+            self.assertNotIn(decision()["reason"], text)
+            return vote or prefer(), {"seconds": 1}
+        with mock.patch.object(review_agent, "ask", ask), mock.patch("secrets.choice", return_value=side):
+            p.worker.run()
+        self.assertEqual(self.out.read_bytes(), self.original)
+        return calls
+
+    def test_verified_candidate_preserves_mix_and_needs_explicit_acceptance(self):
+        p = self.proposal(rules={"version": 1, "preserve": [{"track": "mix"}]})
+        calls = self.exercise(p)
+        self.assertEqual(len(calls), 2, p.run.events[-1])
+        self.assertEqual(p.stats["decision"], "proposed")
+        self.assertEqual(p.comparison["reused"], "mix")
+        self.assertTrue(p.comparison["picture_guard"]["mix_equal"])
+        self.assertEqual(p.comparison["self_review"]["move"], "time")
+        self.assertEqual(p.comparison["verification"], "pass")
+        with self.assertRaises(ValueError):
+            p.retry("bypass second look", None)
+        preview = p.movie.read_bytes()
+        p.accept()
+        self.assertEqual(self.out.read_bytes(), preview)
+        self.assertNotEqual(preview, self.original)
+        self.assertEqual(review.record(self.out)["request"]["overlays"][0]["start"], 2)
+        self.assertEqual(len(review.record(self.out)["history"]), 1)
+
+    def test_abstention_and_invalid_output_stop_before_render(self):
+        with mock.patch.object(proposals, "render_timeline", side_effect=AssertionError("rendered on keep")):
+            for edit in [decision("keep", "", []), decision(frame=600), decision(values=[-1, 5]),
+                         decision("filter", "v1", []), dict(decision(), changes={"video": []})]:
+                p = self.proposal()
+                self.assertEqual(len(self.exercise(p, edit=edit)), 1)
+                self.assertFalse(p.movie.exists())
+                self.assertIsNone(p.comparison)
+                self.assertEqual(p.run.meta["status"], "done" if edit["move"] == "keep" else "failed")
+                with self.assertRaises(ValueError):
+                    p.accept()
+
+    def test_uncertainty_or_changed_source_blocks_acceptance(self):
+        p = self.proposal()
+        self.exercise(p, side="A")
+        self.assertEqual(p.stats["decision"], "declined")
+        self.assertIsNone(p.comparison)
+        with self.assertRaises(ValueError):
+            p.accept()
+        q = self.proposal()
+        self.exercise(q, side="A", vote=prefer("A"))
+        self.assertIsNotNone(q.comparison)
+        self.src.touch()
+        with self.assertRaises(ValueError):
+            q.accept()
+        self.assertEqual(self.out.read_bytes(), self.original)
+
+    def test_user_constraints_apply_before_and_after_review(self):
+        with self.assertRaisesRegex(ValueError, "protected"):
+            self.proposal(rules={"version": 1, "preserve": [{"track": "picture"}]})
+        with self.assertRaisesRegex(ValueError, "Codex"):
+            self.proposal(agent="dsh")
+        with self.assertRaisesRegex(ValueError, "newer"):
+            self.proposal(body={"version": "stale"})
+        p = self.proposal(rules={"version": 1, "preserve": [{"track": "narration"}]})
+        self.assertEqual(len(self.exercise(p)), 1)
+        self.assertEqual(p.stats["decision"], "blocked")
+        self.assertIsNone(p.comparison)
+        self.assertFalse(any(e["kind"] == "proposal" for e in p.run.events))
+
+    def test_never_reviews_stale_movie_even_with_restored_mtime(self):
+        st = self.out.stat()
+        self.out.write_bytes(self.original + b"tampered")
+        os.utime(self.out, ns=(st.st_atime_ns, st.st_mtime_ns))
+        p = self.proposal()
+        with mock.patch.object(review_agent, "ask") as ask:
+            p.worker.run()
+        ask.assert_not_called()
+        self.assertEqual(p.run.meta["status"], "failed")
+
+    def test_only_selected_shot_or_title_can_change(self):
+        tl = dict(self.tl, video=[{"source": str(self.src), "in": k, "out": k + 1, "mute": True} for k in range(3)])
+        n = timeline.normalize(tl)
+        frames = review_frames.pick(n)
+        options = self_review.choices(n, frames)
+        self.assertLessEqual(len(frames), 12)
+        self.assertIn(12, frames)
+        self.assertIn("swap", options["v1"]["moves"])
+        self.assertNotIn("swap", self_review.choices(timeline.normalize(self.tl), frames)["v1"]["moves"])
+        for move, key, values in [("frame", "v1", [.5, .5, 1, 1.15]), ("fit", "v1", []), ("pace", "v1", [1.2]),
+                                  ("swap", "v1", []), ("time", "t1", [1, 2]), ("place", "t1", [.5, .15])]:
+            changes, window = self_review.edit(decision(move, key, values), options, frames, tl, n)
+            self.assertEqual(len(changes), 1)
+            adjusted = timeline.normalize(proposals.revised(tl, changes))
+            self.assertEqual(n["frames"], adjusted["frames"])
+            self.assertEqual(n["video"][2], adjusted["video"][2])
+            self.assertEqual(n["overlays"][0]["text"], adjusted["overlays"][0]["text"])
+            self.assertLessEqual(window[1], n["frames"])
+        for move, values in [("pace", [2]), ("frame", [0, 0, 1, 9]), ("frame", [False, 0, 1, 1]),
+                             ("frame", [0, 0, 1, float("nan")]), ("swap", [0])]:
+            with self.assertRaises(ValueError):
+                self_review.edit(decision(move, "v1", values), options, frames, tl, n)
+        self.assertNotIn("speed", tl["video"][0])
+
+    def test_native_title_bounds_and_moving_mix(self):
+        n = timeline.normalize(self.tl)
+        title = {**n["overlays"][0], "text": "A LONGER NAME"}
+        self.assertTrue(review_frames.title_fits(n, title, [.5, .5], None))
+        self.assertFalse(review_frames.title_fits(n, title, [.15, .5], None))
+        other = self.root / "alt.mp4"
+        render.render_timeline(dict(self.tl, video=[dict(self.tl["video"][0], gain=-5)]), other, use_defaults=False)
+        diff = revision.compare(self.out, other, picture_window=(0, 72))
+        self.assertFalse(diff["picture_guard"]["mix_equal"])
+
+    def test_cli_keeps_an_editable_copy_and_refuses_overwrite(self):
+        target = (self.root / "review.mp4").resolve()
+        with mock.patch.object(review_agent, "ask", side_effect=[(decision(), {"seconds": 1}), (prefer(), {"seconds": 1})]), \
+                mock.patch("secrets.choice", return_value="B"):
+            result = self_review.review_copy(self.out, "Save reveal for the end", "codex", target)
+        self.assertEqual(self.out.read_bytes(), self.original)
+        self.assertEqual(Path(result["candidate"]), target)
+        self.assertEqual(render._movie_hash(target), review.record(target)["movie_hash"])
+        self.assertEqual(review.record(target)["request"]["overlays"][0]["start"], 2)
+        self.assertEqual(json.loads(target.with_suffix(".words.json").read_text())["output"], str(target))
+        with self.assertRaisesRegex(ValueError, "fresh"):
+            self_review.review_copy(self.out, "Try again", "codex", target)
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, "fresh"):
+            self_review.review_copy(self.out, "Try again", "codex", target)
+
+    def test_cancelled_run_never_enters_the_agent(self):
+        p = self.proposal()
+        review_agent.runs.cancel(p.run)
+        with mock.patch.object(review_agent, "ask") as ask:
+            p.worker.run()
+        ask.assert_not_called()
+        self.assertEqual(p.run.meta["status"], "cancelled")
+        self.assertEqual(len([e for e in p.run.events if e["kind"] == "done"]), 1)

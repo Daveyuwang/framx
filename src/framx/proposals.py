@@ -79,7 +79,7 @@ def _files(movie, record):
 
 
 class Proposal:
-    def __init__(self, output, body, text, agent, model, *, saved=False, rules=None, previous=None, repair=""):
+    def __init__(self, output, body, text, agent, model, *, saved=False, rules=None, previous=None, repair="", visual=False):
         self.output = Path(output).resolve()
         self.body = body = copy.deepcopy(body)
         self.rules = copy.deepcopy(rules)
@@ -98,6 +98,17 @@ class Proposal:
         rec = review._current_render(str(self.output), body)
         self.source = rec.get("source")
         self.purpose = rec.get("settings", {}).get("purpose")
+        self.visual = visual
+        if visual:
+            from . import review_agent, self_review
+            if agent not in review_agent.AGENTS:
+                raise ValueError("Choose Codex or Claude Code for a visual review.")
+            if not 0 < len(self.request_text) <= self_review.MAX_BRIEF:
+                raise ValueError("Give a visual goal of up to 800 characters.")
+            if rec.get("outside") or rec.get("draft") or self.output.suffix.lower() != ".mp4":
+                raise ValueError("Review a full-quality framx MP4 without external changes.")
+            if any(r.get("track") == "picture" for r in (self.rules or {}).get("preserve", [])):
+                raise ValueError("The picture is protected. A visual review cannot change it.")
         if not saved and rec.get("outside"):
             raise ValueError("This draft cannot reproduce the external edit. Review the saved movie first.")
         tl, _ = _defaults(rec["request"] if saved else review._edited_timeline(rec, body, cache(edit.Index)), False)
@@ -115,13 +126,6 @@ class Proposal:
         self.manual_source = next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)
         self.manual_settings = rec["settings"] if saved else review_settings(tl, normalized, tl["captions"], music)
         self.manual_duration = normalized["duration"]
-        speech = draft_speech(normalized, body.get("fixes") or [])
-        purpose = tl.get("purpose")  # without one, no platform's preferences apply, as in a render
-        prefs = (f"The user's preferences for this purpose, as the profile tool gives them. Use them to decide how to "
-                 f"make the requested change; change nothing else in the draft to match them. Settings you leave out "
-                 f"of changes are not filled from these defaults here: give the value you want. The kept defaults as "
-                 f"values: {json.dumps(feedback.defaults(purpose), ensure_ascii=False)}\n{feedback.profile_text(purpose)}\n"
-                 if purpose else "")
         workspace = tempfile.TemporaryDirectory(dir=self.output.parent, prefix=".framx-proposal-")
         self.movie = Path(workspace.name) / ("candidate" + self.output.suffix)
         self.before = self.movie.with_stem("before")
@@ -129,6 +133,18 @@ class Proposal:
         self.run = runs.new_run(agent, rec.get("source") or str(output), text, tl.get("purpose"),
                                 tl.get("length"), tl.get("size"), str(self.movie),
                                 model=model, workspace=workspace)
+        if visual:
+            self.stats = {"turns": []}
+            self.worker = threading.Thread(target=runs._guard, args=(self.run, lambda: self_review.run(self, normalized)),
+                                           daemon=True)
+            return
+        speech = draft_speech(normalized, body.get("fixes") or [])
+        purpose = tl.get("purpose")  # without one, no platform's preferences apply, as in a render
+        prefs = (f"The user's preferences for this purpose, as the profile tool gives them. Use them to decide how to "
+                 f"make the requested change; change nothing else in the draft to match them. Settings you leave out "
+                 f"of changes are not filled from these defaults here: give the value you want. The kept defaults as "
+                 f"values: {json.dumps(feedback.defaults(purpose), ensure_ascii=False)}\n{feedback.profile_text(purpose)}\n"
+                 if purpose else "")
         context = ""
         if previous:
             context = (f"Previous attempt relative to the original: {json.dumps(previous.changes, ensure_ascii=False)}\n"
@@ -185,6 +201,8 @@ class Proposal:
         return old
 
     def retry(self, text, model):
+        if self.visual:
+            raise ValueError("Start a new request to change the reviewed cut.")
         if not text.strip() or not self.comparison or self.run.meta["status"] != "done":
             raise ValueError("Describe a repair to a finished proposal.")
         self._check_base()
@@ -216,52 +234,69 @@ class Proposal:
         if isinstance(preference, str) and 0 < len(preference.strip()) <= 300:
             self.run.emit("preference", text=preference.strip(), purpose=self.purpose)
         if self.changes:
-            base = self._check_base()
-            options = dict(fixes=self.body.get("fixes") or [], use_defaults=False, cancel=self.run.cancel_event)
-            if self._copied_before is None:
-                self.run.emit("step", id="proposal-base", state="running", doing="Preparing the original cut")
-                if self.saved:
-                    shutil.copy2(self.output, self.before)
-                    self._before_record = base
-                else:
-                    render_timeline(self.timeline, self.before, private_record=self.before.with_suffix(".json"), **options)
-                    self._before_record = json.loads(self.before.with_suffix(".json").read_text())
-                self._copied_before = _versions([self.before])
-                self.run.emit("step", id="proposal-base", state="done")
-            elif _versions([self.before]) != self._copied_before:
-                raise ValueError("The repair baseline changed. Request a new comparison.")
-            before_version = self._copied_before
-            self.run.emit("step", id="proposal-render", state="running", doing="Rendering the proposed edit")
-            try:
-                request = revised(self.timeline, self.changes)
-                assets = _inputs(timeline.normalize(request))
-                targets = _files(self.output, record_path(self.output))
-                if any(p.resolve() in targets or any(part.startswith(".framx-proposal-") for part in p.resolve().parts)
-                       for p in assets):
-                    raise ValueError("The candidate needs durable sources outside temporary workspaces and the output files.")
-                inputs = _versions(assets)
-                rendered = render_timeline(request, self.movie, private_record=self.record,
-                                           reuse_from=(self.before, self._before_record), **options)
-            except (TypeError, KeyError, AttributeError, IndexError, OverflowError, ValueError) as err:
-                raise ValueError(f"The agent returned an invalid timeline: {err}") from err
-            self.run.emit("step", id="proposal-render", state="done")
-            self.candidate_versions = _versions(_files(self.movie, self.record)) | before_version | inputs
-
-            def progress(frac, msg):
-                self.run.emit("step", id="compare", state="done" if frac == 1 else "running", doing=msg)
-
-            result = revision.compare(self.before, self.movie, self.rules, report=progress, cancel=self.run.cancel_event,
-                                      focus=proposal.get("focus"))
-            self._check_base()
-            if _versions(self.candidate_versions) != self.candidate_versions:
-                raise ValueError("The proposed cut or its material changed during review.")
-            if not result["changes"] and result["alignment"] and all(c["state"] == "checked" for c in result["coverage"]):
-                raise ValueError("The proposed cut has no detected changes. The original is untouched.")
-            result["reused"] = rendered["reused"]
-            self.comparison = result
-            result["queue"] = revision.review_queue(result)
-            self.run.emit("proposal", at=result["queue"][0]["after_s"][0])
+            self.prepare_base()
+            result, _ = self.stage(self.changes, proposal.get("focus"))
+            self.offer(result)
         return summary
+
+    def prepare_base(self):
+        base = self._check_base()
+        options = dict(fixes=self.body.get("fixes") or [], use_defaults=False, cancel=self.run.cancel_event)
+        if self._copied_before is None:
+            self.run.emit("step", id="proposal-base", state="running", doing="Preparing the original cut")
+            if self.saved:
+                shutil.copy2(self.output, self.before)
+                self._before_record = base
+            else:
+                render_timeline(self.timeline, self.before, private_record=self.before.with_suffix(".json"), **options)
+                self._before_record = json.loads(self.before.with_suffix(".json").read_text())
+            self._copied_before = _versions([self.before])
+            self.run.emit("step", id="proposal-base", state="done")
+        elif _versions([self.before]) != self._copied_before:
+            raise ValueError("The repair baseline changed. Request a new comparison.")
+
+    def check_files(self):
+        self._check_base()
+        versions = getattr(self, "candidate_versions", self._copied_before)
+        if _versions(versions) != versions:
+            raise ValueError("The proposed cut or its material changed during review.")
+
+    def stage(self, changes, focus, window=None):
+        self.check_files()
+        self.changes = changes
+        options = dict(fixes=self.body.get("fixes") or [], use_defaults=False, cancel=self.run.cancel_event)
+        before_version = self._copied_before
+        self.run.emit("step", id="proposal-render", state="running", doing="Rendering the proposed edit")
+        try:
+            request = revised(self.timeline, self.changes)
+            assets = _inputs(timeline.normalize(request))
+            targets = _files(self.output, record_path(self.output))
+            if any(p.resolve() in targets or any(part.startswith(".framx-proposal-") for part in p.resolve().parts)
+                   for p in assets):
+                raise ValueError("The candidate needs durable sources outside temporary workspaces and the output files.")
+            inputs = _versions(assets)
+            rendered = render_timeline(request, self.movie, private_record=self.record,
+                                       reuse_from=(self.before, self._before_record), **options)
+        except (TypeError, KeyError, AttributeError, IndexError, OverflowError, ValueError) as err:
+            raise ValueError(f"The agent returned an invalid timeline: {err}") from err
+        self.run.emit("step", id="proposal-render", state="done")
+        self.candidate_versions = _versions(_files(self.movie, self.record)) | before_version | inputs
+
+        def progress(frac, msg):
+            self.run.emit("step", id="compare", state="done" if frac == 1 else "running", doing=msg)
+
+        result = revision.compare(self.before, self.movie, self.rules, report=progress, cancel=self.run.cancel_event,
+                                  focus=focus, picture_window=window)
+        self.check_files()
+        if window is None and not result["changes"] and result["alignment"] and all(c["state"] == "checked" for c in result["coverage"]):
+            raise ValueError("The proposed cut has no detected changes. The original is untouched.")
+        result["reused"] = rendered["reused"]
+        return result, rendered
+
+    def offer(self, result):
+        self.comparison = result
+        result["queue"] = revision.review_queue(result)
+        self.run.emit("proposal", at=result["queue"][0]["after_s"][0])
 
     def accept(self):
         if self.accepted is not None:

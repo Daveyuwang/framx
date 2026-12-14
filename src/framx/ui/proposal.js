@@ -81,6 +81,7 @@ export function createProposal(shell, onAccept, onDiscard) {
 
   function review(job, result) {
     const { changes, rules, alignment, highlights = [] } = result;
+    const finding = result.self_review;
     let queue = result.queue, pairing = false;
     job.allowed = ["pass", "not_requested"].includes(result.verification);
     const player = job.player = h("video", { controls: true, playsinline: true });
@@ -99,7 +100,7 @@ export function createProposal(shell, onAccept, onDiscard) {
       pairing = on;
       paired.replaceChildren(icon(on ? "stop" : "play"), on ? "Stop A/B" : "Play A/B");
     }
-    const topics = h("div", { class: "topics", "aria-label": "Review highlights", role: "group", hidden: !highlights.length },
+    const topics = h("div", { class: "topics", "aria-label": "Review highlights", role: "group", hidden: !highlights.length || !!finding },
       highlights.map((cue, i) => h("button", {
         title: `${cue.label}, ${cue.after_s[0].toFixed(2)} to ${cue.after_s[1].toFixed(2)} s`,
         onclick: () => { queue = highlights; select(i); },
@@ -118,13 +119,21 @@ export function createProposal(shell, onAccept, onDiscard) {
     } }, "Try repair");
     const reasons = rules.map((r) => h("p", { class: r.state === "pass" ? "muted" : "blocked" },
       r.state === "unknown" ? "Unverified. " : "", r.reason));
-    job.panel = h("fieldset", { hidden: true }, reasons,
+    job.panel = h("fieldset", { hidden: true },
+      finding ? h("p", { class: "review-evidence" },
+        h("button", { class: "num small", title: "Inspect the original frame", onclick: () => {
+          pairMode(false);
+          full = true;
+          play(true, finding.at, true);
+        } }, icon("film"), finding.at.toFixed(2) + "s"), finding.evidence) : null,
+      reasons,
       !alignment.length ? h("p", { class: "blocked" }, "No common clock. Review both full videos.") : null,
       h("div", { class: "compare-row" }, h("div", { class: "seg" }, before, after), paired, all, whole),
       player,
       h("div", { class: "compare-row navigation" }, prev, info, next),
       topics,
-      h("details", {}, h("summary", {}, "Request a repair"), text, repair),
+      finding ? h("p", { class: "hint" }, "Timing and audio match. Watch both cuts before saving.")
+        : h("details", {}, h("summary", {}, "Request a repair"), text, repair),
       job.preference ? preferencePanel(job, job.preference) : null);
     dialog.append(job.panel);
     let index = 0, full = false, oldSide = false, stop;
@@ -142,12 +151,12 @@ export function createProposal(shell, onAccept, onDiscard) {
       const shift = a ? a.before_s[0] - a.after_s[0] : 0;
       play(old, a ? player.currentTime + (old ? shift : -shift) : 0);
     }
-    function play(old, seek) {
+    function play(old, seek, inspect = false) {
       oldSide = old;
       const w = queue[index];
       const [start, end] = full ? [0, (old ? result.base : result.candidate).duration_s]
         : old ? w.before_s : w.after_s;
-      const at = seek >= start && seek < end - 0.1 ? seek : start;
+      const at = seek >= start && seek < end - (inspect ? 0 : 0.1) ? seek : start;
       stop = full ? Infinity : end;
       before.setAttribute("aria-pressed", String(old));
       after.setAttribute("aria-pressed", String(!old));
@@ -170,14 +179,14 @@ export function createProposal(shell, onAccept, onDiscard) {
       });
       const unique = [...new Set(kinds)];
       const topic = w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
-      const label = full ? "Full review" : (index + 1) + " of " + queue.length + ", " + topic;
+      const label = full ? "Full review" : queue.length === 1 ? topic : (index + 1) + " of " + queue.length + ", " + topic;
       info.replaceChildren(h("span", {}, label), h("span", {}, start.toFixed(2) + " to " + end.toFixed(2) + " s"));
       player.setAttribute("aria-label", old ? "Original video" : "Proposed video");
       player.pause();
       player.onloadedmetadata = () => {
         if (active !== job) return;
         player.currentTime = at;
-        player.play().catch(() => {});
+        if (!inspect) player.play().catch(() => {});
       };
       player.src = `/api/proposals/${job.id}/${old ? "before" : "video"}`;
     }
@@ -260,6 +269,7 @@ export function createProposal(shell, onAccept, onDiscard) {
     use.hidden = true;
     close.disabled = false;
     close.textContent = "Cancel";
+    title.textContent = body.self_review ? "Self-review" : "Proposed edit";
     status.textContent = previous ? "Checking a repair…" : "Reading your edit…";
     if (!dialog.open) dialog.showModal();
     close.focus();
@@ -271,7 +281,7 @@ export function createProposal(shell, onAccept, onDiscard) {
       job.events.onmessage = (e) => {
         if (active !== job) return;
         const ev = JSON.parse(e.data);
-        if (ev.kind === "status") status.textContent = "Revising your edit…";
+        if (ev.kind === "status" && ev.status === "working") status.textContent = body.self_review ? "Preparing frames…" : "Revising your edit…";
         if (ev.kind === "step" && ev.state === "running") status.textContent = ev.doing || ev.label;
         if (ev.kind === "proposal") job.at = ev.at;
         if (ev.kind === "preference") job.preference = ev;
