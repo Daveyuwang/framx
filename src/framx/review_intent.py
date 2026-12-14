@@ -13,6 +13,7 @@ class Intent:
     close: bool
     wide: bool
     payoff: bool
+    brief: str
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,10 @@ def read(brief, *, targeted=True):
     if has(r"\b(no|avoid|without|don't|do not|keep|preserve|fixed|locked)\b.{0,16}"
            r"\b(text|title|type|words|lettering)\b|[无没]字|别加字|不要.{0,4}(字|标题)|固定.{0,4}(字|标题)"):
         locked.update(("time", "place"))
+    if has(r"\b(font|typeface|size|typography|font weight|bold|thin|kerning|background|backing|outline|"
+           r"box|fade|lettering|subtle title|small title|tiny title|branding)\b"
+           r"|字体|字号|字重|字距|文字大小|标题大小|小字|加粗|加黑|描边|底色|底框|背景框|淡[入出]|品牌"):
+        locked.add("style")
     wide = has(r"\b(wide|negative space|distant|immense|vast|habitat|landscape|whole|space|horizon)\b"
                r"|留白|开阔|空旷|辽阔|远景|全景|全貌|环境|空间|广角|别拉近")
     close = has(r"\b(close|closer|intimate|portrait|spot|focus|detail\w*|emphasize|tactile|isolate)\b"
@@ -67,7 +72,7 @@ def read(brief, *, targeted=True):
                  r"|最终|最后|结尾|落点|收尾|高潮|揭晓|冲击|预告|爆发|发现|悬念")
     opening = has(r"\b(open(er|ing)?|introduc\w*|start|intro|begin\w*)\b|开场|开头|片头|开篇")
     return Intent(frozenset(locked), targeted and opening, targeted and close and not wide,
-                  wide, targeted and payoff)
+                  wide, targeted and payoff, text if targeted else "")
 
 
 def eligible(n):
@@ -81,8 +86,56 @@ def eligible(n):
                     and (c["mute"] or c["kind"] != "clip") for c in n["video"]))
 
 
+def named_title(n, intent, x, y):
+    """Offer one treatment only for a short, explicitly named film title with room to grow."""
+    o = n["overlays"][0]
+    name = unicodedata.normalize("NFKC", o["text"]).casefold().strip()
+    if ("style" in intent.locked or "time" in intent.locked or "place" in intent.locked
+            or not 2 <= len(name) <= 16 or name not in intent.brief
+            or not re.search(r"(?:《|[“\"‘]|\b(?:titled|called|named|for|title)\s+)" + re.escape(name) +
+                             r"(?:[》”\"’]|\b)", intent.brief)
+            or not o.get("bold", True) or o.get("color", "#FFFFFF").upper() != "#FFFFFF"
+            or o["opacity"] != 1 or o.get("background") not in (None, "#101010BF", "#000000BF")):
+        return None
+    # A small, persistent label can read as a subtitle even when no glyph is clipped.
+    start, end = o["start"], o["end"]
+    w, h = n["size"]
+    units = edit.width(name)
+    size = round(min(.125 if units <= 6 else .11, .62 * w / (min(w, h) * .58 * units)), 3)
+    fade = o["fade"] or (.16 if end - start >= 2.4 else 0)
+    if size < o["size"] * 1.22 or end - start < max(1.4, units / 7 + 2 * fade):
+        return []
+    hold = max(2.6, units / 7 + 1.2, 2 * fade + 2)
+    # Preserve deliberate entrances and exits. Only release the frame on a full-length label.
+    if start < .1 and end >= n["duration"] - .1 and end - start >= hold + 1.2:
+        length = round(min(end - start, max(hold, min(3.4, .47 * n["duration"]))), 3)
+        if intent.payoff and not intent.opening:
+            start = round(end - length, 3)
+        else:
+            end = round(start + length, 3)
+    return [Option("title", "t1", (start, end, size, fade, x, y))]
+
+
+def apply(option, frame, controls, frames, tl, n):
+    """Resolve a local choice. The model can cite a visible frame but never supplies these values."""
+    if option.move != "title":
+        from . import self_review
+        return self_review.edit(option.answer(frame, "Preview"), controls, frames, tl, n)
+    start, end, size, fade, x, y = option.values
+    old = n["overlays"][0]
+    rate = timeline.rate(n)
+    a, b = timeline.overlay_frames(old, rate)
+    if (option.target != "t1" or "t1" not in controls or len(n["overlays"]) != 1
+            or frame not in frames or not a <= frame < b or not old["start"] <= start < end <= old["end"]
+            or not old["size"] < size <= .125 or not .15 <= x <= .85 or not .095 <= y <= .905
+            or end - start < max(1.4, edit.width(old["text"]) / 7 + 2 * fade)):
+        raise ValueError("The suggested edit is outside the review controls. Your edit is unchanged.")
+    title = dict(tl["overlays"][0], start=start, end=end, size=size, fade=fade, position=[x, y], background=None)
+    return {"overlays": [title]}, (a, min(b, n["frames"]))
+
+
 def title_options(n, intent):
-    """Protect reading time and keep the existing wording, typography and fade."""
+    """Protect reading time, wording and all explicit style constraints."""
     if not n["overlays"]:
         return []
     title, duration = n["overlays"][0], n["duration"]
@@ -99,6 +152,9 @@ def title_options(n, intent):
     # Avoid treating a persistent logo in a corner as an editorial title.
     if not (.22 <= x <= .78 and .095 <= y <= .905):
         return []
+    treatment = named_title(n, intent, x, y)
+    if treatment is not None:
+        return treatment
     options = []
     hold = max(1.8, edit.width(title["text"]) / 12 + 2 * title["fade"], 2 * title["fade"] + 1.2)
     if "time" not in intent.locked and end - start >= max(hold + 1, .68 * duration):
@@ -122,7 +178,14 @@ def title_options(n, intent):
 def options(n, intent):
     if not eligible(n):
         return []
-    return title_options(n, intent) or shot_options(n, intent)
+    choices = title_options(n, intent) or shot_options(n, intent)
+    if (not choices and not n["overlays"] and len(n["video"]) == 1 and intent.payoff
+            and not intent.wide and not intent.locked.intersection(("frame", "place")) and n["size"][0] <= n["size"][1]):
+        shot = n["video"][0]
+        if (shot.get("source") and shot["kind"] == "clip" and shot["fit"] == "crop"
+                and shot["focus"] != "follow" and shot["zoom"] and max(shot["zoom"]) <= 1.35):
+            return [Option("balance", "v1", ())]
+    return choices
 
 
 def shot_options(n, intent):

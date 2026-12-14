@@ -1449,7 +1449,12 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         try:
             sequences = [item["sequence"] for item in (*n["video"], *n["overlays"]) if "sequence" in item]
             lossless = preview_frames and out.suffix.lower() == ".mov"
-            crf = "28" if draft else "15" if title_regions else "20"
+            crf = "28" if draft else "20"
+            if title_regions:
+                # High-detail first cuts need more bits to preserve their texture across a second encode.
+                pixels = n["frames"] * math.prod(n["size"])
+                density = Path(prior).stat().st_size * 8 / pixels
+                crf = "13" if density >= .25 else "14" if density >= .16 else "15"
             video_quality = ["-qp", "0"] if lossless else ["-crf", crf]
             audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
             picture = ["-map", "0:v:0", "-c:v", "copy"] if copy_picture else [

@@ -214,6 +214,9 @@ def second_look(proposal, ask, n, changed, evidence, *, matched_shots=False):
 def describe(answer):
     shot = int(answer["target"][1:])
     move, v = answer["move"], answer["values"]
+    if move == "title":
+        return (f"Set title {shot} to {v[2]:.1%} of the short edge at {v[4]:.0%} across and {v[5]:.0%} down, "
+                f"from {v[0]:g} to {v[1]:g} seconds.")
     if move == "time":
         return f"Show title {shot} from {v[0]:g} to {v[1]:g} seconds."
     if move == "place":
@@ -300,7 +303,8 @@ def run(proposal, n):
     else:
         step("Checking the cut against your goal")
         answer = ask(prompt(goal, options, n["duration"]), EDIT, [proposal.before], frames)
-    change = edit(answer, options, frames, proposal.timeline, n)
+    change = (review_intent.apply(take.option, answer["frame"], options, frames, proposal.timeline, n) if take
+              else edit(answer, options, frames, proposal.timeline, n))
     if not change:
         return finish("Kept your edit. " + answer["reason"])
     if not take and stats["turns"][0]["seconds"] >= BUDGET:

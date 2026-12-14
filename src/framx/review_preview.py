@@ -29,6 +29,17 @@ def sample_frames(n, option):
     def add(x):
         points.add(min(total - 1, max(0, round(x))))
 
+    if option.move == "balance":
+        return sorted({round((total - 1) * f) for f in (.05, .26, .5, .74, .95)})
+    if option.move == "title":
+        start, end = option.values[:2]
+        a, b = timeline.overlay_frames(dict(start=start, end=end), rate)
+        for f in (.2, .8):
+            add(a + (b - a - 1) * f)
+        for f in (.1, .9, .4, .6, .25, .75):
+            if len(points) < 4 and all(abs(k - f * total) > .085 * total for k in points):
+                add(f * total)
+        return sorted(points)
     if option.move in ("place", "time"):
         a, b = timeline.overlay_frames(n["overlays"][0], rate)
         edge = (b - a - 1) * .15
@@ -127,12 +138,77 @@ def _negative_space(n, frames, size, options, bounds, cancel):
     return [min(choices, key=lambda item: item[0])[1]] if choices else []
 
 
+def _compose_title(n, frames, size, option, cancel):
+    """Read the clean picture under a larger title before using any new space."""
+    start, end, scale, fade, x, y = option.values
+    title = dict(n["overlays"][0], size=scale, start=start, end=end, fade=fade, background=None)
+    bounds = review_frames.title_bounds(n, title, cancel)
+    if not bounds or min(size) < 32:
+        return []
+    w, h = n["size"]
+    left, top, right, bottom = bounds
+    if right - left > .7 * w or bottom - top > .17 * min(w, h):
+        return []
+    a, b = timeline.overlay_frames(title, timeline.rate(n))
+    visible = [f for f in frames if a <= f < b]
+    if len(visible) < 2:
+        return []
+    # Off-center placement may have been part of a deliberate composition.
+    positions = [(x, y)]
+    if .38 < y < .62 and abs(.5 - x) < .12:
+        positions.extend([(.5, .19), (.5, .8)])
+    areas = []
+    for px, py in positions:
+        box = (px + left / w, py + top / h, px + right / w, py + bottom / h)
+        if min(box[0], box[1], 1 - box[2], 1 - box[3]) >= .055:
+            areas.append(((px, py), box))
+    if not areas:
+        return []
+    clean = render_samples(dict(n, overlays=[]), visible, size, cancel)
+    light = np.stack([np.asarray(p.convert("L"), dtype=np.float32) for p in clean.values()])
+    detail = np.hypot(*np.gradient(light, axis=(1, 2)))
+
+    def cost(item):
+        (px, py), box = item
+        x0, y0, x1, y1 = [round(z * side) for z, side in zip(box, size * 2)]
+        region = np.s_[:, y0-2:y1+2, x0-2:x1+2]
+        # White type needs contrast throughout. Avoid covering the subject's central action.
+        texture = detail[region].mean(axis=(1, 2))
+        glare = (light[region] > 186).mean(axis=(1, 2))
+        return float((texture + 14 * glare).max()) + (5 if .35 < py < .65 else 0)
+
+    (px, py), _ = min(areas, key=cost)
+    return [review_intent.Option("title", "t1", (start, end, scale, fade, px, py))]
+
+
+def _recenter(n, pictures):
+    """Keep the authored move. Shift a narrow crop only for sustained motion at the same edge."""
+    gray = np.stack([np.asarray(p.convert("L").resize((90, 120)), dtype=np.float32) for p in pictures])
+    motion = np.maximum(0, np.abs(np.diff(gray, axis=0)) - 12).mean(axis=1)
+    if motion.mean() < 4 or motion.mean(axis=1).min() < 1:
+        return []
+    centers = np.average(np.broadcast_to(np.arange(90) + .5, motion.shape), axis=1, weights=motion) / 90
+    direction = np.sign(np.mean(centers) - .5)
+    near, far = motion[:, :15].mean(), motion[:, -15:].mean()
+    if (np.min(direction * (centers - .5)) < .065 or max(near, far) < 2 * min(near, far)
+            or direction * (far - near) <= 0):
+        return []
+    shot = n["video"][0]
+    info = media.probe(shot["source"])
+    fraction = n["size"][0] / n["size"][1] * info["height"] / info["width"]
+    x, y = shot["focus"]
+    shift = float(np.clip(np.mean(centers) - .5, -.15, .15)) * fraction / max(shot["zoom"])
+    if fraction > .8 or not fraction / 2 <= x + shift <= 1 - fraction / 2:
+        return []
+    return [review_intent.Option("frame", "v1", (round(x + shift, 4), y, *shot["zoom"]))]
+
+
 def previews(n, tl, original, options, intent, cancel):
     """Return the original and up to two meaningful alternatives for a single decision."""
     first = options[0]
     frames = sample_frames(n, first)
     w, h = n["size"]
-    scale = min(288 / max(w, h), (48000 / (w * h)) ** .5)
+    scale = min(256 / max(w, h), (40000 / (w * h)) ** .5)
     size = max(1, round(w * scale)), max(1, round(h * scale))
     baseline = review_frames._sample(original, frames, size, cancel)
     base = dict(zip(frames, baseline, strict=True))
@@ -140,6 +216,13 @@ def previews(n, tl, original, options, intent, cancel):
     controls = self_review.choices(n, frames)
     if first.target not in controls:
         return takes
+    if first.move == "balance":
+        options = _recenter(n, baseline)
+        if not options:
+            return takes
+        first = options[0]
+    if first.move == "title":
+        options = _compose_title(n, frames, size, first, cancel)
     if first.move == "place":
         bounds = review_frames.title_bounds(n, n["overlays"][0], cancel)
         if not bounds or min(size) < 16:
@@ -151,14 +234,17 @@ def previews(n, tl, original, options, intent, cancel):
         media.check_cancel(cancel)
         if (option.move, option.target) != (first.move, first.target):
             continue
-        # At least three samples are in the target span. The other two provide context.
         witness = frames[len(frames) // 2]
+        if option.move == "title":
+            start, end = option.values[:2]
+            witness = min(frames, key=lambda k: abs(k - timeline.rate(n) * (start + end) / 2))
         if option.move == "frame" and not intent.wide:
             shot = n["video"][int(option.target[1:]) - 1]
             content = [base[f] for f in frames if shot["start"] <= f < shot["start"] + shot["frames"]]
-            if _edge_detail(content) or not (intent.close or intent.payoff or _room(content)):
+            if (tuple(shot["zoom"] or (1, 1)) != option.values[2:]
+                    and (_edge_detail(content) or not (intent.close or intent.payoff or _room(content)))):
                 continue
-        delta, window = self_review.edit(option.answer(witness, "Preview"), controls, frames, tl, n)
+        delta, window = review_intent.apply(option, witness, controls, frames, tl, n)
         candidate = timeline.normalize({**tl, **delta})
         if (candidate["fps"], candidate["frames"], candidate["size"]) != (n["fps"], n["frames"], n["size"]):
             continue
@@ -242,9 +328,9 @@ def vote(proposal, n, takes, ask):
         choices = [*labels, "tie", "unsure"]
         prompt = (
             f"Same short film, anonymous columns {'/'.join(labels)}. Each row is one instant, top to bottom. "
-            "Which cut would you deliver for the brief? Require a clear visible gain in focus, story, timing "
-            "or payoff. Respect restraint. Tie for style alone. Use unsure for insufficient evidence. "
-            "Risk is true if a strength, legibility, continuity or constraint could be lost. Ignore sound. "
+            "Which cut serves the brief best? Require visibly better storytelling, subject, title readability "
+            "or timing. Protect reading time and the intended mood. Tie for taste alone. Unsure if evidence is thin. "
+            "Risk is true for any regression or broken constraint. Ignore sound. "
             'Return JSON {"choice":one column letter or "tie" or "unsure","risk":boolean,'
             '"frame":F number showing the difference,"reason":one short visible reason in the brief language}. '
             f"Length {n['duration']}s. Original brief\n{proposal.request_text}"

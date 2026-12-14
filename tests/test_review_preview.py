@@ -89,6 +89,41 @@ class Preview(IsolatedTestCase):
             self.assertTrue(all(2.7 <= f / timeline.rate(self.n) < 3.6 for f in take.evidence))
             self.check_export(take)
 
+    def test_named_title_includes_a_readable_hold_and_context(self):
+        self.tl["overlays"][0].update(text="Quiet", size=.064, start=0, end=4, fade=0)
+        original, take = self.preview("An opener called Quiet")
+        self.assertEqual(take.option.move, "title")
+        self.assertLessEqual(len(take.pictures), 4)
+        frames = list(take.pictures)
+        release = take.option.values[1] * timeline.rate(self.n)
+        self.assertGreaterEqual(sum(f < release for f in frames), 2)
+        self.assertGreaterEqual(sum(f >= release for f in frames), 1)
+        self.assertTrue(set(take.evidence) <= set(frames))
+        self.assertNotEqual(take.option.values[2], .064)
+        self.assertEqual(list(original.pictures), frames)
+        tl, _ = review_intent.apply(take.option, take.evidence[0], self_review.choices(self.n, frames), frames,
+                                    self.tl, self.n)
+        final = self.root / "final.mp4"
+        render.render_timeline({**self.tl, **tl}, final, use_defaults=False)
+        self.assertTrue(review_preview.matches(take, final, self.cancel))
+
+    def test_sustained_edge_motion_keeps_the_authored_zoom(self):
+        from PIL import ImageDraw
+        self.tl.update(size="360x640", overlays=[])
+        self.tl["video"][0].update(zoom=[1, 1.08])
+        n = timeline.normalize(self.tl)
+        self.assertFalse(review_intent.options(n, review_intent.read("Strong finish, keep the camera fixed")))
+        choice, = review_intent.options(n, review_intent.read("最后要有冲击力"))
+        self.assertEqual(choice.move, "balance")
+        still = Image.new("L", (90, 120))
+        right = still.copy()
+        ImageDraw.Draw(right).rectangle((67, 10, 89, 110), fill=240)
+        self.assertFalse(review_preview._recenter(n, [still] * 5))
+        self.assertFalse(review_preview._recenter(n, [still, right, still, right.rotate(180), still]))
+        adjusted, = review_preview._recenter(n, [still, right, still, right, still])
+        self.assertGreater(adjusted.values[0], .5)
+        self.assertEqual(adjusted.values[1:], (.5, 1, 1.08))
+
     def test_a_lower_title_only_moves_sideways_to_consistent_negative_space(self):
         from PIL import ImageDraw
 

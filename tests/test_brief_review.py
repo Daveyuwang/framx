@@ -109,6 +109,26 @@ class OriginalBrief(IsolatedTestCase):
             self.assertEqual(p.stats["decision"], "declined")
             self.assertIsNone(p.comparison)
 
+    def test_named_title_requires_verified_local_choice_and_stays_editable(self):
+        p = self.proposal("A quiet opener called Cloud")
+        def choice(meta, prompt, schema, image, cancel, timeout):
+            self.assertNotIn("values", schema["properties"])
+            return ballot("B", frame=12), dict(seconds=1)
+        # The cited frame must come from the actual sample clock.
+        from framx import review_intent, timeline
+        n = timeline.normalize(self.tl)
+        option, = review_intent.options(n, review_intent.read(p.request_text))
+        frame = review_preview.sample_frames(n, option)[0]
+        with mock.patch.object(review_agent, "ask", side_effect=choice):
+            p.worker.run()
+        self.assertEqual(frame, 12)
+        self.assertEqual(p.stats["decision"], "proposed", p.run.events[-1])
+        self.assertEqual(set(p.changes), {"overlays"})
+        self.assertEqual(p.changes["overlays"][0]["text"], "Cloud")
+        self.assertEqual(p.comparison["self_review"]["move"], "title")
+        self.assertGreaterEqual(p.comparison["picture_guard"]["title_context_min_ssim"], .99)
+        self.assertEqual(self.out.read_bytes(), self.original)
+
     def test_locked_request_never_copies_or_sends_footage(self):
         p = self.proposal("Leave it unchanged")
         with mock.patch.object(p, "prepare_base") as prepare:

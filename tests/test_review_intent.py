@@ -49,6 +49,41 @@ class Brief(unittest.TestCase):
             self.assertNotIn("time", [o.move for o in intent.options(n, intent.read(brief))])
         self.assertEqual(intent.options(n, intent.read("Opening, wide", targeted=False))[0].values, (4, 6))
 
+    def test_named_titles_protect_wording_style_and_authored_timing(self):
+        n = scene()
+        title = n["overlays"][0]
+        before = copy.deepcopy(n)
+        option, = intent.options(n, intent.read("给《雪山》剪个片头。"))
+        self.assertEqual(option.move, "title")
+        frames = [12, 80]
+        controls = self_review.choices(n, frames)
+        delta, span = intent.apply(option, 80, controls, frames, n, n)
+        self.assertEqual(span, (0, 144))
+        new = delta["overlays"][0]
+        self.assertEqual(new["text"], title["text"])
+        self.assertEqual(new["start"], 0)
+        self.assertGreaterEqual(new["end"] - 2 * new["fade"], 2)
+        self.assertGreater(new["size"], title["size"])
+        self.assertEqual(n, before)
+        title.update(text="Glacier", start=.8, end=4.2, position=[.5, .2], size=.07)
+        one, = intent.options(n, intent.read("A teaser called Glacier"))
+        self.assertEqual((one.move, one.values[:2]), ("title", (.8, 4.2)))
+        for goal in ("A film called Glacier, with a small title.", "Keep the title for Glacier.",
+                     "A teaser called Glacier with a centered title.", "《Glacier》片名字体别动。",
+                     "A film called Glacier, title for 3 seconds.", "A portrait of Glacier Bay",
+                     "A short called Glaciers"):
+            with self.subTest(goal=goal):
+                self.assertNotIn("title", [o.move for o in intent.options(n, intent.read(goal))])
+        for part in (dict(background="#AA8888DD"), dict(bold=False), dict(color="#454545"),
+                     dict(opacity=.88), dict(size=.15)):
+            self.assertNotIn("title", [o.move for o in intent.options(dict(n, overlays=[dict(title, **part)]),
+                                                                     intent.read("A film called Glacier"))])
+        with self.assertRaises(ValueError):
+            intent.apply(one, 12, controls, frames, n, n)
+        # Even a plausible local suggestion is outside the schema for model-supplied controls.
+        with self.assertRaises(ValueError):
+            self_review.edit(one.answer(80, "Visible"), controls, frames, n, n)
+
     def test_lateral_move_obeys_vertical_controls(self):
         n = scene()
         for y in (.095, .096, .901, .905):
