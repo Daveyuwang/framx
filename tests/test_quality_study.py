@@ -60,14 +60,15 @@ class QualityStudy(TestCase):
         self.assertEqual(summary["selection"]["opus"]["counts"], {"WW": 2, "retained": 9, "incomplete": 1})
 
     def test_local_lookup_keeps_coverage_and_abstains(self):
-        data = lookup.evaluate()
-        self.assertEqual((data["queries"], data["skip"]), (24, 16))
-        for row in data["results"]:
-            with self.subTest(brief=row["query"]):
-                if row["allowed"]:
-                    self.assertIn(row["full"][0], row["allowed"])
-                else:
-                    self.assertFalse(row["full"])
+        for name, sizes in (("lookup", (24, 16)), ("stress", (20, 20))):
+            data = lookup.evaluate(name)
+            self.assertEqual((data["queries"], data["skip"]), sizes)
+            for row in data["results"]:
+                with self.subTest(brief=row["query"]):
+                    if row["allowed"]:
+                        self.assertIn(row["full"][0], row["allowed"])
+                    else:
+                        self.assertFalse(row["full"])
 
     def test_human_ballots_bind_movies_and_order_and_reject_duplicates(self):
         checks = {k: dict(failure="", sha256=study.digest(k)) for k in records()["checks"]}

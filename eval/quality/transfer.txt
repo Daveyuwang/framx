@@ -1,0 +1,43 @@
+# Follow-up after the stress fixes. Written with knowledge of the catalogue. Never treat these as user logs.
+# A useful result can be one of several shots. Judge matching and skipping separately.
+Take us from a dark runway into the first look of a fashion show. Hold on the fabric.|fashion-film
+短片从撕开包装纸的声音开始，最后看到一双新跑鞋。|sneaker-tissue-reveal sneaker-unboxing-on-stairs
+There's a small cat asleep on grandma's lap. Very little should move.|elderly-cat-companion
+想拍咖啡店开门前的第一杯拿铁，画面里只看见杯口，晨光照进来。|sunrise-pour-over-ritual espresso-pour-crema-physics desk-coffee-morning-ritual
+A recipe from home, three generations working round one kitchen table.|family-recipe-farewell
+做一小段像游戏开场那样的科幻短片，飞船从月球背面飞出来。|sci-fi-space
+A product demo that explains how a smart mug keeps tea warm.|thermal-data-overlay-smart-mug
+想拍一支太阳镜的夏日短片，玻璃上映着海平线。|boardwalk-eyewear-heat-haze eyewear-desert-noon eyewear-motion-control-light-streaks
+Fill the frame with a square of dark chocolate. I want to feel the snap.|chocolate-fold-and-crackle
+想让镜头像从无人机上看到的那样，贴着海面掠过去。|drone-fpv
+One little drop rolling down a frosted bottle of face serum. No faces or music.|frost-glass-serum-condensation-macro
+海报上的动漫人物慢慢变成真人，整个过程看起来要自然。|anime-to-real
+I want a quick tour through town after sunset, in the style of a travel diary.|travel-vlog cyberpunk-city
+想把投篮的动作放慢，球离开手指的时候看得清楚。|sports-slowmo
+Teach a keyboard shortcut in our app. Keep the cursor easy to follow.|screen
+给新品耳机拍个产品动画，让人看到各个零件分别怎么装回去。|earbuds-exploded-view-levitation
+Pull a ribbon of cold brew through a clear glass with ice.|cold-brew-pour-cascade
+给一瓶精华液拍个极简广告，黑色瓶身，底下是大理石。|black-serum-cold-marble
+A tiny horror film from the perspective of a discarded camcorder.|found-footage-horror
+想做个小狗从幼犬一路长大的故事，结尾回到第一次见面的那个角落。|pet-lifetime-narrative animal-vlog
+# No useful shot suggestion
+Don't look for examples. Make the packaging for my headphones feel expensive.|-
+这段海边旅行的录像只要去掉最后三秒。|-
+Export my finished dance clip for Instagram.|-
+原视频里拉面的颜色太黄，只调整一下白平衡。|-
+No food or drink on screen, just a blank wall.|-
+请把产品介绍的字幕换成简体中文，不要动原有的配音。|-
+I need an extra second of space for a lower third.|-
+烛光、小狗和咖啡都不想要。|-
+Please shorten the existing shot of the satellite without changing the soundtrack.|-
+这是服装片的参考 https://example.org/a 只按这个拍。|-
+Keep my prompt verbatim. A perfume bottle in a beam of light.|-
+只想把这段录屏转成小一点的文件发出去。|-
+Fix the audio sync in the skateboard footage.|-
+把一杯咖啡的短视频里那句英文字幕翻译一下。|-
+Create an animation of four coloured circles proving a geometry theorem.|-
+帮我做一个开头，具体内容我等会儿发。|-
+Adjust the levels of the music in the running clip.|-
+猫和狗都不能出现，其他还没想好。|-
+The app won't launch after the update. Can you help?|-
+想把自拍导出成小文件，不是要拍新视频。|-

@@ -293,6 +293,23 @@ assert "framx.prompts" not in sys.modules
         self.assertNotIn("car", library.concepts("carpet")[0])
         self.assertNotIn("watch", library.concepts("Watch this")[0])
 
+    def test_exclusion_scope_and_alternative_matches(self):
+        for brief in ("No candles, headphones or coffee. A city at night.",
+                      "Coffee and candles are off limits. A city at night.",
+                      "咖啡和蜡烛都别入镜。城市夜景。",
+                      "拍一条特别的城市街景，不要咖啡也不要蜡烛。"):
+            with self.subTest(brief=brief):
+                r = prompts.search(brief)
+                self.assertTrue(r["matches"])
+                for item in r["matches"]:
+                    self.assertIn(item["id"], ("cyberpunk-city", "paris"))
+        self.assertEqual(prompts.search("星空不要广告牌不要出镜")["selected"], "sci-fi-space")
+        self.assertEqual(prompts.search("A candle on a cluttered desk. No warping, flicker or morphing.")["selected"],
+                         "cluttered-desk-candle-reset")
+        self.assertEqual(prompts.search("No music, a street at midnight.")["selected"], "cyberpunk-city")
+        self.assertIsNone(prompts.search("Space between the two captions")["selected"])
+        self.assertTrue(prompts.search("Space between two planets")["matches"])
+
     def test_invalid_parameters(self):
         for bad in ("", None, "a" * 16001, False):
             with self.assertRaises(ValueError):

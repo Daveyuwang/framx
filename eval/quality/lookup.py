@@ -9,15 +9,15 @@ from framx import prompts
 from framx.prompts import library
 
 
-def queries():
-    for row in Path(__file__).with_suffix(".txt").read_text().splitlines():
+def queries(dataset="lookup"):
+    for row in Path(__file__).with_name(dataset + ".txt").read_text().splitlines():
         if row and not row.startswith("#"):
             brief, expected = row.split("|")
             yield brief, set() if expected == "-" else set(expected.split())
 
 
-def evaluate():
-    examples = list(queries())
+def evaluate(dataset="lookup"):
+    examples = list(queries(dataset))
     subjects = set().union(*(entry.subjects for entry in library.shots().values()))
     results = []
     for query, allowed in examples:
@@ -42,9 +42,9 @@ def evaluate():
     return dict(queries=len(positives), skip=len(negatives), scores=scores, results=results)
 
 
-def measure(repeats):
+def measure(repeats, dataset="lookup"):
     # Warm steady state, no network, memory profile I/O or server startup.
-    qs = [q for q, _ in queries()]
+    qs = [q for q, _ in queries(dataset)]
     times = []
     for _ in range(repeats):
         for q in qs:
@@ -57,12 +57,13 @@ def measure(repeats):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--set", choices=("lookup", "stress", "transfer"), default="lookup")
     p.add_argument("--time", action="store_true", help="also measure warmed searches")
     p.add_argument("--details", action="store_true", help="show expected and returned references")
     args = p.parse_args()
-    stats = evaluate()
+    stats = evaluate(args.set)
     if not args.details:
         stats.pop("results")
     if args.time:
-        stats.update(measure(25))
+        stats.update(measure(25, args.set))
     print(json.dumps(stats, indent=2, ensure_ascii=False))

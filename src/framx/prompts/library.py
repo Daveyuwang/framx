@@ -104,7 +104,8 @@ def _terms(clause):
 
 _NEGATIVE = re.compile(
     r"\b(?:do not|don't|doesn't|no(?! (?:more|less|longer|shorter) than \d)|not|without|exclude|avoid|skip|never|remove|excluding|instead of|except)\b"
-    r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|不露|不让|不出镜|不入镜|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用|别(?!的)"
+    r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|不露|不让|不出镜|不入镜|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用"
+    r"|(?<![特分区识差告个级性])别(?!的)"
 )
 _CLAUSE = re.compile(r"[.,;:!?，。；：！？\n]|(?:\b(?:but|instead use|with|then|featuring|showing)\b|但是|而是|改成|只要)")
 # A restriction can modify a subject in the same clause. Only break at known
@@ -117,8 +118,16 @@ _ZH_MODIFIER = re.compile(
     r"|无(声|人(?!机|物|脸|像|影))(?!\s*(?:和|或|、|以及))"
 )
 _EN_MODIFIER = re.compile(r"\b(?:no|without) (?:people|faces|hands|music|sound|audio|captions|text)(?= (?:in|of|for) )")
+# Keep a coordinated exclusion together through its last item. Ordinary commas still
+# start a new instruction, e.g. "No music, a skyline at dusk".
+_NEGATIVE_LIST = re.compile(
+    r"\b(?:no|without|avoid|exclude|skip) (?:[a-z]+(?: [a-z]+){0,2}, *){1,12}"
+    r"(?:[a-z]+(?: [a-z]+){0,2} )?(?:or|nor|and) (?=[a-z])")
+_POSTFIX = re.compile(r"(?:不要|不许|不能|禁止|不准|别)(?:出现|入镜|出镜|拍到|露出)"
+                      r"(?:在(?:画面|镜头|视频)(?:中|里|内))?$|不要$|\b(?:are|is) (?:off limits|not allowed|forbidden)$")
 # These common English homonyms are editing instructions, not subjects.
 _AMBIGUOUS = re.compile(r"\b(?:negative|white|empty|blank|more|some|breathing|colour|color|parking|office) space\b"
+                        r"|\bspace between\b(?=.{0,32}\b(?:lines|words|headings|letters|titles|captions|paragraphs)\b)"
                         r"|\b(?:space for|street address|trailer hitch|running time|pet peeve)\b")
 
 
@@ -134,14 +143,19 @@ def expand_restrictions(text):
 def concepts(text: str):
     positive, excluded = {}, set()
     text = _AMBIGUOUS.sub(" ", normalize(text))
+    text = _NEGATIVE_LIST.sub(lambda m: m[0].replace(",", " "), text)
     text = _EN_MODIFIER.sub(r"\g<0>,", expand_restrictions(text))
     for clause in _CLAUSE.split(text):
-        if not clause.strip():
+        clause = clause.strip()
+        if not clause:
             continue
         negative, found = _NEGATIVE.search(clause), {}
+        postfix = _POSTFIX.search(clause)
+        if postfix and negative and negative.start() < postfix.start():
+            postfix = None  # e.g. "街景不要广告牌不要人出镜" still requests a street
         for term, start, word in _terms(clause):
             _, key = term
-            if negative and start >= negative.start():
+            if postfix or (negative and start >= negative.start()):
                 excluded.add(key)
             elif term not in found or start == found[term][0]:
                 # At the first occurrence the longest alias wins. Keep overlapping concepts.
@@ -174,6 +188,8 @@ def rank(terms: dict, excluded: set, length: float | None, shape: str | None, li
         details = shot.traits.intersection(terms)
         score = sum(4 + weights()[key] * .55 + (0 if key in BROAD else 3) for key in sorted(hits))
         score += sum(weights()[key] for key in sorted(details)) / math.sqrt(len(shot.traits) + 1)
+        # A matching action (e.g. unboxing) is stronger evidence than the setting.
+        score += .6 * len(shot.requires.intersection(terms))
         # Prefer examples where we can transfer a whole shot without importing extra context.
         score -= .45 * len(shot.subjects - hits) + .12 * len(shot.traits - details)
         if shot.length and length:

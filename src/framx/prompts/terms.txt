@@ -14,47 +14,47 @@ dance|dance|dancer|dancers|ballet|choreography|dancing|舞蹈|跳舞|舞者|芭�
 drama|micro drama|short drama|dramatic scene|two characters|dialogue scene|微短剧|短剧|对手戏|剧情片|两人对话
 drink|drink|drinks|beverage|soda|cocktail|sparkling water|饮品|饮料|气泡水|汽水|鸡尾酒
 drone|drone|fpv|aerial|flythrough|fly through|航拍|无人机|穿越机|航摄
-earbuds|headphones|earphones|earbuds|earbud|earpiece|耳机|耳塞
+earbuds|headphones|earphones|earbuds|earbud|earpiece|耳机|耳塞|wireless buds|wireless earphones|in ear monitors|in ear headphones|耳麦|耳返
 espresso|espresso|crema|意式浓缩|浓缩咖啡|油脂层
-eyewear|eyewear|glasses|sunglasses|spectacles|眼镜|墨镜
+eyewear|eyewear|glasses|sunglasses|spectacles|眼镜|墨镜|sunglass|eyeglasses|eyeglass frames|太阳镜|近视镜|镜框
 fashion|fashion|runway show|couture|garment|outfit|时装|服装|时尚|穿搭|走秀
-filter|coffee filter|咖啡滤杯|滤纸
+filter|coffee filter|咖啡滤杯|滤纸|brew filter|cone filter|filter paper|滤杯|咖啡过滤器
 food|food|dish|cooking|cuisine|culinary|restaurant|dessert|breakfast|pastry|cake|pizza|burger|kitchen|bread|soup|steak|美食|食物|烹饪|菜品|早餐|甜点|甜品|厨房|蛋糕|面包|牛排|餐厅|汉堡|烧烤
-gadget|gadget|gadgetry|electronics|smartphone|smart device|portable device|数码产品|电子产品|手机广告|智能设备
+gadget|gadget|gadgetry|electronics|smartphone|smart device|portable device|数码产品|电子产品|手机广告|智能设备|device|devices|tech accessory|电子设备|电子配件
 honey|honey|syrup|蜂蜜|糖浆
 horror|horror|scary|frightening|found footage|恐怖|惊悚|伪纪录片
-lamp|desk lamp|reading lamp|台灯|阅读灯
+lamp|desk lamp|reading lamp|台灯|阅读灯|work lamp|task light|work light|desk light|书灯|工作灯|桌灯
 landscape|landscape|mountain|mountains|beach|beaches|沙滩|海滩|seascape|mountain range|scenery|waterfall|countryside|ocean|coastline|panorama|风景|山水|海岸|海边|雪山|瀑布|全景风光|风光
-mug|mug|tumbler|马克杯|保温杯
+mug|mug|tumbler|马克杯|保温杯|travel cup|insulated cup|智能杯|保温壶
 musicvideo|music video|music film|mv|音乐录像|音乐短片|音乐视频
 nature|nature|natural world|wildflower|forest|flowers|botanical|seasons|cloudscape|sunrise|sunset|大自然|自然风光|花朵|花开|花苞|四季|日落|日出|森林|云海
 neon|neon|霓虹
 noodles|ramen|noodle|noodles|spaghetti|pasta|拉面|汤面|面条|意面|拌面|一碗面
 paris|paris|parisian|inception|巴黎|盗梦
 pet|pet|pets|puppy|petsitting|宠物|幼犬|爱犬|萌宠
-pourover|pour over|pour-over|hand drip|手冲
+pourover|pour over|pour-over|hand drip|手冲|drip coffee|filter coffee|coffee pot|dripper|滤泡咖啡|手冲壶|coffee dripper|drip brew|drip kettle|滴滤咖啡
 product|product|perfume|fragrance|bottle|jewellery|jewelry|cosmetic bottle|speaker|earphones ad|keyboard|laptop|backpack|香水|珠宝|首饰|音箱|键盘|背包|products|packshot|pack shot|industrial design|product photography|product reveal|product launch|commercial spot|产品|商品|新品|工业设计|静物广告|带货|电商
 recipe|recipe|recipes|family cooking|食谱|菜谱|家常菜|家传|家乡菜
 running|jogging|running race|running workout|city run|runner|runners|marathon|跑步|晨跑|夜跑|马拉松
-screen|screen recording|screen capture|screencast|software demo|app demo|ui walkthrough|录屏|操作演示|软件演示|界面演示|屏幕录制
-shoe|shoe|shoes|sneakers|sneaker|footwear|trainer|trainers|球鞋|跑鞋|鞋子|运动鞋|鞋底|鞋履
-skincare|skincare|skin care|serum|moisturizer|cosmetics|face cream|护肤|精华液|精华瓶|面霜|化妆品
+screen|screen recording|screen capture|screencast|software demo|app demo|ui walkthrough|录屏|操作演示|软件演示|界面演示|屏幕录制|keyboard shortcut|keyboard shortcuts|hotkey|hotkeys|app walkthrough|快捷键|操作教程
+shoe|shoe|shoes|sneakers|sneaker|footwear|trainer|trainers|球鞋|跑鞋|鞋子|运动鞋|鞋底|鞋履|sole of the shoe|running sole|midsoles|midsole|鞋面|鞋帮|板鞋|训练鞋|运动球鞋|中底
+skincare|skincare|skin care|serum|moisturizer|cosmetics|face cream|护肤|精华液|精华瓶|面霜|化妆品|瓶精华|面部精华|补水精华|精华露|精华水|精华乳|hydrating cream|lotion|face serum|facial oil|精华油|乳液|保湿霜
 space|spacecraft|outer space|moon|moonlit planet|月亮|space|spaceship|rocket|satellite|satellites|astronaut|asteroid|galaxy|planet|planetary|lunar|cosmos|nebula|earth orbit|太空|航天|飞船|卫星|宇航|火箭|星球|星空|星系|宇宙|行星|月球|星云
-sports|sport|sports|athlete|athletics|athletic|basketball|football|soccer|skateboard|surfing|sprint|tennis|足球|篮球|网球|运动员|体育|运动广告|冲刺|冲浪|滑板
+sports|sport|sports|athlete|athletics|athletic|basketball|football|soccer|skateboard|surfing|sprint|tennis|足球|篮球|网球|运动员|体育|运动广告|冲刺|冲浪|滑板|cyclist|cyclists|cycling|bmx|skateboarder|sprinter|gymnast|自行车手|骑手冲线|骑行|体操
 street|street|streets|streetscape|boulevard|alley|avenue|street scene|街头|街道|街景|小巷|巷子|街角|马路
-supplement|nutrition supplement|supplements|营养补剂|膳食补充剂
+supplement|nutrition supplement|supplements|营养补剂|膳食补充剂|supplement|vitamins|营养品|补充剂
 timelapse|timelapse|time lapse|hyperlapse|time compression|延时|缩时|缩時|时光流逝|斗转星移
 trailer|movie trailer|teaser trailer|film trailer|trailer|teaser|预告片|预告短片|先导片
-transform|transform|transforms|morph|morphing|transformation|metamorphosis|shape shift|变身|变形|变装|蜕变|形变
+transform|transform|transforms|morph|morphing|transformation|metamorphosis|shape shift|变身|变形|变装|蜕变|形变|makeover|glow up|变换造型|换装|变装秀
 travel|travel|trip|vacation|journey|tourism|holiday film|road trip|旅拍|旅行|旅游|旅程|游记|度假|公路片|自驾
-unbox|unbox|unboxing|package reveal|packaging reveal|开箱|拆箱|拆封
-vinyl|vinyl record|record player|turntable record|黑胶|唱片机
+unbox|unbox|unboxing|package reveal|packaging reveal|开箱|拆箱|拆封|unboxed|unwrap|unwrapping|open the box|opening a box|opened box|shoe box|shoebox|拆包装|拆盒|打开包装|打开盒子
+vinyl|vinyl record|record player|turntable record|黑胶|唱片机|vinyl|lp record|唱盘|留声机
 watch|wristwatch|timepiece|smartwatch|chronograph|a watch|the watch|mechanical watch|luxury watch|watch ad|watch commercial|watch face|pocket watch|手表|腕表|机械表|怀表|表盘
 # Secondary features refine relevant subjects. They cannot introduce a product.
 aerial|overhead|bird's eye|俯瞰|高空
 architecture|architecture|architectural|building|facade|façade|建筑|楼房|立面
 asmr|asmr|白噪音|解压
-before|before and after|before after|comparison|compare|versus|对比|前后
+before|before and after|before after|comparison|compare|versus|对比|前后|before vs after|side by side|对照|前后变化|对照实验
 calm|calm|quiet|peaceful|tranquil|stillness|宁静|静谧|安静|平静|治愈
 cinematic|cinema|cinematic|film look|电影感|电影质感|大片
 commercial|ad|spot|commercial|advertisement|promo|广告|宣传片
@@ -68,17 +68,17 @@ dialogue|dialogue|dialog|conversation|对话|对白|交谈
 dream|dream|dreamlike|surreal|梦境|梦幻|梦里|超现实
 dusk|dusk|twilight|sunset|evening|黄昏|暮色|傍晚|日暮
 editorial|editorial|magazine|杂志|时尚大片
-exploded|exploded view|exploded|disassemble|assembly|爆炸图|分解|组装|拆解
+exploded|exploded view|exploded|disassemble|assembly|爆炸图|分解|组装|拆解|disassembled|reassemble|disassembly|reassembly|separated parts|拆开|零件|分解图
 fabric|fabric|textile|silk|cloth|面料|布料|丝绸
 family|family|homecoming|家庭|亲情|家人
 fantasy|fantasy|magic|奇幻|魔法
-feature|feature|technical|how it works|explainer|explain|功能|原理|讲解|科普
+feature|feature|technical|how it works|explainer|explain|功能|原理|讲解|科普|specifications|specs|technical details|参数|规格|性能演示
 fitness|fitness|workout|training|健身|训练
 fog|mist|fog|foggy|haze|condensation|雾|凝露|水珠
 fold|fold|折起|folds|folding|bend|folded|折叠|翻转|弯折
 found|found footage|伪纪录片
 gentle|gentle|tender|soft|温柔|柔和
-glass|glass|glassy|玻璃
+glass|glass|glassy|玻璃|frosted glass|磨砂玻璃
 growth|growth|growing|grows|grow|bloom|成长|生长|绽放
 handheld|handheld|hand held|手持|晃动
 light|lighting|light|光影|灯光|光线
@@ -92,8 +92,8 @@ nostalgic|nostalgic|nostalgia|childhood|memory|怀旧|童年|记忆|回忆
 orbit|orbit|orbiting|orbital|轨道|环绕
 performance|performance|performing|演出|表演
 playful|playful|funny|humour|humor|comedy|comedic|comic|俏皮|幽默|搞笑|喜剧|趣味
-pour|pour|pouring|pours|drip|倾倒|注入|冲泡|倒入
-pov|pov|first person|point of view|第一人称|主观镜头
+pour|pour|pouring|pours|drip|倾倒|注入|冲泡|倒入|drips|trickle|trickles|涓流|滴落
+pov|pov|first person|point of view|第一人称|主观镜头|first person perspective|第一视角
 premium|premium|luxury|luxurious|high end|elegant|expensive|高级|奢华|高端|奢侈|优雅
 problem|problem|solution|pain point|问题|解决|痛点
 rain|rain|raining|rainy|wet|drizzle|rainfall|雨|湿润|潮湿
@@ -115,7 +115,7 @@ streetwear|streetwear|潮牌|潮流
 studio|studio|seamless|棚拍|摄影棚|影棚
 summer|summer|sunny|noon|夏日|夏天|正午
 suspense|suspense|suspenseful|mystery|悬疑|悬念|神秘
-tactile|tactile|touch|触感|触觉
+tactile|tactile|touch|触感|触觉|fingertip|tracing a finger|手感|指尖触碰
 tension|tension|tense|紧张
 texture|texture|textured|textures|质地|纹理|质感
 turntable|turntable|spin|rotation|rotating|rotate|360|旋转|转台
@@ -124,6 +124,26 @@ ugc|ugc|selfie|user generated|authentic|自拍|素人|用户分享
 vlog|vlog|video diary|视频日记|日常记录
 warm|warm|golden hour|温暖|暖色|暖光
 whip|whip|whip pan|甩镜|甩动
+absorb|absorb|absorbs|absorption|soak in|soaks in|渗入|吸收|吸进去
+bloom|coffee bloom|blooming coffee|coffee grounds|coffee bed|ground coffee|咖啡粉|闷蒸|粉层
+clutter|clutter|cluttered|messy|tidy up|declutter|杂乱|凌乱|收拾|整理桌面
+concrete|concrete|pavement|asphalt|水泥地|混凝土|柏油路
+desert|desert|sand dunes|hard sunlight|沙漠|沙丘|烈日
+drawer|drawer|sliding box|抽屉|抽拉盒
+foam|foam insert|foam cradle|foam cutout|protective foam|泡棉|海绵内衬
+garden|conservatory|greenhouse|glasshouse|greenery|温室|花房|绿植
+greenscreen|green screen|chroma key|绿幕|绿屏
+heels|cracked heels|dry heels|heel balm|脚后跟|足跟|脚跟
+library|library|bookshelf|bookcase|reading room|study room|图书馆|书架|书房|阅览室
+marble|marble|stone slab|granite|大理石|石板|花岗岩
+mud|mud|muddy|caked in dirt|泥巴|泥浆|泥泞|泥点
+package|packaging|gift box|gift wrap|product box|包装盒|礼盒|外包装
+scuff|scuffed|scuffs|scuff marks|worn soles|worn out|擦痕|磨损|破旧
+stairs|stairs|steps outside|staircase|stairway|楼梯|台阶
+streak|light streaks|streak of light|stripe of light|strip of light|light sweeps|一道光|光带|扫光
+thermal|temperature|thermal|degrees celsius|temperature gauge|温度|温控|热成像
+tissue|tissue paper|tissue wrap|tissue|wrapping paper|薄纸|包装纸|拷贝纸
+wax|candle wax|wax|wax seal|蜡封|蜡面|蜡油
 # Subject requirements used only for exclusions.
 people|people|person|humans|human|models|performers|actors|characters|人像|人物|真人|人影|模特|演员|出镜|入镜|出现人|拍人
 faces|face|faces|露脸|正脸|面孔|人脸|脸部|面部
