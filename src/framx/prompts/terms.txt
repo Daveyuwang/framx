@@ -40,7 +40,7 @@ screen|screen recording|screen capture|screencast|software demo|app demo|ui walk
 shoe|shoe|shoes|sneakers|sneaker|footwear|trainer|trainers|球鞋|跑鞋|鞋子|运动鞋|鞋底|鞋履|sole of the shoe|running sole|midsoles|midsole|鞋面|鞋帮|板鞋|训练鞋|运动球鞋|中底
 skincare|skincare|skin care|serum|moisturizer|cosmetics|face cream|护肤|精华液|精华瓶|面霜|化妆品|瓶精华|面部精华|补水精华|精华露|精华水|精华乳|hydrating cream|lotion|face serum|facial oil|精华油|乳液|保湿霜
 space|spacecraft|outer space|moon|moonlit planet|月亮|space|spaceship|rocket|satellite|satellites|astronaut|asteroid|galaxy|planet|planetary|lunar|cosmos|nebula|earth orbit|太空|航天|飞船|卫星|宇航|火箭|星球|星空|星系|宇宙|行星|月球|星云
-sports|sport|sports|athlete|athletics|athletic|basketball|football|soccer|skateboard|surfing|sprint|tennis|足球|篮球|网球|运动员|体育|运动广告|冲刺|冲浪|滑板|cyclist|cyclists|cycling|bmx|skateboarder|sprinter|gymnast|自行车手|骑手冲线|骑行|体操
+sports|sport|sports|athlete|athletics|athletic|basketball|football|soccer|skateboard|surfing|sprint|tennis|足球|篮球|网球|运动员|体育|运动广告|冲刺|冲浪|滑板|cyclist|cyclists|cycling|bmx|skateboarder|sprinter|gymnast|自行车手|骑手冲线|骑行|体操|投篮|扣篮|上篮|滑雪|跑酷|跳高|跳远|射门|灌篮|slam dunk|dunk|jump shot|skiing|parkour|pole vault|figure skating
 street|street|streets|streetscape|boulevard|alley|avenue|street scene|街头|街道|街景|小巷|巷子|街角|马路
 supplement|nutrition supplement|supplements|营养补剂|膳食补充剂|supplement|vitamins|营养品|补充剂
 timelapse|timelapse|time lapse|hyperlapse|time compression|延时|缩时|缩時|时光流逝|斗转星移
@@ -106,7 +106,7 @@ scale|scale|vast|massive|vastness|巨大|尺度|辽阔|宏大
 scenic|scenic|panoramic|壮阔|风光
 scifi|sci fi|science fiction|科幻
 slow|slow|slowly|unhurried|lingering|缓慢|慢节奏|舒缓
-slowmo|slow mo|slowmo|slow motion|slo mo|slo mo shot|慢动作|慢镜头|升格
+slowmo|slow mo|slowmo|slow motion|slo mo|slo mo shot|慢动作|慢镜头|升格|慢放|放慢动作|动作放慢
 speed|speed|fast|racing|rapid|dynamic|速度|快速|疾驰|飞驰|动感
 split|split screen|side by side|分屏|并排
 steam|steam|steaming|vapour|vapor|蒸汽|热气|水汽

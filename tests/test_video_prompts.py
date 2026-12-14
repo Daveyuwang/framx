@@ -331,6 +331,11 @@ assert "framx.prompts" not in sys.modules
             return out.getvalue()
 
         plan = json.loads(call("--length", "8", "--shape", "1:1", "--purpose", "Training", "--json"))
+        self.assertNotIn("brief", plan)
+        self.assertNotIn("enhanced", plan)
+        for item in plan["matches"]:
+            self.assertTrue(item["url"])
+            self.assertNotEqual(item.get("source"), item["url"])
         self.assertIn("No music.", plan["directions"])
         self.assertEqual(plan["selected"], "mono")
         self.assertEqual(plan["beats"], [])

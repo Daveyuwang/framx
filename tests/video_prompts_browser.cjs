@@ -144,6 +144,10 @@ with tempfile.TemporaryDirectory() as folder:
         await panel.getByText(/前景不动/).first().waitFor();
         assert.equal(requests,beforeTyping+1);
         assert.deepEqual(await submit(),{...baseline, length:6, size:"1080x1920", want:"巴黎街景"});
+        await brief.fill("夜".repeat(16001));
+        await panel.getByText(/16,000 characters/).waitFor();
+        assert.equal(requests,beforeTyping+1);
+        assert.ok(await button("Make the clip").isEnabled());
         // Only the latest brief can publish its response.
         let release;
         const wait = new Promise(r=>release=r);

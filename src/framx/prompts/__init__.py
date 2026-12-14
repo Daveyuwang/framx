@@ -208,7 +208,7 @@ def report(result, *, compact=False):
         return result["message"] + (" " + result["question"] if "question" in result else "")
     if compact:
         lines = [f"{m['id']}  {m['idea']}" for m in result["matches"]]
-        lines.insert(1, format_beats(result))
+        lines.insert(1, format_beats(dict(result, directions=_extra_directions(result))))
         return "\n".join(filter(None, lines))
     if result.get("lang") == "zh":
         return chinese.report(result, format_beats(result))

@@ -104,7 +104,7 @@ def _terms(clause):
 
 _NEGATIVE = re.compile(
     r"\b(?:do not|don't|doesn't|no(?! (?:more|less|longer|shorter) than \d)|not|without|exclude|avoid|skip|never|remove|excluding|instead of|except)\b"
-    r"|不要|避免|禁止|不需要|不能|不加|不带|不拍|不露|不让|不出镜|不入镜|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用"
+    r"|不要|避免|禁止|不需要|不想要|不能|不加|不带|不拍|不露|不让|不出镜|不入镜|没有|不用|无(?!人机|线|限|边|尽|穷)|去掉|不出现|不使用"
     r"|(?<![特分区识差告个级性])别(?!的)"
 )
 _CLAUSE = re.compile(r"[.,;:!?，。；：！？\n]|(?:\b(?:but|instead use|with|then|featuring|showing)\b|但是|而是|改成|只要)")
@@ -123,8 +123,8 @@ _EN_MODIFIER = re.compile(r"\b(?:no|without) (?:people|faces|hands|music|sound|a
 _NEGATIVE_LIST = re.compile(
     r"\b(?:no|without|avoid|exclude|skip) (?:[a-z]+(?: [a-z]+){0,2}, *){1,12}"
     r"(?:[a-z]+(?: [a-z]+){0,2} )?(?:or|nor|and) (?=[a-z])")
-_POSTFIX = re.compile(r"(?:不要|不许|不能|禁止|不准|别)(?:出现|入镜|出镜|拍到|露出)"
-                      r"(?:在(?:画面|镜头|视频)(?:中|里|内))?$|不要$|\b(?:are|is) (?:off limits|not allowed|forbidden)$")
+_POSTFIX = re.compile(r"(?:不要|不许|不能|禁止|不准|不想|别)(?:出现|入镜|出镜|拍到|露出)"
+                      r"(?:在(?:画面|镜头|视频)(?:中|里|内))?$|(?:不要|不想要|不需要|都不拍|都去掉)$|\b(?:are|is) (?:off limits|not allowed|forbidden)$")
 # These common English homonyms are editing instructions, not subjects.
 _AMBIGUOUS = re.compile(r"\b(?:negative|white|empty|blank|more|some|breathing|colour|color|parking|office) space\b"
                         r"|\bspace between\b(?=.{0,32}\b(?:lines|words|headings|letters|titles|captions|paragraphs)\b)"

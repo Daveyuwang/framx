@@ -3,21 +3,22 @@ import re
 import unicodedata
 
 _OPTOUT = re.compile(
-    r"\b(?:no|skip|without|avoid|ignore|disable|(?:don't|do not|never) (?:use|add|search for|look up|fetch|find|suggest|include|offer|give me|show me)) "
-    r"(?:(?:any|all|outside|external|shot|video|prompt|more|extra|additional|other|the|our|your|local|saved|ai) )*(?:references?|refs?|examples?|suggestions?|templates?|prompts?)\b"
+    r"\b(?:no|skip|without|avoid|ignore|disable|(?:don't|do not|never) (?:use|add|search for|look up|look for|fetch|find|suggest|include|offer|give me|show me)) "
+    r"(?:(?:any|all|outside|external|shot|video|prompt|more|extra|additional|other|the|our|your|local|saved|ai) )*(?:references?|refs?|examples?|suggestions?|templates?|prompts?|inspiration|shot ideas?)\b"
     r"|\b(?:don't|do not|never) (?:rewrite|improve|enhance|change|expand|modify) (?:(?:the|my|this|original) )*(?:brief|prompt|description)\b"
     r"|\b(?:keep|leave) (?:my |the )?(?:original )?(?:prompt|brief|description) (?:as is|alone|unchanged|verbatim|intact)\b"
-    r"|\b(?:use only my|stick to my) (?:brief|prompt|references?)\b"
-    r"|(?:不用|不加|不要|无需|别|禁止|不使用|不需要|跳过|不看|不必)(?:再|任何|额外|外部|视频|其他|新的|加|找|给我|使用|用|引入|推荐|加上|借鉴|检索|套用|套|举)*(?:参考|示例|样例|例子|范例|模板|提示词|建议|灵感)"
+    r"|\b(?:use only my|stick to my|follow only my) (?:brief|prompt|references?)\b"
+    r"|(?:不用|不加|不要|无需|别|禁止|不使用|不需要|跳过|不看|不必)(?:再|任何|额外|外部|视频|其他|新的|加|找|给我|使用|用|引入|推荐|加上|借鉴|检索|套|举|提供|搜索)*(?:参考|示例|样例|例子|范例|模板|提示词|建议|灵感)"
     r"|(?:不要|别|不用|无需|禁止)(?:帮我|再|用|使用)?(?:润色|改写|增强|扩写|修改提示词| *video prompts?)"
     r"|只(?:用|按)(?:我的|我给的|我自己的|原始)(?:描述|说明|提示词|要求|参考)|(?:保持|保留)(?:我的|原始)?(?:描述|提示词)(?:不变|原样)"
 )
 _EDIT = re.compile(
     r"\b(?:fix|correct|replace|rename|translate|remove|delete|update|retime|sync|change|adjust|edit|trim|shorten|crop|mute|export|transcribe)\b"
-    r".{0,48}\b(?:a name|name|typo|title|word|spelling|captions?|subtitles?|transcript|timecode|voiceover|audio|volume|logo|file|footage|clip|recording)\b"
+    r".{0,48}\b(?:a name|name|typo|title|word|spelling|captions?|subtitles?|transcript|timecode|voiceover|audio|volume|logo|file|footage|clips?|recordings?|existing shots?|recorded shots?)\b"
     r"|\b(?:only|just) (?:trim|cut|crop|export|replace|rename|fix|mute|correct|edit)\b"
     r"|\b(?:cut|trim|remove|transcribe|export|mute|crop)\b.{0,25}\b(?:from|out of|my|existing|recorded|section|segment)\b"
     r"|(?:剪掉|剪去|删除|导出|转码|截掉|裁掉|截取|压缩|静音处理).{0,48}(?:段|画面|片段|视频|文件|录音|录像|镜头)"
+    r"|\b(?:shorten|trim|crop|slow down|speed up|lengthen)\b.{0,32}\b(?:shots?|scenes?|videos?|intro|outro)\b"
     r"|\b(?:cut out|cut off|trim out|copy my|re export|use my existing)\b"
     r"|\b(?:colou?r grade|stabili[sz]e|transcode|denoise|upscale|reframe|brighten|darken|sharpen|retouch)\b.{0,48}\b(?:file|footage|clip|video|recording)\b"
     r"|\b(?:take|strip|pull|cut|filter)\b.{0,35}\b(?:audio|music|sound|noise|vocals?|voiceover|captions?)\b.{0,12}\b(?:from|out|off)\b"

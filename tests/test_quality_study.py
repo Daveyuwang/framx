@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
-from eval.quality import ballot, lookup, score, study, tally
+from eval.quality import ballot, lookup, retrieval, score, study, tally
 
 
 def records():
@@ -50,6 +50,14 @@ def primary(data):
 
 
 class QualityStudy(TestCase):
+    def test_equal_totals_do_not_hide_individual_search_regressions(self):
+        cases = [("a", {"a"}), ("b", {"b"}), ("c", set()), ("d", set())]
+        result = retrieval.compare(cases, dict(preview=[["a"], ["c"], [], ["d"]],
+                                               candidate=[["b", "a"], ["b"], ["c"], []]))
+        self.assertEqual(result["lost_vs_preview"], {"first": [1], "either": [], "skip": [3]})
+        with self.assertRaises(ValueError):
+            retrieval.outcomes(cases, [["a"]])
+
     def test_published_counts_survive_offline_replay(self):
         summary = score.replay(score.RESULTS)
         self.assertEqual(summary["eligible"], ["astra", "opus"])
@@ -60,7 +68,7 @@ class QualityStudy(TestCase):
         self.assertEqual(summary["selection"]["opus"]["counts"], {"WW": 2, "retained": 9, "incomplete": 1})
 
     def test_local_lookup_keeps_coverage_and_abstains(self):
-        for name, sizes in (("lookup", (24, 16)), ("stress", (20, 20))):
+        for name, sizes in (("lookup", (24, 16)), ("stress", (20, 20)), ("transfer", (20, 20))):
             data = lookup.evaluate(name)
             self.assertEqual((data["queries"], data["skip"]), sizes)
             for row in data["results"]:

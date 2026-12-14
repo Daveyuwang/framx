@@ -303,12 +303,12 @@ def _fits_default(purpose: str | None, d: dict) -> bool:
 def defaults(purpose: str | None = None, *, prof=None) -> dict:
     """Per typed setting, the kept default that fits this purpose: one kept for a related purpose, or for none;
     the most related first, then the newest. The length is the median the user kept for the closest group."""
-    out, prof = {}, (profile() if prof is None else prof)["defaults"]
+    out, saved = {}, (profile() if prof is None else prof)["defaults"]
     for field in TYPED[:-1]:  # all but the length
-        cands = [d for d in prof if d["field"] == field and _fits_default(purpose, d)]
+        cands = [d for d in saved if d["field"] == field and _fits_default(purpose, d)]
         if cands:
             out[field] = max(cands, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
-    lengths = [d for d in prof if d["field"] == "length" and _fits_default(purpose, d)]
+    lengths = [d for d in saved if d["field"] == "length" and _fits_default(purpose, d)]
     said = [d for d in lengths if d.get("from") == "answer"]
     if said:  # the length the user asked for, over the lengths they happened to keep
         out["length"] = max(said, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]

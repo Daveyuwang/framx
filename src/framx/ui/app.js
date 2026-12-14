@@ -246,6 +246,10 @@ function shotIdeas(form, isCurrent) {
     if (!visible()) return;
     cancel();
     const { want, length, size, purpose } = form;
+    if (want.length > 16000 && Array.from(want).length > 16000) {
+      content.append(h("p", { class: "hint" }, "Shot ideas work with up to 16,000 characters. You can still make your clip."));
+      return;
+    }
     if (!want.trim() || !(+length >= 5 && +length <= 600)) {
       content.append(h("p", { class: "hint" }, !want.trim()
         ? "Describe a subject and what changes to find local shot ideas." : "Choose a length from 5 to 600 seconds."));

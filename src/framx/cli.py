@@ -233,7 +233,7 @@ def main():
     vp.add_argument("--purpose", help="respect saved editing rules for this audience")
     view = vp.add_mutually_exclusive_group()
     view.add_argument("--details", action="store_true", help="include checks, credits and source links")
-    view.add_argument("--json", action="store_true")
+    view.add_argument("--json", action="store_true", help="return structured matches without repeating the brief")
     view.add_argument("--prompt", action="store_true", help="print the portable draft without source links")
     sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
     sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
@@ -380,7 +380,12 @@ def main():
             from . import prompts
             result = prompts.lookup(a.brief, a.length, a.shape, pick=a.pick, purpose=a.purpose, timing=a.timing)
             if a.json:
-                print(json.dumps(dict(result, enhanced=prompts.enhanced(result)), indent=1, ensure_ascii=False))
+                # The caller has the original wording. Only --prompt returns it.
+                result.pop("brief")
+                for match in result["matches"]:
+                    if match["source"] == match["url"]:
+                        match.pop("source")
+                print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
             else:
                 print(prompts.enhanced(result) if a.prompt else prompts.report(result, compact=not (a.details or a.pick)))
         elif a.cmd == "skill":

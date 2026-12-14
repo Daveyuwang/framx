@@ -48,16 +48,17 @@ def requests(data):
             if mode == "proposal" and sources:
                 continue
             out = ["/work/a.mp4", "/work/b.mp4"] if mode == "variants" else "/work/out.mp4"
+            original = {"video_prompt": "off"} if data["preview"] and not sources else {}
             m = runs.new_run("codex", sources[0] if sources else None, task["brief"],
                              "Portfolio" if mode == "variants" else None, task["length"], size, out,
-                             more=sources[1:], propose=mode == "proposal").meta
+                             more=sources[1:], propose=mode == "proposal", **original).meta
             cases[f"{key}/{mode}"] = m
 
     def read():
         return dict(first={key: runs.first_prompt(m) for key, m in cases.items()},
                     revision={key: runs.change_prompt(m, "Keep the last frame.") for key, m in cases.items()},
                     discovery={key: creative.report(creative.discover(t["brief"])) for key, t in data["tasks"].items()})
-    return read
+    return read, cases
 
 
 def preview(data):
@@ -92,6 +93,8 @@ def preview(data):
         samples = [timed(lambda: send(q)) for _ in range(20) for q in hits]
         long = "A Parisian city street. " + "A tram shimmers in the rain. " * 512
         long_body = send(long)
+        cli_json = subprocess.check_output([*python, setup + "from framx.cli import main;main()",
+                                            "video-prompts", long, "--json"])
         if not all(json.loads(body)["choices"] for body, _ in samples) or len(json.loads(long_body)["choices"]) != 2:
             raise ValueError("Unexpected empty or missing suggestion")
         browser = {}
@@ -105,11 +108,22 @@ def preview(data):
         instance.server.server_close()
     return dict(first_ms=stats(first), warm_ms=stats(lookups), cli_ms=stats(cold), messages=messages, chrome_ms=browser,
                 http_ms=stats([elapsed for _, elapsed in samples]), bytes=stats([len(b) for b, _ in samples]),
-                long_chars=len(long), long_bytes=len(long_body),
+                long_chars=len(long), long_bytes=len(long_body), long_json_bytes=len(cli_json),
                 ids=[[m["id"] for m in prompts.search(q)["matches"]] for q in queries])
 
 
-def delivery():
+def decode(command, *args):
+    total, digest = 0, hashlib.sha256()
+    with subprocess.Popen([*command, *args, "-"], stdout=subprocess.PIPE) as proc:
+        for block in iter(lambda: proc.stdout.read(1 << 20), b""):
+            digest.update(block)
+            total += len(block)
+        if proc.wait() or not total:
+            raise ValueError("Could not decode the whole export")
+    return total, digest.hexdigest()
+
+
+def delivery(exports):
     """Three fresh exports, plus a broken music join to check that the gate is live."""
     from framx import capcheck, media, render
     from tests.helpers import make_music, make_video
@@ -121,22 +135,30 @@ def delivery():
     title = dict(cut, overlays=[dict(text="The turn", start=1.2, end=2.9)])
     timelines = dict(original=cut, vertical=turn, title=dict(title, audio=[dict(bed, fade_out=.5)]),
                      broken=dict(title, audio=[bed]))
+    for key, path in exports.items():
+        timelines[key] = dict(size="960x540", fps=24, captions=False, video=[{"source": path, "in": 0, "out": 6}])
     result = {}
     for name, timeline in timelines.items():
         output = Path.cwd() / f"{name}.mp4"
         render.render_timeline(timeline, output, use_defaults=False)
-        report = capcheck.check_text(str(output), use_cloud=False)
-        ready = report.startswith("READY")
-        if ready != (name != "broken") or (not ready and "between bar lines" not in report):
-            raise ValueError(f"Unexpected check for {name}\n{report}")
+        report = capcheck.check_video(str(output), use_cloud=False)
+        issues = [f["kind"] for f in report["findings"]]
+        expected = ["music_off_bar"] if name == "broken" else []
+        if name not in exports and issues != expected:
+            raise ValueError(f"Unexpected check for {name}: {issues}")
         info = media.probe(output)
-        decode = [media.ffmpeg(), "-v", "error", "-i", str(output)]
-        rgb = subprocess.check_output([*decode, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
-        pcm = subprocess.check_output([*decode, "-ac", "2", "-ar", "48000", "-f", "s16le", "-"])
-        if len(rgb) != 72 * info["width"] * info["height"] * 3 or not pcm or not any(pcm):
-            raise ValueError("Incomplete footage or silent audio")
-        result[name] = dict(ready=ready, frames=72, stereo_samples=len(pcm)//4, media=info,
-                            rgb_sha256=hashlib.sha256(rgb).hexdigest(), pcm_sha256=hashlib.sha256(pcm).hexdigest())
+        ffmpeg = [media.ffmpeg(), "-v", "error", "-xerror", "-i", str(output)]
+        rgb, picture = decode(ffmpeg, "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo")
+        pcm, audio = decode(ffmpeg, "-ac", "2", "-ar", "48000", "-f", "s16le")
+        seconds = 6 if name in exports else 3
+        if (rgb != 24 * seconds * info["width"] * info["height"] * 3 or info["fps"] != 24
+                or abs(pcm//4 - 48000 * seconds) > 1024 or info["duration"] != seconds):
+            raise ValueError(f"Unexpected length, frame rate or missing frames in {name}")
+        silent = audio == hashlib.sha256(bytes(pcm)).hexdigest()
+        if silent != (name in exports):
+            raise ValueError(f"Unexpected silence or sound in {name}")
+        result[name] = dict(ready=not issues, issues=issues, frames=24*seconds, stereo_samples=pcm//4, silent=silent,
+                            media=info, rgb_sha256=picture, pcm_sha256=audio)
     return result
 
 
@@ -147,34 +169,62 @@ def sample(data):
             del os.environ[key]
     os.environ.update(FRAMX_DATA=str(Path.cwd() / "data"), FRAMX_CACHE=str(Path.cwd() / "cache"),
                       FRAMX_NONINTERACTIVE="1", HF_HUB_OFFLINE="1")
-    from framx import runs
+    from framx import creative, runs
     os.environ["FRAMX_DISABLED_TOOLS"] = ",".join(runs.LOOP)
+    if data.get("mode") == "interactive":
+        del os.environ["FRAMX_NONINTERACTIVE"], os.environ["FRAMX_DISABLED_TOOLS"]
+    if data.get("mode") == "generator":
+        os.environ["FRAMX_GEN_API_KEY"] = "dummy"  # List tools only. Never call generate.
     ctx = asyncio.run(context())
-    read = requests(data)
+    if "mode" in data:
+        return ctx
+    read, cases = requests(data)
     before = read()
     result = dict(context=ctx, loaded="framx.prompts" in sys.modules, requests=before)
+    result["assembly_ms"] = {
+        label: stats([timed(lambda: runs.first_prompt(m))[1] for _ in range(10)
+                      for m in cases.values() if bool(m["video"]) == source])
+        for label, source in (("footage", True), ("description", False))
+    }
     if data["search"]:
         result["search"] = preview(data)
     if data["check"]:
         if before != read():
             raise ValueError("Preview changed production input")
-        result["delivery"] = delivery()
+        for key, expected in data["examples"].items():
+            example = creative.discover(data["tasks"][key]["brief"]).get("example")
+            if example != expected:
+                raise ValueError(f"The frozen base brief changed at {key}")
+        result["delivery"] = delivery(data["exports"])
     return result
 
 
-def run(candidate, browser=False):
+def run(candidate, browser=False, exports=None):
     import tiktoken
     from eval.agent_bench import TASKS
-    from . import lookup, study
+    from . import lookup, score, study
     plan = study.inputs()  # validates all 60 locked experimental inputs
     tasks = {k: dict(brief=v["brief"], sources=[], size=[1920, 1080], length=6) for k, v in plan["cases"].items()}
     tasks.update(TASKS)
+    trial = score.read(score.RESULTS / "trial.json")
+    files = {}
+    for key in plan["cases"]:
+        name = f"{key}-base"
+        if study.digest(study.author_prompt(plan, key, "base")) != trial["art"][name]["prompt_sha256"]:
+            raise ValueError(f"Unexpected author input for {key}")
+        if exports and not trial["checks"][name]["failure"]:
+            path = exports.resolve() / f"{name}.mp4"
+            if study.digest(path.read_bytes()) != trial["checks"][name]["sha256"]:
+                raise ValueError(f"Not the archived export for {key}")
+            files[name] = str(path)
     queries = list(lookup.queries())
-    data = dict(tasks=tasks, queries=[q for q, _ in queries], hits=[q for q, allowed in queries if allowed], browser=browser)
+    data = dict(tasks=tasks, queries=[q for q, _ in queries], hits=[q for q, allowed in queries if allowed],
+                browser=browser, exports=files, examples={k: v["old"] for k, v in plan["cases"].items()})
     command = "from eval.quality.isolation import sample;print(json.dumps(sample(data)))"
 
     def worker(rev):
-        return study._archived(rev, command, dict(data, search=rev != study.LEGACY, check=rev != PREVIEW))
+        return study._archived(rev, command, dict(data, search=rev != study.LEGACY, check=rev != PREVIEW,
+                                                  preview=rev == PREVIEW))
 
     base, previous, current = map(worker, (study.LEGACY, PREVIEW, candidate))
     for key in ("context", "requests", "delivery"):
@@ -183,13 +233,20 @@ def run(candidate, browser=False):
                 raise ValueError(f"0.8.3 differed at {key}/{name}")
     if current["loaded"] or previous["search"]["ids"] != current["search"]["ids"]:
         raise ValueError("Unexpected catalogue load or different matches")
+    modes = {}
+    for mode in ("interactive", "generator"):
+        old, new = (study._archived(ref, command, dict(mode=mode)) for ref in (study.LEGACY, candidate))
+        if old != new:
+            raise ValueError(f"MCP context differs for {mode}")
+        modes[mode] = len(json.loads(new["tools"]))
     enc = tiktoken.get_encoding("o200k_base")
 
     def tokens(text):
         return len(enc.encode_ordinary(text))
 
     def profile(row):
-        out = dict(default_catalogue_loaded=row["loaded"], tools=len(json.loads(row["context"]["tools"])),
+        out = dict(loaded_after_discovery=row["loaded"], assembly_ms=row["assembly_ms"],
+                   tools=len(json.loads(row["context"]["tools"])),
                    tokens={k: tokens(v) for k, v in row["context"].items()})
         if report := row.get("search"):
             report.pop("ids")
@@ -198,6 +255,7 @@ def run(candidate, browser=False):
         return out
 
     return dict(revisions=dict(base=study.LEGACY, preview=PREVIEW, candidate=candidate),
+                unchanged_mcp_tool_counts=modes,
                 frozen_inputs=study.INPUT_SHA256, app_requests={k: len(v) for k, v in current["requests"].items()},
                 encoding=enc.name, base=profile(base), preview=profile(previous), candidate=profile(current),
                 delivery=current["delivery"])
@@ -207,6 +265,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", nargs="?", default="HEAD")
     parser.add_argument("--browser", action="store_true", help="also measure Chrome with Playwright")
+    parser.add_argument("--exports", type=Path, help="also re-export the original fingerprinted base films")
     args = parser.parse_args()
     revision = subprocess.check_output(["git", "rev-parse", "--verify", args.revision + "^{commit}"], text=True).strip()
-    print(json.dumps(run(revision, args.browser), indent=2, ensure_ascii=False))
+    print(json.dumps(run(revision, args.browser, args.exports), indent=2, ensure_ascii=False))
