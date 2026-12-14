@@ -3,7 +3,9 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from eval.quality.original_brief import ballots, score
+from eval.quality.ballot import arrange, fingerprint
+from eval.quality.original_brief import archive, ballots, score, watch
+from eval.quality.tally import tally
 from eval.quality.original_brief.films import HERE, SOURCES, read
 
 
@@ -43,6 +45,37 @@ class Evidence(unittest.TestCase):
         self.assertEqual(result["costs"]["brief"]["active"]["n"], 8)
         self.assertFalse(result["decision"]["gain"])
         self.assertGreater(primary["loss_upper_95_changed"], primary["loss_upper_95"])
+
+    def test_frozen_first_pass_and_archive(self):
+        root = score.RESULTS
+        with patch("subprocess.run", side_effect=AssertionError("Offline only")):
+            result = score.recount(root)
+            self.assertEqual(result, read(root / "scores.json"))
+            self.assertEqual(result["model_calls"], 227)
+            self.assertEqual(result["decision"], dict(gain=False, any_adverse=True, faster=True, cheaper=True))
+            self.assertEqual(result["comparisons"]["brief_vs_original"]["cases"]["t09"], "loss")
+            data = read(root / "archive.json")
+            self.assertEqual(archive.recount(data), read(root / "archive-scores.json"))
+            data["trials"]["departure-brief"]["movie"] = "changed"
+            with self.assertRaisesRegex(ValueError, "Changed input"):
+                archive.recount(data)
+
+    def test_viewers_can_vote_only_on_exact_changed_pairs(self):
+        versions = watch.movies()
+        self.assertEqual(set(versions), {"t01", "t03", "t04", "t08", "t09", "t10"})
+        keys = list(versions)
+        arms = watch.ARMS
+        row = dict(version=2, kind="human", arms=arms, overlap=False, seed=42,
+                   fingerprint=fingerprint(arms, versions), votes=[])
+        for case, swap in zip(keys, arrange(keys, row["seed"]), strict=True):
+            order = arms[::-1] if swap else arms
+            row["votes"].append(dict(case=case, display=order, choice="A", preferred=order[0]))
+        self.assertEqual(tally([row])["ballots"], 1)
+        with self.assertRaises(ValueError):
+            tally([row, row])
+        row["fingerprint"] = "changed"
+        with self.assertRaises(ValueError):
+            tally([row])
 
     def test_no_ballot_substitution(self):
         for change in ("missing", "wrong_goal", "order", "image", "tamper"):

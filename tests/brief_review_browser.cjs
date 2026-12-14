@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
             raise ValueError("Cancelled")
         return dict(choice="B", frame=72, risk=False, reason="The title clears before the subject crosses."), dict(seconds=1)
     review_agent.ask = answer
+    pending = []
     def make(run):
         run.set(status="working", turns=1)
         path = run.meta["output"]
@@ -34,11 +35,16 @@ with tempfile.TemporaryDirectory() as tmp:
             video=[{"source":str(src),"in":0,"out":6,"mute":True}],
             overlays=[dict(text="Morning",start=0,end=6,size=.08)]), path, use_defaults=False)
         run.emit("clip", output=path, id=runs.uid(path))
+        if "1440 dark" in run.meta["want"]:
+            pending.append(run)
+            return
         run.finish_turn("done",True,"Ready",secs=1)
     runs.start = make
     a=app.App()
     print(a.url("/new"))
-    sys.stdin.read()
+    for line in sys.stdin:
+        if line.strip() == "finish":
+            pending.pop().finish_turn("done",True,"Ready",secs=1)
     a.server.shutdown()
     for proposal in list(a.proposals.values()):
         proposal.close()
@@ -96,6 +102,13 @@ const fixture = spawn("python", ["-u", "-c", source], { stdio: ["pipe", "pipe", 
       };
       await start(goal);
       const compare = button("Compare cuts");
+      if (width === 1440) {
+        // Exercise a live event after the player is mounted, alongside the already-finished cases.
+        await page.waitForFunction(() => Array.from(document.querySelectorAll("video"))
+          .some(v => v.readyState >= 1 && Math.abs(v.duration - 6) < .1));
+        assert.equal(await compare.count(), 0);
+        fixture.stdin.write("finish\n");
+      }
       await compare.waitFor();
       assert.equal(await page.locator("dialog[open]").count(), 0);
       await fit("first-compare", ".first-cut-review");

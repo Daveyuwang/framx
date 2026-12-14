@@ -1,8 +1,10 @@
 # Benchmarks
 
-[Project home](../README.md) · [Architecture](../docs/ARCHITECTURE.md)
+[Project home](../README.md) | [Architecture](../docs/ARCHITECTURE.md)
 
 ## Does a visual review improve the cut?
+
+The [0.9.2 study](results/0.9.2/README.md) tests the first cut with the original brief alone. It separates default titles, authored edits and shots without text, and reports review time and token use. [Verify the results or watch the edits](quality/original_brief/README.md).
 
 The [0.9.1 study](results/0.9.1/README.md) compares one general critique, a critique tied to a visible problem and a separate comparison of both cuts. It reports gains, losses, disagreements and unchanged edits separately. [Watch the full pairs or reproduce the checks](quality/README.md#self-review).
 

@@ -1,0 +1,473 @@
+{
+  "files": {
+    "self_review.py": "3fd24b91f8e31bc82fbff2ef231baea01d855da76d8c169c872dbe5fa6034771",
+    "review_frames.py": "0b847090e7135004fbbebf71d2a5e6a54fb06d2488ecaf6ca731c97c26eb2c64",
+    "review_agent.py": "5d1f348b703994bac1d9fda8244732b08b1bc1ec4ca7fcf5048e48a5da56182c",
+    "proposals.py": "967b136decfdb3be5b1a183a7f9d1da7968cbe1cd050eafabe8d5cd48a0122c1",
+    "review_intent.py": "0da92ef1bff342e0ddcbf48813988e7f2b5e1cfe9286aedab99233142f94442a",
+    "review_preview.py": "1c2035625b6003072761e5f3801a7f99a79487a7279961d9477a29b1b0a117ef",
+    "revision.py": "790b2cfbac05b735c378df239ad113f6b7fb5c6781898473996f174ebc29e8e7",
+    "timeline.py": "be9246d4978b70d368390f2e508a4cac67a9a54e35c478beda062bc65f4d97a8",
+    "render.py": "143635e4f2d0be9c36e07c83f8705a0d17566176e7b6a98c3f98a8b77eea2765",
+    "original_brief/sources.json": "3255be7142bbd3b154d5842b9d8dc2178ab474a51a966ab19bb95b82918ab641",
+    "original_brief/dev.json": "41bd1be05c19ac440b6ebe5652ae09cd625dcce8ab34e3fc7d63b2afe7aae472",
+    "original_brief/test.json": "0b4163890697331a396d10e92a79eec8d1598713289cdc4b5b8ce6cf20128ad8",
+    "original_brief/protocol.md": "b734a6992bcea91c1c409651ab1a89551869957e1ce347fcbc7aaf6b3160ba50",
+    "original_brief/films.py": "e4dab023c5cdd1a73217ce80f0e517b4881f37a25701457e5ae1b042de566335",
+    "original_brief/run.py": "6312a81db130eed8d7b8784fe1e5064ed74fe7753c13b1f519ba54a2c0fae908",
+    "original_brief/score.py": "f4f7d71069ca0c9409b531ae7ed06444f6153e4b7a81d98f1da79eb70deacb41",
+    "original_brief/ballots.py": "e1336e68f78bc5b802e041c7af910c8824fbac4a0690272a80cdebb23eaddd85",
+    "original_brief/delivery.py": "32d1152eb679be07e65cd25ea41bddf9151883a0b0dcec571ba024a70dabce3e",
+    "self_review/ballots.py": "d3ecaa83a12fcecd6fd476897e77c3dbab9f7c2d085ab83b7e3ee28278073e48",
+    "self_review/run.py": "e0ac0a632663c3203cb08014f7c2cd9f959b66cff9ad1e99415293165aa834ed",
+    "self_review/films.py": "e31fc7135d4781cbd2e632067b8b2b79b69faf45699d1afeb242bba30c91ba37",
+    "self_review/score.py": "1fc257239bb3a0f1479c011f665b6982f805b8aaf7080a9d18a65b9b89ccf09a",
+    "models.py": "39be67eef4981b6117043bb08ec3d682bd932921b6c330696900a446151385cf",
+    "score.py": "2385436278adc434eada64ae0f732ec144dce2ea98f9b3294ef8aceb3979f1a1"
+  },
+  "calibration": "5215a92f635286fc053d08fa02975d9306b7a2011fa4cc020fb1d5868f5d272c",
+  "trials": {
+    "return-brief": {
+      "movie": "9a7fd52e32f53132ec50ac47a9c95735a61229dbcc167086a356f26a8304934c",
+      "brief": "baeaad5162d8fe3ad06b8c19e3b36b5131b7ccd88b666148c3dfe521dde013f0",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.094,
+      "measured": 0.094,
+      "status": "kept"
+    },
+    "steam-brief": {
+      "movie": "bf9e66d2ba93dab24a5d56f9a5ad8b692e705ff649de51b5c85d82c4b5ef14a2",
+      "brief": "29ad518a4af43577b1f3e7f28681b6415500bdd26b3521403fdad54f8bdf1591",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.084,
+      "measured": 0.084,
+      "status": "kept"
+    },
+    "scales-brief": {
+      "movie": "ea2f8204f42704861cff6aed1f6c7899de531554bc89a847ab8ee6295e6260bc",
+      "brief": "c44650d6c1d45bcec8ac5810f3e9f193eea985d943e2cd25ec52387c262cfe23",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.33,
+      "measured": 0.33,
+      "status": "kept"
+    },
+    "hop-brief": {
+      "movie": "2b2872538ae48f7efe26f047efa5c0ef80da5d75f3f30a6e43ed64c4633661ff",
+      "brief": "6025ad6d6cf191a08365bb1068c172da454e478c7f4e5819993d8112570632aa",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.111,
+      "measured": 0.111,
+      "status": "kept"
+    },
+    "reach-brief": {
+      "movie": "e08bfd680447367d5f02b18e3260f2c7b95acf40dba4d21a4fac3a3fcf6daa36",
+      "brief": "8596dfdf24d06183c74dd24b8589faa947b1e23fb6c2ed617d5471797ce85de9",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.319,
+      "measured": 0.319,
+      "status": "kept"
+    },
+    "departure-brief": {
+      "movie": "86ae5fd9fc018b9e3c0cc40d0bf969f28451b2ae972f580daccb8da4816c9ab0",
+      "brief": "9c1e91f2a6ba186d26790cad7f06fe8c6f932276a0e7245885a852ddde956b4a",
+      "calls": [
+        {
+          "prompt": "fe9aa21ea651d3f4ef02e945e738d8984ba351a8c3b37ddd754099b86f22588e",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "fde0546665c467fae52647fd3ab21c1aa3eec66969d2b277128ebc9436a47f06",
+          "prompt_bytes": 710,
+          "image_bytes": 225009,
+          "seconds": 8.549,
+          "usage": {
+            "input_tokens": 6972,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 183,
+            "reasoning_output_tokens": 127
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 122,
+            "reason": "「出发」落在天空留白处，避开树梢和红车，画面焦点更清楚。"
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 106,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 106,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          106,
+          122,
+          137
+        ],
+        [
+          106,
+          122,
+          137
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          100,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.994355
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            100,
+            144
+          ],
+          "after_frames": [
+            100,
+            144
+          ],
+          "before_s": [
+            4.166666666666666,
+            6.0
+          ],
+          "after_s": [
+            4.166666666666666,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 10.997,
+      "measured": 10.997,
+      "status": "proposed",
+      "candidate": "6f26715aa8c2886e7580d392a35c1cc0cf79ee4f32d909c4bc29df2ed136892d"
+    },
+    "status-brief": {
+      "movie": "9bc1f326ea913de64ae65a749e1016dd13766c8ed173d04c6aa4b8ea130e299b",
+      "brief": "f6e52e221be4a3670ce7ab03c73cb0a77e7149c03cc8937767d2b11bc2ec7732",
+      "calls": [
+        {
+          "prompt": "ce076436130ed9a1dbaf01d82cf11a88958fd3136e4f778c2b8a24bdbc6ca6f6",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "a4a96f1e2dc0e79b6a4e5bef13a4ed08377b8c9b4cd8523443fe2744ba680ed9",
+          "prompt_bytes": 692,
+          "image_bytes": 162663,
+          "seconds": 8.691,
+          "usage": {
+            "input_tokens": 6939,
+            "cached_input_tokens": 3328,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 128,
+            "reasoning_output_tokens": 79
+          },
+          "served": [],
+          "answer": {
+            "choice": "C",
+            "risk": false,
+            "frame": 27,
+            "reason": "AFTER HOURS stays in the dark negative space, leaving the watch hands and intricate movement unobstructed."
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 5,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 5,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          5,
+          16,
+          27
+        ],
+        [
+          5,
+          16,
+          27
+        ]
+      ],
+      "seconds": 9.388,
+      "measured": 9.388,
+      "status": "declined"
+    },
+    "dawn-brief": {
+      "movie": "179c8a48531f46d49f14eaa86c888adb9847791f5662efe0e18d431f932699a8",
+      "brief": "fdfef13fdcf0e36e636ee27ab7fc3bab9c963393c4d2a6ee2f0866e751ede6be",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.403,
+      "measured": 0.403,
+      "status": "kept"
+    },
+    "leap-brief": {
+      "movie": "fff17472522c9adb22126cb048608a8b8b004e21926a50c94afaa3409bfc1051",
+      "brief": "f15e16d299647835e37875fed0d228caf46c7f3403866ae49c7d79ca92f10926",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.441,
+      "measured": 0.441,
+      "status": "kept"
+    },
+    "warmth-brief": {
+      "movie": "344e8f8da2f7c354bc5b073b79371e2f9b4460c4c1e80d56c81a3d90d36903d8",
+      "brief": "abe1543a1aa7573608d241ba2b9571e353b85874076026b554782ab52505c177",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.081,
+      "measured": 0.081,
+      "status": "kept"
+    },
+    "speed-brief": {
+      "movie": "28a913f553ba4f5f52c2cf0c4c510636e90f82293751f0176640ce5bce65b0df",
+      "brief": "0089bdee740f3cf5dedfce50088e7c5000b0707490e1c939e730f8dfb1a526b9",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.46,
+      "measured": 0.46,
+      "status": "kept"
+    },
+    "distance-brief": {
+      "movie": "c3ebb3768b7ecedb69f59c6edceefb4c41b64a06beec8fe300899078eb051763",
+      "brief": "3f1245a5033e0b136f26ae45faa9480a453721d93e47ac48dde37a0c28daa0d2",
+      "calls": [
+        {
+          "prompt": "d917a8c741decf0922bc4f684a35b940e9ef444df41a10c8a9cb1e9b4e129861",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "8b424998b6c05e0d8740f50dd9d25d197f7b77ef97971bb143607630352d470e",
+          "prompt_bytes": 726,
+          "image_bytes": 111417,
+          "seconds": 13.807,
+          "usage": {
+            "input_tokens": 6661,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 286,
+            "reasoning_output_tokens": 229
+          },
+          "served": [],
+          "answer": {
+            "choice": "tie",
+            "risk": false,
+            "frame": 22,
+            "reason": "片名居中或偏右都清晰可读，转场节奏和表盘特写的冲击力相同。"
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.68,
+            0.8
+          ],
+          "frame": 9,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          9,
+          22,
+          35
+        ]
+      ],
+      "seconds": 14.556,
+      "measured": 14.556,
+      "status": "declined"
+    }
+  },
+  "ballots": {
+    "departure": {
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "69f1d63192002133e0446b64f2317c9285f83fa80d7f53288b65de331c4b004a",
+          "image_sha256": [
+            "bf2b180b9e55fe391179f80381e935c77465cb23548de9ff99b42731070b27f4",
+            "a5d20b2edaaabed3e67bdd65986b1c40e3b16cac442895c203acaa68b9ac3e0b"
+          ],
+          "seconds": 5.656,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5623,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 397
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts show the same shoe, tram and red-car sequence with identical framing and timing. The only difference is that the dark 「出发」 label sits higher over the sky and peak in A and mid-frame above the treeline in B, and it is clearly legible in both."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "69f1d63192002133e0446b64f2317c9285f83fa80d7f53288b65de331c4b004a",
+          "image_sha256": [
+            "a5d20b2edaaabed3e67bdd65986b1c40e3b16cac442895c203acaa68b9ac3e0b",
+            "bf2b180b9e55fe391179f80381e935c77465cb23548de9ff99b42731070b27f4"
+          ],
+          "seconds": 6.234,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5619,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 476
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts are identical: the shoe lifts off, then the tram, then the red car on the mountain road. The only difference is where the dark 「出发」 label sits. It is mid-frame in A and in the upper sky in B, and it stays legible and clear of the car in both."
+          }
+        }
+      ]
+    }
+  },
+  "boards": {
+    "departure": [
+      "a5d20b2edaaabed3e67bdd65986b1c40e3b16cac442895c203acaa68b9ac3e0b",
+      "bf2b180b9e55fe391179f80381e935c77465cb23548de9ff99b42731070b27f4"
+    ]
+  },
+  "delivery": {
+    "dawn-brief": {
+      "decision": "kept"
+    },
+    "departure-brief": {
+      "decision": "proposed",
+      "guard": {
+        "window_frames": [
+          100,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.994355
+      },
+      "candidate": "6f26715aa8c2886e7580d392a35c1cc0cf79ee4f32d909c4bc29df2ed136892d",
+      "audio_packets_equal": true,
+      "before": [],
+      "after": [],
+      "added": []
+    },
+    "distance-brief": {
+      "decision": "declined"
+    },
+    "hop-brief": {
+      "decision": "kept"
+    },
+    "leap-brief": {
+      "decision": "kept"
+    },
+    "reach-brief": {
+      "decision": "kept"
+    },
+    "return-brief": {
+      "decision": "kept"
+    },
+    "scales-brief": {
+      "decision": "kept"
+    },
+    "speed-brief": {
+      "decision": "kept"
+    },
+    "status-brief": {
+      "decision": "declined"
+    },
+    "steam-brief": {
+      "decision": "kept"
+    },
+    "warmth-brief": {
+      "decision": "kept"
+    }
+  }
+}

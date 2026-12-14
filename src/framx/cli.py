@@ -224,12 +224,12 @@ def main():
     ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
     ct.add_argument("--json", action="store_true")
     ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
-    sr = sub.add_parser("self-review", help="send a goal, edit details and sampled frames to your agent for one visual revision",
-                        description="Review a framx MP4. Sends the goal, shot and title details and sampled frames to "
-                                    "your chosen agent in up to two calls. The original stays in place.")
+    sr = sub.add_parser("self-review", help="review sampled frames with your agent and keep the original",
+                        description="Review a full-quality framx MP4. Choose the original brief or a new direction. "
+                                    "Only a verified alternative creates a separate MP4.")
     sr.add_argument("video")
     direction = sr.add_mutually_exclusive_group(required=True)
-    direction.add_argument("--goal", help="review against a specific direction, up to two calls")
+    direction.add_argument("--goal", help="send a new direction, edit details and sampled frames in up to two calls")
     direction.add_argument("--brief", help="reuse the original request, up to one call with the brief and sampled frames")
     sr.add_argument("--agent", choices=["claude", "codex"], required=True)
     sr.add_argument("--out", required=True, help="a new MP4 to create only if the edit passes review")
