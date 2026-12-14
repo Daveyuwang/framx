@@ -24,11 +24,21 @@ from .agent_settings import settings, settings_path as settings_path, update_set
 
 UI = Path(__file__).with_name("ui")
 ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+          "/video-prompts.js": "text/javascript; charset=utf-8",
           "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
           "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
           "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
           "/agents.svg": "image/svg+xml", "/inter.woff2": "font/woff2"}
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
+
+
+def scene_size(size, purpose, *, prof=None):
+    if size:
+        if size not in SHAPES[1:]:
+            raise ValueError("choose a shape for the new scene")
+        return size
+    default = feedback.defaults(purpose, prof=prof).get("size")
+    return default if default in SHAPES[1:] else "1920x1080"
 
 
 def videos_path() -> Path:
@@ -127,7 +137,8 @@ NAMING = threading.Lock()
 
 def output_for(video: str | None, purpose: str | None, count: int = 1) -> list[str]:
     """Where a run's clips go: one name, or for several candidates the same name with -a, -b and so on."""
-    folder = Path(settings()["clips"]).expanduser()
+    # The renderer reports resolved paths. Aliases must keep the same candidate order on reload.
+    folder = Path(settings()["clips"]).expanduser().resolve()
     stem = re.sub(r"[^\w-]+", "-", f"{Path(video).stem} {purpose or 'clip'}".lower()).strip("-")[:80] if video else "scene"
     taken = {o for m in runs.recent(200) for o in [m.get("output"), *(m.get("outputs") or [])]}  # not written yet
     tags = [""] if count == 1 else [f"-{chr(ord('a') + k)}" for k in range(count)]
@@ -550,6 +561,16 @@ def handler(app: App):
                 if sub == "thumb":
                     return self.reply(200, thumb(v["path"], min(30.0, v.get("duration", 10.0) * 0.1)), "image/jpeg")
                 return self.send_json(transcript(rid, words=query.get("words") == ["1"]))
+            if what == "video-prompts" and post and not rid:
+                from . import prompts
+                data = self.body()
+                purpose = " ".join(str(data.get("purpose") or "").split()) or None
+                # One snapshot per request. An audience's shape and rules must agree even during a save.
+                profile = feedback.profile()
+                size = scene_size(data.get("size"), purpose, prof=profile)
+                rules = feedback.brief_rules(purpose, prof=profile)
+                choices = prompts.preview(data.get("want"), data.get("length"), size, rules)
+                return self.reply(200, json.dumps(choices, ensure_ascii=False, separators=(",", ":")).encode())
             if what == "runs" and post and not rid:
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
@@ -768,6 +789,9 @@ def handler(app: App):
             return self.reply(404, b"not found", "text/plain")
 
         def new_run(self, b: dict) -> dict:
+            # Do not turn a stale preview tab into a paid run with different instructions.
+            if b.get("video_prompt") is not None or b.get("compare_prompt") or b.get("prompt_timing"):
+                raise ValueError("Video Prompts is preview-only. Reload New clip and review the description.")
             want = str(b.get("want") or "").strip()
             video = None
             if b.get("video") is not None:
@@ -790,11 +814,7 @@ def handler(app: App):
                 raise ValueError("give a length between 5 and 600 seconds")
             purpose = " ".join(str(b.get("purpose") or "").split()) or None
             if not video:
-                if size == "source":
-                    raise ValueError("choose a shape for the new scene")
-                if not size:
-                    default = feedback.defaults(purpose).get("size")
-                    size = default if default in SHAPES[1:] else "1920x1080"
+                size = scene_size(size, purpose)
             count = int(b.get("count") or 1)
             if not 1 <= count <= 5:
                 raise ValueError("ask for 1 to 5 clips")

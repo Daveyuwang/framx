@@ -599,7 +599,7 @@ class TestInit(IsolatedTestCase):
         r = doctor.run()
         by = {c["name"]: c for c in r["checks"]}
         self.assertTrue(by["MCP server"]["ok"], by["MCP server"])
-        self.assertRegex(by["MCP server"]["detail"], r"answered with 2[67] tools")
+        self.assertRegex(by["MCP server"]["detail"], r"answered with 2[78] tools")
         self.assertIn("2025-11-25", by["MCP server"]["detail"])
         self.assertIn("2026-07-28", by["MCP server"]["detail"])
         self.assertTrue(by["ffmpeg"]["ok"] and by["data folder"]["ok"] and by["cache folder"]["ok"])

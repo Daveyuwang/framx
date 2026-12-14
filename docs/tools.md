@@ -28,7 +28,34 @@ Read the check’s findings, correct the source words or edit, and render again 
 
 Run `framx creative-tools "a photorealistic Paris street"` for a short list of tools and references. `framx doctor --creative --json` includes the full optional inventory. Missing creative tools do not affect the ordinary doctor verdict. Set `FRAMX_BLENDER` or `FRAMX_HYTHON` to a specific executable to override discovery. The report distinguishes a missing or blocked executable, an available path and an unverified module or resource. Verify the selected interpreter, licence and cost before use. Discovery does not launch Blender or Houdini or fetch remote material.
 
-For a street scene, a product shot or a screen recording, the report can include one optional example from the project with a decision to try and a way to check it. The agent can use the suggestion offline. To omit examples and prompt collections, use `framx creative-tools --no-examples "Paris street"` or set `examples` to `false` in MCP `creative_tools`. Material sources and local tool checks remain available.
+Tool discovery can include one example. Omit it with `framx creative-tools --no-examples "Paris street"` or MCP `creative_tools(examples=false)`.
+
+## Video Prompts
+
+Look up a way to stage a new shot. framx searches on this Mac without a network request, generator key, model call or render. The app searches when you open **Video Prompts** while starting from a description. You can copy a draft. A preview stays out of the clip request unless you enter it in the description.
+
+```bash
+framx video-prompts "A rainy city street after dark"
+framx video-prompts "A rainy city street after dark" --pick cyberpunk-city
+framx video-prompts "巴黎街景，固定机位，不要配乐" --length 8 --shape 9:16 --timing --prompt
+```
+
+| What you need | CLI | Optional MCP tool |
+| --- | --- | --- |
+| Up to two short ideas and IDs | `video-prompts "…"` | `brief` |
+| One idea with its source and visual check | `--pick ID` | `pick` |
+| All matches with sources and checks | `--details` | Select an ID for each detail request |
+| A draft with your original words first | `--prompt` | `prompt_only=true` |
+| Optional three-part timing | `--timing` | `timing=true` |
+| Structured results without repeating your input | `--json` | Use the CLI |
+
+Use `--length` for 1 to 600 seconds and `--shape` for 16:9, 9:16, 4:5 or 1:1. Pass `--purpose` to include confirmed rules for an audience. MCP uses `length`, `shape` and `purpose`. A recognised timing cue takes priority over the suggested schedule. `--pick off --prompt` prints the original description. Review any draft for constraints the matcher missed.
+
+**MCP access.** In an interactive client that supports MCP prompts, invoke the `video_prompts` prompt to preview suggestions. For agent-initiated requests, add `--video-prompts` to the server command, as in `framx mcp --video-prompts`. The read-only tool stays out of the default tool list. `FRAMX_DISABLED_TOOLS=video_prompts` disables both MCP entry points.
+
+Search requires a relevant subject or form. Actions and visual details refine the ranking. A supplied reference, a request to skip examples or a correction to existing footage can leave you with no suggestions. For ordinary tool discovery, `creative_tools` retains the three earlier built-in examples and never queries this index.
+
+The local library contains three framx studies, 22 [short film templates](https://github.com/jnMetaCode/ai-shortfilm-prompts) and 52 [advertising examples](https://github.com/LichAmnesia/awesome-ad-video-prompts), adapted into shot decisions and checks. [Credits and licences](../src/framx/prompts/NOTICE.txt) and [pinned source entries](../src/framx/prompts/sources.json) ship with the package. A link opens the specific revision. The search never uploads the brief or reads an external prompt at runtime.
 
 ## Compare two deliveries
 
@@ -86,6 +113,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 
 | MCP tool | CLI | Returns |
 | --- | --- | --- |
+| `video_prompts` (opt-in) | `video-prompts` | [Look up a shot idea, source and check](#video-prompts). |
 | `creative_tools` | `creative-tools` | Local creation tools and optional reference leads for a brief. |
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
 | `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. `index_video` returns once the words and tagged shots are ready. The measurements and vectors follow; `shots` and `search` wait for them, and `framx index` exits once they are done. Use `--no-speech` for B-roll or `--language` to override detection. |

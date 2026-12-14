@@ -456,6 +456,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         // A run that makes several candidates opens the first; the others wait in the switcher.
         const several = (server.run?.outputs?.length || 0) > 1;
         if (several && server.clipId && ev.id !== server.clipId) break;
+        if (live && (dirty() || ui.busy)) break;
         server.clipId = ev.id;
         if (live) loadClip(ev.id, true);
         break;
@@ -471,7 +472,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         }
         server.convo.push({ type: "done", ok: ev.ok, text: ev.text, secs: ev.secs });
         if (ui.es) { ui.es.close(); ui.es = null; }
-        if (live && server.clipId) loadClip(server.clipId, true);
+        if (live && server.clipId && !dirty() && !ui.busy) loadClip(server.clipId, true);
         if (live && server.run?.status === "waiting") { ui.sideTab = "assistant"; ui.pane = "side"; }
         else if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
           : server.clipId ? "The clip is ready for review." : "The agent finished.");
@@ -487,16 +488,18 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function candidateSwitch() {
     if (server.candidates.length < 2) return null;
     const outputs = server.run?.outputs || [];
+    const paired = server.run?.compare_prompt && outputs.length === 2 && server.candidates.every(x => outputs.includes(x.output));
+    const name = letter => paired ? (letter === "A" ? "A Brief" : "B Idea") : `Clip ${letter}`;
     const letter = (x, k) => String.fromCharCode(65 + (outputs.includes(x.output) ? outputs.indexOf(x.output) : k));
     const list = server.candidates.map((x, k) => ({ ...x, letter: letter(x, k) })).sort((a, b) => a.letter.localeCompare(b.letter));
-    return h("div", { class: "seg candidates", role: "group", "aria-label": "Candidate clips" }, list.map((x) => h("button", {
+    return h("div", { class: paired ? "seg candidates paired" : "seg candidates", role: "group", "aria-label": "Candidate clips" }, list.map((x) => h("button", {
       type: "button", "aria-pressed": String(x.id === server.clipId), title: x.output.split("/").pop(),
       onclick: () => {
         if (x.id === server.clipId) return;
         if (dirty()) { toast("Save or discard your edits before you open another clip.", true); return; }
-        loadClip(x.id, true);
+        go(`#/clip/${x.id}`);
       },
-    }, `Clip ${x.letter}`)));
+    }, name(x.letter))));
   }
 
   function shownPicks() { return server.picks ? server.picks.slice(0, ui.shown ?? server.picks.length) : null; }
@@ -522,6 +525,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       const eid = window.__framxEid;
       const st = await api(`clips/${cid}${eid ? `?eid=${encodeURIComponent(eid)}` : ""}`);
       if (seq !== clipSeq || !shell.isConnected || !isCurrent()) return;
+      // A late clip or done event must never reset a draft edited while the request was in flight.
+      if (draw && (dirty() || ui.busy)) return;
       server.clip = st;
       server.clipId = cid;
       server.reviewing = !!st.reviewing;
@@ -1074,13 +1079,13 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else if (server.run?.status === "waiting") {
       box.append(h("h2", {}, "Waiting for your reply"), h("p", {}, "Reply in the Assistant panel to continue."));
     } else if (server.run?.status === "done") {
-      box.append(h("h2", {}, "No clip was made"), h("button", { onclick: retry }, icon("redo"), "Start again"));
+      box.append(h("h2", {}, "No clip was made"), retryButton());
     } else if (server.run?.status === "failed" || server.run?.status === "stopped") {
       const last = [...server.convo].reverse().find((x) => x.type === "done");
       box.append(h("h2", {}, server.run.status === "stopped" ? "This run stopped when framx closed" : "The agent stopped"),
-        h("p", {}, last?.text || "No clip was made."), h("button", { onclick: retry }, icon("redo"), "Start again"));
+        h("p", {}, last?.text || "No clip was made."), retryButton());
     } else if (server.run?.status === "cancelled") {
-      box.append(h("h2", {}, "Cancelled"), h("p", {}, "No clip was made."), h("button", { onclick: retry }, icon("redo"), "Start again"));
+      box.append(h("h2", {}, "Cancelled"), h("p", {}, "No clip was made."), retryButton());
     } else {
       box.append(h("span", { class: "spin" }), h("p", {}, "Loading…"));
     }
@@ -2225,6 +2230,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     drawAll();
   }
 
+  function retryButton() {
+    const original = server.run?.compare_prompt || server.run?.shot_note;
+    return h("button", { onclick: retry }, icon("redo"), original ? "Retry original only" : "Start again");
+  }
+
   async function retry() {
     if (retrying || !server.run) return;
     retrying = true;
@@ -2234,7 +2244,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ? await api(`clips/${m.base.clip}/ask`, { text: m.want, agent: m.agent })
         : await api("runs", {
           video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
-          agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.outputs?.length, propose: m.propose,
+          agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.compare_prompt || m.shot_note ? 1 : m.outputs?.length, propose: m.propose,
         });
       if (!shell.isConnected || !isCurrent()) return;
       await attachRun(r.id);

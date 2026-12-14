@@ -10,6 +10,25 @@ Choose **New clip → Start from a description**. Name what changes on screen, w
 
 New scenes start at 12 seconds. Choose a shape or use your saved preference. Without a preference, framx uses 16:9. To see an approach before rendering, select **Show me a plan before making anything**.
 
+## Preview a shot idea {#prompts}
+
+In **New clip**, start from a description. Try “A city street after dark. Rain in the puddles. No music.” Open **Video Prompts** to see up to two ways to stage the shot.
+
+1. Select a title. Read the idea, follow its source or see what to check in the finished shot.
+2. For a three-part plan, turn on **Include suggested timing**. The beats can fit a single take. If framx recognises timing in your description, it leaves those cues alone.
+3. **Copy prompt** puts your description and the idea on the clipboard. To use a detail, put it in the description yourself. For example, add “Let one passing light travel across the puddle.”
+
+**Make the clip** uses the description in the text box. Browsing ideas never starts a render, changes the clip count or adds the preview to the agent’s instructions. You can start while the search is still running.
+
+### Search from a terminal
+
+```bash
+framx video-prompts "a rainy street after dark"
+framx video-prompts "a rainy street after dark" --pick cyberpunk-city --length 8 --timing --prompt
+```
+
+The first command shows short ideas and IDs. The second prints a draft for one idea. Add `--details` to a search to see sources and checks. See [commands and MCP tools](../commands/#tools) for agent access.
+
 ## Choose a method {#method}
 
 Click **Ask for a plan**. Review the proposed tools, cost and first preview. Reply in **Assistant** or find the conversation in **Library → Waiting for your reply**.

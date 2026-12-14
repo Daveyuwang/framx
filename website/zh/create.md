@@ -10,6 +10,25 @@
 
 新场景默认 12 秒。画幅沿用已保存的偏好，没有偏好时用 16:9。想先商量拍法，就勾选 **Show me a plan before making anything**。
 
+## 先看看有哪些拍法 {#prompts}
+
+在 **New clip** 里选 **Start from a description**，写下“雨后的城市街景，天刚黑，不要配乐”。展开 **Video Prompts**，最多会看到两种拍法。
+
+1. 点标题切换拍法。每一条都附有出处，也会提醒你看片时留意哪些细节。
+2. 想先排一排节奏，就勾选 **Include suggested timing**。开场、变化和收尾可以在同一个长镜头里完成。如果已经写了“最后一秒定格”这样的要求，系统识别后就不会另排时间。
+3. **Copy prompt** 会把原文和拍法一起复制到剪贴板。想采用其中一点，把它写进描述框就可以。比如加一句“让车灯从水洼的倒影里扫过去”。
+
+**Make the clip** 按描述框里的内容开工。点开建议、切换拍法或复制草稿，都不会替你改稿、增加出片数量或启动生成。建议还在加载时，也能直接开工。
+
+### 在终端里查找
+
+```bash
+framx video-prompts "雨后的城市街景，天刚黑"
+framx video-prompts "雨后的城市街景，天刚黑" --pick cyberpunk-city --length 8 --timing --prompt
+```
+
+第一条列出拍法和对应的 ID，第二条按 ID 取出一份带时间安排的草稿。想看出处和看片要点，查询时加 `--details`。要让智能体调用检索，见[命令速查](../commands/#tools)。
+
 ## 先看做法，再决定是否开工 {#method}
 
 点 **Ask for a plan**。看方案时，先确认要用哪些工具、是否收费、第一版准备让你看什么。在 **Assistant** 里回复，离开页面后也能从 **Library → Waiting for your reply** 找回对话。

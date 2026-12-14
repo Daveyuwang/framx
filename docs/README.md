@@ -24,6 +24,10 @@ To compare approaches before rendering, select **Show me a plan before making an
 
 ![A 12-second scene brief with planning enabled, a saved rule for short films and Codex selected](new-clip.png)
 
+Open **Video Prompts** below your description to preview up to two shot ideas. Turn on **Include suggested timing** to see a three-part plan. **Copy prompt** copies a draft. Browsing and copying leave your clip request unchanged. You can start without waiting for search. [Search from the terminal or an MCP client](tools.md#video-prompts).
+
+![A 12-second plan for following a light across a rainy street, with a source link and a check for reflections.](video-prompts.png)
+
 Planning and private review turns restrict framx tools and omit automatic full-access flags. The host controls the agent’s other tools and network access. See [available methods and tools](https://daveyuwang.github.io/framx/en/create/#method).
 
 Keep a previous delivery as a separate file if you want to [compare two versions](tools.md#compare-two-deliveries). The comparison runs locally.

@@ -2,6 +2,21 @@
 
 [Project home](../README.md) · [Architecture](../docs/ARCHITECTURE.md)
 
+## Does a shot idea help?
+
+[Search and delivery checks](results/0.9.0/isolation.md) compare the local search with its earlier implementation and the ordinary edit with 0.8.3. They measure response time, context, retrieval misses and decoded picture and sound.
+
+The [Video Prompts study](results/0.9.0/README.md) separates finding a relevant example from making a better film. It compares the same short brief four ways, with and without a matched idea and a timing plan. The [archived editing review](results/0.9.0/editing/README.md) asks what happened to the quality of the cuts that saved time and tokens in 0.4.0.
+
+Run these checks offline from the repository root. The [reproduction guide](quality/README.md) explains how to play the finished clips anonymously.
+
+| Command | What it checks |
+| --- | --- |
+| `python -m eval.quality.lookup --time` | Rank 24 constructed requests and skip 16 more. Compare subject matching with the full search. |
+| `python -m eval.quality.score` | Recount the new-shot comparisons, including failures, calibration and order effects. |
+| `python -m eval.quality.editorial` | Recount decisions on the 36 archived edits, grouping repeat attempts by brief. |
+| `python -m eval.quality.repairs` | Check the results of reframing the two screen recordings that lost. |
+
 ## Run a quick review benchmark
 
 Run these from the checkout with the framx environment active. All four commands work offline.
@@ -13,7 +28,7 @@ Run these from the checkout with the framx environment active. All four commands
 | `python eval/replay_evidence.py` | Recompute the [36-case revision study and ablations](results/0.7.0/README.md), plus the earlier 18-case text-only pilot. |
 | `python eval/memory_replay.py` | Check saved preferences against [eight constructed histories](results/0.8.1/README.md). |
 
-The new tool-use trial was a tie. Codex reviewed 12/12 correctly using FFmpeg and Python, with the same score when given a framx report. Making the CLI available on its own led to zero framx calls. [See the protocol and optional live runs](results/0.8.3/README.md).
+The 0.8.3 tool-use trial was a tie. Codex reviewed 12/12 correctly using FFmpeg and Python, with the same score when given a framx report. Making the CLI available on its own led to zero framx calls. [See the protocol and optional live runs](results/0.8.3/README.md).
 
 In the earlier ablation, framx located 17/18 faults. Removing trim alignment reduced that to 12 and removing the allowed picture window reduced it to 11. A full-frame FFmpeg script with the correct trim offset supplied located all 18. [Inspect the controls and false alarms](results/0.7.0/README.md).
 
@@ -35,6 +50,8 @@ For framx 0.4.0, Claude Code (Sonnet 5.5) edited ten briefs three ways: with no 
 | Full renders, total | 82 | 60 | 66 |
 
 Pairing by brief and repeat, Sonnet 5.5 with 0.4.0 used less time and fewer input tokens than the same agent without framx in 15 of 18 pairs. The agent could still use shell tools, including FFmpeg. The medians above use [raw elapsed seconds](runs/agents/release-0.4.0.json) before rounding. The tool setup combined the MCP server and skill. The web editor was outside this comparison.
+
+In a [later blind review](results/0.9.0/editing/README.md), two models saw the request, sampled frames and a transcript where available. They agreed on **4 wins for framx, 2 losses and 12 unresolved pairs**. Of the 15 pairs that saved both time and tokens, 4 won, 1 lost and 10 remained unresolved. Across eight distinct briefs there was no clear visual winner. Neither model heard the soundtracks.
 
 On review, 29 of the check's 39 findings on these briefs were wrong: most were other text low in the frame, such as the recorded app's interface or a chart's labels, read as captions. The audiovisual judge picked the intact clip in both orders on 3 of 14 damaged controls, below the required 12, so the edits have no audiovisual ranking. On the two spoken briefs, a transcript judge preferred the bare agent's clip to 0.4.0's in 3 of 4 pairs, and 0.4.0's to 0.3.0's in 3 of 4.
 

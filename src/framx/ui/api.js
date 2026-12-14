@@ -47,6 +47,7 @@ const ICONS = {
   redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
   undo: '<path d="M3.5 6.5A5 5 0 1 1 3 10"/><path d="M3 3v3.5h3.5"/>',
   history: '<path d="M2 7a6 6 0 1 1 1.2 4.7M2 3.5V7h3.5M8 5v3l2 1.5"/>',
+  sourceLink: '<path d="M6 3H3v10h10V9M9 2h5v5M7 9l7-7"/>',
   bulb: '<path d="M6 12h4m-3 2h2M5.5 10C5.5 8.8 3.7 8 3.7 5.9a4.3 4.3 0 0 1 8.6 0c0 2.1-1.8 2.9-1.8 4.1"/>',
   appearance: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.6"/><path d="M5 14h6M8 12v2M8 3v8"/><path fill="currentColor" stroke="none" d="M8 3h6v8H8z"/>',
   agents: '<rect x="2" y="4.5" width="12" height="9" rx="2.5"/><path d="M8 2v2M5.7 8.5v1m4.6-1v1"/>',
@@ -94,9 +95,9 @@ export function icon(name, label) {
   return s;
 }
 
-export async function api(path, body) {
+export async function api(path, body, signal) {
   const r = await fetch(`/api/${path}`, body === undefined ? {} : {
-    method: "POST",
+    method: "POST", signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

@@ -1,0 +1,724 @@
+{
+  "eligible": [
+    "astra",
+    "opus"
+  ],
+  "calibration": {
+    "astra": {
+      "checks": {
+        "hybrid-dance-same": [
+          true,
+          true
+        ],
+        "kinetic-data-same": [
+          true,
+          true
+        ],
+        "kinetic-data-fault": [
+          true,
+          true
+        ],
+        "hybrid-dance-fault": [
+          true,
+          true
+        ]
+      },
+      "eligible": true,
+      "off_grid": 0,
+      "invalid": 0
+    },
+    "opus": {
+      "checks": {
+        "hybrid-dance-same": [
+          true,
+          true
+        ],
+        "kinetic-data-same": [
+          true,
+          true
+        ],
+        "kinetic-data-fault": [
+          true,
+          true
+        ],
+        "hybrid-dance-fault": [
+          true,
+          true
+        ]
+      },
+      "eligible": true,
+      "off_grid": 0,
+      "invalid": 0
+    }
+  },
+  "flags": {
+    "astra": [
+      {
+        "case": "ted-linkedin-3",
+        "record": 0,
+        "sides": [
+          "bare",
+          "framx"
+        ],
+        "issue": "A 40.50s Two captions overlap, obscuring part of the concluding argument."
+      },
+      {
+        "case": "ted-linkedin-3",
+        "record": 19,
+        "sides": [
+          "framx",
+          "bare"
+        ],
+        "issue": "B 40.50s Two captions overlap, obscuring the words at a key moment."
+      },
+      {
+        "case": "hybrid-drawing-2",
+        "record": 31,
+        "sides": [
+          "bare",
+          "framx"
+        ],
+        "issue": "B 16.10s The finished drawing appears before the speaker’s final line begins."
+      },
+      {
+        "case": "hybrid-drawing-2",
+        "record": 34,
+        "sides": [
+          "framx",
+          "bare"
+        ],
+        "issue": "A 16.10s The finished drawing appears before the speaker’s last line."
+      }
+    ],
+    "opus": [
+      {
+        "case": "ted-linkedin-3",
+        "record": 0,
+        "sides": [
+          "bare",
+          "framx"
+        ],
+        "issue": "A 40.50s: overlapping burned-in captions make the text illegible."
+      },
+      {
+        "case": "ted-linkedin-3",
+        "record": 19,
+        "sides": [
+          "framx",
+          "bare"
+        ],
+        "issue": "B 40.50s: two caption lines overlap and garble briefly during a transition."
+      }
+    ]
+  },
+  "costs": {
+    "astra": {
+      "attempts": 44,
+      "answered": 44,
+      "seconds": 358.39,
+      "input_tokens": 992802,
+      "cached_input_tokens": 35840,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6134,
+      "reasoning_output_tokens": 2582
+    },
+    "opus": {
+      "attempts": 44,
+      "answered": 44,
+      "seconds": 343.44,
+      "input_tokens": 88,
+      "cache_creation_input_tokens": 470796,
+      "cache_read_input_tokens": 28556,
+      "output_tokens": 26667
+    }
+  },
+  "joint": {
+    "pairs": {
+      "W": 4,
+      "L": 2,
+      "T": 0,
+      "?": 12
+    },
+    "cases": {
+      "explainer-savings-1": {
+        "result": "?",
+        "votes": {
+          "astra": "WL",
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "explainer-savings-2": {
+        "result": "?",
+        "votes": {
+          "astra": "WL",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "explainer-savings-3": {
+        "result": "?",
+        "votes": {
+          "astra": "WL",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-1": {
+        "result": "?",
+        "votes": {
+          "astra": "LW",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-2": {
+        "result": "?",
+        "votes": {
+          "astra": "LL",
+          "opus": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-3": {
+        "result": "?",
+        "votes": {
+          "astra": "LL",
+          "opus": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "mandarin-vertical-1": {
+        "result": "W",
+        "votes": {
+          "astra": "WW",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-1": {
+        "result": "W",
+        "votes": {
+          "astra": "WW",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-2": {
+        "result": "?",
+        "votes": {
+          "astra": "LW",
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-3": {
+        "result": "?",
+        "votes": {
+          "astra": "WW",
+          "opus": "WL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-demo-1": {
+        "result": "L",
+        "votes": {
+          "astra": "LL",
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "product-demo-2": {
+        "result": "W",
+        "votes": {
+          "astra": "WW",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-demo-3": {
+        "result": "L",
+        "votes": {
+          "astra": "LL",
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-teaser-1": {
+        "result": "?",
+        "votes": {
+          "astra": "LW",
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "sports-montage-1": {
+        "result": "W",
+        "votes": {
+          "astra": "WW",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-1": {
+        "result": "?",
+        "votes": {
+          "astra": "WL",
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-2": {
+        "result": "?",
+        "votes": {
+          "astra": "LL",
+          "opus": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-3": {
+        "result": "?",
+        "votes": {
+          "astra": "LL",
+          "opus": "WL"
+        },
+        "faster_with_fewer_inputs": true
+      }
+    },
+    "tasks": {
+      "explainer-savings": "?",
+      "hybrid-drawing": "?",
+      "mandarin-vertical": "W",
+      "montage-song": "?",
+      "product-demo": "L",
+      "product-teaser": "?",
+      "sports-montage": "W",
+      "ted-linkedin": "?"
+    },
+    "briefs": {
+      "W": 2,
+      "L": 1,
+      "T": 0,
+      "?": 5
+    },
+    "faster_with_fewer_inputs": {
+      "W": 4,
+      "L": 1,
+      "T": 0,
+      "?": 10
+    },
+    "test": {
+      "n": 3,
+      "p": 1,
+      "interval": [
+        0.0943,
+        0.9916
+      ]
+    },
+    "any_loss_vote": [
+      "explainer-savings-1",
+      "explainer-savings-2",
+      "explainer-savings-3",
+      "hybrid-drawing-1",
+      "hybrid-drawing-2",
+      "hybrid-drawing-3",
+      "montage-song-2",
+      "montage-song-3",
+      "product-demo-1",
+      "product-demo-3",
+      "product-teaser-1",
+      "ted-linkedin-1",
+      "ted-linkedin-2",
+      "ted-linkedin-3"
+    ],
+    "order_sensitive": [
+      "explainer-savings-1",
+      "explainer-savings-2",
+      "explainer-savings-3",
+      "hybrid-drawing-1",
+      "hybrid-drawing-2",
+      "hybrid-drawing-3",
+      "montage-song-2",
+      "montage-song-3",
+      "product-teaser-1",
+      "ted-linkedin-1",
+      "ted-linkedin-2",
+      "ted-linkedin-3"
+    ]
+  },
+  "astra": {
+    "pairs": {
+      "W": 5,
+      "L": 6,
+      "T": 0,
+      "?": 7
+    },
+    "cases": {
+      "explainer-savings-1": {
+        "result": "?",
+        "votes": {
+          "astra": "WL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "explainer-savings-2": {
+        "result": "?",
+        "votes": {
+          "astra": "WL"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "explainer-savings-3": {
+        "result": "?",
+        "votes": {
+          "astra": "WL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-1": {
+        "result": "?",
+        "votes": {
+          "astra": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-2": {
+        "result": "L",
+        "votes": {
+          "astra": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-3": {
+        "result": "L",
+        "votes": {
+          "astra": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "mandarin-vertical-1": {
+        "result": "W",
+        "votes": {
+          "astra": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-1": {
+        "result": "W",
+        "votes": {
+          "astra": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-2": {
+        "result": "?",
+        "votes": {
+          "astra": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-3": {
+        "result": "W",
+        "votes": {
+          "astra": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-demo-1": {
+        "result": "L",
+        "votes": {
+          "astra": "LL"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "product-demo-2": {
+        "result": "W",
+        "votes": {
+          "astra": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-demo-3": {
+        "result": "L",
+        "votes": {
+          "astra": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-teaser-1": {
+        "result": "?",
+        "votes": {
+          "astra": "LW"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "sports-montage-1": {
+        "result": "W",
+        "votes": {
+          "astra": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-1": {
+        "result": "?",
+        "votes": {
+          "astra": "WL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-2": {
+        "result": "L",
+        "votes": {
+          "astra": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-3": {
+        "result": "L",
+        "votes": {
+          "astra": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      }
+    },
+    "tasks": {
+      "explainer-savings": "?",
+      "hybrid-drawing": "L",
+      "mandarin-vertical": "W",
+      "montage-song": "W",
+      "product-demo": "L",
+      "product-teaser": "?",
+      "sports-montage": "W",
+      "ted-linkedin": "L"
+    },
+    "briefs": {
+      "W": 3,
+      "L": 3,
+      "T": 0,
+      "?": 2
+    },
+    "faster_with_fewer_inputs": {
+      "W": 5,
+      "L": 5,
+      "T": 0,
+      "?": 5
+    },
+    "test": {
+      "n": 6,
+      "p": 1,
+      "interval": [
+        0.11812,
+        0.88188
+      ]
+    },
+    "any_loss_vote": [
+      "explainer-savings-1",
+      "explainer-savings-2",
+      "explainer-savings-3",
+      "hybrid-drawing-1",
+      "hybrid-drawing-2",
+      "hybrid-drawing-3",
+      "montage-song-2",
+      "product-demo-1",
+      "product-demo-3",
+      "product-teaser-1",
+      "ted-linkedin-1",
+      "ted-linkedin-2",
+      "ted-linkedin-3"
+    ],
+    "order_sensitive": [
+      "explainer-savings-1",
+      "explainer-savings-2",
+      "explainer-savings-3",
+      "hybrid-drawing-1",
+      "montage-song-2",
+      "product-teaser-1",
+      "ted-linkedin-1"
+    ]
+  },
+  "opus": {
+    "pairs": {
+      "W": 8,
+      "L": 5,
+      "T": 0,
+      "?": 5
+    },
+    "cases": {
+      "explainer-savings-1": {
+        "result": "L",
+        "votes": {
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "explainer-savings-2": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "explainer-savings-3": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-1": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-2": {
+        "result": "?",
+        "votes": {
+          "opus": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "hybrid-drawing-3": {
+        "result": "?",
+        "votes": {
+          "opus": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "mandarin-vertical-1": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-1": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-2": {
+        "result": "L",
+        "votes": {
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "montage-song-3": {
+        "result": "?",
+        "votes": {
+          "opus": "WL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-demo-1": {
+        "result": "L",
+        "votes": {
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "product-demo-2": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-demo-3": {
+        "result": "L",
+        "votes": {
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "product-teaser-1": {
+        "result": "L",
+        "votes": {
+          "opus": "LL"
+        },
+        "faster_with_fewer_inputs": false
+      },
+      "sports-montage-1": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-1": {
+        "result": "W",
+        "votes": {
+          "opus": "WW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-2": {
+        "result": "?",
+        "votes": {
+          "opus": "LW"
+        },
+        "faster_with_fewer_inputs": true
+      },
+      "ted-linkedin-3": {
+        "result": "?",
+        "votes": {
+          "opus": "WL"
+        },
+        "faster_with_fewer_inputs": true
+      }
+    },
+    "tasks": {
+      "explainer-savings": "W",
+      "hybrid-drawing": "?",
+      "mandarin-vertical": "W",
+      "montage-song": "?",
+      "product-demo": "L",
+      "product-teaser": "L",
+      "sports-montage": "W",
+      "ted-linkedin": "?"
+    },
+    "briefs": {
+      "W": 3,
+      "L": 2,
+      "T": 0,
+      "?": 3
+    },
+    "faster_with_fewer_inputs": {
+      "W": 7,
+      "L": 3,
+      "T": 0,
+      "?": 5
+    },
+    "test": {
+      "n": 5,
+      "p": 1,
+      "interval": [
+        0.14663,
+        0.94726
+      ]
+    },
+    "any_loss_vote": [
+      "explainer-savings-1",
+      "hybrid-drawing-2",
+      "hybrid-drawing-3",
+      "montage-song-2",
+      "montage-song-3",
+      "product-demo-1",
+      "product-demo-3",
+      "product-teaser-1",
+      "ted-linkedin-2",
+      "ted-linkedin-3"
+    ],
+    "order_sensitive": [
+      "hybrid-drawing-2",
+      "hybrid-drawing-3",
+      "montage-song-3",
+      "ted-linkedin-2",
+      "ted-linkedin-3"
+    ]
+  }
+}

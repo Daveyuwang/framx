@@ -300,15 +300,15 @@ def _fits_default(purpose: str | None, d: dict) -> bool:
     return bool(purpose) and related(purpose, d["purpose"]) > 0
 
 
-def defaults(purpose: str | None = None) -> dict:
+def defaults(purpose: str | None = None, *, prof=None) -> dict:
     """Per typed setting, the kept default that fits this purpose: one kept for a related purpose, or for none;
     the most related first, then the newest. The length is the median the user kept for the closest group."""
-    out, prof = {}, profile()["defaults"]
+    out, saved = {}, (profile() if prof is None else prof)["defaults"]
     for field in TYPED[:-1]:  # all but the length
-        cands = [d for d in prof if d["field"] == field and _fits_default(purpose, d)]
+        cands = [d for d in saved if d["field"] == field and _fits_default(purpose, d)]
         if cands:
             out[field] = max(cands, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
-    lengths = [d for d in prof if d["field"] == "length" and _fits_default(purpose, d)]
+    lengths = [d for d in saved if d["field"] == "length" and _fits_default(purpose, d)]
     said = [d for d in lengths if d.get("from") == "answer"]
     if said:  # the length the user asked for, over the lengths they happened to keep
         out["length"] = max(said, key=lambda d: (related(purpose, d.get("purpose")), int(d["id"][1:])))["value"]
@@ -733,17 +733,18 @@ def active(rule: dict, sources: dict) -> bool:
     return not rule.get("paused") and (stated(rule) or videos_behind(rule, sources) >= 2)
 
 
-def brief_rules(purpose: str | None) -> list[str]:
+def brief_rules(purpose: str | None, *, prof=None) -> list[str]:
     """The brief preview and the actual agent prompt must use exactly the same choices."""
-    rules = [r for r in profile()["rules"] if stated(r) and not r.get("paused")
+    rules = [r for r in (profile() if prof is None else prof)["rules"] if stated(r) and not r.get("paused")
              and (not r.get("purpose") or _same_group(purpose, r["purpose"]))]
     # Prefer specific choices over general ones within a bounded prompt.
     rules.sort(key=lambda r: bool(r.get("purpose")))
     return [r["text"] for r in rules[-12:]]
 
 
-def confirmed_guidance(purpose: str | None) -> str:
-    rules = brief_rules(purpose)
+def confirmed_guidance(purpose: str | None, *, rules=None) -> str:
+    if rules is None:
+        rules = brief_rules(purpose)
     if not rules:
         return ""
     return ("Confirmed editing preferences. The current request takes priority. Apply only where relevant. "

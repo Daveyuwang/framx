@@ -20,6 +20,10 @@
     {{ screenshot('new-clip',
         tr('New clip with a 12-second brief, one saved rule and Codex selected.', '新建片段时，时长选了 12 秒，用途下方列出一条已保存的规则，智能体选了 Codex。'),
         tr('Ask for a plan before the first render.', '勾选后，先看方案，再决定怎么拍。')) }}
+  {% elif (slug, anchor) == ('create', 'prompts') %}
+    {{ screenshot(tr('video-prompts', 'video-prompts-zh'),
+        tr('Previewing a street lighting idea in three steps over 12 seconds.', '预览一条街景拍法，看看怎样在 12 秒里跟着一道光移动。'),
+        tr('Use the last check to inspect the reflection.', '看片时检查倒影的方向，确认光源和反光对得上。')) }}
   {% elif (slug, anchor) == ('agents', 'model') %}
     {{ screenshot('agent-settings',
         tr('Agent status with Codex expanded. Model and Reasoning effort appear side by side.', '展开 Codex 后，左侧选模型，右侧选推理强度。'),

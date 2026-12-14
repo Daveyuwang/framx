@@ -5,7 +5,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 
 const fixture = spawn("python", ["-u", "-c", `
-import os, sys, tempfile
+import json, os, sys, tempfile
 from pathlib import Path
 from unittest.mock import patch
 from framx import app, render, runs
@@ -17,7 +17,22 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     render.render_timeline(dict(size="640x360", fps=24, captions=False,
         video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)]), out)
     a = app.App()
-    print(a.clip_url(out))
+    alias = Path(folder)/"exports"
+    alias.symlink_to(Path(folder), target_is_directory=True)
+    with patch.object(app, "settings", return_value={"clips":str(alias)}):
+        paths = app.output_for(None, None, 2)
+    pair = runs.new_run("codex", None, "A product commercial", None, 6, "1920x1080", paths)
+    # A pair saved by the earlier preview still opens. It cannot start another joint generation.
+    pair.set(video_prompt="mono", compare_prompt=True)
+    for target in reversed(paths):
+        render.render_timeline(dict(size="640x360", fps=24, captions=False,
+            video=[{"source":str(src), "in":t, "out":t+3} for t in (0,3)]), Path(target))
+        a.clip_url(target)
+        pair.emit("clip", id=runs.uid(target), output=target)
+    pair.set(status="working")
+    print(json.dumps([a.clip_url(out), a.url("/run/"+pair.id), a.clip_url(paths[0])]))
+    sys.stdin.readline()
+    pair.finish_turn("done", True, "Ready")
     sys.stdin.read()
     a.server.shutdown()
 `], { stdio: ["pipe", "pipe", "inherit"] });
@@ -26,7 +41,8 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
   const [data] = await Promise.race([once(fixture.stdout, "data"), once(fixture, "exit").then(() => {
     throw Error("The editor fixture exited early.");
   })]);
-  const [root, clip] = data.toString().trim().split("#");
+  const [url, pairUrl, originalUrl] = JSON.parse(data.toString());
+  const [root, clip] = url.split("#");
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const ctx = await browser.newContext({ reducedMotion: "reduce", colorScheme: "dark" });
@@ -41,6 +57,56 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
     }
+    // B was delivered first. Preserve the file-to-label mapping even after a reload.
+    await page.goto(pairUrl);
+    const candidates = page.getByRole("group", {name:"Candidate clips"});
+    const selected = async name => candidates.getByRole("button",{name,exact:true,pressed:true}).waitFor();
+    await candidates.waitFor();
+    assert.equal(await button("B Idea").getAttribute("title"), "scene-b.mp4");
+    assert.equal(await button("B Idea").getAttribute("aria-pressed"), "true");
+    await sizes();
+    const ab = await candidates.locator("button").evaluateAll(buttons => buttons.map(el => el.getBoundingClientRect()));
+    assert.equal(ab[0].top, ab[1].top);
+    assert.ok(ab[0].height >= 44 && ab[0].left >= 0 && ab[1].right <= 390);
+    await button("A Brief").click();
+    await selected("A Brief");
+    assert.equal(await button("A Brief").getAttribute("title"), "scene-a.mp4");
+    assert.equal(new URL(page.url()).hash, new URL(originalUrl).hash);
+    await page.reload();
+    await selected("A Brief");
+    await page.setViewportSize({width:1440, height:850});
+    await button("Remove").last().click();
+    fixture.stdin.write("finish\n");
+    await page.getByText("2 clips are ready for review.").waitFor();
+    await button("B Idea").click();
+    await page.getByText("Save or discard your edits before you open another clip.").waitFor();
+    assert.equal(await button("A Brief").getAttribute("aria-pressed"), "true");
+    await button("Undo").click();
+    await button("B Idea").click();
+    await selected("B Idea");
+    await page.reload();
+    await selected("B Idea");
+    await page.goBack();
+    await selected("A Brief");
+    const retry = await ctx.newPage();
+    await retry.route("**/api/runs/failed-pair", r => r.fulfill({json:{
+      id:"failed-pair", agent:"codex", status:"failed", events:[], outputs:["A","B"],
+      want:"A product commercial", video_prompt:"mono", compare_prompt:true, prompt_timing:true
+    }}));
+    let request;
+    await retry.route("**/api/runs", r => {
+      request = r.request().postDataJSON();
+      return r.fulfill({json:{id:new URL(pairUrl).hash.split("/").at(-1)}});
+    });
+    await retry.goto(root + "#/run/failed-pair");
+    await retry.getByRole("button", {name:"Retry original only"}).click();
+    await retry.getByRole("group", {name:"Candidate clips"}).waitFor();
+    assert.equal(request.video_prompt, undefined);
+    assert.equal(request.compare_prompt, undefined);
+    assert.equal(request.prompt_timing, undefined);
+    assert.equal(request.want,"A product commercial");
+    assert.equal(request.count, 1);
+    await retry.close();
     for (const [target, tab] of [["settings","clip"],["assistant","assistant"],["checks","checks"]]) {
       await page.goto(root + "#" + clip + "/" + target);
       await page.locator('[aria-label=Panels] [data-tab="' + tab + '"][aria-selected=true]:visible').first().waitFor();

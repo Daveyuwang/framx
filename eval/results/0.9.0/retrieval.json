@@ -1,0 +1,602 @@
+{
+  "revisions": {
+    "preview": "d48d95f310ea29fc2bb9180bd9dcbf8b87b55be0",
+    "before_transfer": "994e11c087a9f1af862b2f4c38ba2af2d2c43cbb",
+    "candidate": "1ea6a9927a0337dcdc587ee9f326c314e1ec9f28"
+  },
+  "results": {
+    "lookup": {
+      "total": {
+        "first": 24,
+        "either": 24,
+        "skip": 16
+      },
+      "correct": {
+        "preview": {
+          "first": 24,
+          "either": 24,
+          "skip": 16
+        },
+        "before_transfer": {
+          "first": 24,
+          "either": 24,
+          "skip": 16
+        },
+        "candidate": {
+          "first": 24,
+          "either": 24,
+          "skip": 16
+        }
+      },
+      "misses": {
+        "preview": {
+          "first": [],
+          "either": [],
+          "skip": []
+        },
+        "before_transfer": {
+          "first": [],
+          "either": [],
+          "skip": []
+        },
+        "candidate": {
+          "first": [],
+          "either": [],
+          "skip": []
+        }
+      },
+      "lost_vs_preview": {
+        "first": [],
+        "either": [],
+        "skip": []
+      }
+    },
+    "stress": {
+      "total": {
+        "first": 20,
+        "either": 20,
+        "skip": 20
+      },
+      "correct": {
+        "preview": {
+          "first": 15,
+          "either": 16,
+          "skip": 8
+        },
+        "before_transfer": {
+          "first": 20,
+          "either": 20,
+          "skip": 20
+        },
+        "candidate": {
+          "first": 20,
+          "either": 20,
+          "skip": 20
+        }
+      },
+      "misses": {
+        "preview": {
+          "first": [
+            1,
+            3,
+            6,
+            14,
+            17
+          ],
+          "either": [
+            3,
+            6,
+            14,
+            17
+          ],
+          "skip": [
+            21,
+            22,
+            24,
+            25,
+            26,
+            28,
+            29,
+            32,
+            34,
+            36,
+            37,
+            40
+          ]
+        },
+        "before_transfer": {
+          "first": [],
+          "either": [],
+          "skip": []
+        },
+        "candidate": {
+          "first": [],
+          "either": [],
+          "skip": []
+        }
+      },
+      "lost_vs_preview": {
+        "first": [],
+        "either": [],
+        "skip": []
+      }
+    },
+    "transfer": {
+      "total": {
+        "first": 20,
+        "either": 20,
+        "skip": 20
+      },
+      "correct": {
+        "preview": {
+          "first": 15,
+          "either": 15,
+          "skip": 14
+        },
+        "before_transfer": {
+          "first": 19,
+          "either": 19,
+          "skip": 17
+        },
+        "candidate": {
+          "first": 20,
+          "either": 20,
+          "skip": 20
+        }
+      },
+      "misses": {
+        "preview": {
+          "first": [
+            2,
+            8,
+            14,
+            15,
+            18
+          ],
+          "either": [
+            2,
+            8,
+            14,
+            15,
+            18
+          ],
+          "skip": [
+            21,
+            26,
+            28,
+            29,
+            34,
+            38
+          ]
+        },
+        "before_transfer": {
+          "first": [
+            14
+          ],
+          "either": [
+            14
+          ],
+          "skip": [
+            21,
+            28,
+            29
+          ]
+        },
+        "candidate": {
+          "first": [],
+          "either": [],
+          "skip": []
+        }
+      },
+      "lost_vs_preview": {
+        "first": [],
+        "either": [],
+        "skip": []
+      }
+    },
+    "ad_titles": {
+      "total": {
+        "first": 52,
+        "either": 52,
+        "skip": 0
+      },
+      "correct": {
+        "preview": {
+          "first": 28,
+          "either": 31,
+          "skip": 0
+        },
+        "before_transfer": {
+          "first": 39,
+          "either": 40,
+          "skip": 0
+        },
+        "candidate": {
+          "first": 39,
+          "either": 40,
+          "skip": 0
+        }
+      },
+      "misses": {
+        "preview": {
+          "first": [
+            3,
+            8,
+            10,
+            13,
+            14,
+            15,
+            17,
+            19,
+            20,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            31,
+            32,
+            33,
+            34,
+            39,
+            40,
+            42,
+            43,
+            46
+          ],
+          "either": [
+            10,
+            13,
+            14,
+            15,
+            17,
+            19,
+            20,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            31,
+            32,
+            33,
+            34,
+            39,
+            40,
+            42,
+            43
+          ],
+          "skip": []
+        },
+        "before_transfer": {
+          "first": [
+            3,
+            15,
+            17,
+            20,
+            23,
+            24,
+            25,
+            26,
+            27,
+            32,
+            39,
+            40,
+            42
+          ],
+          "either": [
+            15,
+            17,
+            20,
+            23,
+            24,
+            25,
+            26,
+            27,
+            32,
+            39,
+            40,
+            42
+          ],
+          "skip": []
+        },
+        "candidate": {
+          "first": [
+            3,
+            15,
+            17,
+            20,
+            23,
+            24,
+            25,
+            26,
+            27,
+            32,
+            39,
+            40,
+            42
+          ],
+          "either": [
+            15,
+            17,
+            20,
+            23,
+            24,
+            25,
+            26,
+            27,
+            32,
+            39,
+            40,
+            42
+          ],
+          "skip": []
+        }
+      },
+      "lost_vs_preview": {
+        "first": [],
+        "either": [],
+        "skip": []
+      }
+    },
+    "ad_descriptions": {
+      "total": {
+        "first": 52,
+        "either": 52,
+        "skip": 0
+      },
+      "correct": {
+        "preview": {
+          "first": 24,
+          "either": 31,
+          "skip": 0
+        },
+        "before_transfer": {
+          "first": 33,
+          "either": 38,
+          "skip": 0
+        },
+        "candidate": {
+          "first": 33,
+          "either": 38,
+          "skip": 0
+        }
+      },
+      "misses": {
+        "preview": {
+          "first": [
+            3,
+            8,
+            9,
+            10,
+            13,
+            14,
+            15,
+            18,
+            19,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            30,
+            31,
+            33,
+            36,
+            39,
+            41,
+            42,
+            43,
+            45,
+            47,
+            48,
+            52
+          ],
+          "either": [
+            8,
+            9,
+            10,
+            13,
+            14,
+            15,
+            18,
+            19,
+            21,
+            22,
+            23,
+            26,
+            27,
+            30,
+            31,
+            33,
+            36,
+            39,
+            41,
+            42,
+            48
+          ],
+          "skip": []
+        },
+        "before_transfer": {
+          "first": [
+            3,
+            9,
+            13,
+            15,
+            18,
+            21,
+            23,
+            25,
+            26,
+            27,
+            30,
+            33,
+            36,
+            39,
+            41,
+            42,
+            45,
+            48,
+            52
+          ],
+          "either": [
+            9,
+            13,
+            15,
+            18,
+            21,
+            23,
+            26,
+            27,
+            33,
+            36,
+            39,
+            41,
+            42,
+            48
+          ],
+          "skip": []
+        },
+        "candidate": {
+          "first": [
+            3,
+            9,
+            13,
+            15,
+            18,
+            21,
+            23,
+            25,
+            26,
+            27,
+            30,
+            33,
+            36,
+            39,
+            41,
+            42,
+            45,
+            48,
+            52
+          ],
+          "either": [
+            9,
+            13,
+            15,
+            18,
+            21,
+            23,
+            26,
+            27,
+            33,
+            36,
+            39,
+            41,
+            42,
+            48
+          ],
+          "skip": []
+        }
+      },
+      "lost_vs_preview": {
+        "first": [],
+        "either": [],
+        "skip": []
+      }
+    },
+    "film_titles": {
+      "total": {
+        "first": 44,
+        "either": 44,
+        "skip": 0
+      },
+      "correct": {
+        "preview": {
+          "first": 41,
+          "either": 43,
+          "skip": 0
+        },
+        "before_transfer": {
+          "first": 41,
+          "either": 43,
+          "skip": 0
+        },
+        "candidate": {
+          "first": 41,
+          "either": 43,
+          "skip": 0
+        }
+      },
+      "misses": {
+        "preview": {
+          "first": [
+            37,
+            38,
+            42
+          ],
+          "either": [
+            42
+          ],
+          "skip": []
+        },
+        "before_transfer": {
+          "first": [
+            37,
+            38,
+            42
+          ],
+          "either": [
+            42
+          ],
+          "skip": []
+        },
+        "candidate": {
+          "first": [
+            37,
+            38,
+            42
+          ],
+          "either": [
+            42
+          ],
+          "skip": []
+        }
+      },
+      "lost_vs_preview": {
+        "first": [],
+        "either": [],
+        "skip": []
+      }
+    }
+  },
+  "production_inputs": {
+    "baseline": "a171e74580aacfa0e3542e5d4cda1f1fbcd225d7",
+    "rows": {
+      "lookup": 40,
+      "stress": 40,
+      "transfer": 40,
+      "ad_titles": 52,
+      "ad_descriptions": 52,
+      "film_titles": 44,
+      "titles_en": 77,
+      "titles_zh": 77
+    },
+    "identical_before_after_preview": 422,
+    "identical_to_baseline": 413,
+    "removed_legacy_examples": [
+      "lookup.26",
+      "lookup.30",
+      "lookup.33",
+      "stress.22",
+      "stress.25",
+      "stress.27",
+      "stress.32",
+      "stress.33",
+      "transfer.32"
+    ]
+  }
+}

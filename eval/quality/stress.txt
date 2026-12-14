@@ -1,0 +1,43 @@
+# Additional constructed requests. Labels set before the first run. Guard against tuning to lookup.txt.
+# Specific shots expressed indirectly or in everyday language.
+At sunrise let the first drops fall from the filter into our coffee pot.|sunrise-pour-over-ritual coffee-bloom-resurrection
+拍一双运动鞋，鞋底像弹簧一样回弹，剖开给我看看。|x-ray-energy-return-running-midsole
+A spot for our wireless buds. Separate the pieces, float them, then bring them back together.|earbuds-exploded-view-levitation
+做个十秒的延时短片，嫩芽长成一片叶子。|nature-timelapse
+Show me an old lady and her cat keeping each other company.|elderly-cat-companion
+给一小瓶精华拍个特写。冰过的瓶身上慢慢凝出小水珠。|frost-glass-serum-condensation-macro
+A single strand of honey stretches and settles on warm toast.|honey-drizzle-on-toast
+拍只手表，拉开抽屉的那一刻才看见它。|watch-drawer-slide
+The city lights are upside down in a puddle. Let the reflection change as a bus passes.|cyberpunk-city
+一碗深夜拉面，热气从筷子中间冒出来。|ramen-steam-ritual food-asmr
+Show my training shoes going from caked in mud to spotless.|sneaker-out-of-mud scuffed-soles-clean-strike
+给朋友做一段海边旅行日记，在日落时结束。|travel-vlog
+A paper rocket floats out of orbit, make the stars feel impossibly distant.|sci-fi-space
+做个小教程，录下快捷键怎么用，按下去之前要看得清哪个按钮。|screen
+I'd like the sunglasses to catch a thin stripe of light as they rotate on a black table.|eyewear-motion-control-light-streaks
+像玩橡皮泥一样，做一个小人走进盒子的逐帧动画。|claymation
+Follow a cyclist in slow motion as the wheels lift off the track.|sports-slowmo
+拍段黑胶唱片转动的画面，烛光跟着晃，准备睡觉了。|candlelit-vinyl-wind-down
+Film a double espresso up close. Stay with the crema.|espresso-pour-crema-physics espresso-slow-pour
+一镜到底拍两个人跳舞，结尾两个人背对背停下。|dance
+# Edits to existing media, refusals, homonyms, unrelated work and exclusions.
+Can you take the music out of this travel video?|-
+保留原片，只把巴黎那段的画面调亮一点。|-
+Please fix the typo on the coffee label.|-
+把汽车广告开头两秒去掉，剩下的都保留。|-
+Just brighten the footage from my street camera.|-
+不要套模板，也别举例子，拍一台飞驰的赛车。|-
+We already have a brief for this product shot. Don't add suggestions.|-
+只按我的说明拍一支香薰蜡烛，不用找灵感。|-
+I need space between the two lines of text.|-
+我在做软件测试，怎么清理浏览器缓存？|-
+Watch the last ten seconds and tell me if the captions are late.|-
+把这份产品广告的文案翻译成英语。|-
+Don't suggest examples of street photography.|-
+只需要把这条旅行视频里的风声降下来。|-
+Please use the reference here https://example.org/my-coffee-clip|-
+咖啡和蜡烛都不要出现在镜头里。|-
+No products, coffee, or candles. Just an empty backdrop.|-
+不要拍人也不要拍风景，画面留白。|-
+Generate a proof of the Pythagorean theorem using only triangles.|-
+导出我昨天做好的球鞋广告，别再改动。|-

@@ -327,6 +327,26 @@ def creative_tools(brief: str = "", examples: bool = True) -> str:
     return creative.report(creative.discover(brief, examples=examples))
 
 
+def video_prompts(brief: str, length: float | None = None, shape: str | None = None,
+                  pick: str | None = None, purpose: str | None = None, prompt_only: bool = False,
+                  timing: bool = False) -> str:
+    """Local shot ideas on request. Pick an ID for its source and checks, timing for beats,
+    prompt_only for a copyable draft. Never edits or renders."""
+    from . import prompts
+    result = prompts.lookup(brief, length, shape, pick=pick, purpose=purpose, timing=timing)
+    if prompt_only:
+        return prompts.enhanced(result)
+    return prompts.report(result, compact=not pick)
+
+
+# User-invoked MCP prompts don't add a tool schema to every editing turn.
+if not interact.noninteractive() and "video_prompts" not in disabled_tools():
+    @mcp.prompt(name="video_prompts", title="Video Prompts")
+    def preview_shots(brief: str, purpose: str = "") -> str:
+        """Preview local shot ideas without starting an edit."""
+        return "Show these local suggestions for review only. Do not render.\n" + video_prompts(brief, purpose=purpose)
+
+
 @tool(annotations=READ)
 def media(path: Annotated[str, Field(description="absolute path of a file, or of a folder to list")]) -> str:
     """What a file is (video, sound or picture: length, size, frame rate, whether it has sound, its codecs,
@@ -1190,7 +1210,9 @@ def http_app(host: str = "127.0.0.1", token: str | None = None):
 
 
 def serve(transport: Literal["stdio", "streamable-http"] = "stdio", host: str = "127.0.0.1",
-          port: int = 8765, token: str | None = None, no_auth: bool = False):
+          port: int = 8765, token: str | None = None, no_auth: bool = False, *, prompt_tool: bool = False):
+    if prompt_tool:
+        tool(annotations=READ)(video_prompts)
     if transport == "stdio":
         mcp.run("stdio")
         return
