@@ -224,15 +224,15 @@ def main():
     ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
     ct.add_argument("--json", action="store_true")
     ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
-    ct.add_argument("--purpose", help="respect saved rules for this audience when suggesting examples")
-    vp = sub.add_parser("video-prompts", help="find local shot references and preview a timed suggestion")
+    vp = sub.add_parser("video-prompts", help="preview local shot ideas without starting an edit")
     vp.add_argument("brief", help="what you want to see")
     vp.add_argument("--length", type=float, help="seconds for this shot")
     vp.add_argument("--shape", choices=("16:9", "9:16", "1:1", "4:5"))
     vp.add_argument("--timing", action="store_true", help="include the optional three-part shot plan")
-    vp.add_argument("--pick", help="use a matching ID, or off for the untouched brief")
+    vp.add_argument("--pick", help="show one ID with its source and check, or off for the untouched brief")
     vp.add_argument("--purpose", help="respect saved editing rules for this audience")
     view = vp.add_mutually_exclusive_group()
+    view.add_argument("--details", action="store_true", help="include checks, credits and source links")
     view.add_argument("--json", action="store_true")
     view.add_argument("--prompt", action="store_true", help="print the portable draft without source links")
     sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
@@ -241,6 +241,7 @@ def main():
     sk.add_argument("--ref", help="print one bundled reference file (timelines, graphics, captions, material, review-memory)")
     sk.add_argument("--list", action="store_true", help="list bundled skill files")
     mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
+    mc.add_argument("--video-prompts", action="store_true", help="also expose the read-only video_prompts tool")
     mc.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
     mc.add_argument("--http", action="store_true", help="shorthand for --transport streamable-http on 127.0.0.1")
     mc.add_argument("--host", default="127.0.0.1", help="loopback bind host for HTTP mode (default 127.0.0.1)")
@@ -372,18 +373,16 @@ def main():
             if not r["ok"]:
                 sys.exit(1)
         elif a.cmd == "creative-tools":
-            from . import creative, feedback
-            rules = feedback.brief_rules(a.purpose) if a.brief and not a.no_examples else ()
-            inventory = creative.discover(a.brief, examples=not a.no_examples, rules=rules)
+            from . import creative
+            inventory = creative.discover(a.brief, examples=not a.no_examples)
             print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
         elif a.cmd == "video-prompts":
-            from . import feedback, prompts
-            result = prompts.search(a.brief, a.length, a.shape, pick=a.pick, rules=feedback.brief_rules(a.purpose),
-                                    timing=a.timing)
+            from . import prompts
+            result = prompts.lookup(a.brief, a.length, a.shape, pick=a.pick, purpose=a.purpose, timing=a.timing)
             if a.json:
                 print(json.dumps(dict(result, enhanced=prompts.enhanced(result)), indent=1, ensure_ascii=False))
             else:
-                print(prompts.enhanced(result) if a.prompt else prompts.report(result))
+                print(prompts.enhanced(result) if a.prompt else prompts.report(result, compact=not (a.details or a.pick)))
         elif a.cmd == "skill":
             from . import skill
             if a.list:
@@ -464,7 +463,8 @@ def main():
         else:
             from .server import serve
             transport = "streamable-http" if a.http else a.transport
-            serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth)
+            serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth,
+                  prompt_tool=a.video_prompts)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
         sys.exit(f"framx: {e}")
     except Exception as e:  # a tool's own error, raised for the agent: its message is the whole story

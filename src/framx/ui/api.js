@@ -95,9 +95,9 @@ export function icon(name, label) {
   return s;
 }
 
-export async function api(path, body) {
+export async function api(path, body, signal) {
   const r = await fetch(`/api/${path}`, body === undefined ? {} : {
-    method: "POST",
+    method: "POST", signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

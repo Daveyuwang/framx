@@ -2,11 +2,12 @@
 import json
 import math
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+
+from ..reference_filter import normalize
 
 HERE = Path(__file__).parent
 LOCAL = {"mono": "eval/showcase/mono.py", "paris": "eval/paris/README.md", "screen": "eval/showcase/cuts.py"}
@@ -65,23 +66,40 @@ def shots() -> dict[str, Shot]:
     return library
 
 
-def normalize(text):
-    return re.sub(r"[\s_\-‐‑–—]+", " ", unicodedata.normalize("NFKC", text).casefold().replace("’", "'")).strip()
+@cache
+def vocabulary():
+    return {key: tuple(dict.fromkeys(map(normalize, aliases))) for key, *aliases in _rows("terms.txt")}
 
 
 @cache
-def vocabulary():
-    # Keep overlapping phrases across concepts, e.g. "food" and "food photography".
-    lookup = {}
-    for key, *aliases in _rows("terms.txt"):
-        expressions = []
-        for alias in sorted(set(map(normalize, aliases)), key=len, reverse=True):
-            word = re.escape(alias)
-            if alias == "person":  # A point of view need not put anyone on screen.
-                word = r"(?<!first )(?<!third )" + word
-            expressions.append(r"(?<![a-z])" + word + r"(?![a-z])" if alias.isascii() else word)
-        lookup[key] = re.compile("|".join(expressions))
-    return lookup
+def _prefixes():
+    """Index the fixed vocabulary, never the user's words. Several concepts can share a phrase."""
+    root = {}
+    for index, (key, aliases) in enumerate(vocabulary().items()):
+        for phrase in aliases:
+            node = root
+            for ch in phrase:
+                node = node.setdefault(ch, {})
+            node.setdefault("", []).append((index, key))
+    return root
+
+
+def _terms(clause):
+    root = _prefixes()
+    for start, char in enumerate(clause):
+        node, end = root.get(char), start + 1
+        while node:
+            if "" in node:
+                word = clause[start:end]
+                left = start > 0 and "a" <= clause[start - 1] <= "z"
+                right = end < len(clause) and "a" <= clause[end] <= "z"
+                # "First person" is a viewpoint, not someone seen on screen.
+                pov = word == "person" and clause.endswith(("first ", "third "), 0, start)
+                if not pov and not (word.isascii() and (left or right)):
+                    for term in node[""]:
+                        yield term, start, word
+            node = node.get(clause[end]) if end < len(clause) else None
+            end += 1
 
 
 _NEGATIVE = re.compile(
@@ -120,15 +138,16 @@ def concepts(text: str):
     for clause in _CLAUSE.split(text):
         if not clause.strip():
             continue
-        negative = _NEGATIVE.search(clause)
-        for key, pattern in vocabulary().items():
-            match = pattern.search(clause)
-            if not match:
-                continue
-            if negative and pattern.search(clause, negative.start()):
+        negative, found = _NEGATIVE.search(clause), {}
+        for term, start, word in _terms(clause):
+            _, key = term
+            if negative and start >= negative.start():
                 excluded.add(key)
-            else:
-                positive.setdefault(key, match.group())
+            elif term not in found or start == found[term][0]:
+                # At the first occurrence the longest alias wins. Keep overlapping concepts.
+                found[term] = (start, word)
+        for (_, key), (_, word) in sorted(found.items()):
+            positive.setdefault(key, word)
     return {k: v for k, v in positive.items() if k not in excluded}, excluded
 
 

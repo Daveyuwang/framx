@@ -49,11 +49,10 @@ def display(result):
 
 
 def report(plan, text):
-    item = next(m for m in plan["matches"] if m["id"] == plan["selected"])
-    lines = [f"{item['title']}（{'、'.join(item['why'])}）", "以下拍法可选，原描述和已确认的偏好优先。",
-             item["idea"], text, f"看片时，{item['check']}", f"{item['id']} ({item['license']}) {item['url']}"]
-    for other in plan["matches"]:
-        if other != item:
-            lines.extend([f"另一种拍法 {other['id']}（{'、'.join(other['why'])}）。{other['idea']}",
-                          f"{other['license']} {other['url']}"])
+    lines = []
+    for item in plan["matches"]:
+        lines.extend([f"{item['title']}（{'、'.join(item['why'])}）", item["idea"]])
+        if item["id"] == plan["selected"]:
+            lines.append(text)
+        lines.extend([f"看片时，{item['check']}", f"{item['id']} ({item['license']}) {item['url']}"])
     return "\n".join(filter(None, lines))

@@ -1079,13 +1079,13 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else if (server.run?.status === "waiting") {
       box.append(h("h2", {}, "Waiting for your reply"), h("p", {}, "Reply in the Assistant panel to continue."));
     } else if (server.run?.status === "done") {
-      box.append(h("h2", {}, "No clip was made"), h("button", { onclick: retry }, icon("redo"), "Start again"));
+      box.append(h("h2", {}, "No clip was made"), retryButton());
     } else if (server.run?.status === "failed" || server.run?.status === "stopped") {
       const last = [...server.convo].reverse().find((x) => x.type === "done");
       box.append(h("h2", {}, server.run.status === "stopped" ? "This run stopped when framx closed" : "The agent stopped"),
-        h("p", {}, last?.text || "No clip was made."), h("button", { onclick: retry }, icon("redo"), "Start again"));
+        h("p", {}, last?.text || "No clip was made."), retryButton());
     } else if (server.run?.status === "cancelled") {
-      box.append(h("h2", {}, "Cancelled"), h("p", {}, "No clip was made."), h("button", { onclick: retry }, icon("redo"), "Start again"));
+      box.append(h("h2", {}, "Cancelled"), h("p", {}, "No clip was made."), retryButton());
     } else {
       box.append(h("span", { class: "spin" }), h("p", {}, "Loading…"));
     }
@@ -2230,6 +2230,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     drawAll();
   }
 
+  function retryButton() {
+    const original = server.run?.compare_prompt || server.run?.shot_note;
+    return h("button", { onclick: retry }, icon("redo"), original ? "Retry original only" : "Start again");
+  }
+
   async function retry() {
     if (retrying || !server.run) return;
     retrying = true;
@@ -2239,8 +2244,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         ? await api(`clips/${m.base.clip}/ask`, { text: m.want, agent: m.agent })
         : await api("runs", {
           video: m.video_id, want: m.want, purpose: m.purpose, length: m.length, size: m.size,
-          video_prompt: m.video_prompt, compare_prompt: m.compare_prompt, prompt_timing: m.prompt_timing,
-          agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.outputs?.length, propose: m.propose,
+          agent: m.agent, talk: m.talk, music: m.music, more: m.more, count: m.compare_prompt || m.shot_note ? 1 : m.outputs?.length, propose: m.propose,
         });
       if (!shell.isConnected || !isCurrent()) return;
       await attachRun(r.id);

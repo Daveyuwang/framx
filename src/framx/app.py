@@ -32,12 +32,12 @@ ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
 
 
-def scene_size(size, purpose):
+def scene_size(size, purpose, *, prof=None):
     if size:
         if size not in SHAPES[1:]:
             raise ValueError("choose a shape for the new scene")
         return size
-    default = feedback.defaults(purpose).get("size")
+    default = feedback.defaults(purpose, prof=prof).get("size")
     return default if default in SHAPES[1:] else "1920x1080"
 
 
@@ -565,9 +565,12 @@ def handler(app: App):
                 from . import prompts
                 data = self.body()
                 purpose = " ".join(str(data.get("purpose") or "").split()) or None
-                size = scene_size(data.get("size"), purpose)
-                choices = prompts.preview(data.get("want"), data.get("length"), size, feedback.brief_rules(purpose))
-                return self.send_json(choices)
+                # One snapshot per request. An audience's shape and rules must agree even during a save.
+                profile = feedback.profile()
+                size = scene_size(data.get("size"), purpose, prof=profile)
+                rules = feedback.brief_rules(purpose, prof=profile)
+                choices = prompts.preview(data.get("want"), data.get("length"), size, rules)
+                return self.reply(200, json.dumps(choices, ensure_ascii=False, separators=(",", ":")).encode())
             if what == "runs" and post and not rid:
                 return self.send_json(self.new_run(self.body()))
             if what == "proposals" and rid:
@@ -786,6 +789,9 @@ def handler(app: App):
             return self.reply(404, b"not found", "text/plain")
 
         def new_run(self, b: dict) -> dict:
+            # Do not turn a stale preview tab into a paid run with different instructions.
+            if b.get("video_prompt") is not None or b.get("compare_prompt") or b.get("prompt_timing"):
+                raise ValueError("Video Prompts is preview-only. Reload New clip and review the description.")
             want = str(b.get("want") or "").strip()
             video = None
             if b.get("video") is not None:
@@ -815,10 +821,7 @@ def handler(app: App):
             with NAMING:  # two runs started together get two files
                 run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
                                    model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
-                                   propose=not video and b.get("propose") is True,
-                                   video_prompt=b.get("video_prompt") if not video else None,
-                                   prompt_timing=b.get("prompt_timing") is True,
-                                   compare_prompt=b.get("compare_prompt") is True)
+                                   propose=not video and b.get("propose") is True)
             runs.start(run)
             return {"id": run.id}
 

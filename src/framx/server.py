@@ -50,7 +50,7 @@ The tools by stage (each tool's description gives the details):
   sheets), frames (full pictures or a region of one) and music. You cannot hear music, so cut to the beats, bars and sections music
   measures.
 - Plan exactly: plan_cuts (for speech), snap and narrate. For an original shot without footage, use creative_tools
-  to discover options. For a timed shot idea use video_prompts if the brief leaves room. Skip duplicate lookups.
+  to discover options. Infer reversible choices and ask only about a constraint that would change the result.
 - Render: render, from cuts of one video or a timeline of anything.
 - Check and hand over: check_video says READY or NOT READY with the problems to fix (captions, clipped words, flash
   frames, missing subtitles, music joins, subjects cut by the frame, a picture that stands still under the voice,
@@ -319,25 +319,32 @@ MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".w
 
 
 @tool(annotations=READ)
-def creative_tools(brief: str = "", examples: bool = True, purpose: str | None = None) -> str:
-    """Find local tools for a shot and an optional example. Give a short brief to narrow suggestions.
+def creative_tools(brief: str = "", examples: bool = True) -> str:
+    """Find local tools for making a shot and optional references. Give a short brief to narrow suggestions.
     Set examples=false to omit the local shot example and prompt collections.
     Does not launch renderers, check out licences, install software or call online services."""
-    from . import creative, feedback
-    rules = feedback.brief_rules(purpose) if brief and examples else ()
-    return creative.report(creative.discover(brief, examples=examples, rules=rules))
+    from . import creative
+    return creative.report(creative.discover(brief, examples=examples))
 
 
-@tool(annotations=READ)
 def video_prompts(brief: str, length: float | None = None, shape: str | None = None,
                   pick: str | None = None, purpose: str | None = None, prompt_only: bool = False,
                   timing: bool = False) -> str:
-    """Find up to two local shot ideas with sources and a check. Pick a returned ID. Length in seconds.
-    Shape 16:9, 9:16, 4:5 or 1:1. Set timing for an optional beat plan. Set prompt_only for a portable
-    draft without links, keeping the original wording first. No network or generation."""
-    from . import feedback, prompts
-    result = prompts.search(brief, length, shape, pick=pick, rules=feedback.brief_rules(purpose), timing=timing)
-    return prompts.enhanced(result) if prompt_only else prompts.report(result)
+    """Local shot ideas on request. Pick an ID for its source and checks, timing for beats,
+    prompt_only for a copyable draft. Never edits or renders."""
+    from . import prompts
+    result = prompts.lookup(brief, length, shape, pick=pick, purpose=purpose, timing=timing)
+    if prompt_only:
+        return prompts.enhanced(result)
+    return prompts.report(result, compact=not pick)
+
+
+# User-invoked MCP prompts don't add a tool schema to every editing turn.
+if not interact.noninteractive() and "video_prompts" not in disabled_tools():
+    @mcp.prompt(name="video_prompts", title="Video Prompts")
+    def preview_shots(brief: str, purpose: str = "") -> str:
+        """Preview local shot ideas without starting an edit."""
+        return "Show these local suggestions for review only. Do not render.\n" + video_prompts(brief, purpose=purpose)
 
 
 @tool(annotations=READ)
@@ -1203,7 +1210,9 @@ def http_app(host: str = "127.0.0.1", token: str | None = None):
 
 
 def serve(transport: Literal["stdio", "streamable-http"] = "stdio", host: str = "127.0.0.1",
-          port: int = 8765, token: str | None = None, no_auth: bool = False):
+          port: int = 8765, token: str | None = None, no_auth: bool = False, *, prompt_tool: bool = False):
+    if prompt_tool:
+        tool(annotations=READ)(video_prompts)
     if transport == "stdio":
         mcp.run("stdio")
         return

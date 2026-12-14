@@ -21,8 +21,9 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     alias.symlink_to(Path(folder), target_is_directory=True)
     with patch.object(app, "settings", return_value={"clips":str(alias)}):
         paths = app.output_for(None, None, 2)
-    pair = runs.new_run("codex", None, "A product commercial", None, 6, "1920x1080", paths,
-                        video_prompt="mono", compare_prompt=True)
+    pair = runs.new_run("codex", None, "A product commercial", None, 6, "1920x1080", paths)
+    # A pair saved by the earlier preview still opens. It cannot start another joint generation.
+    pair.set(video_prompt="mono", compare_prompt=True)
     for target in reversed(paths):
         render.render_timeline(dict(size="640x360", fps=24, captions=False,
             video=[{"source":str(src), "in":t, "out":t+3} for t in (0,3)]), Path(target))
@@ -98,12 +99,13 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
       return r.fulfill({json:{id:new URL(pairUrl).hash.split("/").at(-1)}});
     });
     await retry.goto(root + "#/run/failed-pair");
-    await retry.getByRole("button", {name:"Start again"}).click();
+    await retry.getByRole("button", {name:"Retry original only"}).click();
     await retry.getByRole("group", {name:"Candidate clips"}).waitFor();
-    assert.equal(request.video_prompt, "mono");
-    assert.equal(request.compare_prompt, true);
-    assert.equal(request.prompt_timing, true);
-    assert.equal(request.count, 2);
+    assert.equal(request.video_prompt, undefined);
+    assert.equal(request.compare_prompt, undefined);
+    assert.equal(request.prompt_timing, undefined);
+    assert.equal(request.want,"A product commercial");
+    assert.equal(request.count, 1);
     await retry.close();
     for (const [target, tab] of [["settings","clip"],["assistant","assistant"],["checks","checks"]]) {
       await page.goto(root + "#" + clip + "/" + target);

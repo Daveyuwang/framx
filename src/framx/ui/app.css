@@ -197,8 +197,6 @@ label.field { display: grid; gap: 6px; }
 .brief .inline { flex-wrap: wrap; }
 .brief .field-row { flex-wrap: wrap; row-gap: 8px; }
 .brief .field { min-width: 0; }
-.brief .compare-idea { display: grid; grid-template-columns: auto 1fr; align-items: baseline; font-size: 13px; cursor: pointer; }
-.compare-idea input { margin: 0; accent-color: var(--accent); }
 .picker { display: grid; gap: 6px; }
 .field { display: grid; gap: 8px; }
 .field > .seg, .field > .chips { justify-self: start; }
@@ -526,15 +524,12 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .video-prompts > summary { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 13px;
   border-radius: var(--r); cursor: pointer; list-style: none; font-size: 13px; font-weight: 550; }
 .video-prompts > summary b { font-weight: 550; white-space: nowrap; }
-.prompt-choices .i { display: none; }
-.prompt-choices .chosen .i { display: block; width: 14px; color: var(--marker-text); }
 .video-prompts summary::-webkit-details-marker { display: none; }
 .video-prompts > summary:hover { background: var(--hover); }
 .video-prompts > summary > .i:last-child { width: 14px; transition: transform 180ms var(--ease); }
 .video-prompts[open] > summary > .i:last-child { transform: rotate(90deg); }
 .prompt-summary { margin-left: auto; min-width: 0; font-size: 12px; text-align: right; font-weight: 450;
   color: var(--muted); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-.has-idea .prompt-summary { color: var(--marker-text); font-weight: 550; }
 .prompt-content { border-top: 1px solid var(--line); padding: 15px; display: grid; grid-template-columns: minmax(0,1fr);
   gap: 14px; justify-items: start; overflow-wrap: anywhere; }
 .prompt-choices { display: flex; width: 100%; gap: 6px; }
