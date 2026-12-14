@@ -572,5 +572,31 @@
         "skip": []
       }
     }
+  },
+  "production_inputs": {
+    "baseline": "a171e74580aacfa0e3542e5d4cda1f1fbcd225d7",
+    "rows": {
+      "lookup": 40,
+      "stress": 40,
+      "transfer": 40,
+      "ad_titles": 52,
+      "ad_descriptions": 52,
+      "film_titles": 44,
+      "titles_en": 77,
+      "titles_zh": 77
+    },
+    "identical_before_after_preview": 422,
+    "identical_to_baseline": 413,
+    "removed_legacy_examples": [
+      "lookup.26",
+      "lookup.30",
+      "lookup.33",
+      "stress.22",
+      "stress.25",
+      "stress.27",
+      "stress.32",
+      "stress.33",
+      "transfer.32"
+    ]
   }
 }

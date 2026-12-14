@@ -18,7 +18,12 @@ We compared the 0.9.0 candidate [`dab0731`](https://github.com/Daveyuwang/framx/
 
 We used [15 scene briefs](../../quality/study.py) and [17 editing tasks](../../agent_bench.py). Each ran as a single request and a two-output request with a confirmed preference. The 17 tasks without input footage also ran in planning mode. The test compared the actual strings before and after previewing ideas. It did not start an agent.
 
-The app keeps its three earlier examples available. A request to skip examples, a supplied reference or an existing edit can suppress a suggestion. Those safeguards can remove earlier guidance outside the measured set. The new index never runs during ordinary tool discovery.
+We also tested **422 inputs** across four modes. The set combines 120 constructed requests, 148 source titles and descriptions, and all 154 English and Chinese titles in the local library. For each input, we checked the tool report, the first message and a follow-up for a new shot, a proposal, two takes with a saved preference and a recording. These are checks of what goes to the agent. Some titles overlap with other rows.
+
+- **422/422** inputs produced identical messages and reports before and after previewing a suggestion.
+- **413/422** matched 0.8.3 in every mode. For the [nine differences](retrieval.json), three requests declined suggestions and six asked only for an edit. All nine matched 0.8.3 exactly when we switched off its built-in examples for those rows. No recording request changed.
+
+The app keeps its three earlier examples available. A request to skip examples, a supplied reference or an existing edit can suppress a suggestion. The new index never runs during ordinary tool discovery.
 
 | App context | 0.8.3 | Earlier preview | Candidate |
 | --- | ---: | ---: | ---: |

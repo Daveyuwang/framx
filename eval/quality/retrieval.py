@@ -4,9 +4,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from framx.prompts.library import shots
 from . import lookup, study
-from .isolation import PREVIEW
+from .isolation import PREVIEW, compare_inputs
 
 FOLLOW_UP = "994e11c087a9f1af862b2f4c38ba2af2d2c43cbb"
 ADS = "14560e28daf23aef5a955a65860ee361e32d7e2479dcf8ca66730be976b6c569"
@@ -20,7 +19,7 @@ def source(path, fingerprint):
     return json.loads(raw)
 
 
-def datasets(ads, films):
+def datasets(ads, films, supported):
     result = {k: list(lookup.queries(k)) for k in ("lookup", "stress", "transfer")}
     if ads:
         rows = [r for section in source(ads, ADS)["sections"] for r in section["prompts"]]
@@ -28,7 +27,6 @@ def datasets(ads, films):
         result["ad_descriptions"] = [(r["prompt"], {r["slug"]}) for r in rows]
     if films:
         rows = source(films, FILMS)["templates"]
-        supported = shots()
         result["film_titles"] = [(r["title"], {r["id"]}) for r in rows if r["id"] in supported]
     return result
 
@@ -61,16 +59,25 @@ def compare(cases, versions):
                 lost_vs_preview={m: sorted(v-scores["preview"][m]) for m, v in scores["candidate"].items()})
 
 
-def run(revision, ads=None, films=None):
-    sets = datasets(ads, films)
+def run(revision, ads=None, films=None, check_inputs=False):
+    # Freeze the denominator. A missing entry in the candidate must still be tested.
+    titles = study._archived(PREVIEW, "from framx.prompts import shots, chinese;"
+                             "print(json.dumps({k:[v.title, chinese.copybook()[k]['title']]"
+                             " for k,v in shots().items()}))", {})
+    sets = datasets(ads, films, titles)
     command = ("from framx import prompts;"
                "print(json.dumps({k:[[m['id'] for m in prompts.search(q)['matches']] for q in qs]"
                " for k,qs in data.items()}))")
     builds = dict(preview=PREVIEW, before_transfer=FOLLOW_UP, candidate=revision)
     inputs = {k: [q for q, _ in rows] for k, rows in sets.items()}
     ids = {k: study._archived(ref, command, inputs) for k, ref in builds.items()}
-    return dict(revisions=builds, results={name: compare(cases, {k: v[name] for k, v in ids.items()})
-                                          for name, cases in sets.items()})
+    result = dict(revisions=builds, results={name: compare(cases, {k: v[name] for k, v in ids.items()})
+                                             for name, cases in sets.items()})
+    if check_inputs:
+        for i, lang in enumerate(("en", "zh")):
+            sets[f"titles_{lang}"] = [(pair[i], {key}) for key, pair in titles.items()]
+        result["production_inputs"] = compare_inputs(revision, sets)
+    return result
 
 
 if __name__ == "__main__":
@@ -78,6 +85,11 @@ if __name__ == "__main__":
     parser.add_argument("revision", nargs="?", default="HEAD")
     parser.add_argument("--ads", type=Path, help="pinned prompts.json")
     parser.add_argument("--films", type=Path, help="pinned templates/index.json")
+    parser.add_argument("--check-inputs", action="store_true",
+                        help="check production messages and fail on individual retrieval regressions")
     args = parser.parse_args()
     ref = subprocess.check_output(["git", "rev-parse", "--verify", args.revision + "^{commit}"], text=True).strip()
-    print(json.dumps(run(ref, args.ads, args.films), indent=2))
+    report = run(ref, args.ads, args.films, args.check_inputs)
+    print(json.dumps(report, indent=2))
+    if args.check_inputs and any(any(row["lost_vs_preview"].values()) for row in report["results"].values()):
+        raise SystemExit("Retrieval regressed on previously correct rows. See lost_vs_preview.")

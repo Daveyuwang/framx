@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
-from eval.quality import ballot, lookup, retrieval, score, study, tally
+from eval.quality import ballot, isolation, lookup, retrieval, score, study, tally
 
 
 def records():
@@ -50,6 +50,22 @@ def primary(data):
 
 
 class QualityStudy(TestCase):
+    def test_production_changes_must_remove_only_unwanted_examples(self):
+        cases = {"sample": [("product film", {"mono"}), ("no examples", set())]}
+        with_examples = {"sample.1": "original", "sample.2": "original"}
+        without = {"sample.1": "plain", "sample.2": "plain"}
+        allowed = {"sample.1": "original", "sample.2": "plain"}
+
+        def check(candidate):
+            with patch.object(study, "_archived", side_effect=[(with_examples, without), candidate]):
+                return isolation.compare_inputs("HEAD", cases)
+
+        self.assertEqual(check(allowed)["removed_legacy_examples"], ["sample.2"])
+        with self.assertRaisesRegex(ValueError, "sample.1"):
+            check(without)
+        with self.assertRaisesRegex(ValueError, "sample.2"):
+            check({**allowed, "sample.2": "different instructions"})
+
     def test_equal_totals_do_not_hide_individual_search_regressions(self):
         cases = [("a", {"a"}), ("b", {"b"}), ("c", set()), ("d", set())]
         result = retrieval.compare(cases, dict(preview=[["a"], ["c"], [], ["d"]],

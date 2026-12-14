@@ -162,13 +162,69 @@ def delivery(exports):
     return result
 
 
-def sample(data):
-    # This function runs inside each archive. Never import the checkout's matcher in the worker.
+def clean_env():
     for key in list(os.environ):
         if key.startswith("FRAMX_"):
             del os.environ[key]
     os.environ.update(FRAMX_DATA=str(Path.cwd() / "data"), FRAMX_CACHE=str(Path.cwd() / "cache"),
                       FRAMX_NONINTERACTIVE="1", HF_HUB_OFFLINE="1")
+
+
+def probe_inputs(rows, legacy):
+    """Run in an archived build. Keep only a digest of each row's exact messages."""
+    from functools import partial
+    from unittest.mock import patch
+    clean_env()
+    from framx import creative, feedback, runs
+    feedback.remember("Hold on the last frame.", "Portfolio", confirmed=True, origin="note")
+
+    def digest(brief):
+        m = dict(want=brief, video=None, length=9, size="1920x1080", output="/work/a.mp4", purpose=None)
+        variants = dict(m, purpose="Portfolio", outputs=[m["output"], "/work/b.mp4"])
+        messages = [creative.report(creative.discover(brief))]
+        for case in (m, dict(m, propose=True), variants, dict(m, video="/work/source.mov")):
+            messages.extend([runs.first_prompt(case), runs.change_prompt(case, "Make it quieter.")])
+        return hashlib.sha256(json.dumps(messages).encode()).hexdigest()
+
+    before = {key: digest(text) for key, text in rows.items()}
+    if "framx.prompts" in sys.modules:
+        raise ValueError("Ordinary production loaded the search index")
+    if legacy:
+        # Independent control for rows where the user declined examples or requested only an edit.
+        with patch.object(creative, "discover", partial(creative.discover, examples=False)):
+            return before, {key: digest(text) for key, text in rows.items()}
+    from framx import prompts
+    for key, text in rows.items():
+        prompts.preview(text, 9, "1920x1080", [])
+        if before[key] != digest(text):
+            raise ValueError(f"Preview changed production input at {key}")
+    return before
+
+
+def compare_inputs(revision, datasets):
+    """Permit only the removal of old examples on rows labelled for no suggestion."""
+    from . import study
+    rows = {f"{name}.{i}": row for name, cases in datasets.items() for i, row in enumerate(cases, 1)}
+    queries = {key: text for key, (text, _) in rows.items()}
+
+    def probe(ref, legacy):
+        return study._archived(ref, "from eval.quality.isolation import probe_inputs;"
+                               "print(json.dumps(probe_inputs(**data)))", dict(rows=queries, legacy=legacy))
+
+    original, without_examples = probe(study.LEGACY, True)
+    candidate = probe(revision, False)
+    changed = [key for key in rows if candidate[key] != original[key]]
+    unexpected = [key for key in changed if rows[key][1] or candidate[key] != without_examples[key]]
+    if unexpected:
+        raise ValueError(f"Unexpected production changes at {unexpected}")
+    return dict(baseline=study.LEGACY, rows={k: len(v) for k, v in datasets.items()},
+                identical_before_after_preview=len(rows), identical_to_baseline=len(rows)-len(changed),
+                removed_legacy_examples=changed)
+
+
+def sample(data):
+    # This function runs inside each archive. Never import the checkout's matcher in the worker.
+    clean_env()
     from framx import creative, runs
     os.environ["FRAMX_DISABLED_TOOLS"] = ",".join(runs.LOOP)
     if data.get("mode") == "interactive":
