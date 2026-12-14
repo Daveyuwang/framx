@@ -8,6 +8,13 @@ from pathlib import Path
 
 from . import media
 
+# One scan per resource. "Comparison" must not trigger Paris. Chinese terms need no spaces.
+_SIMULATION = re.compile(r"(?<![a-z])(?:houdini|hython|simulation|fluid|smoke)|模拟|烟雾|流体")
+_MATERIALS = re.compile(r"(?<![a-z])(?:3d|blender|material|photoreal|street|paris|hdr|product shot)"
+                        r"|建模|巴黎|街景|材质|写实|产品广告")
+_SPACE = re.compile(r"(?<![a-z])(?:nasa|spacecraft|satellite|rocket)|航天|卫星|火箭")
+_REFERENCE = re.compile(r"(?<![a-z])(?:cinematic|camera|film|inception|street)|电影|街景|镜头|盗梦")
+
 
 def _binary(override: str, command: str, defaults) -> tuple[str, str]:
     # An explicit choice takes precedence, even if that installation is broken.
@@ -44,11 +51,6 @@ def discover(brief: str = "", *, examples: bool = True, rules=()) -> dict:
     def add(name, use, state, evidence, check):
         tools.append({"name": name, "use": use, "status": state, "evidence": evidence, "check": check})
 
-    def matches(*words):
-        # Avoid treating "comparison" as a Paris shoot. Chinese terms need no spaces.
-        return not query or any((re.search(r"(?<![a-z])" + word, query) if word.isascii() else word in query)
-                                for word in words)
-
     try:
         ffmpeg = media.ffmpeg()
         add("FFmpeg", "encode and mix", "available" if shutil.which(ffmpeg) else "missing", ffmpeg,
@@ -64,20 +66,19 @@ def discover(brief: str = "", *, examples: bool = True, rules=()) -> dict:
     add("Blender", "3D, bpy and Geometry Nodes", *_binary("FRAMX_BLENDER", "blender",
         (root / "Blender.app/Contents/MacOS/Blender" for root in apps)),
         "Test a small frame with Blender's own Python.")
-    if matches("houdini", "hython", "simulation", "fluid", "smoke", "模拟", "烟雾", "流体"):
+    if not query or _SIMULATION.search(query):
         add("Houdini", "simulation", *_binary("FRAMX_HYTHON", "hython",
             (p for root in apps for p in root.glob("Houdini*/**/bin/hython"))), "Confirm licence and cost before running.")
 
     # These are leads, never evidence of access or permission.
-    if matches("3d", "blender", "material", "photoreal", "street", "paris", "hdr", "product shot",
-               "建模", "巴黎", "街景", "材质", "写实", "产品广告"):
+    if not query or _MATERIALS.search(query):
         for name, url in (("Poly Haven", "https://polyhaven.com/"), ("ambientCG", "https://ambientcg.com/")):
             add(name, "materials and lighting", "unverified", url, "Prefer cached assets. Check terms and record credits.")
-    if matches("nasa", "spacecraft", "satellite", "rocket", "航天", "卫星", "火箭"):
+    if not query or _SPACE.search(query):
         add("NASA 3D Resources", "spacecraft models", "unverified", "https://science.nasa.gov/3d-resources/",
             "Check each asset's terms and credit.")
     # Keep the original three examples independent of the optional, indexed search.
-    link = examples and matches("cinematic", "camera", "film", "inception", "street", "电影", "街景", "镜头", "盗梦")
+    link = examples and (not query or _REFERENCE.search(query))
     example = _example(query) if examples else None
     if (link or example) and (query or rules):
         from .reference_filter import normalize, opted_out, supplied
