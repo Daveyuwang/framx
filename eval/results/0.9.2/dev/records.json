@@ -1,0 +1,6574 @@
+{
+  "inputs": {
+    "files": {
+      "self_review.py": "3fd24b91f8e31bc82fbff2ef231baea01d855da76d8c169c872dbe5fa6034771",
+      "review_frames.py": "c11c9b4451b8a9e8bde48b9b82a875b9a0f381659ba08ee73b9a399b6867d160",
+      "review_agent.py": "5d1f348b703994bac1d9fda8244732b08b1bc1ec4ca7fcf5048e48a5da56182c",
+      "proposals.py": "967b136decfdb3be5b1a183a7f9d1da7968cbe1cd050eafabe8d5cd48a0122c1",
+      "review_intent.py": "c6e4eda7de47bae7eb507ef2ae2e8c7671c4d8d469006836762a87ab277bcc52",
+      "review_preview.py": "7c131ba9a5fc8869d518c8303a6dfba2be70abbff3de181c66a59a45a27269ec",
+      "revision.py": "790b2cfbac05b735c378df239ad113f6b7fb5c6781898473996f174ebc29e8e7",
+      "timeline.py": "be9246d4978b70d368390f2e508a4cac67a9a54e35c478beda062bc65f4d97a8",
+      "render.py": "143635e4f2d0be9c36e07c83f8705a0d17566176e7b6a98c3f98a8b77eea2765",
+      "sources.json": "3255be7142bbd3b154d5842b9d8dc2178ab474a51a966ab19bb95b82918ab641",
+      "dev.json": "41bd1be05c19ac440b6ebe5652ae09cd625dcce8ab34e3fc7d63b2afe7aae472",
+      "test.json": "0b4163890697331a396d10e92a79eec8d1598713289cdc4b5b8ce6cf20128ad8",
+      "protocol.md": "b734a6992bcea91c1c409651ab1a89551869957e1ce347fcbc7aaf6b3160ba50",
+      "films.py": "67a7c653fbf679026551cb9e96dfeb09a06224adfe3b971cb450e7e67d09dff2",
+      "run.py": "1d3618ff49aa1391e118916cfd6f4049cd1979a05651c8fe20cb6b6166666bb3",
+      "ballots.py": "d3ecaa83a12fcecd6fd476897e77c3dbab9f7c2d085ab83b7e3ee28278073e48",
+      "models.py": "39be67eef4981b6117043bb08ec3d682bd932921b6c330696900a446151385cf"
+    },
+    "author": {
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh"
+    },
+    "split": "dev",
+    "base": "ae8c439ece69b6b415843ac811cc086f4c54f4cb"
+  },
+  "authors": {
+    "d01": {
+      "files": [
+        "5673e33611e86b9d2419740cbdb24828f9d9ac6be96c6c7456b21e212fc7f3d1"
+      ],
+      "brief": "f2c61be49816b317460bfcb2c09be02db8f58e43b6ca99454b49adb1e8e24521",
+      "movie": "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+      "findings": 0
+    },
+    "d02": {
+      "files": [
+        "40d049143d46bd952195adb61d67c757c4c3739784acb1f5898799d7fcedc7b0"
+      ],
+      "brief": "bd348537f9e7e43a1013bbd4be89c2600f959f1677993bb4fa56c015287ec9c7",
+      "movie": "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+      "findings": 0
+    },
+    "d03": {
+      "files": [
+        "6ce61b4e54cb27c1dd3b0aadc54abaf3386e332b631d82c1e59fde84e954d6c6"
+      ],
+      "brief": "ef95fbcb107116fcc650e7c8361f87f95e5163b2d13aaba775f55e3fbbcf858c",
+      "movie": "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69",
+      "findings": 0
+    },
+    "d04": {
+      "files": [
+        "e10d54ca5b893c26fa9f0303d490d275bd57feabb65554b39a55eb9b8b9496ff"
+      ],
+      "brief": "ed51a5e493bd88fd7b28ff9d7e8374000aeb70ceafbd47c4296f61fe6401361c",
+      "movie": "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+      "findings": 0
+    },
+    "d05": {
+      "files": [
+        "9e9fb17e45b14bcba0f574ec26c2887afb7f4b9d9a494b5ef7d2ac93d04ffbb9"
+      ],
+      "brief": "c3fcf0794fe7a78724a5598a1fe82dedf6db277be2bc3f5d1c598af3787c2eb8",
+      "prompt": "00440f2636c494d643d5dcffa87c699f1bc0f515b4edb95c09a47b91b13b944d",
+      "sheet": "fc930875bf661a45cc29ee301286eb824955ab860a6cda7dff1f6eb54f5c3edf",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 1.45,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.497,
+            "y": 0.35,
+            "zoom_in": 1,
+            "zoom_out": 1.075
+          }
+        ],
+        "title": {
+          "start": 4.5,
+          "end": 6,
+          "x": 0.5,
+          "y": 0.56
+        }
+      },
+      "stats": {
+        "seconds": 42.981,
+        "usage": {
+          "input_tokens": 6530,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1114,
+          "reasoning_output_tokens": 1031
+        },
+        "served": []
+      },
+      "movie": "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60",
+      "findings": 0
+    },
+    "d06": {
+      "files": [
+        "b86026f9f54a7d76a4d0bd04c0046fec4aa539dc8c56a55cadf1a022df32f4c8"
+      ],
+      "brief": "9bb68f422c7ca1b2307ad55f4fb49fdf1a35b48f80f21e7a6f89d99fb03799d9",
+      "prompt": "8c826fd1e7bb65813621a3e7416beb055beac1fcec4c512d605737404cb94ba5",
+      "sheet": "bc7a4e1ab2e5abe18e82621788382f81ade53b036d09c1ac92e699077f2f4ca2",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 1,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.38,
+            "y": 0.36,
+            "zoom_in": 1.03,
+            "zoom_out": 1
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 15.57,
+        "usage": {
+          "input_tokens": 6439,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 338,
+          "reasoning_output_tokens": 281
+        },
+        "served": []
+      },
+      "movie": "b5a1da0b8810071bbe9ffbad58e7ca98dbdfdf35e0c7242702c2c50b972b0112",
+      "findings": 0
+    },
+    "d07": {
+      "files": [
+        "ef67ceed7a64502eccb2793774ce7720ad87cb84a2e73d9599f21495748996fd"
+      ],
+      "brief": "75967f318c4300ef256e46a8f65ffb951feeb697112e3f6130f7906e35978bc3",
+      "prompt": "018401b0e6b753f68709233271686072fc5deeae49a7f5990d11728d39d60051",
+      "sheet": "c2fe0d3c403a9acc71760f133503ce53064bcb4971c0cec30c3f54b189c58673",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.5,
+            "y": 0.5,
+            "zoom_in": 1,
+            "zoom_out": 1
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 9.404,
+        "usage": {
+          "input_tokens": 6451,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 233,
+          "reasoning_output_tokens": 178
+        },
+        "served": []
+      },
+      "movie": "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2",
+      "findings": 0
+    },
+    "d08": {
+      "files": [
+        "714ce95bc2faa2eeb638df00c564a88e8a2a182c19b6fc9e62c046d837fa8d53"
+      ],
+      "brief": "004c7f76237bcb03a0a4f200cccdcc175979811ae9bf54da664c0e182b4819e7",
+      "prompt": "3039145ebac59bd657008e866361252162d14daed520c773541d043a14b31e24",
+      "sheet": "a56a805c7af14097120732a92a78897f58f9913db15f382399c6a96ea071cd60",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 1,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.646,
+            "y": 0.535,
+            "zoom_in": 1,
+            "zoom_out": 1.29
+          }
+        ],
+        "title": {
+          "start": 0.3,
+          "end": 2.8,
+          "x": 0.5,
+          "y": 0.85
+        }
+      },
+      "stats": {
+        "seconds": 29.68,
+        "usage": {
+          "input_tokens": 6523,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 735,
+          "reasoning_output_tokens": 652
+        },
+        "served": []
+      },
+      "movie": "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca",
+      "findings": 0
+    },
+    "d09": {
+      "files": [
+        "a270583932e0d647960857f0cef04024c64dfb75ebc5f2f6ad020836f8c9e82c",
+        "2c75798eebe9688a45a109be90f0070829a6a474145310a2fa7fe45eeb1de406"
+      ],
+      "brief": "dab9d430252f41493dc39585ac30e7b9ad324450c48085026cca26d175ebc0bb",
+      "prompt": "a786a385bbdec74530658ad88c5677222f14eb40fe5f619b6eaa9a24456b1f27",
+      "sheet": "7de0d87e234b4968ad33e78dbe20a4831c9c28d128aa4b3a410aba59ec96d30b",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2.35,
+            "seconds": 2.4,
+            "fit": "crop",
+            "x": 0.25,
+            "y": 0.76,
+            "zoom_in": 1.13,
+            "zoom_out": 1.2
+          },
+          {
+            "source": 2,
+            "start": 4.25,
+            "seconds": 3.6,
+            "fit": "crop",
+            "x": 0.5,
+            "y": 0.75,
+            "zoom_in": 1.1,
+            "zoom_out": 1
+          }
+        ],
+        "title": {
+          "start": 3.3,
+          "end": 6,
+          "x": 0.5,
+          "y": 0.55
+        }
+      },
+      "stats": {
+        "seconds": 63.152,
+        "usage": {
+          "input_tokens": 6920,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1671,
+          "reasoning_output_tokens": 1540
+        },
+        "served": []
+      },
+      "movie": "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2",
+      "findings": 0
+    },
+    "d10": {
+      "files": [
+        "f295bcbd4ce55c632259a9e6d12630946226bac63e66caae5cc6a1d3c156242b",
+        "921e72ceed9636396b6005897100a59a3f371f306ed0d0bf0a12b9339f50cacc"
+      ],
+      "brief": "7eb3a966b60c85b9ad084e55869e207baba24b6606a119d884b227a39a3bd064",
+      "prompt": "6d5913138ee01afd6a6113e99de40dffffd517b101d47fa1a7be700006f57c9e",
+      "sheet": "15fad9aa4f157a33372b1480150207ecd3817dea02393122ada11c0a6045ef7e",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 2,
+            "start": 0.4,
+            "seconds": 2.6,
+            "fit": "crop",
+            "x": 0.56,
+            "y": 0.55,
+            "zoom_in": 1.02,
+            "zoom_out": 1.12
+          },
+          {
+            "source": 1,
+            "start": 0.5,
+            "seconds": 3.4,
+            "fit": "crop",
+            "x": 0.63,
+            "y": 0.32,
+            "zoom_in": 1.09,
+            "zoom_out": 1
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 18.154,
+        "usage": {
+          "input_tokens": 6828,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 509,
+          "reasoning_output_tokens": 402
+        },
+        "served": []
+      },
+      "movie": "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d",
+      "findings": 0
+    },
+    "d11": {
+      "files": [
+        "626e997573b3de8e188a1ceba86bfedd3d7d8c38b61ef1547a300652e6611a13",
+        "0baf8858554b7e36dc0e059df653bee86d6c6af874bacd93f78be55b2670f2eb"
+      ],
+      "brief": "e29c95b531bed4cddd005e90287e54fc179188b107195480fffd248688fc9b9e",
+      "prompt": "46d65900f2e8997c0004213c112322784bd948e037d5a12165182b1c5938e24f",
+      "sheet": "122ed1e29feb3a02b8386ae442b83e45029148924af877c506c70ee489849657",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2.55,
+            "seconds": 3,
+            "fit": "crop",
+            "x": 0.493,
+            "y": 0.51,
+            "zoom_in": 1,
+            "zoom_out": 1.1
+          },
+          {
+            "source": 2,
+            "start": 5,
+            "seconds": 3,
+            "fit": "crop",
+            "x": 0.7,
+            "y": 0.5,
+            "zoom_in": 1,
+            "zoom_out": 1.045
+          }
+        ],
+        "title": {
+          "start": 4.15,
+          "end": 6,
+          "x": 0.5,
+          "y": 0.8
+        }
+      },
+      "stats": {
+        "seconds": 33.25,
+        "usage": {
+          "input_tokens": 6922,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 834,
+          "reasoning_output_tokens": 711
+        },
+        "served": []
+      },
+      "movie": "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9",
+      "findings": 0
+    },
+    "d12": {
+      "files": [
+        "60305e6ef8890a79bff9c0f342aee3bce2579786282ab5664c27dc3300192211",
+        "68c034d348bd93b1e842d61cf6f332708c0a78d4024896cbd35b4751f375ef4f"
+      ],
+      "brief": "04bfe3ce2a6cf7adf4a995887d17f47849717228bb8785b0e5f6178425347011",
+      "prompt": "cdc9649caf87d18d1e68d39ed6376838a563df66eea6d6dfcabf609f68c586c6",
+      "sheet": "f8adddd61b7fcdbe7ba0af5a74f090e6005cffcc4943a9ef90f3d770adb4699e",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 1.8,
+            "seconds": 2.3,
+            "fit": "crop",
+            "x": 0.545,
+            "y": 0.8,
+            "zoom_in": 1.05,
+            "zoom_out": 1.27
+          },
+          {
+            "source": 2,
+            "start": 0.1,
+            "seconds": 3.7,
+            "fit": "crop",
+            "x": 0.299,
+            "y": 0.66,
+            "zoom_in": 1.06,
+            "zoom_out": 1.22
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 33.484,
+        "usage": {
+          "input_tokens": 6831,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1004,
+          "reasoning_output_tokens": 895
+        },
+        "served": []
+      },
+      "movie": "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6",
+      "findings": 0
+    }
+  },
+  "trials": {
+    "d01-plain": {
+      "movie": "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+      "brief": "f2c61be49816b317460bfcb2c09be02db8f58e43b6ca99454b49adb1e8e24521",
+      "calls": [
+        {
+          "prompt": "5f3f84ec6affc6a9730d08f515dc8103e2860388e88feac7388a518e29570acb",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "45282513f2ba06ae3a181b3b3f6e2c5c7eba5d16a8c099a76edbbf1b934d1ad6",
+          "prompt_bytes": 1111,
+          "image_bytes": 157320,
+          "seconds": 13.492,
+          "usage": {
+            "input_tokens": 7093,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 318,
+            "reasoning_output_tokens": 239
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 89,
+            "values": [
+              0,
+              1.8
+            ],
+            "reason": "片名全程压在野牛头颈上，开场显示1.8秒即可，留出后半段让观众看清它拱雪觅食的动作。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            44,
+            144
+          ],
+          "after_frames": [
+            44,
+            144
+          ],
+          "before_s": [
+            1.8333333333333333,
+            6.0
+          ],
+          "after_s": [
+            1.8333333333333333,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 14.464,
+      "measured": 14.464,
+      "status": "proposed",
+      "candidate": "a93986b762cc055c30d7645c5be7174035b268d2c8ce26b22e11982df140c066"
+    },
+    "d01-checked": {
+      "movie": "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+      "brief": "f2c61be49816b317460bfcb2c09be02db8f58e43b6ca99454b49adb1e8e24521",
+      "calls": [
+        {
+          "prompt": "3aad459043b830171b42cc5186c1f6837dbe0942647d6287d5dbda51f3a1010d",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "45282513f2ba06ae3a181b3b3f6e2c5c7eba5d16a8c099a76edbbf1b934d1ad6",
+          "prompt_bytes": 1274,
+          "image_bytes": 157320,
+          "seconds": 12.777,
+          "usage": {
+            "input_tokens": 7121,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 346,
+            "reasoning_output_tokens": 274
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 143,
+            "values": [
+              0,
+              2
+            ],
+            "reason": "片名到结尾仍叠在野牛头颈上，开场两秒后撤掉，让观众专心看它拱雪觅食。"
+          }
+        },
+        {
+          "prompt": "fa13a50f0252c085d0369f4f7c461c19145e4325b5fba355c04343e31bfd8fb4",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "f45343b5c4e092da95b95d70b78545ad3f1ac0d141611769cf51b4ec2f6a58dd",
+          "prompt_bytes": 636,
+          "image_bytes": 160045,
+          "seconds": 7.825,
+          "usage": {
+            "input_tokens": 6910,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 149,
+            "reasoning_output_tokens": 100
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 48,
+            "reason": "B的片名及时淡出，野牛低头拱雪的动作更清楚。"
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            48,
+            144
+          ],
+          "after_frames": [
+            48,
+            144
+          ],
+          "before_s": [
+            2.0,
+            6.0
+          ],
+          "after_s": [
+            2.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 21.679,
+      "measured": 21.679,
+      "status": "proposed",
+      "candidate": "20df23c690bf8938c9209c8c89bf60d852aeeaa38a281615f6ebba5895cc4309"
+    },
+    "d01-local": {
+      "movie": "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+      "brief": "f2c61be49816b317460bfcb2c09be02db8f58e43b6ca99454b49adb1e8e24521",
+      "calls": [],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            96
+          ],
+          "after_frames": [
+            0,
+            96
+          ],
+          "before_s": [
+            0.0,
+            4.0
+          ],
+          "after_s": [
+            0.0,
+            4.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 1.395,
+      "measured": 1.395,
+      "status": "proposed",
+      "candidate": "afbd75387fbf948e015baba013079f9ba7cf5fed4b03272cde6deb6e523a39d9"
+    },
+    "d01-generic": {
+      "movie": "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+      "brief": "f2c61be49816b317460bfcb2c09be02db8f58e43b6ca99454b49adb1e8e24521",
+      "calls": [
+        {
+          "prompt": "3cb1ea661ed24f3f193b46da3c2aac7e3a8863c6cf226687a826413574fb437d",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "66d95285d58a9c8690582f8730b98b1a7a1e00debfe08b9002b3c8ab47facd65",
+          "prompt_bytes": 662,
+          "image_bytes": 161444,
+          "seconds": 10.188,
+          "usage": {
+            "input_tokens": 6942,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 252,
+            "reasoning_output_tokens": 197
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 122,
+            "reason": "开头点出《觅食》，随后片名退场，能专心看野牛低头拱雪。"
+          },
+          "reused_from": "d01-brief"
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            48,
+            144
+          ],
+          "after_frames": [
+            48,
+            144
+          ],
+          "before_s": [
+            2.0,
+            6.0
+          ],
+          "after_s": [
+            2.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 11.539,
+      "measured": 1.351,
+      "status": "proposed",
+      "candidate": "c2c35baf57f9b46c05d51e395151e94f00674758e26f0df93768836b073417c5"
+    },
+    "d01-brief": {
+      "movie": "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+      "brief": "f2c61be49816b317460bfcb2c09be02db8f58e43b6ca99454b49adb1e8e24521",
+      "calls": [
+        {
+          "prompt": "3cb1ea661ed24f3f193b46da3c2aac7e3a8863c6cf226687a826413574fb437d",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "66d95285d58a9c8690582f8730b98b1a7a1e00debfe08b9002b3c8ab47facd65",
+          "prompt_bytes": 662,
+          "image_bytes": 161444,
+          "seconds": 10.188,
+          "usage": {
+            "input_tokens": 6942,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 252,
+            "reasoning_output_tokens": 197
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 122,
+            "reason": "开头点出《觅食》，随后片名退场，能专心看野牛低头拱雪。"
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            48,
+            144
+          ],
+          "after_frames": [
+            48,
+            144
+          ],
+          "before_s": [
+            2.0,
+            6.0
+          ],
+          "after_s": [
+            2.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 11.585,
+      "measured": 11.585,
+      "status": "proposed",
+      "candidate": "c2c35baf57f9b46c05d51e395151e94f00674758e26f0df93768836b073417c5"
+    },
+    "d02-plain": {
+      "movie": "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+      "brief": "bd348537f9e7e43a1013bbd4be89c2600f959f1677993bb4fa56c015287ec9c7",
+      "calls": [
+        {
+          "prompt": "aa3e6d3f83a72653f746e413fdd203ae58664a2118a9d6198031c03a838cf8bc",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "d6ce4108edc9b80eea523545ac387c57935c121b9dfb5dec8b9549c8c651fe95",
+          "prompt_bytes": 1078,
+          "image_bytes": 87627,
+          "seconds": 17.022,
+          "usage": {
+            "input_tokens": 7023,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 361,
+            "reasoning_output_tokens": 293
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 24,
+            "values": [
+              0.48,
+              0.18,
+              1.12,
+              1.3
+            ],
+            "reason": "A slow push into the amber curls removes the dark horizon and makes the rising steam feel more like flames."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 18.171,
+      "measured": 18.171,
+      "status": "proposed",
+      "candidate": "90dcd63b4e7ce4ea7808cb83141dee8d0c2c7aac7c9d55b910f77977006faaf5"
+    },
+    "d02-checked": {
+      "movie": "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+      "brief": "bd348537f9e7e43a1013bbd4be89c2600f959f1677993bb4fa56c015287ec9c7",
+      "calls": [
+        {
+          "prompt": "c395975585fde29a17b5027d017dc6b92e5b6cd8201606f31a41357addbb30f5",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "d6ce4108edc9b80eea523545ac387c57935c121b9dfb5dec8b9549c8c651fe95",
+          "prompt_bytes": 1241,
+          "image_bytes": 87627,
+          "seconds": 16.127,
+          "usage": {
+            "input_tokens": 7051,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 335,
+            "reasoning_output_tokens": 285
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "The golden steam curls into a flame-like tip against black, with “Glow” clearly readable below it."
+          }
+        }
+      ],
+      "candidate_side": "A",
+      "seconds": 16.26,
+      "measured": 16.26,
+      "status": "kept"
+    },
+    "d02-local": {
+      "movie": "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+      "brief": "bd348537f9e7e43a1013bbd4be89c2600f959f1677993bb4fa56c015287ec9c7",
+      "calls": [],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.991861
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            96
+          ],
+          "after_frames": [
+            0,
+            96
+          ],
+          "before_s": [
+            0.0,
+            4.0
+          ],
+          "after_s": [
+            0.0,
+            4.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.1,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 1.382,
+      "measured": 1.382,
+      "status": "proposed",
+      "candidate": "83b9de4ff337dd505c0de3e0ca713e9627a94580cb4004fea4ec89a2df50e4a5"
+    },
+    "d02-generic": {
+      "movie": "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+      "brief": "bd348537f9e7e43a1013bbd4be89c2600f959f1677993bb4fa56c015287ec9c7",
+      "calls": [
+        {
+          "prompt": "7e1383c3e2f402b05c30d14006c3641151274ff8419d63fbc556a4e6f3ca0509",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "334645af172cb5923ea6bf4db01b3b4e568d755dcd1c9807b614102655f696c6",
+          "prompt_bytes": 631,
+          "image_bytes": 95321,
+          "seconds": 10.641,
+          "usage": {
+            "input_tokens": 6932,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 162,
+            "reasoning_output_tokens": 114
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 132,
+            "reason": "The late Glow title lands as the steam curls like a flame, giving the teaser a clear payoff."
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "seconds": 11.183,
+      "measured": 11.183,
+      "status": "declined"
+    },
+    "d02-brief": {
+      "movie": "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+      "brief": "bd348537f9e7e43a1013bbd4be89c2600f959f1677993bb4fa56c015287ec9c7",
+      "calls": [
+        {
+          "prompt": "5bea5198d2468462caec8ec3d1721eec256f629ef6ed8f7b2984b1d57e39fa7e",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "5ac808fe89b3dc794612a0888caddaaf0d817a4597247f1202111c7f91bad011",
+          "prompt_bytes": 629,
+          "image_bytes": 63387,
+          "seconds": 7.379,
+          "usage": {
+            "input_tokens": 6631,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 98,
+            "reasoning_output_tokens": 54
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 72,
+            "reason": "The firelike steam commands the opening, giving the late Glow reveal more impact."
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.991861
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            96
+          ],
+          "after_frames": [
+            0,
+            96
+          ],
+          "before_s": [
+            0.0,
+            4.0
+          ],
+          "after_s": [
+            0.0,
+            4.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.1,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 8.805,
+      "measured": 8.805,
+      "status": "proposed",
+      "candidate": "83b9de4ff337dd505c0de3e0ca713e9627a94580cb4004fea4ec89a2df50e4a5"
+    },
+    "d03-plain": {
+      "movie": "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69",
+      "brief": "ef95fbcb107116fcc650e7c8361f87f95e5163b2d13aaba775f55e3fbbcf858c",
+      "calls": [
+        {
+          "prompt": "6beeb4ce6d1e67713614334fe5b69009c062838eaee562f83db70007f2747004",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "63cfeac8b36f0e73511b8a616e326446e6487e8faa8546898090666a96b35ab4",
+          "prompt_bytes": 1090,
+          "image_bytes": 278644,
+          "seconds": 14.189,
+          "usage": {
+            "input_tokens": 7155,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 371,
+            "reasoning_output_tokens": 308
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 89,
+            "values": [
+              0,
+              2.5
+            ],
+            "reason": "狼在右下方的草丛里时隐时现，片名却一直把视线拉回中央。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.98477
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.526,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            60,
+            144
+          ],
+          "after_frames": [
+            60,
+            144
+          ],
+          "before_s": [
+            2.5,
+            6.0
+          ],
+          "after_s": [
+            2.5,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 15.542,
+      "measured": 15.542,
+      "status": "blocked",
+      "error": "The comparison flagged a change to delivery quality or timing. Kept your edit.",
+      "candidate": "daef39fce7a731c418ed089ced449fc769bd507ca9e9a40bef751806972e83ca"
+    },
+    "d03-checked": {
+      "movie": "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69",
+      "brief": "ef95fbcb107116fcc650e7c8361f87f95e5163b2d13aaba775f55e3fbbcf858c",
+      "calls": [
+        {
+          "prompt": "d64c3f1ed696991b9dd1559703447a7ba9552fd286ff239acf2d888349a72bc7",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "63cfeac8b36f0e73511b8a616e326446e6487e8faa8546898090666a96b35ab4",
+          "prompt_bytes": 1253,
+          "image_bytes": 278644,
+          "seconds": 11.276,
+          "usage": {
+            "input_tokens": 7187,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 263,
+            "reasoning_output_tokens": 202
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 71,
+            "values": [
+              0,
+              2.5
+            ],
+            "reason": "狼在右下方露出草丛时，居中的白色片名仍比狼醒目。"
+          }
+        }
+      ],
+      "candidate_side": "A",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.98477
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.526,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            60,
+            144
+          ],
+          "after_frames": [
+            60,
+            144
+          ],
+          "before_s": [
+            2.5,
+            6.0
+          ],
+          "after_s": [
+            2.5,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 12.636,
+      "measured": 12.636,
+      "status": "blocked",
+      "error": "The comparison flagged a change to delivery quality or timing. Kept your edit.",
+      "candidate": "daef39fce7a731c418ed089ced449fc769bd507ca9e9a40bef751806972e83ca"
+    },
+    "d03-local": {
+      "movie": "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69",
+      "brief": "ef95fbcb107116fcc650e7c8361f87f95e5163b2d13aaba775f55e3fbbcf858c",
+      "calls": [],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            96
+          ],
+          "after_frames": [
+            0,
+            96
+          ],
+          "before_s": [
+            0.0,
+            4.0
+          ],
+          "after_s": [
+            0.0,
+            4.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 1.609,
+      "measured": 1.609,
+      "status": "proposed",
+      "candidate": "2c97b67087eae14a788c6d7d8199e3ff1893161a67273a37b4067ac7f60d5569"
+    },
+    "d03-generic": {
+      "movie": "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69",
+      "brief": "ef95fbcb107116fcc650e7c8361f87f95e5163b2d13aaba775f55e3fbbcf858c",
+      "calls": [
+        {
+          "prompt": "13eec020868f56ea8f3befc248aa08709b778700eb6df3485f7393973971a585",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "fb48dae6c5796e68443debb57c8eaf98a942450f0d8a98b8b1b4a7562023c6d2",
+          "prompt_bytes": 641,
+          "image_bytes": 269182,
+          "seconds": 9.596,
+          "usage": {
+            "input_tokens": 6952,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 201,
+            "reasoning_output_tokens": 145
+          },
+          "served": [],
+          "answer": {
+            "choice": "C",
+            "risk": false,
+            "frame": 122,
+            "reason": "片名先出现，狼从草丛中渐渐显出身形时，画面已无文字分散注意。"
+          },
+          "reused_from": "d03-brief"
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.98469
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.525,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            48,
+            144
+          ],
+          "after_frames": [
+            48,
+            144
+          ],
+          "before_s": [
+            2.0,
+            6.0
+          ],
+          "after_s": [
+            2.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 11.378,
+      "measured": 1.782,
+      "status": "blocked",
+      "error": "The comparison flagged a change to delivery quality or timing. Kept your edit.",
+      "candidate": "d5a6046ec59c0a38cc792f6644c1c04821dc100ce16bbde9d6e5009be3d89f57"
+    },
+    "d03-brief": {
+      "movie": "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69",
+      "brief": "ef95fbcb107116fcc650e7c8361f87f95e5163b2d13aaba775f55e3fbbcf858c",
+      "calls": [
+        {
+          "prompt": "13eec020868f56ea8f3befc248aa08709b778700eb6df3485f7393973971a585",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "fb48dae6c5796e68443debb57c8eaf98a942450f0d8a98b8b1b4a7562023c6d2",
+          "prompt_bytes": 641,
+          "image_bytes": 269182,
+          "seconds": 9.596,
+          "usage": {
+            "input_tokens": 6952,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 201,
+            "reasoning_output_tokens": 145
+          },
+          "served": [],
+          "answer": {
+            "choice": "C",
+            "risk": false,
+            "frame": 122,
+            "reason": "片名先出现，狼从草丛中渐渐显出身形时，画面已无文字分散注意。"
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null,
+        "title_context_min_ssim": 0.98469
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.525,
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            48,
+            144
+          ],
+          "after_frames": [
+            48,
+            144
+          ],
+          "before_s": [
+            2.0,
+            6.0
+          ],
+          "after_s": [
+            2.0,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 11.399,
+      "measured": 11.399,
+      "status": "blocked",
+      "error": "The comparison flagged a change to delivery quality or timing. Kept your edit.",
+      "candidate": "d5a6046ec59c0a38cc792f6644c1c04821dc100ce16bbde9d6e5009be3d89f57"
+    },
+    "d04-plain": {
+      "movie": "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+      "brief": "ed51a5e493bd88fd7b28ff9d7e8374000aeb70ceafbd47c4296f61fe6401361c",
+      "calls": [
+        {
+          "prompt": "af6aa69afe1297049f06106a3aaf0170bed98783619b101e2e76a6d46be79007",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "8cb6ea1cf7783afe87037d2b6b60e8614de3e0f1f0a264400757df87e86ffcfd",
+          "prompt_bytes": 1083,
+          "image_bytes": 381967,
+          "seconds": 9.504,
+          "usage": {
+            "input_tokens": 7074,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 179,
+            "reasoning_output_tokens": 124
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 125,
+            "values": [
+              0,
+              2
+            ],
+            "reason": "The centered title covers the reef’s fine, pebbled texture long after it has been read."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            48,
+            144
+          ],
+          "after_frames": [
+            48,
+            144
+          ],
+          "before_s": [
+            2.0,
+            6.0
+          ],
+          "after_s": [
+            2.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 10.758,
+      "measured": 10.758,
+      "status": "proposed",
+      "candidate": "350097d04db1b2dcdada0452778f2557105e3dd69ac39f3913329daa98ab86c5"
+    },
+    "d04-checked": {
+      "movie": "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+      "brief": "ed51a5e493bd88fd7b28ff9d7e8374000aeb70ceafbd47c4296f61fe6401361c",
+      "calls": [
+        {
+          "prompt": "425248c9f813eab097f5a16218fca5766f6e3d5d8801ed9abb96299187b3e660",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "8cb6ea1cf7783afe87037d2b6b60e8614de3e0f1f0a264400757df87e86ffcfd",
+          "prompt_bytes": 1246,
+          "image_bytes": 381967,
+          "seconds": 13.104,
+          "usage": {
+            "input_tokens": 7102,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 248,
+            "reasoning_output_tokens": 184
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 125,
+            "values": [
+              0,
+              2.25
+            ],
+            "reason": "The title sits over the finely pitted reef surface in the final close-up. Clearing it after the opening lets the texture take focus."
+          }
+        },
+        {
+          "prompt": "e23af8e49c2b3725d26691c3fbb6a01e025e48e6ef0cb274031fa093485dc58b",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "1038c2658e7199adf505a33cd90a56dc2566e4bb0e86e147c80f23ac337d6998",
+          "prompt_bytes": 610,
+          "image_bytes": 395248,
+          "seconds": 7.259,
+          "usage": {
+            "input_tokens": 6888,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 101,
+            "reasoning_output_tokens": 55
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 125,
+            "reason": "The title clears, letting the rough reef texture and tiny shells fill the frame without distraction."
+          }
+        }
+      ],
+      "candidate_side": "A",
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            54,
+            144
+          ],
+          "after_frames": [
+            54,
+            144
+          ],
+          "before_s": [
+            2.25,
+            6.0
+          ],
+          "after_s": [
+            2.25,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 21.762,
+      "measured": 21.762,
+      "status": "proposed",
+      "candidate": "7bd85af3185a35fad5d62abd29d5e313425c9c88cab37ffef9a7796e2123d9d6"
+    },
+    "d04-local": {
+      "movie": "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+      "brief": "ed51a5e493bd88fd7b28ff9d7e8374000aeb70ceafbd47c4296f61fe6401361c",
+      "calls": [],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            96
+          ],
+          "after_frames": [
+            0,
+            96
+          ],
+          "before_s": [
+            0.0,
+            4.0
+          ],
+          "after_s": [
+            0.0,
+            4.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 1.745,
+      "measured": 1.745,
+      "status": "proposed",
+      "candidate": "c82ce7478629298c5e606ed15f80a0cf933117a4e22a779d1828f43fd21f3e8e"
+    },
+    "d04-generic": {
+      "movie": "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+      "brief": "ed51a5e493bd88fd7b28ff9d7e8374000aeb70ceafbd47c4296f61fe6401361c",
+      "calls": [
+        {
+          "prompt": "69d4ce9e6fde9dd715671a2e5b8cd44aa0f26d4e8d8079ad9c1a3d1b71f68b4c",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "debe58932a4fff7c4bbd671afe9a6df58ab4f254918770734e6ab9eecfc9bb32",
+          "prompt_bytes": 636,
+          "image_bytes": 395416,
+          "seconds": 15.924,
+          "usage": {
+            "input_tokens": 6926,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 353,
+            "reasoning_output_tokens": 306
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 122,
+            "reason": "A lets the rough textures lead, then places “Reef” against the quieter closing surface."
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "seconds": 16.631,
+      "measured": 16.631,
+      "status": "declined"
+    },
+    "d04-brief": {
+      "movie": "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+      "brief": "ed51a5e493bd88fd7b28ff9d7e8374000aeb70ceafbd47c4296f61fe6401361c",
+      "calls": [
+        {
+          "prompt": "69d4ce9e6fde9dd715671a2e5b8cd44aa0f26d4e8d8079ad9c1a3d1b71f68b4c",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "debe58932a4fff7c4bbd671afe9a6df58ab4f254918770734e6ab9eecfc9bb32",
+          "prompt_bytes": 636,
+          "image_bytes": 395416,
+          "seconds": 15.924,
+          "usage": {
+            "input_tokens": 6926,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 353,
+            "reasoning_output_tokens": 306
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 122,
+            "reason": "A lets the rough textures lead, then places “Reef” against the quieter closing surface."
+          },
+          "reused_from": "d04-generic"
+        }
+      ],
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            4.0,
+            6.0
+          ],
+          "frame": 12,
+          "reason": "local"
+        },
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.0,
+            2.0
+          ],
+          "frame": 72,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          21,
+          72
+        ],
+        [
+          72,
+          122,
+          132
+        ]
+      ],
+      "seconds": 16.63,
+      "measured": 0.706,
+      "status": "declined"
+    },
+    "d05-plain": {
+      "movie": "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60",
+      "brief": "c3fcf0794fe7a78724a5598a1fe82dedf6db277be2bc3f5d1c598af3787c2eb8",
+      "calls": [
+        {
+          "prompt": "5b1de8c65e448cefb4e1abafa9136eca8b89c2a3db9481e44bc6bc48f136fda9",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "e6011841f9d7481c82f83f7d757b81bf33697f7d6411a98a2edac4227070084b",
+          "prompt_bytes": 1111,
+          "image_bytes": 203833,
+          "seconds": 21.813,
+          "usage": {
+            "input_tokens": 7044,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 473,
+            "reasoning_output_tokens": 411
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 89,
+            "values": [
+              3.71,
+              6
+            ],
+            "reason": "黑熊突然张嘴时亮出《出没》，让片名带出一点俏皮的惊喜。"
+          }
+        }
+      ],
+      "seconds": 21.96,
+      "measured": 21.96,
+      "error": "The cited frame is outside the title change. Your edit is unchanged.",
+      "status": "invalid"
+    },
+    "d05-checked": {
+      "movie": "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60",
+      "brief": "c3fcf0794fe7a78724a5598a1fe82dedf6db277be2bc3f5d1c598af3787c2eb8",
+      "calls": [
+        {
+          "prompt": "682e5d48991361480554a431084c7377e6e47b20f9cbf099e11e5f9c920528bc",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "e6011841f9d7481c82f83f7d757b81bf33697f7d6411a98a2edac4227070084b",
+          "prompt_bytes": 1274,
+          "image_bytes": 203833,
+          "seconds": 9.756,
+          "usage": {
+            "input_tokens": 7072,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 214,
+            "reasoning_output_tokens": 155
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 125,
+            "values": [],
+            "reason": "黑熊转头时浮现“出没”，随后的正面对视带来小惊喜，标题也没挡住熊脸。"
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "seconds": 9.896,
+      "measured": 9.896,
+      "status": "kept"
+    },
+    "d05-local": {
+      "movie": "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60",
+      "brief": "c3fcf0794fe7a78724a5598a1fe82dedf6db277be2bc3f5d1c598af3787c2eb8",
+      "calls": [],
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 113,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 113,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          113,
+          126,
+          138
+        ],
+        [
+          113,
+          126,
+          138
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          108,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.989925,
+        "title_context_min_ssim": 0.986921
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.25,
+          "before_s": [
+            4.0,
+            6.0
+          ],
+          "after_s": [
+            4.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            108,
+            144
+          ],
+          "after_frames": [
+            108,
+            144
+          ],
+          "before_s": [
+            4.5,
+            6.0
+          ],
+          "after_s": [
+            4.5,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 2.542,
+      "measured": 2.542,
+      "status": "blocked",
+      "error": "Picture quality outside the edit could not be preserved. Kept your edit.",
+      "candidate": "b173edabf163b0be5e4275aed02fc40ccc47ffb4a7257f20ed5c5b4509c64c6c"
+    },
+    "d05-generic": {
+      "movie": "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60",
+      "brief": "c3fcf0794fe7a78724a5598a1fe82dedf6db277be2bc3f5d1c598af3787c2eb8",
+      "calls": [
+        {
+          "prompt": "904c0b973f1c1f89e828d625e27b85525976bceabcbfe8edc021897a894b20cf",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "e1a512908a0a506d9bbc1c277dc7a7838f4ee85c690e1844ee5e695c7104fe4a",
+          "prompt_bytes": 650,
+          "image_bytes": 213420,
+          "seconds": 8.506,
+          "usage": {
+            "input_tokens": 6939,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 161,
+            "reasoning_output_tokens": 101
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 113,
+            "reason": "黑熊正对镜头时，《出没》恰好出现在两只前掌之间，有小惊喜又不遮挡熊脸。"
+          },
+          "reused_from": "d05-brief"
+        }
+      ],
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 113,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 113,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          113,
+          126,
+          138
+        ],
+        [
+          113,
+          126,
+          138
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          108,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.995182,
+        "title_context_min_ssim": 0.991563
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.25,
+          "before_s": [
+            4.0,
+            6.0
+          ],
+          "after_s": [
+            4.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            108,
+            144
+          ],
+          "after_frames": [
+            108,
+            144
+          ],
+          "before_s": [
+            4.5,
+            6.0
+          ],
+          "after_s": [
+            4.5,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 11.118,
+      "measured": 2.612,
+      "status": "proposed",
+      "candidate": "f56556c470b9971c1de15c8eb201436aaa1f55c408c6e6c56132f74375d6dfce"
+    },
+    "d05-brief": {
+      "movie": "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60",
+      "brief": "c3fcf0794fe7a78724a5598a1fe82dedf6db277be2bc3f5d1c598af3787c2eb8",
+      "calls": [
+        {
+          "prompt": "904c0b973f1c1f89e828d625e27b85525976bceabcbfe8edc021897a894b20cf",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "e1a512908a0a506d9bbc1c277dc7a7838f4ee85c690e1844ee5e695c7104fe4a",
+          "prompt_bytes": 650,
+          "image_bytes": 213420,
+          "seconds": 8.506,
+          "usage": {
+            "input_tokens": 6939,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 161,
+            "reasoning_output_tokens": 101
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 113,
+            "reason": "黑熊正对镜头时，《出没》恰好出现在两只前掌之间，有小惊喜又不遮挡熊脸。"
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 113,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 113,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          113,
+          126,
+          138
+        ],
+        [
+          113,
+          126,
+          138
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          108,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.995182,
+        "title_context_min_ssim": 0.991563
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "detail_loss",
+          "detail_ratio": 0.25,
+          "before_s": [
+            4.0,
+            6.0
+          ],
+          "after_s": [
+            4.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            108,
+            144
+          ],
+          "after_frames": [
+            108,
+            144
+          ],
+          "before_s": [
+            4.5,
+            6.0
+          ],
+          "after_s": [
+            4.5,
+            6.0
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 11.132,
+      "measured": 11.132,
+      "status": "proposed",
+      "candidate": "f56556c470b9971c1de15c8eb201436aaa1f55c408c6e6c56132f74375d6dfce"
+    },
+    "d06-plain": {
+      "movie": "b5a1da0b8810071bbe9ffbad58e7ca98dbdfdf35e0c7242702c2c50b972b0112",
+      "brief": "9bb68f422c7ca1b2307ad55f4fb49fdf1a35b48f80f21e7a6f89d99fb03799d9",
+      "calls": [
+        {
+          "prompt": "2bf729704f8c9a727c0b3cce61e0e76b4c2c9c7c0767ac8c53502fb0ef549213",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "3c114a9e605931985dc8255de9eb88b1dd83bb2b4adc647667f7010e35e32176",
+          "prompt_bytes": 838,
+          "image_bytes": 243753,
+          "seconds": 14.403,
+          "usage": {
+            "input_tokens": 7082,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 369,
+            "reasoning_output_tokens": 319
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "The dark foreground ridges give the snowy peak distance, while the gentle pullback preserves its immense scale."
+          }
+        }
+      ],
+      "seconds": 14.528,
+      "measured": 14.528,
+      "status": "kept"
+    },
+    "d06-checked": {
+      "movie": "b5a1da0b8810071bbe9ffbad58e7ca98dbdfdf35e0c7242702c2c50b972b0112",
+      "brief": "9bb68f422c7ca1b2307ad55f4fb49fdf1a35b48f80f21e7a6f89d99fb03799d9",
+      "calls": [
+        {
+          "prompt": "db7833b40b6e039819c29665ed8bcbda082fb5a6a91a2833d4b6802e1365794b",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "3c114a9e605931985dc8255de9eb88b1dd83bb2b4adc647667f7010e35e32176",
+          "prompt_bytes": 1001,
+          "image_bytes": 243753,
+          "seconds": 6.43,
+          "usage": {
+            "input_tokens": 7112,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 122,
+            "reasoning_output_tokens": 73
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "The subtle pullback preserves the peak’s immense scale while the dark foreground ridges give it distance."
+          }
+        }
+      ],
+      "candidate_side": "A",
+      "seconds": 6.554,
+      "measured": 6.554,
+      "status": "kept"
+    },
+    "d06-local": {
+      "movie": "b5a1da0b8810071bbe9ffbad58e7ca98dbdfdf35e0c7242702c2c50b972b0112",
+      "brief": "9bb68f422c7ca1b2307ad55f4fb49fdf1a35b48f80f21e7a6f89d99fb03799d9",
+      "calls": [],
+      "seconds": 0.061,
+      "measured": 0.061,
+      "status": "kept"
+    },
+    "d06-generic": {
+      "movie": "b5a1da0b8810071bbe9ffbad58e7ca98dbdfdf35e0c7242702c2c50b972b0112",
+      "brief": "9bb68f422c7ca1b2307ad55f4fb49fdf1a35b48f80f21e7a6f89d99fb03799d9",
+      "calls": [],
+      "seconds": 0.061,
+      "measured": 0.061,
+      "status": "kept"
+    },
+    "d06-brief": {
+      "movie": "b5a1da0b8810071bbe9ffbad58e7ca98dbdfdf35e0c7242702c2c50b972b0112",
+      "brief": "9bb68f422c7ca1b2307ad55f4fb49fdf1a35b48f80f21e7a6f89d99fb03799d9",
+      "calls": [],
+      "seconds": 0.073,
+      "measured": 0.073,
+      "status": "kept"
+    },
+    "d07-plain": {
+      "movie": "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2",
+      "brief": "75967f318c4300ef256e46a8f65ffb951feeb697112e3f6130f7906e35978bc3",
+      "calls": [
+        {
+          "prompt": "080f99f53b6b1f3e0dc033462db688d2fe4e7d7c17a58d30f4dd33ae741b243b",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "26579e51d78d38a1f1f7bb9c9d4bf892fa81864e6c9f36b5eaef1d7635301541",
+          "prompt_bytes": 851,
+          "image_bytes": 83248,
+          "seconds": 11.229,
+          "usage": {
+            "input_tokens": 7020,
+            "cached_input_tokens": 3328,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 239,
+            "reasoning_output_tokens": 170
+          },
+          "served": [],
+          "answer": {
+            "move": "fit",
+            "target": "v1",
+            "frame": 107,
+            "values": [],
+            "reason": "鱿鱼已经缩小，长触手却仍被画面下沿截断，保留完整原画更利于看清触手的延伸。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 12.271,
+      "measured": 12.271,
+      "status": "blocked",
+      "error": "No visible improvement was detected. Kept your edit.",
+      "candidate": "3594aeacf753ee9c64c0ec128840fefb760080aab4d96422a98083271eb1f39a"
+    },
+    "d07-checked": {
+      "movie": "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2",
+      "brief": "75967f318c4300ef256e46a8f65ffb951feeb697112e3f6130f7906e35978bc3",
+      "calls": [
+        {
+          "prompt": "27e61486f913e696023aa61e091626c3d6781e39f1fabfbe904f67324e761683",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "26579e51d78d38a1f1f7bb9c9d4bf892fa81864e6c9f36b5eaef1d7635301541",
+          "prompt_bytes": 1014,
+          "image_bytes": 83248,
+          "seconds": 20.467,
+          "usage": {
+            "input_tokens": 7054,
+            "cached_input_tokens": 3328,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 605,
+            "reasoning_output_tokens": 540
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 125,
+            "values": [],
+            "reason": "尾段拉远后，细长的触手在深蓝背景上根根分明，延伸出画的末端也保留了神秘感。"
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "seconds": 20.584,
+      "measured": 20.584,
+      "status": "kept"
+    },
+    "d07-local": {
+      "movie": "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2",
+      "brief": "75967f318c4300ef256e46a8f65ffb951feeb697112e3f6130f7906e35978bc3",
+      "calls": [],
+      "options": [
+        {
+          "move": "frame",
+          "target": "v1",
+          "values": [
+            0.5,
+            0.5,
+            1.0,
+            1.19
+          ],
+          "frame": 19,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          19,
+          48,
+          74,
+          96,
+          129
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            8,
+            144
+          ],
+          "after_frames": [
+            8,
+            144
+          ],
+          "before_s": [
+            0.3333333333333333,
+            6.0
+          ],
+          "after_s": [
+            0.3333333333333333,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 1.451,
+      "measured": 1.451,
+      "status": "proposed",
+      "candidate": "ba73f82ec07663cb6a0bd18c3e5239b2c3c597721f1b303dac315041f3a5e7b5"
+    },
+    "d07-generic": {
+      "movie": "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2",
+      "brief": "75967f318c4300ef256e46a8f65ffb951feeb697112e3f6130f7906e35978bc3",
+      "calls": [
+        {
+          "prompt": "afb6af014a047380281ff60682868722b5f7b18d6322b982d83ff019a13feea6",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "59de729f081c88362aaceca37de260072e58ab981fb19061a6ca1e6733467d53",
+          "prompt_bytes": 639,
+          "image_bytes": 63356,
+          "seconds": 12.837,
+          "usage": {
+            "input_tokens": 6624,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 346,
+            "reasoning_output_tokens": 286
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 96,
+            "reason": "A 保留了完整的鱿鱼鳍部，长触手依然清晰，B 则裁掉了鳍尖。"
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "frame",
+          "target": "v1",
+          "values": [
+            0.5,
+            0.5,
+            1.0,
+            1.13
+          ],
+          "frame": 19,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          19,
+          48,
+          74,
+          96,
+          129
+        ]
+      ],
+      "seconds": 13.172,
+      "measured": 13.172,
+      "status": "declined"
+    },
+    "d07-brief": {
+      "movie": "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2",
+      "brief": "75967f318c4300ef256e46a8f65ffb951feeb697112e3f6130f7906e35978bc3",
+      "calls": [
+        {
+          "prompt": "afb6af014a047380281ff60682868722b5f7b18d6322b982d83ff019a13feea6",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "e14716b2120a9061959bef61f3bff563839eaa327693cc24a62d11d0ea001ba6",
+          "prompt_bytes": 639,
+          "image_bytes": 63560,
+          "seconds": 17.19,
+          "usage": {
+            "input_tokens": 6622,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 415,
+            "reasoning_output_tokens": 356
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 96,
+            "reason": "A 保留了鱿鱼完整的身体轮廓，长触手在幽暗海水中依然根根分明。"
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "frame",
+          "target": "v1",
+          "values": [
+            0.5,
+            0.5,
+            1.0,
+            1.19
+          ],
+          "frame": 19,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          19,
+          48,
+          74,
+          96,
+          129
+        ]
+      ],
+      "seconds": 17.521,
+      "measured": 17.521,
+      "status": "declined"
+    },
+    "d08-plain": {
+      "movie": "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca",
+      "brief": "004c7f76237bcb03a0a4f200cccdcc175979811ae9bf54da664c0e182b4819e7",
+      "calls": [
+        {
+          "prompt": "2b40b550f462a5599aa07c4ae75bc7241ecfc8fed23767858c76b838591cc22c",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "6704d7aa6192349f5f3730b0c9c63217bd1a05dbeefb57b0283317ecb699392e",
+          "prompt_bytes": 1088,
+          "image_bytes": 298605,
+          "seconds": 11.466,
+          "usage": {
+            "input_tokens": 7032,
+            "cached_input_tokens": 3328,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 284,
+            "reasoning_output_tokens": 224
+          },
+          "served": [],
+          "answer": {
+            "move": "place",
+            "target": "t1",
+            "frame": 67,
+            "values": [
+              0.7,
+              0.82
+            ],
+            "reason": "The frosted tips nearly touch the title as the camera pushes in, while the lower right stays clear."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          8,
+          68
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.993333
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            8,
+            68
+          ],
+          "after_frames": [
+            8,
+            68
+          ],
+          "before_s": [
+            0.3333333333333333,
+            2.833333333333333
+          ],
+          "after_s": [
+            0.3333333333333333,
+            2.833333333333333
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 12.842,
+      "measured": 12.842,
+      "status": "proposed",
+      "candidate": "ab9317591a9e01c3680d7eadf33104759e2af8e2e6dbf6d6826f41d76ffe9b77"
+    },
+    "d08-checked": {
+      "movie": "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca",
+      "brief": "004c7f76237bcb03a0a4f200cccdcc175979811ae9bf54da664c0e182b4819e7",
+      "calls": [
+        {
+          "prompt": "7be5f436441ce99a769eaef58ca2c11ded0592e67a02690ba371a50e74716e62",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "6704d7aa6192349f5f3730b0c9c63217bd1a05dbeefb57b0283317ecb699392e",
+          "prompt_bytes": 1251,
+          "image_bytes": 298605,
+          "seconds": 6.153,
+          "usage": {
+            "input_tokens": 7062,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 132,
+            "reasoning_output_tokens": 79
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 71,
+            "values": [],
+            "reason": "“Rime” rests in the open gray, then disappears as the slow push draws us into the frosted needles."
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "seconds": 6.293,
+      "measured": 6.293,
+      "status": "kept"
+    },
+    "d08-local": {
+      "movie": "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca",
+      "brief": "004c7f76237bcb03a0a4f200cccdcc175979811ae9bf54da664c0e182b4819e7",
+      "calls": [],
+      "seconds": 0.068,
+      "measured": 0.068,
+      "status": "kept"
+    },
+    "d08-generic": {
+      "movie": "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca",
+      "brief": "004c7f76237bcb03a0a4f200cccdcc175979811ae9bf54da664c0e182b4819e7",
+      "calls": [],
+      "seconds": 0.068,
+      "measured": 0.068,
+      "status": "kept"
+    },
+    "d08-brief": {
+      "movie": "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca",
+      "brief": "004c7f76237bcb03a0a4f200cccdcc175979811ae9bf54da664c0e182b4819e7",
+      "calls": [],
+      "seconds": 0.065,
+      "measured": 0.065,
+      "status": "kept"
+    },
+    "d09-plain": {
+      "movie": "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2",
+      "brief": "dab9d430252f41493dc39585ac30e7b9ad324450c48085026cca26d175ebc0bb",
+      "calls": [
+        {
+          "prompt": "35b53b7d073d267a0d4570c87ba784c149e3bd0e6ba8663eabafddd43d70cfd2",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "20ba12d93d02ad095225016866fcfd0caef30ef95de46878f12f6b3f2846e47e",
+          "prompt_bytes": 1352,
+          "image_bytes": 272358,
+          "seconds": 26.071,
+          "usage": {
+            "input_tokens": 7247,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 704,
+            "reasoning_output_tokens": 622
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 57,
+            "values": [
+              0.25,
+              1,
+              1.13,
+              1.2
+            ],
+            "reason": "前景野牛低头时嘴几乎贴着画面下沿，取景往下移一点，给它悠闲吃草的动作留些余地。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          58
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            58
+          ],
+          "after_frames": [
+            0,
+            58
+          ],
+          "before_s": [
+            0.0,
+            2.4166666666666665
+          ],
+          "after_s": [
+            0.0,
+            2.4166666666666665
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 27.33,
+      "measured": 27.33,
+      "status": "proposed",
+      "candidate": "2998188042dff79d56560030bc57c275fff5c27de1a2c45f645bf5536815522e"
+    },
+    "d09-checked": {
+      "movie": "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2",
+      "brief": "dab9d430252f41493dc39585ac30e7b9ad324450c48085026cca26d175ebc0bb",
+      "calls": [
+        {
+          "prompt": "be32ccfec2b5d6b50104806ce1360879bbc52aa492ec17e101dbf2e2de7ba38f",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "20ba12d93d02ad095225016866fcfd0caef30ef95de46878f12f6b3f2846e47e",
+          "prompt_bytes": 1515,
+          "image_bytes": 272358,
+          "seconds": 12.107,
+          "usage": {
+            "input_tokens": 7275,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 257,
+            "reasoning_output_tokens": 196
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 125,
+            "values": [],
+            "reason": "从草地切到野牛结队过街，“街坊”落在民宅与牛群之间的空地上，笑点自然。"
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "seconds": 12.274,
+      "measured": 12.274,
+      "status": "kept"
+    },
+    "d09-local": {
+      "movie": "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2",
+      "brief": "dab9d430252f41493dc39585ac30e7b9ad324450c48085026cca26d175ebc0bb",
+      "calls": [],
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 89,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 89,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          89,
+          112,
+          134
+        ],
+        [
+          89,
+          112,
+          134
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          80,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.991479
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            80,
+            144
+          ],
+          "after_frames": [
+            80,
+            144
+          ],
+          "before_s": [
+            3.333333333333333,
+            6.0
+          ],
+          "after_s": [
+            3.333333333333333,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 2.319,
+      "measured": 2.319,
+      "status": "proposed",
+      "candidate": "40ee1b6d15632c9ccfcf633d024e1a5ea68f767e4f8f74ae356d933a4b5e442b"
+    },
+    "d09-generic": {
+      "movie": "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2",
+      "brief": "dab9d430252f41493dc39585ac30e7b9ad324450c48085026cca26d175ebc0bb",
+      "calls": [
+        {
+          "prompt": "0ae91925d2670303b6b8366a1f193fd73f3cd5a76585eca518367eb0b9916c94",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "d6b488424734b7b15aa010c83d4995a74fd1f096e8d569ee2d713b44a0906e10",
+          "prompt_bytes": 641,
+          "image_bytes": 268178,
+          "seconds": 10.863,
+          "usage": {
+            "input_tokens": 6953,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 212,
+            "reasoning_output_tokens": 152
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 134,
+            "reason": "《街坊》落在民宅和牛群之间的空坡上，点出邻居的趣味，又不挡野牛过街。"
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 89,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 89,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          89,
+          112,
+          134
+        ],
+        [
+          89,
+          112,
+          134
+        ]
+      ],
+      "seconds": 11.981,
+      "measured": 11.981,
+      "status": "declined"
+    },
+    "d09-brief": {
+      "movie": "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2",
+      "brief": "dab9d430252f41493dc39585ac30e7b9ad324450c48085026cca26d175ebc0bb",
+      "calls": [
+        {
+          "prompt": "0ae91925d2670303b6b8366a1f193fd73f3cd5a76585eca518367eb0b9916c94",
+          "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+          "image": "d6b488424734b7b15aa010c83d4995a74fd1f096e8d569ee2d713b44a0906e10",
+          "prompt_bytes": 641,
+          "image_bytes": 268178,
+          "seconds": 10.863,
+          "usage": {
+            "input_tokens": 6953,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 212,
+            "reasoning_output_tokens": 152
+          },
+          "served": [],
+          "answer": {
+            "choice": "A",
+            "risk": false,
+            "frame": 134,
+            "reason": "《街坊》落在民宅和牛群之间的空坡上，点出邻居的趣味，又不挡野牛过街。"
+          },
+          "reused_from": "d09-generic"
+        }
+      ],
+      "options": [
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.18
+          ],
+          "frame": 89,
+          "reason": "local"
+        },
+        {
+          "move": "place",
+          "target": "t1",
+          "values": [
+            0.5,
+            0.8
+          ],
+          "frame": 89,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          89,
+          112,
+          134
+        ],
+        [
+          89,
+          112,
+          134
+        ]
+      ],
+      "seconds": 11.984,
+      "measured": 1.121,
+      "status": "declined"
+    },
+    "d10-plain": {
+      "movie": "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d",
+      "brief": "7eb3a966b60c85b9ad084e55869e207baba24b6606a119d884b227a39a3bd064",
+      "calls": [
+        {
+          "prompt": "dc6ce35ab4c0ca3a57bf54a86dc393a3201ecc0228e9512b55d5475430f23b9a",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "fc28bbeba8ffe9f7e96b5ebe6740dfa7df882ff4afd33f01e019a9b525ec5522",
+          "prompt_bytes": 1082,
+          "image_bytes": 129426,
+          "seconds": 19.476,
+          "usage": {
+            "input_tokens": 7091,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 393,
+            "reasoning_output_tokens": 332
+          },
+          "served": [],
+          "answer": {
+            "move": "pace",
+            "target": "v1",
+            "frame": 48,
+            "values": [
+              2.04
+            ],
+            "reason": "The sun already glows through the steam at F48; cutting here gives the expansive blue-sky reveal more time to breathe."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            20,
+            21
+          ],
+          "after_frames": [
+            20,
+            21
+          ],
+          "before_s": [
+            0.8333333333333333,
+            0.875
+          ],
+          "after_s": [
+            0.8333333333333333,
+            0.875
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            24,
+            131
+          ],
+          "after_frames": [
+            24,
+            131
+          ],
+          "before_s": [
+            1.0,
+            5.458333333333333
+          ],
+          "after_s": [
+            1.0,
+            5.458333333333333
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            134,
+            135
+          ],
+          "after_frames": [
+            134,
+            135
+          ],
+          "before_s": [
+            5.583333333333333,
+            5.625
+          ],
+          "after_s": [
+            5.583333333333333,
+            5.625
+          ],
+          "id": "d3",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 20.545,
+      "measured": 20.545,
+      "status": "proposed",
+      "candidate": "fb188a459d925012b66e8be44dd4ad40631076386cc9e85e612f30c2d125a318"
+    },
+    "d10-checked": {
+      "movie": "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d",
+      "brief": "7eb3a966b60c85b9ad084e55869e207baba24b6606a119d884b227a39a3bd064",
+      "calls": [
+        {
+          "prompt": "82e0b13546b373faf4d81b5c10c02247c1a0e2152dbf16817aae7e4acdcfb966",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "fc28bbeba8ffe9f7e96b5ebe6740dfa7df882ff4afd33f01e019a9b525ec5522",
+          "prompt_bytes": 1245,
+          "image_bytes": 129426,
+          "seconds": 8.017,
+          "usage": {
+            "input_tokens": 7119,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 167,
+            "reasoning_output_tokens": 112
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 62,
+            "values": [],
+            "reason": "The misty buildup gives way to vivid blue sky between towering steam plumes, and the gentle pullback lets their scale register."
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "seconds": 8.174,
+      "measured": 8.174,
+      "status": "kept"
+    },
+    "d10-local": {
+      "movie": "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d",
+      "brief": "7eb3a966b60c85b9ad084e55869e207baba24b6606a119d884b227a39a3bd064",
+      "calls": [],
+      "seconds": 0.084,
+      "measured": 0.084,
+      "status": "kept"
+    },
+    "d10-generic": {
+      "movie": "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d",
+      "brief": "7eb3a966b60c85b9ad084e55869e207baba24b6606a119d884b227a39a3bd064",
+      "calls": [],
+      "seconds": 0.07,
+      "measured": 0.07,
+      "status": "kept"
+    },
+    "d10-brief": {
+      "movie": "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d",
+      "brief": "7eb3a966b60c85b9ad084e55869e207baba24b6606a119d884b227a39a3bd064",
+      "calls": [],
+      "seconds": 0.069,
+      "measured": 0.069,
+      "status": "kept"
+    },
+    "d11-plain": {
+      "movie": "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9",
+      "brief": "e29c95b531bed4cddd005e90287e54fc179188b107195480fffd248688fc9b9e",
+      "calls": [
+        {
+          "prompt": "66cab8eb108cabf2542e5fc20c83bd07b04a49115ee0fcb5dcfbbce6e4d97fe2",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "239c5926a16de89fef49f0b20dc717df2406b0198469e48efc7ccb700e1339d1",
+          "prompt_bytes": 1352,
+          "image_bytes": 135939,
+          "seconds": 15.381,
+          "usage": {
+            "input_tokens": 7123,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 406,
+            "reasoning_output_tokens": 333
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v2",
+            "frame": 121,
+            "values": [
+              0.75,
+              0.5,
+              1,
+              1.045
+            ],
+            "reason": "鱼嘴几乎贴住右边框，取景稍向右移，给鱼头前方留出游动空间。"
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          72,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.987683
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            72,
+            144
+          ],
+          "after_frames": [
+            72,
+            144
+          ],
+          "before_s": [
+            3.0,
+            6.0
+          ],
+          "after_s": [
+            3.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 16.82,
+      "measured": 16.82,
+      "status": "blocked",
+      "error": "Picture quality outside the edit could not be preserved. Kept your edit.",
+      "candidate": "0951cab0896332479b3217a653ca1d7ce750001458a8bd0d0a5ec76efc3239a7"
+    },
+    "d11-checked": {
+      "movie": "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9",
+      "brief": "e29c95b531bed4cddd005e90287e54fc179188b107195480fffd248688fc9b9e",
+      "calls": [
+        {
+          "prompt": "922794c2997cbcd79f070f7043ec8c3fbdec47def48827ca792600e4f3d78d00",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "239c5926a16de89fef49f0b20dc717df2406b0198469e48efc7ccb700e1339d1",
+          "prompt_bytes": 1515,
+          "image_bytes": 135939,
+          "seconds": 8.789,
+          "usage": {
+            "input_tokens": 7151,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 185,
+            "reasoning_output_tokens": 123
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 143,
+            "values": [],
+            "reason": "沉船旁的游鱼引出鱼头特写，片名《深蓝》落在鱼嘴下方的暗处，不遮挡主体。"
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "seconds": 8.929,
+      "measured": 8.929,
+      "status": "kept"
+    },
+    "d11-local": {
+      "movie": "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9",
+      "brief": "e29c95b531bed4cddd005e90287e54fc179188b107195480fffd248688fc9b9e",
+      "calls": [],
+      "options": [
+        {
+          "move": "frame",
+          "target": "v2",
+          "values": [
+            0.7,
+            0.5,
+            1.0,
+            1.185
+          ],
+          "frame": 81,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          81,
+          109,
+          136
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          72,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.998579
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            78,
+            144
+          ],
+          "after_frames": [
+            78,
+            144
+          ],
+          "before_s": [
+            3.25,
+            6.0
+          ],
+          "after_s": [
+            3.25,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 1.992,
+      "measured": 1.992,
+      "status": "proposed",
+      "candidate": "ec32021de86ed1d3359645b74b22d329a8e1c25574db4f9376810d130d6d6065"
+    },
+    "d11-generic": {
+      "movie": "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9",
+      "brief": "e29c95b531bed4cddd005e90287e54fc179188b107195480fffd248688fc9b9e",
+      "calls": [],
+      "seconds": 0.073,
+      "measured": 0.073,
+      "status": "kept"
+    },
+    "d11-brief": {
+      "movie": "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9",
+      "brief": "e29c95b531bed4cddd005e90287e54fc179188b107195480fffd248688fc9b9e",
+      "calls": [
+        {
+          "prompt": "3562e4a1376bc84fba16b6d18d24f4dc52f20d190ebec80738e596da21e7fbef",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "925e4b4337006a86f20fee75ea27b06868c6e7f9870fc0f31eecc83fb63fabab",
+          "prompt_bytes": 642,
+          "image_bytes": 98443,
+          "seconds": 11.55,
+          "usage": {
+            "input_tokens": 6644,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 236,
+            "reasoning_output_tokens": 180
+          },
+          "served": [],
+          "answer": {
+            "choice": "tie",
+            "risk": false,
+            "frame": 136,
+            "reason": "B的鱼脸略近，但从沉船到深海鱼的叙事和片名收尾没有明显差别。"
+          }
+        }
+      ],
+      "options": [
+        {
+          "move": "frame",
+          "target": "v2",
+          "values": [
+            0.7,
+            0.5,
+            1.0,
+            1.185
+          ],
+          "frame": 81,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          81,
+          109,
+          136
+        ]
+      ],
+      "seconds": 11.995,
+      "measured": 11.995,
+      "status": "declined"
+    },
+    "d12-plain": {
+      "movie": "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6",
+      "brief": "04bfe3ce2a6cf7adf4a995887d17f47849717228bb8785b0e5f6178425347011",
+      "calls": [
+        {
+          "prompt": "8de78e53dfb0f9afaed1a44891212f71b672a0b4066a676700cced63efcc63f3",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "c09a1d5fedcfe6b0b4f952b205bb6039f0c69f0dadb090f1d52b9ac5ed913583",
+          "prompt_bytes": 1112,
+          "image_bytes": 210703,
+          "seconds": 23.716,
+          "usage": {
+            "input_tokens": 7162,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 546,
+            "reasoning_output_tokens": 482
+          },
+          "served": [],
+          "answer": {
+            "move": "pace",
+            "target": "v1",
+            "frame": 42,
+            "values": [
+              1.75
+            ],
+            "reason": "The eye has already found the snowy clearing by 1.75s, so reveal the pack then and give viewers longer to follow its movement."
+          }
+        }
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            5,
+            124
+          ],
+          "after_frames": [
+            5,
+            124
+          ],
+          "before_s": [
+            0.20833333333333331,
+            5.166666666666666
+          ],
+          "after_s": [
+            0.20833333333333331,
+            5.166666666666666
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            126,
+            128
+          ],
+          "after_frames": [
+            126,
+            128
+          ],
+          "before_s": [
+            5.25,
+            5.333333333333333
+          ],
+          "after_s": [
+            5.25,
+            5.333333333333333
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            129,
+            131
+          ],
+          "after_frames": [
+            129,
+            131
+          ],
+          "before_s": [
+            5.375,
+            5.458333333333333
+          ],
+          "after_s": [
+            5.375,
+            5.458333333333333
+          ],
+          "id": "d3",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": null,
+      "seconds": 24.823,
+      "measured": 24.823,
+      "status": "proposed",
+      "candidate": "b485df44cbf128c4063b21cd9205424ef67af91a428d6a01094faea668c0bcef"
+    },
+    "d12-checked": {
+      "movie": "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6",
+      "brief": "04bfe3ce2a6cf7adf4a995887d17f47849717228bb8785b0e5f6178425347011",
+      "calls": [
+        {
+          "prompt": "000334f415db32bf0e762a1b99424759df12956f4a059c03625bf7f8ed973a96",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "c09a1d5fedcfe6b0b4f952b205bb6039f0c69f0dadb090f1d52b9ac5ed913583",
+          "prompt_bytes": 1275,
+          "image_bytes": 210703,
+          "seconds": 9.291,
+          "usage": {
+            "input_tokens": 7194,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 165,
+            "reasoning_output_tokens": 117
+          },
+          "served": [],
+          "answer": {
+            "move": "keep",
+            "target": "",
+            "frame": 55,
+            "values": [],
+            "reason": "The cut from dense trees to open snow reveals the pack, then lets us follow it uphill."
+          }
+        }
+      ],
+      "candidate_side": "B",
+      "seconds": 9.44,
+      "measured": 9.44,
+      "status": "kept"
+    },
+    "d12-local": {
+      "movie": "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6",
+      "brief": "04bfe3ce2a6cf7adf4a995887d17f47849717228bb8785b0e5f6178425347011",
+      "calls": [],
+      "seconds": 0.08,
+      "measured": 0.08,
+      "status": "kept"
+    },
+    "d12-generic": {
+      "movie": "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6",
+      "brief": "04bfe3ce2a6cf7adf4a995887d17f47849717228bb8785b0e5f6178425347011",
+      "calls": [],
+      "seconds": 0.079,
+      "measured": 0.079,
+      "status": "kept"
+    },
+    "d12-brief": {
+      "movie": "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6",
+      "brief": "04bfe3ce2a6cf7adf4a995887d17f47849717228bb8785b0e5f6178425347011",
+      "calls": [],
+      "seconds": 0.082,
+      "measured": 0.082,
+      "status": "kept"
+    }
+  },
+  "boards": {
+    "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d": "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304",
+    "a93986b762cc055c30d7645c5be7174035b268d2c8ce26b22e11982df140c066": "65ed5043b788be644489ff373716bd83f20e545945fd762661811184ed53b96a",
+    "20df23c690bf8938c9209c8c89bf60d852aeeaa38a281615f6ebba5895cc4309": "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+    "afbd75387fbf948e015baba013079f9ba7cf5fed4b03272cde6deb6e523a39d9": "0070a7615bd4f36c585b809a23be63c49e1feb6837ededde76f2aaf211ae482c",
+    "c2c35baf57f9b46c05d51e395151e94f00674758e26f0df93768836b073417c5": "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+    "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14": "56e6167950a9e158602faee8c7d069bf80f14cb91c0b4da9c151cd6b61078349",
+    "90dcd63b4e7ce4ea7808cb83141dee8d0c2c7aac7c9d55b910f77977006faaf5": "b12b6d88efebc241b1f91807705d0b5e5eb2adc6560aae56a0c93a6d670aaca1",
+    "83b9de4ff337dd505c0de3e0ca713e9627a94580cb4004fea4ec89a2df50e4a5": "82b3c2066727d35f63146bc6075e68c52b2202c9a86738a31f3fd96a6b2c256c",
+    "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69": "0b40c8df99b78d3ac07a3c3119ac7e249b31c53a453bd87863099270241f6068",
+    "2c97b67087eae14a788c6d7d8199e3ff1893161a67273a37b4067ac7f60d5569": "6ee59045b6084abb1f70c35a2bdae2e68f964cfab22bf51b0c17030980fe18b6",
+    "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68": "2b6ce59afd4aa0d371b48780e642b892f40c0121616e29ba0360af32d6acd258",
+    "350097d04db1b2dcdada0452778f2557105e3dd69ac39f3913329daa98ab86c5": "23b9c66e6a70dcef4b41b6cce3bd1d53a2adb3c15abf9dc43164a25c174f67cc",
+    "7bd85af3185a35fad5d62abd29d5e313425c9c88cab37ffef9a7796e2123d9d6": "1352b04ff9bb3586806e2b324de7ee898f1a24085fc475c2d9c9818371ecc408",
+    "c82ce7478629298c5e606ed15f80a0cf933117a4e22a779d1828f43fd21f3e8e": "47cf88b0ba9c3cb2edca43adf6194b3415e4c19735fe66872d1c377fb202d52c",
+    "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60": "325c623ed0ccaf75c6f5f2a6baac521a8a60678ec936961da14117d82f9c970f",
+    "f56556c470b9971c1de15c8eb201436aaa1f55c408c6e6c56132f74375d6dfce": "c685e588cd2174026a0a210f34b1bfd7e30a28d203929b8eeda3e183465bbb68",
+    "b5a1da0b8810071bbe9ffbad58e7ca98dbdfdf35e0c7242702c2c50b972b0112": "53338b54b10c2113ce53ce2149a9e0b7cc60735df15f2ba26c3e2b5dc4eed3ad",
+    "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2": "5ba1a68779295c93d66394f1a624b6c5d4516cde8c3c83bae71bf438963294c9",
+    "ba73f82ec07663cb6a0bd18c3e5239b2c3c597721f1b303dac315041f3a5e7b5": "a41e66e349e26964d3d9d0a1e1cd09337d86934b578042654a2ab0864ca98a95",
+    "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca": "9237708a9a29b96cfe9392f915ed0ddba684abfe5f11a6313a399ed4b76c1a01",
+    "ab9317591a9e01c3680d7eadf33104759e2af8e2e6dbf6d6826f41d76ffe9b77": "b67e82e0cecd172f7f2602c1d2160171e38f1af2db3ccd0437e96c3d47735f26",
+    "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2": "11e05eb31381b8be764a2369e852aee8109db4dfa9359ef087ce5903f19d99c0",
+    "2998188042dff79d56560030bc57c275fff5c27de1a2c45f645bf5536815522e": "8fcad5d2c91ad1833cd0e175234425213a3ee5784f716d4831cf4539f848b5f4",
+    "40ee1b6d15632c9ccfcf633d024e1a5ea68f767e4f8f74ae356d933a4b5e442b": "e92ef63ec70f946323884d1507b6b548fd2a0ca357c034d1212115c09988e1ce",
+    "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d": "570c87815e4cc9280f2a5186d13e66dd1b891237509a526cf50c4e566fba646b",
+    "fb188a459d925012b66e8be44dd4ad40631076386cc9e85e612f30c2d125a318": "21f96ff5d0c4dc20bcda54337bd43c58c361c47ea994d1d91bf3e439e44ab21e",
+    "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9": "107a0b8f3e9e08e10d79ad87d1181110f1fc3bcef00d16fbf16900718392077f",
+    "ec32021de86ed1d3359645b74b22d329a8e1c25574db4f9376810d130d6d6065": "7837c18cea541bf29da6b119dfe7fd387ffdba1d663cd012e69413de4e5a86a1",
+    "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6": "85be80a4f28d07e87ada3e2f2a2a891d4151e41537291442c54f870d256309dd",
+    "b485df44cbf128c4063b21cd9205424ef67af91a428d6a01094faea668c0bcef": "81d194e8715e0edd72248e44d1328ca974c4e13d4c514876f61adc63837fb2b1"
+  },
+  "calibration": {
+    "reveal": {
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974"
+          ],
+          "seconds": 2.127,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 86
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A withholds SONORA until 5.125s, revealing it only in the final second, while B shows SONORA from 1.375s onward, violating the late-reveal goal; both otherwise share the same dial turn and pull-back."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.172,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 75
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "A shows SONORA from 1.375s onward, while B keeps the name hidden through the dial turn and pullback and reveals it only at 5.125s, in the last second as the goal asks."
+          }
+        }
+      ]
+    },
+    "same": {
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.404,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 131
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show identical frames: the dial turns from 0.125s to 3.375s, pulls back to the full speaker by 4.125s, and SONORA first appears at 5.125s, within the last second, in both cuts."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.104,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5677,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 136
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show identical frames: the dial turns from 0.125s to about 3.125s, the camera pulls back to the full speaker by about 4.125s, and SONORA appears only from 5.125s. No visible difference separates them."
+          }
+        }
+      ]
+    },
+    "passed": true
+  },
+  "ballots": {
+    "d09-25c666f1e1d334ebca07": {
+      "files": [
+        "2998188042dff79d56560030bc57c275fff5c27de1a2c45f645bf5536815522e",
+        "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2"
+      ],
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "919c29d6dbd83b358081a0787bde54a3b7c2657517e4b1379dd94fa766378d0c",
+          "image_sha256": [
+            "11e05eb31381b8be764a2369e852aee8109db4dfa9359ef087ce5903f19d99c0",
+            "8fcad5d2c91ad1833cd0e175234425213a3ee5784f716d4831cf4539f848b5f4"
+          ],
+          "seconds": 5.321,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5596,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 327
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts use the same grazing-bison opening, cut at 2.625s to the street shot, and show the '街坊' title from 3.375s to the end; B's first shot is only marginally reframed, with no meaningful visible difference."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "919c29d6dbd83b358081a0787bde54a3b7c2657517e4b1379dd94fa766378d0c",
+          "image_sha256": [
+            "8fcad5d2c91ad1833cd0e175234425213a3ee5784f716d4831cf4539f848b5f4",
+            "11e05eb31381b8be764a2369e852aee8109db4dfa9359ef087ce5903f19d99c0"
+          ],
+          "seconds": 3.289,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5594,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 247
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show the same sequence: bison grazing in a field until about 2.4s, a cut to bison walking down a residential street, and the '街坊' title from 3.375s to the end. No visible difference in framing, timing or legibility."
+          }
+        }
+      ]
+    },
+    "d01-dc2778a659edbc008774": {
+      "files": [
+        "a93986b762cc055c30d7645c5be7174035b268d2c8ce26b22e11982df140c066",
+        "c2c35baf57f9b46c05d51e395151e94f00674758e26f0df93768836b073417c5"
+      ],
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "65ed5043b788be644489ff373716bd83f20e545945fd762661811184ed53b96a",
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b"
+          ],
+          "seconds": 3.869,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5687,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 280
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts show the same frames of the bison digging its snow-covered head into the snow, with the same opening and ending. The only difference is that the small '觅食' title stays one frame longer in B (to 1.875s vs 1.625s), which doesn't meaningfully change legibility or clarity."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+            "65ed5043b788be644489ff373716bd83f20e545945fd762661811184ed53b96a"
+          ],
+          "seconds": 4.037,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5683,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 295
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts show the same snow-dusted bison burrowing its muzzle into the snow, with the same framing and continuity throughout. The only difference is that the small '觅食' title stays on screen through 1.875s in A and disappears after 1.625s in B. That quarter-second gap gives neither cut a meaningful edge in clarity or impact."
+          }
+        }
+      ]
+    },
+    "d01-941028a40fdd055f668e": {
+      "files": [
+        "a93986b762cc055c30d7645c5be7174035b268d2c8ce26b22e11982df140c066",
+        "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "65ed5043b788be644489ff373716bd83f20e545945fd762661811184ed53b96a",
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304"
+          ],
+          "seconds": 4.62,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5685,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 302
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts show the same snow-foraging footage, but A shows the small 觅食 title only through ~1.6s and then leaves the bison's head-in-snow action clean. B keeps the label over the bison's shoulder for all six seconds, cluttering the frame."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304",
+            "65ed5043b788be644489ff373716bd83f20e545945fd762661811184ed53b96a"
+          ],
+          "seconds": 3.681,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5683,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 262
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both cuts use the same footage of the bison digging its head into the snow. B shows the tiny '觅食' title only from 0.125s to 1.625s and then leaves the frame clean. A keeps the title over the bison's body for all six seconds, which clutters the foraging action the viewer is meant to watch."
+          }
+        }
+      ]
+    },
+    "d02-a0a4bdc3a1d2917da227": {
+      "files": [
+        "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+        "83b9de4ff337dd505c0de3e0ca713e9627a94580cb4004fea4ec89a2df50e4a5"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "42415faebb3886c412437bcced7fd19bd106b01c329252d2c7c5ca6d222a9ade",
+          "image_sha256": [
+            "56e6167950a9e158602faee8c7d069bf80f14cb91c0b4da9c151cd6b61078349",
+            "82b3c2066727d35f63146bc6075e68c52b2202c9a86738a31f3fd96a6b2c256c"
+          ],
+          "seconds": 4.984,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5474,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 377
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both use the same amber steam footage. B keeps the first ~4s clean so the fiery glow reads uncluttered, then reveals the 'Glow' title at 4.125s through the dramatic dark-edged burst at 5.875s. A shows the title from frame one, which gives it no reveal or payoff."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "42415faebb3886c412437bcced7fd19bd106b01c329252d2c7c5ca6d222a9ade",
+          "image_sha256": [
+            "82b3c2066727d35f63146bc6075e68c52b2202c9a86738a31f3fd96a6b2c256c",
+            "56e6167950a9e158602faee8c7d069bf80f14cb91c0b4da9c151cd6b61078349"
+          ],
+          "seconds": 4.714,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5470,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 365
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "The footage is identical, but A leaves the glowing steam clean for the first four seconds and brings in the small 'Glow' title at 4.125s as a closing reveal; B keeps the title over every frame from 0.125s, cluttering the opening and losing that reveal."
+          }
+        }
+      ]
+    },
+    "d05-4e1b58ba0f6c0cbf1e07": {
+      "files": [
+        "62566760a0f6d41cd3c57fce92d60b86a0bd64d9d280dbadf07052edf2b2ce60",
+        "f56556c470b9971c1de15c8eb201436aaa1f55c408c6e6c56132f74375d6dfce"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "38435a877452ad714a3091a4a7987ce4ce66a547d4cf8e1bdc62440a8845c241",
+          "image_sha256": [
+            "325c623ed0ccaf75c6f5f2a6baac521a8a60678ec936961da14117d82f9c970f",
+            "c685e588cd2174026a0a210f34b1bfd7e30a28d203929b8eeda3e183465bbb68"
+          ],
+          "seconds": 5.544,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5482,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 364
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both cuts are identical, with the bear turning to face camera at 4.625s as '出没' appears. B's title sits lower in a more visible dark box near the frame bottom, so it reads more clearly. A's title floats mid-chest on the black fur and is harder to read."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "38435a877452ad714a3091a4a7987ce4ce66a547d4cf8e1bdc62440a8845c241",
+          "image_sha256": [
+            "c685e588cd2174026a0a210f34b1bfd7e30a28d203929b8eeda3e183465bbb68",
+            "325c623ed0ccaf75c6f5f2a6baac521a8a60678ec936961da14117d82f9c970f"
+          ],
+          "seconds": 4.798,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5482,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 335
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts are identical, with the bear turning to face the camera at 4.625s as the title appears. A places the '出没' title low between the legs over grass, where the dark box stands out. B sets it on the bear's dark chest fur, where it blends in and clutters the subject."
+          }
+        }
+      ]
+    },
+    "d01-ed6632fd0dc08c6329fc": {
+      "files": [
+        "20df23c690bf8938c9209c8c89bf60d852aeeaa38a281615f6ebba5895cc4309",
+        "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304"
+          ],
+          "seconds": 3.834,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5685,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 255
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both show the same snow-nosing footage, but A shows the small '觅食' title only through 1.875s and then leaves the bison's head and snow-digging unobstructed. B keeps the label over the bison's body for all six seconds."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304",
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b"
+          ],
+          "seconds": 4.465,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5685,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 303
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both use identical footage of the bison nosing into the snow. B shows the title “觅食” for the first ~2s and then removes it, so the final 4s of foraging stay unobstructed. A keeps the label on the bison’s body for all 6s."
+          }
+        }
+      ]
+    },
+    "d02-08f16bd9a227af6864b1": {
+      "files": [
+        "5751be8df1f79c4dc80f691ddf4c7c823bb66ec772cb52cf8621190d19442d14",
+        "90dcd63b4e7ce4ea7808cb83141dee8d0c2c7aac7c9d55b910f77977006faaf5"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "42415faebb3886c412437bcced7fd19bd106b01c329252d2c7c5ca6d222a9ade",
+          "image_sha256": [
+            "56e6167950a9e158602faee8c7d069bf80f14cb91c0b4da9c151cd6b61078349",
+            "b12b6d88efebc241b1f91807705d0b5e5eb2adc6560aae56a0c93a6d670aaca1"
+          ],
+          "seconds": 3.477,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5474,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 227
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Same footage and timing, but B's grade is a brighter, more saturated orange that makes the steam glow like flames (e.g., 1.625s–2.375s and 5.625s–5.875s), while A's muted sepia tones read as dimmer smoke."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "42415faebb3886c412437bcced7fd19bd106b01c329252d2c7c5ca6d222a9ade",
+          "image_sha256": [
+            "b12b6d88efebc241b1f91807705d0b5e5eb2adc6560aae56a0c93a6d670aaca1",
+            "56e6167950a9e158602faee8c7d069bf80f14cb91c0b4da9c151cd6b61078349"
+          ],
+          "seconds": 4.406,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5474,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 335
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A is the same footage cropped tighter, so the glowing orange plume fills the whole frame. B keeps a dark ground strip along the bottom edge of every frame, which reads as a literal geyser and weakens the fire-like feel."
+          }
+        }
+      ]
+    },
+    "d10-6d1afd83dbeb606abaca": {
+      "files": [
+        "c41f484648c6d15edd4c21de02694082d311df3eff5b891f9e8ad70cf4ae264d",
+        "fb188a459d925012b66e8be44dd4ad40631076386cc9e85e612f30c2d125a318"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "win",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "38abf433cc1a8240e40607c232440852992052e6dafeea5c1354752bb154272e",
+          "image_sha256": [
+            "570c87815e4cc9280f2a5186d13e66dd1b891237509a526cf50c4e566fba646b",
+            "21f96ff5d0c4dc20bcda54337bd43c58c361c47ea994d1d91bf3e439e44ab21e"
+          ],
+          "seconds": 3.564,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5664,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 245
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B reveals the blue-sky steam plume at 2.125s, versus 2.625s in A. That trims the static, repetitive misty opening and gives the striking sky-and-steam payoff more screen time."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "38abf433cc1a8240e40607c232440852992052e6dafeea5c1354752bb154272e",
+          "image_sha256": [
+            "21f96ff5d0c4dc20bcda54337bd43c58c361c47ea994d1d91bf3e439e44ab21e",
+            "570c87815e4cc9280f2a5186d13e66dd1b891237509a526cf50c4e566fba646b"
+          ],
+          "seconds": 4.965,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5662,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 407
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B holds the fog shot until the backlit sun glow peaks at 2.125–2.375s, then cuts to the blue sky at 2.625s. That makes a stronger build into the reveal, while A cuts at 2.125s before the glow fully blooms. Both end on the same billowing steam against the sky."
+          }
+        }
+      ]
+    },
+    "d04-dd1648088445f678d44b": {
+      "files": [
+        "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+        "c82ce7478629298c5e606ed15f80a0cf933117a4e22a779d1828f43fd21f3e8e"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "afeb5fe6ed2a711973f623de69ed1787d272660f6c3075d600e200264669e701",
+          "image_sha256": [
+            "2b6ce59afd4aa0d371b48780e642b892f40c0121616e29ba0360af32d6acd258",
+            "47cf88b0ba9c3cb2edca43adf6194b3415e4c19735fe66872d1c377fb202d52c"
+          ],
+          "seconds": 4.646,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5668,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 319
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "The footage is identical, but A shows the 'Reef' title from 0.625s onward over the textured rock. B leaves the title off until 4.125s, so the postcard name only appears late during the transition."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "afeb5fe6ed2a711973f623de69ed1787d272660f6c3075d600e200264669e701",
+          "image_sha256": [
+            "47cf88b0ba9c3cb2edca43adf6194b3415e4c19735fe66872d1c377fb202d52c",
+            "2b6ce59afd4aa0d371b48780e642b892f40c0121616e29ba0360af32d6acd258"
+          ],
+          "seconds": 5.493,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5666,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 410
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both cuts use identical footage, but B shows the 'Reef' title from 0.375s onward, so the postcard is identified for the whole piece. A leaves the first four seconds unlabeled and only adds the title at 4.125s, during the transition."
+          }
+        }
+      ]
+    },
+    "d09-a76184b29a27c5047e41": {
+      "files": [
+        "32438addc3bc6458a843af10ca69d86bc385d55525d760797c15e33223de9ce2",
+        "40ee1b6d15632c9ccfcf633d024e1a5ea68f767e4f8f74ae356d933a4b5e442b"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "tie",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "919c29d6dbd83b358081a0787bde54a3b7c2657517e4b1379dd94fa766378d0c",
+          "image_sha256": [
+            "11e05eb31381b8be764a2369e852aee8109db4dfa9359ef087ce5903f19d99c0",
+            "e92ef63ec70f946323884d1507b6b548fd2a0ca357c034d1212115c09988e1ce"
+          ],
+          "seconds": 6.846,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5592,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 514
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts use identical footage, from the grazing bison to the herd walking past the house, and both show the same '街坊' title from 3.375s onward. They differ only in title placement: A puts it on the hillside near the gate, and B puts it over the chimney. Both versions are equally legible and neither hides the bison."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "919c29d6dbd83b358081a0787bde54a3b7c2657517e4b1379dd94fa766378d0c",
+          "image_sha256": [
+            "e92ef63ec70f946323884d1507b6b548fd2a0ca357c034d1212115c09988e1ce",
+            "11e05eb31381b8be764a2369e852aee8109db4dfa9359ef087ce5903f19d99c0"
+          ],
+          "seconds": 7.271,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5596,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 497
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both cuts are identical except where the '街坊' title sits. In B it sits on the slope just above the walking bison, so the label reads as naming the bison as the 'neighbors'. In A it sits over the chimney and roof, which ties it to the house instead."
+          }
+        }
+      ]
+    },
+    "d01-815579d66238989072ba": {
+      "files": [
+        "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+        "afbd75387fbf948e015baba013079f9ba7cf5fed4b03272cde6deb6e523a39d9"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "win",
+        "loss"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "0070a7615bd4f36c585b809a23be63c49e1feb6837ededde76f2aaf211ae482c",
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304"
+          ],
+          "seconds": 6.225,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 425
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts use the same bison nosing into the snow. A keeps the first ~4s clean so the snout-in-snow foraging reads clearly, then adds the small '觅食' title from 4.125s, long enough to read. B overlays the title on the fur for the whole clip."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304",
+            "0070a7615bd4f36c585b809a23be63c49e1feb6837ededde76f2aaf211ae482c"
+          ],
+          "seconds": 4.409,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5685,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 292
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both use identical footage of the bison nosing into the snow, but A shows the small 觅食 title from the first frame, so it opens the short. In B the same title pops in only at 4.125s, which is an abrupt mid-shot addition."
+          }
+        }
+      ]
+    },
+    "d01-7f7b6debf0a276fcb82d": {
+      "files": [
+        "afbd75387fbf948e015baba013079f9ba7cf5fed4b03272cde6deb6e523a39d9",
+        "c2c35baf57f9b46c05d51e395151e94f00674758e26f0df93768836b073417c5"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+            "0070a7615bd4f36c585b809a23be63c49e1feb6837ededde76f2aaf211ae482c"
+          ],
+          "seconds": 4.815,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 354
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "The footage is identical in both cuts. A shows the small 觅食 title from 0–2s, so it frames the snow-digging action from the start. B holds the title until 4–6s, so the first two-thirds play without context."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "0070a7615bd4f36c585b809a23be63c49e1feb6837ededde76f2aaf211ae482c",
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b"
+          ],
+          "seconds": 3.963,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5683,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 262
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both use the same bison-digging footage, but B shows the small '觅食' title at the opening (0.125–1.875s) and ends on clean frames of the bison digging. A only shows the title from 4.125s to the end, so it appears late and sits over the bison's back through the final frames."
+          }
+        }
+      ]
+    },
+    "d03-0e0a0453a5f6f40990c0": {
+      "files": [
+        "2c97b67087eae14a788c6d7d8199e3ff1893161a67273a37b4067ac7f60d5569",
+        "d21c35a19c3032e200d5231efa7cba4f0c0c48a1fe41b98876adca78d65d3b69"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "9ad997f7e45cd6bcfedd1461ec5e115334ec1085eeec1addf664e137b945d252",
+          "image_sha256": [
+            "6ee59045b6084abb1f70c35a2bdae2e68f964cfab22bf51b0c17030980fe18b6",
+            "0b40c8df99b78d3ac07a3c3119ac7e249b31c53a453bd87863099270241f6068"
+          ],
+          "seconds": 5.752,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5598,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 350
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts use identical footage. A leaves the first four seconds clean, so the viewer finds the small wolf in the grass on their own. 《微光》 only appears at 4.125s, as the wolf becomes clear in the last row. B overlays the title from 0.125s across every frame, which crowds the grass during the slow discovery."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "9ad997f7e45cd6bcfedd1461ec5e115334ec1085eeec1addf664e137b945d252",
+          "image_sha256": [
+            "0b40c8df99b78d3ac07a3c3119ac7e249b31c53a453bd87863099270241f6068",
+            "6ee59045b6084abb1f70c35a2bdae2e68f964cfab22bf51b0c17030980fe18b6"
+          ],
+          "seconds": 4.954,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5598,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 336
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B keeps the first four seconds clean so the viewer discovers the small wolf in the grass on their own, then brings in the 微光 title at 4.125s as a payoff. A shows the title from 0.125s onward, which pulls attention away from that quiet discovery."
+          }
+        }
+      ]
+    },
+    "d02-85db6773862b694760e2": {
+      "files": [
+        "83b9de4ff337dd505c0de3e0ca713e9627a94580cb4004fea4ec89a2df50e4a5",
+        "90dcd63b4e7ce4ea7808cb83141dee8d0c2c7aac7c9d55b910f77977006faaf5"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "42415faebb3886c412437bcced7fd19bd106b01c329252d2c7c5ca6d222a9ade",
+          "image_sha256": [
+            "b12b6d88efebc241b1f91807705d0b5e5eb2adc6560aae56a0c93a6d670aaca1",
+            "82b3c2066727d35f63146bc6075e68c52b2202c9a86738a31f3fd96a6b2c256c"
+          ],
+          "seconds": 6.752,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5470,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 529
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A crops out the dark ground strip visible along B's bottom edge, so the glowing amber plume fills every frame and reads more like flames, and the 'Glow' title is legible from 0.125s instead of appearing only at 4.125s."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "42415faebb3886c412437bcced7fd19bd106b01c329252d2c7c5ca6d222a9ade",
+          "image_sha256": [
+            "82b3c2066727d35f63146bc6075e68c52b2202c9a86738a31f3fd96a6b2c256c",
+            "b12b6d88efebc241b1f91807705d0b5e5eb2adc6560aae56a0c93a6d670aaca1"
+          ],
+          "seconds": 3.887,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5474,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 270
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B's warmer, brighter orange grade makes the billowing steam read more like flames than A's darker, muted sepia, and it carries the 'Glow' title legibly from 0.125s, whereas A shows the title only from 4.125s."
+          }
+        }
+      ]
+    },
+    "d07-1e8e4e2e0b8f7a17ba3c": {
+      "files": [
+        "ba73f82ec07663cb6a0bd18c3e5239b2c3c597721f1b303dac315041f3a5e7b5",
+        "fe679aa0415d540c6b48a6131ff8a9abe6b4d8d9aa780dd23936b5b087e108b2"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "6b911c3fdb04bf34414211238bf1d8d1146c0ed3e9cf3c40f92be1c22a53e00d",
+          "image_sha256": [
+            "a41e66e349e26964d3d9d0a1e1cd09337d86934b578042654a2ab0864ca98a95",
+            "5ba1a68779295c93d66394f1a624b6c5d4516cde8c3c83bae71bf438963294c9"
+          ],
+          "seconds": 4.478,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5676,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 317
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both cuts are nearly identical, but around 4.125–4.375s B leaves headroom above the squid's fins while A crops them at the top edge. B keeps the creature and its long trailing tentacles fully readable in the dark vignette."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "6b911c3fdb04bf34414211238bf1d8d1146c0ed3e9cf3c40f92be1c22a53e00d",
+          "image_sha256": [
+            "5ba1a68779295c93d66394f1a624b6c5d4516cde8c3c83bae71bf438963294c9",
+            "a41e66e349e26964d3d9d0a1e1cd09337d86934b578042654a2ab0864ca98a95"
+          ],
+          "seconds": 5.471,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5676,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 408
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts share the same footage and dissolve, but around 3.125–4.125s B crops the squid's mantle against the top edge (most clearly at 4.125s), while A keeps slightly more headroom. The long trailing tentacles and dark, mysterious ending read the same in both."
+          }
+        }
+      ]
+    },
+    "d04-c3d63a57d1a4c87449c4": {
+      "files": [
+        "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+        "350097d04db1b2dcdada0452778f2557105e3dd69ac39f3913329daa98ab86c5"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "win",
+        "tie"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "afeb5fe6ed2a711973f623de69ed1787d272660f6c3075d600e200264669e701",
+          "image_sha256": [
+            "23b9c66e6a70dcef4b41b6cce3bd1d53a2adb3c15abf9dc43164a25c174f67cc",
+            "2b6ce59afd4aa0d371b48780e642b892f40c0121616e29ba0360af32d6acd258"
+          ],
+          "seconds": 4.806,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5670,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 321
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts use the same footage, but A shows the 'Reef' title only for the first ~2s and then clears it, so the rocky and sandy textures read unobstructed. B keeps the label centered over the texture through 5.875s, cluttering the tactile close-ups."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "afeb5fe6ed2a711973f623de69ed1787d272660f6c3075d600e200264669e701",
+          "image_sha256": [
+            "2b6ce59afd4aa0d371b48780e642b892f40c0121616e29ba0360af32d6acd258",
+            "23b9c66e6a70dcef4b41b6cce3bd1d53a2adb3c15abf9dc43164a25c174f67cc"
+          ],
+          "seconds": 2.528,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5664,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 106
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show identical frames throughout, with the same opening fade from the dim, cluttered reef, the same hold on the textured coral-dotted rock, the same 4.375s transition and the same ending on the sandy slope with pink coral, so neither cut has a visible advantage."
+          }
+        }
+      ]
+    },
+    "d04-25041b7b8f4f218a1889": {
+      "files": [
+        "312c623cbad20f577ab9fc988af66ccc3b6d38e29f55d178f5dc3839197edc68",
+        "7bd85af3185a35fad5d62abd29d5e313425c9c88cab37ffef9a7796e2123d9d6"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "loss",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "afeb5fe6ed2a711973f623de69ed1787d272660f6c3075d600e200264669e701",
+          "image_sha256": [
+            "2b6ce59afd4aa0d371b48780e642b892f40c0121616e29ba0360af32d6acd258",
+            "1352b04ff9bb3586806e2b324de7ee898f1a24085fc475c2d9c9818371ecc408"
+          ],
+          "seconds": 5.075,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5668,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 453
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A keeps the 'Reef' postcard title steady through every frame. In B the title disappears after 2.125s, then flashes back for a single frame at 5.125s, which is a visible continuity glitch. The reef textures are otherwise identical in both cuts."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "afeb5fe6ed2a711973f623de69ed1787d272660f6c3075d600e200264669e701",
+          "image_sha256": [
+            "1352b04ff9bb3586806e2b324de7ee898f1a24085fc475c2d9c9818371ecc408",
+            "2b6ce59afd4aa0d371b48780e642b892f40c0121616e29ba0360af32d6acd258"
+          ],
+          "seconds": 4.979,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5670,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 321
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both open on the same 'Reef' title over the rocky reef. A drops the label after about 2.1s, so the rock and sand close-ups from 2.4–5.9s read clean and tactile. B keeps the 'Reef' text centered over every frame, including the sand textures at the end."
+          }
+        }
+      ]
+    },
+    "d11-b7ec1017244ce54ef1ea": {
+      "files": [
+        "e358126234cdc310f118ac2e4b3b7149fada8132ec0107811af0114127f68fb9",
+        "ec32021de86ed1d3359645b74b22d329a8e1c25574db4f9376810d130d6d6065"
+      ],
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "57df6f77c4ab8a776e9dfed8fcb3b422beebaf385b171ba72914f6f3e691fe39",
+          "image_sha256": [
+            "7837c18cea541bf29da6b119dfe7fd387ffdba1d663cd012e69413de4e5a86a1",
+            "107a0b8f3e9e08e10d79ad87d1181110f1fc3bcef00d16fbf16900718392077f"
+          ],
+          "seconds": 2.644,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5481,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 151
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show the same frames: a wreck scene with a swimming fish (0–2.875s), then a deep-sea fish close-up with the '深蓝' title appearing from 4.375s. There is no visible difference in story, framing or timing."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "57df6f77c4ab8a776e9dfed8fcb3b422beebaf385b171ba72914f6f3e691fe39",
+          "image_sha256": [
+            "107a0b8f3e9e08e10d79ad87d1181110f1fc3bcef00d16fbf16900718392077f",
+            "7837c18cea541bf29da6b119dfe7fd387ffdba1d663cd012e69413de4e5a86a1"
+          ],
+          "seconds": 3.168,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5479,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 181
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts show the same sequence: the fish swimming past the wreck-like debris, then the deep-sea fish close-up with the 深蓝 title from 4.375s on. Framing, timing and ending are visually indistinguishable."
+          }
+        }
+      ]
+    },
+    "d12-c5bc95533d144c94d3e9": {
+      "files": [
+        "2ff4a60ca51d97bc146acd2917545b106ae20dc5624861bdc7341c88aa30b8b6",
+        "b485df44cbf128c4063b21cd9205424ef67af91a428d6a01094faea668c0bcef"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "00ee7e5fe1f9f6f8f08f75b16b63709e473da32050f66830eb9a4de7e5eb972e",
+          "image_sha256": [
+            "85be80a4f28d07e87ada3e2f2a2a891d4151e41537291442c54f870d256309dd",
+            "81d194e8715e0edd72248e44d1328ca974c4e13d4c514876f61adc63837fb2b1"
+          ],
+          "seconds": 4.437,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5589,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 327
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A holds the tree shot through 2.125s, where faint wolves appear moving between the trunks at 1.625–2.125s, before cutting to the open pack; B cuts away at 1.875s, before that discovery moment fully plays out."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "00ee7e5fe1f9f6f8f08f75b16b63709e473da32050f66830eb9a4de7e5eb972e",
+          "image_sha256": [
+            "81d194e8715e0edd72248e44d1328ca974c4e13d4c514876f61adc63837fb2b1",
+            "85be80a4f28d07e87ada3e2f2a2a891d4151e41537291442c54f870d256309dd"
+          ],
+          "seconds": 4.082,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5591,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 303
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B holds the tree shot through 2.125s, where small dark figures appear moving in the snow between the trunks, before cutting to the open-slope pack. A cuts away at 1.875s before that glimpse, so B better sells discovering the pack among the trees. Both endings are identical."
+          }
+        }
+      ]
+    },
+    "d01-95e05dccbc7a536f4985": {
+      "files": [
+        "a9e2e5c7f24a51a74c67e98c1a4ee3eea39611eb266805c619ace55894b7a47d",
+        "c2c35baf57f9b46c05d51e395151e94f00674758e26f0df93768836b073417c5"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304"
+          ],
+          "seconds": 3.191,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5685,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 209
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both show the same bison nosing into the snow, but A drops the small '觅食' title after about 2s, leaving the foraging head clean for the rest of the cut. B keeps the label stuck on the bison's shoulder for the full 6s, which clutters the subject."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "f5671b2e6a0789b2b9358797bbf778d2c56a7c2fcda42c4ff440fcae06966304",
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b"
+          ],
+          "seconds": 4.797,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 321
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both show the same bison digging its head into the snow and both open with the small 觅食 title. B drops the title after about 2s, leaving the foraging head and snow clear from 2.125s to the end, while A keeps the text over the bison's shoulder for all 6s."
+          }
+        }
+      ]
+    },
+    "d08-9b539948d9cc67ae16c9": {
+      "files": [
+        "4c484591134aa7d170ddb05e9e5b3ad894a9a3cbb342f6c238cf48cfe2970fca",
+        "ab9317591a9e01c3680d7eadf33104759e2af8e2e6dbf6d6826f41d76ffe9b77"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "541418b629a615340e7645a9b83d548e3d2e60941d5e803e416da958e672b95b",
+          "image_sha256": [
+            "9237708a9a29b96cfe9392f915ed0ddba684abfe5f11a6313a399ed4b76c1a01",
+            "b67e82e0cecd172f7f2602c1d2160171e38f1af2db3ccd0437e96c3d47735f26"
+          ],
+          "seconds": 6.277,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5469,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 488
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "The footage is identical, but B sets the 'Rime' title lower-right in clear blue negative space, while A's lower-center title sits against the frosted needle tips, so B reads more cleanly."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "541418b629a615340e7645a9b83d548e3d2e60941d5e803e416da958e672b95b",
+          "image_sha256": [
+            "b67e82e0cecd172f7f2602c1d2160171e38f1af2db3ccd0437e96c3d47735f26",
+            "9237708a9a29b96cfe9392f915ed0ddba684abfe5f11a6313a399ed4b76c1a01"
+          ],
+          "seconds": 5.41,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5471,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 369
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "The footage is the same in both cuts, but A places the 'Rime' title farther right on clear blue negative space (e.g., 0.375s–2.625s). In B the title sits closer to the lower-left frosted needles and nearly touches them at 1.625s, which crowds both the title and the subject."
+          }
+        }
+      ]
+    },
+    "d01-2a54e2f798c9095e6eb0": {
+      "files": [
+        "20df23c690bf8938c9209c8c89bf60d852aeeaa38a281615f6ebba5895cc4309",
+        "c2c35baf57f9b46c05d51e395151e94f00674758e26f0df93768836b073417c5"
+      ],
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b"
+          ],
+          "seconds": 2.223,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5685,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 121
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets show identical frames: the bison digging its snow-covered head into the snow, with the same small '觅食' title over the first two seconds and the same framing and ending at 5.875s. There is no visible difference to prefer."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "75b233e4effb283f7a9de40ac93a98708e926eceb63c48f17e4e1fc386d7efa5",
+          "image_sha256": [
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b",
+            "d5e27f6e2e57270074d7ba3599a7f1d9936847e1632c39246c457f016c351e3b"
+          ],
+          "seconds": 2.525,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5685,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 134
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets look frame-for-frame identical. Each shows the same small 觅食 title over the bison for the first ~2s, then the bison's snow-caked head pushing into the snow through 5.875s, so neither cut has a visible advantage."
+          }
+        }
+      ]
+    }
+  }
+}

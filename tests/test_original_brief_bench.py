@@ -1,0 +1,103 @@
+"""Frozen decisions and exported movie IDs. No network, source footage or agent required."""
+import copy
+import unittest
+from unittest.mock import patch
+
+from eval.quality.original_brief import ballots, score
+from eval.quality.original_brief.films import HERE, SOURCES, read
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        self.dev = score.RESULTS / "dev"
+        self.cases = read(HERE / "dev.json")
+        self.data = read(self.dev / "records.json")
+        self.delivery = read(self.dev / "delivery.json")
+
+    def recount(self):
+        return score.score(self.data, self.cases, self.delivery)
+
+    def test_held_out_footage_and_balanced_first_cut_design(self):
+        test = read(HERE / "test.json")
+        self.assertEqual(len(test), 36)
+        keys = [k for case in [*test.values(), *self.cases.values()] for k in case["sources"]]
+        self.assertEqual(set(keys), set(SOURCES))
+        self.assertEqual(len(set(SOURCES[k]["sha256"] for k in keys)), len(keys))
+        for shape in ("540x960", "720x720", "960x540"):
+            self.assertEqual(sum(c["size"] == shape for c in test.values()), 12)
+        for kind in ("default", "pair", "solo"):
+            group = [c for c in test.values() if c["kind"] == kind]
+            self.assertEqual(len(group), 12)
+            self.assertEqual(sum(not c["title"] for c in group), 0 if kind == "default" else 6)
+        self.assertEqual(len({c["brief"] for c in test.values()}), len(test))
+
+    def test_keeps_are_in_the_denominator_but_never_count_as_wins(self):
+        with patch("subprocess.run", side_effect=AssertionError("Offline only")):
+            result = self.recount()
+        self.assertEqual(result, read(self.dev / "scores.json"))
+        self.assertEqual(result["model_calls"], 92)
+        for v in result["comparisons"].values():
+            self.assertEqual(sum(v[k] for k in ("win", "loss", "kept", "same", "tie", "unresolved", "missing")), 12)
+        primary = result["comparisons"]["brief_vs_original"]
+        self.assertEqual((primary["win"], primary["kept"], primary["any_adverse"]), (3, 9, 0))
+        self.assertEqual(result["costs"]["brief"]["active"]["n"], 8)
+        self.assertFalse(result["decision"]["gain"])
+        self.assertGreater(primary["loss_upper_95_changed"], primary["loss_upper_95"])
+
+    def test_no_ballot_substitution(self):
+        for change in ("missing", "wrong_goal", "order", "image", "tamper"):
+            with self.subTest(change=change):
+                data = copy.deepcopy(self.data)
+                name = next(iter(data["ballots"]))
+                pair = data["ballots"][name]
+                if change == "missing":
+                    del data["ballots"][name]
+                elif change == "order":
+                    pair["reversed"].reverse()
+                elif change == "wrong_goal":
+                    pair["votes"][0]["prompt_sha256"] = "extra direction"
+                elif change == "image":
+                    pair["votes"][0]["image_sha256"].reverse()
+                else:
+                    pair["outcome"] = "tie" if pair["outcome"] != "tie" else "win"
+                with self.assertRaises(ValueError):
+                    ballots.outcomes(data, self.cases)
+
+    def test_safety_and_evidence_must_hold_in_the_final_file(self):
+        for change in ("clock", "call", "image", "candidate", "aggregate", "veto", "input", "trial", "cost"):
+            with self.subTest(change=change):
+                data, delivery = copy.deepcopy(self.data), copy.deepcopy(self.delivery)
+                r = data["trials"]["d01-brief"]
+                if change == "clock":
+                    r["guard"]["clock_equal"] = False
+                elif change == "call":
+                    r["calls"] *= 2
+                elif change == "image":
+                    data["trials"]["d01-generic"]["calls"][0]["image"] = "other"
+                elif change == "candidate":
+                    delivery["d01-brief"]["candidate"] = "changed"
+                elif change == "aggregate":
+                    delivery["d01-brief"]["after"].append("dropout")
+                elif change == "veto":
+                    r["calls"][0]["answer"]["risk"] = True
+                elif change == "input":
+                    data["inputs"]["files"]["dev.json"] = "other"
+                elif change == "trial":
+                    del data["trials"]["d05-plain"]
+                else:
+                    r["seconds"] = 0
+                with self.assertRaises(ValueError):
+                    score.score(data, self.cases, delivery)
+
+    def test_individual_objection_is_visible_even_without_an_agreed_loss(self):
+        result = score.group({"first": ("unresolved", ["loss", "win"]), "second": ("loss", ["loss", "loss"])})
+        self.assertEqual(result["any_adverse"], 2)
+        self.assertEqual(result["adverse_votes"], 3)
+        self.assertEqual(result["loss"], 1)
+        self.assertNotIn("loss_upper_95", result)
+
+    def test_zero_cost_abstention_does_not_hide_unknown_token_usage(self):
+        costs = score.costs([([], .01), ([{"seconds": 30}], 30.5)])
+        self.assertEqual(costs["unknown"]["total"], 1)
+        self.assertEqual(costs["calls"]["mean"], .5)
+        self.assertEqual(costs["seconds"]["p95"], 30.5)

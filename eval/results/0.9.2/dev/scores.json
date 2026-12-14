@@ -1,0 +1,1632 @@
+{
+  "decision": {
+    "gain": false,
+    "any_adverse": false,
+    "faster": false,
+    "cheaper": true
+  },
+  "comparisons": {
+    "plain_vs_original": {
+      "win": 3,
+      "loss": 1,
+      "tie": 1,
+      "unresolved": 2,
+      "kept": 5,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 2,
+      "test": {
+        "n": 4,
+        "p": 0.625,
+        "interval": [
+          0.19412,
+          0.99369
+        ]
+      },
+      "cases": {
+        "d01": "win",
+        "d02": "win",
+        "d03": "kept",
+        "d04": "unresolved",
+        "d05": "kept",
+        "d06": "kept",
+        "d07": "kept",
+        "d08": "win",
+        "d09": "tie",
+        "d10": "unresolved",
+        "d11": "kept",
+        "d12": "loss"
+      },
+      "adverse_votes": 3,
+      "n": 12
+    },
+    "checked_vs_original": {
+      "win": 1,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 1,
+      "kept": 10,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 1,
+      "test": {
+        "n": 1,
+        "p": 1,
+        "interval": [
+          0.025,
+          1
+        ]
+      },
+      "cases": {
+        "d01": "win",
+        "d02": "kept",
+        "d03": "kept",
+        "d04": "unresolved",
+        "d05": "kept",
+        "d06": "kept",
+        "d07": "kept",
+        "d08": "kept",
+        "d09": "kept",
+        "d10": "kept",
+        "d11": "kept",
+        "d12": "kept"
+      },
+      "adverse_votes": 1,
+      "n": 12,
+      "loss_upper_95": 0.22092,
+      "loss_upper_95_changed": 0.77639
+    },
+    "local_vs_original": {
+      "win": 2,
+      "loss": 2,
+      "tie": 1,
+      "unresolved": 2,
+      "kept": 5,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 4,
+      "test": {
+        "n": 4,
+        "p": 1,
+        "interval": [
+          0.06759,
+          0.93241
+        ]
+      },
+      "cases": {
+        "d01": "unresolved",
+        "d02": "win",
+        "d03": "win",
+        "d04": "loss",
+        "d05": "kept",
+        "d06": "kept",
+        "d07": "loss",
+        "d08": "kept",
+        "d09": "unresolved",
+        "d10": "kept",
+        "d11": "tie",
+        "d12": "kept"
+      },
+      "adverse_votes": 6,
+      "n": 12
+    },
+    "generic_vs_original": {
+      "win": 2,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 10,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 2,
+        "p": 0.5,
+        "interval": [
+          0.15811,
+          1
+        ]
+      },
+      "cases": {
+        "d01": "win",
+        "d02": "kept",
+        "d03": "kept",
+        "d04": "kept",
+        "d05": "win",
+        "d06": "kept",
+        "d07": "kept",
+        "d08": "kept",
+        "d09": "kept",
+        "d10": "kept",
+        "d11": "kept",
+        "d12": "kept"
+      },
+      "adverse_votes": 0,
+      "n": 12,
+      "loss_upper_95": 0.22092,
+      "loss_upper_95_changed": 0.77639
+    },
+    "brief_vs_original": {
+      "win": 3,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 9,
+      "same": 0,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 3,
+        "p": 0.25,
+        "interval": [
+          0.2924,
+          1
+        ]
+      },
+      "cases": {
+        "d01": "win",
+        "d02": "win",
+        "d03": "kept",
+        "d04": "kept",
+        "d05": "win",
+        "d06": "kept",
+        "d07": "kept",
+        "d08": "kept",
+        "d09": "kept",
+        "d10": "kept",
+        "d11": "kept",
+        "d12": "kept"
+      },
+      "adverse_votes": 0,
+      "n": 12,
+      "loss_upper_95": 0.22092,
+      "loss_upper_95_changed": 0.6316
+    },
+    "brief_vs_plain": {
+      "win": 2,
+      "loss": 2,
+      "tie": 2,
+      "unresolved": 2,
+      "kept": 0,
+      "same": 4,
+      "missing": 0,
+      "any_adverse": 4,
+      "test": {
+        "n": 4,
+        "p": 1,
+        "interval": [
+          0.06759,
+          0.93241
+        ]
+      },
+      "cases": {
+        "d01": "tie",
+        "d02": "loss",
+        "d03": "same",
+        "d04": "unresolved",
+        "d05": "win",
+        "d06": "same",
+        "d07": "same",
+        "d08": "loss",
+        "d09": "tie",
+        "d10": "unresolved",
+        "d11": "same",
+        "d12": "win"
+      },
+      "adverse_votes": 6,
+      "n": 12
+    },
+    "brief_vs_checked": {
+      "win": 2,
+      "loss": 0,
+      "tie": 1,
+      "unresolved": 1,
+      "kept": 0,
+      "same": 8,
+      "missing": 0,
+      "any_adverse": 1,
+      "test": {
+        "n": 2,
+        "p": 0.5,
+        "interval": [
+          0.15811,
+          1
+        ]
+      },
+      "cases": {
+        "d01": "tie",
+        "d02": "win",
+        "d03": "same",
+        "d04": "unresolved",
+        "d05": "win",
+        "d06": "same",
+        "d07": "same",
+        "d08": "same",
+        "d09": "same",
+        "d10": "same",
+        "d11": "same",
+        "d12": "same"
+      },
+      "adverse_votes": 1,
+      "n": 12,
+      "loss_upper_95": 0.22092,
+      "loss_upper_95_changed": 0.52713
+    },
+    "brief_vs_local": {
+      "win": 4,
+      "loss": 1,
+      "tie": 1,
+      "unresolved": 1,
+      "kept": 0,
+      "same": 5,
+      "missing": 0,
+      "any_adverse": 1,
+      "test": {
+        "n": 5,
+        "p": 0.375,
+        "interval": [
+          0.28358,
+          0.99495
+        ]
+      },
+      "cases": {
+        "d01": "win",
+        "d02": "same",
+        "d03": "loss",
+        "d04": "win",
+        "d05": "win",
+        "d06": "same",
+        "d07": "win",
+        "d08": "same",
+        "d09": "unresolved",
+        "d10": "same",
+        "d11": "tie",
+        "d12": "same"
+      },
+      "adverse_votes": 2,
+      "n": 12
+    },
+    "brief_vs_generic": {
+      "win": 1,
+      "loss": 0,
+      "tie": 0,
+      "unresolved": 0,
+      "kept": 0,
+      "same": 11,
+      "missing": 0,
+      "any_adverse": 0,
+      "test": {
+        "n": 1,
+        "p": 1,
+        "interval": [
+          0.025,
+          1
+        ]
+      },
+      "cases": {
+        "d01": "same",
+        "d02": "win",
+        "d03": "same",
+        "d04": "same",
+        "d05": "same",
+        "d06": "same",
+        "d07": "same",
+        "d08": "same",
+        "d09": "same",
+        "d10": "same",
+        "d11": "same",
+        "d12": "same"
+      },
+      "adverse_votes": 0,
+      "n": 12,
+      "loss_upper_95": 0.22092,
+      "loss_upper_95_changed": 0.95
+    }
+  },
+  "cohorts": {
+    "default": {
+      "plain": {
+        "win": 2,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 1,
+        "kept": 1,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 2,
+          "p": 0.5,
+          "interval": [
+            0.15811,
+            1
+          ]
+        },
+        "cases": {
+          "d01": "win",
+          "d02": "win",
+          "d03": "kept",
+          "d04": "unresolved"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.6316
+      },
+      "checked": {
+        "win": 1,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 1,
+        "kept": 2,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 1,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0.025,
+            1
+          ]
+        },
+        "cases": {
+          "d01": "win",
+          "d02": "kept",
+          "d03": "kept",
+          "d04": "unresolved"
+        },
+        "adverse_votes": 1,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.77639
+      },
+      "local": {
+        "win": 2,
+        "loss": 1,
+        "tie": 0,
+        "unresolved": 1,
+        "kept": 0,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 2,
+        "test": {
+          "n": 3,
+          "p": 1,
+          "interval": [
+            0.0943,
+            0.9916
+          ]
+        },
+        "cases": {
+          "d01": "unresolved",
+          "d02": "win",
+          "d03": "win",
+          "d04": "loss"
+        },
+        "adverse_votes": 3,
+        "n": 4
+      },
+      "generic": {
+        "win": 1,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 3,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0.025,
+            1
+          ]
+        },
+        "cases": {
+          "d01": "win",
+          "d02": "kept",
+          "d03": "kept",
+          "d04": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.95
+      },
+      "brief": {
+        "win": 2,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 2,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 2,
+          "p": 0.5,
+          "interval": [
+            0.15811,
+            1
+          ]
+        },
+        "cases": {
+          "d01": "win",
+          "d02": "win",
+          "d03": "kept",
+          "d04": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.77639
+      }
+    },
+    "solo": {
+      "plain": {
+        "win": 1,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 3,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0.025,
+            1
+          ]
+        },
+        "cases": {
+          "d05": "kept",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "win"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.95
+      },
+      "checked": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d05": "kept",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713
+      },
+      "local": {
+        "win": 0,
+        "loss": 1,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 3,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 1,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0,
+            0.975
+          ]
+        },
+        "cases": {
+          "d05": "kept",
+          "d06": "kept",
+          "d07": "loss",
+          "d08": "kept"
+        },
+        "adverse_votes": 2,
+        "n": 4
+      },
+      "generic": {
+        "win": 1,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 3,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0.025,
+            1
+          ]
+        },
+        "cases": {
+          "d05": "win",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.95
+      },
+      "brief": {
+        "win": 1,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 3,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0.025,
+            1
+          ]
+        },
+        "cases": {
+          "d05": "win",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.95
+      }
+    },
+    "pair": {
+      "plain": {
+        "win": 0,
+        "loss": 1,
+        "tie": 1,
+        "unresolved": 1,
+        "kept": 1,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 2,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0,
+            0.975
+          ]
+        },
+        "cases": {
+          "d09": "tie",
+          "d10": "unresolved",
+          "d11": "kept",
+          "d12": "loss"
+        },
+        "adverse_votes": 3,
+        "n": 4
+      },
+      "checked": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d09": "kept",
+          "d10": "kept",
+          "d11": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713
+      },
+      "local": {
+        "win": 0,
+        "loss": 0,
+        "tie": 1,
+        "unresolved": 1,
+        "kept": 2,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 1,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d09": "unresolved",
+          "d10": "kept",
+          "d11": "tie",
+          "d12": "kept"
+        },
+        "adverse_votes": 1,
+        "n": 4,
+        "loss_upper_95": 0.52713,
+        "loss_upper_95_changed": 0.77639
+      },
+      "generic": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d09": "kept",
+          "d10": "kept",
+          "d11": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713
+      },
+      "brief": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d09": "kept",
+          "d10": "kept",
+          "d11": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713
+      }
+    },
+    "authored": {
+      "plain": {
+        "win": 1,
+        "loss": 1,
+        "tie": 1,
+        "unresolved": 1,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 2,
+        "test": {
+          "n": 2,
+          "p": 1,
+          "interval": [
+            0.01258,
+            0.98742
+          ]
+        },
+        "cases": {
+          "d05": "kept",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "win",
+          "d09": "tie",
+          "d10": "unresolved",
+          "d11": "kept",
+          "d12": "loss"
+        },
+        "adverse_votes": 3,
+        "n": 8
+      },
+      "checked": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 8,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d05": "kept",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "kept",
+          "d09": "kept",
+          "d10": "kept",
+          "d11": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 8,
+        "loss_upper_95": 0.31234
+      },
+      "local": {
+        "win": 0,
+        "loss": 1,
+        "tie": 1,
+        "unresolved": 1,
+        "kept": 5,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 2,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0,
+            0.975
+          ]
+        },
+        "cases": {
+          "d05": "kept",
+          "d06": "kept",
+          "d07": "loss",
+          "d08": "kept",
+          "d09": "unresolved",
+          "d10": "kept",
+          "d11": "tie",
+          "d12": "kept"
+        },
+        "adverse_votes": 3,
+        "n": 8
+      },
+      "generic": {
+        "win": 1,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 7,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0.025,
+            1
+          ]
+        },
+        "cases": {
+          "d05": "win",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "kept",
+          "d09": "kept",
+          "d10": "kept",
+          "d11": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 8,
+        "loss_upper_95": 0.31234,
+        "loss_upper_95_changed": 0.95
+      },
+      "brief": {
+        "win": 1,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 7,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0.025,
+            1
+          ]
+        },
+        "cases": {
+          "d05": "win",
+          "d06": "kept",
+          "d07": "kept",
+          "d08": "kept",
+          "d09": "kept",
+          "d10": "kept",
+          "d11": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 8,
+        "loss_upper_95": 0.31234,
+        "loss_upper_95_changed": 0.95
+      }
+    },
+    "text_free": {
+      "plain": {
+        "win": 0,
+        "loss": 1,
+        "tie": 0,
+        "unresolved": 1,
+        "kept": 2,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 2,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0,
+            0.975
+          ]
+        },
+        "cases": {
+          "d06": "kept",
+          "d07": "kept",
+          "d10": "unresolved",
+          "d12": "loss"
+        },
+        "adverse_votes": 3,
+        "n": 4
+      },
+      "checked": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d06": "kept",
+          "d07": "kept",
+          "d10": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713
+      },
+      "local": {
+        "win": 0,
+        "loss": 1,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 3,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 1,
+        "test": {
+          "n": 1,
+          "p": 1,
+          "interval": [
+            0,
+            0.975
+          ]
+        },
+        "cases": {
+          "d06": "kept",
+          "d07": "loss",
+          "d10": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 2,
+        "n": 4
+      },
+      "generic": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d06": "kept",
+          "d07": "kept",
+          "d10": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713
+      },
+      "brief": {
+        "win": 0,
+        "loss": 0,
+        "tie": 0,
+        "unresolved": 0,
+        "kept": 4,
+        "same": 0,
+        "missing": 0,
+        "any_adverse": 0,
+        "test": {
+          "n": 0,
+          "p": null,
+          "interval": null
+        },
+        "cases": {
+          "d06": "kept",
+          "d07": "kept",
+          "d10": "kept",
+          "d12": "kept"
+        },
+        "adverse_votes": 0,
+        "n": 4,
+        "loss_upper_95": 0.52713
+      }
+    }
+  },
+  "status": {
+    "plain": {
+      "proposed": 7,
+      "blocked": 3,
+      "invalid": 1,
+      "kept": 1
+    },
+    "checked": {
+      "proposed": 2,
+      "kept": 9,
+      "blocked": 1
+    },
+    "local": {
+      "proposed": 7,
+      "blocked": 1,
+      "kept": 4
+    },
+    "generic": {
+      "proposed": 2,
+      "declined": 4,
+      "blocked": 1,
+      "kept": 5
+    },
+    "brief": {
+      "proposed": 3,
+      "blocked": 1,
+      "declined": 4,
+      "kept": 4
+    }
+  },
+  "delivery": {
+    "plain": {
+      "proposed": 7,
+      "clock": 7,
+      "mix": 7,
+      "outside_exact": 6,
+      "packets": 7,
+      "regressions": 0
+    },
+    "checked": {
+      "proposed": 2,
+      "clock": 2,
+      "mix": 2,
+      "outside_exact": 2,
+      "packets": 2,
+      "regressions": 0
+    },
+    "local": {
+      "proposed": 7,
+      "clock": 7,
+      "mix": 7,
+      "outside_exact": 5,
+      "packets": 7,
+      "regressions": 0
+    },
+    "generic": {
+      "proposed": 2,
+      "clock": 2,
+      "mix": 2,
+      "outside_exact": 1,
+      "packets": 2,
+      "regressions": 0
+    },
+    "brief": {
+      "proposed": 3,
+      "clock": 3,
+      "mix": 3,
+      "outside_exact": 2,
+      "packets": 3,
+      "regressions": 0
+    }
+  },
+  "costs": {
+    "plain": {
+      "all": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 12,
+          "p95": 1,
+          "maximum": 1,
+          "mean": 1.0
+        },
+        "seconds": {
+          "median": 16.181,
+          "total": 210.054,
+          "p95": 27.33,
+          "maximum": 27.33,
+          "mean": 17.505
+        },
+        "input": {
+          "median": 7086.5,
+          "total": 85146,
+          "p95": 7247,
+          "maximum": 7247
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 6656,
+          "p95": 3328,
+          "maximum": 3328
+        },
+        "output": {
+          "median": 370.0,
+          "total": 4643,
+          "p95": 704,
+          "maximum": 704
+        },
+        "tokens": {
+          "median": 7467.5,
+          "total": 89789,
+          "p95": 7951,
+          "maximum": 7951,
+          "mean": 7482.417
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "active": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 12,
+          "p95": 1,
+          "maximum": 1,
+          "mean": 1.0
+        },
+        "seconds": {
+          "median": 16.181,
+          "total": 210.054,
+          "p95": 27.33,
+          "maximum": 27.33,
+          "mean": 17.505
+        },
+        "input": {
+          "median": 7086.5,
+          "total": 85146,
+          "p95": 7247,
+          "maximum": 7247
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 6656,
+          "p95": 3328,
+          "maximum": 3328
+        },
+        "output": {
+          "median": 370.0,
+          "total": 4643,
+          "p95": 704,
+          "maximum": 704
+        },
+        "tokens": {
+          "median": 7467.5,
+          "total": 89789,
+          "p95": 7951,
+          "maximum": 7951,
+          "mean": 7482.417
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "shared": 0
+    },
+    "checked": {
+      "all": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 14,
+          "p95": 2,
+          "maximum": 2,
+          "mean": 1.167
+        },
+        "seconds": {
+          "median": 11.085,
+          "total": 154.481,
+          "p95": 21.762,
+          "maximum": 21.762,
+          "mean": 12.873
+        },
+        "input": {
+          "median": 7135.0,
+          "total": 99298,
+          "p95": 14031,
+          "maximum": 14031
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 3328,
+          "p95": 3328,
+          "maximum": 3328
+        },
+        "output": {
+          "median": 235.5,
+          "total": 3289,
+          "p95": 605,
+          "maximum": 605
+        },
+        "tokens": {
+          "median": 7372.5,
+          "total": 102587,
+          "p95": 14526,
+          "maximum": 14526,
+          "mean": 8548.917
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "active": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 14,
+          "p95": 2,
+          "maximum": 2,
+          "mean": 1.167
+        },
+        "seconds": {
+          "median": 11.085,
+          "total": 154.481,
+          "p95": 21.762,
+          "maximum": 21.762,
+          "mean": 12.873
+        },
+        "input": {
+          "median": 7135.0,
+          "total": 99298,
+          "p95": 14031,
+          "maximum": 14031
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 3328,
+          "p95": 3328,
+          "maximum": 3328
+        },
+        "output": {
+          "median": 235.5,
+          "total": 3289,
+          "p95": 605,
+          "maximum": 605
+        },
+        "tokens": {
+          "median": 7372.5,
+          "total": 102587,
+          "p95": 14526,
+          "maximum": 14526,
+          "mean": 8548.917
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "shared": 0
+    },
+    "local": {
+      "all": {
+        "n": 12,
+        "calls": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0,
+          "mean": 0.0
+        },
+        "seconds": {
+          "median": 1.423,
+          "total": 14.728,
+          "p95": 2.542,
+          "maximum": 2.542,
+          "mean": 1.227
+        },
+        "input": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "output": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "tokens": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0,
+          "mean": 0.0
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "active": {
+        "n": 0
+      },
+      "shared": 0
+    },
+    "generic": {
+      "all": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 7,
+          "p95": 1,
+          "maximum": 1,
+          "mean": 0.583
+        },
+        "seconds": {
+          "median": 11.151,
+          "total": 87.353,
+          "p95": 16.631,
+          "maximum": 16.631,
+          "mean": 7.279
+        },
+        "input": {
+          "median": 6775.0,
+          "total": 48268,
+          "p95": 6953,
+          "maximum": 6953
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "output": {
+          "median": 161.5,
+          "total": 1687,
+          "p95": 353,
+          "maximum": 353
+        },
+        "tokens": {
+          "median": 7032.0,
+          "total": 49955,
+          "p95": 7279,
+          "maximum": 7279,
+          "mean": 4162.917
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "active": {
+        "n": 7,
+        "calls": {
+          "median": 1,
+          "total": 7,
+          "p95": 1,
+          "maximum": 1,
+          "mean": 1.0
+        },
+        "seconds": {
+          "median": 11.539,
+          "total": 87.002,
+          "p95": 16.631,
+          "maximum": 16.631,
+          "mean": 12.429
+        },
+        "input": {
+          "median": 6939,
+          "total": 48268,
+          "p95": 6953,
+          "maximum": 6953
+        },
+        "cached": {
+          "median": 0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "output": {
+          "median": 212,
+          "total": 1687,
+          "p95": 353,
+          "maximum": 353
+        },
+        "tokens": {
+          "median": 7153,
+          "total": 49955,
+          "p95": 7279,
+          "maximum": 7279,
+          "mean": 7136.429
+        },
+        "unknown": {
+          "median": 0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "shared": 3
+    },
+    "brief": {
+      "all": {
+        "n": 12,
+        "calls": {
+          "median": 1.0,
+          "total": 8,
+          "p95": 1,
+          "maximum": 1,
+          "mean": 0.667
+        },
+        "seconds": {
+          "median": 11.265,
+          "total": 101.34,
+          "p95": 17.521,
+          "maximum": 17.521,
+          "mean": 8.445
+        },
+        "input": {
+          "median": 6637.5,
+          "total": 54609,
+          "p95": 6953,
+          "maximum": 6953
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "output": {
+          "median": 181.0,
+          "total": 1928,
+          "p95": 415,
+          "maximum": 415
+        },
+        "tokens": {
+          "median": 6958.5,
+          "total": 56537,
+          "p95": 7279,
+          "maximum": 7279,
+          "mean": 4711.417
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "active": {
+        "n": 8,
+        "calls": {
+          "median": 1.0,
+          "total": 8,
+          "p95": 1,
+          "maximum": 1,
+          "mean": 1.0
+        },
+        "seconds": {
+          "median": 11.785,
+          "total": 101.051,
+          "p95": 17.521,
+          "maximum": 17.521,
+          "mean": 12.631
+        },
+        "input": {
+          "median": 6932.5,
+          "total": 54609,
+          "p95": 6953,
+          "maximum": 6953
+        },
+        "cached": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        },
+        "output": {
+          "median": 224.0,
+          "total": 1928,
+          "p95": 415,
+          "maximum": 415
+        },
+        "tokens": {
+          "median": 7126.5,
+          "total": 56537,
+          "p95": 7279,
+          "maximum": 7279,
+          "mean": 7067.125
+        },
+        "unknown": {
+          "median": 0.0,
+          "total": 0,
+          "p95": 0,
+          "maximum": 0
+        }
+      },
+      "shared": 2
+    }
+  },
+  "overhead": {
+    "judging": {
+      "n": 48,
+      "calls": {
+        "median": 1.0,
+        "total": 48,
+        "p95": 1,
+        "maximum": 1,
+        "mean": 1.0
+      },
+      "seconds": {
+        "median": 4.471,
+        "total": 209.479,
+        "p95": 6.752,
+        "maximum": 7.271,
+        "mean": 4.364
+      },
+      "input": {
+        "median": 6318.0,
+        "total": 300674,
+        "p95": 6336,
+        "maximum": 6338
+      },
+      "cached": {
+        "median": 649.0,
+        "total": 31152,
+        "p95": 649,
+        "maximum": 649
+      },
+      "output": {
+        "median": 318.0,
+        "total": 14442,
+        "p95": 497,
+        "maximum": 529
+      },
+      "tokens": {
+        "median": 6588.0,
+        "total": 315116,
+        "p95": 6757,
+        "maximum": 6772,
+        "mean": 6564.917
+      },
+      "unknown": {
+        "median": 0.0,
+        "total": 0,
+        "p95": 0,
+        "maximum": 0
+      }
+    },
+    "authors": {
+      "n": 8,
+      "calls": {
+        "median": 1.0,
+        "total": 8,
+        "p95": 1,
+        "maximum": 1,
+        "mean": 1.0
+      },
+      "seconds": {
+        "median": 31.465,
+        "total": 245.675,
+        "p95": 63.152,
+        "maximum": 63.152,
+        "mean": 30.709
+      },
+      "input": {
+        "median": 6679.0,
+        "total": 53444,
+        "p95": 6922,
+        "maximum": 6922
+      },
+      "cached": {
+        "median": 0.0,
+        "total": 0,
+        "p95": 0,
+        "maximum": 0
+      },
+      "output": {
+        "median": 784.5,
+        "total": 6438,
+        "p95": 1671,
+        "maximum": 1671
+      },
+      "tokens": {
+        "median": 7490.5,
+        "total": 59882,
+        "p95": 8591,
+        "maximum": 8591,
+        "mean": 7485.25
+      },
+      "unknown": {
+        "median": 0.0,
+        "total": 0,
+        "p95": 0,
+        "maximum": 0
+      }
+    }
+  },
+  "model_calls": 92
+}

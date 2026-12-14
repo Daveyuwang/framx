@@ -1,0 +1,78 @@
+"""Play the actual published files in sync. Blind pages can be scored separately from model votes."""
+import argparse
+import base64
+import secrets
+from pathlib import Path
+
+from framx import agent_settings
+from ..ballot import arrange, fingerprint, write_page
+from ..models import digest, read, save
+from ..self_review.score import require
+from .delivery import replay
+from .films import AUTHOR, HERE, prepare, setup
+from .score import RESULTS
+
+ARMS = ["original", "brief"]
+
+
+def movies(records=None):
+    records = records if records is not None else read(RESULTS / "records.json")
+    cases = read(HERE / "test.json")
+    require(records["inputs"]["split"] == "test", "Use the test split")
+    return {k: [case["brief"], r["movie"], r["candidate"]] for k, case in cases.items()
+            if (r := records["trials"][k + "-brief"])["status"] == "proposed"}
+
+
+def rebuild(root, sources, records):
+    """Use the archived author decisions and votes. Fail if any preview or export differs."""
+    if root.exists() and any(root.iterdir()):
+        raise ValueError("Give a new work directory")
+    setup(root)
+    save(agent_settings.settings_path(), dict(agents={AUTHOR["agent"]: {k: AUTHOR[k] for k in ("model", "effort")}}))
+    cases = read(HERE / "test.json")
+    keys = movies(records)
+    prepare(root, {k: cases[k] for k in keys}, sources, download=True, archive=records["authors"])
+    (root / "candidates").mkdir()
+    for k in keys:
+        name = k + "-brief"
+        replay(root, name, cases[k], records["trials"][name],
+               root / "cuts" / f"{k}.mp4", root / "candidates" / f"{name}.mp4")
+
+
+def build(root, target, *, seed=None, preview=False, records=None):
+    versions = movies(records)
+    cases = read(HERE / "test.json")
+    seed = secrets.randbits(48) if seed is None else seed
+    keys = list(versions)
+    sides = [False] * len(keys) if preview else arrange(keys, seed)
+    rows = []
+    for key, swap in zip(keys, sides, strict=True):
+        brief, *hashes = versions[key]
+        reels = []
+        files = [root / "cuts" / f"{key}.mp4", root / "candidates" / f"{key}-brief.mp4"]
+        for path, sha in zip(files, hashes, strict=True):
+            data = path.read_bytes()
+            require(digest(data) == sha, f"Different movie for {key}")
+            reels.append("data:video/mp4;base64," + base64.b64encode(data).decode("ascii"))
+        shape = {"540x960": "tall", "720x720": "square", "960x540": "wide"}[cases[key]["size"]]
+        rows.append(dict(case=key, brief=brief, shape=shape, reels=reels[::-1] if swap else reels))
+    payload = dict(rows=rows, arms=ARMS, reversed=sides, review=True, nps=True)
+    if preview:
+        payload.update(preview=True, verified=True)
+    else:
+        payload.update(seed=seed, excluded=len(cases) - len(rows), fingerprint=fingerprint(ARMS, versions), overlap=False)
+    return write_page(target, payload)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("root", type=Path)
+    p.add_argument("target", type=Path)
+    p.add_argument("--seed", type=int)
+    p.add_argument("--preview", action="store_true")
+    p.add_argument("--rebuild", type=Path, metavar="SOURCES", help="Download and verify missing footage for offline replay")
+    args = p.parse_args()
+    data = read(RESULTS / "records.json")
+    if args.rebuild:
+        rebuild(args.root.resolve(), args.rebuild.resolve(), data)
+    print(build(args.root.resolve(), args.target, seed=args.seed, preview=args.preview, records=data), "pairs")

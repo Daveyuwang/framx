@@ -111,6 +111,7 @@ th,td{padding:9px 5px;font-size:13px;overflow-wrap:anywhere}
   </table>
   <button id="save"></button>
 </section>
+<p class="muted" id="nps" hidden>Footage courtesy of the National Park Service, Yellowstone National Park.</p>
 </main>
 <script>
 "use strict";
@@ -137,8 +138,9 @@ if(data.sound){
 const t=(zh,english)=>en?english:zh;
 const show=(k,s)=>{$(k).textContent=s};
 const arm=k=>({base:t("原始版","Base"),full:t("检索加增强","Full"),timing:t("仅节奏","Timing"),match:t("仅检索","Match"),
-  original:t("原片","Original"),reviewed:t("自评后","Self-review"),
+  original:t("原片","Original"),reviewed:t("自评后","Self-review"),brief:t("按原需求复审","Brief review"),
   bare:t("仅 Claude Code","Claude Code alone"),framx:t("搭配 framx 0.4.0","With framx 0.4.0")})[k];
+if(data.nps)document.getElementById("nps").hidden=false;
 const identity=(i,p)=>p===2?"tie":data.arms[p^data.reversed[i]];
 function state(){
   if(data.sound) takes.forEach((button,j)=>{
