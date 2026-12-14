@@ -14,12 +14,15 @@ from ..models import digest, fields, read, save
 from ..self_review.films import AUTHOR, NUMBER, SHOT, bed, setup
 
 HERE = Path(__file__).parent
+SPLITS = ("dev", "test", "canyon")
 SOURCES = read(HERE / "sources.json")
+CANYON = read(HERE / "canyon-sources.json")
+CATALOG = SOURCES | CANYON
 TITLE = fields(start=NUMBER, end=NUMBER, x=NUMBER, y=NUMBER)
 
 
 def verified(directory, key, download):
-    path, item = directory / f"{key}.mp4", SOURCES[key]
+    path, item = directory / f"{key}.mp4", CATALOG[key]
     if not path.exists() and download:
         path.parent.mkdir(parents=True, exist_ok=True)
         with urlopen(item["url"], timeout=60) as response:
@@ -36,7 +39,7 @@ def source(root, directory, key, download=False):
     path = verified(directory, key, download)
     out = root / "takes" / f"{key}.mp4"
     out.parent.mkdir(exist_ok=True)
-    start = SOURCES[key]["seconds"] / 2 - 4
+    start = CATALOG[key]["seconds"] / 2 - 4
     if not out.exists():
         subprocess.run([media.ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-ss", f"{start:.3f}", "-i", str(path),
                         "-map", "0:V:0", "-an", "-vf", "fps=24,scale=960:540:flags=lanczos,setsar=1",
@@ -71,7 +74,14 @@ def assignment(case):
         "x,y (normalized focus from top left), zoom_in and zoom_out (initial and final scale 1..1.35, 1 natural). "
     )
     schema = {"shots": {"type": "array", "items": SHOT}}
-    if title:
+    if title and case.get("design"):
+        text += (f"Compose the white title {title}. Choose start and end in output seconds, x and y for its "
+                 "normalized center, size as a fraction of the short side (.045 to .15), backing (true for a "
+                 "translucent black box, false for a thin outline), fade in and out (0 to .5 seconds each). "
+                 "Keep it readable. ")
+        schema["title"] = fields(start=NUMBER, end=NUMBER, x=NUMBER, y=NUMBER, size=NUMBER,
+                                 backing={"type": "boolean"}, fade=NUMBER)
+    elif title:
         text += (f"Place the white title {title} on a translucent black backing, 7% of the short side. "
                  "Give title with start and end in output seconds, x and y for the normalized center. Keep it readable. ")
         schema["title"] = TITLE
@@ -100,6 +110,10 @@ def timeline(case, paths, data, sound):
         t = data["title"]
         layers.append(dict(text=case["title"], start=t["start"], end=t["end"],
                            position=[t["x"], t["y"]], size=.07, background="#101010BF"))
+        if case.get("design"):
+            if not (.045 <= t["size"] <= .15 and 0 <= t["fade"] <= .5 and type(t["backing"]) is bool):
+                raise ValueError("Invalid title design")
+            layers[0].update(size=t["size"], fade=t["fade"], background="#101010BF" if t["backing"] else None)
     return dict(size=case["size"], fps=24, captions=False, loudness=False, video=clips, overlays=layers,
                 audio=[dict(role="music", source=str(sound))])
 
@@ -154,7 +168,7 @@ def prepare(root, cases, directory, *, download=False, archive=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
-    parser.add_argument("split", choices=("dev", "test"))
+    parser.add_argument("split", choices=SPLITS)
     parser.add_argument("sources", type=Path)
     parser.add_argument("--download", action="store_true")
     parser.add_argument("--replay", type=Path)
