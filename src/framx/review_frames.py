@@ -117,12 +117,19 @@ def pick(n, limit=12, *, changed=None, evidence=None):
 
 def _sample(path, frames, size, cancel):
     """Select on decoded frame number in one pass, even for fractional frame rates."""
+    return samples(["-i", str(path), "-map", "0:V:0"], frames, size, cancel)
+
+
+def samples(inputs, frames, size, cancel, *, graph=None, cwd=None):
+    """Return the same RGB samples from a file or from the renderer before encoding."""
     select = "+".join(f"eq(n,{f})" for f in frames)
     w, h = size
-    args = [media.ffmpeg(), "-v", "error", "-xerror", "-nostdin", "-i", str(path), "-map", "0:V:0",
-            "-vf", f"select='{select}',scale={w}:{h}:flags=area", "-frames:v", str(len(frames)),
-            "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    result = media.capture(args, cancel=cancel)
+    resize = f"select='{select}',scale={w}:{h}:flags=area"
+    filters = (["-filter_complex", graph + f";[outv]{resize}[samples]", "-map", "[samples]"]
+               if graph else ["-vf", resize])
+    args = [media.ffmpeg(), "-v", "error", "-xerror", "-nostdin", *inputs, *filters,
+            "-frames:v", str(len(frames)), "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    result = media.capture(args, cancel=cancel, cwd=cwd)
     step = w * h * 3
     if result.returncode or len(result.stdout) != len(frames) * step:
         raise ValueError("Could not read every requested frame. Your edit is unchanged.")

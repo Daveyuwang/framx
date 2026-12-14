@@ -1350,45 +1350,52 @@ def feed(w: int, h: int) -> bool:
     return h >= 1.6 * w
 
 
+def picture_graph(n, pic, origin, captioned, preview_frames, tmp):
+    """Shared output clock, compositing and lettering for exports and sampled previews."""
+    first, end = preview_frames or (0, n["frames"])
+    cues, look = captioned
+    text = script(n, *captioned)
+    words = ([f"subtitles=filename=text.ass:fontsdir={FONTS}"] if text else []) \
+        + (["subtitles=filename=own.ass"] if n.get("caption_file") else [])  # the agent's own script, over framx's text
+    above = any(o.get("above_captions") for o in pic["overlays"])  # then graph draws the words under those overlays
+    ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
+                         text=words if above else (), tmp=tmp)
+    if text:
+        (Path(tmp) / "text.ass").write_text(text)
+    if n.get("caption_file"):
+        (Path(tmp) / "own.ass").write_bytes(Path(n["caption_file"]["path"]).read_bytes())
+    post = [] if above else words
+    if n["fade_in"]:
+        post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
+    if n["fade_out"]:
+        post.append(f"fade=t=out:st={max(0.0, n['duration'] - n['fade_out']):.3f}:d={n['fade_out']:g}")
+    if n["filters"]:
+        # Restore the timeline clock before counting frames. A low-rate filter can round
+        # away part of the last frame interval, so hold its last picture to the edit's end.
+        post += [str(n["filters"]), f"fps={n['fps']}:start_time=0", "tpad=stop_mode=clone:stop=-1",
+                 f"tpad=stop={end}"]
+    if preview_frames:
+        post += [f"trim=start_frame={first - origin}:end_frame={end - origin}", "setpts=PTS-STARTPTS"]
+    else:
+        post.append(f"trim=end_frame={end}")
+    filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
+    return ins, filters
+
+
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
             cancel: threading.Event | None = None, preview_frames=None, *,
             copy_picture=None, copy_mix=None) -> dict:
     out = Path(out).expanduser().resolve()
-    cues, look = captioned
     report(0.05, "building timeline graph")
     if cancel and cancel.is_set():
         raise RuntimeError("render cancelled")
     first, end = preview_frames or (0, n["frames"])
     pic, origin = picture_window(n, first, end) if preview_frames else (n, 0)
-    text = script(n, *captioned)
-    words = ([f"subtitles=filename=text.ass:fontsdir={FONTS}"] if text else []) \
-        + (["subtitles=filename=own.ass"] if n.get("caption_file") else [])  # the agent's own script, over framx's text
-    above = any(o.get("above_captions") for o in pic["overlays"])  # then graph draws the words under those overlays
     with tempfile.TemporaryDirectory() as tmp:
         if copy_picture:
             ins = ["-i", str(copy_picture)]
         else:
-            ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
-                                 text=words if above else (), tmp=tmp)
-            if text:
-                (Path(tmp) / "text.ass").write_text(text)
-            if n.get("caption_file"):
-                (Path(tmp) / "own.ass").write_bytes(Path(n["caption_file"]["path"]).read_bytes())
-            post = [] if above else words
-            if n["fade_in"]:
-                post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
-            if n["fade_out"]:
-                post.append(f"fade=t=out:st={max(0.0, n['duration'] - n['fade_out']):.3f}:d={n['fade_out']:g}")
-            if n["filters"]:
-                # Restore the timeline clock before counting frames. A low-rate filter can round
-                # away part of the last frame interval, so hold its last picture to the edit's end.
-                post += [str(n["filters"]), f"fps={n['fps']}:start_time=0", "tpad=stop_mode=clone:stop=-1",
-                         f"tpad=stop={end}"]
-            if preview_frames:
-                post += [f"trim=start_frame={first - origin}:end_frame={end - origin}", "setpts=PTS-STARTPTS"]
-            else:
-                post.append(f"trim=end_frame={end}")
-            filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
+            ins, filters = picture_graph(n, pic, origin, captioned, preview_frames, tmp)
         report(0.12, "mixing sound")
         if cancel and cancel.is_set():
             raise RuntimeError("render cancelled")

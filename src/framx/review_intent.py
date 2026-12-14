@@ -72,7 +72,7 @@ def read(brief, *, targeted=True):
 
 def eligible(n):
     """Sampling a sparse board is unsafe for dense edits, dialogue or overlapping graphics."""
-    return (1 <= n["duration"] <= 20 and 1 <= len(n["video"]) <= 6
+    return (1 <= n["duration"] <= 20 and 1 <= len(n["video"]) <= 6 and timeline.rate(n) >= 8
             and not any(n[k] for k in ("caption_file", "captions", "subtitles", "filters", "snap"))
             and len(n["overlays"]) <= 1 and all(o["kind"] == "text" for o in n["overlays"])
             and not any(a["role"] == "voice" for a in n["audio"])
@@ -86,6 +86,9 @@ def title_options(n, intent):
     if not n["overlays"]:
         return []
     title, duration = n["overlays"][0], n["duration"]
+    a, b = timeline.overlay_frames(title, timeline.rate(n))
+    if b - a < 3:
+        return []
     if ("\n" in title["text"] or edit.width(title["text"]) > 36 or title["opacity"] < .65
             or title["size"] < .035 or title["size"] > .16):
         return []
@@ -141,6 +144,8 @@ def shot_options(n, intent):
             else:
                 continue
             options.append(Option("frame", f"v{i+1}", (*shot["focus"], *zoom)))
+    if intent.payoff:
+        options.reverse()
     if (len(n["video"]) == 2 and not n["overlays"] and intent.payoff and "pace" not in intent.locked
             and not n["fade_in"] and not n["fade_out"]):
         first, last = n["video"]
@@ -149,4 +154,4 @@ def shot_options(n, intent):
             by = min(round(.5 * rate), int(.18 * last["frames"]))
             if by >= .2 * rate:
                 options.insert(0, Option("pace", "v1", (float((last["start"] - by) / rate),)))
-    return options
+    return options[:1]

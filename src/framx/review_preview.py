@@ -1,0 +1,145 @@
+"""Preview a bounded visual edit directly from the export graph, without mixing or encoding."""
+import io
+import tempfile
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from . import media, render, review_frames, review_intent, self_review, timeline
+
+
+@dataclass
+class Take:
+    pictures: dict[int, Image.Image]
+    option: review_intent.Option | None = None
+    evidence: tuple[int, ...] = ()
+
+
+def sample_frames(n, option):
+    """Sample both sides of the choice, plus context. Keep all labels on the export clock."""
+    rate, total = timeline.rate(n), n["frames"]
+    points = set()
+
+    def add(x):
+        points.add(min(total - 1, max(0, round(x))))
+
+    if option.move in ("place", "time"):
+        a, b = timeline.overlay_frames(n["overlays"][0], rate)
+        edge = (b - a - 1) * .15
+        if option.move == "time":
+            edge = min(edge, (option.values[1] - option.values[0]) * rate / 2)
+        for point in (a + edge, (a + b - 1) / 2, b - 1 - edge):
+            add(point)
+    elif option.move == "pace":
+        cut = n["video"][1]["start"]
+        new = round(rate * option.values[0])
+        for k in (new - rate / 5, (new + cut) / 2, cut + rate / 5):
+            add(k)
+    else:
+        shot = n["video"][int(option.target[1:]) - 1]
+        for fraction in (.13, .52, .9):
+            add(shot["start"] + (shot["frames"] - 1) * fraction)
+    for fraction in (.08, .92, .33, .67):
+        if len(points) < 5 and all(abs(f - fraction * total) > .055 * total for f in points):
+            add(fraction * total)
+    return sorted(points)
+
+
+def render_samples(n, frames, size, cancel):
+    """No movie or stream is written. FFmpeg emits only the chosen downscaled RGB frames."""
+    media.check_cancel(cancel)
+    if (not review_intent.eligible(n) or not frames or len(frames) > 5 or frames != sorted(set(frames))
+            or not 0 <= frames[0] <= frames[-1] < n["frames"]):
+        raise ValueError("The selected preview is outside the edit.")
+    bounds = frames[0], frames[-1] + 1
+    pic, origin = render.picture_window(n, *bounds)
+    with tempfile.TemporaryDirectory() as tmp:
+        inputs, graph = render.picture_graph(n, pic, origin, ([], None), bounds, tmp)
+        samples = review_frames.samples(inputs, [f - bounds[0] for f in frames], size, cancel, graph=graph, cwd=tmp)
+    return dict(zip(frames, samples, strict=True))
+
+
+def _visible(old, new):
+    """Small compression residuals alone are insufficient evidence of a changed picture."""
+    delta = np.abs(np.asarray(new, dtype=np.int16) - np.asarray(old, dtype=np.int16))
+    return np.count_nonzero(delta.max(axis=2) > 32) >= max(12, delta.shape[0] * delta.shape[1] * .0008)
+
+
+def _room(pictures):
+    """For an unrequested push, require detail concentrated away from the edges."""
+    center, surround = [], []
+    for picture in pictures:
+        gray = np.asarray(picture.convert("L").resize((60, 48)), dtype=np.float32)
+        gradient = np.hypot(*np.gradient(gray))
+        inner = gradient[9:-9, 12:-12]
+        center.append(inner.mean())
+        surround.append((gradient.sum() - inner.sum()) / (gradient.size - inner.size))
+    return np.median(center) > max(3, np.median(surround) * 1.6)
+
+
+def previews(n, tl, original, options, intent, cancel):
+    """Return the original and up to two meaningful alternatives for a single decision."""
+    first = options[0]
+    frames = sample_frames(n, first)
+    w, h = n["size"]
+    scale = min(288 / max(w, h), (48000 / (w * h)) ** .5)
+    size = max(1, round(w * scale)), max(1, round(h * scale))
+    baseline = review_frames._sample(original, frames, size, cancel)
+    base = dict(zip(frames, baseline, strict=True))
+    takes = [Take(base)]
+    controls = self_review.choices(n, frames)
+    if first.target not in controls:
+        return takes
+    for option in options[:2]:
+        media.check_cancel(cancel)
+        if (option.move, option.target) != (first.move, first.target):
+            continue
+        if option.move == "place" and not review_frames.title_fits(n, n["overlays"][0], option.values, cancel):
+            continue
+        # At least three samples are in the target span. The other two provide context.
+        witness = frames[len(frames) // 2]
+        if option.move == "frame" and not (intent.wide or intent.close or intent.payoff):
+            shot = n["video"][int(option.target[1:]) - 1]
+            if not _room([base[f] for f in frames if shot["start"] <= f < shot["start"] + shot["frames"]]):
+                continue
+        delta, window = self_review.edit(option.answer(witness, "Preview"), controls, frames, tl, n)
+        candidate = timeline.normalize({**tl, **delta})
+        if (candidate["fps"], candidate["frames"], candidate["size"]) != (n["fps"], n["frames"], n["size"]):
+            continue
+        changed = [f for f in frames if window[0] <= f < window[1]]
+        pictures = render_samples(candidate, changed, size, cancel)
+        evidence = tuple(f for f in changed if _visible(base[f], pictures[f]))
+        if evidence and not any(all(not _visible(t.pictures[f], pictures[f]) for f in changed) for t in takes[1:]):
+            takes.append(Take(base | pictures, option, evidence))
+    return takes
+
+
+def sheet(n, ordered):
+    """One time per row. Anonymous versions share scale, compression and chronology."""
+    frames = list(ordered[0].pictures)
+    w, h = ordered[0].pictures[frames[0]].size
+    cell = max(w, 116)
+    board = Image.new("RGB", (len(ordered) * cell, len(frames) * (h + 20)), "#191919")
+    draw, font = ImageDraw.Draw(board), ImageFont.load_default(size=14)
+    for i, f in enumerate(frames):
+        y = i * (h + 20)
+        for j, take in enumerate(ordered):
+            x = j * cell
+            draw.text((x + 4, y + 2), f"{'ABC'[j]}   F{f}   {float(f / timeline.rate(n)):.2f}s", font=font)
+            board.paste(take.pictures[f], (x + (cell - w) // 2, y + 20))
+    image = io.BytesIO()
+    board.save(image, "JPEG", quality=89)
+    return image.getvalue()
+
+
+def matches(take, path, cancel):
+    """The offered export must reproduce the preview that earned the vote."""
+    frames = list(take.pictures)
+    size = take.pictures[frames[0]].size
+    final = review_frames._sample(path, frames, size, cancel)
+    for f, image in zip(frames, final, strict=True):
+        delta = np.abs(np.asarray(image, dtype=np.int16) - np.asarray(take.pictures[f], dtype=np.int16))
+        if delta.mean() > 4 or (delta.max(axis=2) > 32).mean() > .005:
+            return False
+    return True

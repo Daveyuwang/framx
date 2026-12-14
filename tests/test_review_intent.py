@@ -51,7 +51,7 @@ class Brief(unittest.TestCase):
 
     def test_avoid_risky_or_unsupported_material(self):
         n = scene()
-        for bad in ({"duration": 21}, {"video": []}, {"audio": [{"role": "voice"}]}, {"filters": "negate"},
+        for bad in ({"duration": 21}, {"fps": "2"}, {"video": []}, {"audio": [{"role": "voice"}]}, {"filters": "negate"},
                     {"captions": True}, {"subtitles": [1]}, {"caption_file": {"path": "/secret"}},
                     {"overlays": n["overlays"] * 2}, {"overlays": [{"kind": "image"}]}):
             self.assertFalse(intent.options(dict(n, **bad), intent.read("An opener")))

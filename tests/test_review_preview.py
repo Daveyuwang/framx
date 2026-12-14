@@ -1,0 +1,89 @@
+import io
+import threading
+from unittest import mock
+
+from PIL import Image
+
+from framx import media, render, review_frames, review_intent, review_preview, self_review, timeline
+from tests.helpers import IsolatedTestCase, make_video
+
+
+class Preview(IsolatedTestCase):
+    def setUp(self):
+        super().setUp()
+        self.source = make_video(self.media_dir / "example.mp4", duration=5, size="640x360", fps=30)
+        self.tl = dict(fps="24000/1001", size="640x360", captions=False, loudness=False,
+                       video=[dict(source=str(self.source), mute=True, focus=[.5, .5], **{"in": .17, "out": 4.2})],
+                       overlays=[dict(text="Discovery", start=0, end=4, fade=.35, size=.085)])
+        self.cancel = threading.Event()
+        self.out = self.root / "original.mp4"
+
+    def preview(self, goal):
+        render.render_timeline(self.tl, self.out, use_defaults=False)
+        self.n = timeline.normalize(self.tl)
+        intent = review_intent.read(goal)
+        choices = review_intent.options(self.n, intent)
+        with mock.patch.object(render, "_encode", side_effect=AssertionError("Encoded during preview")):
+            return review_preview.previews(self.n, self.tl, self.out, choices, intent, self.cancel)
+
+    def check_export(self, take):
+        frames = list(take.pictures)
+        answer = take.option.answer(take.evidence[0], "evidence")
+        delta, _ = self_review.edit(answer, self_review.choices(self.n, frames), frames, self.tl, self.n)
+        final = self.root / "final.mp4"
+        render.render_timeline({**self.tl, **delta}, final, use_defaults=False)
+        self.assertTrue(review_preview.matches(take, final, self.cancel))
+        self.assertFalse(review_preview.matches(take, self.out, self.cancel))
+        final.unlink()
+
+    def test_title_alternatives_agree_with_the_fractional_clock_and_export(self):
+        self.tl.update(fade_in=.55, fade_out=.48)
+        takes = self.preview("A wildlife film")
+        self.assertEqual(len(takes), 3)
+        self.assertTrue(all(list(t.pictures) == list(takes[0].pictures) for t in takes))
+        self.assertLessEqual(len(takes[0].pictures), 5)
+        board = Image.open(io.BytesIO(review_preview.sheet(self.n, takes)))
+        self.assertLess(board.width * board.height, 820000)
+        self.assertTrue(set(takes[1].evidence) != set(takes[2].evidence))
+        for t in takes[1:]:
+            self.check_export(t)
+
+    def test_positioning_short_title_keeps_outside_context(self):
+        self.tl["overlays"][0].update(start=2.7, end=3.6, fade=0)
+        takes = self.preview("Natural")
+        self.assertEqual(len(takes), 3)
+        for take in takes[1:]:
+            self.assertEqual(take.option.move, "place")
+            self.assertTrue(all(2.7 <= f / timeline.rate(self.n) < 3.6 for f in take.evidence))
+            self.check_export(take)
+
+    def test_zoom_does_not_reset_inside_an_excerpt(self):
+        self.tl.update(overlays=[], size="360x360")
+        shot = self.tl["video"][0]
+        shot["zoom"] = [1.1, 1.18]
+        self.tl["video"] = [dict(shot, zoom=[1.3, 1.3]), shot]
+        takes = self.preview("An intimate portrait")
+        self.assertEqual(len(takes), 2)
+        self.assertEqual(takes[1].option.target, "v2")
+        self.check_export(takes[1])
+
+    def test_both_bookends_are_visible_even_for_a_long_title(self):
+        n = timeline.normalize(self.tl)
+        n.update(frames=480, duration=20, fps="24")
+        n["overlays"][0]["end"] = 20
+        for option in review_intent.options(n, review_intent.read("A short film")):
+            points = review_preview.sample_frames(n, option)
+            self.assertTrue(any(option.values[0] <= f / 24 < option.values[1] for f in points))
+
+    def test_cancel_zero_visible_change_and_out_of_range(self):
+        n = timeline.normalize(self.tl)
+        with self.assertRaises(ValueError):
+            review_preview.render_samples(n, [n["frames"]], (160, 90), self.cancel)
+        self.cancel.set()
+        with self.assertRaises(media.CancelledError):
+            review_preview.render_samples(n, [21], (160, 90), self.cancel)
+        self.cancel.clear()
+        def same(source, frames, size, cancel):
+            return dict(zip(frames, review_frames._sample(self.out, frames, size, cancel)))
+        with mock.patch.object(review_preview, "render_samples", same):
+            self.assertEqual(len(self.preview("A short film")), 1)
