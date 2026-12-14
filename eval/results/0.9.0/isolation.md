@@ -4,7 +4,7 @@
 
 [Measurements](isolation.json) | [Query results and misses](retrieval.json) | [Creative ablation](README.md) | [Reproduce](../../quality/README.md#verify-the-local-search-and-delivery-path)
 
-We compared the 0.9.0 candidate [`dab0731`](https://github.com/Daveyuwang/framx/commit/dab0731ca337bc21c84ec8e5532f1eb53bb5fc9f) with two baselines. **0.8.3** [`a171e74`](https://github.com/Daveyuwang/framx/commit/a171e74580aacfa0e3542e5d4cda1f1fbcd225d7) supplies the production baseline. The **earlier preview** [`d48d95f`](https://github.com/Daveyuwang/framx/commit/d48d95f310ea29fc2bb9180bd9dcbf8b87b55be0) supplies the search baseline because 0.8.3 had no indexed search.
+We compared the 0.9.0 candidate [`1ea6a99`](https://github.com/Daveyuwang/framx/commit/1ea6a9927a0337dcdc587ee9f326c314e1ec9f28) with two baselines. **0.8.3** [`a171e74`](https://github.com/Daveyuwang/framx/commit/a171e74580aacfa0e3542e5d4cda1f1fbcd225d7) supplies the production baseline. The **earlier preview** [`d48d95f`](https://github.com/Daveyuwang/framx/commit/d48d95f310ea29fc2bb9180bd9dcbf8b87b55be0) supplies the search baseline because 0.8.3 had no indexed search.
 
 ## What goes to the agent
 
@@ -12,13 +12,14 @@ We compared the 0.9.0 candidate [`dab0731`](https://github.com/Daveyuwang/framx/
 | --- | ---: |
 | First messages | **81/81** |
 | Follow-up messages | **81/81** |
+| Long descriptions, 15,000 characters each | **2/2** |
 | Creative tool reports | **32/32** |
 | Original author inputs for the creative study | **15/15** |
 | MCP tool lists and instructions across three configurations | **3/3** |
 
 We used [15 scene briefs](../../quality/study.py) and [17 editing tasks](../../agent_bench.py). Each ran as a single request and a two-output request with a confirmed preference. The 17 tasks without input footage also ran in planning mode. The test compared the actual strings before and after previewing ideas. It did not start an agent.
 
-We also tested **422 inputs** across four modes. The set combines 120 constructed requests, 148 source titles and descriptions, and all 154 English and Chinese titles in the local library. For each input, we checked the tool report, the first message and a follow-up for a new shot, a proposal, two takes with a saved preference and a recording. These are checks of what goes to the agent. Some titles overlap with other rows.
+We also tested **422 inputs** across four modes. The set combines 120 constructed requests, 148 source titles and descriptions, and all 154 English and Chinese titles in the local library. For each input we checked the tool report and four pairs of messages, each with a follow-up. We simulated a new shot, a proposal, two takes with a saved preference and an edit from a recording. These are checks of what goes to the agent. Some titles overlap with other rows.
 
 - **422/422** inputs produced identical messages and reports before and after previewing a suggestion.
 - **413/422** matched 0.8.3 in every mode. For the [nine differences](retrieval.json), three requests declined suggestions and six asked only for an edit. All nine matched 0.8.3 exactly when we switched off its built-in examples for those rows. No recording request changed.
@@ -78,27 +79,29 @@ No row that previously passed became a miss on the same measure. **14 of 52** fu
 
 ## How long it takes
 
-**Ordinary production.** Warm time in milliseconds to assemble one initial message, excluding the agent and renderer. Ten passes through the same cases.
+**Ordinary production.** Warm time in milliseconds to assemble one initial message, excluding the agent and renderer. We made ten passes through the same cases. Two additional inputs repeat a street description to 15,000 characters. Both versions produced identical instructions on these inputs.
 
 | Starting point | Samples per build | 0.8.3 median | Candidate median | 0.8.3 p95 | Candidate p95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Recording | 300 | 0.0312 | 0.0318 | 0.0419 | 0.0384 |
-| Description | 510 | 0.1437 | 0.1390 | 0.2107 | 0.1756 |
+| Recording | 300 | 0.0315 | 0.0313 | 0.0357 | 0.0389 |
+| Description | 510 | 0.1422 | 0.1338 | 0.2145 | 0.1655 |
+| Long description in English | 60 | 2.2051 | 1.8820 | 2.3928 | 2.0397 |
+| Long description in Chinese | 60 | 3.1680 | 2.4446 | 3.4320 | 2.5849 |
 
-The recording median rose by 0.6 microseconds. The description median fell by 4.7 microseconds. These small differences vary across runs. We measured preparation time only, so the data cannot establish a speed change for a complete editing session.
+For recordings the median changed by 0.2 microseconds and p95 rose by 3.2 microseconds. Small differences vary across runs. These times cover message preparation only. They cannot establish a speed change for a complete editing session.
 
 **Requested searches.** Times below are milliseconds. A fresh interpreter measured the import and first lookup. The CLI row also includes starting Python and parsing arguments. The HTTP row measured local round trips with the 24 original positive queries and the saved shape default.
 
 | Operation | Samples per build | Preview median | Candidate median | Preview p95 | Candidate p95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| First lookup | 20 | 19.76 | 14.28 | 20.32 | 14.49 |
-| Warm lookup | 1,000 | 0.1081 | 0.0316 | 0.2991 | 0.0586 |
-| CLI process | 20 | 42.80 | 37.29 | 43.79 | 37.64 |
-| Local HTTP | 480 | 0.5280 | 0.3019 | 0.6874 | 0.3669 |
-| Open panel | 6 | 5.20 | 4.40 | 6.70 | 5.90 |
-| Replace description | 24 | 226.85 | 95.05 | 227.50 | 96.40 |
+| First lookup | 20 | 19.90 | 14.73 | 20.86 | 14.96 |
+| Warm lookup | 1,000 | 0.1119 | 0.0298 | 0.2906 | 0.0548 |
+| CLI process | 20 | 42.97 | 38.07 | 43.71 | 38.88 |
+| Local HTTP | 480 | 0.5346 | 0.2958 | 0.7114 | 0.3682 |
+| Open panel | 6 | 6.50 | 6.80 | 7.10 | 7.70 |
+| Replace description | 24 | 227.55 | 96.50 | 229.60 | 97.40 |
 
-Chrome measured the time from each event to a populated panel on a warm server, with reduced motion. Replacing the whole description includes an input delay of 90 ms, down from 220 ms. Individual keystrokes keep the 220 ms pause. In each of six tabs, typing `street at dusk` at 120 ms per key produced one request in both builds. None of the six new tabs fetched the preview module or queried the index before opening. The earlier preview fetched the module in all six. Opening the panel is a small sample.
+Chrome measured the time from each event to a populated panel on a warm server, with reduced motion. Replacing the whole description includes an input delay of 90 ms, down from 220 ms. Individual keystrokes keep the 220 ms pause. In each of six tabs, typing `street at dusk` at 120 ms per key produced one request in both builds. None of the six new tabs fetched the preview module or queried the index before opening. The earlier preview fetched the module in all six. Opening the panel for the first time now loads its code. Its median rose by 0.3 ms in this six-tab sample.
 
 | Response size | Earlier preview | Candidate |
 | --- | ---: | ---: |
