@@ -15,15 +15,23 @@ from unittest.mock import patch
 from framx import proposals, render, review, review_agent, self_review
 from ..models import digest, read, save
 from ..self_review.run import PLAIN
-from .films import AUTHOR, HERE, setup
+from .films import AUTHOR, HERE, SPLITS, setup
 
 BASE = "ae8c439ece69b6b415843ac811cc086f4c54f4cb"
 ARMS = ("plain", "checked", "local", "generic", "brief")
 PREVIEW = ("local", "generic", "brief")
 
 
-def queue(cases):
-    assignments = [(key, arm) for key in cases for arm in ARMS]
+def methods(split):
+    return ("plain", "checked", "local", "brief") if split == "canyon" else ARMS
+
+
+def budget(split):
+    return {"dev": 160, "test": 600, "canyon": 368}[split]
+
+
+def queue(cases, split):
+    assignments = [(key, arm) for key in cases for arm in methods(split)]
     random.Random(9021).shuffle(assignments)
     return assignments
 
@@ -173,6 +181,7 @@ def freeze():
                                             "review_intent", "review_preview", "revision", "timeline", "render")]
     sources += [HERE / f for f in ("sources.json", "dev.json", "test.json", "protocol.md", "films.py", "run.py")]
     sources += [HERE / f for f in ("score.py", "ballots.py", "delivery.py")]
+    sources += [HERE / f for f in ("canyon.md", "canyon.json", "canyon-sources.json")]
     sources += [HERE.parent / "self_review" / name for name in ("ballots.py", "run.py", "films.py", "score.py")]
     sources += [HERE.parent / name for name in ("models.py", "score.py")]
     return {str(f.relative_to(base) if f.parent == base else f.relative_to(HERE.parent)): digest(f.read_bytes())
@@ -194,7 +203,7 @@ def experiment(root, split, arms=ARMS):
         subprocess.run(["git", "archive", BASE, "src/framx", "-o", str(archive)], check=True)
         with tarfile.open(archive) as packed:
             packed.extractall(temp, filter="data")
-        for key, arm in queue(cases):
+        for key, arm in queue(cases, split):
             if arm not in arms or (root / "trials" / f"{key}-{arm}.json").exists():
                 continue
             source = Path(temp) / "src" if arm in ("plain", "checked") else Path(self_review.__file__).parents[1]
@@ -206,7 +215,7 @@ def experiment(root, split, arms=ARMS):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("root", type=Path)
-    p.add_argument("split", choices=["dev", "test"])
+    p.add_argument("split", choices=SPLITS)
     p.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
     p.add_argument("--one", nargs=3, help=argparse.SUPPRESS)
     args = p.parse_args()

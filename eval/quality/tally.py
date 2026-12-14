@@ -23,6 +23,11 @@ def tally(records, checks=None):
         if checks is not None or overlap:
             raise ValueError("Use the fixed original brief comparison.")
         movies = brief_pairs()
+        if fingerprint(arms, movies) != records[0]["fingerprint"]:
+            from .original_brief.score import RESULTS as study
+            followup = study / "canyon" / "records.json"
+            if followup.exists():
+                movies = brief_pairs(read(followup))
     elif review:
         from .self_review.watch import movies as reviewed
         if checks is not None or overlap:

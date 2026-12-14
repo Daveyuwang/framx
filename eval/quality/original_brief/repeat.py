@@ -47,7 +47,9 @@ def repeat(root, key, goal, trial):
 def measure(root):
     setup(root)
     data = read(root / "records.json")
-    cases = read(HERE / "test.json")
+    split = data["inputs"]["split"]
+    require(split in ("test", "canyon"), "Expected a held-out set")
+    cases = read(HERE / f"{split}.json")
     elapsed = {}
     for key, case in cases.items():
         r = data["trials"][key + "-brief"]

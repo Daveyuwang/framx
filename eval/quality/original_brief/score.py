@@ -7,9 +7,9 @@ from pathlib import Path
 from framx import self_review
 from ..models import digest, read, save
 from ..self_review.score import analysis, check_ballot, require, summarize
-from .ballots import CONTRASTS, outcomes
-from .films import AUTHOR, HERE, assignment
-from .run import ARMS, BASE, PREVIEW, order, queue
+from .ballots import contrasts, outcomes
+from .films import AUTHOR, HERE, SPLITS, assignment
+from .run import BASE, PREVIEW, budget, methods, order, queue
 
 RESULTS = HERE.parents[1] / "results" / "0.9.2"
 
@@ -17,11 +17,16 @@ RESULTS = HERE.parents[1] / "results" / "0.9.2"
 def validate(records, cases):
     authors, trials, inputs = (records[k] for k in ("authors", "trials", "inputs"))
     require(inputs["base"] == BASE and inputs["author"] == AUTHOR, "Unexpected comparator")
-    for filename in ("sources.json", "protocol.md", inputs["split"] + ".json"):
+    split = inputs["split"]
+    require(split in SPLITS and cases == read(HERE / f"{split}.json"), "Unexpected sample")
+    files = ["sources.json", "protocol.md", split + ".json"]
+    if split == "canyon":
+        files.extend(["canyon.md", "canyon-sources.json"])
+    for filename in files:
         archived = inputs["files"]
         expected = archived.get(f"original_brief/{filename}", archived.get(filename))
         require(expected == digest((HERE / filename).read_bytes()), "Changed study inputs")
-    require(set(authors) == set(cases) and set(trials) == {f"{k}-{a}" for k, a in queue(cases)}, "Missing trial")
+    require(set(authors) == set(cases) and set(trials) == {f"{k}-{a}" for k, a in queue(cases, split)}, "Missing trial")
     calibration = records["calibration"]
     require(check_ballot(calibration["same"])[0] == "tie" and check_ballot(calibration["reveal"])[0] == "win",
             "Failed calibration")
@@ -34,17 +39,22 @@ def validate(records, cases):
                     and all(author[k] == v for k, v in AUTHOR.items()), "Unexpected author")
         else:
             require("answer" not in author and "stats" not in author, "Altered default")
-        for arm in ARMS:
+        for arm in methods(split):
             r = trials[f"{key}-{arm}"]
             if not author.get("movie"):
                 require(r["status"] == "missing", "Missing original was counted")
                 continue
             require((r["brief"], r["movie"]) == (author["brief"], author["movie"]), "Different starting edit")
-            if inputs["split"] == "test":
+            if split != "dev":
                 require(r.get("native_base"), "No version-specific render record")
                 if "candidate" in r:
                     require(r["reused"] == "mix", "Unbalanced encoder cache")
             validate_trial(key, arm, r, trials)
+            if split == "canyon" and arm in PREVIEW:
+                require(not any("reused_from" in call for call in r["calls"]), "Unexpected shared review")
+                if r["status"] == "proposed" and r["options"][0]["target"] == "t1":
+                    require((r["guard"].get("title_context_min_ssim") or 0) >= self_review.MIN_SSIM,
+                            "Missing native title check")
         if trials[key + "-plain"]["calls"] and trials[key + "-checked"]["calls"]:
             require(trials[key + "-plain"]["calls"][0]["image"] == trials[key + "-checked"]["calls"][0]["image"],
                     "Baseline input changed")
@@ -136,18 +146,21 @@ def score(records, cases, delivery):
         require(row["decision"] == r["status"], "Replay decision mismatch")
         if r["status"] == "proposed":
             require(row["candidate"] == r["candidate"] and row["guard"] == r["guard"], "Delivery changed")
+            if records["inputs"]["split"] == "canyon":
+                require(row["before_bytes"] > 0 and row["after_bytes"] > 0, "Missing file sizes")
             require(sorted((Counter(row["after"]) - Counter(row["before"])).elements()) == row["added"],
                     "Incorrect new findings")
     comparisons = {}
-    for a, b in CONTRASTS:
+    arms = methods(records["inputs"]["split"])
+    for a, b in contrasts(records):
         comparisons[f"{b}_vs_{a}"] = group({k: results[k, a, b] for k in cases})
     cohorts = {}
     for kind in ("default", "solo", "pair", "authored", "text_free"):
         keys = [k for k, c in cases.items() if c["kind"] == kind or kind == "authored" and c["kind"] != "default"
                 or kind == "text_free" and not c["title"]]
-        cohorts[kind] = {a: group({k: results[k, "original", a] for k in keys}) for a in ARMS}
+        cohorts[kind] = {a: group({k: results[k, "original", a] for k in keys}) for a in arms}
     timing, status, checks = {}, {}, {}
-    for arm in ARMS:
+    for arm in arms:
         rows = [trials[f"{k}-{arm}"] for k in cases]
         status[arm] = dict(Counter(r["status"] for r in rows))
         runs = [(r["calls"], r["seconds"]) for r in rows if r["status"] != "missing"]
@@ -166,7 +179,7 @@ def score(records, cases, delivery):
                                    for r in records["authors"].values() if "stats" in r]))
     actual = sum(v["n"] for v in overhead.values()) + sum(
         d["all"]["calls"]["total"] - d["shared"] for d in timing.values() if d["all"]["n"])
-    require(actual <= (160 if records["inputs"]["split"] == "dev" else 600), "Model budget exceeded")
+    require(actual <= budget(records["inputs"]["split"]), "Model budget exceeded")
     primary = comparisons["brief_vs_original"]
     threshold = len(cases) == 36 and primary["win"] >= 11 and cohorts["authored"]["brief"]["win"] >= 1
     new, base = (timing[arm]["all"] for arm in ("brief", "checked"))
@@ -183,7 +196,7 @@ def score(records, cases, delivery):
 def recount(root):
     records = read(root / "records.json")
     split = records["inputs"]["split"]
-    require(split in ("test", "dev"), "Unknown split")
+    require(split in SPLITS, "Unknown split")
     return score(records, read(HERE / f"{split}.json"), read(root / "delivery.json"))
 
 

@@ -6,16 +6,19 @@ from pathlib import Path
 from ..models import digest, read, save
 from ..self_review.ballots import ballot, board, calibrate
 from ..self_review.score import check_ballot, opposite, require
-from .films import HERE, setup
-from .run import ARMS
+from .films import HERE, SPLITS, setup
+from .run import budget, methods
 
-CONTRASTS = [("original", arm) for arm in ARMS] + [(arm, "brief") for arm in ARMS if arm != "brief"]
+
+def contrasts(records):
+    arms = methods(records["inputs"]["split"])
+    return [("original", arm) for arm in arms] + [(arm, "brief") for arm in arms if arm != "brief"]
 
 
 def exports(records, key):
     original = records["authors"][key].get("movie")
     versions = {"original": original}
-    for arm in ARMS:
+    for arm in methods(records["inputs"]["split"]):
         trial = records["trials"][f"{key}-{arm}"]
         versions[arm] = trial["candidate"] if trial["status"] == "proposed" else original
     return versions
@@ -25,7 +28,7 @@ def pairs(records, cases):
     """Key the orientation by file digest so no arm name is visible to the judge."""
     for key in cases:
         versions = exports(records, key)
-        for left, right in CONTRASTS:
+        for left, right in contrasts(records):
             a, b = versions[left], versions[right]
             if a and b and a != b:
                 first, second = sorted((a, b))
@@ -37,7 +40,7 @@ def outcomes(records, cases):
     results = {}
     for key in cases:
         movies = exports(records, key)
-        for left, right in CONTRASTS:
+        for left, right in contrasts(records):
             if not movies[left] or not movies[right]:
                 results[key, left, right] = ("missing", [])
             elif movies[left] == movies[right]:
@@ -65,8 +68,9 @@ def first_side(name):
 def collect(root, cases):
     def folder(section, keys):
         return {k: read(root / section / f"{k}.json") for k in keys}
-    return dict(inputs=read(root / "inputs.json"), authors=folder("authors", cases),
-                trials=folder("trials", [f"{k}-{arm}" for k in cases for arm in ARMS]))
+    inputs = read(root / "inputs.json")
+    return dict(inputs=inputs, authors=folder("authors", cases),
+                trials=folder("trials", [f"{k}-{arm}" for k in cases for arm in methods(inputs["split"])]))
 
 
 def files(root, records, cases):
@@ -90,7 +94,7 @@ def judge(root, cases):
     queue = sorted({(name, key, a, b) for name, key, a, b, *_ in pairs(records, cases)})
     attempts = 4 + sum("stats" in r for r in records["authors"].values())  # Calibration plus first edits.
     attempts += sum("reused_from" not in c for r in records["trials"].values() for c in r.get("calls", []))
-    ceiling = 160 if records["inputs"]["split"] == "dev" else 600
+    ceiling = budget(records["inputs"]["split"])
     require(attempts + 2 * len(queue) <= ceiling, "Ballots would exceed the study budget")
     random.Random(9024).shuffle(queue)
     records.update(boards={checksum: digest(board(path)) for checksum, path in paths.items()},
@@ -108,7 +112,7 @@ def judge(root, cases):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("root", type=Path)
-    p.add_argument("split", choices=["dev", "test"])
+    p.add_argument("split", choices=SPLITS)
     p.add_argument("--calibrate", action="store_true")
     p.add_argument("--assets", type=Path)
     p.add_argument("--judge", action="store_true")

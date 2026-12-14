@@ -15,10 +15,15 @@ from .score import RESULTS
 ARMS = ["original", "brief"]
 
 
+def collection(records):
+    split = records["inputs"]["split"]
+    require(split in ("test", "canyon"), "Use the held-out films")
+    return read(HERE / f"{split}.json")
+
+
 def movies(records=None):
     records = records if records is not None else read(RESULTS / "records.json")
-    cases = read(HERE / "test.json")
-    require(records["inputs"]["split"] == "test", "Use the test split")
+    cases = collection(records)
     return {k: [case["brief"], r["movie"], r["candidate"]] for k, case in cases.items()
             if (r := records["trials"][k + "-brief"])["status"] == "proposed"}
 
@@ -29,7 +34,7 @@ def rebuild(root, sources, records):
         raise ValueError("Give a new work directory")
     setup(root)
     save(agent_settings.settings_path(), dict(agents={AUTHOR["agent"]: {k: AUTHOR[k] for k in ("model", "effort")}}))
-    cases = read(HERE / "test.json")
+    cases = collection(records)
     keys = movies(records)
     prepare(root, {k: cases[k] for k in keys}, sources, download=True, archive=records["authors"])
     (root / "candidates").mkdir()
@@ -40,8 +45,9 @@ def rebuild(root, sources, records):
 
 
 def build(root, target, *, seed=None, preview=False, records=None):
+    records = records if records is not None else read(RESULTS / "records.json")
     versions = movies(records)
-    cases = read(HERE / "test.json")
+    cases = collection(records)
     seed = secrets.randbits(48) if seed is None else seed
     keys = list(versions)
     sides = [False] * len(keys) if preview else arrange(keys, seed)
@@ -56,7 +62,8 @@ def build(root, target, *, seed=None, preview=False, records=None):
             reels.append("data:video/mp4;base64," + base64.b64encode(data).decode("ascii"))
         shape = {"540x960": "tall", "720x720": "square", "960x540": "wide"}[cases[key]["size"]]
         rows.append(dict(case=key, brief=brief, shape=shape, reels=reels[::-1] if swap else reels))
-    payload = dict(rows=rows, arms=ARMS, reversed=sides, review=True, nps=True)
+    canyon = records["inputs"]["split"] == "canyon"
+    payload = dict(rows=rows, arms=ARMS, reversed=sides, review=True, nps=True, canyon=canyon)
     if preview:
         payload.update(preview=True, verified=True)
     else:
@@ -70,9 +77,10 @@ if __name__ == "__main__":
     p.add_argument("target", type=Path)
     p.add_argument("--seed", type=int)
     p.add_argument("--preview", action="store_true")
+    p.add_argument("--canyon", action="store_true", help="Use the independent Grand Canyon films")
     p.add_argument("--rebuild", type=Path, metavar="SOURCES", help="Download and verify missing footage for offline replay")
     args = p.parse_args()
-    data = read(RESULTS / "records.json")
+    data = read((RESULTS / "canyon" if args.canyon else RESULTS) / "records.json")
     if args.rebuild:
         rebuild(args.root.resolve(), args.rebuild.resolve(), data)
     print(build(args.root.resolve(), args.target, seed=args.seed, preview=args.preview, records=data), "pairs")

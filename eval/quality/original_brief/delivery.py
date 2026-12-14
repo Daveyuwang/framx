@@ -12,7 +12,7 @@ from ..models import digest, read, save
 from ..self_review.run import PLAIN
 from ..self_review.score import require, sound_hash
 from .ballots import collect
-from .films import AUTHOR, HERE, setup
+from .films import AUTHOR, HERE, SPLITS, setup
 from .run import PREVIEW, order
 
 
@@ -97,6 +97,8 @@ def audit(root, cases, records):
             if after.exists():
                 require(render._movie_hash(after) == trial["candidate"] == review.record(after)["movie_hash"],
                         "Different final export")
+                if records.get("inputs", {}).get("split") == "canyon":
+                    row.update(before_bytes=before.stat().st_size, after_bytes=after.stat().st_size)
                 row.update(guard=result["guard"], candidate=trial["candidate"],
                            audio_packets_equal=sound_hash(before) == sound_hash(after),
                            before=inspect(before, trial["movie"]), after=inspect(after, trial["candidate"]))
@@ -109,7 +111,7 @@ def audit(root, cases, records):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
-    parser.add_argument("split", choices=["dev", "test"])
+    parser.add_argument("split", choices=SPLITS)
     args = parser.parse_args()
     os.environ["HF_HUB_OFFLINE"] = "1"
     root = args.root.resolve()
