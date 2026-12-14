@@ -11,7 +11,7 @@ import {
 } from "./draft.js";
 import { renderTimeline, renderTimelineHead } from "./timeline.js";
 import { createDraftPreview } from "./draft-preview.js";
-import { createProposal } from "./proposal.js";
+import { createProposal, firstCutReview } from "./proposal.js";
 
 const REV_BY = { agent: "Agent", user: "Your save", revert: "Revert" };
 // Where a picture goes over the video: [x, y, width, height] as shares of the frame; it fits inside, centred.
@@ -85,6 +85,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   // Says what Send will do; drawTop keeps it in step with the draft.
   const askNote = h("p", { class: "hint", id: "ask-mode" });
   const visual = { active: false, goal: null, edit: "", agent: null };
+  const firstReview = firstCutReview(
+    job => server.clipId === job.clip && server.clip?.version === job.version && !dirty() && !ui.busy
+      && !server.clip.changed && !server.clip.replaced && !proposal.dialog.open,
+    id => { video.pause(); stopListening(); proposal.compare(id); },
+  );
+  proposal.dialog.addEventListener("close", firstReview.refresh);
   // The bar above the tracks: what the edit holds, the transport, and what to do at the playhead.
   const editSaved = h("button", { class: "small", hidden: true, title: "Open the word or clip at the playhead", onclick: () => {
     video.pause();
@@ -308,6 +314,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     peers?.close();
     stopListening();
     draftPreview.reset();
+    firstReview.close();
     proposal.cleanup();
     clearTimeout(ui.revealTimer);
     if (ui.es) { ui.es.close(); ui.es = null; }
@@ -452,6 +459,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       case "plan":
         server.plan = ev;
         server.live = "plan";
+        break;
+      case "brief-review":
+        if (kind === "run" && !ui.pane && !ev.skipped) ui.pane = "side";
+        firstReview.watch(ev);
         break;
       case "clip": {
         noteCandidate(ev);
@@ -619,6 +630,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   function drawTop() {
     const loaded = !!server.clip;
+    firstReview.refresh();
     const isDirtyNow = dirty();
     askNote.textContent = !server.clip ? "Your reply continues this conversation." : isDirtyNow
       ? "Review changes against your unsaved draft."
@@ -1193,6 +1205,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       }
     }
     asksBefore(Infinity);
+    box.append(firstReview.node);
     pane.append(box);
   }
 
@@ -1215,7 +1228,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const text = h("textarea", {
       placeholder: server.clip ? "Ask for changes…" : "Reply to the agent…", "aria-label": server.clip ? "Ask the agent for changes" : "Reply to the agent", "aria-describedby": askNote.id, rows: 2,
       onkeydown: (e) => { if (!e.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); },
-      oninput: () => { if (server.clip) visual[reviewing() ? "goal" : "edit"] = text.value; },
+      oninput: () => {
+        if (server.clip) visual[reviewing() ? "goal" : "edit"] = text.value;
+        if (reviewing()) describe();
+      },
     });
     // A follow-up goes to the agent that made the clip. A clip from elsewhere picks one.
     const agent = server.run
@@ -1248,9 +1264,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const editMode = h("button", { onclick: () => mode(false) }, icon("film"), "Edit");
     const reviewMode = h("button", { onclick: () => mode(true) }, icon("search"), "Self-review");
     const modes = h("div", { class: "seg ask-modes", role: "group", "aria-label": "Assistant mode" }, editMode, reviewMode);
+    const fromBrief = () => !!server.run?.want?.trim() && !server.run.base && text.value.trim() === server.run.want.trim();
     function describe() {
       note.textContent = ui.pictureLock
         ? "The picture is locked. Unlock it in Edit to try a visual change."
+        : fromBrief() ? `Original brief. Only if a change looks promising, ${AGENTS[visionAgent.value]} gets the brief and sampled frames in one call. Audio stays local.`
         : `Sends your goal, shot and title details, and sampled frames to ${AGENTS[visionAgent.value]}. Up to two calls. Audio stays local.`;
     }
     function mode(on) {
@@ -1288,7 +1306,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         const base = dirty() ? { draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } }
           : { saved_version: server.clip.version };
         const preserve = ["mix", "picture"].filter((track) => ui[track + "Lock"]).map((track) => ({ track, scope: ui.retained ? "retained" : "absolute" }));
-        const action = reviewing() ? { self_review: true, agent: visionAgent.value } : { agent: server.agent || "claude" };
+        const action = reviewing() ? { self_review: true, agent: visionAgent.value, ...(fromBrief() ? { original_brief: true } : {}) } : { agent: server.agent || "claude" };
         proposal.open(server.clipId, { text: t, ...action, ...base,
           rules: preserve.length ? { version: 1, preserve } : undefined });
         return;

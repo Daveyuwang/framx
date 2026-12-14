@@ -79,7 +79,8 @@ def _files(movie, record):
 
 
 class Proposal:
-    def __init__(self, output, body, text, agent, model, *, saved=False, rules=None, previous=None, repair="", visual=False):
+    def __init__(self, output, body, text, agent, model, *, saved=False, rules=None, previous=None, repair="",
+                 visual=False, original_brief=False):
         self.output = Path(output).resolve()
         self.body = body = copy.deepcopy(body)
         self.rules = copy.deepcopy(rules)
@@ -98,6 +99,9 @@ class Proposal:
         rec = review._current_render(str(self.output), body)
         self.source = rec.get("source")
         self.purpose = rec.get("settings", {}).get("purpose")
+        if type(original_brief) is not bool or (original_brief and not visual):
+            raise ValueError("Choose self-review to use the original brief.")
+        self.original_brief = original_brief
         self.visual = visual
         if visual:
             from . import review_agent, self_review
@@ -262,7 +266,7 @@ class Proposal:
         if _versions(versions) != versions:
             raise ValueError("The proposed cut or its material changed during review.")
 
-    def stage(self, changes, focus, window=None):
+    def stage(self, changes, focus, window=None, title_regions=()):
         if self.visual:
             self.check_files()
         self.changes = changes
@@ -277,6 +281,10 @@ class Proposal:
                    for p in assets):
                 raise ValueError("The candidate needs durable sources outside temporary workspaces and the output files.")
             inputs = _versions(assets)
+            if title_regions:
+                if not self.original_brief or changes.keys() != {"overlays"}:
+                    raise ValueError("Only a single title review can reuse the old picture.")
+                options["title_regions"] = title_regions
             rendered = render_timeline(request, self.movie, private_record=self.record,
                                        reuse_from=(self.before, self._before_record), **options)
         except (TypeError, KeyError, AttributeError, IndexError, OverflowError, ValueError) as err:

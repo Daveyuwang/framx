@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2 (unreleased)
+
+- In **New clip**, choose **Self-review the first cut** to check a short visual edit against your original request. The first cut stays available while the check runs. Open **Assistant → Compare cuts** to decide whether to use a suggestion.
+- Use [`--brief` or `original_brief`](docs/tools.md#self-review) for the same review from a terminal or agent. framx screens alternatives locally and sends the brief and sample frames to your chosen agent in at most one call. Ordinary edits make no review calls.
+- To give a new direction, edit the goal under **Assistant → Self-review** or use `--goal`.
+- A short film title can become easier to read. A narrow crop can shift to keep action in frame. Title edits preserve the mix and check the surrounding picture on every frame. Review copies can be larger than the first cut. [See the 36-film comparison and the safeguard added after it](eval/results/0.9.2/README.md).
+
 ## 0.9.1 (2026-12-13)
 
 - In **Assistant → Self-review**, give a visual goal to Codex or Claude Code. The agent can try one change to framing, shot order, pacing or a title. It can also keep your edit.

@@ -53,7 +53,13 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 
 An explicit request uses the same private proposal workspace as an edit. `review_frames.py` samples the saved MP4 or an exact draft render by frame number. `self_review.py` offers a short list of edits tied to those samples. Only validated values reach the timeline. `review_agent.py` runs the selected vision CLI in a separate temporary directory with one JPEG and no framx tools. Neither the original production prompt nor the default MCP tool list includes this workflow.
 
-The first call can stop at the current cut. If it requests one change, the app checks the frame clock, decoded stereo mix, changed span and delivery findings. It measures the area around a title separately when removing the lettering changes local detail. For an unobstructed exchange of muted shots, it checks each moved frame against its original position. It tells the judge when both sequences contain the same shots without revealing which version came first. A second, independent session sees the two cuts in random order and must prefer the candidate at a changed frame without reporting a risk. The app still needs explicit acceptance. The CLI and opt-in MCP tool write only to a fresh destination.
+For the original brief, `review_intent.py` screens a short, simple timeline locally. `review_preview.py` uses the export graph to sample alternatives without encoding them. One blind vote includes the original. A vote must cite a visible difference and report no risk. The in-memory cache binds decisions to the input versions, draft, brief, agent, effort, rules, options and sampled pictures. A final export must match the voted preview. The first-cut checkbox authorizes only the original run’s designated output. Reopening a run only reads events.
+
+A named short title can get more reading space. The reviewer measures the glyphs on the actual export clock. For a verified title-only change, the encoder can composite the two title regions from the clean render over the first cut. It copies the original mix and encodes the picture once. It never patches an earlier patch. The offer must preserve at least 0.99 native SSIM on every frame outside the text rectangles. On a narrow crop, sustained motion near one side can justify shifting the crop while keeping the zoom.
+
+For a new direction, one call can stop at the current cut or request a change. A second, independent session sees the two renders in random order and must prefer the candidate at a changed frame without reporting a risk.
+
+Both routes check frame times, decoded audio, the changed span and delivery findings. If removing a title changes local detail, framx checks the surrounding picture separately. For an unobstructed swap of muted shots it matches each moved frame to the original. The app requires explicit acceptance. The CLI and opt-in MCP tool write only to a fresh destination.
 
 ## Check the rendered file
 

@@ -1,0 +1,132 @@
+{
+  "results": {
+    "win": 0,
+    "loss": 0,
+    "tie": 1,
+    "unresolved": 0,
+    "kept": 11,
+    "same": 0,
+    "missing": 0,
+    "any_adverse": 0,
+    "test": {
+      "n": 0,
+      "p": null,
+      "interval": null
+    },
+    "cases": {
+      "return": "kept",
+      "steam": "kept",
+      "scales": "kept",
+      "hop": "kept",
+      "reach": "kept",
+      "departure": "tie",
+      "status": "kept",
+      "dawn": "kept",
+      "leap": "kept",
+      "warmth": "kept",
+      "speed": "kept",
+      "distance": "kept"
+    },
+    "adverse_votes": 0,
+    "n": 12,
+    "loss_upper_95": 0.22092,
+    "loss_upper_95_changed": 0.95
+  },
+  "reviews": {
+    "n": 12,
+    "calls": {
+      "median": 0.0,
+      "total": 3,
+      "p95": 1,
+      "maximum": 1,
+      "mean": 0.25
+    },
+    "seconds": {
+      "median": 0.367,
+      "total": 37.264,
+      "p95": 14.556,
+      "maximum": 14.556,
+      "mean": 3.105
+    },
+    "input": {
+      "median": 0.0,
+      "total": 20572,
+      "p95": 6972,
+      "maximum": 6972
+    },
+    "cached": {
+      "median": 0.0,
+      "total": 3328,
+      "p95": 3328,
+      "maximum": 3328
+    },
+    "output": {
+      "median": 0.0,
+      "total": 597,
+      "p95": 286,
+      "maximum": 286
+    },
+    "tokens": {
+      "median": 0.0,
+      "total": 21169,
+      "p95": 7155,
+      "maximum": 7155,
+      "mean": 1764.083
+    },
+    "unknown": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0
+    }
+  },
+  "regressions": 0,
+  "ballots": {
+    "n": 2,
+    "calls": {
+      "median": 1.0,
+      "total": 2,
+      "p95": 1,
+      "maximum": 1,
+      "mean": 1.0
+    },
+    "seconds": {
+      "median": 5.945,
+      "total": 11.89,
+      "p95": 6.234,
+      "maximum": 6.234,
+      "mean": 5.945
+    },
+    "input": {
+      "median": 6272.0,
+      "total": 12544,
+      "p95": 6274,
+      "maximum": 6274
+    },
+    "cached": {
+      "median": 649.0,
+      "total": 1298,
+      "p95": 649,
+      "maximum": 649
+    },
+    "output": {
+      "median": 436.5,
+      "total": 873,
+      "p95": 476,
+      "maximum": 476
+    },
+    "tokens": {
+      "median": 6708.5,
+      "total": 13417,
+      "p95": 6746,
+      "maximum": 6746,
+      "mean": 6708.5
+    },
+    "unknown": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0
+    }
+  }
+}

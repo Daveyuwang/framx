@@ -1,0 +1,66 @@
+{
+  "seconds": {
+    "c01": 1.866,
+    "c02": 2.143,
+    "c03": 1.964,
+    "c04": 1.779,
+    "c05": 2.237,
+    "c06": 2.294,
+    "c07": 1.869,
+    "c08": 2.237,
+    "c09": 1.889,
+    "c10": 1.773,
+    "c11": 2.272,
+    "c12": 1.757,
+    "c13": 2.065,
+    "c31": 0.446
+  },
+  "repeat": {
+    "n": 14,
+    "calls": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0,
+      "mean": 0.0
+    },
+    "seconds": {
+      "median": 1.926,
+      "total": 26.591,
+      "p95": 2.294,
+      "maximum": 2.294,
+      "mean": 1.899
+    },
+    "input": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0
+    },
+    "cached": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0
+    },
+    "output": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0
+    },
+    "tokens": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0,
+      "mean": 0.0
+    },
+    "unknown": {
+      "median": 0.0,
+      "total": 0,
+      "p95": 0,
+      "maximum": 0
+    }
+  }
+}

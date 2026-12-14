@@ -17,7 +17,22 @@ def tally(records, checks=None):
     editing = arms == ["bare", "framx"]
     review = arms == ["original", "reviewed"]
     overlap = records[0]["overlap"]
-    if review:
+    original_brief = arms == ["original", "brief"]
+    if original_brief:
+        from .original_brief.watch import movies as brief_pairs
+        if checks is not None or overlap:
+            raise ValueError("Use the fixed original brief comparison.")
+        movies = brief_pairs()
+        if fingerprint(arms, movies) != records[0]["fingerprint"]:
+            from .original_brief.score import RESULTS as study
+            followup = study / "canyon" / "records.json"
+            if followup.exists():
+                data = read(followup)
+                movies = brief_pairs(data)
+                if fingerprint(arms, movies) != records[0]["fingerprint"]:
+                    from .original_brief.recheck import current
+                    movies = brief_pairs(current(data, read(followup.with_name("current.json"))))
+    elif review:
         from .self_review.watch import movies as reviewed
         if checks is not None or overlap:
             raise ValueError("Use the fixed self-review comparison.")
@@ -54,7 +69,9 @@ def tally(records, checks=None):
     groups = {}
     for case, votes in counts.items():
         group = "editing" if editing else "overlap" if case in OVERLAP else "primary"
-        if review:
+        if original_brief:
+            group = "brief"
+        elif review:
             group = "titles" if case.startswith("titles-") else case.split("-")[2]
         groups.setdefault(group, {})[case] = {name: votes[name] for name in [*arms, "tie"]}
     return dict(ballots=len(seen), fingerprint=key, cases=groups)

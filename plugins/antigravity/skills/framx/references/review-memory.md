@@ -8,7 +8,7 @@ For separate feedback topics, give `diff_video` an optional `focus` list. Each e
 
 ## Visual self-review
 
-Use `self_review` only when requested and the user agrees to send the goal, edit details and sampled frames to Codex or Claude Code. It requires `framx mcp --self-review`. Supply `goal`, `agent` and absolute paths for `video` and a fresh `output`. If proposed, compare `at` on the original with `checked_at` on the candidate. Play both and check delivery. Let the user choose. A keep is a valid result.
+When visual review is enabled and the user has agreed to send sampled frames to Codex or Claude Code, use `self_review` after a full-quality render. It requires `framx mcp --self-review`. For a short visual cut, pass the original request as `goal` with `original_brief: true`. No follow-up instruction is needed. This mode sends the brief and sample frames at most once. Omit the flag for a specific new direction, which can also send edit details in up to two calls. Supply `agent` and absolute paths for `video` and a fresh `output`. If proposed, compare `at` on the original with `checked_at` on the candidate. Play both and check delivery. Let the user choose. Keep the original if there is no proposal.
 
 ## Human review loop
 

@@ -372,6 +372,46 @@ class App:
         self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
         self._published = False
 
+    def review_first_cut(self, run, target):
+        """Only the new output and the agent selected at creation have permission for this one pass."""
+        meta = run.meta
+        path = Path(target)
+        rendered = [ev.get("output") for ev in run.events if ev["kind"] == "clip"]
+        if (not rendered or set(rendered) != {target} or meta.get("outputs") != [target]
+                or meta.get("output") != target or path.resolve() != path
+                or meta.get("turns") != 1 or run.cancel_event.is_set()):
+            raise ValueError("The original handoff changed.")
+        rec = review.record(target)
+        if (rec.get("output") != target or rec.get("by") != "agent"
+                or rec.get("rendered_at", 0) < meta["created"] or rec.get("outside")):
+            raise ValueError("The first render no longer matches this run.")
+        version = str(rec["mtime"])
+        proposal = proposals.Proposal(target, {"version": version}, meta["want"], meta["agent"], meta["model"],
+                                      saved=True, visual=True, original_brief=True)
+        rid = proposal.run.id
+
+        def expire():
+            with self.lock:
+                retired = self.proposals.pop(rid, None)
+            if retired:
+                retired.close()
+
+        try:
+            if any(meta[k] != proposal.run.meta[k] for k in ("agent", "model", "effort")):
+                raise ValueError("The selected review agent changed.")
+            with self.lock:
+                self.proposals[rid] = proposal
+                proposal.worker.start()
+            expiry = threading.Timer(1800, expire)
+            expiry.daemon = True
+            expiry.start()
+            run.emit("brief-review", id=rid, version=version, clip=uid(target))
+        except Exception:
+            with self.lock:
+                self.proposals.pop(rid, None)
+            proposal.close()
+            raise
+
     def use_model(self, model: str):
         """Offer a compatible session hint to agents whose model is set to Auto."""
         m = model.split("/")[-1]  # without a provider prefix (anthropic/..., openai/...), which the agents' CLIs refuse
@@ -818,16 +858,30 @@ def handler(app: App):
             count = int(b.get("count") or 1)
             if not 1 <= count <= 5:
                 raise ValueError("ask for 1 to 5 clips")
+            auto = b.get("review_first_cut", False)
+            if type(auto) is not bool:
+                raise ValueError("Choose whether to review the first cut.")
+            if auto:
+                from . import review_agent, self_review
+                if (count != 1 or agent not in review_agent.AGENTS or not 0 < len(want) <= self_review.MAX_BRIEF
+                        or (video and b.get("talk") is not False) or b.get("propose") or length and length > 20):
+                    raise ValueError("Use one short visual clip and a brief of up to 800 characters with Codex or Claude Code.")
             with NAMING:  # two runs started together get two files
                 run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
                                    model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
                                    propose=not video and b.get("propose") is True)
+                if auto:
+                    target = run.meta["output"]
+                    run.after_render = lambda finished: app.review_first_cut(finished, target)
             runs.start(run)
             return {"id": run.id}
 
         def change(self, c: dict, b: dict) -> dict:
             """Ask for a change to a clip: continue its last run's session, or start a new one from the clip."""
             visual = b.get("self_review", False)
+            original = b.get("original_brief", False)
+            if type(original) is not bool or original and not visual:
+                raise ValueError("Original brief requires self-review.")
             if type(visual) is not bool or visual and not ("draft" in b or "saved_version" in b):
                 raise ValueError("A self-review needs the exact saved version or draft.")
             text = " ".join(str(b.get("text") or "").split())
@@ -844,7 +898,7 @@ def handler(app: App):
                     raise ValueError("Include the current draft's clips.")
                 agent = b.get("agent") or settings()["agent"]
                 proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent),
-                                              saved=saved, rules=b.get("rules"), visual=visual)
+                                              saved=saved, rules=b.get("rules"), visual=visual, original_brief=original)
                 with app.lock:
                     app.proposals[proposal.run.id] = proposal
                     proposal.worker.start()

@@ -224,11 +224,13 @@ def main():
     ct.add_argument("brief", nargs="?", default="", help="narrow suggestions to this shot")
     ct.add_argument("--json", action="store_true")
     ct.add_argument("--no-examples", action="store_true", help="omit shot examples and prompt collections")
-    sr = sub.add_parser("self-review", help="send a goal, edit details and sampled frames to your agent for one visual revision",
-                        description="Review a framx MP4. Sends the goal, shot and title details and sampled frames to "
-                                    "your chosen agent in up to two calls. The original stays in place.")
+    sr = sub.add_parser("self-review", help="review sampled frames with your agent and keep the original",
+                        description="Review a full-quality framx MP4. Choose the original brief or a new direction. "
+                                    "Only a verified alternative creates a separate MP4.")
     sr.add_argument("video")
-    sr.add_argument("--goal", required=True, help="what should the viewer notice or feel?")
+    direction = sr.add_mutually_exclusive_group(required=True)
+    direction.add_argument("--goal", help="send a new direction, edit details and sampled frames in up to two calls")
+    direction.add_argument("--brief", help="reuse the original request, up to one call with the brief and sampled frames")
     sr.add_argument("--agent", choices=["claude", "codex"], required=True)
     sr.add_argument("--out", required=True, help="a new MP4 to create only if the edit passes review")
     sr.add_argument("--json", action="store_true")
@@ -387,7 +389,8 @@ def main():
             print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
         elif a.cmd == "self-review":
             from .self_review import review_copy
-            result = review_copy(a.video, a.goal, a.agent, a.out)
+            result = review_copy(a.video, a.brief if a.brief is not None else a.goal, a.agent, a.out,
+                                 original_brief=a.brief is not None)
             if a.json:
                 print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
             else:

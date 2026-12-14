@@ -45,7 +45,7 @@ Choose **Review** in the library or open a [review card in chat][card]. Click th
 <img src="https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/review-card.png" width="638" alt="Paris after rain in the local review card, paused at 3.3 seconds with checks passed.">
 
 - **Check the render.** Play a flagged moment in **Checks**. Click a word in the transcript to correct a caption or adjust the cut.
-- **Try one visual change.** In [Assistant → Self-review][self-review], describe the effect you want. Your chosen agent sees sampled frames. Compare the result before saving. The original stays in place until you choose **Use this cut**.
+- **Review a first cut.** For a short visual edit, select [Self-review the first cut][self-review]. Your chosen agent can compare sampled frames against the original brief. Watch both versions before deciding what to keep.
 - **Protect the mix.** To reframe a shot without changing the sound, select **Assistant → Protect parts of the edit → Keep the audio mix**. Compare [Before and After][revisions]. If framx can’t verify the mix, it blocks acceptance.
 - **Reuse an edit.** Your agent can learn from repeated changes. In [Memory][memory], see which reviews support a rule, pause it or edit its wording.
 
@@ -61,7 +61,8 @@ In the [Claude Code benchmark][agent-bench], Sonnet 5.5 edited eight held-out br
 
 Both setups delivered **18/18** clips at the requested size and length. In a [blind review of the same exports][visual-edits], two models agreed on **4 wins for framx** and **2 for Claude Code alone**. **12 pairs remained unresolved.** Reviewers saw sampled frames and transcripts without audio.
 
-- **9 of 12 cuts improved after a new direction.** In the [self-review study][review-study], a blind model judge preferred the new cut in both orders on 9 briefs. The other 3 kept the original. With the initial brief alone, there were **0 clear wins**. The study found no reliable edge over a single review call.
+- **One brief, 63.6% less review time and 68.5% fewer tokens on average** than 0.9.1. In the [36-film comparison](eval/results/0.9.2/README.md), a blind judge preferred all **12** revised default titles. Of **24** agent edits, **23** stayed the same and **1** got worse. A later safeguard kept that original on replay.
+- **9 of 12 cuts improved with a new direction.** In the [0.9.1 study][review-study], a blind model judge preferred the new cut in both orders on 9 briefs. The other 3 kept the original. The study found no reliable edge over a single review call.
 - **Video Prompts runs on request.** Opening the preview left the agent’s instructions unchanged on [422/422 inputs][isolation]. Compared with 0.8.3, the app kept **24 tools** and delivered identical decoded picture and sound on **17/17** valid timelines.
 - **81.7% shorter search replies.** Median reply size fell from **189 to 34.5 tokens** since the earlier preview. The first suggestion matched [24/24 constructed requests][visual-prompts], up from **16/24** with subjects alone.
 - **Why keep suggestions optional?** In a [blind comparison][visual-prompts], adding an idea and timing won **2** pairs, lost **3** and left **6** unresolved. One original timed out. [Compare the frames][visual-frames].

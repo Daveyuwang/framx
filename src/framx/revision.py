@@ -68,16 +68,29 @@ def _decode(info, folder, cancel):
     args = [media.ffmpeg(), "-hide_banner", "-nostats", "-nostdin", "-xerror", "-copyts", "-start_at_zero",
             *media.video_input(info["path"], info), "-filter_complex_threads", "1", "-filter_complex", graph,
             "-map", "[picture]", "-fps_mode", "passthrough", "-f", "rawvideo", str(rgb)]
+    picture_args = args.copy()
     if info["audio"]:
         args += ["-map", "0:a:0", "-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "2", "-f", "f32le", str(sound)]
-    r = media.capture(args, cancel=cancel)
-    log = r.stderr.decode(errors="replace")
-    clocks = re.findall(r"showinfo_\d+ @ [^\]]+\] config in time_base: (\d+/\d+), frame_rate: (\d+/\d+)", log)
-    texture = re.findall(r"showinfo@detail @ [^\]]+\] n:.*? stdev:\[([\d.]+)\]", log)
-    rows = re.findall(r"showinfo_\d+ @ [^\]]+\] n:\s*(\d+) pts:\s*(-?\d+) pts_time:\S+\s+duration:\s*(\d+) .*? checksum:(\w+)", log)
-    if (r.returncode or len(clocks) != 1 or not rows or len(texture) != len(rows)
-            or rgb.stat().st_size != len(rows) * WIDTH * HEIGHT * 3
-            or any(int(row[0]) != i for i, row in enumerate(rows))):
+    # FFmpeg can interleave its audio stream header with a showinfo row. Only if the
+    # decode succeeded but its metadata is incomplete, re-read the picture by itself.
+    # Never infer missing times or discard a frame to make the counts agree.
+    stride = WIDTH * HEIGHT * 3
+    count, complete = None, False
+    for command in (args, [*picture_args, "-y"]):
+        r = media.capture(command, cancel=cancel)
+        log = r.stderr.decode(errors="replace")
+        clocks = re.findall(r"showinfo_\d+ @ [^\]]+\] config in time_base: (\d+/\d+), frame_rate: (\d+/\d+)", log)
+        texture = re.findall(r"showinfo@detail @ [^\]]+\] n:\s*(\d+).*? stdev:\[([\d.]+)\]", log)
+        rows = re.findall(r"showinfo_\d+ @ [^\]]+\] n:\s*(\d+) pts:\s*(-?\d+) pts_time:\S+\s+duration:\s*(\d+) .*? checksum:(\w+)", log)
+        size = rgb.stat().st_size if rgb.exists() else 0
+        if r.returncode or not size or size % stride or count is not None and size != count * stride:
+            break
+        count = size // stride
+        complete = (len(clocks) == 1 and len(rows) == len(texture) == count
+                    and all(int(row[0]) == int(texture[i][0]) == i for i, row in enumerate(rows)))
+        if complete or not info["audio"]:
+            break
+    if not complete:
         raise ValueError(f"Could not decode a complete picture timeline for {info['path']}. {log[-300:]}")
     unit, rate = clocks[0]
     pts = [int(row[1]) for row in rows]
@@ -94,7 +107,7 @@ def _decode(info, folder, cancel):
         audio = np.memmap(sound, mode="r", dtype="<f4").reshape(-1, 2)
         info["samples"] = len(audio)
         info["duration_s"] = max(info["duration_s"], len(audio) / RATE)
-    return Decoded(np.array(pts) * float(Fraction(unit)), picture, [row[3] for row in rows], audio, np.array(texture, float))
+    return Decoded(np.array(pts) * float(Fraction(unit)), picture, [row[3] for row in rows], audio, np.array([value for _, value in texture], float))
 
 
 def _align(a, b, cancel):

@@ -255,6 +255,7 @@ class Run:
     def __init__(self, meta: dict, events: list | None = None, workspace=None):
         self.workspace = workspace  # disposable for proposals, which never enter the library
         self.meta, self.events, self.cond, self.proc = meta, events or [], threading.Condition(), None
+        self.after_render = None  # One-shot, in memory only. A restored run can never submit footage.
         self.turn_seq, self._done_seq = 0, -1
         self.cancel_event = threading.Event()
 
@@ -304,6 +305,13 @@ class Run:
             if self.meta["status"] == "cancelled" and not allow_cancelled:
                 return False
             self._done_seq = self.turn_seq
+            hook, self.after_render = self.after_render, None
+            if hook and ok and status == "done" and not self.turn_seq and any(e["kind"] == "clip" for e in self.events):
+                try:
+                    hook(self)
+                except Exception:
+                    # Optional review must never turn a successful export into a failed edit.
+                    self.emit("brief-review", skipped=True)
             if self.meta["status"] != status:
                 self.set(status=status)
             kw = {"ok": ok, "text": text}

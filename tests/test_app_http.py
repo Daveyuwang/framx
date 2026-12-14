@@ -188,6 +188,42 @@ class TestAppHTTP(IsolatedTestCase):
         with urllib.request.urlopen(req, timeout=REQUEST) as r:
             return r.status, json.loads(r.read())
 
+    def test_first_cut_requires_an_explicit_one_shot_handoff(self):
+        body = dict(agent="codex", want="A winter opener", length=6)
+        with mock.patch.object(runs, "start") as start:
+            for patch in (dict(count=2), dict(length=60), dict(propose=True), dict(agent="dsh"),
+                          dict(want="a" * 801), dict(review_first_cut="yes")):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.post_json("/api/runs", {**body, "review_first_cut": True, **patch})
+                self.assertEqual(error.exception.code, 400)
+            start.assert_not_called()
+            self.post_json("/api/runs", body)
+            self.assertIsNone(start.call_args.args[0].after_render)
+            with mock.patch.object(self.app, "review_first_cut") as review:
+                for status, success, clip in [("failed", False, True), ("cancelled", False, True),
+                                              ("waiting", True, False), ("done", True, False), ("done", True, True)]:
+                    self.post_json("/api/runs", dict(body, review_first_cut=True))
+                    run = start.call_args.args[0]
+                    if clip:
+                        run.emit("clip", output=run.meta["output"], id="sample")
+                    self.assertTrue(run.finish_turn(status, success, "Done"))
+                    self.assertFalse(run.finish_turn(status, success, "Done"))
+                    self.assertIsNone(run.after_render)
+                    if status != "done" or not clip:
+                        review.assert_not_called()
+                review.assert_called_once_with(run, run.meta["output"])
+
+    def test_mismatched_automatic_output_fails_closed_without_failing_the_export(self):
+        with mock.patch.object(runs, "start") as start, mock.patch.object(app.proposals, "Proposal") as proposal:
+            self.post_json("/api/runs", dict(agent="codex", want="An opener", length=5, review_first_cut=True))
+            run = start.call_args.args[0]
+            run.set(turns=1, output=str(self.root / "elsewhere.mp4"))
+            run.emit("clip", output=run.meta["output"], id="sample")
+            self.assertTrue(run.finish_turn("done", True, "Done"))
+        self.assertTrue(run.events[-1]["ok"])
+        self.assertTrue(any(e.get("skipped") for e in run.events if e["kind"] == "brief-review"))
+        proposal.assert_not_called()
+
     def _staged_edit(self):
         src = make_video(self.media_dir / "review.mp4").resolve()
         make_index(src, sample_words())

@@ -66,20 +66,32 @@ framx self-review clip.mp4 --agent codex --out option.mp4 \
   --goal "Save the brand name for the final second." --json
 ```
 
-Choose `codex` or `claude`. The selected CLI uses your model and reasoning effort. It receives the goal (up to 800 characters), shot and title details, and a labelled sheet of up to 12 frames. If a candidate passes local checks, a fresh session gets up to six matching pairs in random order. Audio and source files stay local. These calls can count against your usage limits. The two calls share a 90-second inference budget.
+Use `--brief` instead of `--goal` to review the original request without adding a direction.
+
+```bash
+framx self-review clip.mp4 --agent codex --out option.mp4 \
+  --brief "A quiet winter opener called Snowfall." --json
+```
+
+Both modes use your selected `codex` or `claude` model and effort. Supply up to 800 characters. Calls can count against your usage limits. Audio and source files stay local.
+
+- **`--brief`** screens one short picture edit locally. It supports cuts up to 20 seconds with at most six shots and one text layer. Dialogue, captions, transitions, overlapping graphics and custom filters can cause a skip. One call at most sends the request and up to five matched moments from the original and one or two alternatives in random order. The model has 30 seconds. A repeat in the same process can reuse the decision for ten minutes. The final render still goes through verification.
+- **`--goal`** sends a specific direction, shot and title details and up to 12 frames. A second session can compare up to six pairs of frames in random order. Both calls share a 90-second inference budget.
+
+A named title can change size, position, fade or hold time. The reviewer leaves an unboxed title with deliberate timing alone when the only gain would be larger type. A narrow crop can shift to keep the action in view. Review copies with titles may be larger because framx reserves more bits for picture detail. Compare the whole movie before adopting a change.
 
 | Result | What to do |
 | --- | --- |
 | `kept` | The agent saw no clear need for a change, or there was no suitable shot or title. Keep the original. |
 | `blocked` | A local check ruled out the edit. Read `message`. |
-| `declined` | The second look did not find a clear, low-risk advantage at a changed frame. |
+| `declined` | The visual comparison found no clear, low-risk advantage at a changed frame. |
 | `proposed` | Inspect `at` in the original and `checked_at` in the candidate, in seconds. Play both in full, then run `framx check`. |
 
 Only `proposed` writes a copy. Give it a fresh path, including the associated render record and sidecars. Invalid responses, stale material, timeouts and setup failures return an error. The original stays in place.
 
 The agent can reframe one shot, exchange adjacent muted shots, retime their cut within 25% of each length, or adjust the position or timing of existing title text. It cannot add sources, rewrite words or change the mix. framx compares decoded frame times and stereo audio and checks for visible differences outside the edit. H.264 encoding can affect untouched frames. If their checksums change, the minimum full-resolution SSIM outside the edit span must reach 0.99. A title move spans its old and new times. framx also checks for visible changes in the gap. Subtle differences can pass these checks. Watch the entire movie.
 
-Start `framx mcp --self-review` to enable the optional `self_review` tool. Give it `video` and `output` as absolute paths, plus `goal` and `agent`. Only request it when the user has chosen to share frames. Ordinary tools and unattended app runs do not expose it.
+Start `framx mcp --self-review` to expose `self_review`. Supply absolute paths in `video` and `output`. With the user’s permission to send sample frames, pass their original request in `goal`, the selected `agent` and `original_brief: true`. Omit the flag for a new direction. The tool stays hidden in unattended app runs.
 
 ## Compare two deliveries
 

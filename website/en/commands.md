@@ -27,14 +27,18 @@ For several files, graphics or a soundtrack, use a [JSON timeline](../timeline/)
 
 ## Review a film against a goal {#self-review}
 
+Pass the initial request as `--brief`. No additional instruction is needed.
+
 ```bash
 framx self-review clip.mp4 --agent codex --out option.mp4 \
-  --goal "Keep the brand hidden until the last second." --json
+  --brief "A quiet winter opener called Snowfall." --json
 ```
 
-Use `codex` or `claude`. [Self-review](../review/#self-review) sends frames and edit details to the agent in up to two calls. Use a new filename. Only `proposed` creates an editable copy. If there’s no `candidate`, keep the original.
+Choose `codex` or `claude`. [Review with the original brief](../review/#self-review) sends the brief and sample frames at most once. For a new direction, replace `--brief` with `--goal`. This can send edit details and frames in up to two calls. Use one option and at most 800 characters.
 
-Start `framx mcp --self-review` to expose the optional `self_review` tool. Pass absolute paths as `video` and `output`, plus `agent` and `goal`.
+Use a fresh filename. Only `proposed` creates an editable copy. If there’s no `candidate`, keep the original.
+
+Start `framx mcp --self-review` to expose `self_review`. Pass absolute paths for `video` and `output`. With permission to share frames, use `original_brief: true` with the initial request in `goal` and the selected `agent`. Omit the flag for a new direction.
 
 ## Match a command to a tool {#tools}
 

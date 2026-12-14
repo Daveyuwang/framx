@@ -1,0 +1,32 @@
+{
+  "d07-generic": {
+    "before": "declined",
+    "before_calls": 1,
+    "after": "kept",
+    "after_calls": 0
+  },
+  "d07-local": {
+    "before": "proposed",
+    "before_calls": 0,
+    "after": "kept",
+    "after_calls": 0
+  },
+  "d11-local": {
+    "before": "proposed",
+    "before_calls": 0,
+    "after": "kept",
+    "after_calls": 0
+  },
+  "d11-brief": {
+    "before": "declined",
+    "before_calls": 1,
+    "after": "kept",
+    "after_calls": 0
+  },
+  "d07-brief": {
+    "before": "declined",
+    "before_calls": 1,
+    "after": "kept",
+    "after_calls": 0
+  }
+}

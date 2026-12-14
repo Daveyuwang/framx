@@ -12,6 +12,10 @@ Use a full checkout with the framx Python environment active. The replays below 
 
 A replay checks consistency against the published records. It cannot authenticate a remote model, restore an unrecorded attempt or recover human judgments.
 
+## Review with the original brief
+
+The [0.9.2 comparison](../results/0.9.2/README.md) tests an original brief, a general critique, the 0.9.1 reviewer and local edits without a vote against the same first cuts. [Recount offline, watch the cuts or run the comparison](original_brief/README.md).
+
 ## Self-review
 
 [Read the 0.9.1 results](../results/0.9.1/README.md) and the [study design](self_review/protocol.md). Recount the frozen answers, reversed ballots, abstentions, technical checks and cost totals without invoking either agent.

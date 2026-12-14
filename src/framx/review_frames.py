@@ -31,13 +31,44 @@ def title_bounds(n, title, cancel):
 
 
 def title_fits(n, title, position, cancel):
-    bounds = title_bounds(n, title, cancel)
+    return fits_at(n, title_bounds(n, title, cancel), position)
+
+
+def fits_at(n, bounds, position):
     if bounds is None:
         return False
     w, h = n["size"]
     left, top, right, bottom = bounds
     x, y = round(w * position[0]), round(h * position[1])
     return 0 < left + x and 0 < top + y and right + x < w and bottom + y < h
+
+
+def title_regions(before, after, cancel):
+    """Bound both glyph runs on the native ASS clock. Leave the surrounding picture measurable."""
+    if (before["size"] != after["size"] or before["frames"] != after["frames"]
+            or timeline.rate(before) != timeline.rate(after)):
+        return ()
+    w, h = before["size"]
+    regions = []
+    for n in (before, after):
+        if (n["filters"] or n["subtitles"] or n["caption_file"] or n["captions"]
+                or len(n["overlays"]) != 1 or n["overlays"][0]["kind"] != "text"):
+            return ()
+        title = n["overlays"][0]
+        bounds = title_bounds(n, title, cancel)
+        p = title["position"]
+        xy = (.5 if isinstance(p, str) else p[0], render.text_y(title, n, None))
+        if not fits_at(n, bounds, xy):
+            return ()
+        left, top, right, bottom = bounds
+        x, y = round(w * xy[0]), round(h * xy[1])
+        a, z = render._shown(render.ass_time(title["start"]), render.ass_time(title["end"]), timeline.rate(n))
+        if x + left < 2 or y + top < 2 or x + right > w - 2 or y + bottom > h - 2 or a >= z:
+            return ()
+        regions.append((x + left - 2, y + top - 2, right - left + 4, bottom - top + 4, a, z))
+    if sum(dw * dh for _, _, dw, dh, _, _ in regions) > .25 * w * h:
+        return ()
+    return tuple(regions)
 
 
 def title_context(paths, records, index, cancel):
@@ -117,12 +148,19 @@ def pick(n, limit=12, *, changed=None, evidence=None):
 
 def _sample(path, frames, size, cancel):
     """Select on decoded frame number in one pass, even for fractional frame rates."""
+    return samples(["-i", str(path), "-map", "0:V:0"], frames, size, cancel)
+
+
+def samples(inputs, frames, size, cancel, *, graph=None, cwd=None):
+    """Return the same RGB samples from a file or from the renderer before encoding."""
     select = "+".join(f"eq(n,{f})" for f in frames)
     w, h = size
-    args = [media.ffmpeg(), "-v", "error", "-xerror", "-nostdin", "-i", str(path), "-map", "0:V:0",
-            "-vf", f"select='{select}',scale={w}:{h}:flags=area", "-frames:v", str(len(frames)),
-            "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    result = media.capture(args, cancel=cancel)
+    resize = f"select='{select}',scale={w}:{h}:flags=area"
+    filters = (["-filter_complex", graph + f";[outv]{resize}[samples]", "-map", "[samples]"]
+               if graph else ["-vf", resize])
+    args = [media.ffmpeg(), "-v", "error", "-xerror", "-nostdin", *inputs, *filters,
+            "-frames:v", str(len(frames)), "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    result = media.capture(args, cancel=cancel, cwd=cwd)
     step = w * h * 3
     if result.returncode or len(result.stdout) != len(frames) * step:
         raise ValueError("Could not read every requested frame. Your edit is unchanged.")

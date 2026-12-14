@@ -327,17 +327,20 @@ def creative_tools(brief: str = "", examples: bool = True) -> str:
     return creative.report(creative.discover(brief, examples=examples))
 
 
-async def self_review(video: str, goal: str, agent: Literal["codex", "claude"], output: str) -> str:
-    """Only on explicit request. Send the goal, shot and title details and sampled frames to the selected
-    agent for up to two calls. Review a full-quality framx MP4. Output must be a fresh MP4 path.
-    Only a verified suggestion creates a copy. Offer it for comparison and keep the original."""
+async def self_review(video: str, goal: str, agent: Literal["codex", "claude"], output: str,
+                      original_brief: bool = False) -> str:
+    """With permission to send sampled frames to this agent, check a full-quality framx MP4.
+    For original_brief=true pass the initial user request as goal, no extra direction. At most one call.
+    Otherwise send a specific goal with edit details for up to two calls. Use a fresh MP4 output.
+    Only a verified alternative creates a copy. Offer it for comparison and keep the original."""
     from .self_review import review_copy
     if not Path(video).is_absolute() or not Path(output).is_absolute():
         raise ValueError("Give absolute paths for the original and the new preview.")
     cancel = current_cancel() or threading.Event()
     try:
         result = await anyio.to_thread.run_sync(
-            functools.partial(review_copy, video, goal, agent, output, cancel=cancel), abandon_on_cancel=True)
+            functools.partial(review_copy, video, goal, agent, output, cancel=cancel, original_brief=original_brief),
+            abandon_on_cancel=True)
     except anyio.get_cancelled_exc_class():
         cancel.set()
         raise

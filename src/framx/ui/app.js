@@ -351,7 +351,7 @@ async function brief(vid, isCurrent = () => true) {
       return;
     }
     kind.replaceChildren(...[[true, "What is said"], [false, "The pictures"]].map(([v, t]) =>
-      h("button", { type: "button", "aria-pressed": String(f.talk === v), onclick: () => { f.talk = v; drawKind(); } }, t)));
+      h("button", { type: "button", "aria-pressed": String(f.talk === v), onclick: () => { f.talk = v; drawKind(); check(); } }, t)));
     kindHint.textContent = f.talk ? "The agent reads the transcript and cuts between the words."
       : "For footage without talk: the agent looks at the shots, and the video is not transcribed.";
     wantLabel.textContent = f.talk ? "What should the clip say?" : "What should the clip show?";
@@ -383,13 +383,13 @@ async function brief(vid, isCurrent = () => true) {
 
   const lengthInput = h("input", {
     type: "number", min: 5, max: 600, step: 1, value: f.length, id: "len",
-    oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); preview.update(220); },
+    oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); check(); preview.update(220); },
   });
   const lengthHint = h("span", { class: "hint" });
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Common lengths" });
   const drawChips = () => chips.replaceChildren(...(f.video ? [30, 45, 60, 90] : [6, 12, 15, 30]).map((n) => h("button", {
     type: "button", "aria-pressed": String(+f.length === n),
-    onclick: () => { f.length = n; f.lengthTouched = true; lengthInput.value = n; drawChips(); preview.update(0); },
+    onclick: () => { f.length = n; f.lengthTouched = true; lengthInput.value = n; drawChips(); check(); preview.update(0); },
   }, `${n} s`)));
   drawChips();
   const shapeHint = h("span", { class: "hint" });
@@ -425,6 +425,7 @@ async function brief(vid, isCurrent = () => true) {
         f.length = Math.max(5, Math.min(600, Math.round(def.length)));
         lengthInput.value = f.length;
         drawChips();
+        check();
       }
     }, 250);
   };
@@ -432,6 +433,10 @@ async function brief(vid, isCurrent = () => true) {
   const agents = h("div", { class: "agents", role: "radiogroup", "aria-label": "Agent" }, d.agents.map((a) => h("label", { class: "agent" },
     h("input", { type: "radio", name: "agent", value: a.id, checked: a.id === f.agent, disabled: !a.ready, onchange: () => { f.agent = a.id; check(); } }),
     h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.ready && d.models?.[a.id] ? modelSummary(d.models[a.id]) : a.detail)))));
+  const reviewHint = h("span", { id: "first-review-hint", class: "hint" });
+  const firstReview = h("input", { type: "checkbox", "aria-describedby": reviewHint.id, onchange: () => check() });
+  const reviewOption = h("div", { class: "field first-review" },
+    h("label", { class: "inline" }, firstReview, "Self-review the first cut"), reviewHint);
   const start = h("button", { class: "primary", type: "submit" }, "Make the clip");
   const count = h("div", { class: "seg", role: "group", "aria-label": "How many clips" });
   const drawCount = () => {
@@ -457,6 +462,20 @@ async function brief(vid, isCurrent = () => true) {
   }
   function check() {
     const missing = !f.video && !f.want.trim() ? "Describe the clip or choose a video." : !f.agent ? "No agent is ready. See Settings." : "";
+    const reviewer = d.agents.find(a => a.id === f.agent);
+    const reason = !["claude", "codex"].includes(f.agent) ? "Choose Claude Code or Codex for a visual review."
+      : f.count !== 1 ? "Available for a single clip."
+      : f.video && f.talk ? "Select “The pictures” to review a visual cut."
+      : !f.video && propose.checked ? "Available when you make the clip directly."
+      : f.length > 20 ? "Available for clips up to 20 seconds."
+      : !f.want.trim() && f.video ? "Describe what the clip should show."
+      : Array.from(f.want.trim()).length > 800 ? "Use a brief of up to 800 characters." : "";
+    if (reason || firstReview.dataset.agent !== f.agent) firstReview.checked = false;
+    firstReview.dataset.agent = f.agent || "";
+    firstReview.disabled = !!reason || sending;
+    reviewHint.textContent = reason || (firstReview.checked
+      ? "If a change looks promising, " + reviewer.name + " gets the brief and sample frames in one call. You decide what to keep."
+      : "Compare a suggested change against your brief. Optional.");
     start.textContent = !f.video && propose.checked ? "Ask for a plan" : f.count > 1 ? `Make ${f.count} clips` : "Make the clip";
     start.disabled = sending || !!missing;
     why.textContent = missing;
@@ -469,11 +488,13 @@ async function brief(vid, isCurrent = () => true) {
     class: "brief",
     onsubmit: async (e) => {
       e.preventDefault();
+      check();
       if (start.disabled) return;
       sending = true;
       check();
       try {
         const r = await api("runs", {
+          ...(firstReview.checked ? { review_first_cut: true } : {}),
           video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
           talk: !!f.video && f.talk, propose: !f.video && propose.checked, music: f.music?.path || null, more: f.more.map((m) => m.path), count: f.count,
         });
@@ -493,7 +514,7 @@ async function brief(vid, isCurrent = () => true) {
   h("label", { class: "field" }, h("span", { class: "field-label" }, "Who is it for, and where will it go?"),
     h("input", {
       type: "text", list: "purposes", placeholder: "LinkedIn reel for managers", autocomplete: "off",
-      oninput: (e) => { f.purpose = e.target.value; loadHint(); preview.typing(e); },
+      oninput: (e) => { f.purpose = e.target.value; loadHint(); check(); preview.typing(e); },
       oncompositionend: (e) => { f.purpose = e.target.value; preview.typing(e); },
     }),
     h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
@@ -504,6 +525,7 @@ async function brief(vid, isCurrent = () => true) {
     h("span", { class: "hint" }, "Each extra take adds render time.")),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
   h("div", { class: "field" }, h("span", { class: "field-label" }, "Agent"), agents, h("span", { class: "hint" }, ...accessNote)),
+  reviewOption,
   h("div", { class: "go" }, start, why)));
   $("view").replaceChildren(h("div", { class: "page creation" }, h("div", { class: "page-head" }, h("h1", {}, "New clip")), form));
   return () => { clearTimeout(hintTimer); preview.cancel(); };

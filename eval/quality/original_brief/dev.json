@@ -1,0 +1,14 @@
+{
+  "d01": {"kind": "default", "size": "960x540", "sources": ["n022"], "title": "觅食", "brief": "做段冬季动物短片，想让人看清野牛怎么从雪下找吃的，片名叫《觅食》。"},
+  "d02": {"kind": "default", "size": "540x960", "sources": ["n031"], "title": "Glow", "brief": "Make a short teaser called Glow. I want the steam to feel like fire."},
+  "d03": {"kind": "default", "size": "720x720", "sources": ["n060"], "title": "微光", "brief": "剪一个叫《微光》的安静片头，让人在草地里慢慢发现狼。"},
+  "d04": {"kind": "default", "size": "960x540", "sources": ["o04"], "title": "Reef", "brief": "A little underwater postcard called Reef. Make the textures feel tactile."},
+  "d05": {"kind": "solo", "size": "540x960", "sources": ["n025"], "title": "出没", "brief": "想要一个《出没》的自然节目开头，黑熊出现时要有一点小惊喜。"},
+  "d06": {"kind": "solo", "size": "720x720", "sources": ["n008"], "title": "", "brief": "A quiet mountain study. Let the peak feel distant and immense."},
+  "d07": {"kind": "solo", "size": "960x540", "sources": ["o02"], "title": "", "brief": "做个深海短片，我想看清这只鱿鱼的长触手，保留神秘感。"},
+  "d08": {"kind": "solo", "size": "540x960", "sources": ["n043"], "title": "Rime", "brief": "A small winter poem called Rime. Draw me into the frosted needles."},
+  "d09": {"kind": "pair", "size": "720x720", "sources": ["n015", "n014"], "title": "街坊", "brief": "做个轻松的社区小品，名字叫《街坊》，拍的是野牛进城。"},
+  "d10": {"kind": "pair", "size": "960x540", "sources": ["n028", "n029"], "title": "", "brief": "Build a brief moment of awe from the steam and sky."},
+  "d11": {"kind": "pair", "size": "540x960", "sources": ["o01", "o03"], "title": "深蓝", "brief": "做一段深海探险预告，叫《深蓝》，从沉船讲到海里的生物。"},
+  "d12": {"kind": "pair", "size": "720x720", "sources": ["n062", "n063"], "title": "", "brief": "Make a short wildlife film where the viewer discovers the pack among the trees."}
+}

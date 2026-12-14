@@ -87,9 +87,9 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 
 ## Review a creative goal
 
-To check a visual idea before committing to an edit, choose **Assistant → Self-review**. Describe the effect, for example “Keep the product name a surprise until the last second.” Choose Codex or Claude Code, then **Review**. Your goal, shot and title details and up to 12 sampled frames go to that agent. The sound stays local.
+For a single visual clip up to 20 seconds, select **Self-review the first cut** in **New clip**. Choose Codex or Claude Code. Your original request is enough. Play the first cut while framx checks possible changes to framing, timing or a title. If there’s a useful comparison, one call sends the brief and sampled pictures to your agent. Open **Assistant → Compare cuts** to see the result. Audio stays local.
 
-The agent can try one change to framing, shot order, pacing, or title placement or timing. If the edit passes local checks, a second call compares up to six pairs of frames in random order. If there’s no clear gain, framx keeps the current edit. The samples can miss action between frames.
+To review an existing cut, open **Assistant → Self-review**. Keep the original brief for the same quick check. To give a new direction, edit the goal, for example “Keep the product name a surprise until the last second.” This allows up to two calls with shot and title details and sampled frames. Click **Review**.
 
 Click the **Original** and **Result** timestamps to inspect the two frames. Use **Play A/B** for the change and **Full video** for context. Choose **Use this cut** to save the result or keep your original. For a specific fix, switch to **Edit**. [Run the same review from an agent or terminal](tools.md#self-review).
 
