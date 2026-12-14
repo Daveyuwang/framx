@@ -1,5 +1,7 @@
 """Recount recorded reviews offline and fail on broken pairings or missing evidence."""
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from eval.quality.self_review import score
@@ -101,3 +103,26 @@ class VisualReviewEvidence(unittest.TestCase):
         votes[0]["display"] = votes[0]["display"][::-1]
         with self.assertRaises(ValueError):
             tally.tally([stub])
+
+    def test_reconstructed_movies_cannot_be_scored_as_the_archived_exports(self):
+        from eval.quality.self_review import watch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(watch, "write_page") as write:
+            root = Path(tmp)
+            for group, name, key, *_ in watch.entries():
+                for folder, label in (("cuts", key), ("candidates", name)):
+                    path = root / group / folder / f"{label}.mp4"
+                    path.parent.mkdir(exist_ok=True, parents=True)
+                    path.write_bytes(b"rerender")
+            with self.assertRaisesRegex(ValueError, "empty"):
+                watch.rebuild(root, preview=True)
+            with self.assertRaisesRegex(ValueError, "Export mismatch"):
+                watch.build(root, root / "blind.html")
+            write.assert_not_called()
+            watch.build(root, root / "preview.html", preview=True)
+            page = write.call_args.args[1]
+            self.assertTrue(page["preview"])
+            self.assertFalse(page["verified"])
+            self.assertFalse(any(page["reversed"]))
+            self.assertEqual(len(page["rows"]), 18)
+            self.assertNotIn("seed", page)
+            self.assertNotIn("fingerprint", page)

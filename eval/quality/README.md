@@ -23,22 +23,33 @@ python -m unittest tests.test_self_review_bench
 
 ### Watch all 18 proposed changes
 
-Use a fresh folder. The first command rebuilds six-second movies from the archived drawings and the recorded edit choices. It checks the MP4 hashes before embedding the videos in a standalone page. No model calls are needed.
+For a local preview, render the archived drawings and replay the recorded edits. No model calls are needed. The page shows the original and the revision together. Use the menu to jump between pairs. Each pair lasts six seconds and plays in sync with sound off.
 
 ```bash
 out="$(mktemp -d)"
-python -m eval.quality.self_review.watch "$out/work" "$out/review.html" --rebuild
-open "$out/review.html"
+python -m eval.quality.self_review.watch "$out/preview" "$out/preview.html" --rebuild --preview
+open "$out/preview.html"
 ```
 
-The page shows only the 18 proposed changes. Use the menu to jump to any pair. Both videos play in sync, muted. If you want to score them, finish every pair, reveal the identities and choose **Save results**. Use a separate page for each viewer.
+Chrome can render a drawing differently on the same computer. In a repeat run, **8 of 36** source files changed. Local previews label both versions and disable voting. The offline scores always refer to the original files.
+
+### Vote on verified exports
+
+If you have the original 0.9.0 source MP4s, pass their folder to `--assets`. The command below verifies the source hashes, replays the edits, then verifies both final MP4s in every pair. It stops on any mismatch. The drawings alone may be insufficient to recover the exact files.
+
+For a labeled comparison of the verified exports, append `--preview` when packaging an existing work directory. Only the blind pages support voting.
+
+Use a separate ballot per viewer. Each ballot randomizes the order and hides version names. Watch both cuts in every pair before revealing the results. Choose **Save results** to download your votes.
 
 ```bash
+out="$(mktemp -d)"
+python -m eval.quality.self_review.watch "$out/work" "$out/first.html" --rebuild --assets /path/to/original/exports
 python -m eval.quality.self_review.watch "$out/work" "$out/second.html"
+open "$out/first.html"
 python -m eval.quality.tally framx-votes-*.json
 ```
 
-Rendering requires Node, Chrome, Playwright and the framx Python environment. If you already have the original [motion exports](#watch-the-new-shots-locally), pass `--assets /path/to/clips/exports` with `--rebuild`. The reference run used Python 3.12.16, Pillow 13.0.0, FFmpeg 9.0, Chrome 159.0.8154.58 and Playwright 1.62.1 on macOS. Differences in encoders, fonts or browser rasterization can change a file. The offline score does not depend on reproducing those bytes.
+Replaying drawings requires Node, Chrome, Playwright and the framx Python environment. The reference run used Python 3.12.16, Pillow 13.0.0, FFmpeg 9.0, Chrome 159.0.8154.58 and Playwright 1.62.1 on macOS. Differences in encoders, fonts or browser rasterization can change a file. The offline score does not depend on reproducing those bytes.
 
 ### Verify ordinary editing
 

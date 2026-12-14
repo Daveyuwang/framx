@@ -4,7 +4,7 @@
 
 **The primary test found no clear improvement from rechecking the original brief.** The reviewer kept 11 of 12 first cuts. The judge split between a win and a tie on the remaining one. On a separate test of default titles, the judge preferred **4 of 6** revisions in both orders. These are short motion illustrations. The study does not establish better creative quality for video in general.
 
-[Watch the pairs](../../quality/README.md#self-review) | [Protocol](../../quality/self_review/protocol.md) | [Original records](records.json) | [Recount](summary.json) | [Additional checks](additional.json)
+[Preview the edits](../../quality/README.md#watch-all-18-proposed-changes) | [Verify the exports](../../quality/README.md#vote-on-verified-exports) | [Protocol](../../quality/self_review/protocol.md) | [Original records](records.json) | [Recount](summary.json) | [Additional checks](additional.json)
 
 ## What the tests compared
 
@@ -91,6 +91,8 @@ Original authorship took 12 calls and 107,463 tokens. Independent scoring, inclu
 ## Delivery and the ordinary path
 
 We [replayed the final implementation](delivery.json) on the recorded decisions for 40 review requests across the three tests. The 18 offered versions matched the evaluated candidate hashes. All **18/18** preserved frame times, decoded stereo and encoded audio payloads. The full local checks found no issues on either side. Of the 11 with frames outside the edit span, 3 matched exactly there and 8 had a minimum native-resolution SSIM of **0.990546 or better**. The other 7 spanned the entire film. A moved title spans both appearances. The check also looks for visible edits in the gap. Compression can still change pixels.
+
+Starting from the original MP4 sources, we reconstructed **18/18 pairs** with the same file hashes. Starting from the drawings, 8 of 36 source MP4s differed on the same machine. The viewer keeps these reconstructions separate and disables voting on them.
 
 Ordinary editing makes **zero review calls**. Against 0.9.0, the [isolation check](defaults.json) matched production inputs and search results on **422/422** requests. Default MCP schemas and instructions matched in three configurations. All 18 ordinary render cases matched across **2,304 decoded frames**, audio and check results, including the deliberately failing music control.
 

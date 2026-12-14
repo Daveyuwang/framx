@@ -123,6 +123,9 @@ const votes=data.rows.map(()=>null), watched=data.rows.map(()=>false);
 const played=data.rows.map(()=>[false,false]);
 const takes=all("#takes button");
 const players=()=>data.sound?[videos[active]]:videos;
+if(data.preview){
+  for(const el of [$("question"),$("privacy"),...choices])el.hidden=true;
+}
 if(data.sound){
   document.body.classList.add("sound");
   $("takes").hidden=false;
@@ -147,21 +150,31 @@ function state(){
   $("play").disabled=error||players().some(v=>v.readyState<2);
   $("play").classList.toggle("playing",playing);
   show("play",playing?t("暂停","Pause"):end?t("重播","Replay"):data.sound?t("播放 ","Play ")+"AB"[active]:t("同步播放","Play both"));
+  $("back").disabled=index===0;
+  const playbackError=t("播放失败，请用 Chrome 或 Safari 打开。","Playback failed. Open this file in Chrome or Safari.");
+  const touch=matchMedia("(pointer: coarse)").matches;
+  if(data.preview){
+    $("next").disabled=index===data.rows.length-1;
+    show("next",t("下一组","Next pair"));
+    show("hint",error?playbackError:touch?t("点顶部数字可跳到其他组。","Tap the pair number to jump ahead."):
+      t("按空格键播放或暂停。","Space plays or pauses."));
+    return;
+  }
   for(const b of choices){
     b.disabled=!watched[index];
     b.setAttribute("aria-pressed",String(votes[index]===Number(b.dataset.pick)));
   }
-  $("back").disabled=index===0;
   $("next").disabled=votes[index]===null;
   show("next",votes.every(v=>v!==null)?t("揭晓版本","Reveal"):t("下一组","Next pair"));
-  show("hint",error?t("播放失败，请用 Chrome 或 Safari 打开。","Playback failed. Open this file in Chrome or Safari."):
+  show("hint",error?playbackError:
     watched[index]?t("可以重播，也可以修改选择。","Replay or change your vote before revealing the versions."):
     data.sound&&played[index][active]?t("切换到另一版，看完后再选。","Switch to the other film and watch it before voting."):
+    touch?t("看完两版后再选。","Watch both clips before voting."):
     t("看完两条片子再选。按空格键播放或暂停。","Watch both clips before voting. Space plays or pauses."));
 }
 function labels(){
   document.documentElement.lang=en?"en":"zh-CN";
-  show("label",t("成片盲评","Blind review"));
+  show("label",data.preview?t("本地预览","Local preview"):t("成片盲评","Blind review"));
   show("language",en?"中文":"English");
   document.title="framx | "+$("label").textContent;
   show("count",(index+1)+" / "+data.rows.length);
@@ -170,7 +183,16 @@ function labels(){
     $("browse").hidden=reveal;
     $("browse").setAttribute("aria-label",t("跳到另一组","Jump to a pair"));
   }
-  show("guide",data.review?t("两版同步静音播放。看完整个动作，再判断哪版更符合上面的要求。","Watch both muted cuts in sync. Which one better delivers the intended effect?"):
+  if(data.preview)videos.forEach((video,i)=>{
+    const name=arm(data.arms[i]);
+    video.previousElementSibling.textContent=name;
+    video.setAttribute("aria-label",name);
+  });
+  show("guide",data.preview&&data.verified?t("两版均与实验成片一致。同步静音播放，留意构图、切点和标题出现的时机。",
+    "Both cuts match the study files. Watch the framing, cuts and title timing during muted playback."):
+    data.preview?t("本地渲染的画面与实验成片有差异。仅供对比，不计票。",
+    "These local renders differ from the study files. Voting is disabled."):
+    data.review?t("两版同步静音播放。看完整个动作，再判断哪版更符合上面的要求。","Watch both muted cuts in sync. Which one better delivers the intended effect?"):
     data.sound?t("分别播放 A 和 B，听原声、看剪辑，再选更符合要求的一版。","Play A and B separately with sound. Judge which edit better serves the brief."):
     t("两版都只有 6 秒，没有声音。留意画面是否符合描述，动作是否连贯，结尾是否到位。","Two silent six-second films. Consider how each fits the brief, how the motion reads and how the ending feels."));
   show("question",t("你会交付哪一版？","Which would you deliver?"));
@@ -229,7 +251,7 @@ function load(i){
   labels();
 }
 function vote(p){
-  if(!watched[index]||reveal)return;
+  if(data.preview||!watched[index]||reveal)return;
   votes[index]=p;state();
 }
 function entries(){
@@ -274,12 +296,13 @@ if(data.review)data.rows.forEach((row,i)=>{
   $("browse").add(option);
 });
 $("next").onclick=()=>{
+  if(data.preview){if(index+1<data.rows.length)load(index+1);window.scrollTo(0,0);return}
   if(votes[index]===null)return;
   if(votes.every(v=>v!==null))results();
   else load(index+1===votes.length?votes.indexOf(null):index+1);
   window.scrollTo(0,0);
 };
-$("save").onclick=()=>{
+if(!data.preview)$("save").onclick=()=>{
   const body={version:2,seed:data.seed,kind:"human",arms:data.arms,overlap:!!data.overlap,
     fingerprint:data.fingerprint,votes:entries()};
   const a=document.createElement("a");

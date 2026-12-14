@@ -32,6 +32,11 @@ def order():
     return [(key, "brief", "focused", rng.choice("AB")) for key in cases()]
 
 
+def template(item, source, sound):
+    return dict(size="960x540", fps=24, captions=False, loudness=False, audio=[dict(role="music", source=str(sound))],
+                video=[dict(source=str(source), mute=True)], overlays=[dict(text=item["title"])])
+
+
 def prepare(root, assets):
     items = cases()
     shots = sources(root, assets, [v["asset"] for v in items.values()])
@@ -46,8 +51,7 @@ def prepare(root, assets):
             if digest(path.read_bytes()) != read(record)["movie"]:
                 raise ValueError("Changed template")
             continue
-        tl = dict(size="960x540", fps=24, captions=False, loudness=False, audio=[dict(role="music", source=str(sound))],
-                  video=[dict(source=str(shots[item["asset"]]), mute=True)], overlays=[dict(text=item["title"])])
+        tl = template(item, shots[item["asset"]], sound)
         result = render.render_timeline(tl, path, use_defaults=False)
         save(record, dict(asset=item["asset"], findings=len(result["clipped"]), movie=digest(path.read_bytes())))
 

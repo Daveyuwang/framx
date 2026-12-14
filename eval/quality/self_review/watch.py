@@ -1,15 +1,17 @@
-"""Package the actual recommended MP4 pairs. No remote model or voice analysis required."""
+"""Package verified MP4 pairs or play local, unscored reconstructions of the same edits."""
 import argparse
 import base64
 import secrets
+import subprocess
 from pathlib import Path
 
 from framx import proposals, render, review, review_frames, self_review, timeline
 
 from ..ballot import arrange, fingerprint, write_page
 from ..models import digest, read
-from . import titles
-from .films import CASES, RESULTS, prepare, setup, sources
+from ..score import replay, source_hash
+from . import films, titles
+from .films import CASES, RESULTS, setup
 
 ARMS = ["original", "reviewed"]
 
@@ -29,20 +31,45 @@ def movies():
             for group, name, _, _, brief, r in entries()}
 
 
-def rebuild(root, assets):
-    """Apply the frozen numeric edits to the frozen cuts. Reject a different delivery at packaging."""
-    study = root / "study"
-    setup(study)
-    prepare(study, sources(study, assets), frozen=read(RESULTS / "records.json")["authors"])
-    setup(root / "titles")
-    titles.prepare(root / "titles", assets)
+def drawings(root):
+    """Render each archived source once. Chrome can rasterize the same SVG differently on replay."""
+    work = root / "drawings"
+    replay(films.ART.parent, work)
+    keys = {s for case in CASES.values() for s in case["sources"]}
+    keys.update(c["asset"] for c in titles.cases().values())
+    subprocess.run(["node", films.HERE.parent / "render.cjs", work, *sorted(keys)], check=True)
+    paths = {k: work / "exports" / f"{k}.mp4" for k in keys}
+    for k, path in paths.items():
+        manifest = read(path.with_suffix(".json"))
+        if (manifest["failure"] or manifest["input"] != source_hash(read(work / "art" / f"{k}.json"))
+                or manifest["mp4"] != digest(path.read_bytes())):
+            raise ValueError(f"Failed to render drawing {k}.")
+    return paths
+
+
+def rebuild(root, assets=None, *, preview=False):
+    """Replay the recorded numeric choices. Never call either reviewer or overwrite a study."""
+    if root.exists() and any(root.iterdir()):
+        raise ValueError("Give an empty work directory.")
+    setup(root)
+    authors = read(RESULTS / "records.json")["authors"]
+    templates = titles.cases()
+    sound = films.bed(root)
+    paths = drawings(root) if preview else films.sources(root, assets)
     for group, name, key, _, _, trial in entries():
         folder = root / group
-        setup(folder)
         video = folder / "cuts" / f"{key}.mp4"
         target = folder / "candidates" / f"{name}.mp4"
-        if target.exists():
-            continue
+        if not video.exists():
+            if group == "study":
+                case = CASES[key]
+                tl = films.timeline(case, [paths[k] for k in case["sources"]], authors[key]["answer"], sound)
+            else:
+                item = templates[key]
+                tl = titles.template(item, paths[item["asset"]], sound)
+            render.render_timeline(tl, video, use_defaults=False)
+        if not preview and digest(video.read_bytes()) != trial["movie"]:
+            raise ValueError(f"First cut changed for {key}.")
         rec = review.record(video)
         n = timeline.normalize(rec["request"])
         frames = review_frames.pick(n)
@@ -51,12 +78,13 @@ def rebuild(root, assets):
                                reuse_from=(video, rec))
 
 
-def build(root, target, seed=None):
+def build(root, target, seed=None, *, preview=False):
     records = movies()
     seed = secrets.randbits(48) if seed is None else seed
     keys = list(records)
-    sides = arrange(keys, seed)
+    sides = [False] * len(keys) if preview else arrange(keys, seed)
     rows = []
+    verified = True
     for case, swap in zip(keys, sides, strict=True):
         group, name = case.split("-", 1)
         key = name.split("-")[0]
@@ -65,14 +93,19 @@ def build(root, target, seed=None):
         for path, checksum in zip(paths, records[case][1:], strict=True):
             data = path.read_bytes()
             if digest(data) != checksum:
-                raise ValueError(f"Export mismatch for {case}. Check renderer and font versions.")
+                if not preview:
+                    raise ValueError(f"Export mismatch for {case}. Check renderer and font versions.")
+                verified = False
             reels.append("data:video/mp4;base64," + base64.b64encode(data).decode("ascii"))
         size = CASES[key]["size"] if group == "study" else "960x540"
         shape = {"540x960": "tall", "720x720": "square", "960x540": "wide"}[size]
         rows.append(dict(case=case, brief=records[case][0], shape=shape, reels=reels[::-1] if swap else reels))
-    total = sum(len(cases) for cases in read(RESULTS / "delivery.json").values())
-    payload = dict(rows=rows, arms=ARMS, reversed=sides, seed=seed, excluded=total - len(rows),
-                   fingerprint=fingerprint(ARMS, records), overlap=False, review=True)
+    payload = dict(rows=rows, arms=ARMS, reversed=sides, review=True)
+    if preview:
+        payload.update(preview=True, verified=verified)
+    else:
+        total = sum(len(cases) for cases in read(RESULTS / "delivery.json").values())
+        payload.update(seed=seed, excluded=total - len(rows), fingerprint=fingerprint(ARMS, records), overlap=False)
     return write_page(target, payload)
 
 
@@ -81,12 +114,18 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("target", type=Path)
     p.add_argument("--seed", type=int)
+    p.add_argument("--preview", action="store_true", help="show both versions with labels and disable voting")
     p.add_argument("--rebuild", action="store_true", help="recreate the exports in an empty work directory")
     p.add_argument("--assets", type=Path, help="use already-rendered motion sources with --rebuild")
     args = p.parse_args()
     root = args.root.resolve()
-    if args.rebuild:
-        if root.exists() and any(root.iterdir()):
-            p.error("Give an empty work directory for --rebuild.")
-        rebuild(root, args.assets.resolve() if args.assets else None)
-    print(build(root, args.target, args.seed), "pairs")
+    if args.assets and not args.rebuild:
+        p.error("--assets requires --rebuild.")
+    if args.preview and args.seed is not None:
+        p.error("--seed is for blind ballots only.")
+    try:
+        if args.rebuild:
+            rebuild(root, args.assets.resolve() if args.assets else None, preview=args.preview and not args.assets)
+        print(build(root, args.target, args.seed, preview=args.preview), "preview pairs" if args.preview else "verified pairs")
+    except (OSError, ValueError) as exc:
+        p.error(str(exc))
