@@ -57,15 +57,44 @@ class Preview(IsolatedTestCase):
             self.assertTrue(all(2.7 <= f / timeline.rate(self.n) < 3.6 for f in take.evidence))
             self.check_export(take)
 
+    def test_a_lower_title_only_moves_sideways_to_consistent_negative_space(self):
+        from PIL import ImageDraw
+
+        path = self.root / "striped.png"
+        def add_texture(x):
+            img = Image.new("RGB", (640, 360), "#202020")
+            pen = ImageDraw.Draw(img)
+            for pos in range(x - 75, x + 75, 12):
+                pen.rectangle((pos, 224, pos + 6, 338), fill="white")
+            img.save(path)
+
+        self.tl.update(video=[dict(image=str(path), duration=4)],
+                       overlays=[dict(text="View", position=[.5, .8], start=1.2, end=3.4, size=.08)])
+        add_texture(320)
+        takes = self.preview("A small postcard")
+        self.assertEqual(len(takes), 2)
+        self.assertIn(takes[1].option.values, [(.32, .8), (.68, .8)])
+        self.check_export(takes[1])
+        self.assertFalse(review_intent.title_options(self.n, review_intent.read("Text at the bottom")))
+        add_texture(102)
+        self.assertEqual(len(self.preview("A small postcard")), 1)
+
     def test_zoom_does_not_reset_inside_an_excerpt(self):
         self.tl.update(overlays=[], size="360x360")
         shot = self.tl["video"][0]
-        shot["zoom"] = [1.1, 1.18]
+        # A segment where the moving square stays completely inside both crops.
+        shot.update({"in": 1.95, "out": 2.68, "speed": .4, "zoom": [1.1, 1.18]})
         self.tl["video"] = [dict(shot, zoom=[1.3, 1.3]), shot]
         takes = self.preview("An intimate portrait")
         self.assertEqual(len(takes), 2)
         self.assertEqual(takes[1].option.target, "v2")
         self.check_export(takes[1])
+
+    def test_an_edge_crossing_vetoes_a_push_before_the_agent_or_renderer(self):
+        # The same source as the zoom test, this time crossing the output edges.
+        self.tl.update(overlays=[], size="360x360")
+        with mock.patch.object(review_preview, "render_samples", side_effect=AssertionError("unsafe zoom")):
+            self.assertEqual(len(self.preview("A close shot of the white square")), 1)
 
     def test_both_bookends_are_visible_even_for_a_long_title(self):
         n = timeline.normalize(self.tl)

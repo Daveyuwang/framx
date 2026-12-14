@@ -31,7 +31,10 @@ def title_bounds(n, title, cancel):
 
 
 def title_fits(n, title, position, cancel):
-    bounds = title_bounds(n, title, cancel)
+    return fits_at(n, title_bounds(n, title, cancel), position)
+
+
+def fits_at(n, bounds, position):
     if bounds is None:
         return False
     w, h = n["size"]

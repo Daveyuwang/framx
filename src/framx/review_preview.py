@@ -83,6 +83,50 @@ def _room(pictures):
     return np.median(center) > max(3, np.median(surround) * 1.6)
 
 
+def _edge_detail(pictures):
+    """A push can cut a moving subject even when most detail is near the center."""
+    for picture in pictures:
+        gray = np.asarray(picture.convert("L").resize((80, 60)), dtype=np.float32)
+        gradient = np.hypot(*np.gradient(gray))
+        # Inspect the outer tenth, roughly the new crop plus a small safety margin.
+        threshold = max(20, 1.25 * np.quantile(gradient, .99))
+        gradient[6:-6, 8:-8] = 0
+        if gradient.max() > threshold:
+            return True
+    return False
+
+
+def _negative_space(n, frames, size, options, bounds, cancel):
+    """Move an off-center title only when the clean footage shows a consistently quieter area."""
+    title = n["overlays"][0]
+    a, b = timeline.overlay_frames(title, timeline.rate(n))
+    visible = [f for f in frames if a <= f < b]
+    background = render_samples(dict(n, overlays=[]), visible, size, cancel)
+    gradients = [np.hypot(*np.gradient(np.asarray(im.convert("L"), dtype=np.float32)))
+                 for im in background.values()]
+    w, h = n["size"]
+    left, top, right, bottom = bounds
+
+    def texture(x, y):
+        # Include a little breathing room around the actual glyph and backing box.
+        x1, x2 = [round((x + dx / w) * size[0]) for dx in (left, right)]
+        y1, y2 = [round((y + dy / h) * size[1]) for dy in (top, bottom)]
+        if x1 < 3 or y1 < 3 or x2 > size[0] - 3 or y2 > size[1] - 3:
+            return None
+        return np.array([g[y1-2:y2+2, x1-2:x2+2].mean() for g in gradients])
+
+    position = title["position"]
+    current = texture(.5 if isinstance(position, str) else position[0], render.text_y(title, n, None))
+    if current is None or np.median(current) < 8:
+        return []
+    choices = []
+    for option in options:
+        area = texture(*option.values)
+        if area is not None and np.all(area < current) and np.median(area) < .5 * np.median(current):
+            choices.append((area.mean(), option))
+    return [min(choices, key=lambda item: item[0])[1]] if choices else []
+
+
 def previews(n, tl, original, options, intent, cancel):
     """Return the original and up to two meaningful alternatives for a single decision."""
     first = options[0]
@@ -96,17 +140,23 @@ def previews(n, tl, original, options, intent, cancel):
     controls = self_review.choices(n, frames)
     if first.target not in controls:
         return takes
+    if first.move == "place":
+        bounds = review_frames.title_bounds(n, n["overlays"][0], cancel)
+        if not bounds or min(size) < 16:
+            return takes
+        options = [o for o in options if review_frames.fits_at(n, bounds, o.values)]
+        if options and first.values[0] != .5:
+            options = _negative_space(n, frames, size, options, bounds, cancel)
     for option in options[:2]:
         media.check_cancel(cancel)
         if (option.move, option.target) != (first.move, first.target):
             continue
-        if option.move == "place" and not review_frames.title_fits(n, n["overlays"][0], option.values, cancel):
-            continue
         # At least three samples are in the target span. The other two provide context.
         witness = frames[len(frames) // 2]
-        if option.move == "frame" and not (intent.wide or intent.close or intent.payoff):
+        if option.move == "frame" and not intent.wide:
             shot = n["video"][int(option.target[1:]) - 1]
-            if not _room([base[f] for f in frames if shot["start"] <= f < shot["start"] + shot["frames"]]):
+            content = [base[f] for f in frames if shot["start"] <= f < shot["start"] + shot["frames"]]
+            if _edge_detail(content) or not (intent.close or intent.payoff or _room(content)):
                 continue
         delta, window = self_review.edit(option.answer(witness, "Preview"), controls, frames, tl, n)
         candidate = timeline.normalize({**tl, **delta})

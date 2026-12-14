@@ -110,8 +110,12 @@ def title_options(n, intent):
         for span in spans:
             if 0 <= span[0] < span[1] <= duration:
                 options.append(Option("time", "t1", span))
-    if not options and "place" not in intent.locked and .31 < y < .69:
-        options = [Option("place", "t1", (.5, y)) for y in (.18, .8)]
+    if not options and "place" not in intent.locked:
+        if .31 < y < .69:
+            options = [Option("place", "t1", (.5, dest)) for dest in (.18, .8)]
+        elif .4 <= x <= .6 and .1 <= y <= .9:
+            # For a title already above or below the subject, keep its height.
+            options = [Option("place", "t1", (dest, y)) for dest in (.32, .68)]
     return options
 
 
@@ -135,7 +139,7 @@ def shot_options(n, intent):
                 if max(z0, z1) < 1.12:
                     continue
                 zoom = (1., 1.)
-            elif intent.close or intent.payoff and i == len(n["video"]) - 1:
+            elif intent.close or (intent.payoff and i == len(n["video"]) - 1 and z0 == z1 == 1):
                 if z1 < z0 or z1 > 1.21:
                     continue
                 zoom = (z0, round(min(1.33, z1 + (.19 if intent.close else .14)), 3))

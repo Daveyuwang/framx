@@ -49,6 +49,12 @@ class Brief(unittest.TestCase):
             self.assertNotIn("time", [o.move for o in intent.options(n, intent.read(brief))])
         self.assertEqual(intent.options(n, intent.read("Opening, wide", targeted=False))[0].values, (4, 6))
 
+    def test_lateral_move_obeys_vertical_controls(self):
+        n = scene()
+        for y in (.095, .096, .901, .905):
+            n["overlays"][0].update(position=[.5, y], end=2)
+            self.assertFalse(intent.title_options(n, intent.read("Portrait")))
+
     def test_avoid_risky_or_unsupported_material(self):
         n = scene()
         for bad in ({"duration": 21}, {"fps": "2"}, {"video": []}, {"audio": [{"role": "voice"}]}, {"filters": "negate"},
@@ -63,6 +69,8 @@ class Brief(unittest.TestCase):
         n = dict(scene(), overlays=[])
         first = n["video"][0]
         self.assertEqual(intent.options(n, intent.read("Intimate portrait"))[0].values, (.55, .45, 1, 1.19))
+        first.update(zoom=[1, 1.06])
+        self.assertFalse(intent.options(n, intent.read("A strong finish")))
         first.update(zoom=[1, 1.22])
         self.assertFalse(intent.options(n, intent.read("portrait")))
         self.assertEqual(intent.options(n, intent.read("远景，保留空间"))[0].values[2:], (1., 1.))
