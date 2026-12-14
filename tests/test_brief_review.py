@@ -1,3 +1,7 @@
+import contextlib
+import io
+import json
+import sys
 import threading
 import unittest.mock as mock
 
@@ -125,6 +129,23 @@ class OriginalBrief(IsolatedTestCase):
         self.assertEqual(p.run.meta["status"], "failed")
         self.assertIsNone(p.comparison)
         self.assertFalse(p.movie.exists())
+
+    def test_cli_passes_the_original_brief_without_a_second_direction(self):
+        from framx import cli
+        out = self.root / "separate.mp4"
+        args = ["framx", "self-review", str(self.out), "--agent", "codex", "--brief", self.goal, "--out", str(out), "--json"]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), mock.patch.object(sys, "argv", args), \
+                mock.patch.object(review_agent, "ask", return_value=(ballot(), dict(seconds=1))) as ask:
+            cli.main()
+        self.assertEqual(ask.call_count, 1)
+        self.assertIn(self.goal, ask.call_args.args[1])
+        self.assertEqual(json.loads(buf.getvalue())["decision"], "proposed")
+        self.assertTrue(out.exists())
+        self.assertEqual(self.original, self.out.read_bytes())
+        with mock.patch.object(sys, "argv", [*args, "--goal", "two directions"]), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cli.main()
 
     def test_standalone_copy_respects_cancellation(self):
         cancel = threading.Event()

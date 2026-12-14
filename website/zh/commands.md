@@ -27,14 +27,18 @@ framx review clip.mp4
 
 ## 让智能体对照要求审片 {#self-review}
 
+把最初的要求传给 `--brief`，无需再写修改意见。
+
 ```bash
 framx self-review clip.mp4 --agent codex --out option.mp4 \
-  --goal "最后一秒才让观众看到品牌名。" --json
+  --brief "剪一段安静的冬日片头，片名叫《初雪》。" --json
 ```
 
-`--agent` 可选 `codex` 或 `claude`。[审片](../review/#self-review)最多调用两次模型，会把抽取的画面和剪辑信息发给选定的智能体。`--out` 要填新文件名。只有返回 `proposed` 时才会另存一份可编辑的成片。没有 `candidate` 字段就继续用原片。
+`--agent` 可选 `codex` 或 `claude`。[按原始要求审片](../review/#self-review)最多发送一次要求和抽帧。要指定改法，把 `--brief` 换成 `--goal`，这时会一并发送剪辑信息，最多调用两次。两者只能选一个，限 800 个字符。
 
-用 `framx mcp --self-review` 启动服务，才会提供 `self_review` 工具。传入 `agent` 和 `goal`，并用绝对路径指定原片 `video` 和新文件 `output`。
+`--out` 要填新文件名。只有 `proposed` 会另存可编辑的版本。没有 `candidate` 字段就继续用原片。
+
+用 `framx mcp --self-review` 启动服务才会提供 `self_review` 工具。传入 `agent`，用绝对路径指定 `video` 和 `output`。获准分享抽帧后，设 `original_brief: true`，把最初的要求放进 `goal`。要传新的修改意见，省略这个开关。
 
 ## 命令与工具对照 {#tools}
 

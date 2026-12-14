@@ -138,7 +138,7 @@ export function createProposal(shell, onAccept, onDiscard) {
       player,
       h("div", { class: "compare-row navigation" }, prev, info, next),
       topics,
-      finding ? h("p", { class: "hint" }, "Timing and audio match. Watch both cuts before saving.")
+      finding ? h("p", { class: "hint" }, "Duration and audio match. Watch both cuts before saving.")
         : h("details", {}, h("summary", {}, "Request a repair"), text, repair),
       job.preference ? preferencePanel(job, job.preference) : null);
     dialog.append(job.panel);
@@ -268,7 +268,7 @@ export function createProposal(shell, onAccept, onDiscard) {
     } catch (err) { failed(job, err.message); }
   }
 
-  async function start(path, body, previous) {
+  async function start(path, body, previous, existing) {
     const job = active = { previous, draft: previous?.draft ?? !!body.draft };
     if (previous) {
       previous.player.pause();
@@ -282,7 +282,7 @@ export function createProposal(shell, onAccept, onDiscard) {
     if (!dialog.open) dialog.showModal();
     close.focus();
     try {
-      const r = await api(path, body);
+      const r = existing ? { id: existing } : await api(path, body);
       job.id = r.id;
       if (active !== job) { release(job); return; }
       job.events = new EventSource(`/api/runs/${r.id}/events`);
@@ -311,5 +311,94 @@ export function createProposal(shell, onAccept, onDiscard) {
     removeEventListener("pagehide", leave);
     dismiss();
   }
-  return { open, dialog, cleanup, accepting: () => !!active?.accepting };
+  function compare(id) {
+    if (!active) return start(null, { self_review: true }, null, id);
+  }
+  return { open, compare, dialog, cleanup, accepting: () => !!active?.accepting };
+}
+
+// Completing the first render never steals focus. Reconnect to its one review on reload.
+export function firstCutReview(canCompare, open) {
+  const node = h("section", { class: "msg first-cut-review", hidden: true, "aria-label": "First cut review" });
+  const title = h("div", { class: "who" }, icon("search"), "Self-review");
+  const status = h("p", { role: "status" });
+  const compare = h("button", { class: "small", hidden: true, onclick: () => {
+    if (!ready || !canCompare(job)) return;
+    node.hidden = true;
+    open(job.id);
+  } }, icon("film"), "Compare cuts");
+  const cancel = h("button", { class: "quiet small", onclick: async () => {
+    const previous = job;
+    cancel.disabled = true;
+    try {
+      await api(`proposals/${previous.id}/discard`, {});
+      if (job === previous) {
+        close();
+        node.hidden = true;
+      }
+    } catch (err) {
+      if (job === previous) {
+        cancel.disabled = false;
+        status.textContent = err.message;
+      }
+    }
+  } }, "Stop review");
+  node.append(title, status, h("div", { class: "inline" }, compare, cancel));
+  let job, stream, ready = false;
+
+  function close() {
+    stream?.close();
+    stream = null;
+  }
+  function refresh() {
+    if (!ready) return;
+    compare.disabled = !canCompare(job);
+    status.textContent = compare.disabled ? "This suggestion applies only to the saved first cut." : job.summary;
+  }
+  function watch(event) {
+    if (job && job.id === event.id) return;
+    close();
+    job = { ...event };
+    ready = false;
+    node.hidden = cancel.hidden = false;
+    compare.hidden = true;
+    cancel.disabled = false;
+    cancel.textContent = "Stop review";
+    if (event.skipped) {
+      cancel.hidden = true;
+      status.textContent = "The first cut could not be verified. No review started.";
+      return;
+    }
+    status.textContent = "Checking your first cut…";
+    const events = stream = new EventSource(`/api/runs/${job.id}/events`);
+    events.onmessage = ({ data }) => {
+      if (stream !== events) return;
+      const ev = JSON.parse(data);
+      if (ev.kind === "proposal") job.hasEdit = true;
+      if (ev.kind === "step" && ev.state === "running" && ev.doing) status.textContent = ev.doing;
+      if (ev.kind !== "done") return;
+      close();
+      if (ev.ok && job.hasEdit) {
+        job.summary = ev.text;
+        ready = true;
+        compare.hidden = false;
+        cancel.textContent = "Keep original";
+        refresh();
+      } else {
+        status.textContent = ev.text;
+        cancel.hidden = true;
+      }
+    };
+    events.onerror = async () => {
+      if (stream !== events || !navigator.onLine) return;
+      try { await api(`runs/${event.id}`); }
+      catch {
+        if (stream === events && navigator.onLine) {
+          close();
+          node.hidden = true;
+        }
+      }
+    };
+  }
+  return { node, watch, refresh, close };
 }

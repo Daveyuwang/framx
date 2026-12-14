@@ -228,7 +228,9 @@ def main():
                         description="Review a framx MP4. Sends the goal, shot and title details and sampled frames to "
                                     "your chosen agent in up to two calls. The original stays in place.")
     sr.add_argument("video")
-    sr.add_argument("--goal", required=True, help="what should the viewer notice or feel?")
+    direction = sr.add_mutually_exclusive_group(required=True)
+    direction.add_argument("--goal", help="review against a specific direction, up to two calls")
+    direction.add_argument("--brief", help="reuse the original request, up to one call with the brief and sampled frames")
     sr.add_argument("--agent", choices=["claude", "codex"], required=True)
     sr.add_argument("--out", required=True, help="a new MP4 to create only if the edit passes review")
     sr.add_argument("--json", action="store_true")
@@ -387,7 +389,8 @@ def main():
             print(json.dumps(inventory, indent=1) if a.json else creative.report(inventory))
         elif a.cmd == "self-review":
             from .self_review import review_copy
-            result = review_copy(a.video, a.goal, a.agent, a.out)
+            result = review_copy(a.video, a.brief if a.brief is not None else a.goal, a.agent, a.out,
+                                 original_brief=a.brief is not None)
             if a.json:
                 print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
             else:

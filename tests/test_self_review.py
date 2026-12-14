@@ -222,6 +222,12 @@ class SelfReview(IsolatedTestCase):
                                                 agent="codex", output=str(self.out)))
                 self.assertTrue(result.is_error)
                 self.assertIn("fresh", result.content[0].text)
+                result = await client.call_tool("self_review", dict(video=str(self.out), goal="Leave it unchanged",
+                                                agent="codex", output=str(self.root / "skipped.mp4"),
+                                                original_brief=True))
+                self.assertFalse(result.is_error)
+                info = json.loads(result.content[0].text)
+                self.assertEqual((info["mode"], info["calls"], info["decision"]), ("brief", 0, "kept"))
         asyncio.run(check())
 
     def test_user_constraints_apply_before_and_after_review(self):
