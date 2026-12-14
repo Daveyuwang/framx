@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.2 (unreleased)
+## 0.9.2 (2026-12-14)
 
 - In **New clip**, choose **Self-review the first cut** to check a short visual edit against your original request. The first cut stays available while the check runs. Open **Assistant → Compare cuts** to decide whether to use a suggestion.
 - Use [`--brief` or `original_brief`](docs/tools.md#self-review) for the same review from a terminal or agent. framx screens alternatives locally and sends the brief and sample frames to your chosen agent in at most one call. Ordinary edits make no review calls.
