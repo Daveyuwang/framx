@@ -78,6 +78,8 @@ Both modes use your selected `codex` or `claude` model and effort. Supply up to 
 - **`--brief`** screens one short picture edit locally. It supports cuts up to 20 seconds with at most six shots and one text layer. Dialogue, captions, transitions, overlapping graphics and custom filters can cause a skip. One call at most sends the request and up to five matched moments from the original and one or two alternatives in random order. The model has 30 seconds. A repeat in the same process can reuse the decision for ten minutes. The final render still goes through verification.
 - **`--goal`** sends a specific direction, shot and title details and up to 12 frames. A second session can compare up to six pairs of frames in random order. Both calls share a 90-second inference budget.
 
+A named title can change size, position, fade or hold time. The reviewer leaves an unboxed title with deliberate timing alone when the only gain would be larger type. A narrow crop can shift to keep the action in view. Review copies with titles may be larger because framx reserves more bits for picture detail. Compare the whole movie before adopting a change.
+
 | Result | What to do |
 | --- | --- |
 | `kept` | The agent saw no clear need for a change, or there was no suitable shot or title. Keep the original. |

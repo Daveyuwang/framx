@@ -14,7 +14,7 @@ A replay checks consistency against the published records. It cannot authenticat
 
 ## Review with the original brief
 
-The [0.9.2 comparison](../results/0.9.2/README.md) tests six ways to finish a cut from the same single request. [Recount offline, watch the cuts or run the comparison](original_brief/README.md).
+The [0.9.2 comparison](../results/0.9.2/README.md) tests an original brief, a general critique, the 0.9.1 reviewer and local edits without a vote against the same first cuts. [Recount offline, watch the cuts or run the comparison](original_brief/README.md).
 
 ## Self-review
 

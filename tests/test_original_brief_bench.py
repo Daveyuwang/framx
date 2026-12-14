@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from eval.quality.ballot import arrange, fingerprint
-from eval.quality.original_brief import archive, ballots, score, watch
+from eval.quality.original_brief import archive, ballots, recheck, score, watch
 from eval.quality.tally import tally
 from eval.quality.original_brief.films import CANYON, HERE, SOURCES, assignment, read
 
@@ -113,6 +113,18 @@ class Evidence(unittest.TestCase):
             score.validate(missing, read(HERE / "canyon.json"))
         with self.assertRaisesRegex(ValueError, "Unexpected sample"):
             score.validate(data, read(HERE / "test.json"))
+
+    def test_post_study_replay_cannot_transfer_votes_to_new_movies(self):
+        data = read(recheck.STUDY / "records.json")
+        result = read(recheck.STUDY / "current.json")
+        new = recheck.current(data, result)
+        self.assertEqual(set(watch.movies(data)) - set(watch.movies(new)), {"c13"})
+        self.assertEqual(result["scores"]["brief"]["kept"], 24)
+        self.assertEqual(result["scores"]["brief"]["win"], 12)
+        self.assertEqual(result["scores"]["brief"]["loss"], 0)
+        result["rows"]["c08-brief"]["candidate"] = "different"
+        with self.assertRaisesRegex(ValueError, "Changed proposal"):
+            recheck.current(data, result)
 
     def test_no_ballot_substitution(self):
         for change in ("missing", "wrong_goal", "order", "image", "tamper"):

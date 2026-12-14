@@ -20,6 +20,8 @@ In **Checks**, select a timestamp and play the surrounding seconds. Listen for c
 
 **Use the original brief.** For one visual clip up to 20 seconds, select **Self-review the first cut** in **New clip**. Choose Codex or Claude Code and make the clip. You can watch it right away. If a local preview shows a possible improvement, your agent gets the brief and sample frames in one call.
 
+For example, a film called *Snowfall* may open with a small title over the subject. The review can try larger type in an open part of the frame and let the picture take over after a few seconds. Check that the name stays readable and the subject stays in view.
+
 **Review an existing clip.** Open **Assistant → Self-review**. Leave the initial brief in place to run the same check. It works best on simple cuts without dialogue, captions or transitions. To direct the change, replace the goal, for example “Keep the name hidden until the last second.” This can send shot and title details and frames in up to two calls. Select **Review**.
 
 **Decide what to keep.** Open **Compare cuts** in Assistant when a suggestion is ready. Click the **Original** and **Result** timestamps to inspect the frames. Use **Play A/B** to watch the change, then **Keep original** or **Use this cut**. The background suggestion expires after 30 minutes.

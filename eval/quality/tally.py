@@ -27,7 +27,11 @@ def tally(records, checks=None):
             from .original_brief.score import RESULTS as study
             followup = study / "canyon" / "records.json"
             if followup.exists():
-                movies = brief_pairs(read(followup))
+                data = read(followup)
+                movies = brief_pairs(data)
+                if fingerprint(arms, movies) != records[0]["fingerprint"]:
+                    from .original_brief.recheck import current
+                    movies = brief_pairs(current(data, read(followup.with_name("current.json"))))
     elif review:
         from .self_review.watch import movies as reviewed
         if checks is not None or overlap:

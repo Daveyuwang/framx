@@ -77,10 +77,18 @@ if __name__ == "__main__":
     p.add_argument("target", type=Path)
     p.add_argument("--seed", type=int)
     p.add_argument("--preview", action="store_true")
-    p.add_argument("--canyon", action="store_true", help="Use the independent Grand Canyon films")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--canyon", action="store_true", help="Use the frozen Grand Canyon study")
+    group.add_argument("--current", action="store_true", help="Only show candidates retained after the safety fix")
     p.add_argument("--rebuild", type=Path, metavar="SOURCES", help="Download and verify missing footage for offline replay")
     args = p.parse_args()
-    data = read((RESULTS / "canyon" if args.canyon else RESULTS) / "records.json")
+    study = RESULTS / "canyon" if args.canyon or args.current else RESULTS
+    data = read(study / "records.json")
+    if args.current:
+        from .recheck import current
+        data = current(data, read(study / "current.json"))
+    if args.rebuild and not args.current:
+        p.error("Use --current to rebuild. See the study guide for frozen renderer revisions.")
     if args.rebuild:
         rebuild(args.root.resolve(), args.rebuild.resolve(), data)
     print(build(args.root.resolve(), args.target, seed=args.seed, preview=args.preview, records=data), "pairs")

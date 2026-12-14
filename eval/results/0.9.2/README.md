@@ -10,6 +10,12 @@ The local editor enlarged short titles, looked for open space and gave the image
 
 **What did the model add?** Local proposals alone produced the same 12 wins and two losses. The single model vote vetoed one premature cut, keeping the downward camera move to the base of the falls in c31. On the other 35 films, the two methods delivered identical files. This experiment supports the local title treatment on simple assemblies. It gives little evidence of an independent creative advantage from the model vote.
 
+## What changed after the test
+
+The reviewer now leaves an unboxed title with its own timing alone when the only change would be to enlarge it. On [offline replay](canyon/current.json) the new rule kept the original c13. The other 12 proposed files matched their earlier SHA-256 hashes, so the same votes still apply. This leaves **12 wins, no recorded losses and 24 unchanged films** on these cases, including all 24 authored originals.
+
+This rule came from inspecting the loss. The replay reuses the old judgments. It cannot stand in for a fresh test, show a gain on agent edits or guarantee that other films will avoid regressions. All performance numbers below come from the frozen live run.
+
 ## Results on new footage
 
 We fixed [36 requests](../../quality/original_brief/canyon.json) in English and Chinese before making the new cuts. Each film lasts six seconds. The [48 Grand Canyon sources](../../quality/original_brief/canyon-sources.json) come from the [National Park Service](https://www.nps.gov/grca/learn/photosmultimedia/b-roll_hd_index.htm). The [earlier Yellowstone study](initial.md) informed this implementation and is scored separately. The new author could choose title size, backing and fade as well as placement and timing. All 36 first edits rendered successfully.
