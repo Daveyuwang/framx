@@ -64,11 +64,19 @@ th,td{padding:9px 5px;font-size:13px;overflow-wrap:anywhere}
 #takes{display:flex;gap:8px;margin:12px 0 0}
 #takes button{min-width:86px}
 #takes [aria-pressed=true]{background:var(--text);color:var(--panel)}
+#browse{margin-left:auto;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--rule);border-radius:9px;min-height:40px;padding:4px 8px;max-width:38vw}
+#browse:focus-visible{outline:3px solid var(--mark);outline-offset:3px}
+.tall .stage,.square .stage{grid-template-columns:1fr 1fr;margin-inline:auto}
+.tall .stage{max-width:61vh}
+.square .stage{max-width:96vh}
+.tall video,.square video{max-height:none;object-fit:contain}
+.tall video{aspect-ratio:9/16}
+.square video{aspect-ratio:1}
 </style>
 </head>
 <body>
 <main>
-<header><b>framx</b><span id="label"></span><span id="count"></span><button id="language"></button></header>
+<header><b>framx</b><span id="label"></span><span id="count"></span><select id="browse" hidden></select><button id="language"></button></header>
 <section id="pair">
   <h1 id="brief"></h1>
   <p class="muted" id="guide"></p>
@@ -126,6 +134,7 @@ if(data.sound){
 const t=(zh,english)=>en?english:zh;
 const show=(k,s)=>{$(k).textContent=s};
 const arm=k=>({base:t("原始版","Base"),full:t("检索加增强","Full"),timing:t("仅节奏","Timing"),match:t("仅检索","Match"),
+  original:t("原片","Original"),reviewed:t("自评后","Self-review"),
   bare:t("仅 Claude Code","Claude Code alone"),framx:t("搭配 framx 0.4.0","With framx 0.4.0")})[k];
 const identity=(i,p)=>p===2?"tie":data.arms[p^data.reversed[i]];
 function state(){
@@ -144,7 +153,7 @@ function state(){
   }
   $("back").disabled=index===0;
   $("next").disabled=votes[index]===null;
-  show("next",index===data.rows.length-1?t("揭晓版本","Reveal"):t("下一组","Next pair"));
+  show("next",votes.every(v=>v!==null)?t("揭晓版本","Reveal"):t("下一组","Next pair"));
   show("hint",error?t("播放失败，请用 Chrome 或 Safari 打开。","Playback failed. Open this file in Chrome or Safari."):
     watched[index]?t("可以重播，也可以修改选择。","Replay or change your vote before revealing the versions."):
     data.sound&&played[index][active]?t("切换到另一版，看完后再选。","Switch to the other film and watch it before voting."):
@@ -156,7 +165,13 @@ function labels(){
   show("language",en?"中文":"English");
   document.title="framx | "+$("label").textContent;
   show("count",(index+1)+" / "+data.rows.length);
-  show("guide",data.sound?t("分别播放 A 和 B，听原声、看剪辑，再选更符合要求的一版。","Play A and B separately with sound. Judge which edit better serves the brief."):
+  if(data.review){
+    $("count").hidden=!reveal;
+    $("browse").hidden=reveal;
+    $("browse").setAttribute("aria-label",t("跳到另一组","Jump to a pair"));
+  }
+  show("guide",data.review?t("两版同步静音播放。看完整个动作，再判断哪版更符合上面的要求。","Watch both muted cuts in sync. Which one better delivers the intended effect?"):
+    data.sound?t("分别播放 A 和 B，听原声、看剪辑，再选更符合要求的一版。","Play A and B separately with sound. Judge which edit better serves the brief."):
     t("两版都只有 6 秒，没有声音。留意画面是否符合描述，动作是否连贯，结尾是否到位。","Two silent six-second films. Consider how each fits the brief, how the motion reads and how the ending feels."));
   show("question",t("你会交付哪一版？","Which would you deliver?"));
   show("a",t("选 A","Choose A"));show("b",t("选 B","Choose B"));show("tie",t("不分高下","Tie"));
@@ -204,6 +219,10 @@ async function toggle(){
 function load(i){
   stop();index=i;error=false;active=0;
   const row=data.rows[i];
+  if(data.review){
+    $("browse").selectedIndex=i;
+    $("pair").className=row.shape;
+  }
   show("brief",row.brief);
   videos.forEach((v,j)=>{v.src=row.reels[j];v.load()});
   progress();
@@ -223,7 +242,9 @@ function results(){
   const list=entries();
   const counts=[...data.arms,"tie"].map(k=>(arm(k)||t("平局","Ties"))+" "+list.filter(e=>e.preferred===k).length);
   show("totals",counts.join("  /  "));
-  show("scope",t("只统计你完整看过的配对。未成对的片子有 "+data.excluded+" 组。","Only pairs you watched in full count. Missing pairs: "+data.excluded+"."));
+  show("scope",data.review?t("这里只展示有修改建议的版本。另有 "+data.excluded+" 次审片保留了原片。",
+    "Only proposed changes appear here. Another "+data.excluded+" reviews kept the original."):
+    t("只统计你完整看过的配对。未成对的片子有 "+data.excluded+" 组。","Only pairs you watched in full count. Missing pairs: "+data.excluded+"."));
   show("item",t("描述","Brief"));show("pick",t("选择","Vote"));show("save",t("保存结果","Save results"));
   document.querySelector("tbody").replaceChildren(...list.map((entry,i)=>{
     const tr=document.createElement("tr");
@@ -246,9 +267,16 @@ $("language").onclick=()=>{en=!en;labels()};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
 choices.forEach(b=>{b.onclick=()=>vote(Number(b.dataset.pick))});
 $("back").onclick=()=>{if(index)load(index-1)};
+$("browse").onchange=()=>load($("browse").selectedIndex);
+if(data.review)data.rows.forEach((row,i)=>{
+  const option=new Option((i+1)+" / "+data.rows.length,String(i));
+  option.title=row.brief;
+  $("browse").add(option);
+});
 $("next").onclick=()=>{
   if(votes[index]===null)return;
-  if(index+1===votes.length)results();else load(index+1);
+  if(votes.every(v=>v!==null))results();
+  else load(index+1===votes.length?votes.indexOf(null):index+1);
   window.scrollTo(0,0);
 };
 $("save").onclick=()=>{
@@ -259,7 +287,7 @@ $("save").onclick=()=>{
   a.download="framx-votes-"+data.seed+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 };
 document.addEventListener("keydown",e=>{
-  if(reveal||e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
+  if(reveal||e.metaKey||e.ctrlKey||e.altKey||e.repeat||e.target.tagName==="SELECT")return;
   if(e.code==="Space"&&e.target.tagName!=="BUTTON"){e.preventDefault();toggle()}
   if(e.key==="1"||e.key==="2")vote(Number(e.key)-1);
   if(e.key==="0")vote(2);

@@ -12,6 +12,48 @@ Use a full checkout with the framx Python environment active. The replays below 
 
 A replay checks consistency against the published records. It cannot authenticate a remote model, restore an unrecorded attempt or recover human judgments.
 
+## Self-review
+
+[Read the 0.9.1 results](../results/0.9.1/README.md) and the [study design](self_review/protocol.md). Recount the frozen answers, reversed ballots, abstentions, technical checks and cost totals without invoking either agent.
+
+```bash
+python -m eval.quality.self_review.score
+python -m unittest tests.test_self_review_bench
+```
+
+### Watch all 18 proposed changes
+
+Use a fresh folder. The first command rebuilds six-second movies from the archived drawings and the recorded edit choices. It checks the MP4 hashes before embedding the videos in a standalone page. No model calls are needed.
+
+```bash
+out="$(mktemp -d)"
+python -m eval.quality.self_review.watch "$out/work" "$out/review.html" --rebuild
+open "$out/review.html"
+```
+
+The page shows only the 18 proposed changes. Use the menu to jump to any pair. Both videos play in sync, muted. If you want to score them, finish every pair, reveal the identities and choose **Save results**. Use a separate page for each viewer.
+
+```bash
+python -m eval.quality.self_review.watch "$out/work" "$out/second.html"
+python -m eval.quality.tally framx-votes-*.json
+```
+
+Rendering requires Node, Chrome, Playwright and the framx Python environment. If you already have the original [motion exports](#watch-the-new-shots-locally), pass `--assets /path/to/clips/exports` with `--rebuild`. The reference run used Python 3.12.16, Pillow 13.0.0, FFmpeg 9.0, Chrome 159.0.8154.58 and Playwright 1.62.1 on macOS. Differences in encoders, fonts or browser rasterization can change a file. The offline score does not depend on reproducing those bytes.
+
+### Verify ordinary editing
+
+Run `python -m eval.quality.self_review.defaults` in a full checkout. It compares the specified build (default `HEAD`) with 0.9.0. It needs local Whisper weights. For the [422-input run](../results/0.9.1/defaults.json), add `--ads prompts.json --films templates.json --exports /path/to/clips/exports` using the pinned files in [source recovery](#verify-the-local-search-and-delivery-path).
+
+### Repeat the live comparison
+
+Live runs use signed-in Codex and Claude Code and can consume model quota. The original trial used Codex CLI 0.177.4 and Claude Code 2.1.311. Use a separate checkout for each measured revision. Use a clean output directory and keep generated results separate from the published evidence.
+
+- The [original run](self_review/protocol.md) used `517078d`. Under `eval.quality.self_review`, run `films ROOT --author`, `ballots ROOT --calibrate`, `run ROOT` and `ballots ROOT --judge` as Python modules. Add `--assets DIR` when rendering sources or calibration controls from existing files. The [head-to-head ballots](self_review/comparison.md) use `direct ROOT` from the current harness.
+- The [portrait test](self_review/transfer.md) used `20561ac`. Run `transfer ROOT`, then repeat with `--live review` and `--live judge`. The [title exercise](self_review/titles.md) used `ca70912`. Run `titles ROOT --live`. Both use the pinned calibration in `records.json`, so include that file from the full checkout.
+- The [replay](../results/0.9.1/replay.json) used `transfer ROOT --live replay` against the original study directory. It requires the exact original first cuts. It makes new calls only where second-look evidence changed. The [delivery audit](../results/0.9.1/delivery.json) uses `delivery STUDY PORTRAIT TITLES --out report.json`. It substitutes recorded decisions, verifies requests and images, reopens the editable copies and runs local checks on both movies.
+
+The archived decisions are the reproducible results. New requests to a model can yield different edits, ballots and costs. The Codex logs identify the requested model and effort. The Claude votes also record the model reported by the CLI.
+
 ## Verify the local search and delivery path
 
 For a quick regression check, run `python -m eval.quality.lookup --set stress` and `python -m eval.quality.lookup --set transfer`. Add `--details` to inspect expected and returned IDs.

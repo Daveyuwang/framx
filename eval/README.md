@@ -2,6 +2,10 @@
 
 [Project home](../README.md) · [Architecture](../docs/ARCHITECTURE.md)
 
+## Does a visual review improve the cut?
+
+The [0.9.1 study](results/0.9.1/README.md) compares one general critique, a critique tied to a visible problem and a separate comparison of both cuts. It reports gains, losses, disagreements and unchanged edits separately. [Watch the full pairs or reproduce the checks](quality/README.md#self-review).
+
 ## Does a shot idea help?
 
 [Search and delivery checks](results/0.9.0/isolation.md) compare the local search with its earlier implementation and the ordinary edit with 0.8.3. They measure response time, context, retrieval misses and decoded picture and sound.
@@ -12,6 +16,7 @@ Run these checks offline from the repository root. The [reproduction guide](qual
 
 | Command | What it checks |
 | --- | --- |
+| `python -m eval.quality.self_review.score` | Verify both orders of the blind votes, decisions, protections and costs without calling a model. |
 | `python -m eval.quality.lookup --time` | Rank 24 constructed requests and skip 16 more. Compare subject matching with the full search. |
 | `python -m eval.quality.score` | Recount the new-shot comparisons, including failures, calibration and order effects. |
 | `python -m eval.quality.editorial` | Recount decisions on the 36 archived edits, grouping repeat attempts by brief. |

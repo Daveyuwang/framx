@@ -29,8 +29,12 @@ def measure(rows, exports):
 def compare(revision, ads=None, films=None, exports=None):
     from .. import retrieval, study
     from .films import ART
-    supported = study._archived(BASE, "from framx.prompts import shots;print(json.dumps(list(shots())))", {})
-    sets = retrieval.datasets(ads, films, set(supported))
+    titles = study._archived(BASE, "from framx.prompts import shots, chinese;"
+                             "print(json.dumps({k:[v.title, chinese.copybook()[k]['title']]"
+                             " for k,v in shots().items()}))", {})
+    sets = retrieval.datasets(ads, films, titles)
+    for i, lang in enumerate(("en", "zh")):
+        sets[f"titles_{lang}"] = [(pair[i], {key}) for key, pair in titles.items()]
     rows = {f"{k}-{i}": q for k, cases in sets.items() for i, (q, _) in enumerate(cases)}
     assets = {}
     if exports:

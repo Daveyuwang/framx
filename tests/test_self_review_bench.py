@@ -61,3 +61,43 @@ class VisualReviewEvidence(unittest.TestCase):
         claude = dict(input_tokens=500, cache_creation_input_tokens=900, cache_read_input_tokens=1400, output_tokens=50)
         self.assertEqual(score.usage(dict(usage=codex))["tokens"], 7260)
         self.assertEqual(score.usage(dict(usage=claude))["tokens"], 2850)
+
+    def test_final_delivery_covers_all_reviews_and_published_candidates(self):
+        data = score.read(score.RESULTS / "delivery.json")
+        changes = score.read(score.RESULTS / "replay.json")["changes"]
+        self.assertEqual(sum(map(len, data.values())), 40)
+        approved = []
+        for key, cases in data.items():
+            group = self.data if key == "study" else score.read(score.RESULTS / f"{key}.json")
+            self.assertEqual(set(cases), {name for name in group["trials"] if name.endswith("focused")})
+            for name, result in cases.items():
+                trace = group["trials"][name]
+                if key == "study":
+                    trace = dict(trace, **changes.get(name, {}))
+                self.assertEqual(result["decision"], trace["status"])
+                if result["decision"] != "proposed":
+                    self.assertNotIn("after", result)
+                    continue
+                approved.append(name)
+                self.assertEqual(result["added"], [])
+                self.assertEqual(result["before"], result["after"])
+                self.assertTrue(result["audio_packets_equal"])
+                for k, v in trace["guard"].items():
+                    self.assertEqual(result["guard"][k], v)
+        self.assertEqual(len(approved), 18)
+
+    def test_local_viewer_uses_exact_recommendations_and_keeps_goals_separate(self):
+        from eval.quality import ballot, tally
+        from eval.quality.self_review.watch import ARMS, movies
+        pairs = movies()
+        ids = list(pairs)
+        sides = ballot.arrange(ids, 10)
+        votes = [dict(case=k, display=ARMS[::-1] if s else ARMS, choice="tie", preferred="tie")
+                 for k, s in zip(ids, sides)]
+        stub = dict(version=2, arms=ARMS, seed=10, votes=votes, kind="human", overlap=False,
+                    fingerprint=ballot.fingerprint(ARMS, pairs))
+        groups = tally.tally([stub])["cases"]
+        self.assertEqual({k: len(v) for k, v in groups.items()}, dict(brief=1, note=12, titles=5))
+        votes[0]["display"] = votes[0]["display"][::-1]
+        with self.assertRaises(ValueError):
+            tally.tally([stub])

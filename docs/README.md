@@ -85,6 +85,14 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 
 **Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
 
+## Review a creative goal
+
+To check a visual idea before committing to an edit, choose **Assistant → Self-review**. Describe the effect, for example “Keep the product name a surprise until the last second.” Choose Codex or Claude Code, then **Review**. Your goal, shot and title details and up to 12 sampled frames go to that agent. The sound stays local.
+
+The agent can try one change to framing, shot order, pacing, or title placement or timing. If the edit passes local checks, a second call compares up to six pairs of frames in random order. If there’s no clear gain, framx keeps the current edit. The samples can miss action between frames.
+
+Click the **Original** and **Result** timestamps to inspect the two frames. Use **Play A/B** for the change and **Full video** for context. Choose **Use this cut** to save the result or keep your original. For a specific fix, switch to **Edit**. [Run the same review from an agent or terminal](tools.md#self-review).
+
 ## Review a proposed edit
 
 When you send a request in **Assistant**, framx compares the proposal with the saved movie. If you have unsaved edits, it renders your draft privately and uses that as the starting point. **Allow trims at either end** limits the comparison to the retained portion.

@@ -25,6 +25,17 @@ framx review clip.mp4
 
 要混剪多个文件、加图层或配乐，可以直接写 [JSON 时间线](../timeline/)。
 
+## 让智能体对照要求审片 {#self-review}
+
+```bash
+framx self-review clip.mp4 --agent codex --out option.mp4 \
+  --goal "最后一秒才让观众看到品牌名。" --json
+```
+
+`--agent` 可选 `codex` 或 `claude`。[审片](../review/#self-review)最多调用两次模型，会把抽取的画面和剪辑信息发给选定的智能体。`--out` 要填新文件名。只有返回 `proposed` 时才会另存一份可编辑的成片。没有 `candidate` 字段就继续用原片。
+
+用 `framx mcp --self-review` 启动服务，才会提供 `self_review` 工具。传入 `agent` 和 `goal`，并用绝对路径指定原片 `video` 和新文件 `output`。
+
 ## 命令与工具对照 {#tools}
 
 要让智能体自己[查拍法](../create/#prompts)，用 `framx mcp --video-prompts` 启动服务。这样才会把只读工具 `video_prompts` 加入工具列表。如果客户端支持 MCP 提示词，也可以直接选择同名提示词，手动查一次，无需开启工具。
@@ -53,6 +64,7 @@ framx review clip.mp4
 | `diff` | `diff_video` | 对比两版成片的画面和声音。 |
 | `ask-to-accept` | `ask_to_accept` | 请用户确认是否保留检查发现的问题。 |
 | `app` | `app` | 打开应用或查看当前状态。 |
+| `self-review` | `self_review` | 对照创意要求审片，最多试改一处。MCP 工具需单独开启。 |
 | `review` | `review` | 打开成片开始审片。 |
 | `adopt` | `adopt` | 登记用其他工具修改的成片。 |
 | `export` | `export` | 导出可编辑的工程。 |

@@ -25,6 +25,17 @@ framx review clip.mp4
 
 For several files, graphics or a soundtrack, use a [JSON timeline](../timeline/).
 
+## Review a film against a goal {#self-review}
+
+```bash
+framx self-review clip.mp4 --agent codex --out option.mp4 \
+  --goal "Keep the brand hidden until the last second." --json
+```
+
+Use `codex` or `claude`. [Self-review](../review/#self-review) sends frames and edit details to the agent in up to two calls. Use a new filename. Only `proposed` creates an editable copy. If there’s no `candidate`, keep the original.
+
+Start `framx mcp --self-review` to expose the optional `self_review` tool. Pass absolute paths as `video` and `output`, plus `agent` and `goal`.
+
 ## Match a command to a tool {#tools}
 
 To let an agent [search for shot ideas](../create/#prompts), start the server with `framx mcp --video-prompts`. This adds the read-only `video_prompts` tool. In clients that support MCP prompts, you can also open the `video_prompts` prompt yourself without enabling the tool.
@@ -53,6 +64,7 @@ Prefix the first column with `framx`. Append `--help` to see options for a comma
 | `diff` | `diff_video` | Compare picture and sound across two edits. |
 | `ask-to-accept` | `ask_to_accept` | Request approval for a flagged issue. |
 | `app` | `app` | Open the app or inspect its state. |
+| `self-review` | `self_review` | Compare one visual revision. The MCP tool is optional. |
 | `review` | `review` | Open a clip for review. |
 | `adopt` | `adopt` | Register an external edit. |
 | `export` | `export` | Export an editable project. |
