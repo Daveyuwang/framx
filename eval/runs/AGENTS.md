@@ -118,7 +118,7 @@ The 49 requests with usage receipts, including probes and a retry after an unrea
 
 ### Results on the eight briefs not used in development
 
-Eighteen runs per arm. Each number below comes from the file's runs; the file also holds these sums.
+Eighteen runs per arm. Each number below comes from the file's runs; the file also holds these sums. Medians use raw seconds, as in the [evaluation summary](../README.md); the file's `minutes` field rounds each run first.
 
 | | bare | 0.3.0 | 0.4.0 |
 |---|---|---|---|
@@ -127,7 +127,7 @@ Eighteen runs per arm. Each number below comes from the file's runs; the file al
 | Problems found on the files | 18 | 14 | 7 |
 | of which shown wrong on review | 15 | 9 | 5 |
 | READY with those set aside | 15 | 14 | 16 |
-| Minutes, median (range) | 16.95 (6.3–29.6) | 9.05 (2.5–21) | 10.2 (3.8–22) |
+| Minutes, median (range) | 16.94 (6.3–29.6) | 9.07 (2.5–21) | 10.18 (3.8–22) |
 | Input tokens, total | 133.2 M | 55.0 M | 65.9 M |
 | Output tokens, total | 1.68 M | 1.00 M | 1.03 M |
 | Notional price, total | $43.14 | $24.63 | $27.09 |
@@ -138,7 +138,7 @@ Eighteen runs per arm. Each number below comes from the file's runs; the file al
 
 - **Every run delivered.** All 60 clips, the development briefs' included, arrived at the asked size and length.
 - **READY, and what the check got wrong.** `check_video` found no problem in 13 of 0.4.0's 18 clips, 11 of the bare agent's and 9 of 0.3.0's. Most of its 39 findings did not hold up when looked at. All 27 caption flags on the product demo and the savings explainer were other text in the lower part of the frame, which the check reads as captions: the recorded app's interface (15), chart labels and counting numbers (6), step titles, badges and a wordmark the bare agents drew (5), and the talk's own caption inside the recorded app (1). None of the flagged words belonged to a caption of the narration. Two more were in the bare Mandarin clip: 对立项 and 寓言性, which both speech models heard as their homophones 对立向 and 预言性, and which the agent had taken from the Wikipedia article being read. With those 29 set aside, READY is 16 for 0.4.0, 15 for the bare agent and 14 for 0.3.0. Of the 10 findings left, 7 are speech that stops inside a word at a cut (two in 0.4.0's clips, four in 0.3.0's, one in a bare clip). None of the six tool-arm clips among them had that cut flagged by its agent's own check, which reads the render record. Measured in the talk's own sound against framx's word timing of the talk, none of the seven cuts falls inside a word: each comes 0 to 0.13 s after the word before it ends. Four of them, both of 0.4.0's and two of 0.3.0's, stop on quiet sound: the last 10 ms before the cut is 14 to 22 dB below the loudest 10 ms of that word and at most 6 dB above the quietest 10 ms of the pause after it. The other three stop on louder sound that the timing gives to no word: in two of 0.3.0's it is 14 and 18 dB above the pause's quietest 10 ms, and the bare clip's cut falls in a 0.22 s gap that never drops below -21.5 dBFS. Nobody listened to tell what that sound is. The remaining three findings are a caption word in a 0.3.0 hybrid short, and a picture that stands still for 11.5 s and 2.6 s of silence in two bare clips.
-- **Time and tokens.** 0.4.0 took a median of 10.2 minutes a run, against 16.95 for the bare agent and 9.05 for 0.3.0, and 65.9 M input tokens in all, against 133.2 M and 55.0 M. By each brief's median it was faster than the bare agent on 7 of the 8 briefs and used fewer tokens on 7, all but the product teaser. Against 0.3.0 it was slower on 6 and used more tokens on 6.
+- **Time and tokens.** 0.4.0 took a median of 10.18 minutes a run, against 16.94 for the bare agent and 9.07 for 0.3.0, and 65.9 M input tokens in all, against 133.2 M and 55.0 M. By each brief's median it was faster than the bare agent on 7 of the 8 briefs and used fewer tokens on 7, all but the product teaser. Against 0.3.0 it was slower on 6 and used more tokens on 6.
 - **Renders.** 0.4.0 made 66 full renders, 0.3.0 60 and the bare agent 82, a median of 4, 3 and 4 a run. Range previews, new in 0.4.0, appear in one run: three in the product teaser. 0.4.0 also asked for 17 dry runs and 0.3.0 for 18. In 17 of the 20 runs with 0.4.0, 33 render results reported changed frames. Of those, 24 covered the whole edit. Five changes in four runs covered less than a fifth of the frames. Each followed a full render call that took 6.9 to 11.9 s, below the 20 s at which framx suggests a range preview.
 - **The montages.** By the beats found in each clip's own sound, the bare agent put 81 of 82 cuts within 35 ms of a beat, 0.3.0 71 of 75 and 0.4.0 69 of 84. Fourteen of 0.4.0's misses are one clip, where that beat tracker, on the 30 s of the song the clip uses, put every beat half a beat (0.24 s) after the grid that framx's music tool finds on the whole song. The agent cut to the whole song's grid, and all 20 cuts of its render lie within 0.021 s of it. In a blind comparison of two click tracks over 20 s of that passage, one listener picked the clip tracker’s grid. The cuts in that passage land about half a beat off that grid.
 - **The savings explainer.** All nine clips showed both totals, about 398,000 and 185,000, to within 2%, as OCR read the frames.
