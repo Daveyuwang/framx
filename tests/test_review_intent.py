@@ -66,6 +66,8 @@ class Brief(unittest.TestCase):
         self.assertGreater(new["size"], title["size"])
         self.assertEqual(n, before)
         title.update(text="Glacier", start=.8, end=4.2, position=[.5, .2], size=.07)
+        self.assertFalse(intent.title_options(n, intent.read("A teaser called Glacier")))
+        title.update(background="#101010BF")
         one, = intent.options(n, intent.read("A teaser called Glacier"))
         self.assertEqual((one.move, one.values[:2]), ("title", (.8, 4.2)))
         for goal in ("A film called Glacier, with a small title.", "Keep the title for Glacier.",
@@ -83,6 +85,15 @@ class Brief(unittest.TestCase):
         # Even a plausible local suggestion is outside the schema for model-supplied controls.
         with self.assertRaises(ValueError):
             self_review.edit(one.answer(80, "Visible"), controls, frames, n, n)
+
+    def test_existing_unboxed_title_is_not_enlarged_for_style_alone(self):
+        n = scene()
+        for size in (.055, .075, .095):
+            for pos in ("center", [.5, .7]):
+                n["overlays"][0].update(start=1.2, end=4.8, fade=.5, text="风雪", position=pos, size=size)
+                self.assertFalse(intent.title_options(n, intent.read("剪个叫《风雪》的冬日片头")))
+        n["overlays"][0].update(start=0, end=6)
+        self.assertEqual(intent.title_options(n, intent.read("片名叫《风雪》"))[0].move, "title")
 
     def test_lateral_move_obeys_vertical_controls(self):
         n = scene()

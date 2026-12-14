@@ -113,6 +113,9 @@ def named_title(n, intent, x, y):
             start = round(end - length, 3)
         else:
             end = round(start + length, 3)
+    # A larger font alone is a style preference. Preserve a deliberately timed, unboxed title.
+    if not o.get("background") and (start, end) == (o["start"], o["end"]):
+        return []
     return [Option("title", "t1", (start, end, size, fade, x, y))]
 
 
