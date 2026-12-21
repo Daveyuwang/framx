@@ -691,18 +691,19 @@ def music(
     return text
 
 
-@tool(annotations=ToolAnnotations(idempotentHint=True))
+@tool(annotations=ToolAnnotations(idempotentHint=False))
 def narrate(
     text: Annotated[str, Field(description="the narration script, in sentences; a blank line starts a new paragraph, with a longer breath")],
     output: Annotated[str, Field(description="absolute path of the .wav file to write, next to the video you are making")],
-    voice: Annotated[str | None, Field(description="a voice installed on this Mac, such as Samantha or Daniel; in any language the Mac has (French, Spanish, Mandarin and more); leave out for a voice of the text's language")] = None,
-    speed: Annotated[float, Field(description="1 is the voice's normal pace; 0.6 to 1.6")] = 1.0,
+    voice: Annotated[str | None, Field(description="Mac voice name, Piper speaker number or ElevenLabs voice ID")] = None,
+    speed: Annotated[float, Field(description="0.6 to 1.6")] = 1.0,
+    provider: Literal["say", "piper", "elevenlabs"] | None = None,
 ) -> str:
-    """Speak a script you wrote with a voice on this Mac, for a narrated cut: writes one sound file and says
-    when each sentence starts and ends in it, so you can lay pictures under the lines. Use the same voice for
-    every part of one video. Then place the file in a timeline's audio with "role": "voice"."""
+    """Read a script to WAV and return sentence times. Uses a local voice by default.
+    Ask before using elevenlabs, which sends the script and costs money. Keep the .made.json and
+    disclose synthetic speech. Place the WAV on an audio track with role voice."""
     from . import voice as v
-    return v.report(v.narrate(text, output, voice, speed))
+    return v.report(v.narrate(text, output, voice, speed, provider=provider))
 
 
 @tool(annotations=READ)
@@ -1351,7 +1352,7 @@ async def generate(
     size: str | None = None,
     transparent: bool = False,
     references: list[str] | None = None,
-    seconds: int = 5,
+    seconds: int | None = None,
     ratio: str | None = None,
     draft: bool = False,
     from_draft: str | None = None,

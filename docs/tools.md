@@ -247,7 +247,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `plan_cuts` | `plan` | Move speech cuts clear of spoken words, fit the target length, and report an opening that points back to something said before the clip (English and Chinese). |
 | `snap` | `snap` | Move times to a beat, bar, shot change or pause. |
 | `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
-| `narrate` | `narrate` | Speak a script using a Mac voice and return sentence times. |
+| `narrate` | `narrate` | Create local WAV, sentence times and a provenance record. [Voice settings](setup.md#narration) cover macOS, local Piper and explicit paid speech. |
 | `generate` | `generate` | Make a picture or short shot with a [configured generation service](setup.md#image-and-video-generation). `references` (`--references`) keeps the subject or look of other pictures, `image` and `last_image` (`--image`, `--last-image`) set a shot's first and last frames, and `audio` (`--audio`) gives a shot sound made with it. |
 | `render` | `render` or `timeline` | Assemble a single source from a cut list or render a full JSON timeline. A dry run reports what would play, and `preview_frames` renders a range of output frames (`framx timeline --dry-run` and `--preview-frames`). A render or dry run to a file framx rendered before names the frames that may differ from it. |
 | `diff_video` | `diff` | Compare two local movies and optionally verify explicit rules. |

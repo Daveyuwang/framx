@@ -1183,7 +1183,7 @@
   "settings.and": " and ",
   "settings.createImagesAndShortVideoShots": "Create images and short video shots.",
   "settings.eachMaterialFolderAllowsImagesAnd": "Each material folder allows {0} images and {1} seconds of video. Daily limits are {2} images and {3} seconds of video. Drafts count toward these limits. Your account balance may limit usage further.",
-  "settings.framxGenApiKeyRequiredFramx": "FRAMX_GEN_API_KEY (required), FRAMX_GEN_LIMIT (optional)",
+  "settings.framxGenApiKeyRequiredFramx": "FRAMX_GEN_PROVIDER (ark, openai, vertex), FRAMX_GEN_API_KEY, FRAMX_GEN_LIMIT",
   "settings.storage": "Storage",
   "settings.newClips": "New clips",
   "settings.preferencesAndReviews": "Preferences and reviews",
@@ -1386,5 +1386,9 @@
   "layers.cleanPreview": "Use Preview changes to hear noise reduction and more even speech. Music tracks keep their tone.",
   "clips.stabilize": "Stabilize clip",
   "clips.stabilized": "Stabilized",
-  "clips.previewStabilize": "Save and render to see the change in motion."
+  "clips.previewStabilize": "Save and render to see the change in motion.",
+  "settings.imagesOnly": "Up to {0} images per folder and {1} per day. Video generation is unavailable with this provider.",
+  "settings.voiceProvider": "Cloud narration",
+  "settings.localByDefault": "Narration stays local unless you request ElevenLabs.",
+  "settings.voiceCosts": "ElevenLabs receives the script and charges for speech. Limits are {0} characters per folder and {1} per day."
 }

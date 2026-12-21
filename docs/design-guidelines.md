@@ -163,6 +163,8 @@ Use the same sidebar and content widths as Memory. Jump to **Appearance**, **Age
 
 Put the default agent and its permissions above readiness rows. Preserve permission choices on theme changes. Show access implications before the next run. Disclose versions, paths and setup details on demand. Keep a text label beside each status indicator. Show the model and reasoning effort in the closed row. On expansion replace that summary with two labelled native selectors and **Add model…**. Keep setup problems visible. Put the account, exact model ID, version and executable in **Connection details**. Confirm a save in the row. Failed saves restore the last saved choice and keep unfinished custom IDs. Status checks must leave the controls usable.
 
+In **Cloud services**, show the configured models and only the limits each service uses. Separate local narration from paid speech. Explain what leaves the device, and keep credentials out of the page.
+
 ## Memory
 
 Use a section list beside a single working area. At 900px and below, put navigation above the content. Lead with saved choices and keep metrics in Activity. The empty Saved view explains that the agent can learn from reviews and links to existing suggestions. **Add rule** opens the optional manual form. Cancel or Escape returns focus to the button. Never populate a real profile with sample preferences.

@@ -136,11 +136,21 @@ Set `FRAMX_GEN_API_KEY` to enable the agent’s `generate` tool. The tested prov
 
 | Variable | Default or purpose |
 | --- | --- |
+| `FRAMX_GEN_PROVIDER` | `ark` by default. Also accepts `openai` or `vertex`. |
 | `FRAMX_GEN_BASE_URL` | `https://ark.cn-beijing.volces.com/api/v3` |
 | `FRAMX_GEN_IMAGE_MODEL` | `doubao-seedream-5-5-261028` |
 | `FRAMX_GEN_VIDEO_MODEL` | `doubao-seedance-2-5-260628` |
-| `FRAMX_GEN_LIMIT` | `images=8,video_seconds=15,daily_images=30,daily_video_seconds=60` |
+| `FRAMX_GEN_LIMIT` | `images=8,video_seconds=15,voice_chars=1800,daily_images=30,daily_video_seconds=60,daily_voice_chars=6000` |
 | `FRAMX_GEN_EXTRA` | JSON with further `image` and `video` request options, not the fields `generate` sets itself |
+
+**Other providers.** Clear any previous model, base URL, key and extra options before switching. Use a dedicated key or bearer token for the selected service. `FRAMX_GEN_BASE_URL` and `FRAMX_GEN_EXTRA` are specific to the Ark adapter. Changing provider keeps the same local and daily counters. Check the provider's terms and pricing before sending any prompts or frames.
+
+| Provider | Supported input and output |
+| --- | --- |
+| `openai` | [Image API](https://developers.openai.com/api/docs/guides/image-generation) with a text prompt. Defaults to `gpt-image-2.5-flare`. Choose auto, square 1024, 1536×1024 or 1024×1536. Supports transparent PNG. |
+| `vertex` | Set `FRAMX_GEN_PROJECT` and use a Google Cloud access token in `FRAMX_GEN_API_KEY`. `FRAMX_GEN_REGION` defaults to `us-central1`. [Imagen](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/image/generate-images) takes a prompt and an aspect ratio as `size`. [Veo](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-an-image) takes a prompt and optional PNG or JPEG first frame. Choose 16:9 or 9:16 and 4, 6 or 8 seconds. Use 8 seconds for 1080p. |
+
+The Vertex defaults are `imagen-4.0-generate-001` and `veo-3.1-generate-001`. To resume a submitted shot, keep the same folder, project and region. Pass the full operation name to `--task`. An interrupted submission without an operation name stays counted. Reconcile it with the provider before making further requests. The OpenAI and Vertex adapters have offline contract tests only.
 
 framx knows what each current Ark picture and video model takes, such as the number of references, the sizes, lengths and resolutions, and drafts. It refuses a request the model cannot take before counting or sending anything. A model it does not know gets the request as asked, with a note that framx could not check it.
 
@@ -149,3 +159,17 @@ The limits count pictures and video seconds per material folder and per day. Dra
 Ark offers no way to send a request twice safely, so a shot request that gets no reply stays counted. Before framx sends another shot for that folder, it looks in Ark’s free task list for a task it did not start, from around that time and with the same length, resolution, sound and shape (for a final shot, made from the same draft). It takes over a single match and names several for the agent to choose from. If none appears within ten minutes, the seconds come back. A picture request that gets no reply also stays counted, since Ark may have charged for it.
 
 Generated assets go in the clip’s material folder. Each has a `.made.json` record with its prompt, model, input pictures and their roles, usage and terms, and for a shot whether it has sound. The editor displays provenance and exports list AI-generated material. Proposal-only runs in the app have generation disabled. [Generation benchmark](../eval/runs/AGENTS.md#with-a-generator-for-pictures-and-shots)
+
+### Narration
+
+```sh
+framx narrate 'The first line. Then a pause.' voice.wav
+```
+
+The default voice runs on macOS with `say`. The WAV and `voice.wav.made.json` include the audio and a local record with voice, model, sentence times and script. Keep the record with your assets. Disclose synthetic speech on delivery.
+
+- For [Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md), point `FRAMX_VOICE_MODEL` to an installed `.onnx` file with its adjacent `.onnx.json`. Select `--provider piper` or set `FRAMX_VOICE_PROVIDER=piper`. Set `FRAMX_PIPER_BIN` if the command is outside your PATH. Use `--voice` for a numeric speaker ID. framx downloads nothing.
+- [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) charges for speech and receives each sentence. Configure `FRAMX_VOICE_PROVIDER=elevenlabs`, `FRAMX_VOICE_API_KEY` and `FRAMX_VOICE_ID`. The model defaults to `eleven_multilingual_v2`. Select `--provider elevenlabs` or MCP `provider="elevenlabs"` on the specific request. Other requests stay local.
+- The cloud ledger reserves the characters of the whole script first. Unsent lines and known rejections return to the allowance. An ambiguous timeout keeps the attempted line counted. The provider determines the actual cost. Inspect usage before retrying.
+
+macOS narration was tested on a local machine. Tests for Piper and ElevenLabs use a simulated command and intercepted HTTP replies respectively.

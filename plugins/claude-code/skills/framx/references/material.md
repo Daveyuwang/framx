@@ -34,7 +34,13 @@ For a shot rendered from an external 3D or graphics project, add an optional `"s
 - **Inspection and render reports:** `media` groups numbered PNG or WebP frames into one sequence entry per pattern (keeping independent numbered stills separate), shows missing frame counts on gaps, reads sequence `fps` and duration from `shot`, and appends shot id, take, stage and freshness (`fresh`, `incomplete` or `stale`) for both sequences and linked movies. In turn, dry runs, `preview_frames` runs and full renders print marks and next-step notes for preview takes, frames changed on disk, modified `inputs` (with `rebuild`), playback outside `frames`, trimmed `protect` ranges and `timing` marks that shifted from the previous render; however, a full render clears `frames_changed` once it encodes the current files on disk.
 - **Checks, export and history:** `check_video` adds a `shots:` measurement line and raises `shot_stale` (tier `never`, cannot be accepted: files changed on disk after rendering), plus three clip-tier findings acceptable in the app: `shot_preview`, `shot_source_changed` (printing `rebuild`) and `shot_timing`. Finally, `export` stores `id`, `take`, `stage`, optional `project` and `timing` in `.otio` clip `framx` metadata with warnings for preview, stale or timing issues, whereas version history saves sequence identities and shot snapshots so `revert` warns if frames or linked media changed on disk.
 
+## Narration
+
+Use `narrate` with a new WAV path. Its default voice is local (macOS or configured Piper). Read the returned sentence spans to time pictures. Only with explicit approval for paid speech and sending the script, select `provider="elevenlabs"` on a configured machine. Retain the `.made.json` and disclose the synthetic voice.
+
 ## Optional `generate` tool
+
+Ask before spending or sending material. Check which provider is configured without printing keys. OpenAI supports text-to-picture. Vertex supports Imagen pictures and Veo shots (4, 6 or 8 seconds, 16:9 or 9:16, optional first image). Keep a returned operation name to fetch the same shot. Ark supports the draft workflow below.
 
 - When the user has set up a generator (`FRAMX_GEN_API_KEY`), the `generate` tool makes a picture or short video shot directly into the `material` folder and writes `<file>.made.json` itself. The record lists each input picture with its role and says whether a shot has sound.
 - Every call counts against a per-folder and daily limit in pictures and seconds of video, drafts included. A request the model cannot take is refused before anything is counted, and the message says what the model takes.

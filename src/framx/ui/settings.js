@@ -362,16 +362,21 @@ export async function settings(target, isCurrent, agentId) {
         tx("settings.allowsCommandsDownloadsFileChangesAnd"))),
     h("div", { class: "setup-head" }, h("h3", {}, tx("settings.agentStatus")), refresh),
     agents);
-  const c = d.cloud, g = d.generator || {}, lim = g.limits || {};
+  const c = d.cloud, g = d.generator || {}, lim = g.limits || {}, speech = d.voice_cloud || {};
+  const mediaModels = [g.image_model, g.video_model].filter(Boolean).join(tx("settings.and"));
   section("cloud", tx("settings.cloudServices"), h("div", { class: "setup-list" },
     serviceRow("waveform", tx("settings.cloudListener"), c,
       c.configured ? c.model + tx("settings.on") + c.host : tx("settings.optionalSecondCheckForUnclearSpeech"),
       tx("settings.whenLocalTranscriptsDisagreeFramxSends"),
       "FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY, FRAMX_CLOUD_MODEL"),
     serviceRow("film", tx("settings.generator"), g,
-      g.configured ? g.image_model + tx("settings.and") + g.video_model + tx("settings.on") + g.host : tx("settings.createImagesAndShortVideoShots"),
-      tx("settings.eachMaterialFolderAllowsImagesAnd", lim.images, lim.video_seconds, lim.daily_images, lim.daily_video_seconds),
-      tx("settings.framxGenApiKeyRequiredFramx"))));
+      g.configured ? mediaModels + tx("settings.on") + g.host : tx("settings.createImagesAndShortVideoShots"),
+      g.configured && !g.video_model ? tx("settings.imagesOnly", lim.images, lim.daily_images)
+        : tx("settings.eachMaterialFolderAllowsImagesAnd", lim.images, lim.video_seconds, lim.daily_images, lim.daily_video_seconds),
+      tx("settings.framxGenApiKeyRequiredFramx")),
+    serviceRow("waveform", tx("settings.voiceProvider"), speech, tx("settings.localByDefault"),
+      tx("settings.voiceCosts", speech.chars, speech.daily),
+      "FRAMX_VOICE_PROVIDER=elevenlabs, FRAMX_VOICE_API_KEY, FRAMX_VOICE_ID")));
   section("storage", tx("settings.storage"),
     h("div", { class: "setup-list folders" }, [[tx("settings.newClips"), d.settings.clips], [tx("settings.preferencesAndReviews"), d.data],
       [tx("settings.transcriptsAndRenders"), d.cache]].map(([label, path], i) =>

@@ -1183,7 +1183,7 @@
   "settings.and": "和",
   "settings.createImagesAndShortVideoShots": "制作图片和视频短镜头。",
   "settings.eachMaterialFolderAllowsImagesAnd": "每个素材文件夹最多生成 {0} 张图片和 {1} 秒视频。每天上限为 {2} 张图片和 {3} 秒视频。草稿也计入用量。实际可用量还取决于账号余额。",
-  "settings.framxGenApiKeyRequiredFramx": "FRAMX_GEN_API_KEY（必填），FRAMX_GEN_LIMIT（可选）",
+  "settings.framxGenApiKeyRequiredFramx": "FRAMX_GEN_PROVIDER（ark、openai 或 vertex）、FRAMX_GEN_API_KEY、FRAMX_GEN_LIMIT",
   "settings.storage": "存储",
   "settings.newClips": "新短片",
   "settings.preferencesAndReviews": "偏好和审片记录",
@@ -1386,5 +1386,9 @@
   "layers.cleanPreview": "使用「预览改动」试听降噪和人声均衡效果。音乐轨保留原音色。",
   "clips.stabilize": "画面防抖",
   "clips.stabilized": "已防抖",
-  "clips.previewStabilize": "保存并渲染后查看运动变化。"
+  "clips.previewStabilize": "保存并渲染后查看运动变化。",
+  "settings.imagesOnly": "每个文件夹最多 {0} 张图，每天最多 {1} 张图。此服务不提供视频生成。",
+  "settings.voiceProvider": "云端配音",
+  "settings.localByDefault": "默认使用本地配音，指定 ElevenLabs 时才会联网。",
+  "settings.voiceCosts": "ElevenLabs 会收到配音文稿并收费。每个文件夹限 {0} 个字符，每天限 {1} 个字符。"
 }

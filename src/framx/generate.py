@@ -6,7 +6,7 @@ FRAMX_GEN_IMAGE_MODEL and FRAMX_GEN_VIDEO_MODEL point elsewhere, and FRAMX_GEN_E
 lands in the folder with its own .made.json.
 
 A request is checked against what its model takes (PICTURE_MODELS, VIDEO_MODELS) before anything is counted or sent.
-Spending is capped in pictures and seconds of video, not money (FRAMX_GEN_LIMIT, such as
+The ledger counts images, seconds of video and cloud narration characters (FRAMX_GEN_LIMIT, such as
 "images=8,video_seconds=15,daily_images=30,daily_video_seconds=60"): per material folder in its .gen-usage.json,
 and per day across folders in framx's data folder. A request takes its share before it is sent and gives it back
 when the provider's reply says nothing was made, so calls made at once cannot pass the cap together. Drafts count
@@ -16,22 +16,25 @@ until it has found the task in the provider's list, or seen none there for ten m
 the real limit; these books guard against spending by mistake, not against an agent that deletes them."""
 import base64
 import fcntl
+import hashlib
 import json
+import math
 import os
 import re
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 import httpx
 
-from . import feedback
+from . import feedback, media_providers
 from .records import ai as ai, made as made, made_note as made_note, made_path as made_path, provenance as provenance
 
 ARK = "https://ark.cn-beijing.volces.com/api/v3"
 MODELS = {"image": "doubao-seedream-5-5-261028", "video": "doubao-seedance-2-5-260628"}
-LIMITS = {"images": 8, "video_seconds": 15, "daily_images": 30, "daily_video_seconds": 60}
+LIMITS = {"images": 8, "video_seconds": 15, "voice_chars": 1800,
+          "daily_images": 30, "daily_video_seconds": 60, "daily_voice_chars": 6000}
 WAIT = 300      # seconds a call waits for a video before handing back its task id
 POLL = 5
 DONE = ("succeeded", "failed", "expired", "cancelled")
@@ -77,9 +80,9 @@ INPUT = {"picture": {"sides": (15, None), "aspect": (1 / 16, 16), "pixels": 36_0
 PICTURE_MB, REQUEST_MB = 30, 64  # a picture for a picture up to 30 MB, for a shot under 30 MB; a shot request up to 64 MB
 # Request fields framx sets from generate's own parameters, checks and counts by: FRAMX_GEN_EXTRA may not change them.
 MANAGED = {"image": ("model", "prompt", "image", "size", "output_format", "background", "stream",
-                     "sequential_image_generation", "sequential_image_generation_options", "layer_decomposition",
+                     "n", "sampleCount", "sequential_image_generation", "sequential_image_generation_options", "layer_decomposition",
                      "layer_decomposition_options"),
-           "video": ("model", "content", "duration", "resolution", "ratio", "draft", "generate_audio", "output_format")}
+           "video": ("model", "content", "n", "sampleCount", "duration", "resolution", "ratio", "draft", "generate_audio", "output_format")}
 ROLES = {"image": "first_frame", "last_image": "last_frame", "references": "reference"}
 EARLY, LATE, GIVE_UP = 5, 180, 600  # a listed task created from 5 s before a shot request that got no reply was sent
 #                                     to 3 minutes after framx saw no reply (or first looked, when the process that sent
@@ -100,7 +103,6 @@ def config() -> dict | None:
     key = os.environ.get("FRAMX_GEN_API_KEY", "").strip()
     if not key:
         return None
-    base = (os.environ.get("FRAMX_GEN_BASE_URL") or ARK).strip().rstrip("/")
     try:
         extra = json.loads(os.environ.get("FRAMX_GEN_EXTRA") or "{}")
     except ValueError as e:
@@ -112,23 +114,28 @@ def config() -> dict | None:
         if clash:
             raise ValueError(f"FRAMX_GEN_EXTRA: the {kind} options {', '.join(clash)} come from generate's own parameters, "
                              "which framx checks and counts: remove them")
-    limits = dict(LIMITS)
+    return {**media_providers.configure(ARK, MODELS, extra), "key": key, "extra": extra, "limits": limits()}
+
+
+def limits():
+    result = dict(LIMITS)
     for part in filter(None, (x.strip() for x in (os.environ.get("FRAMX_GEN_LIMIT") or "").split(","))):
         k, _, v = part.partition("=")
         if k.strip() not in LIMITS:
             raise ValueError(f"FRAMX_GEN_LIMIT: {k.strip()!r} is not one of {', '.join(LIMITS)}")
         try:
-            limits[k.strip()] = max(0.0, float(v))
+            value = float(v)
+            if not math.isfinite(value) or value < 0:
+                raise ValueError
+            result[k.strip()] = value
         except ValueError:
             raise ValueError(f"FRAMX_GEN_LIMIT: {part!r}: give a number, as in images=8") from None
-    return {"base": base, "key": key, "host": urlparse(base).hostname, "extra": extra, "limits": limits,
-            "image_model": os.environ.get("FRAMX_GEN_IMAGE_MODEL") or MODELS["image"],
-            "video_model": os.environ.get("FRAMX_GEN_VIDEO_MODEL") or MODELS["video"]}
+    return result
 
 
 def describe(cfg: dict) -> dict:
     """What the app's Settings shows: never the key."""
-    return {k: cfg[k] for k in ("host", "image_model", "video_model", "limits")}
+    return {k: cfg[k] for k in ("host", "image_model", "video_model", "limits", "provider")}
 
 
 # --- the books ---
@@ -136,16 +143,30 @@ def describe(cfg: dict) -> dict:
 def _read(path: Path) -> dict:
     try:
         got = json.loads(path.read_text())
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
+        if not isinstance(got, dict):
+            raise ValueError
+        return got
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        raise ValueError(f"Cannot verify generator use in {path.name}. Restore the usage record first.") from None
+
+
+def _totals(own, day):
+    result = {}
+    for key in LIMITS:
+        book = day if key.startswith("daily_") else own
+        value = book.get(key.removeprefix("daily_"), 0) if isinstance(book, dict) else None
+        if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"Invalid {key} in the generator usage record. Restore it before continuing.")
+        result[key] = value
+    return result
 
 
 def usage(folder: Path, cfg: dict) -> dict:
     """What has been used against each limit."""
     own, day = _read(folder / LEDGER), _read(feedback.data_dir() / "gen-usage.json").get(time.strftime("%Y-%m-%d"), {})
-    return {"images": own.get("images", 0), "video_seconds": own.get("video_seconds", 0),
-            "daily_images": day.get("images", 0), "daily_video_seconds": day.get("video_seconds", 0)}
+    return _totals(own, day)
 
 
 def left(folder: Path, cfg: dict) -> str:
@@ -155,24 +176,24 @@ def left(folder: Path, cfg: dict) -> str:
 
 
 def _book(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None,
-          pending: dict | None = None, at: float | None = None):
+          pending: dict | None = None, at: float | None = None, *, voice_chars=0):
     """Add (or, negative, give back) to both books under framx's lock; with cfg, refuse what would pass a limit."""
     with feedback.locked():
-        _book_held(folder, images, seconds, cfg, task, pending, at)
+        _book_held(folder, images, seconds, cfg, task, pending, at, voice_chars=voice_chars)
 
 
 def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None,
-               pending: dict | None = None, at: float | None = None):
+               pending: dict | None = None, at: float | None = None, *, voice_chars=0):
     """_book for a caller that already holds framx's lock (it does not nest). A task is also noted in framx's data
     folder as one this Mac started. pending is the folder's shot request whose outcome is not known yet: an entry to
     keep, or {} once it is settled. at is when a share was taken: that day's book takes it and gets it back."""
     own_path, day_path = folder / LEDGER, feedback.data_dir() / "gen-usage.json"
     own, days = _read(own_path), _read(day_path)
     day = days.setdefault(time.strftime("%Y-%m-%d", time.localtime(at)) if at else time.strftime("%Y-%m-%d"), {})
+    used = _totals(own, day)
     if cfg:
-        want = {"images": images, "video_seconds": seconds, "daily_images": images, "daily_video_seconds": seconds}
-        used = {"images": own.get("images", 0), "video_seconds": own.get("video_seconds", 0),
-                "daily_images": day.get("images", 0), "daily_video_seconds": day.get("video_seconds", 0)}
+        units = {"images": images, "video_seconds": seconds, "voice_chars": voice_chars}
+        want = {key: units[key.removeprefix("daily_")] for key in LIMITS}
         over = [k for k, v in want.items() if v > 0 and used[k] + v > cfg["limits"][k] + 1e-9]
         if over:
             raise ValueError("over the generator's limit (FRAMX_GEN_LIMIT): " + "; ".join(
@@ -181,6 +202,8 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
     for book in (own, day):
         book["images"] = max(0, book.get("images", 0) + images)
         book["video_seconds"] = max(0, book.get("video_seconds", 0) + seconds)
+        if voice_chars:
+            book["voice_chars"] = max(0, book.get("voice_chars", 0) + voice_chars)
     if task:
         own.setdefault("tasks", {})[task["id"]] = {**own.get("tasks", {}).get(task["id"], {}), **task}
     if pending is not None:
@@ -198,6 +221,11 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
     folder.mkdir(parents=True, exist_ok=True)
     feedback._write(own_path, own)
     feedback._write(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
+
+
+def book_voice(folder, count, at):
+    """Reserve a cloud script before sending, or refund unsent characters on its original day."""
+    _book(folder, 0, 0, {"limits": limits()} if count > 0 else None, at=at, voice_chars=count)
 
 
 def _task(folder: Path, task_id: str) -> dict | None:
@@ -278,6 +306,20 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
     pend = own.get("pending")
     if not pend:
         return None, None, False
+    backend = media_providers.adapter(cfg)
+    _same_service(backend, cfg, pend)
+    if not backend.lists_jobs:
+        if not pick:
+            return None, ("A Vertex request may already be running. Its seconds stay counted. "
+                          "Supply the full operation name as task to recover it. Do not submit it twice."), True
+        if not backend.task_id({"name": pick}, pend["model"]):
+            raise ValueError("Use the operation name returned by this project's video request.")
+        if pick in _read(feedback.data_dir() / KNOWN):
+            raise ValueError("This operation is already booked. Check the original folder.")
+        # A mistyped or missing operation must not clear the unresolved reservation.
+        backend.poll(_call, cfg, pend["model"], pick)
+        _book(folder, 0, 0, None, {**pend, "id":pick, "status":"submitted", "submitted":pend["sent"]}, pending={})
+        return pick, "Recovered the reserved video request.", False
     sent, at = pend["sent"], _clock(pend["sent"])
     last = pend.get("failed")  # when framx saw no reply
     if not last:  # the process that sent it stopped before it saw one (it held _sending till then), so by now
@@ -384,6 +426,17 @@ def _record(path: Path, rec: dict):
                                       "made_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
 
 
+def _service(cfg):
+    # A configured gateway URL may contain private routing information.
+    return hashlib.sha256(cfg["base"].encode()).hexdigest()
+
+
+def _same_service(backend, cfg, entry):
+    if (entry.get("provider", "ark") != backend.name or
+            (entry.get("service") and entry["service"] != _service(cfg))):
+        raise ValueError("The task belongs to a different provider or project. Restore its original configuration.")
+
+
 def _unchecked(model: str) -> str:
     return f"framx does not know {model}, so it sent the request as asked, without checking what that model takes"
 
@@ -478,18 +531,23 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
     body = {"model": model, "prompt": prompt, "watermark": False, **({"size": size} if size else {}),
             **({"image": urls[0] if len(urls) == 1 else urls} if urls else {}),
             **({"output_format": "png", "background": "transparent"} if transparent else {}), **cfg["extra"].get("image", {})}
+    backend = media_providers.adapter(cfg)
+    route, body = backend.image_request(body)
     shown = {**body, **({"image": paths[0] if len(paths) == 1 else paths} if paths else {})}
     t0 = time.time()
     _book(folder, 1, 0, cfg, at=t0)
     report(0.1, f"requesting picture from {cfg['host']}")
     try:
-        j = _call(cfg, "POST", "/images/generations", body, timeout=180)
+        j = _call(cfg, "POST", route, body, timeout=180)
         if not isinstance(j, dict):
             raise Unknown(f"unexpected reply from {cfg['host']}: {json.dumps(j)[:300]}")
+        j = backend.image_reply(j)
         data = j.get("data")
         d = data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else {}
         if d.get("error") or not (d.get("b64_json") or d.get("url")):
             usage = j.get("usage")
+            if backend.name != "ark":
+                raise Unknown(f"{cfg['host']} returned no usable picture")
             if isinstance(usage, dict) and usage.get("generated_images"):
                 raise Unknown(f"{cfg['host']} counted a picture as made but sent none: {json.dumps(j.get('data'))[:300]}")
             raise GenError(f"no picture came back from {cfg['host']}: {json.dumps(j.get('data'))[:300]}")
@@ -502,7 +560,15 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
         raise
     report(0.8, "saving picture")
     try:
-        data = base64.b64decode(d["b64_json"]) if d.get("b64_json") else _download(d["url"])
+        data = base64.b64decode(d["b64_json"], validate=True) if d.get("b64_json") else _download(d["url"])
+        if backend.name != "ark":
+            from io import BytesIO
+            from PIL import Image
+            try:
+                with Image.open(BytesIO(data)) as picture_file:
+                    picture_file.verify()
+            except (OSError, SyntaxError):
+                raise GenError("The returned image is unreadable") from None
     except (GenError, ValueError) as e:
         raise GenError(f"{e}: the provider made the picture, so it stays counted; ask again for it") from None
     ext = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "webp" if data[8:12] == b"WEBP" else "jpg"
@@ -515,10 +581,10 @@ def picture(cfg: dict, folder, prompt: str, size: str | None = None, transparent
                    "license": f"made with {model} through {cfg['host']}; use under that provider's terms"})
     report(1.0, "done")
     return {"path": str(path), "kind": "picture", "seconds": secs, "usage": j.get("usage"), "request": shown,
-            "notes": [] if spec else [_unchecked(model)]}
+            "notes": [] if spec or backend.name != "ark" else [_unchecked(model)]}
 
 
-def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio: str | None = None, draft: bool = False,
+def video(cfg: dict, folder, prompt: str | None = None, seconds: int | None = None, ratio: str | None = None, draft: bool = False,
           from_draft: str | None = None, image: str | None = None, resolution: str | None = None, name: str | None = None,
           wait: float = WAIT, report=lambda frac, msg: None, cancel=None, references=None, last_image: str | None = None,
           audio: bool = False) -> dict:
@@ -528,6 +594,13 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
     audio asks the model for sound made with the shot."""
     folder = Path(folder).expanduser().resolve()
     refs = list(references or [])
+    backend = media_providers.adapter(cfg)
+    if not cfg.get("video_model"):
+        raise ValueError("The OpenAI adapter makes pictures. Select ark or vertex for video.")
+    if from_draft and not backend.lists_jobs:
+        raise ValueError("Only Ark can finish a draft. Use a new prompt with Veo.")
+    if seconds is None:
+        seconds = backend.seconds
     if from_draft:
         if image or last_image or refs or draft or ratio:
             raise ValueError("from_draft: the finished shot keeps the draft's prompt, pictures, length and shape: pass only "
@@ -537,6 +610,8 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
                              "for a shot with sound, ask for it without draft")
         where = _read(feedback.data_dir() / KNOWN).get(from_draft, {}).get("folder")  # a draft made for another folder
         mine = _task(folder, from_draft) or (where and _task(Path(where), from_draft)) or {}
+        if mine:
+            _same_service(backend, cfg, mine)
         if where and not mine and _read(Path(where) / LEDGER).get("pending"):
             raise ValueError(f"from_draft: the booking of {from_draft} for {where} was cut short: call generate with that "
                              'folder and task="pending" to finish it, then ask for the finished shot')
@@ -592,7 +667,7 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
             {"type": "image_url", "image_url": {"url": x["url"]}, "role": "reference_image" if x["role"] == "reference"
              else x["role"]} for x in pictures]
         body = {"model": model, "content": content, "duration": seconds, "watermark": False, "generate_audio": bool(audio),
-                "resolution": res, **({"ratio": "adaptive"} if image else {"ratio": ratio} if ratio else {}),
+                "resolution": res, **({"ratio": "adaptive"} if image and backend.name == "ark" else {"ratio": ratio} if ratio else {}),
                 **({"draft": True} if draft else {})}
         shown = json.loads(json.dumps(body))
         for item, x in zip(shown["content"][1:], pictures):
@@ -601,13 +676,18 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
         image = image and inputs[0]["path"]
     body.update(cfg["extra"].get("video", {}))
     shown.update(json.loads(json.dumps(cfg["extra"].get("video", {}))))  # the request as sent, pictures as paths
-    size = len(json.dumps(body)) if spec and len(body["content"]) > 1 else 0
+    route, body = backend.video_request(body)
+    if backend.name == "vertex":
+        instance = {"prompt": prompt, **({"image": image} if image else {})}
+        shown = {**body, "instances": [instance]}
+    size = len(json.dumps(body)) if (spec or backend.name == "vertex") and inputs else 0
     if size > REQUEST_MB * 1e6:
         raise ValueError(f"the pictures come to {size / 1e6:.0f} MB as sent, and {cfg['host']} takes a request of up to "
                          f"{REQUEST_MB} MB: send fewer or smaller pictures")
     entry = {"kind": "draft" if draft else "video", "model": model, "prompt": prompt, "seconds": seconds, "name": name,
+             "provider": backend.name, "service": _service(cfg),
              "image": image, "inputs": inputs, "audio": bool(audio), "request": shown}
-    notes = [] if spec else [_unchecked(model)]
+    notes = [] if spec or backend.name != "ark" else [_unchecked(model)]
     with _sending():
         got, note, waiting = _settle(cfg, folder)
         if waiting:
@@ -617,12 +697,15 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int = 5, ratio:
             sent = time.time()
             _book(folder, 0, seconds, cfg, pending={**entry, "sent": sent}, at=sent)
             try:
-                reply = _call(cfg, "POST", "/contents/generations/tasks", body)
-                tid = reply.get("id") if isinstance(reply, dict) else None
+                reply = _call(cfg, "POST", route, body)
+                tid = backend.task_id(reply, model) if isinstance(reply, dict) else None
                 if not tid:
                     raise Unknown(f"{cfg['host']} sent no task id ({json.dumps(reply)[:200]})")
             except Unknown as e:
                 _book(folder, 0, 0, None, pending={**entry, "sent": sent, "failed": time.time()})
+                if not backend.lists_jobs:
+                    raise GenError(f"{e}. The request may still be running. Its {seconds} s stay counted. "
+                                   "Supply its full Vertex operation name as task. Do not repeat the request.") from None
                 raise GenError(f"{e} after the shot request went out: the provider may be making the shot, so its "
                                f"{seconds} s stay counted. framx looks for its task before it sends another shot for this "
                                'folder: call generate with folder and task="pending" to look now') from None
@@ -667,6 +750,8 @@ def _fetch(cfg: dict, folder: Path, task_id: str, wait: float, report, cancel) -
     mine = _task(folder, task_id)
     if mine is None:
         raise ValueError(f"task {task_id} was not started for {folder}: give the folder it was started for")
+    backend = media_providers.adapter(cfg)
+    _same_service(backend, cfg, mine)
     if mine.get("status") == "saved":
         return {"path": mine["path"], "kind": "video", "task": task_id, "saved_before": True}
     if mine.get("status") in DONE:  # failed before: its seconds were given back then, not again
@@ -678,7 +763,7 @@ def _fetch(cfg: dict, folder: Path, task_id: str, wait: float, report, cancel) -
         while True:
             if cancel and cancel.is_set():
                 raise GenError(f"cancelled while waiting for task {task_id}{again}")
-            j = _call(cfg, "GET", f"/contents/generations/tasks/{task_id}")
+            j = backend.poll(_call, cfg, mine.get("model"), task_id)
             elapsed = time.time() - t0
             status = j.get("status") or "running"
             if status in DONE or elapsed >= wait:
@@ -699,11 +784,19 @@ def _fetch(cfg: dict, folder: Path, task_id: str, wait: float, report, cancel) -
         raise GenError(f"the shot was not made ({status}): {err.get('message') or err or 'no reason given'}; its "
                        f"{mine['seconds']} s were given back")
     report(0.92, "downloading generated shot")
-    url = (j.get("content") or {}).get("video_url")
+    content = j.get("content") or {}
     try:
-        if not url:
+        if content.get("b64"):
+            try:
+                data = base64.b64decode(content["b64"], validate=True)
+            except (ValueError, TypeError):
+                raise GenError("Video bytes were incomplete.") from None
+            if data[4:8] != b"ftyp":
+                raise GenError("The returned shot is not an MP4.")
+        elif content.get("video_url"):
+            data = _download(content["video_url"])
+        else:
             raise GenError(f"task {task_id} finished but {cfg['host']} sent no link to the shot")
-        data = _download(url)
     except GenError as e:
         raise GenError(f"{e}{again}") from None
     secs = round(time.time() - mine["submitted"], 1)

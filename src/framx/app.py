@@ -300,7 +300,17 @@ def services() -> dict:
         maker = {"configured": bool(cfg), **(generate.describe(cfg) if cfg else {})}
     except ValueError as e:
         maker = {"configured": False, "error": str(e)}
-    return {"cloud": listener, "generator": maker}
+    speech = {"configured": False}
+    if os.getenv("FRAMX_VOICE_PROVIDER", "").strip().lower() == "elevenlabs":
+        try:
+            limits = generate.limits()
+            if os.getenv("FRAMX_VOICE_API_KEY", "").strip():
+                speech = {"configured": True, "chars": limits["voice_chars"], "daily": limits["daily_voice_chars"]}
+            else:
+                speech["error"] = "FRAMX_VOICE_API_KEY"
+        except ValueError as e:
+            speech["error"] = str(e)
+    return {"cloud": listener, "generator": maker, "voice_cloud": speech}
 
 
 def about(*, quick=False) -> dict:

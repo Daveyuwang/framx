@@ -293,10 +293,12 @@ def main():
     fx = sub.add_parser("fix-words", help="correct words the transcript got wrong")
     fx.add_argument("video")
     fx.add_argument("fixes", help='JSON list of {"wrong", "right", optional "at"} objects, or a file holding one')
-    nr = sub.add_parser("narrate", help="speak a script with a voice on this Mac into a .wav file")
+    nr = sub.add_parser("narrate", help="speak a script into a .wav file with sentence times")
     nr.add_argument("text", help="the script as text, or the path of a text file")
     nr.add_argument("output", help="path of the .wav file to write")
-    nr.add_argument("--voice", help="macOS voice name (default: best installed for the script's language)")
+    nr.add_argument("--provider", choices=("say", "piper", "elevenlabs"),
+                    help="local by default. elevenlabs sends the script to a paid service")
+    nr.add_argument("--voice", help="macOS voice name, Piper speaker number or ElevenLabs voice ID")
     nr.add_argument("--speed", type=float, default=1.0, help="speaking speed, 0.6 to 1.6 (default 1.0)")
     t = sub.add_parser("transcript", help="what is said, by sentence or by word")
     t.add_argument("video")
@@ -368,7 +370,7 @@ def main():
     g.add_argument("--transparent", action="store_true", help="a picture on a transparent background (PNG)")
     g.add_argument("--references", nargs="+", metavar="PICTURE",
                    help="pictures whose subject or look the result keeps (for a shot, instead of --image)")
-    g.add_argument("--seconds", type=int, default=5, help="a shot's length, 4 to 30 s")
+    g.add_argument("--seconds", type=int, help="shot length (default 5 on Ark, 4 on Veo)")
     g.add_argument("--ratio", help="a shot's shape, such as 9:16")
     g.add_argument("--draft", action="store_true", help="a quick 480p draft of the shot, without sound")
     g.add_argument("--from-draft", help="the task id of a draft: the finished shot from it")
@@ -561,7 +563,7 @@ def main():
                 print(server.fix_words(a.video, cut_list(a.fixes)))
             elif a.cmd == "narrate":
                 script_text = Path(a.text).read_text() if _is_file(a.text) else a.text
-                print(server.narrate(script_text, a.output, a.voice, a.speed))
+                print(server.narrate(script_text, a.output, a.voice, a.speed, provider=a.provider))
             else:
                 text, *sheets = server.shots(a.video, a.start, a.end, a.every)
                 print(text)
