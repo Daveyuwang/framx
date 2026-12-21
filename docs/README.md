@@ -65,6 +65,8 @@ In an existing edit, choose **Inspector → Text and pictures → Add motion tit
 
 Open **Settings → Appearance** and choose **System**, **Light** or **Dark**. System follows your Mac by default. framx keeps your choice on this Mac. Local reviews follow the app and chat cards follow their host. Changing the theme leaves the picture and your draft untouched.
 
+Under **Language**, choose **English**, **简体中文** or **System**. System follows the browser language. Changing this setting reloads the settings page and applies to newly opened windows. Your words, titles, saved rules and file names stay as you wrote them. Agent replies and detailed check reports keep their original language.
+
 ### Model and reasoning effort
 
 In **Settings → Agents**, expand an agent under **Agent status**. Set **Model** and **Reasoning effort** separately. The change applies to new runs on this Mac. Existing conversations keep their choices.
@@ -118,6 +120,20 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 | A larger revision | Describe the change in the assistant panel. Inspect the proposal and accept or discard it. |
 
 **Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
+
+### Place media and edit the picture
+
+Open **Assets** beside the script. **Import media** links to the original files. Dropping a file copies it into an **Assets** folder beside your new clips. Preview a file before choosing where to put it. Only media placed in the cut reopens with the project.
+
+| Action | Where the material goes |
+| --- | --- |
+| Drag to V1 or choose **Insert** | A new shot after the drop target or current shot |
+| Drag to the picture or choose **Overlay** | A layer at the playhead, with the original soundtrack intact |
+| Choose **Audio** | A separate sound track at the playhead |
+
+On the picture, drag titles, graphics or subtitles. Drag a corner to resize. For precise adjustments, use **Inspector** or the arrow keys. **Crop on canvas** shows the source and its framing box. Choose **Safe area** to check approximate title or app boundaries. Guides never appear in your export.
+
+**Live draft** updates locally while you edit. Use **Preview changes** to see final typography, transitions, effects and the rendered audio. When the browser cannot play the source or represent an effect, Studio keeps the last saved video visible and labels it.
 
 ### Trim and split on the timeline
 
@@ -213,7 +229,7 @@ In **New clip**, enter the purpose and expand the saved rules below it. These ar
 
 - **Platform defaults.** A LinkedIn review can set the aspect ratio, caption style, music level, end card or target length for the next LinkedIn clip. Purposes without a platform match by their wording.
 - **Editorial preferences.** The agent can use [`learn_rules`](tools.md#review-and-remember) after review or when starting another edit for the same purpose. A rule inferred from one video stays in **Suggestions**. It moves to **Saved** when a second source supports it or you choose **Keep**. Repeated saves of one recording count once. For the opening rule, a new scan also checks whether you restored the opening. The agent can infer other choices from your notes and changes. Check those interpretations in **Memory**.
-- **Reference cuts.** Choose **Use as reference** under **Settings** for a saved edit, or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.
+- **Reference cuts.** Choose **Use as reference** under **Inspector** for a saved edit, or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.
 
 Each save records the word-level edit distance between the old and new cuts, plus changes to settings, captions, clips, sound and text. This *edit cost*, adapted from PRELUDE, measures how much revision a cut needed. [PRELUDE](https://arxiv.org/abs/2404.15269) | [Memory evaluation](../eval/README.md#review-memory)
 
@@ -221,7 +237,7 @@ Preferences and review logs live in `~/Library/Application Support/framx`. Set `
 
 ## Export to another editor
 
-Choose **Export project** under **Settings** in the editor. From the terminal, use the rendered clip’s path.
+Choose **Export project** under **Inspector** in the editor. From the terminal, use the rendered clip’s path.
 
 ```bash
 framx export clip.mp4

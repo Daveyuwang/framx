@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { h, icon, secs } from "./api.js";
 import {
   cameraEnlargement, cameraSpeed, cameraWindow, clipDuration, deriveTimeline, EASE_LABELS, eased,
@@ -34,7 +35,7 @@ export function createFraming(context, studio) {
         ui.clipFrames.delete(oldest);
       }
       ui.clipFrames.set(key, h("img", {
-        alt: `Source frame of clip ${c.i + 1}`,
+        alt: tx("framing.sourceFrameOfClip", c.i + 1),
         src: `/api/clips/${server.clipId}/frame?i=${c.i}&t=${at.toFixed(2)}&v=${st.version}`,
       }));
     }
@@ -62,12 +63,12 @@ export function createFraming(context, studio) {
 
     if (!c.camera) {
       const explain = Array.isArray(c.zoom) && c.zoom.length === 2
-        ? `Uses agent zoom ${c.zoom[0].toFixed(1)}x to ${c.zoom[1].toFixed(1)}x.`
-        : "This clip follows Format settings.";
+        ? tx("framing.usesAgentZoomXToX", c.zoom[0].toFixed(1), c.zoom[1].toFixed(1))
+        : tx("framing.thisClipFollowsFormatSettings");
       const pic0 = Array.isArray(c.picture) && c.picture[0] && c.picture[1] ? c.picture : (parseSize(st.source_size) || outSize);
       return [
         img ? h("div", { class: "camera-frame", style: { aspectRatio: `${pic0[0]} / ${pic0[1]}` } }, img)
-          : h("p", { class: "hint" }, "Save once to load this clip's picture."),
+          : h("p", { class: "hint" }, tx("framing.saveOnceToLoadThisClip")),
         h("p", { class: "hint" }, explain),
         h("div", { class: "button-row" }, h("button", {
           type: "button", class: "small", disabled: !!ui.busy,
@@ -78,20 +79,20 @@ export function createFraming(context, studio) {
             }, { redrawScript: true, redrawSide: true });
             el.side.querySelector('[data-sec="framing"] .cam-seg button')?.focus({ preventScroll: true });
           },
-        }, "Add camera move")),
+        }, tx("framing.addCameraMove"))),
       ];
     }
 
     const activeKey = ui.camBox === "to" ? "to" : "from";
-    const activeName = activeKey === "from" ? "Start" : "End";
+    const activeName = activeKey === "from" ? tx("ui.start") : tx("ui.end");
     const getPicSize = () => {
       if (Array.isArray(c.picture) && c.picture[0] && c.picture[1]) return c.picture;
       if (img?.naturalWidth && img?.naturalHeight) return [img.naturalWidth, img.naturalHeight];
       return parseSize(st.source_size) || outSize;
     };
 
-    const seg = h("div", { class: "seg cam-seg", role: "group", "aria-label": "Active framing box" },
-      [["from", "Start"], ["to", "End"]].map(([key, label]) => h("button", {
+    const seg = h("div", { class: "seg cam-seg", role: "group", "aria-label": tx("framing.activeFramingBox") },
+      [["from", tx("ui.start")], ["to", tx("ui.end")]].map(([key, label]) => h("button", {
         type: "button", "aria-pressed": String(activeKey === key),
         onclick: () => {
           if (ui.camBox === key) return;
@@ -107,12 +108,12 @@ export function createFraming(context, studio) {
 
     const makeBox = (key) => {
       const isAct = key === activeKey;
-      const name = key === "from" ? "Start" : "End";
+      const name = key === "from" ? tx("ui.start") : tx("ui.end");
       const box = h("div", {
         class: `cam-box ${isAct ? "active" : "inactive"}`,
         tabindex: 0,
         role: isAct ? "group" : "button",
-        "aria-label": isAct ? `${name} framing box` : `Select ${name} framing box`,
+        "aria-label": isAct ? tx("framing.framingBox", name) : tx("framing.selectFramingBox", name),
       }, h("span", { class: "cam-tag" }, name));
       if (!isAct) {
         const pick = (e) => {
@@ -267,23 +268,23 @@ export function createFraming(context, studio) {
     }, parseZoom, () => refreshFraming());
     const xInput = h("input", {
       type: "number", min: 0, max: 100, step: 1,
-      "aria-label": `${activeName} horizontal position, percent`,
+      "aria-label": tx("framing.horizontalPositionPercent", activeName),
       ...xField,
     });
     const yInput = h("input", {
       type: "number", min: 0, max: 100, step: 1,
-      "aria-label": `${activeName} vertical position, percent`,
+      "aria-label": tx("framing.verticalPositionPercent", activeName),
       ...yField,
     });
     const zInput = h("input", {
       type: "number", min: 1, max: 4, step: 0.05,
-      "aria-label": `${activeName} zoom`,
+      "aria-label": tx("framing.zoomOf", activeName),
       ...zField,
     });
     const numsRow = h("div", { class: "cam-nums num" },
-      h("label", {}, "X %", xInput),
-      h("label", {}, "Y %", yInput),
-      h("label", {}, "Zoom", zInput));
+      h("label", {}, tx("ui.x"), xInput),
+      h("label", {}, tx("ui.y"), yInput),
+      h("label", {}, tx("framing.zoom"), zInput));
 
     const swapBtn = h("button", {
       type: "button", class: "small", disabled: !!ui.busy,
@@ -294,9 +295,9 @@ export function createFraming(context, studio) {
         }, { redrawScript: true, redrawSide: true });
         el.side.querySelector('[data-sec="framing"] .cam-controls button')?.focus({ preventScroll: true });
       },
-    }, "Swap");
+    }, tx("framing.swap"));
     const easeSel = h("select", {
-      "aria-label": "Move ease",
+      "aria-label": tx("framing.moveEase"),
       onchange: (e) => {
         mutate((n) => {
           if (n.clips[idx]?.camera) n.clips[idx].camera.ease = e.target.value;
@@ -311,10 +312,10 @@ export function createFraming(context, studio) {
     const validateTiming = (sVal, lVal) => {
       const liveDur = getClipDur();
       const effLand = lVal ?? liveDur;
-      if (sVal < 0 || sVal >= liveDur) return `Start must be before clip end (${secs(liveDur)}).`;
-      if (lVal !== null && lVal > liveDur + 1 / fps) return `Land must be inside the clip (${secs(liveDur)}).`;
-      if (effLand <= sVal) return "Land must come after start.";
-      if (effLand - sVal < minSpan - 1e-4) return `Move must last at least ${minSpan.toFixed(2)} s.`;
+      if (sVal < 0 || sVal >= liveDur) return tx("framing.startMustBeBeforeClipEnd", secs(liveDur));
+      if (lVal !== null && lVal > liveDur + 1 / fps) return tx("framing.landMustBeInsideTheClip", secs(liveDur));
+      if (effLand <= sVal) return tx("framing.landMustComeAfterStart");
+      if (effLand - sVal < minSpan - 1e-4) return tx("framing.moveMustLastAtLeastS", minSpan.toFixed(2));
       return "";
     };
     const startField = draftField(c.camera.start ?? 0, (n, v) => {
@@ -330,7 +331,7 @@ export function createFraming(context, studio) {
     }, () => refreshFraming());
     const startInput = h("input", {
       type: "number", min: 0, max: round2(clipDur), step: 0.1,
-      "aria-label": "Move start, seconds",
+      "aria-label": tx("framing.moveStartSeconds"),
       ...startField,
       onblur: (e) => { startField.onblur(e); timingWarn.hidden = true; },
     });
@@ -348,13 +349,13 @@ export function createFraming(context, studio) {
     const landInput = h("input", {
       type: "number", min: 0, max: round2(clipDur), step: 0.1,
       placeholder: clipDur.toFixed(1),
-      "aria-label": "Move land, seconds",
+      "aria-label": tx("framing.moveLandSeconds"),
       ...landField,
       onblur: (e) => { landField.onblur(e); timingWarn.hidden = true; },
     });
     const timingRow = h("div", { class: "cam-timing num" },
-      h("label", {}, "Start", h("span", { class: "cam-unit" }, startInput, "s")),
-      h("label", {}, "Land", h("span", { class: "cam-unit" }, landInput, "s")));
+      h("label", {}, tx("ui.start"), h("span", { class: "cam-unit" }, startInput, tx("ui.secondsUnit"))),
+      h("label", {}, tx("framing.land"), h("span", { class: "cam-unit" }, landInput, tx("ui.secondsUnit"))));
 
     const warnsBox = h("div", { class: "cam-warns" });
 
@@ -363,16 +364,16 @@ export function createFraming(context, studio) {
         type: "button", class: "small", disabled: !!ui.busy,
         onclick: () => {
           const activePos = draft().clips.slice(0, idx).filter((row) => !row.removed).length;
-          studio.clips.openRangePreview(studio.clips.clipPreviewBounds(idx, 0), activePos, { title: `Framing preview, clip ${idx + 1}` });
+          studio.clips.openRangePreview(studio.clips.clipPreviewBounds(idx, 0), activePos, { title: tx("framing.framingPreviewClip", idx + 1) });
         },
-      }, icon("play"), "Preview move"),
+      }, icon("play"), tx("framing.previewMove")),
       h("button", {
         type: "button", class: "quiet small", disabled: !!ui.busy,
         onclick: () => {
           mutate((n) => { n.clips[idx].camera = null; }, { redrawScript: true, redrawSide: true });
           el.side.querySelector('[data-sec="framing"] .sec-body button')?.focus({ preventScroll: true });
         },
-      }, "Remove move"));
+      }, tx("framing.removeMove")));
 
     function refreshFraming() {
       const liveClip = draft()?.clips[idx];
@@ -397,7 +398,7 @@ export function createFraming(context, studio) {
       actBox.classList.toggle("pan-xy", canPanY);
       const pt = cam[activeKey];
       actBox.setAttribute("aria-label",
-        `${activeName} framing box, ${Math.round(pt[0] * 100)}% across, ${Math.round(pt[1] * 100)}% down, zoom ${Number(pt[2]).toFixed(2)}x. Arrow keys move, plus and minus zoom.`);
+        tx("framing.framingBoxAcrossDownZoomX", activeName, Math.round(pt[0] * 100), Math.round(pt[1] * 100), Number(pt[2]).toFixed(2)));
 
       // Draw A-to-B path with ease-spaced dots.
       const sx = ((wFrom[0] + wFrom[2]) / 2) * pw;
@@ -450,12 +451,12 @@ export function createFraming(context, studio) {
       const mag = cameraEnlargement(cam, pic, outSize);
       if (mag > SOFT_ENLARGEMENT) {
         warnNodes.push(h("p", { class: "notice warn cam-warn" },
-          `Enlarges the source ${mag.toFixed(1)}x (above ${SOFT_ENLARGEMENT}x) and may look soft. Zoom out to keep detail.`));
+          tx("framing.enlargesTheSourceXAboveX", mag.toFixed(1), SOFT_ENLARGEMENT)));
       }
       const spd = cameraSpeed(cam, pic, outSize, liveDur, fps);
       if (spd.mean >= FAST_MOVE) {
         warnNodes.push(h("p", { class: "notice warn cam-warn" },
-          `Fast move (${Math.round(spd.mean * 100)}% of the frame width per second). Give it more time or less distance.`));
+          tx("framing.fastMoveOfTheFrameWidth", Math.round(spd.mean * 100))));
       }
       const cutFindings = (st.check?.findings || []).filter((f) =>
         f.kind === "subject_cut" && f.track?.kind === "video" && liveClip.i != null && f.track.index === liveClip.i);
@@ -466,19 +467,19 @@ export function createFraming(context, studio) {
             const side = m ? m[1].toLowerCase() : null;
             const prep = side === "top" || side === "bottom" ? "at" : "on";
             const msg = side
-              ? `Subject cut off ${prep} the ${side} edge. Move framing toward the ${side} or zoom out.`
-              : `${f.title}. Adjust framing or zoom out.`;
+              ? tx("framing.subjectCutOffTheEdgeMove", prep, side, side)
+              : tx("framing.adjustFramingOrZoomOut", f.title);
             warnNodes.push(h("p", { class: "notice warn cam-warn" }, msg));
           }
         } else {
-          warnNodes.push(h("p", { class: "hint" }, "Framing changed since the last check. Save and check to verify."));
+          warnNodes.push(h("p", { class: "hint" }, tx("framing.framingChangedSinceTheLastCheck")));
         }
       }
       warnsBox.replaceChildren(...warnNodes);
 
       // Keep the selected row's framing summary and section summary in sync live.
       const sumNode = el.script.querySelector(`.passage[data-k="${idx}"] .clip-framing-summary`);
-      if (sumNode) sumNode.textContent = "Framing: " + studio.clips.framingSummaryText(liveClip);
+      if (sumNode) sumNode.textContent = tx("ui.framingPrefix") + studio.clips.framingSummaryText(liveClip);
       studio.inspector.drawSectionValues();
     }
 

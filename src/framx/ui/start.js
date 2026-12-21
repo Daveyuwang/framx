@@ -1,32 +1,33 @@
 // The first visit can be explored without starting an agent or creating a clip.
+import { tx } from "./i18n.js";
 import { api, go, h, icon, mins, toast } from "./api.js";
 
 const ideas = [
-  ["Product reveal", "Make a short film about a pocket speaker. Start close on the turning dial, cut to the grille on a bass hit, then pull back to reveal the whole speaker. Hold the final shot."],
-  ["Short film", "Follow one red umbrella across a rainy city. Let it disappear behind a tram, then find it again in a café window. Use street sound instead of a voiceover."],
-  ["How-to", "Show how to make a pour-over coffee. Open on the finished cup, then show the grind, the bloom and the pour. Use short labels for each step."],
+  [tx("start.productReveal"), tx("start.makeAShortFilmAboutA")],
+  [tx("start.shortFilm"), tx("start.followOneRedUmbrellaAcrossA")],
+  [tx("start.howTo"), tx("start.showHowToMakeAPour")],
 ];
 
 export function pickVideo(isCurrent, use) {
   const pick = h("button", { type: "button", onclick: async () => {
     pick.disabled = true;
-    pick.replaceChildren(h("span", { class: "spin" }), "Choosing…");
+    pick.replaceChildren(h("span", { class: "spin" }), tx("start.choosing"));
     try {
       const { video } = await api("pick", {});
       if (video && isCurrent()) await use(video);
     } catch (err) { if (isCurrent()) toast(err.message, true); }
     finally {
       pick.disabled = false;
-      pick.replaceChildren(icon("plus"), "Choose a file…");
+      pick.replaceChildren(icon("plus"), tx("start.chooseAFile"));
     }
-  } }, icon("plus"), "Choose a file…");
+  } }, icon("plus"), tx("start.chooseAFile"));
   return pick;
 }
 
 export function editSample(isCurrent) {
-  const edit = h("button", { type: "button", title: "Create a local copy and open it in the editor", onclick: async () => {
+  const edit = h("button", { type: "button", title: tx("start.createALocalCopyAndOpen"), onclick: async () => {
     edit.disabled = true;
-    edit.replaceChildren(h("span", { class: "spin" }), "Preparing…");
+    edit.replaceChildren(h("span", { class: "spin" }), tx("start.preparing"));
     try {
       const { id } = await api("sample", {});
       if (isCurrent()) go("#/clip/" + id);
@@ -34,18 +35,18 @@ export function editSample(isCurrent) {
       if (isCurrent()) toast(err.message, true);
     } finally {
       edit.disabled = false;
-      edit.replaceChildren("Edit sample", icon("sourceLink"));
+      edit.replaceChildren(tx("start.editSample"), icon("sourceLink"));
     }
-  } }, "Edit sample", icon("sourceLink"));
+  } }, tx("start.editSample"), icon("sourceLink"));
   return edit;
 }
 
 function sample(isCurrent) {
-  const video = h("video", { playsinline: true, preload: "none", src: "/api/sample/video", "aria-label": "Mono M01 sample footage" });
-  const play = h("button", { class: "sample-play", type: "button", "aria-label": "Play sample", onclick: () => playFrom(0) },
-    h("img", { src: "/api/sample/thumb?i=2", alt: "An orange Mono speaker with a silver dial" }),
+  const video = h("video", { playsinline: true, preload: "none", src: "/api/sample/video", "aria-label": tx("start.monoM01SampleFootage") });
+  const play = h("button", { class: "sample-play", type: "button", "aria-label": tx("start.playSample"), onclick: () => playFrom(0) },
+    h("img", { src: "/api/sample/thumb?i=2", alt: tx("start.anOrangeMonoSpeakerWithA") }),
     h("span", { class: "num" }, icon("play"), "0:12"));
-  const strip = h("div", { class: "sample-strip", role: "group", "aria-label": "Play from a shot" });
+  const strip = h("div", { class: "sample-strip", role: "group", "aria-label": tx("start.playFromAShot") });
   let shots = [];
   function playFrom(time) {
     play.hidden = true;
@@ -54,7 +55,7 @@ function sample(isCurrent) {
     video.play().catch(err => {
       if (err.name !== "AbortError" && isCurrent()) {
         reset();
-        toast("Playback failed. You can still open the sample in the editor.", true);
+        toast(tx("start.playbackFailedYouCanStillOpen"), true);
       }
     });
   }
@@ -76,21 +77,21 @@ function sample(isCurrent) {
     if (!isCurrent()) return;
     shots = data.shots;
     shots.forEach(({ name, start }, i) => {
-      const label = `Play shot ${i + 1} from ${mins(start)}, ${name}`;
+      const label = tx("start.playShotFrom", i + 1, mins(start), name);
       strip.append(h("button", { type: "button", "aria-label": label, title: label, onclick: () => playFrom(start) },
         h("img", { src: "/api/sample/thumb?i=" + i, alt: "" })));
     });
   }).catch(() => { strip.hidden = true; });
   const edit = editSample(isCurrent);
   edit.addEventListener("click", () => video.pause());
-  return h("section", { class: "starter", "aria-label": "Sample project" },
+  return h("section", { class: "starter", "aria-label": tx("start.sampleProject") },
     h("div", { class: "sample-picture" }, video, play), strip,
     h("div", { class: "field-row" },
-      h("div", {}, h("h2", {}, "Mono M01"), h("p", { class: "muted" }, "4 shots and a score. No agent needed.")), edit));
+      h("div", {}, h("h2", {}, "Mono M01"), h("p", { class: "muted" }, tx("start.4ShotsAndAScoreNo"))), edit));
 }
 
 export function examples(text) {
-  const options = h("div", { class: "starters", role: "group", "aria-label": "Example briefs" });
+  const options = h("div", { class: "starters", role: "group", "aria-label": tx("start.exampleBriefs") });
   let example = "";
   for (const [name, brief] of ideas) {
     options.append(h("button", { type: "button", onclick: () => {
@@ -109,8 +110,8 @@ export function examples(text) {
 
 export function firstVisit(isCurrent, form) {
   return h("div", { class: "page first-visit" },
-    h("section", { class: "start-here" }, h("h1", {}, "What are you making?"),
-      h("p", { class: "muted" }, "Describe a video or choose footage on your Mac."),
+    h("section", { class: "start-here" }, h("h1", {}, tx("start.whatAreYouMaking")),
+      h("p", { class: "muted" }, tx("start.describeAVideoOrChooseFootage")),
       form),
     sample(isCurrent));
 }

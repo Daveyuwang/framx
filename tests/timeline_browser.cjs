@@ -30,20 +30,20 @@ async function drag(page, target, dx, touch) {
   }
   await page.locator(".trim-tip").waitFor({state:"hidden"});
 }
-async function workflow(browser,width,colorScheme) {
+async function workflow(browser,width,colorScheme,zh) {
   const phone = width === 390;
-  const context = await browser.newContext({ viewport:{width,height:900},colorScheme,hasTouch:phone,isMobile:phone,reducedMotion:"reduce" });
+  const context = await browser.newContext({ viewport:{width,height:900},colorScheme,hasTouch:phone,isMobile:phone,locale:zh?"zh-CN":"en-US",reducedMotion:"reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on("pageerror",err=>errors.push(err.message));
-  const {url}=await request("short-" + width + "-" + colorScheme);
+  const {url}=await request("short-" + width + "-" + colorScheme + (zh?"-zh":""));
   const video=page.locator(".clip.v");
-  const button=name=>page.getByRole("button",{name,exact:true});
-  const undo = button("Undo");
+  const button=(english,chinese)=>page.getByRole("button",{name:zh?chinese:english,exact:true});
+  const undo = button("Undo","撤销");
   const lane=page.locator(".lane").first();
   const handle=(selector, edge)=>page.locator(selector).first().locator('[data-edge="'+edge+'"]');
-  const save=button("Save and render");
+  const save=button("Save and render","保存并渲染");
   const act=async loc=>phone ? loc.tap() : loc.click();
   await page.goto(url);
   await video.first().waitFor();
@@ -52,18 +52,18 @@ async function workflow(browser,width,colorScheme) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const capture=async name=>{
     if(process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+
-      "/"+name+"-"+width+"-"+colorScheme+".png",fullPage:true});
+      "/"+name+"-"+width+"-"+colorScheme+(zh?"-zh":"")+".png",fullPage:true});
   };
   const px=(await lane.boundingBox()).width/6.12;
   const trim=async()=>drag(page,handle(".clip.v","end"),-px*.5,phone);
   await capture("start");
-  await act(button("Snap")); // exact frame clamp is tested separately from the beat magnet
+  await act(button("Snap","吸附")); // exact frame clamp is tested separately from the beat magnet
   await trim();
   assert.ok(await save.isEnabled());
   await capture("trim");
   await act(undo);
   assert.ok(await undo.isDisabled() && await save.isDisabled());
-  await act(button("Redo"));
+  await act(button("Redo","重做"));
   await act(undo);
   if(width===1440) {
     const start=handle(".clip.v","start");
@@ -109,23 +109,31 @@ async function workflow(browser,width,colorScheme) {
   await context.close();
 }
 
-async function longCut(browser) {
+async function longCut(browser,zh,width,colorScheme) {
   const {url}=await request("long");
-  const p=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:"reduce"});
+  const p=await browser.newPage({locale:zh?"zh-CN":"en-US",viewport:{width,height:900},colorScheme,reducedMotion:"reduce"});
   p.setDefaultTimeout(10000);
   await p.goto(url);
   await p.locator(".clip.v").first().waitFor();
   const scroller=p.locator(".tl-scroll");
   const ruler=p.locator(".ruler");
   const initial=Number(await ruler.getAttribute("data-step"));
-  await ruler.dispatchEvent("wheel",{deltaY:-500,ctrlKey:true,clientX:500,bubbles:true,cancelable:true});
+  await ruler.dispatchEvent("wheel",{deltaY:-500,ctrlKey:true,clientX:width/2,bubbles:true,cancelable:true});
   assert.ok(Number(await ruler.getAttribute("data-step"))<initial);
-  await p.getByLabel("Timeline zoom").fill("4");
+  const slider=p.getByLabel(zh?"时间轴缩放":"Timeline zoom");
+  await slider.fill("4");
+  if(width===390) {
+    // With 322 usable pixels, 16× has room for seconds and 32× for half-seconds.
+    assert.equal(await ruler.getAttribute("data-step"),"1");
+    await slider.fill("5");
+  }
   assert.equal(await ruler.getAttribute("data-step"),"0.5");
   await scroller.evaluate(n=>n.scrollLeft=n.scrollWidth*.5);
   const b=await ruler.boundingBox();
   const t=38.5;
-  await p.mouse.click(b.x+(t / (72*1.02))*b.width,b.y+10);
+  const seekX=b.x+(t / (72*1.02))*b.width;
+  assert.ok(seekX>0 && seekX<width);
+  await p.mouse.click(seekX,b.y+10);
   await p.waitForFunction(()=>Math.abs(document.querySelector(".screen video").currentTime-38.5)<.02);
   await p.keyboard.press("s");
   const items=p.locator(".clip.v");
@@ -134,14 +142,19 @@ async function longCut(browser) {
   assert.ok(Math.abs((splitWidth+2)*72*1.02/b.width-2.5)<.01);
   await p.keyboard.press("Meta+z");
   assert.equal(await items.count(),6);
-  await p.getByRole("button",{name:"Fit timeline"}).click();
+  await p.getByRole("button",{name:zh?"适应时间轴":"Fit timeline"}).click();
   assert.ok(await scroller.evaluate(n=>n.scrollLeft===0 && n.scrollWidth<=n.clientWidth+1));
-  console.log("72 seconds, wheel, zoom, scrub, split, undo, fit");
+  console.log(zh?"zh":"en",width,colorScheme,"72 seconds, wheel, zoom, scrub, split, undo, fit");
+  await p.close();
 }
 (async () => {
   const browser=await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
   try {
-    for(const width of [1440,390,900]) for(const theme of ["dark","light"]) await workflow(browser,width,theme);
-    await longCut(browser);
+    for(const zh of [true,false]) {
+      for(const width of [1440,390,900]) for(const theme of ["dark","light"]) {
+        await workflow(browser,width,theme,zh);
+        await longCut(browser,zh,width,theme);
+      }
+    }
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.stdin.end());

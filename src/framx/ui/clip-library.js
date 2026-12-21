@@ -1,10 +1,11 @@
 // Find a past edit by what survives in the exported movie. Keep private phrases out of URLs.
+import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, shape, when } from "./api.js";
 
 let filter = "all";
 let lastSearch = null;
-const labels = { all: "All clips", issues: "Needs review", unchecked: "Unchecked", passed: "Checks passed" };
-const kinds = { speech: "Dialogue", caption: "Caption", subtitle: "Subtitle", text: "Text", title: "Title" };
+const labels = { all: tx("clipLibrary.allClips"), issues: tx("clipLibrary.needsReview"), unchecked: tx("clipLibrary.unchecked"), passed: tx("ui.checksPassed") };
+const kinds = { speech: tx("clipLibrary.dialogue"), caption: tx("clipLibrary.caption"), subtitle: tx("clipLibrary.subtitle"), text: tx("clipLibrary.text"), title: tx("clipLibrary.title") };
 const state = c => c.issues == null ? "unchecked" : c.issues ? "issues" : "passed";
 
 function moment(c, m, phrase) {
@@ -34,21 +35,21 @@ function tile(c, phrase) {
       h("b", { title: c.name }, c.name.replace(/\.[^.]+$/, "")),
       h("span", { class: "meta num" }, h("span", {}, shape(c.size)), h("span", {}, when(c.time))),
       h("span", { class: "status-line" }, h("span", { class: `dot ${status === "issues" ? "warn" : status === "passed" ? "ok" : ""}` }),
-        c.issues ? `${plural(c.issues, "issue")} to review` : labels[status])),
-    h("a", { class: "quick-review", href: `#/review/${c.id}`, "aria-label": `Review card for ${c.name}` }, icon("film"), "Review"),
+        c.issues ? tx("ui.toReview", plural(c.issues, tx("ui.issue"))) : labels[status])),
+    h("a", { class: "quick-review", href: `#/review/${c.id}`, "aria-label": tx("clipLibrary.reviewCardFor", c.name) }, icon("film"), tx("ui.review")),
     first ? h("div", { class: "clip-matches" }, c.matches.map(m => moment(c, m, phrase))) : null);
 }
 
 export function clipLibrary(clips) {
   const entry = history.state?.i;
-  const filters = h("select", { class: "clip-filter", "aria-label": "Filter clips by check result",
+  const filters = h("select", { class: "clip-filter", "aria-label": tx("clipLibrary.filterClipsByCheckResult"),
     onchange: e => { filter = e.target.value; limit = 30; draw(); } },
     Object.entries(labels).map(([key, label]) => h("option", { value: key, selected: key === filter }, label)));
-  const search = h("input", { type: "search", placeholder: "Search clips, titles or dialogue", "aria-label": "Search clips",
+  const search = h("input", { type: "search", placeholder: tx("clipLibrary.searchClipsTitlesOrDialogue"), "aria-label": tx("clipLibrary.searchClips"),
     maxlength: 160, autocomplete: "off", value: lastSearch?.entry === entry ? lastSearch?.value || "" : "", oninput: find });
   const grid = h("div", { class: "clips" });
   const count = h("span", { class: "muted", role: "status" });
-  const more = h("button", { class: "quiet", onclick: () => { limit += 30; draw(); } }, "Show more clips");
+  const more = h("button", { class: "quiet", onclick: () => { limit += 30; draw(); } }, tx("clipLibrary.showMoreClips"));
   const notice = h("p", { class: "muted", role: "status", hidden: true });
   let limit = 30, results = clips, timer, pending;
   function stop() {
@@ -86,15 +87,15 @@ export function clipLibrary(clips) {
   function draw() {
     const phrase = search.value.trim();
     const matches = results.filter(c => filter === "all" || state(c) === filter);
-    count.textContent = pending ? "Searching…" : plural(matches.length, "clip");
+    count.textContent = pending ? tx("clipLibrary.searching") : plural(matches.length, tx("ui.clipCount"));
     more.hidden = limit >= matches.length;
     grid.replaceChildren(...matches.slice(0, limit).map(c => tile(c, phrase)));
-    if (!matches.length && !pending && notice.hidden) grid.append(h("p", { class: "muted" }, phrase ? "No clips match your search." : {
-      issues: "No checks have flagged an issue.", unchecked: "Every clip has been checked.", passed: "No clips have passed yet.",
+    if (!matches.length && !pending && notice.hidden) grid.append(h("p", { class: "muted" }, phrase ? tx("clipLibrary.noClipsMatchYourSearch") : {
+      issues: tx("clipLibrary.noChecksHaveFlaggedAnIssue"), unchecked: tx("clipLibrary.everyClipHasBeenChecked"), passed: tx("clipLibrary.noClipsHavePassedYet"),
     }[filter]));
   }
   find();
-  const panel = h("section", { class: "section library" }, h("div", { class: "section-head" }, h("h2", {}, "Recent clips"), count,
+  const panel = h("section", { class: "section library" }, h("div", { class: "section-head" }, h("h2", {}, tx("clipLibrary.recentClips")), count,
     h("label", { class: "library-search" }, icon("search"), search), filters), notice, grid, h("div", {}, more));
   return { panel, stop };
 }

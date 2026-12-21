@@ -1,12 +1,13 @@
 // Build a paper edit from the same numbered transcript a chat agent receives.
+import { tx } from "./i18n.js";
 import { api, h, icon, clock, plural, secs } from "./api.js";
 
 export function pickSpeech({path, version, previous, omit, append, onApply}) {
   let selected = [], rows = [], transcript, timer, epoch = 0, anchor;
   let matches = [], current = 0, needle = "", first = 0, limit = 80;
-  const video = h("video", {src:"/api/"+path+"/file", preload:"metadata", playsinline:true, "aria-label":"Listen to source"});
+  const video = h("video", {src:"/api/"+path+"/file", preload:"metadata", playsinline:true, "aria-label":tx("speech.listenToSource")});
   const hint = h("p", {class:"hint", role:"status"});
-  const search = h("input", {type:"search", "aria-label":"Find in transcript", placeholder:"Find a word or phrase",
+  const search = h("input", {type:"search", "aria-label":tx("speech.findInTranscript"), placeholder:tx("speech.findAWordOrPhrase"),
     oninput:find, onkeydown:e=>{
       if (e.key==="Enter" && !e.isComposing && matches.length) {
         e.preventDefault();
@@ -15,27 +16,27 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
     }});
   const count = h("span", {class:"num muted", role:"status"});
   const arrows = h("div", {class:"speech-arrows", hidden:true},
-    h("button",{class:"quiet icon","aria-label":"Previous match",title:"Previous match (Shift + Enter)",onclick:()=>jump(-1)},icon("up")),
-    h("button",{class:"quiet icon","aria-label":"Next match",title:"Next match (Enter)",onclick:()=>jump(1)},icon("down")));
-  const lists = h("div", {class:"speech-lines", role:"group", "aria-label":"Source sentences"});
-  const picks = h("ol", {class:"speech-picks", "aria-label":"Selected sentences in order"});
+    h("button",{class:"quiet icon","aria-label":tx("speech.previousMatch"),title:tx("speech.previousMatchShiftEnter"),onclick:()=>jump(-1)},icon("up")),
+    h("button",{class:"quiet icon","aria-label":tx("speech.nextMatch"),title:tx("speech.nextMatchEnter"),onclick:()=>jump(1)},icon("down")));
+  const lists = h("div", {class:"speech-lines", role:"group", "aria-label":tx("speech.sourceSentences")});
+  const picks = h("ol", {class:"speech-picks", "aria-label":tx("speech.selectedSentencesInOrder")});
   const add = h("input", {type:"checkbox", checked:append});
-  const appendField = h("label",{class:"inline"},add,"Add after current cut");
-  const action = h("select", {"aria-label":"Sentence action",hidden:true,onchange:()=>{
+  const appendField = h("label",{class:"inline"},add,tx("speech.addAfterCurrentCut"));
+  const action = h("select", {"aria-label":tx("speech.sentenceAction"),hidden:true,onchange:()=>{
     stop();
     warning.hidden = true;
     anchor = null;
     render();
-  }}, h("option",{value:"keep"},"Keep"), h("option",{value:"remove"},"Remove"));
+  }}, h("option",{value:"keep"},tx("ui.keep")), h("option",{value:"remove"},tx("ui.remove")));
   const removing = () => action.value === "remove";
-  const apply = h("button", {class:"primary", disabled:true, onclick:use}, "Use selection");
+  const apply = h("button", {class:"primary", disabled:true, onclick:use}, tx("speech.useSelection"));
   const play = h("button", {class:"quiet small", disabled:true, onclick:()=>playing ? stop() : preview()});
-  const clear = h("button", {class:"quiet small", disabled:true, onclick() {stop(); selected=[]; anchor=null; update();}}, "Clear");
-  const orderButton = h("button", {class:"speech-order small", "aria-label":"Review selection order",
+  const clear = h("button", {class:"quiet small", disabled:true, onclick() {stop(); selected=[]; anchor=null; update();}}, tx("speech.clear"));
+  const orderButton = h("button", {class:"speech-order small", "aria-label":tx("speech.reviewSelectionOrder"),
     onclick() {editor.classList.toggle("order-open"); update();}});
   const overview = h("span", {class:"num"});
   const warning = h("p", {class:"hint speech-warning", role:"alert", hidden:true});
-  const loading = h("div", {class:"speech-loading"}, "Opening transcript…");
+  const loading = h("div", {class:"speech-loading"}, tx("speech.openingTranscript"));
   const editor = h("div", {class:"speech-work", hidden:true},
     h("div", {class:"speech-monitor"}, h("div", {class:"speech-picture"}, video),
       h("div", {class:"field-row"}, overview, orderButton, play, clear), picks),
@@ -51,8 +52,8 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
       video.load();
       dialog.remove();
     }},
-    h("div",{class:"speech-head"},h("h2",{id:"speech-heading"},"Select by text"), action,
-      h("button",{class:"quiet icon","aria-label":"Close transcript",onclick:()=>dialog.close()},icon("x"))),
+    h("div",{class:"speech-head"},h("h2",{id:"speech-heading"},tx("ui.selectByText")), action,
+      h("button",{class:"quiet icon","aria-label":tx("speech.closeTranscript"),onclick:()=>dialog.close()},icon("x"))),
     loading, editor, warning, actions);
   let playing = false, animation, listening = [];
   function stop() {
@@ -61,7 +62,7 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
     listening = [];
     video.pause();
     cancelAnimationFrame(animation);
-    play.replaceChildren(icon("play"), removing() ? "Play joins" : "Play selection");
+    play.replaceChildren(icon("play"), removing() ? tx("speech.playJoins") : tx("speech.playSelection"));
     play.disabled = !selected.length;
     for (const row of lists.querySelectorAll(".speaking")) row.classList.remove("speaking");
   }
@@ -84,13 +85,13 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
     warning.hidden = true;
     playing = true;
     play.disabled = false;
-    play.replaceChildren(icon("stop"), "Stop");
+    play.replaceChildren(icon("stop"), tx("ui.stop"));
     listening = pieces;
     function next() {
       if (!listening.length) return stop();
       video.currentTime = listening[0][0];
       video.play().catch(err => {
-        if (err.name !== "AbortError") { stop(); warn("The browser could not play this file."); }
+        if (err.name !== "AbortError") { stop(); warn(tx("speech.theBrowserCouldNotPlayThis")); }
       });
     }
     function tick() {
@@ -147,38 +148,38 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
     const numbered = remove ? [...selected].sort((a,b)=>a-b) : selected;
     editor.classList.toggle("omitting",remove);
     appendField.hidden = remove;
-    apply.textContent = remove ? "Remove selection" : "Use selection";
+    apply.textContent = remove ? tx("speech.removeSelection") : tx("speech.useSelection");
     const order = new Map(selected.map((n,i)=>[n,i+1]));
     for (const row of lists.querySelectorAll("[data-index]")) {
       const rank = order.get(+row.dataset.index+1);
       const btn = row.querySelector(".speech-keep");
       btn.setAttribute("aria-pressed",String(!!rank));
-      btn.setAttribute("aria-label",(remove ? "Cut out sentence " : "Keep sentence ")+(+row.dataset.index+1));
+      btn.setAttribute("aria-label",(remove ? tx("speech.cutOutSentence") : tx("speech.keepSentence"))+(+row.dataset.index+1));
       btn.replaceChildren(remove ? icon(rank ? "x" : "cut") : rank || icon("plus"));
     }
     const length = ranges().reduce((n,[a,b])=>n+b-a,0);
     apply.disabled = clear.disabled = !selected.length;
     play.disabled = !selected.length && !playing;
-    overview.textContent = plural(selected.length,"sentence") + " / " + secs(length);
+    overview.textContent = plural(selected.length,tx("ui.sentence")) + " / " + secs(length);
     if (!selected.length) editor.classList.remove("order-open");
     const ordered = editor.classList.contains("order-open");
     orderButton.setAttribute("aria-pressed",String(ordered));
     orderButton.disabled = !selected.length;
-    orderButton.textContent = ordered ? "All sentences" : selected.length + " selected";
+    orderButton.textContent = ordered ? tx("speech.allSentences") : selected.length + " selected";
     picks.replaceChildren(...numbered.map((n,i)=>h("li",{},
-      h("button",{class:"quiet","aria-label":"Play selection sentence "+n,onclick:()=>listen([rows[n-1].cut])},
+      h("button",{class:"quiet","aria-label":tx("speech.playSelectionSentence")+n,onclick:()=>listen([rows[n-1].cut])},
         h("span",{},rows[n-1].text)),
       h("div",{class:"speech-move"},
-        !remove && h("button",{class:"quiet icon earlier",disabled:!i,"aria-label":"Move sentence "+n+" earlier",onclick:()=>move(i,-1)},icon("up")),
-        !remove && h("button",{class:"quiet icon later",disabled:i===selected.length-1,"aria-label":"Move sentence "+n+" later",onclick:()=>move(i,1)},icon("down")),
-        h("button",{class:"quiet icon","aria-label":(remove ? "Restore sentence " : "Remove sentence ")+n,onclick:()=>{
+        !remove && h("button",{class:"quiet icon earlier",disabled:!i,"aria-label":tx("speech.moveSentence")+n+tx("ui.earlier"),onclick:()=>move(i,-1)},icon("up")),
+        !remove && h("button",{class:"quiet icon later",disabled:i===selected.length-1,"aria-label":tx("speech.moveSentence")+n+tx("ui.later"),onclick:()=>move(i,1)},icon("down")),
+        h("button",{class:"quiet icon","aria-label":(remove ? tx("speech.restoreSentence") : tx("speech.removeSentence"))+n,onclick:()=>{
           toggle(n,false);
           picks.children[Math.min(i,selected.length-1)]?.querySelector("button").focus();
         }},icon("x"))))));
     picks.hidden = !selected.length;
     hint.textContent = remove
-      ? (append ? "Starts from the full source and replaces the current ranges." : "Keep the rest of the recording in order.")
-      : selected.length ? "Adjacent sentences keep their pause." : "Choose sentences in playback order. Shift-click to select a range.";
+      ? (append ? tx("speech.startsFromTheFullSourceAnd") : tx("speech.keepTheRestOfTheRecording"))
+      : selected.length ? tx("speech.adjacentSentencesKeepTheirPause") : tx("speech.chooseSentencesInPlaybackOrderShift");
   }
   function find() {
     const previous = matches[current];
@@ -206,8 +207,8 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
     }
     const n = matches.length;
     arrows.hidden = n<2;
-    count.textContent = !needle ? plural(rows.length,"sentence")
-      : n>1 ? (current+1)+" of "+n : (n ? "1 match" : "0 matches");
+    count.textContent = !needle ? plural(rows.length,tx("ui.sentence"))
+      : n>1 ? (current+1)+tx("ui.of")+n : (n ? tx("speech.1Match") : tx("speech.0Matches"));
     const visible = needle && !n ? [] : rows.slice(first,limit);
     function more(before) {
       const target = before ? first-1 : limit;
@@ -218,17 +219,17 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
     }
     const nodes = visible.map(s=>h("div",{class:"speech-line","data-index":s.number-1,
       "aria-current":matches[current]===s.number ? "true" : null},
-      h("button",{class:"quiet speech-read",title:"Play sentence "+s.number,"aria-label":"Play sentence "+s.number+" "+s.text,
+      h("button",{class:"quiet speech-read",title:tx("speech.playSentence")+s.number,"aria-label":tx("speech.playSentence")+s.number+" "+s.text,
         onclick:()=>listen([s.cut])},
         h("span",{class:"num"},icon("play"),clock(s.cut[0])),h("span",{},highlight(s),
-          s.uncertain?.length ? h("small",{}, "Check spelling of " + s.uncertain.join(", ")) : null)),
-      h("button",{class:"speech-keep","aria-label":"Keep sentence "+s.number,
+          s.uncertain?.length ? h("small",{}, tx("speech.checkSpellingOf") + s.uncertain.join(", ")) : null)),
+      h("button",{class:"speech-keep","aria-label":tx("speech.keepSentence")+s.number,
         onmousedown:e=>{ if (e.shiftKey) e.preventDefault(); },
         onclick:e=>toggle(s.number,e.shiftKey)})));
-    if (!nodes.length) nodes.push(h("p",{class:"hint"},"No matching sentences. Try fewer words."));
+    if (!nodes.length) nodes.push(h("p",{class:"hint"},tx("speech.noMatchingSentencesTryFewerWords")));
     else {
-      if (first) nodes.unshift(h("button",{class:"quiet small",onclick:()=>more(true)},"Show earlier"));
-      if (limit<rows.length) nodes.push(h("button",{class:"quiet small",onclick:()=>more(false)},"Show more"));
+      if (first) nodes.unshift(h("button",{class:"quiet small",onclick:()=>more(true)},tx("speech.showEarlier")));
+      if (limit<rows.length) nodes.push(h("button",{class:"quiet small",onclick:()=>more(false)},tx("speech.showMore")));
     }
     lists.replaceChildren(...nodes);
     update();
@@ -245,27 +246,27 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
   resize.observe(lists);
   function warn(message) { warning.textContent=message; warning.hidden=false; }
   function offer(label) {
-    loading.replaceChildren(h("p",{},"Find quotes and cut at word boundaries."),
-      h("p",{class:"hint"},"The first transcription may download a local model (about 1.6 GB). Audio stays on this Mac."),
+    loading.replaceChildren(h("p",{},tx("speech.findQuotesAndCutAtWord")),
+      h("p",{class:"hint"},tx("speech.theFirstTranscriptionMayDownloadA")),
       h("button",{class:"primary",onclick:()=>sync({version})},label));
   }
   async function sync(body) {
     clearTimeout(timer);
     const key = ++epoch;
     warning.hidden = true;
-    if (body) loading.replaceChildren(body.cancel ? "Stopping…" : "Starting…");
+    if (body) loading.replaceChildren(body.cancel ? tx("ui.stopping") : tx("ui.starting"));
     try {
       const result = await api(path+"/speech",body);
       if (key!==epoch || !dialog.open) return;
       const job = result.job;
       if (result.check_pauses) {
-        if (result.version !== version) throw Error("The source changed. Reopen Quick cut.");
+        if (result.version !== version) throw Error(tx("speech.theSourceChangedReopenQuickCut"));
         return sync({version});
       }
       if (result.sentences) {
-        if (result.version !== version) throw Error("The source changed. Reopen Quick cut.");
+        if (result.version !== version) throw Error(tx("speech.theSourceChangedReopenQuickCut"));
         if (!result.sentences.length) {
-          loading.textContent = "No speech found. You can still select ranges by time.";
+          loading.textContent = tx("speech.noSpeechFoundYouCanStill");
           return;
         }
         transcript = result.transcript;
@@ -283,22 +284,22 @@ export function pickSpeech({path, version, previous, omit, append, onApply}) {
         search.focus();
       } else if (job?.status === "working") {
         const focus = loading.contains(document.activeElement);
-        const cancel = h("button",{class:"quiet",disabled:job.stopping,onclick:()=>sync({cancel:job.id})},"Stop transcription");
-        loading.replaceChildren(h("progress",{max:100,value:job.progress,"aria-label":"Transcription progress"}),
-          h("p",{role:"status"},job.stopping ? "Stopping…" : job.message),
-          h("p",{class:"hint"},"You can close this panel and return while transcription continues."),cancel);
+        const cancel = h("button",{class:"quiet",disabled:job.stopping,onclick:()=>sync({cancel:job.id})},tx("speech.stopTranscription"));
+        loading.replaceChildren(h("progress",{max:100,value:job.progress,"aria-label":tx("speech.transcriptionProgress")}),
+          h("p",{role:"status"},job.stopping ? tx("ui.stopping") : job.message),
+          h("p",{class:"hint"},tx("speech.youCanCloseThisPanelAnd")),cancel);
         if (focus) cancel.focus({preventScroll:true});
         timer=setTimeout(()=>sync(),800);
       } else if (body && job?.status === "completed") {
         sync();
       } else {
-        offer("Transcribe on this Mac");
+        offer(tx("speech.transcribeOnThisMac"));
         if (job?.status === "failed") warn(job.message);
       }
     } catch (e) {
       if (key!==epoch) return;
       warn(e.message);
-      loading.replaceChildren(h("button",{onclick:()=>sync()},"Refresh transcript"));
+      loading.replaceChildren(h("button",{onclick:()=>sync()},tx("speech.refreshTranscript")));
     }
   }
   async function use() {

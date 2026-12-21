@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { api, clock, h, icon, plural, toast } from "./api.js";
 import { findingTargets } from "./draft.js";
 
@@ -45,33 +46,33 @@ export function createChecks(context, studio) {
           const pinned = (k.kept || []).find((x) => x.example_kind === "cut" && x.output === server.clip?.output);
           if (pinned && server.clip) server.clip.reference_id = pinned.id;
           studio.assistant.drawSide();
-          toast(k.kept.length ? `Kept ${plural(k.kept.length, "preference")} for next time.` : "Nothing new to keep.");
+          toast(k.kept.length ? tx("checks.keptForNextTime", plural(k.kept.length, tx("checks.preference"))) : tx("checks.nothingNewToKeep"));
         } catch (err) { if (shell.isConnected) toast(err.message, true); }
       },
-    }, "Keep selected");
+    }, tx("checks.keepSelected"));
     const problems = r.problems || [];
     return h("div", { class: `changes panel card-pad${inline ? " inline-changes" : ""}`, style: inline ? undefined : { marginTop: "16px" } },
-      h("h3", { tabindex: -1 }, "What changed"),
-      r.instruction && !c ? h("p", { class: "muted small" }, `From your request: “${r.instruction}”.`) : null,
-      (r.changes || []).length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, "Nothing changed."),
-      c ? h("p", { class: "muted small num" }, `Edit cost ${c.total}: ${plural(c.words, "word")} of speech, ${plural(c.settings, "setting")}, ${plural(c.spellings, "caption word")}${c.clips ? `, ${plural(c.clips, "clip or text change")}` : ""}.`) : null,
+      h("h3", { tabindex: -1 }, tx("checks.whatChanged")),
+      r.instruction && !c ? h("p", { class: "muted small" }, tx("checks.fromYourRequest", r.instruction)) : null,
+      (r.changes || []).length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, tx("checks.nothingChanged")),
+      c ? h("p", { class: "muted small num" }, tx("checks.editCostOfSpeech", c.total, plural(c.words, tx("checks.word")), plural(c.settings, tx("checks.setting")), plural(c.spellings, tx("checks.captionWord")), c.clips ? `, ${plural(c.clips, tx("checks.clipOrTextChange"))}` : "")) : null,
       problems.length ? h("ul", { class: "report" }, problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
-      props.length ? [h("h3", {}, "Remember for next time?"), keepList, keepBtn] : null,
+      props.length ? [h("h3", {}, tx("checks.rememberForNextTime")), keepList, keepBtn] : null,
       ask ? drawAsk(r, ask) : null,
-      r.answered ? h("p", { class: "small" }, `Kept for ${r.answered.group}: ${[r.answered.text && `“${r.answered.text}”`, r.answered.seconds && `about ${r.answered.seconds} s`].filter(Boolean).join(", ")}`) : null,
-      r.kept !== undefined || r.answered ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, "See what framx remembers")) : null);
+      r.answered ? h("p", { class: "small" }, tx("checks.keptFor", r.answered.group, [r.answered.text && `“${r.answered.text}”`, r.answered.seconds && tx("checks.aboutS", r.answered.seconds)].filter(Boolean).join(", "))) : null,
+      r.kept !== undefined || r.answered ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, tx("checks.seeWhatFramxRemembers"))) : null);
   }
 
   function drawAsk(r, q) {
     let pickedId = null;
     const ready = () => { send.disabled = !(text?.value.trim() || +secInput?.value > 0); };
     const text = q.content ? h("textarea", {
-      rows: 2, placeholder: "For example: keep the main argument in order and end on the conclusion; cut the jokes.",
+      rows: 2, placeholder: tx("checks.forExampleKeepTheMainArgument"),
       "aria-label": q.label, oninput: ready,
     }) : null;
     const secInput = q.length ? h("input", {
       type: "number", min: 1, step: 1, placeholder: q.kept ? String(Math.round(q.kept)) : "",
-      oninput: ready, "aria-label": `Length of ${q.group}, seconds`,
+      oninput: ready, "aria-label": tx("ui.lengthOfSeconds", q.group),
     }) : null;
     const send = h("button", {
       disabled: true,
@@ -84,22 +85,22 @@ export function createChecks(context, studio) {
           r.answered = { ...saidAns, group: q.group };
           r.proposals = r.proposals.filter((p) => p !== q);
           studio.assistant.drawSide();
-          toast("Kept. Later clips for this purpose follow it.");
+          toast(tx("checks.keptLaterClipsForThisPurpose"));
         } catch (err) { if (shell.isConnected) toast(err.message, true); send.disabled = false; }
       },
-    }, "Remember this");
-    const guesses = q.guesses.length ? h("div", { class: "guesses" }, h("p", { class: "hint" }, "The agent's reading of your changes so far:"),
+    }, tx("checks.rememberThis"));
+    const guesses = q.guesses.length ? h("div", { class: "guesses" }, h("p", { class: "hint" }, tx("checks.theAgentSReadingOfYour")),
       q.guesses.map((g) => h("button", {
         type: "button", class: "quiet small guess",
         onclick: () => { pickedId = g.id; text.value = g.text; ready(); text.focus(); },
       }, g.text))) : null;
-    const length = secInput ? h("label", { class: "check num" }, q.content ? "Length: about" : "About", secInput, "seconds") : null;
+    const length = secInput ? h("label", { class: "check num" }, q.content ? tx("checks.lengthAbout") : tx("checks.about"), secInput, tx("checks.seconds")) : null;
     ready();
     return h("div", { class: "ask" }, h("h3", {}, q.label),
       h("p", { class: "hint" }, q.content
-        ? "One answer in your words teaches framx more than many edits. Later clips for this purpose follow it."
-        : "framx learns the length from the clips you keep, and you may keep one that is near enough. Saying it keeps later clips to the length you want."),
-      q.kept ? h("p", { class: "hint num" }, `Your kept clips run about ${Math.round(q.kept)} s.`) : null,
+        ? tx("checks.oneAnswerInYourWordsTeaches")
+        : tx("checks.framxLearnsTheLengthFromThe")),
+      q.kept ? h("p", { class: "hint num" }, tx("checks.yourKeptClipsRunAboutS", Math.round(q.kept))) : null,
       guesses, text, length, h("div", {}, send));
   }
 
@@ -127,7 +128,7 @@ export function createChecks(context, studio) {
         server.clip.check = check;
       }
       else if (run && shell.isConnected && server.clip?.version === version)
-        toast("The video has changed. Reopen the clip to review the new render.", true);
+        toast(tx("checks.theVideoHasChangedReopenThe"), true);
     } catch (err) {
       if (run) ui.checkError = { version, message: err.message };
       else if (shell.isConnected) toast(err.message, true);
@@ -166,12 +167,12 @@ export function createChecks(context, studio) {
     const at = Math.min(issue.at, server.clip.duration);
     const start = Math.max(0, at - 1.5);
     const end = Math.min(server.clip.duration, start + 8, (issue.end ?? at) + 1.5);
-    const range = `${clock(start)} to ${clock(end)}`;
+    const range = tx("ui.range", clock(start), clock(end));
     const button = h("button", { class: "small", onclick: () => {
       if (session.preview?.issue === issue && !video.paused) { clearPreview(); video.pause(); }
       else playPreview(session.preview?.issue !== issue);
     } });
-    const replayLabel = `Replay from ${clock(start)}: ${issue.title}`;
+    const replayLabel = tx("checks.replayFrom", clock(start), issue.title);
     const replay = h("button", { class: "small", title: replayLabel, "aria-label": replayLabel, onclick: () => {
       button.focus();
       playPreview(true);
@@ -180,11 +181,11 @@ export function createChecks(context, studio) {
     function updateControls() {
       const selected = session.preview?.issue === issue;
       const paused = selected && video.paused;
-      const action = paused ? "Resume preview" : selected ? "Stop preview" : `Preview ${range}`;
+      const action = paused ? tx("checks.resumePreview") : selected ? tx("checks.stopPreview") : tx("checks.preview", range);
       button.title = `${action}: ${issue.title}`;
       button.setAttribute("aria-label", button.title);
       button.replaceChildren(icon(selected && !paused ? "stop" : "play"));
-      if (paused) button.append("Resume");
+      if (paused) button.append(tx("ui.resume"));
       replay.hidden = !paused;
     }
     async function playPreview(fromStart) {
@@ -208,33 +209,33 @@ export function createChecks(context, studio) {
     if (session.preview?.issue === issue) session.preview.updateControls = updateControls;
     updateControls();
     return h("div", { class: "issue-controls" },
-      h("button", { class: "small num", "aria-label": `Go to ${clock(at)}: ${issue.title}`, onclick: () => seek(at) }, clock(at)), button, replay);
+      h("button", { class: "small num", "aria-label": tx("checks.goTo", clock(at), issue.title), onclick: () => seek(at) }, clock(at)), button, replay);
   }
 
   function drawChecks(pane) {
-    if (!server.clip) { pane.append(h("p", { class: "muted small" }, "Checks are available after rendering.")); return; }
+    if (!server.clip) { pane.append(h("p", { class: "muted small" }, tx("checks.checksAreAvailableAfterRendering"))); return; }
     const check = server.clip.check;
     const checking = ui.checking === server.clip.version;
     const form = h("div", { class: "form checks" });
     pane.append(form);
     // Save and check opens this tab, so point to the remember choices that the save left in Settings.
     if (ui.changesFirst && server.changes?.proposals?.length && !dirty()) {
-      form.append(h("div", { class: "notice" }, h("span", {}, "framx can remember something from this save."),
+      form.append(h("div", { class: "notice" }, h("span", {}, tx("checks.framxCanRememberSomethingFromThis")),
         h("button", { class: "small", onclick: () => { ui.pane = "side"; ui.sideTab = "clip"; ui.prevSideTab = "clip"; studio.assistant.drawSide(); studio.shell.drawTabs(); studio.project.showChanges(); } },
-          "Choose what to keep")));
+          tx("checks.chooseWhatToKeep"))));
     }
     if (check) {
       const n = check.findings.length, accepted = check.accepted || [];
       form.append(h("h2", { class: "status-line" }, h("span", { class: `dot ${n ? "warn" : "ok"}` }),
-        n ? `${plural(n, "issue")} to review` : accepted.length ? `Checks passed, ${plural(accepted.length, "problem")} accepted` : "Checks passed"));
+        n ? tx("ui.toReview", plural(n, tx("ui.issue"))) : accepted.length ? tx("checks.checksPassedAccepted", plural(accepted.length, tx("checks.problem"))) : tx("ui.checksPassed")));
       if (check.notice) form.append(h("p", { class: "notice" }, check.notice));
       const ordered = [...check.findings].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
       for (const issue of ordered) {
         const key = JSON.stringify([issue.detail, issue.at, issue.end]);
         const links = findingTargets(server.clip, draft(), issue).map(({ index, audioIndex, overlayIndex, t }) => {
-          const label = audioIndex !== undefined ? `Show audio track ${audioIndex + 1}`
-            : overlayIndex !== undefined ? `Show overlay ${overlayIndex + 1}`
-            : index === -1 ? "Show end card" : `Show clip ${index + 1}`;
+          const label = audioIndex !== undefined ? tx("checks.showAudioTrack", audioIndex + 1)
+            : overlayIndex !== undefined ? tx("checks.showOverlay", overlayIndex + 1)
+            : index === -1 ? tx("checks.showEndCard") : tx("ui.showClip", index + 1);
           return h("button", { class: "small", onclick: () => {
             video.pause();
             if (Number.isFinite(t)) seek(t);
@@ -251,49 +252,49 @@ export function createChecks(context, studio) {
         } }, h("summary", {}, issue.title), h("p", { class: "muted small" }, issue.detail),
           links.length ? h("div", { class: "finding-clips" }, links) : null,
           !issue.asked && issue.scopes?.length ? h("div", { class: "finding-clips" },
-            h("span", { class: "small muted" }, "Or leave it as it is:"), acceptButtons(issue, check)) : null);
+            h("span", { class: "small muted" }, tx("checks.orLeaveItAsItIs")), acceptButtons(issue, check)) : null);
         form.append(h("div", { class: "check-issue" },
           details, issueControls(issue)));
         // The agent may only ask; its reason sits next to the preview, labelled as the agent's.
         if (issue.asked) form.append(h("div", { class: "notice" }, h("div", {},
-          h("p", {}, h("b", {}, "The agent asks you to accept it. "), `Its reason: “${issue.asked.why}”`),
-          issue.asked.state === "declined" ? h("p", { class: "small muted" }, "You declined. You can still accept it.") : null,
+          h("p", {}, h("b", {}, tx("checks.theAgentAsksYouToAccept")), tx("checks.itsReason", issue.asked.why)),
+          issue.asked.state === "declined" ? h("p", { class: "small muted" }, tx("checks.youDeclinedYouCanStillAccept")) : null,
           h("div", { class: "finding-clips" }, acceptButtons(issue, check),
-            issue.asked.state === "asked" ? h("button", { class: "small", onclick: () => decide(issue, "decline") }, "Decline") : null))));
+            issue.asked.state === "asked" ? h("button", { class: "small", onclick: () => decide(issue, "decline") }, tx("checks.decline")) : null))));
       }
-      if (accepted.length) form.append(h("h3", {}, "Accepted by you"));
+      if (accepted.length) form.append(h("h3", {}, tx("checks.acceptedByYou")));
       for (const issue of accepted) {
-        const how = issue.scope === "purpose" ? `for clips like “${issue.like}”` : "for this clip";
+        const how = issue.scope === "purpose" ? tx("checks.forClipsLike", issue.like) : tx("checks.forThisClip");
         form.append(h("div", { class: "check-issue" },
           h("details", {}, h("summary", {}, issue.title), h("p", { class: "muted small" }, issue.detail)), issueControls(issue)),
         h("div", { class: "finding-clips" },
-          h("span", { class: "small muted" }, `Accepted ${how} on ${issue.decided.time}. The check lists it as accepted, not fixed.`),
-          h("button", { class: "small", onclick: () => forgetAccepted(issue) }, "Forget")));
+          h("span", { class: "small muted" }, tx("checks.acceptedOnTheCheckListsIt", how, issue.decided.time)),
+          h("button", { class: "small", onclick: () => forgetAccepted(issue) }, tx("ui.forget"))));
       }
-      form.append(h("details", {}, h("summary", {}, "Measurements"),
+      form.append(h("details", {}, h("summary", {}, tx("checks.measurements")),
         h("ul", { class: "report muted" }, check.measurements.map((line) => h("li", {}, line))),
         check.note ? h("p", { class: "small muted" }, check.note) : null));
     } else {
-      form.append(h("h2", {}, "This render hasn’t been checked"));
+      form.append(h("h2", {}, tx("checks.thisRenderHasnTBeenChecked")));
     }
     if (ui.checkError?.version === server.clip.version) form.append(h("p", { class: "notice error", role: "alert" }, ui.checkError.message));
     if (dirty()) {
-      form.append(h("p", { class: "small muted" }, "Checks apply to the saved video."),
+      form.append(h("p", { class: "small muted" }, tx("checks.checksApplyToTheSavedVideo")),
         h("button", { class: "primary", disabled: !!ui.busy || checking, onclick: () => studio.project.saveEdit(true) },
-          ui.busy || "Save and check"));
+          ui.busy || tx("checks.saveAndCheck")));
     } else {
       form.append(h("button", { disabled: checking || !!ui.busy, onclick: () => refreshCheck(true) },
-        checking ? h("span", { class: "spin" }) : null, checking ? "Checking…" : check ? "Check again" : "Check the clip"));
+        checking ? h("span", { class: "spin" }) : null, checking ? tx("ui.checking") : check ? tx("ui.checkAgain") : tx("checks.checkTheClip")));
     }
   }
 
   function acceptButtons(issue, check) {
     return [
-      issue.scopes?.includes("clip") ? h("button", { class: "small", onclick: () => decide(issue, "accept", "clip") }, "Accept for this clip") : null,
+      issue.scopes?.includes("clip") ? h("button", { class: "small", onclick: () => decide(issue, "accept", "clip") }, tx("checks.acceptForThisClip")) : null,
       issue.scopes?.includes("purpose") ? h("button", {
-        class: "small", title: `Later clips whose purpose is like “${check.purpose}” keep it too`,
+        class: "small", title: tx("checks.laterClipsWhosePurposeIsLike", check.purpose),
         onclick: () => decide(issue, "accept", "purpose"),
-      }, "Accept for clips like this") : null,
+      }, tx("checks.acceptForClipsLikeThis")) : null,
     ];
   }
 
@@ -305,7 +306,7 @@ export function createChecks(context, studio) {
         key: [issue.kind ?? null, issue.track ?? null, issue.at ?? null, issue.end ?? null, issue.title, issue.detail],
       });
       if (server.clip?.id === id && check?.version === server.clip.version) { keepPreview(check); server.clip.check = check; }
-      toast(action === "decline" ? "Declined. The problem stays." : "Accepted. The check lists it as accepted, not fixed.");
+      toast(action === "decline" ? tx("checks.declinedTheProblemStays") : tx("checks.acceptedTheCheckListsItAs"));
     } catch (err) { if (shell.isConnected) toast(err.message, true); }
     if (shell.isConnected) { studio.assistant.drawSide(); studio.shell.drawTabs(); }
   }
@@ -313,7 +314,7 @@ export function createChecks(context, studio) {
   async function forgetAccepted(issue) {
     try {
       await api("forget", { id: issue.exception });
-      toast("Forgotten. The problem is back on the list.");
+      toast(tx("checks.forgottenTheProblemIsBackOn"));
     } catch (err) { if (shell.isConnected) toast(err.message, true); }
     refreshCheck(false);
   }

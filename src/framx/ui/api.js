@@ -1,39 +1,40 @@
 // Shared UI primitives, formatting, Markdown rendering, icons, and API client.
+import { tx, language } from "./i18n.js";
 import { lead } from "./draft.js";
 
 export const AGENTS = { claude: "Claude Code", codex: "Codex", dsh: "DeepSeek Harness", opencode: "OpenCode" };
 export const SHAPES = [
-  ["source", "Same as the source"],
-  ["1920x1080", "Landscape 16:9"],
-  ["1080x1920", "Vertical 9:16"],
-  ["1080x1350", "Portrait 4:5"],
-  ["1080x1080", "Square 1:1"],
+  ["source", tx("api.sameAsTheSource")],
+  ["1920x1080", tx("api.landscape169")],
+  ["1080x1920", tx("api.vertical916")],
+  ["1080x1350", tx("api.portrait45")],
+  ["1080x1080", tx("api.square11")],
 ];
 export const RATIO = { "1920x1080": "16:9", "1080x1920": "9:16", "1080x1350": "4:5", "1080x1080": "1:1" };
 export const ACTIVE = ["starting", "indexing", "working"];
-export const KIND = { clip: "Video", sequence: "Frame sequence", freeze: "Held frame", image: "Picture", title: "Title card", color: "Colour" };
+export const KIND = { clip: tx("ui.video"), sequence: tx("api.frameSequence"), freeze: tx("api.heldFrame"), image: tx("ui.picture"), title: tx("api.titleCard"), color: tx("api.colour") };
 export const TRANSITIONS = [
-  ["", "Cut"],
-  ["fade", "Fade"],
-  ["fadeblack", "Fade through black"],
-  ["fadewhite", "Fade through white"],
-  ["dissolve", "Dissolve"],
-  ["wipeleft", "Wipe left"],
-  ["wiperight", "Wipe right"],
-  ["wipeup", "Wipe up"],
-  ["wipedown", "Wipe down"],
-  ["slideleft", "Slide left"],
-  ["slideright", "Slide right"],
-  ["slideup", "Slide up"],
-  ["slidedown", "Slide down"],
-  ["smoothleft", "Smooth left"],
-  ["smoothright", "Smooth right"],
-  ["circleopen", "Circle open"],
-  ["circleclose", "Circle close"],
-  ["radial", "Radial wipe"],
-  ["zoomin", "Zoom in"],
-  ["pixelize", "Pixelize"],
-  ["grain", "Film grain"],
+  ["", tx("ui.cut")],
+  ["fade", tx("api.fade")],
+  ["fadeblack", tx("api.fadeThroughBlack")],
+  ["fadewhite", tx("api.fadeThroughWhite")],
+  ["dissolve", tx("api.dissolve")],
+  ["wipeleft", tx("api.wipeLeft")],
+  ["wiperight", tx("api.wipeRight")],
+  ["wipeup", tx("api.wipeUp")],
+  ["wipedown", tx("api.wipeDown")],
+  ["slideleft", tx("api.slideLeft")],
+  ["slideright", tx("api.slideRight")],
+  ["slideup", tx("api.slideUp")],
+  ["slidedown", tx("api.slideDown")],
+  ["smoothleft", tx("api.smoothLeft")],
+  ["smoothright", tx("api.smoothRight")],
+  ["circleopen", tx("api.circleOpen")],
+  ["circleclose", tx("api.circleClose")],
+  ["radial", tx("api.radialWipe")],
+  ["zoomin", tx("api.zoomIn")],
+  ["pixelize", tx("api.pixelize")],
+  ["grain", tx("api.filmGrain")],
 ];
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -130,10 +131,10 @@ export async function api(path, body, signal) {
   });
   const data = await r.json().catch(() => ({
     error: r.status === 403
-      ? "This page has expired: open framx again with `framx app`."
-      : `framx answered ${r.status}`,
+      ? tx("api.thisPageHasExpiredOpenFramx")
+      : tx("api.framxAnswered", r.status),
   }));
-  if (!r.ok || data.error) throw new Error(data.error || `framx answered ${r.status}`);
+  if (!r.ok || data.error) throw new Error(data.error || tx("api.framxAnswered", r.status));
   return data;
 }
 
@@ -154,16 +155,16 @@ export function clock(t) {
 export const mins = (t) =>
   (t >= 3600 ? `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}` : `${Math.floor(t / 60)}`)
   + `:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-export const secs = (t) => `${(+t).toFixed(1)} s`;
-export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const secs = (t) => tx("ui.secondsValue", (+t).toFixed(1));
+export const plural = (n, word) => `${n} ${word}${n === 1 || language === "zh" ? "" : "s"}`;
 export const shape = (size) => RATIO[size] || size || "source";
 
 export function when(ts) {
   const d = new Date(ts * 1000);
   const now = new Date();
   const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  if (d.toDateString() === now.toDateString()) return `Today ${hm}`;
-  if (new Date(now - 864e5).toDateString() === d.toDateString()) return `Yesterday ${hm}`;
+  if (d.toDateString() === now.toDateString()) return tx("api.today", hm);
+  if (new Date(now - 864e5).toDateString() === d.toDateString()) return tx("api.yesterday", hm);
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
@@ -171,13 +172,13 @@ export const go = (hash) => { location.hash = hash; };
 
 export function topbar({ nav, crumb, actions = [] }) {
   const links = [
-    ["#/", "Home", "home"],
-    ["#/remembers", "Memory", "remembers"],
-    ["#/settings", "Settings", "settings"],
+    ["#/", tx("ui.home"), "home"],
+    ["#/remembers", tx("ui.memory"), "remembers"],
+    ["#/settings", tx("ui.settings"), "settings"],
   ];
   $("top").replaceChildren(
-    h("a", { class: "brand", href: "#/", "aria-label": "framx home" }, icon("mark"), "framx"),
-    crumb ? h("div", { class: "crumb" }, crumb) : h("nav", { class: "nav", "aria-label": "Main" }, links.map(([href, text, id]) =>
+    h("a", { class: "brand", href: "#/", "aria-label": tx("api.framxHome") }, icon("mark"), "framx"),
+    crumb ? h("div", { class: "crumb" }, crumb) : h("nav", { class: "nav", "aria-label": tx("api.main") }, links.map(([href, text, id]) =>
       h("a", { href, "aria-current": nav === id ? "page" : null }, text))),
     h("div", { class: "actions" }, actions),
   );

@@ -49,15 +49,15 @@ async function request(text) {
   abort.abort();
   return JSON.parse(raw.toString());
 }
-async function run(browser,width,colorScheme) {
+async function run(browser,width,colorScheme,zh) {
   const mobile=width<=900;
-  const page=await browser.newPage({viewport:{width,height:900},hasTouch:mobile,colorScheme,reducedMotion:"reduce"});
+  const page=await browser.newPage({viewport:{width,height:900},hasTouch:mobile,colorScheme,locale:zh?"zh-CN":"en-US",reducedMotion:"reduce"});
   page.setDefaultTimeout(6500);
   const errors=[];
   page.on("pageerror",err=>{errors.push(err.message);console.log(err.stack);});
-  const ask=text=>page.getByRole("button",{name:text,exact:true});
+  const ask=(text,cn)=>page.getByRole("button",{name:zh?cn:text,exact:true});
   const act=loc=>mobile ? loc.tap() : loc.click();
-  const label="assets-"+width+"-"+colorScheme;
+  const label="assets-"+width+"-"+colorScheme+(zh?"-zh":"");
   const capture=async name=>{
     if(process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/"+label+"-"+name+".png"});
   };
@@ -66,25 +66,25 @@ async function run(browser,width,colorScheme) {
     await page.goto(url);
     const assets=page.locator(".asset-bin");
     const open=async()=>{
-      if(mobile) await act(page.getByRole("tab",{name:"Assets"}));
+      if(mobile) await act(page.getByRole("tab",{name:zh?"素材箱":"Assets"}));
       await assets.waitFor();
     };
     await open();
     assert.equal(await assets.locator(".asset-item").count(),1);
     if (!mobile) {
-      await act(ask("Hide assets"));
+      await act(ask("Hide assets","隐藏素材箱"));
       assert.ok(await assets.isHidden());
-      await act(ask("Show assets"));
+      await act(ask("Show assets","显示素材箱"));
     }
-    await act(ask("Import media"));
+    await act(ask("Import media","导入素材"));
     const angle=assets.locator(".asset-item").filter({hasText:"Angle B.mp4"});
     await angle.waitFor();
-    await act(ask("Preview Angle B.mp4"));
+    await act(ask("Preview Angle B.mp4","预览 Angle B.mp4"));
     await page.waitForFunction(()=> {
       const v=document.querySelector(".asset-player video");
       return v && v.currentTime>0 && !v.paused;
     });
-    await act(ask("Close asset preview"));
+    await act(ask("Close asset preview","关闭素材预览"));
     const logo=fs.readFileSync("src/framx/sample/wordmark.png").toString("base64");
     const dropped=await page.evaluateHandle(b64=>{
       const d=new DataTransfer();
@@ -92,31 +92,52 @@ async function run(browser,width,colorScheme) {
       return d;
     },logo);
     await assets.dispatchEvent("drop",{dataTransfer:dropped});
-    await ask("Overlay 徽标.png").waitFor();
+    await ask("Overlay 徽标.png","叠加 徽标.png").waitFor();
     await capture("open");
     assert.equal(await assets.locator(".asset-item").count(),4);
     assert.ok(!/(^|\s)(null|undefined)(\s|$)/.test(await assets.innerText()));
     assert.ok(await angle.evaluate(n=>n.draggable));
-    const save=ask("Save and render");
+    const save=ask("Save and render","保存并渲染");
     assert.ok(await save.isDisabled(),"import alone changed the movie");
-    await act(ask("Overlay 徽标.png"));
+    await act(ask("Overlay 徽标.png","叠加 徽标.png"));
     await page.locator(".clip.t").first().waitFor();
-    await act(ask("Undo"));
+    await act(ask("Undo","撤销"));
     assert.equal(await page.locator(".clip.t").count(),0);
-    await act(ask("Redo"));
-    if(mobile) await act(ask("Overlay Angle B.mp4"));
+    await act(ask("Redo","重做"));
+    if(mobile) await act(ask("Overlay Angle B.mp4","叠加 Angle B.mp4"));
     else await angle.dragTo(page.locator(".stage-plane").first(),{targetPosition:{x:64,y:80}});
     await page.locator(".clip.t").nth(1).waitFor();
     await page.waitForFunction(()=>document.querySelector(".stage-layer video")?.readyState>=2);
-    await act(ask("Audio Pulse.wav"));
+    await act(ask("Audio Pulse.wav","音频 Pulse.wav"));
     await page.locator(".clip.m").waitFor();
     const lane=page.locator('[data-lane="V1"]');
-    if(mobile) await act(ask("Insert Angle B.mp4"));
+    const current=page.locator("video.draft-source:not([hidden])");
+    await current.waitFor();
+    const oldURL=await current.getAttribute("src");
+    // Hold back the new decoder for one insertion. The old picture should remain visible.
+    let release;
+    const buffered=new Promise(resolve=>{ release=resolve; });
+    const delay=!mobile && zh && colorScheme==="light";
+    if(delay) await page.route("**/api/source/*",async route=>{
+      if(route.request().resourceType()==="media" && !route.request().url().endsWith(oldURL)) await buffered;
+      await route.continue();
+    });
+    if(mobile) await act(ask("Insert Angle B.mp4","插入 Angle B.mp4"));
     else {
       const r=await lane.boundingBox();
       await angle.dragTo(lane,{targetPosition:{x:r.width*.92,y:r.height*.5}});
     }
     await page.locator(".clip.v").nth(1).waitFor();
+    if(delay) {
+      try {
+        assert.equal(await current.getAttribute("src"),oldURL);
+        assert.ok(await current.evaluate(n=>n.readyState>=2 && !n.seeking && n.paused));
+      } finally { release(); }
+    }
+    await page.waitForFunction(old=>{
+      const v=document.querySelector("video.draft-source:not([hidden])");
+      return v && v.getAttribute("src")!==old && v.readyState>=2 && !v.seeking;
+    },oldURL);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
       [...document.querySelectorAll(".asset-bin,.asset-item")].every(n=>n.scrollWidth<=n.clientWidth+1)));
     await capture("edit");
@@ -141,6 +162,9 @@ async function run(browser,width,colorScheme) {
 }
 (async()=>{
   const browser=await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
-  try { for(const width of [1440,390,900]) for(const theme of ["dark","light"]) await run(browser,width,theme); }
+  try {
+    for(const zh of [true,false]) for(const width of [1440,390,900])
+      for(const theme of ["dark","light"]) await run(browser,width,theme,zh);
+  }
   finally { await browser.close(); }
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>app.stdin.end());

@@ -1,4 +1,5 @@
 // Keep a single playhead across the saved player, the editable picture and the tracks.
+import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
 import { clamp, parseSize } from "./editor-utils.js";
 import { GUIDES, cameraBox, frameIn, shapeOf } from "./stage-geometry.js";
@@ -11,10 +12,10 @@ export function createStage(context, studio) {
   const edit = h("div", { class:"edit-plane" });
   const guide = h("div", { class:"safe-guides", hidden:true, "aria-hidden":"true" }, h("i"));
   const plane = h("div", { class:"stage-plane" }, picture, edit, guide);
-  const safe = h("select", { "aria-label":"Safe area", title:"Approximate guides only. Controls vary across devices.",
+  const safe = h("select", { "aria-label":tx("stage.safeArea"), title:tx("stage.approximateGuidesOnlyControlsVaryAcross"),
     onchange:resize }, GUIDES.map(([value, label])=>h("option",{value},label)));
-  const safeTool = h("label", { class:"safe-tool", title:"Safe area" }, icon("guides"),safe);
-  const cropTool = h("button", { class:"crop-tool", "aria-label":"Crop on canvas", title:"Crop on canvas",
+  const safeTool = h("label", { class:"safe-tool", title:tx("stage.safeArea") }, icon("guides"),safe);
+  const cropTool = h("button", { class:"crop-tool", "aria-label":tx("stage.cropOnCanvas"), title:tx("stage.cropOnCanvas"),
     "aria-pressed":"false", onclick:toggleCrop },icon("crop"));
   const tools = h("div", { class:"stage-tools" },cropTool,safeTool);
   const media = createMedia(picture,invalidate,failed);
@@ -80,7 +81,7 @@ export function createStage(context, studio) {
     queueMicrotask(()=>{
       timeline = null;
       sync();
-      toast("This source needs a rendered preview. Use Preview changes.",true);
+      toast(tx("stage.thisSourceNeedsARenderedPreview"),true);
       refresh();
     });
   }
@@ -95,20 +96,20 @@ export function createStage(context, studio) {
     guide.dataset.guide = key;
     guide.hidden = !rect || !!cropping;
     safeTool.classList.toggle("on",!!rect);
-    safeTool.title = "Safe area · " + name;
+    safeTool.title = tx("stage.safeAreaPrefix") + name;
     bounds = guide.hidden ? [0,0,1,1] : rect;
     Object.assign(guide.firstChild.style, {
       left:bounds[0]*100+"%",top:bounds[1]*100+"%",right:(1-bounds[2])*100+"%",bottom:(1-bounds[3])*100+"%",
     });
     safeTool.hidden = !!cropping;
     cropTool.setAttribute("aria-pressed",String(!!cropping));
-    cropTool.setAttribute("aria-label",cropping ? "Finish crop" : "Crop on canvas");
-    cropTool.title = cropping ? "Finish crop (Esc)" : "Crop on canvas";
+    cropTool.setAttribute("aria-label",cropping ? tx("stage.finishCrop") : tx("stage.cropOnCanvas"));
+    cropTool.title = cropping ? tx("stage.finishCropEsc") : tx("stage.cropOnCanvas");
     cropTool.replaceChildren(icon(cropping ? "check":"crop"));
     savedChip.hidden = !timeline.dirty && !cropping && !dragging;
-    savedChip.textContent = cropping ? "Source crop" : live ? "Live draft" : "Saved video";
-    savedChip.title = live ? "Draft timing, sound and type are approximate. Preview changes renders the edit." :
-      "The player shows the last render. Preview changes plays your edits.";
+    savedChip.textContent = cropping ? tx("ui.sourceCrop") : live ? tx("stage.liveDraft") : tx("ui.savedVideo");
+    savedChip.title = live ? tx("stage.draftTimingSoundAndTypeAre") :
+      tx("ui.thePlayerShowsTheLastRender");
     render();
   }
 

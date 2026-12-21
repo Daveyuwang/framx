@@ -1,4 +1,5 @@
 // The editor owns the session and its lifetime. Each controller owns one area of the workspace.
+import { tx } from "./i18n.js";
 import { $, ACTIVE, api, closePop, h, icon, toast } from "./api.js";
 import { createDraftPreview } from "./draft-preview.js";
 import {
@@ -45,16 +46,16 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const dirty = () => isDirty(server.clip, draft());
 
   const el = {
-    script: h("section", { class: "script", "aria-label": "Clips" }),
-    stage: h("section", { class: "stage", "aria-label": "Preview" }),
-    side: h("section", { class: "side", "aria-label": "Assistant and inspector" }),
-    timeline: h("section", { class: "timeline", "aria-label": "Timeline" }),
+    script: h("section", { class: "script", "aria-label": tx("ui.clips") }),
+    stage: h("section", { class: "stage", "aria-label": tx("ui.preview") }),
+    side: h("section", { class: "side", "aria-label": tx("editor.assistantAndInspector") }),
+    timeline: h("section", { class: "timeline", "aria-label": tx("ui.timeline") }),
   };
   const mtabs = h("div", { class: "mtabs" });
   const sourceTime = h("span", { class: "muted small" });
   const sourceLine = h("p", { class: "listen-line" });
-  const sourceMonitor = h("section", { class: "stage source-monitor", hidden: true, "aria-label": "Source audio" },
-    h("div", {}, sourceTime, sourceLine, h("button", { class: "small", onclick: () => studio.script.stopListening() }, icon("stop"), "Stop listening")));
+  const sourceMonitor = h("section", { class: "stage source-monitor", hidden: true, "aria-label": tx("editor.sourceAudio") },
+    h("div", {}, sourceTime, sourceLine, h("button", { class: "small", onclick: () => studio.script.stopListening() }, icon("stop"), tx("editor.stopListening"))));
   const shell = h("div", { class: "editor" }, el.script, el.stage, sourceMonitor, el.side, el.timeline, mtabs);
   $("view").replaceChildren(shell);
   const draftPreview = createDraftPreview(shell, (...args) => studio.viewer.editAtPlayhead(...args));
@@ -73,7 +74,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     studio.checks.loadPreview(st);
     studio.shell.drawAll();
     if (offer) studio.project.showChanges();
-    toast(result.warning || "Saved the proposed cut.", !!result.warning);
+    toast(result.warning || tx("editor.savedTheProposedCut"), !!result.warning);
   }, (ask) => {
     server.clip.asks.push(ask);
     const convo = ui.sideTab === "assistant" && el.side.querySelector(".convo");
@@ -91,33 +92,33 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   );
   proposal.dialog.addEventListener("close", firstReview.refresh);
   // The bar above the tracks: what the edit holds, the transport, and what to do at the playhead.
-  const editSaved = h("button", { class: "small", hidden: true, title: "Open the word or clip at the playhead", onclick: () => {
+  const editSaved = h("button", { class: "small", hidden: true, title: tx("editor.openTheWordOrClipAt"), onclick: () => {
     video.pause();
     if (shell.classList.contains("focus-view")) toggleViewer();
     const clips = server.clip.clips;
     studio.viewer.editAtPlayhead(video.currentTime, clips.map((c) => [c.t, c.end]), clips.map((c) => c.mute || c.reverse ? null : c.in));
-  } }, "Edit here");
-  const previewDraft = h("button", { class: "small", hidden: true, onclick: () => studio.viewer.openDraftPreview() }, icon("play"), "Preview changes");
+  } }, tx("ui.editHere"));
+  const previewDraft = h("button", { class: "small", hidden: true, onclick: () => studio.viewer.openDraftPreview() }, icon("play"), tx("ui.previewChanges"));
   const unsaved = h("span", { class: "tl-unsaved num", hidden: true });
-  const playBtn = h("button", { class: "play", "aria-label": "Play", onclick: togglePlay }, icon("play"));
+  const playBtn = h("button", { class: "play", "aria-label": tx("ui.play"), onclick: togglePlay }, icon("play"));
   const nowTime = h("span", { class: "num", id: "now" }, "0:00.0");
   const totalTime = h("span", { class: "num", id: "total" });
   const cutButton = (forward) => {
-    const label = forward ? "Next cut" : "Previous cut";
+    const label = forward ? tx("editor.nextCut") : tx("editor.previousCut");
     const key = forward ? "]" : "[";
     return h("button", { class: "quiet icon jump", "aria-label": label, "aria-keyshortcuts": key,
       title: `${label} (${key})`, onclick: () => jumpCut(forward) }, icon(forward ? "next" : "previous"));
   };
-  const addNote = h("button", { class: "quiet small add-note", "aria-label": "Add frame note", hidden: true,
-    "aria-keyshortcuts": "m", title: "Add frame note (M)", onclick: () => studio.assistant.markFrame() },
-    icon("comment"), h("span", {}, "Note"));
-  const focusBtn = h("button", { class: "quiet icon focus-toggle", "aria-label": "Focus viewer",
-    "aria-pressed": "false", "aria-keyshortcuts": "f", title: "Focus viewer (F)", onclick: toggleViewer }, icon("expand"));
+  const addNote = h("button", { class: "quiet small add-note", "aria-label": tx("editor.addFrameNote"), hidden: true,
+    "aria-keyshortcuts": "m", title: tx("editor.addFrameNoteM"), onclick: () => studio.assistant.markFrame() },
+    icon("comment"), h("span", {}, tx("ui.note")));
+  const focusBtn = h("button", { class: "quiet icon focus-toggle", "aria-label": tx("editor.focusViewer"),
+    "aria-pressed": "false", "aria-keyshortcuts": "f", title: tx("editor.focusViewerF"), onclick: toggleViewer }, icon("expand"));
   const transport = h("div", { class: "transport", hidden: true }, nowTime, cutButton(false), playBtn, cutButton(true), totalTime);
   const tlInfo = h("div", { class: "tl-info" });
   const tlBody = h("div", { class: "tl-body" });
-  const views = h("div", { class: "seg tl-modes", role: "group", "aria-label": "Edit view", hidden: true },
-    ["Timeline", "Shots"].map((name, i) => h("button", { class: "small", onclick: () => {
+  const views = h("div", { class: "seg tl-modes", role: "group", "aria-label": tx("editor.editView"), hidden: true },
+    [tx("ui.timeline"), tx("editor.shots")].map((name, i) => h("button", { class: "small", onclick: () => {
       ui.shots = !!i;
       studio.viewer.drawTimeline();
       studio.viewer.drawTime();
@@ -148,7 +149,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   el.timeline.append(h("div", { class: "tl-bar" }, h("div", { class: "tl-views" }, views, addNote, tlInfo),
     transport, h("div", { class: "tl-actions" }, unsaved, editSaved, previewDraft, focusBtn)), tlBody, board.root);
   // Stage labels distinguish source playback from rendered proof.
-  const savedChip = h("span", { class: "saved-chip", hidden: true, title: "The player shows the last render. Preview changes plays your edits." }, "Saved video");
+  const savedChip = h("span", { class: "saved-chip", hidden: true, title: tx("ui.thePlayerShowsTheLastRender") }, tx("ui.savedVideo"));
   const stageNote = h("p", { class: "stage-note", role: "note", hidden: true });
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -182,7 +183,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function toggleViewer() {
     const focus = shell.classList.toggle("focus-view");
     focusBtn.setAttribute("aria-pressed", String(focus));
-    focusBtn.title = focus ? "Show editing panels (Esc)" : "Focus viewer (F)";
+    focusBtn.title = focus ? tx("editor.showEditingPanelsEsc") : tx("editor.focusViewerF");
     focusBtn.replaceChildren(icon(focus ? "collapse" : "expand"));
     closePop();
     studio.viewer.drawTimeline();
@@ -307,10 +308,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     if (!next.present.subtitles[ui.selectedSubtitle]) ui.selectedSubtitle = null;
     studio.shell.drawAll();
     if (fromButton) {
-      const live = (name) => $("top").querySelector(`[aria-label="${name}"]:not(:disabled)`);
-      (live(redo ? "Redo" : "Undo") || live(redo ? "Undo" : "Redo"))?.focus();
+      const live = (name) => $("top").querySelector(`[data-history="${name}"]:not(:disabled)`);
+      (live(redo ? "redo" : "undo") || live(redo ? "undo" : "redo"))?.focus();
     }
-    toast(redo ? "Redid change." : "Undid last change.");
+    toast(redo ? tx("editor.redidChange") : tx("editor.undidLastChange"));
   }
 
   function discardDraft() {
@@ -324,7 +325,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     ui.selectedAudio = null;
     ui.selectedOverlay = null;
     studio.shell.drawAll();
-    toast("Discarded unsaved changes.");
+    toast(tx("editor.discardedUnsavedChanges"));
   }
 
   const onKey = (e) => {
@@ -497,7 +498,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       const valid = unit === "at" || (server.clip.fps && +value < server.clip.frames);
       if (valid && version === server.clip.version && !server.clip.changed && !server.clip.replaced && !server.clip.outside?.length) {
         seek(unit === "frame" ? (+value + .5) / server.clip.fps : +value / 1000);
-      } else toast("This clip changed. Search the library again to find that moment.", true);
+      } else toast(tx("editor.thisClipChangedSearchTheLibrary"), true);
     } else if (Number.isFinite(start)) seek(start);
     if (ticket) api(`clips/${id}/opened`, { ticket }).catch(() => {});
     if (typeof BroadcastChannel !== "undefined") {
@@ -515,7 +516,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         } else if (ticket && data.reply === ticket && performance.now() - started < 1500) {
           // Browsers may decline focus. Leave the fresh editor usable in that case.
           if (data.focused && document.hidden && !dirty() && !proposal.dialog.open && history.length === 1) window.close();
-          else if (data.unsaved) toast("Another tab has unsaved changes. This tab shows the saved cut.", true);
+          else if (data.unsaved) toast(tx("editor.anotherTabHasUnsavedChangesThis"), true);
         }
       };
       if (ticket) peers.postMessage({ request: ticket, eid: window.__framxEid, version: server.clip.version, start });
@@ -524,7 +525,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   // The app asks this before an in-app link or Back leaves the editor.
   teardown.canLeave = () => ui.busy || proposal.accepting()
-    ? confirm("framx is still working on this clip, and it finishes whether you stay or not. Leave now?")
-    : !dirty() || confirm("You have unsaved changes. Leave this clip and discard them?");
+    ? confirm(tx("editor.framxIsStillWorkingOnThis"))
+    : !dirty() || confirm(tx("editor.youHaveUnsavedChangesLeaveThis"));
   return teardown;
 }

@@ -1,12 +1,13 @@
 // Normalized coordinates match the saved edit. Only the drawing surface knows the pixel scale.
+import { tx } from "./i18n.js";
 import { cameraWindow, clipSourceRange, eased, joinWords, said } from "./draft.js";
 import { clamp, parseSize, round3 } from "./editor-utils.js";
 
 export const GUIDES = [
-  ["none", "None", null],
-  ["social", "9:16 TikTok & Reels", [.08, .12, .82, .73]],
-  ["shorts", "9:16 Shorts", [.06, .10, .80, .78]],
-  ["titles", "Title safe", [.1, .1, .9, .9]],
+  ["none", tx("ui.none"), null],
+  ["social", tx("stageGeometry.reels"), [.08, .12, .82, .73]],
+  ["shorts", tx("stageGeometry.shorts"), [.06, .10, .80, .78]],
+  ["titles", tx("stageGeometry.titleSafe"), [.1, .1, .9, .9]],
 ];
 
 export function shapeOf(st, d) {

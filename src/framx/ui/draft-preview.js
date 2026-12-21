@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { clock, h } from "./api.js";
 import { previewRangeOffset, previewRangeWindow, previewSeekTime } from "./draft.js";
 
@@ -5,11 +6,11 @@ const MAX_CACHE = 4;
 
 // Disposable draft previews with a bounded LRU cache, range offset support, and in-context take switching.
 export function createDraftPreview(shell, onEdit) {
-  const titleEl = h("h2", { id: "draft-preview-title" }, "Draft preview");
+  const titleEl = h("h2", { id: "draft-preview-title" }, tx("draftPreview.draftPreview"));
   const rangeEl = h("p", { class: "draft-preview-range muted small num", hidden: true });
   const status = h("p", { class: "muted", role: "status" });
   const notesEl = h("p", { class: "muted small draft-preview-notes", hidden: true });
-  const player = h("video", { controls: true, playsinline: true, preload: "auto", "aria-label": "Draft video" });
+  const player = h("video", { controls: true, playsinline: true, preload: "auto", "aria-label": tx("draftPreview.draftVideo") });
 
   let mode = null;
   let currentEntry = null;
@@ -19,7 +20,7 @@ export function createDraftPreview(shell, onEdit) {
   const fullBtn = h("button", {
     type: "button", class: "quiet small", hidden: true,
     onclick: () => { mode?.onFullPreview?.(); },
-  }, "Preview full draft");
+  }, tx("draftPreview.previewFullDraft"));
   const edit = h("button", {
     type: "button", disabled: true,
     onclick: () => {
@@ -30,17 +31,17 @@ export function createDraftPreview(shell, onEdit) {
       dialog.close();
       onEdit(t, spans, sourceStarts);
     },
-  }, "Edit here");
-  const close = h("button", { type: "button", onclick: () => dialog.close() }, "Close");
+  }, tx("ui.editHere"));
+  const close = h("button", { type: "button", onclick: () => dialog.close() }, tx("ui.close"));
 
   const origBtn = h("button", {
     type: "button", "aria-pressed": "true",
     onclick: () => switchTake("original"),
-  }, "Original");
+  }, tx("ui.original"));
   const altBtn = h("button", {
     type: "button", "aria-pressed": "false",
     onclick: () => switchTake("alternative"),
-  }, "Alternative");
+  }, tx("ui.alternative"));
   const useTakeBtn = h("button", {
     type: "button", disabled: true,
     onclick: () => {
@@ -51,9 +52,9 @@ export function createDraftPreview(shell, onEdit) {
       dialog.close();
       commit?.(chosen);
     },
-  }, "Use this take");
+  }, tx("draftPreview.useThisTake"));
   const compareBar = h("div", { class: "draft-preview-compare", hidden: true },
-    h("div", { class: "seg", role: "group", "aria-label": "Take" }, origBtn, altBtn),
+    h("div", { class: "seg", role: "group", "aria-label": tx("draftPreview.take") }, origBtn, altBtn),
     useTakeBtn);
 
   const dialog = h("dialog", { class: "draft-preview", "aria-labelledby": "draft-preview-title" },
@@ -102,7 +103,7 @@ export function createDraftPreview(shell, onEdit) {
   player.addEventListener("error", () => {
     if (dialog.open && player.error) {
       status.hidden = false;
-      status.textContent = "This browser could not play the preview.";
+      status.textContent = tx("ui.thisBrowserCouldNotPlayThe");
     }
   });
 
@@ -110,18 +111,18 @@ export function createDraftPreview(shell, onEdit) {
     const cmp = mode?.compare;
     compareBar.hidden = !cmp;
     if (!cmp) {
-      player.setAttribute("aria-label", "Draft video");
+      player.setAttribute("aria-label", tx("draftPreview.draftVideo"));
       return;
     }
     const isAlt = mode.activeTake === "alternative";
     origBtn.setAttribute("aria-pressed", String(!isAlt));
     altBtn.setAttribute("aria-pressed", String(isAlt));
-    player.setAttribute("aria-label", isAlt ? "Alternative take preview" : "Original take preview");
+    player.setAttribute("aria-label", isAlt ? tx("draftPreview.alternativeTakePreview") : tx("draftPreview.originalTakePreview"));
   }
 
   function syncMeta(entry) {
     const win = entry ? previewRangeWindow(entry.previewFrames, entry.fps) : null;
-    rangeEl.textContent = win ? `Previewing ${clock(win[0])} to ${clock(win[1])}` : "";
+    rangeEl.textContent = win ? tx("draftPreview.previewingTo", clock(win[0]), clock(win[1])) : "";
     rangeEl.hidden = !win;
     const notes = entry?.notes?.length ? entry.notes.join("; ") : "";
     notesEl.textContent = notes;
@@ -150,7 +151,7 @@ export function createDraftPreview(shell, onEdit) {
         player.hidden = true;
         notesEl.hidden = true;
         status.hidden = false;
-        status.textContent = "Rendering preview…";
+        status.textContent = tx("draftPreview.renderingPreview");
         const response = await fetch(`/api/clips/${id}/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -159,7 +160,7 @@ export function createDraftPreview(shell, onEdit) {
         });
         if (!response.ok) {
           const raw = await response.text();
-          let msg = raw || response.statusText || "Could not render the preview.";
+          let msg = raw || response.statusText || tx("draftPreview.couldNotRenderThePreview");
           try { msg = JSON.parse(raw).error || msg; } catch {}
           throw new Error(msg);
         }
@@ -200,7 +201,7 @@ export function createDraftPreview(shell, onEdit) {
           const fail = () => {
             clean();
             evict(cacheKey);
-            reject(new Error("This browser could not play the preview."));
+            reject(new Error(tx("ui.thisBrowserCouldNotPlayThe")));
           };
           const abort = () => { clean(); reject(Object.assign(new Error("aborted"), { name: "AbortError" })); };
           player.addEventListener("loadedmetadata", done, { once: true });
@@ -241,7 +242,7 @@ export function createDraftPreview(shell, onEdit) {
       compare: opts.compare || null,
       activeTake: opts.compare?.activeTake || "original",
     };
-    titleEl.textContent = opts.title || "Draft preview";
+    titleEl.textContent = opts.title || tx("draftPreview.draftPreview");
     fullBtn.hidden = !mode.onFullPreview;
     rangeEl.hidden = true;
     notesEl.hidden = true;

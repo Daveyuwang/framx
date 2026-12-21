@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { $, ACTIVE, AGENTS, clock, closePop, h, icon, mins, secs } from "./api.js";
 import { buildSaveBody, clipChanged, deriveTimeline, playbackTarget, said } from "./draft.js";
 import { renderTimeline, renderTimelineHead } from "./timeline.js";
@@ -20,23 +21,23 @@ export function createViewer(context, studio) {
       return;
     }
     const working = server.run && ACTIVE.includes(server.run.status);
-    const name = AGENTS[server.agent] || "The agent";
+    const name = AGENTS[server.agent] || tx("viewer.theAgent");
     const box = h("div", { class: "working" });
     if (server.run?.status === "indexing" || (working && server.progress && server.progress.frac < 1)) {
       const p = server.progress || { frac: 0, msg: "starting" };
       box.append(
-        h("h2", {}, "Indexing the video"),
+        h("h2", {}, tx("ui.indexingTheVideo")),
         h("div", { class: "meter", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(p.frac * 100) },
           h("i", { style: { width: `${Math.round(p.frac * 100)}%` } })),
         h("p", { class: "num" }, `${Math.round(p.frac * 100)}%, ${p.msg}`),
         h("p", { class: "small" }, server.run?.talk === false
-          ? "Finding the shots takes a few seconds per minute of video."
-          : "Transcription runs on this Mac, about a minute per 8 to 10 minutes of video. It happens once per video."),
+          ? tx("viewer.findingTheShotsTakesAFew")
+          : tx("viewer.transcriptionRunsOnThisMacAbout")),
       );
     } else if (working) {
       const running = Object.values(server.steps).filter((s) => s.state === "running").pop();
       const doing = running ? running.doing || running.label
-        : `${name} is ${server.picks || server.plan ? "building the edit" : !server.run?.video ? "planning the scene" : server.run?.talk === false ? "looking over the footage" : "reading the transcript"}`;
+        : tx("viewer.is", name, server.picks || server.plan ? tx("viewer.buildingTheEdit") : !server.run?.video ? tx("viewer.planningTheScene") : server.run?.talk === false ? tx("viewer.lookingOverTheFootage") : tx("viewer.readingTheTranscript"));
       const lit = studio.project.shownPicks();
       if (lit?.length && server.videoId && server.live === "picks") {
         const [s] = lit[lit.length - 1];
@@ -44,26 +45,26 @@ export function createViewer(context, studio) {
         const seek = () => { source.currentTime = s + 0.05; };
         if (source.readyState >= 1) seek(); else source.onloadedmetadata = seek;
         el.stage.replaceChildren(h("div", { class: "screen" }, source,
-          h("span", { class: "label num" }, `Source at ${mins(s)}, passage ${lit.length}`),
+          h("span", { class: "label num" }, tx("viewer.sourceAtPassage", mins(s), lit.length)),
           h("div", { class: "over" }, h("div", { class: "status-line chip" }, h("span", { class: "spin" }), doing))));
         return;
       }
       box.append(h("span", { class: "spin" }), h("h2", {}, doing),
         h("p", { class: "small" }, server.run?.talk === false || server.live === "plan"
-          ? "Clips appear on the timeline as it builds the edit."
-          : "Picked passages light up in the source transcript as it goes."));
+          ? tx("viewer.clipsAppearOnTheTimelineAs")
+          : tx("viewer.pickedPassagesLightUpInThe")));
     } else if (server.run?.status === "waiting") {
-      box.append(h("h2", {}, "Waiting for your reply"), h("p", {}, "Reply in the Assistant panel to continue."));
+      box.append(h("h2", {}, tx("ui.waitingForYourReply")), h("p", {}, tx("viewer.replyInTheAssistantPanelTo")));
     } else if (server.run?.status === "done") {
-      box.append(h("h2", {}, "No clip was made"), studio.project.retryButton());
+      box.append(h("h2", {}, tx("viewer.noClipWasMade")), studio.project.retryButton());
     } else if (server.run?.status === "failed" || server.run?.status === "stopped") {
       const last = [...server.convo].reverse().find((x) => x.type === "done");
-      box.append(h("h2", {}, server.run.status === "stopped" ? "This run stopped when framx closed" : "The agent stopped"),
-        h("p", {}, last?.text || "No clip was made."), studio.project.retryButton());
+      box.append(h("h2", {}, server.run.status === "stopped" ? tx("viewer.thisRunStoppedWhenFramxClosed") : tx("viewer.theAgentStopped")),
+        h("p", {}, last?.text || tx("viewer.noClipDetail")), studio.project.retryButton());
     } else if (server.run?.status === "cancelled") {
-      box.append(h("h2", {}, "Cancelled"), h("p", {}, "No clip was made."), studio.project.retryButton());
+      box.append(h("h2", {}, tx("ui.cancelled")), h("p", {}, tx("viewer.noClipDetail")), studio.project.retryButton());
     } else {
-      box.append(h("span", { class: "spin" }), h("p", {}, "Loading…"));
+      box.append(h("span", { class: "spin" }), h("p", {}, tx("viewer.loading")));
     }
     el.stage.replaceChildren(h("div", { class: "screen" }, box));
   }
@@ -92,7 +93,7 @@ export function createViewer(context, studio) {
     studio.stage.render();
     nowTime.textContent = clock(t);
     totalTime.textContent = clock((live ? ui.timeline.total : video.duration) || server.clip.duration || 0);
-    const label = paused ? "Play" : "Pause";
+    const label = paused ? tx("ui.play") : tx("ui.pause");
     if (playBtn.getAttribute("aria-label") !== label) {
       playBtn.replaceChildren(icon(paused ? "play" : "pause"));
       playBtn.setAttribute("aria-label", label);
@@ -208,7 +209,7 @@ export function createViewer(context, studio) {
     const edited = server.clip && ui.timeline?.dirty;
     unsaved.hidden = !edited;
     if (edited) {
-      unsaved.textContent = `Unsaved changes, about ${secs(ui.timeline.total)}`;
+      unsaved.textContent = tx("viewer.unsavedChangesAbout", secs(ui.timeline.total));
       unsaved.title = unsaved.textContent;
     }
     renderTimelineHead({
@@ -222,7 +223,7 @@ export function createViewer(context, studio) {
       target: server.clip ? server.clip.settings.length : (server.run?.length || server.target),
     });
     if (!board.root.hidden) tlInfo.append(h("span", { class: "shots-hint" },
-      edited ? "Saved frames" : "Drag shots to reorder"));
+      edited ? tx("viewer.savedFrames") : tx("viewer.dragShotsToReorder")));
   }
 
   function drawPlayhead() {
@@ -317,7 +318,7 @@ export function createViewer(context, studio) {
 
   function showPassage(index, word) {
     if (index === -1) {
-      showSetting('[aria-label="End card line 1"]');
+      showSetting('[data-card-line="1"]');
       return;
     }
     if (!studio.shell.hasScriptPane()) {

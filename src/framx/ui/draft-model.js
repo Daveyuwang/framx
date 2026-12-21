@@ -1,6 +1,8 @@
 // Draft state, history, change detection and commit payloads.
 // Zero DOM dependencies so it runs identically in the browser and under `node --test`.
 
+import { tx } from "./i18n.js";
+
 // Chinese and Japanese are written without spaces between words.
 export const TIGHT = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 export const spaced = (a, b) => !(TIGHT.test(a.slice(-1)) || TIGHT.test(b.slice(0, 1)));
@@ -140,9 +142,9 @@ export function endCard(st) {
 }
 
 export const TEXT_POSITIONS = [
-  ["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"],
-  ["top-left", "Top left"], ["top-right", "Top right"],
-  ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"],
+  ["top", tx("ui.top")], ["center", tx("ui.middle")], ["bottom", tx("ui.bottom")],
+  ["top-left", tx("ui.topLeft")], ["top-right", tx("ui.topRight")],
+  ["bottom-left", tx("draftModel.bottomLeft")], ["bottom-right", tx("draftModel.bottomRight")],
 ];
 
 export function createDraft(st) {
@@ -262,10 +264,10 @@ export function redoHistory(hist) {
 }
 
 export const EASE_LABELS = {
-  linear: "Constant",
-  ease_in: "Slow start",
-  ease_out: "Slow end",
-  ease_in_out: "Slow start and end",
+  linear: tx("draftModel.constant"),
+  ease_in: tx("draftModel.slowStart"),
+  ease_out: tx("draftModel.slowEnd"),
+  ease_in_out: tx("ui.slowStartAndEnd"),
 };
 
 export function eased(p, ease = "ease_in_out") {
@@ -331,32 +333,37 @@ export function cameraSpeed(cam, picture, frame, clipDur, fps = 30) {
   return count ? { mean: sum / count, peak } : { mean: 0, peak: 0 };
 }
 
+export function cameraHolds({ from, to }) {
+  const delta = (i, fallback = 0) => Math.abs((+to[i] || fallback) - (+from[i] || fallback));
+  return delta(0) < .01 && delta(1) < .01 && delta(2, 1) < .02;
+}
+
 export function describeCameraMove(cam) {
   if (!cam || !Array.isArray(cam.from) || !Array.isArray(cam.to)) return "";
   const dx = (Number(cam.to[0]) || 0) - (Number(cam.from[0]) || 0);
   const dy = (Number(cam.to[1]) || 0) - (Number(cam.from[1]) || 0);
   const z1 = Number(cam.to[2]) || 1;
   const dz = z1 - (Number(cam.from[2]) || 1);
-  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 && Math.abs(dz) < 0.02) {
-    return z1 > 1.02 ? `Hold ${z1.toFixed(1)}x` : "Fixed frame";
+  if (cameraHolds(cam)) {
+    return z1 > 1.02 ? tx("draftModel.holdX", z1.toFixed(1)) : tx("draftModel.fixedFrame");
   }
   if (Math.abs(dz) >= 0.02 && Math.abs(dx) < 0.04 && Math.abs(dy) < 0.04) {
-    if (dz > 0) return `Push in ${z1.toFixed(1)}x`;
-    return z1 <= 1.02 ? "Pull out" : `Pull out to ${z1.toFixed(1)}x`;
+    if (dz > 0) return tx("ui.pushInX", z1.toFixed(1));
+    return z1 <= 1.02 ? tx("ui.pullOut") : tx("ui.pullOutToX", z1.toFixed(1));
   }
   const dir = Math.abs(dx) >= Math.abs(dy)
-    ? (dx > 0 ? "Pan right" : "Pan left")
-    : (dy > 0 ? "Tilt down" : "Tilt up");
+    ? (dx > 0 ? tx("draftModel.panRight") : tx("draftModel.panLeft"))
+    : (dy > 0 ? tx("draftModel.tiltDown") : tx("draftModel.tiltUp"));
   if (Math.abs(dz) >= 0.05) {
     return dz > 0
-      ? `${dir}, push in ${z1.toFixed(1)}x`
-      : `${dir}, ${z1 <= 1.02 ? "pull out" : `pull out to ${z1.toFixed(1)}x`}`;
+      ? tx("draftModel.pushInX", dir, z1.toFixed(1))
+      : `${dir}, ${z1 <= 1.02 ? tx("draftModel.pullOut") : tx("draftModel.pullOutToX", z1.toFixed(1))}`;
   }
   return dir;
 }
 
 export function describeFrameMove(finding) {
-  if (!finding) return "Framing";
+  if (!finding) return tx("ui.framing");
   if (finding.camera) {
     const cam = describeCameraMove(finding.camera);
     if (cam) return cam;
@@ -364,20 +371,20 @@ export function describeFrameMove(finding) {
   const vals = finding.values;
   if (finding.move === "camera" && Array.isArray(vals) && vals.length === 2) {
     const [axis, sign] = vals.map(Number);
-    if (axis === 0 && sign < 0) return "Pan left";
-    if (axis === 0 && sign > 0) return "Pan right";
-    if (axis === 1 && sign < 0) return "Tilt up";
-    if (axis === 1 && sign > 0) return "Tilt down";
+    if (axis === 0 && sign < 0) return tx("draftModel.panLeft");
+    if (axis === 0 && sign > 0) return tx("draftModel.panRight");
+    if (axis === 1 && sign < 0) return tx("draftModel.tiltUp");
+    if (axis === 1 && sign > 0) return tx("draftModel.tiltDown");
   }
   if (Array.isArray(vals) && vals.length === 4) {
     const [ax, ay, z0, z1] = vals.map(Number);
     if ([ax, ay, z0, z1].every(Number.isFinite)) {
-      if (z1 > z0 + 0.02) return `Push in ${z1.toFixed(1)}x`;
-      if (z0 > z1 + 0.02) return z1 <= 1.02 ? "Pull out" : `Pull out to ${z1.toFixed(1)}x`;
+      if (z1 > z0 + 0.02) return tx("ui.pushInX", z1.toFixed(1));
+      if (z0 > z1 + 0.02) return z1 <= 1.02 ? tx("ui.pullOut") : tx("ui.pullOutToX", z1.toFixed(1));
       const before = finding.before || {};
       const prevZoom = Array.isArray(before.zoom) ? before.zoom.map(Number).filter(Number.isFinite) : [];
       const maxPrevZoom = prevZoom.length ? Math.max(...prevZoom) : 1;
-      if (Math.abs(z0 - 1) < 1e-4 && Math.abs(z1 - 1) < 1e-4 && maxPrevZoom > 1.02) return "Widen framing";
+      if (Math.abs(z0 - 1) < 1e-4 && Math.abs(z1 - 1) < 1e-4 && maxPrevZoom > 1.02) return tx("draftModel.widenFraming");
       if (Array.isArray(before.focus) && before.focus.length === 2) {
         const [bx, by] = before.focus.map(Number);
         if (Number.isFinite(bx) && Number.isFinite(by)) {
@@ -385,15 +392,15 @@ export function describeFrameMove(finding) {
           const dy = ay - by;
           if (Math.abs(dx) >= 0.04 || Math.abs(dy) >= 0.04) {
             return Math.abs(dx) >= Math.abs(dy)
-              ? (dx > 0 ? "Pan right" : "Pan left")
-              : (dy > 0 ? "Tilt down" : "Tilt up");
+              ? (dx > 0 ? tx("draftModel.panRight") : tx("draftModel.panLeft"))
+              : (dy > 0 ? tx("draftModel.tiltDown") : tx("draftModel.tiltUp"));
           }
         }
       }
-      if (z0 > 1.02) return `Zoom ${z0.toFixed(1)}x`;
+      if (z0 > 1.02) return tx("ui.zoomX", z0.toFixed(1));
     }
   }
-  return "Framing";
+  return tx("ui.framing");
 }
 
 function normCamera(cam) {
@@ -474,9 +481,9 @@ export function subtitleChanged(st, line) {
 }
 
 export function subtitleProblem(line, total) {
-  if (!line.text.trim()) return "Write a subtitle or remove the empty line.";
-  if (line.end <= line.start) return "End must come after start.";
-  if (line.start >= total) return "This subtitle starts after the video ends.";
+  if (!line.text.trim()) return tx("draftModel.writeASubtitleOrRemoveThe");
+  if (line.end <= line.start) return tx("draftModel.endMustComeAfterStart");
+  if (line.start >= total) return tx("draftModel.thisSubtitleStartsAfterTheVideo");
   return "";
 }
 

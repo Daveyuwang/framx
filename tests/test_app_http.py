@@ -146,6 +146,22 @@ class TestAppHTTP(IsolatedTestCase):
         app.settings_path().write_text(json.dumps({"appearance": '"><script>'}))
         self.assertIn('data-appearance="system"', html())
 
+    def test_language_is_allowlisted_and_is_independent_of_appearance(self):
+        def page():
+            with urllib.request.urlopen(urllib.request.Request(self.base + "/", headers=self.headers)) as r:
+                return r.read().decode()
+        self.assertIn('data-language="system"', page())
+        self.post_json("/api/settings", {"language": "zh"})
+        self.post_json("/api/settings", {"appearance": "dark"})
+        self.assertIn('data-language="zh"', page())
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            self.post_json("/api/settings", {"language": '"><script>', "access": "full"})
+        self.assertEqual(err.exception.code, 400)
+        self.assertEqual(app.settings()["language"], "zh")
+        self.assertEqual(app.settings()["access"], "own")
+        app.settings_path().write_text(json.dumps({"language": "../fake"}))
+        self.assertIn('data-language="system"', page())
+
     def test_auth_rejects_missing_key_and_serves_home(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             urllib.request.urlopen(f"{self.base}/api/home", timeout=5)

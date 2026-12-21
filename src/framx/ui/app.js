@@ -1,4 +1,5 @@
 // One page with hash routes. Clear each screen before showing the next.
+import { tx } from "./i18n.js";
 import { $, api, closePop, go, h, toast, topbar } from "./api.js";
 import { editor } from "./editor.js";
 import { remembers } from "./memory.js";
@@ -6,6 +7,7 @@ import { brief, home } from "./new-clip.js";
 import { quickCut } from "./quick-cut.js";
 import { settings } from "./settings.js";
 
+$("pop").setAttribute("aria-label", tx("ui.word"));
 let cleanup = null;
 let routeSeq = 0;
 async function runView(view, arg) {
@@ -26,7 +28,7 @@ async function runView(view, arg) {
     if (!isCurrent()) return;
     $("view").replaceChildren(h("div", { class: "page narrow" },
       h("div", { class: "notice error" }, err.message),
-      h("p", {}, h("a", { href: "#/" }, "Back to Home"))));
+      h("p", {}, h("a", { href: "#/" }, tx("app.backToHome")))));
   }
 }
 
@@ -84,8 +86,8 @@ async function route() {
 
 // Run the same self-contained card as chat, restricted to this one local clip.
 async function reviewCard(id, isCurrent) {
-  topbar({ crumb: [h("a", { href: "#/" }, "Library"), " / ", h("b", {}, "Review")] });
-  const frame = h("iframe", { class: "review-frame", title: "Clip review", src: "/review-card.html" });
+  topbar({ crumb: [h("a", { href: "#/" }, tx("ui.library")), " / ", h("b", {}, tx("ui.review"))] });
+  const frame = h("iframe", { class: "review-frame", title: tx("app.clipReview"), src: "/review-card.html" });
   const send = msg => frame.contentWindow?.postMessage({ jsonrpc: "2.0", ...msg }, location.origin);
   const url = new URL(`/#/clip/${id}`, location.origin).href;
   const payload = async scrub => ({ ...await api(`clips/${id}/card?scrub=${Number(scrub)}`), editor_url: url, localClip: id });
@@ -128,7 +130,7 @@ async function reviewCard(id, isCurrent) {
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   addEventListener("message", receive);
   $("view").replaceChildren(h("section", { class: "page review-page" },
-    h("h1", {}, "Review"), frame));
+    h("h1", {}, tx("ui.review")), frame));
   return () => { theme.disconnect(); removeEventListener("message", receive); };
 }
 

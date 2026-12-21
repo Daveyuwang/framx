@@ -25,7 +25,7 @@ from .agent_settings import settings, settings_path as settings_path, update_set
 UI = Path(__file__).with_name("ui")
 # A closed list. A file placed beside the app cannot become a server route.
 UI_MODULES = """
-    api app clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
+    api app i18n clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
     editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer frame-notes framing handoff memory motion-title new-clip proposal quick-cut
@@ -33,6 +33,8 @@ UI_MODULES = """
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
+    "/en.json": "application/json; charset=utf-8",
+    "/zh.json": "application/json; charset=utf-8",
     "/app.css": "text/css; charset=utf-8",
     "/review-card.html": "text/html; charset=utf-8",
     "/agents.svg": "image/svg+xml",
@@ -615,8 +617,10 @@ def handler(app: App):
                 return self.reply(403, b"Open framx with the address `framx app` printed.", "text/plain; charset=utf-8")
             if path == "/":
                 cookie = f"framx{self.port}={app.key}; Path=/; HttpOnly; SameSite=Strict"
-                # Only the allowlisted mode is embedded. Apply it before the stylesheet's first paint.
-                page = (UI / "index.html").read_bytes().replace(b"{{appearance}}", settings()["appearance"].encode())
+                # Both values are allowlisted before embedding them in the local page.
+                prefs = settings()
+                page = (UI / "index.html").read_bytes().replace(b"{{appearance}}", prefs["appearance"].encode())
+                page = page.replace(b"{{language}}", prefs["language"].encode())
                 return self.reply(200, page, "text/html; charset=utf-8", [("Set-Cookie", cookie)])
             parts = path.strip("/").split("/")
             if parts[0] != "api" or len(parts) < 2:

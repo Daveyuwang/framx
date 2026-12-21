@@ -20,9 +20,10 @@ def _sessions(page):
 
 
 def configure(page, *, agent="", model="", effort="", remove="", choices=False, default_agent="",
-              appearance="", access="", clips=""):
+              appearance="", access="", clips="", language=""):
     """Never probe login status, launch a server or transmit credentials to inspect a preference."""
-    patch = {k: v for k, v in dict(agent=default_agent, appearance=appearance, access=access, clips=clips).items() if v}
+    patch = {k: v for k, v in dict(agent=default_agent, appearance=appearance, access=access,
+                                  clips=clips, language=language).items() if v}
     options = {k: v for k, v in dict(model=model, effort=effort, remove=remove).items() if v}
     if (agent or options or choices) and agent not in runs.NAMES:
         raise ValueError("Specify agent as claude, codex, dsh or opencode.")
@@ -33,7 +34,7 @@ def configure(page, *, agent="", model="", effort="", remove="", choices=False, 
     sessions = _sessions(page)
     prefs = update_settings(patch, sessions) if patch else settings()
     result = {"default_agent": prefs["agent"], "appearance": prefs["appearance"],
-              "access": prefs["access"], "clips": prefs["clips"]}
+              "access": prefs["access"], "clips": prefs["clips"], "language": prefs["language"]}
     if agent:
         info = resolve(prefs, agent, sessions.get(agent), choices=choices)
         if choices:

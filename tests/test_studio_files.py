@@ -1,4 +1,5 @@
 """The installed local editor uses the same module set as the development server."""
+import json
 import re
 import unittest
 
@@ -28,3 +29,19 @@ class TestStudioFiles(unittest.TestCase):
 
         visit("app.js", [])
         self.assertEqual(reached, scripts)
+
+    def test_studio_messages_match_in_both_languages(self):
+        en, zh = (json.loads((UI / f"{code}.json").read_text()) for code in ("en", "zh"))
+        self.assertEqual(set(en), set(zh))
+        used = set()
+        for file in UI.glob("*.js"):
+            code = file.read_text()
+            used.update(re.findall(r'\btx\("([^"]+)"', code))
+            # A project label or path must never be interpreted as a message key.
+            self.assertNotRegex(code, r'\b(?<!function )tx\((?!")')
+        self.assertEqual(used, set(en))
+        for key in en:
+            self.assertTrue(zh[key].strip(), key)
+            self.assertCountEqual(re.findall(r"\{\d+\}", en[key]), re.findall(r"\{\d+\}", zh[key]), key)
+        for file in ("en.json", "zh.json"):
+            self.assertTrue(ASSETS["/" + file].startswith("application/json"))

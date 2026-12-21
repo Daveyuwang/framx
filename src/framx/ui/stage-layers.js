@@ -1,5 +1,6 @@
 // Handles sit on the real frame. The original player already has its titles burned in,
 // so only the transparent hit regions appear until an edit activates the source view.
+import { tx } from "./i18n.js";
 import { h } from "./api.js";
 import { restyle } from "./draft.js";
 import { captionStyle, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
@@ -198,7 +199,7 @@ export function createLayers(root, context, studio, controls) {
     }
     if (!node) {
       node = h("div", { class:"stage-layer", role:"button", tabindex:0, "data-layer":id, "data-kind":item.kind,
-        title:"Drag to move. Drag a corner to resize. Use arrow keys or + and −." },
+        title:tx("stageLayers.dragToMoveDragACorner") },
         h("span", { class:"layer-content" }),
         ["nw","ne","se","sw"].map(corner=>h("i", { "aria-hidden":"true", "data-corner":corner })));
       node.addEventListener("pointerdown", e=>begin(e,node));
@@ -241,13 +242,13 @@ export function createLayers(root, context, studio, controls) {
         if (drag?.node !== node || !drag.moved) geometry(node,node.layer);
         return node;
       };
-      if (crop) put("crop",crop,"Source crop",true);
+      if (crop) put("crop",crop,tx("ui.sourceCrop"),true);
       for (const o of tid) {
         const index = o.draftOverlayIndex;
         if (o.kind === "waveform" || o.panel_box || o.moving || o.filtered) continue;
         const text = o.kind === "text";
         const item = { kind:text ? "title" : "picture",index,row:o,original:st.overlays[o.i],size:o.size ?? .06,box:o.box };
-        const node = put("overlay-"+index,item,text ? "Move title " + o.text : "Move " + o.name,ui.selectedOverlay === index);
+        const node = put("overlay-"+index,item,text ? tx("stageLayers.moveTitle") + o.text : tx("stageLayers.move") + o.name,ui.selectedOverlay === index);
         node.style.zIndex = text ? 5 : o.above_captions ? 6 : 2;
         if (text) node.firstElementChild.textContent = o.text;
         else if (live && mediaURL(o)) {
@@ -274,11 +275,11 @@ export function createLayers(root, context, studio, controls) {
       for (const line of sid) {
         const {index,text} = line;
         const node = put("subtitle-"+index,{ kind:"subtitle",index,style,size:d.set.caption_style?.size || 1 },
-          "Move subtitles",ui.selectedSubtitle === index);
+          tx("stageLayers.moveSubtitles"),ui.selectedSubtitle === index);
         node.firstElementChild.textContent = text;
       }
       if (speech) {
-        const node = put("cue",{kind:"subtitle",index:null,style,size:d.set.caption_style?.size || 1},"Move captions",false);
+        const node = put("cue",{kind:"subtitle",index:null,style,size:d.set.caption_style?.size || 1},tx("stageLayers.moveCaptions"),false);
         node.firstElementChild.textContent = speech[2];
       }
       for (const [id,node] of nodes) if (!keep.has(id)) {

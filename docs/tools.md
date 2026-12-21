@@ -309,6 +309,7 @@ For each tool call, the MCP server adds one line to `usage.jsonl` in framx's dat
 Use one `settings` call to read or change the requested fields. Pass `agent` to scope a read, list choices or select a model. Pass `default_agent` to change the default for new clips. Agent IDs are `claude`, `codex`, `dsh` and `opencode`. The tool returns the saved result. Change permissions only at the user’s request. Editing runs cannot call this tool.
 
 ```sh
+framx settings --language zh
 framx settings --agent claude --choices
 framx settings --agent claude --model claude-opus-5-5 --effort xhigh
 framx settings --agent codex --model auto --effort auto
@@ -317,7 +318,7 @@ framx app --page library --inspect
 framx app --inspect --query "Turn it up" --json
 ```
 
-For MCP use `settings(agent="claude", choices=true)`. Set `model` to a preset or a new ID, `effort` to a listed level or `auto`, and `remove` to a saved custom ID to forget it. Use `appearance` (system/light/dark), `access` (own/full) or `clips` (absolute output folder) for other settings. Cloud services report configuration only. Keep keys in the local environment.
+For MCP use `settings(agent="claude", choices=true)`. Set `model` to a preset or a new ID, `effort` to a listed level or `auto`, and `remove` to a saved custom ID to forget it. Use `appearance` (system/light/dark), `language` (system/en/zh for Studio), `access` (own/full) or `clips` (absolute output folder) for other settings. Cloud services report configuration only. Keep keys in the local environment.
 
 The CLI already prints JSON for `app --inspect`. Add `--json` to get structured errors too. Add `query` to search the library by a clip name, purpose, source name or phrase in the saved movie. The result gives matching file paths, sizes, dates and up to three short excerpts per movie in output seconds. `at` is the start time of the matching line. A visual match can also include a zero-based `frame` for the editor and `prepare_edit` marks. This can be later than `at` when the text fades in or starts between frames. Check `current` and the version before using those times. See [how to find an edit](agent-workflow.md#find-an-earlier-edit).
 

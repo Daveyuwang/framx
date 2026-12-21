@@ -387,6 +387,7 @@ def main():
     prefs.add_argument("--remove", default="", help="forget a custom model ID")
     prefs.add_argument("--default-agent", default="", help="agent selected for new clips")
     prefs.add_argument("--access", choices=["own", "full"], default="")
+    prefs.add_argument("--language", choices=["system", "en", "zh"], default="", help="Studio interface language")
     prefs.add_argument("--appearance", choices=["system", "light", "dark"], default="")
     prefs.add_argument("--clips", default="", help="absolute folder for new clips")
     ap.add_argument("--model", help="opening model for Auto, such as claude-opus-5-5. A saved model takes priority")
@@ -722,7 +723,7 @@ def main():
             from .app_control import compact, configure
             print(compact(configure(App(), agent=a.agent, model=a.model, effort=a.effort, remove=a.remove,
                                     choices=a.choices, default_agent=a.default_agent, access=a.access,
-                                    appearance=a.appearance, clips=a.clips)))
+                                    appearance=a.appearance, clips=a.clips, language=a.language)))
         elif a.cmd in ("app", "review"):
             from .app_control import compact, interact, route
             from .app import App, open_page

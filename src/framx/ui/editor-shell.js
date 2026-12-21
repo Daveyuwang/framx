@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { ACTIVE, api, h, icon, plural, toast, topbar } from "./api.js";
 import { SIDE_TABS } from "./editor-utils.js";
 
@@ -50,19 +51,19 @@ export function createShell(context, studio) {
     let title;
     if (checking) {
       cls += " checking";
-      label = [h("span", { class: "spin" }), "Checking…"];
-      title = "Checking the clip";
+      label = [h("span", { class: "spin" }), tx("ui.checking")];
+      title = tx("shell.checkingTheClip");
     } else if (check && n > 0) {
       cls += " warn";
-      label = [h("span", { class: "dot warn" }), h("span", { class: "num" }, plural(n, "issue"))];
-      title = `Checks: ${plural(n, "issue")} to review`;
+      label = [h("span", { class: "dot warn" }), h("span", { class: "num" }, plural(n, tx("ui.issue")))];
+      title = tx("shell.checksToReview", plural(n, tx("ui.issue")));
     } else if (check) {
       cls += " ok";
-      label = [h("span", { class: "dot ok" }), "Ready"];
-      title = "Checks passed";
+      label = [h("span", { class: "dot ok" }), tx("ui.ready")];
+      title = tx("ui.checksPassed");
     } else {
-      label = "Checks";
-      title = "Open checks";
+      label = tx("shell.checks");
+      title = tx("shell.openChecks");
     }
     return h("button", {
       type: "button",
@@ -90,7 +91,7 @@ export function createShell(context, studio) {
 
   function buildSideHead() {
     return h("div", { class: "side-head" },
-      tabs(SIDE_TABS, ui.sideTab, (v) => { ui.sideTab = v; ui.prevSideTab = v; studio.assistant.drawSide(); drawTabs(); }, "Panels", "side-panel"),
+      tabs(SIDE_TABS, ui.sideTab, (v) => { ui.sideTab = v; ui.prevSideTab = v; studio.assistant.drawSide(); drawTabs(); }, tx("shell.panels"), "side-panel"),
       buildChecksPill(ui.sideTab === "checks", () => toggleChecksPanel(false), "side-panel"));
   }
 
@@ -118,25 +119,25 @@ export function createShell(context, studio) {
       ? document.activeElement.closest?.("[data-tab]")?.dataset.tab
       : null;
     const current = pane === "script" ? (scriptVisible ? "script" : "assets") : ui.sideTab;
-    const scriptName = scriptHasWords() ? "Clip script" : "Clips";
+    const scriptName = scriptHasWords() ? tx("ui.clipScript") : tx("ui.clips");
     const list = [
-      ...(scriptVisible ? [["script", scriptName]] : server.clip ? [["assets", "Assets"]] : []),
-      ["assistant", "Assistant"],
-      ["clip", "Inspector"],
+      ...(scriptVisible ? [["script", scriptName]] : server.clip ? [["assets", tx("ui.assets")]] : []),
+      ["assistant", tx("ui.assistant")],
+      ["clip", tx("ui.inspector")],
     ];
     mtabs.replaceChildren(h("div", { class: "side-head" },
       tabs(list, current, (v) => {
         if (v === "script" || v === "assets") ui.pane = "script";
         else { ui.pane = "side"; ui.sideTab = v; ui.prevSideTab = v; studio.assistant.drawSide(); }
         drawTabs();
-      }, "Panels"),
+      }, tx("shell.panels")),
       buildChecksPill(pane === "side" && ui.sideTab === "checks", () => toggleChecksPanel(true))));
     if (focusedTab) mtabs.querySelector(`[data-tab="${focusedTab}"]`)?.focus({ preventScroll: true });
   }
 
   function title() {
     return server.clip?.name || server.clip?.output?.split("/").pop() || server.run?.purpose
-      || server.run?.video?.split("/").pop() || (server.run ? "New scene" : "Clip");
+      || server.run?.video?.split("/").pop() || (server.run ? tx("shell.newScene") : tx("ui.clip"));
   }
 
   function shotStageMessage(c, num) {
@@ -144,16 +145,16 @@ export function createShell(context, studio) {
     const codes = new Set((c.shot.reasons || []).map((r) => r.code));
     const proj = c.shot.project ? c.shot.project.split("/").pop() : c.shot.id;
     if (codes.has("frames_changed")) {
-      return `Clip ${num} frames changed on disk since this cut was rendered. Save and render to update.`;
+      return tx("shell.clipFramesChangedOnDiskSince", num);
     }
     if (codes.has("source_changed")) {
-      return `Clip ${num} source project (${proj}) changed after its take was rendered.`;
+      return tx("shell.clipSourceProjectChangedAfterIts", num, proj);
     }
     if (codes.has("timing_moved") || codes.has("protect_trimmed") || codes.has("range_outside")) {
-      return `Clip ${num} shot timing changed. Check its marks before rendering.`;
+      return tx("shell.clipShotTimingChangedCheckIts", num);
     }
     if (c.shot.status === "preview" || codes.has("preview")) {
-      return `Clip ${num} shows a preview render of ${proj}.`;
+      return tx("shell.clipShowsAPreviewRenderOf", num, proj);
     }
     return "";
   }
@@ -167,9 +168,9 @@ export function createShell(context, studio) {
     // Priority 1: external modification notices.
     const outside = server.clip.outside?.length ? server.clip.outside.join("; ") : "";
     let note = server.clip.changed
-      ? "Changed outside framx after rendering. Ask the agent to adopt that change before you save here."
-      : server.clip.replaced ? "Changed outside framx to another length or size. Ask the agent to render it again."
-      : outside ? `Changed outside framx after rendering (${outside}). Save and Revert render it without that change.` : "";
+      ? tx("shell.changedOutsideFramxAfterRenderingAsk")
+      : server.clip.replaced ? tx("shell.changedOutsideFramxToAnotherLength")
+      : outside ? tx("shell.changedOutsideFramxAfterRenderingSave", outside) : "";
     const d = draft();
     if (!note && d) {
       // Priority 2: active clip under the playhead (or selected clip while paused).
@@ -197,9 +198,9 @@ export function createShell(context, studio) {
           else if (c.shot.status === "preview") previews.push({ c, num: idx + 1 });
         });
         if (stale.length === 1) note = shotStageMessage(stale[0].c, stale[0].num);
-        else if (stale.length > 1) note = `${stale.length} linked shots need a refresh before final delivery.`;
+        else if (stale.length > 1) note = tx("shell.linkedShotsNeedARefreshBefore", stale.length);
         else if (previews.length === 1) note = shotStageMessage(previews[0].c, previews[0].num);
-        else if (previews.length > 1) note = `${previews.length} linked shots use preview renders.`;
+        else if (previews.length > 1) note = tx("shell.linkedShotsUsePreviewRenders", previews.length);
       }
     }
     if (stageNote.textContent !== note) stageNote.textContent = note;
@@ -211,8 +212,8 @@ export function createShell(context, studio) {
     ui.noteDialog?.sync();
     firstReview.refresh();
     const isDirtyNow = dirty();
-    const askText = !server.clip ? "Your reply continues this conversation."
-      : isDirtyNow ? "The agent will use your unsaved draft."
+    const askText = !server.clip ? tx("shell.yourReplyContinuesThisConversation")
+      : isDirtyNow ? tx("shell.theAgentWillUseYourUnsaved")
       : "";
     askNote.textContent = askText;
     askNote.hidden = !askText;
@@ -225,31 +226,31 @@ export function createShell(context, studio) {
     addNote.disabled = !!ui.busy || ACTIVE.includes(server.run?.status);
     previewDraft.disabled = editSaved.disabled = !!ui.busy;
     updateStageNote();
-    const crumb = [h("a", { href: "#/" }, "Library"), " / ", h("b", {}, title())];
+    const crumb = [h("a", { href: "#/" }, tx("ui.library")), " / ", h("b", {}, title())];
     if (!loaded) { topbar({ crumb, actions: [studio.project.candidateSwitch()] }); return; }
     const waiting = server.reviewing;
     // One primary action: hand the review back as it is, or save the edit, which hands it back too.
     const primary = waiting && !isDirtyNow && !ui.busy
-      ? h("button", { class: "primary", onclick: finishReview }, "Done reviewing")
-      : h("button", { class: "primary", "aria-label": ui.busy || "Save and render",
-        title: waiting && !ui.busy ? "Renders the clip and tells your agent the review is done" : null,
+      ? h("button", { class: "primary", onclick: finishReview }, tx("shell.doneReviewing"))
+      : h("button", { class: "primary", "aria-label": ui.busy || tx("shell.saveAndRender"),
+        title: waiting && !ui.busy ? tx("shell.rendersTheClipAndTellsYour") : null,
         disabled: !isDirtyNow || !!ui.busy, onclick: () => studio.project.saveEdit() },
       ui.busy ? [h("span", { class: "spin" }), h("span", { class: "save-detail" }, ui.busy)]
-        : h("span", {}, "Save", h("span", { class: "save-detail" }, " and render")));
+        : h("span", {}, tx("shell.save"), h("span", { class: "save-detail" }, tx("shell.andRender"))));
     topbar({
       crumb,
       actions: [
         studio.project.candidateSwitch(),
-        waiting ? h("span", { class: "waiting" }, h("span", { class: "dot ok" }), h("span", { class: "label" }, "Your agent is waiting")) : null,
+        waiting ? h("span", { class: "waiting" }, h("span", { class: "dot ok" }), h("span", { class: "label" }, tx("shell.yourAgentIsWaiting"))) : null,
         server.clip.compared_to && !isDirtyNow && !server.clip.changed && !server.clip.replaced
-          ? h("button", { class: "quiet compare-saved", "aria-label": "Compare versions",
-            title: "Compare with " + server.clip.compared_to, disabled: !!ui.busy,
+          ? h("button", { class: "quiet compare-saved", "aria-label": tx("ui.compareVersions"),
+            title: tx("shell.compareWith") + server.clip.compared_to, disabled: !!ui.busy,
             onclick: () => { video.pause(); studio.script.stopListening(); proposal.saved(server.clip); } },
-            icon("compare"), h("span", {class:"label"}, "Compare")) : null,
-        isDirtyNow ? h("button", { class: "quiet", disabled: !!ui.busy, onclick: discardDraft }, "Discard") : null,
-        h("button", { class: "quiet icon", title: "Undo (Cmd+Z)", "aria-label": "Undo", disabled: !!ui.busy || !session.hist?.past.length, onclick: () => stepHistory(false, true) }, icon("undo")),
-        h("button", { class: "quiet icon", title: "Redo (Cmd+Shift+Z)", "aria-label": "Redo", disabled: !!ui.busy || !session.hist?.future.length, onclick: () => stepHistory(true, true) }, icon("redo")),
-        h("button", { class: "quiet icon", title: "Show in Finder", "aria-label": "Show in Finder",
+            icon("compare"), h("span", {class:"label"}, tx("shell.compare"))) : null,
+        isDirtyNow ? h("button", { class: "quiet", disabled: !!ui.busy, onclick: discardDraft }, tx("shell.discard")) : null,
+        h("button", { class: "quiet icon", "data-history": "undo", title: tx("shell.undoCmdZ"), "aria-label": tx("ui.undo"), disabled: !!ui.busy || !session.hist?.past.length, onclick: () => stepHistory(false, true) }, icon("undo")),
+        h("button", { class: "quiet icon", "data-history": "redo", title: tx("shell.redoCmdShiftZ"), "aria-label": tx("ui.redo"), disabled: !!ui.busy || !session.hist?.future.length, onclick: () => stepHistory(true, true) }, icon("redo")),
+        h("button", { class: "quiet icon", title: tx("ui.showInFinder"), "aria-label": tx("ui.showInFinder"),
           onclick: () => api("reveal", { path: server.clip.output }).catch((err) => toast(err.message, true)) }, icon("folder")),
         primary,
       ],
@@ -261,7 +262,7 @@ export function createShell(context, studio) {
       const result = await api(`clips/${server.clip.id}/done`, { eid: window.__framxEid || null });
       server.reviewing = false;
       if (shell.isConnected) drawTop();
-      toast(result.notified ? "Review sent back to your agent." : "That review is no longer waiting.");
+      toast(result.notified ? tx("shell.reviewSentBackToYourAgent") : tx("shell.thatReviewIsNoLongerWaiting"));
     } catch (err) { toast(err.message, true); }
   }
 
@@ -271,12 +272,12 @@ export function createShell(context, studio) {
         await api("forget", { id: server.clip.reference_id });
         if (!shell.isConnected) return;
         server.clip.reference_id = null;
-        toast("Removed from reference cuts.");
+        toast(tx("shell.removedFromReferenceCuts"));
       } else {
         const r = await api("examples", { clip_id: server.clipId });
         if (!shell.isConnected) return;
         server.clip.reference_id = r.example.id;
-        toast("Saved as a reference cut for future clips.");
+        toast(tx("shell.savedAsAReferenceCutFor"));
       }
       if (ui.sideTab === "clip") studio.assistant.drawSide();
     } catch (err) { if (shell.isConnected) toast(err.message, true); }

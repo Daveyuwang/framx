@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { ACTIVE, AGENTS, api, clock, h, icon, md, mins, secs, toast } from "./api.js";
 import { buildSaveBody, deriveTimeline } from "./draft.js";
 import { SIDE_TABS } from "./editor-utils.js";
@@ -35,7 +36,7 @@ export function createAssistant(context, studio) {
   }
 
   function drawConvo(pane) {
-    const name = AGENTS[server.agent] || "Agent";
+    const name = AGENTS[server.agent] || tx("ui.agent");
     const box = h("div", { class: "convo" });
     // Proposals for a draft run outside the agent's session: place each before the turn that followed it.
     const asks = (server.clip?.asks || []).filter((a) => !server.run || a.t >= server.run.created);
@@ -47,9 +48,9 @@ export function createAssistant(context, studio) {
         const p = server.progress;
         box.append(h("div", { class: "msg" }, h("div", { class: "who" }, "framx"), h("div", { class: "steps" },
           h("div", { class: "step" }, p.frac < 1 ? h("span", { class: "spin" }) : h("span", { class: "mark done" }, icon("check")),
-            h("span", {}, h("span", { class: "what" }, p.frac < 1 ? "Indexing the video" : "Indexed the video"),
+            h("span", {}, h("span", { class: "what" }, p.frac < 1 ? tx("ui.indexingTheVideo") : tx("assistant.indexedTheVideo")),
               h("span", { class: "detail num" }, p.frac < 1 ? `${Math.round(p.frac * 100)}%, ${p.msg}` : p.msg)), h("span")))));
-      } else if (item.type === "user") box.append(h("div", { class: "msg me" }, h("div", { class: "who" }, "You"), h("p", {}, item.text)));
+      } else if (item.type === "user") box.append(h("div", { class: "msg me" }, h("div", { class: "who" }, tx("assistant.you")), h("p", {}, item.text)));
       else if (item.type === "say") box.append(h("div", { class: `msg${item.error ? " err" : ""}` }, h("div", { class: "who" }, name), md(item.text)));
       else if (item.type === "steps") {
         box.append(h("div", { class: "msg" }, h("div", { class: "who" }, name), h("div", { class: "steps" }, item.ids.map((sid) => {
@@ -59,7 +60,7 @@ export function createAssistant(context, studio) {
           return h("div", { class: "step" }, mark,
             h("span", {}, h("span", { class: "what" }, (s.state === "running" && s.doing) || s.label || s.tool),
               s.tool === "check_video" && s.text ? h("details", { class: "step-report" },
-                h("summary", {}, "Check report"), h("p", {}, s.text)) : s.detail ? h("span", { class: "detail" }, s.detail) : null),
+                h("summary", {}, tx("assistant.checkReport")), h("p", {}, s.text)) : s.detail ? h("span", { class: "detail" }, s.detail) : null),
             h("time", {}, s.state !== "running" && took >= 0.5 ? secs(took) : ""));
         }))));
       } else if (item.type === "changes") {
@@ -67,11 +68,11 @@ export function createAssistant(context, studio) {
       } else if (item.type === "done") {
         const model = server.model || server.run?.model;
         const effort = server.run?.effort;
-        const finished = [`Finished in ${mins(item.secs || 0)}`, model && "on " + model,
-          effort && effort !== "auto" && "with " + effort + " effort"].filter(Boolean).join(" ");
+        const finished = [tx("assistant.finishedIn", mins(item.secs || 0)), model && tx("assistant.on") + model,
+          effort && effort !== "auto" && tx("assistant.with") + effort + tx("assistant.effort")].filter(Boolean).join(" ");
         box.append(h("div", { class: "status-line" }, item.ok ? h("span", { class: "dot ok" }) : h("span", { class: "dot bad" }),
           item.ok ? finished
-            : (item.text === "Cancelled." ? "Cancelled" : `Stopped: ${item.text}`)));
+            : (item.text === "Cancelled." ? tx("ui.cancelled") : tx("assistant.stopped", item.text))));
       }
     }
     asksBefore(Infinity);
@@ -82,14 +83,14 @@ export function createAssistant(context, studio) {
   function askLine(a) {
     return h("div", { class: "status-line", title: a.summary || null },
       h("span", { class: `dot${a.outcome === "accepted" ? " ok" : ""}` }),
-      `You asked for “${a.text}” and ${a.outcome === "accepted" ? "used the proposed edit" : "kept your draft"}`);
+      tx("assistant.youAskedForAnd", a.text, a.outcome === "accepted" ? tx("assistant.usedTheProposedEdit") : tx("assistant.keptYourDraft")));
   }
 
   function askAboutShot(i) {
     const row = draft()?.clips[i];
     if (!row || row.removed || ui.busy) return;
     if (server.run && ACTIVE.includes(server.run.status)) {
-      toast("Wait for the current edit to finish.");
+      toast(tx("assistant.waitForTheCurrentEditTo"));
       return;
     }
     studio.script.stopListening();
@@ -114,9 +115,9 @@ export function createAssistant(context, studio) {
     if (!ui.notes.length) return "";
     const c = server.clip;
     if (c?.changed || c?.replaced || c?.outside?.length || ui.notes.some(n => n.id !== c?.id || n.version !== c?.version)) {
-      return "The saved video changed. Remove these notes and mark the new version.";
+      return tx("assistant.theSavedVideoChangedRemoveThese");
     }
-    return dirty() ? "Undo draft changes or remove the notes from the saved video." : "";
+    return dirty() ? tx("assistant.undoDraftChangesOrRemoveThe") : "";
   }
 
   function markFrame(index) {
@@ -124,7 +125,7 @@ export function createAssistant(context, studio) {
     if (noteProblem()) { showComposer(); return; }
     if (index == null && ui.notes.length >= MAX_NOTES) {
       showComposer();
-      toast("Send or remove a note before adding another.");
+      toast(tx("assistant.sendOrRemoveANoteBefore"));
       return;
     }
     studio.stage.pause();
@@ -158,7 +159,7 @@ export function createAssistant(context, studio) {
     if (pos < 0) return false;
     const s = segments[pos];
     return {
-      label: `Shot ${index + 1} at ${clock(s.t)}`,
+      label: tx("assistant.shotAt", index + 1, clock(s.t)),
       prompt: `Focus on video[${pos}] in the supplied timeline, starting around ${s.t.toFixed(3)} s.`,
     };
   }
@@ -166,16 +167,16 @@ export function createAssistant(context, studio) {
   function askBox() {
     const working = server.run && ACTIVE.includes(server.run.status);
     if (working) {
-      const what = server.run.status === "indexing" ? "framx is indexing the video" : `${AGENTS[server.agent]} is working`;
+      const what = server.run.status === "indexing" ? tx("assistant.framxIsIndexingTheVideo") : tx("assistant.isWorking", AGENTS[server.agent]);
       return h("div", { class: "pane-foot" }, h("div", { class: "ask-row" },
         h("span", { class: "status-line" }, h("span", { class: "spin" }), what),
-        h("button", { class: "quiet", onclick: studio.project.cancel }, icon("stop"), "Cancel")));
+        h("button", { class: "quiet", onclick: studio.project.cancel }, icon("stop"), tx("ui.cancel"))));
     }
     if (!server.clip && server.run?.status !== "waiting") return h("div");
     const clip = !!server.clip;
     const text = h("textarea", {
-      placeholder: clip ? "Ask for feedback or describe a change…" : "Reply to the agent…",
-      "aria-label": clip ? "Ask the assistant" : "Reply to the agent",
+      placeholder: clip ? tx("assistant.askForFeedbackOrDescribeA") : tx("assistant.replyToTheAgent"),
+      "aria-label": clip ? tx("assistant.askTheAssistant") : tx("assistant.replyLabel"),
       "aria-describedby": clip ? `${askNote.id} review-disclosure` : askNote.id, rows: 2,
       value: clip ? ui.request : "",
       onkeydown: (e) => { if (!e.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); },
@@ -187,41 +188,41 @@ export function createAssistant(context, studio) {
     });
     // A proposal is a private turn. A reply before the first render stays in the existing session.
     const agent = clip
-      ? h("select", { class: "composer-agent", "aria-label": "Agent", onchange: () => {
+      ? h("select", { class: "composer-agent", "aria-label": tx("ui.agent"), onchange: () => {
         ui.requestAgent = agent.value;
         disclose();
-      } }, h("option", { value: "" }, "Checking…"))
+      } }, h("option", { value: "" }, tx("ui.checking")))
       : h("span", { class: "composer-agent" }, AGENTS[server.agent]);
     const canReview = () => ["claude", "codex"].includes(agent.value);
     const note = h("p", { class: "hint review-disclosure", id: "review-disclosure" });
     function disclose() {
       if (!agent.value) {
-        note.replaceChildren(...(agent.disabled ? ["Checking connected agents…"] : [
-          "Copy these instructions to your chat, or ", h("a", { href: "#/settings/agents" }, "connect an agent"), " to edit here.",
+        note.replaceChildren(...(agent.disabled ? [tx("ui.checkingConnectedAgents")] : [
+          tx("assistant.copyTheseInstructionsToYourChat"), h("a", { href: "#/settings/agents" }, tx("ui.connectAnAgent")), tx("assistant.toEditHere"),
         ]));
         return;
       }
       note.textContent = canReview()
-        ? `${AGENTS[agent.value]} gets your timeline. Visual reviews may share sampled frames in up to two extra calls.`
-        : "For a review of sampled frames, choose Claude Code or Codex.";
+        ? tx("assistant.getsYourTimelineVisualReviewsMay", AGENTS[agent.value])
+        : tx("assistant.forAReviewOfSampledFrames");
     }
     const protect = ["mix", "picture"].map((track) => {
       const input = h("input", { type: "checkbox", checked: ui[track + "Lock"], onchange: () => {
         ui[track + "Lock"] = input.checked;
         update();
       } });
-      return h("label", { class: "inline" }, input, track === "mix" ? "Keep the audio mix" : "Keep the picture");
+      return h("label", { class: "inline" }, input, track === "mix" ? tx("assistant.keepTheAudioMix") : tx("assistant.keepThePicture"));
     });
     const retained = h("label", { class: "inline" }, h("input", { type: "checkbox", checked: ui.retained,
-      onchange: (e) => { ui.retained = e.target.checked; update(); } }), "Allow trims at either end");
-    const protectButton = h("button", { class: "quiet small protect-button", title: "Protect parts of the edit",
-      "aria-label": "Protect parts of the edit" }, icon("lock"), h("span", {}, "Protect"));
-    const protections = studio.clips.actionPopover("protections", "Protect parts of the edit", protectButton,
-      h("h3", {}, "Keep unchanged"), protect, retained);
+      onchange: (e) => { ui.retained = e.target.checked; update(); } }), tx("assistant.allowTrimsAtEitherEnd"));
+    const protectButton = h("button", { class: "quiet small protect-button", title: tx("assistant.protectPartsOfTheEdit"),
+      "aria-label": tx("assistant.protectPartsOfTheEdit") }, icon("lock"), h("span", {}, tx("assistant.protect")));
+    const protections = studio.clips.actionPopover("protections", tx("assistant.protectPartsOfTheEdit"), protectButton,
+      h("h3", {}, tx("assistant.keepUnchanged")), protect, retained);
     const rulesLabel = h("p", { class: "hint" });
     let context = null;
     const attachment = h("button", { class: "shot-context quiet small", hidden: true,
-      "aria-label": "Remove shot context", title: "Remove shot context", onclick: () => {
+      "aria-label": tx("assistant.removeShotContext"), title: tx("assistant.removeShotContext"), onclick: () => {
         ui.askShot = null;
         update();
         text.focus();
@@ -249,16 +250,16 @@ export function createAssistant(context, studio) {
     const copyNote = h("span", { class: "hint" });
     const btn = h("button", {
       class: clip ? "small icon" : "primary small", disabled: !text.value.trim(), onclick: send,
-      "aria-label": "Send", title: "Send (Cmd+Enter)",
-    }, icon(clip ? "up" : "send"), clip ? null : "Send");
+      "aria-label": tx("assistant.send"), title: tx("assistant.sendCmdEnter"),
+    }, icon(clip ? "up" : "send"), clip ? null : tx("assistant.send"));
     function enableRequest() {
       const reason = noteProblem();
       const needShotText = ui.notes.length && context && !text.value.trim();
       attached.update(reason);
       const blocked = context === false || !!reason || !!needShotText;
       btn.disabled = blocked || (!text.value.trim() && !ui.notes.length) || !agent.value;
-      const unavailable = server.clip.changed || server.clip.replaced || server.clip.outside?.length ? "This file has external changes."
-        : dirty() ? "Save to copy this draft." : needShotText ? "Add a shot request or remove the shot." : "";
+      const unavailable = server.clip.changed || server.clip.replaced || server.clip.outside?.length ? tx("assistant.thisFileHasExternalChanges")
+        : dirty() ? tx("assistant.saveToCopyThisDraft") : needShotText ? tx("assistant.addAShotRequestOrRemove") : "";
       handoff.control.disabled = !!unavailable || blocked;
       handoff.sync();
       copyNote.textContent = reason ? "" : unavailable;
@@ -266,12 +267,12 @@ export function createAssistant(context, studio) {
     function update() {
       context = shotContext();
       attachment.hidden = context === null;
-      attachment.replaceChildren(context?.label || "Shot changed. Select it again.", icon("x"));
+      attachment.replaceChildren(context?.label || tx("assistant.shotChangedSelectItAgain"), icon("x"));
       attachment.classList.toggle("expired", context === false);
       if (clip) enableRequest();
-      const names = [ui.mixLock && "audio mix", ui.pictureLock && "picture"].filter(Boolean);
+      const names = [ui.mixLock && tx("assistant.audioMix"), ui.pictureLock && tx("assistant.picture")].filter(Boolean);
       retained.hidden = rulesLabel.hidden = !names.length;
-      rulesLabel.textContent = names.length ? "Keep " + names.join(" and ") + (ui.retained ? " after trims" : "") : "";
+      rulesLabel.textContent = names.length ? tx("assistant.keep") + names.join(tx("assistant.and")) + (ui.retained ? tx("assistant.afterTrims") : "") : "";
       protectButton.classList.toggle("active", !!names.length);
       if (protections.matches(":popover-open")) studio.clips.placePop(protectButton, protections);
     }

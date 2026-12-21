@@ -1,4 +1,5 @@
 // Direct timeline editing. Transient feedback belongs to the pointer, edits to the shared history.
+import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
 import { parseFps, said } from "./draft.js";
 import { applyDrag, dragResult, editTarget, splitAt } from "./timeline-edit.js";
@@ -9,8 +10,8 @@ const TRACKS = {
   subtitles: [".clip.subtitle", "data-track-subtitle", "selectedSubtitle"],
   audio: [".clip.a[data-track-audio]", "data-track-audio", "selectedAudio"],
 };
-const HINT = "Drag ends to trim. Comma and period trim the start. Shift trims the end. Alt + arrows move.";
-const timeLabel = t => Math.max(0,t).toFixed(3).replace(/0+$/, "").replace(/\.$/, "") + " s";
+const HINT = tx("timeline.dragEndsToTrimCommaAnd");
+const timeLabel = t => Math.max(0,t).toFixed(3).replace(/0+$/, "").replace(/\.$/, "") + tx("ui.secondsSuffix");
 
 export function createTimelineTools(context, studio) {
   const { draft, el, mutate, server, shell, tlBody, ui, video } = context;
@@ -21,19 +22,19 @@ export function createTimelineTools(context, studio) {
   let snap = true;
   let scale = 1;
   const hint = h("span", { class: "tl-tip", id: "trim-keys" }, HINT);
-  const split = h("button", { class: "small quiet", title: "Split at playhead (S)", "aria-label": "Split at playhead",
-    "aria-keyshortcuts": "s", type: "button", onclick: razor }, icon("cut"), "Split");
-  const magnet = h("button", { class: "small quiet", title: "Snap to frames, edges and beats. Hold Alt to bypass.",
+  const split = h("button", { class: "small quiet", title: tx("timeline.splitAtPlayheadS"), "aria-label": tx("timeline.splitAtPlayhead"),
+    "aria-keyshortcuts": "s", type: "button", onclick: razor }, icon("cut"), tx("timeline.split"));
+  const magnet = h("button", { class: "small quiet", title: tx("timeline.snapToFramesEdgesAndBeats"),
     type: "button", "aria-pressed": "true", onclick: () => {
       snap = !snap;
       magnet.setAttribute("aria-pressed", String(snap));
-    } }, icon("magnet"), "Snap");
-  const fit = h("button", { class: "small quiet", type: "button", "aria-label": "Fit timeline", title: "Fit timeline",
-    onclick: () => zoom(1) }, "Fit");
-  const slider = h("input", { type: "range", "aria-label": "Timeline zoom", min: 0, max: 6, step: .05, value: 0,
+    } }, icon("magnet"), tx("timeline.snap"));
+  const fit = h("button", { class: "small quiet", type: "button", "aria-label": tx("timeline.fitTimeline"), title: tx("timeline.fitTimeline"),
+    onclick: () => zoom(1) }, tx("timeline.fit"));
+  const slider = h("input", { type: "range", "aria-label": tx("timeline.timelineZoom"), min: 0, max: 6, step: .05, value: 0,
     oninput: () => zoom(2 ** Number(slider.value)) });
   const scaleLabel = h("span", { class: "num" }, "1×");
-  const tools = h("div", { class: "tl-tools", role: "group", "aria-label": "Timeline editing", hidden: true },
+  const tools = h("div", { class: "tl-tools", role: "group", "aria-label": tx("timeline.timelineEditing"), hidden: true },
     split, magnet, hint, h("div", { class:"tl-zoom" }, scaleLabel, slider, fit));
   const tip = h("output", { class: "trim-tip num", hidden: true });
   const guide = h("div", { class: "trim-guide", "aria-hidden": "true", hidden: true });
@@ -111,7 +112,7 @@ export function createTimelineTools(context, studio) {
     pause();
     const cut = splitAt(server.clip, draft(), ui.timeline, now());
     if (!cut) {
-      toast("Place the playhead inside a clip, between frames or words.");
+      toast(tx("timeline.placeThePlayheadInsideAClip"));
       return;
     }
     ui.selectedAudio = ui.selectedOverlay = ui.selectedSubtitle = null;
@@ -156,7 +157,7 @@ export function createTimelineTools(context, studio) {
     const delta = (e.code === "Comma" || e.key === "ArrowLeft" ? -1 : 1) / parseFps(server.clip.fps);
     const result = dragResult(target, delta, null, true);
     if (result) apply(target, result, true);
-    else toast("At the limit of this clip.");
+    else toast(tx("timeline.atTheLimitOfThisClip"));
   }
 
   function start(e) {
@@ -188,8 +189,8 @@ export function createTimelineTools(context, studio) {
     d.button.style.left = (100 * start / ui.span) + "%";
     d.button.style.width = "calc(" + (100 * (end - start) / ui.span) + "% - 2px)";
     const word = said(d.target.row) && d.target.edge !== "move";
-    const where = to != null ? "Clip " + (to + 1) : d.target.kind !== "clips" ? timeLabel(start) :
-      word ? "Word boundary" : "Duration";
+    const where = to != null ? tx("timeline.clip") + (to + 1) : d.target.kind !== "clips" ? timeLabel(start) :
+      word ? tx("timeline.wordBoundary") : tx("timeline.duration");
     tip.textContent = where + " · " + timeLabel(end - start);
     tip.hidden = false;
     tip.style.left = Math.max(8, Math.min(innerWidth-tip.offsetWidth-8, e.clientX-tip.offsetWidth/2)) + "px";

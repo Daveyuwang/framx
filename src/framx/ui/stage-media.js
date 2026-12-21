@@ -53,6 +53,7 @@ export function createMedia(root, invalidate, failed) {
   const offsets = new WeakMap();
   const cache = new Map();
   const audio = new Map();
+  let requested = null;
   let visible = null;
   function source(row) {
     if (row.kind === "color") return null;
@@ -63,7 +64,8 @@ export function createMedia(root, invalidate, failed) {
         h("video", { playsinline:true, muted:true, preload:"auto" });
       node.hidden = true;
       node.className = "draft-source";
-      node.addEventListener("error", () => { if (node === visible) failed(); });
+      node.addEventListener("error", () => { if (node === requested) failed(); });
+      node.addEventListener(node.tagName === "IMG" ? "load" : "loadeddata", invalidate);
       node.addEventListener("loadedmetadata", invalidate);
       node.addEventListener("seeked", invalidate);
       node.src = url;
@@ -81,15 +83,11 @@ export function createMedia(root, invalidate, failed) {
   function draw(st, d, tl, seg, t, frame, playing, crop) {
     const row = d.clips[seg.draftIndex];
     const next = source(row);
-    if (visible && visible !== next) {
-      visible.pause?.();
-      visible.hidden = true;
-    }
-    visible = next;
+    if (requested !== next) requested?.pause?.();
+    requested = next;
     const local = Math.max(0,t - seg.t);
     root.style.background = row.kind === "color" ? row.color : row.background || "#000";
     if (next) {
-      next.hidden = false;
       if (next.error) { failed(); return; }
       const fit = d.set.fit !== st.settings.fit ? d.set.fit : row.own_fit || d.set.fit || "crop";
       const fill = !crop && (row.camera || fit === "crop");
@@ -110,8 +108,22 @@ export function createMedia(root, invalidate, failed) {
         syncMedia(next,at,speed,playing && row.kind === "clip",row.mute || crop ? 0 : volume(row,local,seg.d));
       }
     }
+    // Keep the last decoded frame on screen while a newly inserted source starts.
+    const decoded = !next || (next.tagName === "IMG" ? next.naturalWidth > 0 : next.readyState >= 2 && !next.seeking);
+    if (next !== visible && decoded) {
+      if (visible) visible.hidden = true;
+      visible = next;
+      if (visible) visible.hidden = false;
+    }
     const after = tl.segs[tl.segs.indexOf(seg)+1];
-    if (after && local+1 > seg.d) source(d.clips[after.draftIndex]);
+    if (visible === next && after && local+1 > seg.d) {
+      const item = d.clips[after.draftIndex];
+      const queued = source(item);
+      if (queued && queued !== next && queued.tagName === "VIDEO") {
+        const offset = item.kind === "freeze" ? item.at : clipSourceRange(st,item)[0];
+        syncMedia(queued,offset,item.speed,false,0);
+      }
+    }
     const used = new Set();
     for (const a of tl.audio) {
       if (!a.media_id || a.lost || t < a.start || t >= a.end || crop) continue;
@@ -133,7 +145,7 @@ export function createMedia(root, invalidate, failed) {
     for (const [key,node] of audio) if (!used.has(key)) { stop(node); audio.delete(key); }
   }
   function clear() {
-    visible = null;
+    requested = visible = null;
     releaseMedia(root);
     audio.clear();
     cache.clear();

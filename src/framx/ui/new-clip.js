@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import {
   $, ACTIVE, AGENTS, api, go, h, icon, loading, mins, plural, RATIO, secs, shape, SHAPES, toast, topbar,
 } from "./api.js";
@@ -14,9 +15,9 @@ let incomingBrief = null;
 export async function home(_, isCurrent = () => true) {
   topbar({
     nav: "home",
-    actions: [h("button", { class: "primary", "aria-label": "New clip", onclick: () => go("#/new") }, icon("plus"), h("span", { class: "label" }, "New clip"))],
+    actions: [h("button", { class: "primary", "aria-label": tx("newClip.newClip"), onclick: () => go("#/new") }, icon("plus"), h("span", { class: "label" }, tx("newClip.newClip")))],
   });
-  loading("Clips");
+  loading(tx("ui.clips"));
   const d = await api("home?quick=1");
   if (!isCurrent()) return;
   const working = d.runs.filter((r) => ACTIVE.includes(r.status));
@@ -25,9 +26,9 @@ export async function home(_, isCurrent = () => true) {
     return compose("description", isCurrent, d, api("agents").catch(() => null), true);
   }
   const page = h("div", { class: "page library-page" });
-  page.append(h("div", { class: "page-head" }, h("h1", {}, "Library")));
+  page.append(h("div", { class: "page-head" }, h("h1", {}, tx("ui.library"))));
   if (d.exports?.length) {
-    const section = h("section", { class: "section" }, h("h2", {}, "Exporting versions"),
+    const section = h("section", { class: "section" }, h("h2", {}, tx("newClip.exportingVersions")),
       h("div", { class: "panel" }, d.exports.map(job => h("a", { class: "runline", href: `#/clip/${job.clip}/export` },
         h("span", { class: "spin" }), h("b", {}, job.name)))));
     page.append(section);
@@ -37,42 +38,42 @@ export async function home(_, isCurrent = () => true) {
       const active = await Promise.all(d.exports.map(j => api(`clips/${j.clip}/versions`).catch(() => null)));
       if (!isCurrent()) return;
       if (active.some(d => d?.job?.status === "working")) { setTimeout(watch, 1500); return; }
-      section.querySelector("h2").textContent = "Recent exports";
+      section.querySelector("h2").textContent = tx("newClip.recentExports");
       section.querySelectorAll(".spin").forEach(s => s.replaceWith(icon("film")));
     };
     setTimeout(watch, 1500);
   }
   if (working.length) {
-    page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Working now")),
+    page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, tx("newClip.workingNow"))),
       h("div", { class: "panel" }, working.map((r) => h("a", { class: "runline", href: `#/run/${r.id}` },
-        h("span", { class: "spin" }), h("span", {}, `${AGENTS[r.agent]} is ${r.status === "indexing" ? "indexing" : "cutting"} `,
-          h("b", {}, r.purpose || r.video?.split("/").pop() || "a new scene")))))));
+        h("span", { class: "spin" }), h("span", {}, tx("newClip.is", AGENTS[r.agent], r.status === "indexing" ? tx("newClip.indexing") : tx("newClip.cutting")),
+          h("b", {}, r.purpose || r.video?.split("/").pop() || tx("newClip.aNewScene"))))))));
   }
   const waiting = d.runs.filter((r) => r.status === "waiting");
   if (waiting.length) {
-    page.append(h("section", { class: "section" }, h("h2", {}, "Waiting for your reply"),
+    page.append(h("section", { class: "section" }, h("h2", {}, tx("ui.waitingForYourReply")),
       h("div", { class: "panel" }, waiting.map((r) => h("a", { class: "runline", href: `#/run/${r.id}` },
         h("b", {}, r.purpose || r.output.split("/").pop()), h("span", {}, AGENTS[r.agent]))))));
   }
   const library = d.clips.length ? clipLibrary(d.clips) : null;
   if (library) page.append(library.panel);
-  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Source videos"),
-    h("span", { class: "muted" }, plural(d.videos.length, "video")),
+  page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, tx("newClip.sourceVideos")),
+    h("span", { class: "muted" }, plural(d.videos.length, tx("ui.videoCount"))),
     pickVideo(isCurrent, v => go("#/new/" + v.id))),
     d.videos.length ? h("div", { class: "rows" }, d.videos.map((v) => h("div", { class: "row" },
       h("img", { class: "thumb", src: `/api/videos/${v.id}/thumb`, alt: "", loading: "lazy" }),
       h("div", {}, h("b", {}, v.name), h("span", { class: "meta num" },
-        `${mins(v.duration)}, ${v.size}, ${v.indexed ? (v.sentences ? `indexed, ${plural(v.sentences, "sentence")}` : "indexed by its shots") : "not indexed yet"}`)),
+        `${mins(v.duration)}, ${v.size}, ${v.indexed ? (v.sentences ? tx("newClip.indexed", plural(v.sentences, tx("ui.sentence"))) : tx("newClip.indexedByItsShots")) : tx("newClip.notIndexedYet")}`)),
       h("div", { class: "inline" },
-        h("button", { class: "quiet", onclick: () => go(`#/cut/${v.id}`) }, icon("cut"), "Quick cut"),
-        h("button", { onclick: () => go(`#/new/${v.id}`) }, "Make a clip")))))
-      : h("p", { class: "muted" }, "Videos you make clips from appear here.")));
+        h("button", { class: "quiet", onclick: () => go(`#/cut/${v.id}`) }, icon("cut"), tx("ui.quickCut")),
+        h("button", { onclick: () => go(`#/new/${v.id}`) }, tx("newClip.makeAClip"))))))
+      : h("p", { class: "muted" }, tx("newClip.videosYouMakeClipsFromAppear"))));
   $("view").replaceChildren(page);
   api("agents").then(({ agents }) => {
     if (!isCurrent() || agents.some(a => a.ready)) return;
     page.append(h("div", { class: "notice" }, h("span", {},
-      "Quick cut and saved edits work offline. To run an agent here, ",
-      h("a", { href: "#/settings/agents" }, "connect an agent"), ".")));
+      tx("newClip.quickCutAndSavedEditsWork"),
+      h("a", { href: "#/settings/agents" }, tx("ui.connectAnAgent")), ".")));
   }).catch(() => {});
   return library?.stop;
 }
@@ -84,8 +85,8 @@ function shotIdeas(form, isCurrent) {
   const content = h("div", { class: "prompt-content reveal" });
   const panel = h("details", { class: "video-prompts", hidden: !!form.video,
     ontoggle: () => panel.open ? update(0) : cancel(),
-  }, h("summary", {}, icon("bulb"), h("b", {}, "Video Prompts"),
-    h("span", { class: "prompt-summary" }, "Preview only"), icon("chevron")), content);
+  }, h("summary", {}, icon("bulb"), h("b", {}, tx("newClip.videoPrompts")),
+    h("span", { class: "prompt-summary" }, tx("newClip.previewOnly")), icon("chevron")), content);
   const visible = () => isCurrent() && panel.open && !form.video;
   function cancel() {
     clearTimeout(timer);
@@ -107,24 +108,24 @@ function shotIdeas(form, isCurrent) {
     cancel();
     const { want, length, size, purpose } = form;
     if (want.length > 16000 && Array.from(want).length > 16000) {
-      content.append(h("p", { class: "hint" }, "Shot ideas work with up to 16,000 characters. You can still make your clip."));
+      content.append(h("p", { class: "hint" }, tx("newClip.shotIdeasWorkWithUpTo")));
       return;
     }
     if (!want.trim() || !(+length >= 5 && +length <= 600)) {
       content.append(h("p", { class: "hint" }, !want.trim()
-        ? "Describe a subject and what changes to find local shot ideas." : "Choose a length from 5 to 600 seconds."));
+        ? tx("newClip.describeASubjectAndWhatChanges") : tx("newClip.chooseALengthFrom5To")));
       return;
     }
     content.setAttribute("aria-busy", "true");
-    content.append(h("p", { class: "hint" }, "Finding local shot ideas…"));
+    content.append(h("p", { class: "hint" }, tx("newClip.findingLocalShotIdeas")));
     async function search() {
       if (!visible()) return;
       const current = request = new AbortController();
       function failed() {
         if (current !== request || !visible()) return;
         cancel();
-        content.append(h("p", { class: "hint", role: "status" }, "Couldn’t load shot ideas. You can still make your clip."),
-          h("button", { type: "button", onclick: () => update(0) }, "Try again"));
+        content.append(h("p", { class: "hint", role: "status" }, tx("newClip.couldnTLoadShotIdeasYou")),
+          h("button", { type: "button", onclick: () => update(0) }, tx("newClip.tryAgain")));
       }
       // The script can stall independently of the API request.
       const deadline = setTimeout(failed, 3000);
@@ -148,8 +149,8 @@ function shotIdeas(form, isCurrent) {
 }
 
 export async function brief(vid, isCurrent = () => true) {
-  topbar({ crumb: [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, "New clip")] });
-  loading("New clip", true);
+  topbar({ crumb: [h("a", { href: "#/" }, tx("ui.home")), " / ", h("b", {}, tx("newClip.newClip"))] });
+  loading(tx("newClip.newClip"), true);
   // A slow agent login check must not block footage, Quick cut or the clipboard.
   const availability = api("agents").catch(() => null);
   const d = await api("home?quick=1");
@@ -174,15 +175,15 @@ function compose(vid, isCurrent, d, availability, landing) {
     Math.max(5, Math.min(600, Math.round(suggested), Math.floor(sourceSeconds() || 600)));
   f.length = defaultSeconds();
   const purposes = [...new Set(d.clips.map((c) => c.purpose).filter(Boolean))];
-  const videos = h("div", { class: "picker", role: "radiogroup", "aria-label": "Starting point" });
+  const videos = h("div", { class: "picker", role: "radiogroup", "aria-label": tx("newClip.startingPoint") });
   const drawVideos = (list) => videos.replaceChildren(
     h("label", { class: "choice description" },
       h("input", { type: "radio", name: "video", value: "", checked: !f.video, onchange: () => selectSource(null) }),
-      h("span", {}, h("b", {}, "Start from a description"), h("span", { class: "meta" }, "Your agent makes the material it needs."))),
+      h("span", {}, h("b", {}, tx("newClip.startFromADescription")), h("span", { class: "meta" }, tx("newClip.yourAgentMakesTheMaterialIt")))),
     ...list.map((v) => h("label", { class: "choice" },
     h("input", { type: "radio", name: "video", value: v.id, checked: v.id === f.video, onchange: () => selectSource(v.id) }),
     h("img", { src: `/api/videos/${v.id}/thumb`, alt: "" }),
-    h("span", {}, h("b", {}, v.name), h("span", { class: "meta num" }, `${mins(v.duration)}, ${v.size}${v.indexed ? "" : ", indexes first (about a minute per 8 to 10 minutes)"}`)))));
+    h("span", {}, h("b", {}, v.name), h("span", { class: "meta num" }, `${mins(v.duration)}, ${v.size}${v.indexed ? "" : tx("newClip.indexesFirstAboutAMinutePer")}`)))));
   if (!landing) drawVideos(d.videos);
   const chosen = h("div", { class: "chosen-file", hidden: !f.video });
   function showSource() {
@@ -192,7 +193,7 @@ function compose(vid, isCurrent, d, availability, landing) {
     chosen.replaceChildren(
       h("img", { src: `/api/videos/${v.id}/thumb`, alt: "" }),
       h("span", {}, h("b", {}, v.name), h("span", { class: "meta num" }, `${mins(v.duration)} · ${v.size}`)),
-      h("button", { type: "button", class: "icon quiet", "aria-label": `Remove ${v.name}`, onclick: () => {
+      h("button", { type: "button", class: "icon quiet", "aria-label": tx("ui.removeItem", v.name), onclick: () => {
         selectSource(null);
         wantBox.focus();
       } }, icon("x")));
@@ -205,11 +206,11 @@ function compose(vid, isCurrent, d, availability, landing) {
     wantBox.focus();
   });
   const title = h("button", { type: "button", class: "quiet", hidden: !!f.video,
-    title: "Create an animated title on this Mac", onclick: () => motionTitle({ size: f.size, isCurrent }) },
-    icon("film"), "Motion title");
+    title: tx("newClip.createAnAnimatedTitleOnThis"), onclick: () => motionTitle({ size: f.size, isCurrent }) },
+    icon("film"), tx("ui.motionTitle"));
   const local = h("button", { type: "button", class: "quiet", hidden: !f.video,
-    title: "Trim and rearrange ranges without an agent", onclick: () => go("#/cut/" + f.video) },
-    icon("cut"), "Quick cut");
+    title: tx("newClip.trimAndRearrangeRangesWithoutAn"), onclick: () => go("#/cut/" + f.video) },
+    icon("cut"), tx("ui.quickCut"));
 
   const preview = shotIdeas(f, isCurrent);
   const wantLabel = h("span", { class: "field-label" });
@@ -220,43 +221,43 @@ function compose(vid, isCurrent, d, availability, landing) {
     check();
   };
   const wantBox = h("textarea", { value: f.want, rows: 3, oninput: describe, oncompositionend: describe,
-    "aria-label": landing ? "Video brief" : null });
+    "aria-label": landing ? tx("newClip.videoBrief") : null });
   const suggestions = landing ? examples(wantBox) : null;
   function pressed(button) {
     for (const b of button.parentElement.children) b.setAttribute("aria-pressed", String(button === b));
   }
-  const kind = h("div", { class: "seg", role: "group", "aria-label": "Edit by" });
+  const kind = h("div", { class: "seg", role: "group", "aria-label": tx("newClip.editBy") });
   const kindHint = h("span", { class: "hint" });
-  const editBy = h("div", { class: "field edit-kind" }, h("span", { class: "field-label" }, "Edit by"), kind, kindHint);
+  const editBy = h("div", { class: "field edit-kind" }, h("span", { class: "field-label" }, tx("newClip.editBy")), kind, kindHint);
   const propose = h("input", { type: "checkbox", onchange: () => check() });
-  const proposalOption = h("label", { class: "inline" }, propose, "Show me a plan before making anything");
+  const proposalOption = h("label", { class: "inline" }, propose, tx("newClip.showMeAPlanBeforeMaking"));
   const drawKind = () => {
     editBy.hidden = !f.video;
     if (suggestions) suggestions.hidden = !!f.video;
     proposalOption.hidden = !!f.video;
     wantBox.required = !f.video;
     if (!f.video) {
-      wantLabel.textContent = "Describe the clip";
-      wantBox.placeholder = landing ? "Open on a close-up of the dial. Pull back to reveal the whole speaker…"
-        : "A rainy Paris street folds open like a book. Hold on the glass garden inside.";
+      wantLabel.textContent = tx("newClip.describeTheClip");
+      wantBox.placeholder = landing ? tx("newClip.openOnACloseUpOf")
+        : tx("newClip.aRainyParisStreetFoldsOpen");
       return;
     }
-    kind.replaceChildren(...[[true, "What is said"], [false, "The pictures"]].map(([v, t]) =>
+    kind.replaceChildren(...[[true, tx("newClip.whatIsSaid")], [false, tx("newClip.thePictures")]].map(([v, t]) =>
       h("button", { type: "button", "aria-pressed": String(f.talk === v), onclick: e => { f.talk = v; drawKind(); kind.querySelector('[aria-pressed="true"]').focus({ preventScroll: true }); check(); } }, t)));
-    kindHint.textContent = f.talk ? "Find passages in the transcript and cut between words."
-      : "Choose shots from the footage. Skip transcription.";
-    wantLabel.textContent = f.talk ? "What should the clip say?" : "What should the clip show?";
-    wantBox.placeholder = f.talk ? "Keep the problem, the rule that fixed it and what changed. Add captions."
-      : "Cut the best moments of the trip to the beat. End on the sunset.";
+    kindHint.textContent = f.talk ? tx("newClip.findPassagesInTheTranscriptAnd")
+      : tx("newClip.chooseShotsFromTheFootageSkip");
+    wantLabel.textContent = f.talk ? tx("newClip.whatShouldTheClipSay") : tx("newClip.whatShouldTheClipShow");
+    wantBox.placeholder = f.talk ? tx("newClip.keepTheProblemTheRuleThat")
+      : tx("newClip.cutTheBestMomentsOfThe");
   };
   drawKind();
   const extras = h("div", { class: "filelist" });
-  const fileRow = (file, what, drop) => h("div", { class: "filerow" }, icon(what === "Music" ? "music" : "film"),
+  const fileRow = (file, what, drop) => h("div", { class: "filerow" }, icon(file === f.music ? "music" : "film"),
     h("span", {}, h("b", {}, file.name), h("span", { class: "meta" }, what)),
-    h("button", { type: "button", class: "quiet icon", "aria-label": `Remove ${file.name}`, onclick: drop }, icon("x")));
+    h("button", { type: "button", class: "quiet icon", "aria-label": tx("ui.removeItem", file.name), onclick: drop }, icon("x")));
   const drawExtras = () => extras.replaceChildren(
-    ...(f.music ? [fileRow(f.music, "Music", () => { f.music = null; drawExtras(); })] : []),
-    ...f.more.map((m, i) => fileRow(m, "Footage", () => { f.more.splice(i, 1); drawExtras(); })));
+    ...(f.music ? [fileRow(f.music, tx("newClip.music"), () => { f.music = null; drawExtras(); })] : []),
+    ...f.more.map((m, i) => fileRow(m, tx("newClip.footage"), () => { f.more.splice(i, 1); drawExtras(); })));
   const picker = (what, label, take) => {
     const b = h("button", {
       type: "button",
@@ -269,23 +270,23 @@ function compose(vid, isCurrent, d, availability, landing) {
     }, icon(what === "music" ? "music" : "film"), label);
     return b;
   };
-  const addMusic = picker("music", "Add music…", (files) => { f.music = files[0]; });
-  const addMore = picker("more", "Add footage…", (files) => { f.more.push(...files.filter((x) => !f.more.some((m) => m.path === x.path))); });
+  const addMusic = picker("music", tx("ui.addMusic"), (files) => { f.music = files[0]; });
+  const addMore = picker("more", tx("newClip.addFootage"), (files) => { f.more.push(...files.filter((x) => !f.more.some((m) => m.path === x.path))); });
 
   const lengthInput = h("input", {
     type: "number", min: 5, max: 600, step: 1, value: f.length, required: true, id: "len",
     oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); check(); preview.update(220); },
   });
   const lengthHint = h("span", { class: "hint" });
-  const chips = h("div", { class: "chips", role: "group", "aria-label": "Common lengths" });
+  const chips = h("div", { class: "chips", role: "group", "aria-label": tx("newClip.commonLengths") });
   const drawChips = () => chips.replaceChildren(...(f.video ? [30, 45, 60, 90] : [6, 12, 15, 30]).map((n) => h("button", {
     type: "button", "aria-pressed": String(+f.length === n),
     onclick: e => { f.length = n; f.lengthTouched = true; lengthInput.value = n; pressed(e.currentTarget); check(); preview.update(0); },
-  }, `${n} s`)));
+  }, tx("ui.secondsValue", n))));
   drawChips();
   const shapeHint = h("span", { class: "hint" });
-  const seg = h("div", { class: "seg shape-choice", role: "group", "aria-label": "Shape" });
-  const drawSeg = () => seg.replaceChildren(...[[null, "Default"], ...SHAPES.filter(([v]) => f.video || v !== "source").map(([v]) => [v, v === "source" ? "Source" : RATIO[v]])]
+  const seg = h("div", { class: "seg shape-choice", role: "group", "aria-label": tx("ui.shape") });
+  const drawSeg = () => seg.replaceChildren(...[[null, tx("ui.default")], ...SHAPES.filter(([v]) => f.video || v !== "source").map(([v]) => [v, v === "source" ? tx("ui.source") : RATIO[v]])]
     .map(([v, t]) => h("button", { type: "button", "aria-pressed": String(f.size === v), onclick: e => {
       f.size = v;
       pressed(e.currentTarget);
@@ -310,15 +311,15 @@ function compose(vid, isCurrent, d, availability, landing) {
       const def = await api(`defaults?purpose=${encodeURIComponent(f.purpose)}`).catch(() => ({}));
       if (!isCurrent() || seq !== hintSeq) return;
       if (def.rules?.length) {
-        memoryHint.replaceChildren(h("summary", {}, plural(def.rules.length, "saved rule") + " in the agent brief"),
+        memoryHint.replaceChildren(h("summary", {}, plural(def.rules.length, tx("newClip.savedRule")) + tx("newClip.inTheAgentBrief")),
           h("ul", {}, def.rules.map(text => h("li", {}, text))));
         memoryHint.hidden = false;
       }
       rememberedShape = def.size;
-      const at = def.group && def.group !== "every clip" ? `for ${def.group}` : "for this purpose";
-      shapeHint.textContent = !f.video && (!def.size || def.size === "source") ? "New scenes default to 16:9." : def.size ? `Your default ${at}: ${shape(def.size)}, kept from a review.`
-        : "Uses the source aspect ratio.";
-      lengthHint.textContent = def.length ? `You usually keep about ${Math.round(def.length)} s ${at}.` : "";
+      const at = def.group && def.group !== "every clip" ? tx("newClip.for", def.group) : tx("newClip.forThisPurpose");
+      shapeHint.textContent = !f.video && (!def.size || def.size === "source") ? tx("newClip.newScenesDefaultTo169") : def.size ? tx("newClip.yourDefaultKeptFromAReview", at, shape(def.size))
+        : tx("newClip.usesTheSourceAspectRatio");
+      lengthHint.textContent = def.length ? tx("newClip.youUsuallyKeepAboutS", Math.round(def.length), at) : "";
       if (def.length && !f.lengthTouched && f.video) {
         f.length = defaultSeconds(def.length);
         lengthInput.value = f.length;
@@ -330,7 +331,7 @@ function compose(vid, isCurrent, d, availability, landing) {
   loadHint();
   let connecting = true;
   const selectedModel = h("span", { class: "brief-model", "aria-live": "polite" });
-  const agents = h("div", { class: "agents", role: "radiogroup", "aria-label": "Agent", hidden: true });
+  const agents = h("div", { class: "agents", role: "radiogroup", "aria-label": tx("ui.agent"), hidden: true });
   const accessNote = h("span", { class: "hint" });
   function describeAgent() {
     const model = d.models?.[f.agent];
@@ -340,11 +341,11 @@ function compose(vid, isCurrent, d, availability, landing) {
   const reviewHint = h("span", { id: "first-review-hint", class: "hint" });
   const firstReview = h("input", { type: "checkbox", "aria-describedby": reviewHint.id, onchange: () => check() });
   const reviewOption = h("div", { class: "field first-review", hidden: true },
-    h("label", { class: "inline" }, firstReview, "Review the first cut against my brief"), reviewHint);
-  const start = h("button", { class: f.agent ? "primary" : "", type: "submit" }, "Make the clip");
+    h("label", { class: "inline" }, firstReview, tx("newClip.reviewTheFirstCutAgainstMy")), reviewHint);
+  const start = h("button", { class: f.agent ? "primary" : "", type: "submit" }, tx("newClip.makeTheClip"));
   const handoff = copyForAgent(() => briefPrompt(f, d.videos.find(v => v.id === f.video), !f.video && propose.checked), d.library);
   if (!f.agent) handoff.control.className = "primary";
-  const count = h("div", { class: "seg", role: "group", "aria-label": "How many clips" });
+  const count = h("div", { class: "seg", role: "group", "aria-label": tx("newClip.howManyClips") });
   const drawCount = () => {
     count.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h("button", {
       type: "button", "aria-pressed": String(f.count === n), onclick: e => { f.count = n; pressed(e.currentTarget); check(); },
@@ -356,7 +357,7 @@ function compose(vid, isCurrent, d, availability, landing) {
   const runSummary = h("span", { class: "run-summary" });
   const reviewNotice = h("span", { class: "hint review-notice", hidden: true });
   const startingPoint = h("section", { class: "brief-sources", hidden: !d.videos.length },
-    h("h2", {}, "Starting point"), videos);
+    h("h2", {}, tx("newClip.startingPoint")), videos);
   let sending = false;
   drawCount();
   function selectSource(video) {
@@ -379,46 +380,46 @@ function compose(vid, isCurrent, d, availability, landing) {
     check();
   }
   function check() {
-    const missing = !f.video && !f.want.trim() ? "Describe the clip or choose a video."
-      : !lengthInput.validity.valid ? "Choose a whole number from 5 to 600 seconds."
-      : f.video && !d.videos.some(v => v.id === f.video) ? "Choose an available video." : "";
+    const missing = !f.video && !f.want.trim() ? tx("newClip.describeTheClipOrChooseA")
+      : !lengthInput.validity.valid ? tx("newClip.chooseAWholeNumberFrom5")
+      : f.video && !d.videos.some(v => v.id === f.video) ? tx("newClip.chooseAnAvailableVideo") : "";
     const reviewer = d.agents?.find(a => a.id === f.agent);
-    const reason = !["claude", "codex"].includes(f.agent) ? "Choose Claude Code or Codex for a visual review."
-      : f.count !== 1 ? "Available for a single clip."
-      : f.video && f.talk ? "Select “The pictures” to review a visual cut."
-      : !f.video && propose.checked ? "Available when you make the clip directly."
-      : f.length > 20 ? "Available for clips up to 20 seconds."
-      : !f.want.trim() && f.video ? "Describe what the clip should show."
-      : Array.from(f.want.trim()).length > 800 ? "Use a brief of up to 800 characters." : "";
+    const reason = !["claude", "codex"].includes(f.agent) ? tx("newClip.chooseClaudeCodeOrCodexFor")
+      : f.count !== 1 ? tx("newClip.availableForASingleClip")
+      : f.video && f.talk ? tx("newClip.selectThePicturesToReviewA")
+      : !f.video && propose.checked ? tx("newClip.availableWhenYouMakeTheClip")
+      : f.length > 20 ? tx("newClip.availableForClipsUpTo20")
+      : !f.want.trim() && f.video ? tx("newClip.describeWhatTheClipShouldShow")
+      : Array.from(f.want.trim()).length > 800 ? tx("newClip.useABriefOfUpTo") : "";
     if (reason || firstReview.dataset.agent !== f.agent) firstReview.checked = false;
     firstReview.dataset.agent = f.agent || "";
     firstReview.disabled = !!reason || sending;
     reviewHint.textContent = reason || (firstReview.checked
-      ? "If a change looks promising, " + reviewer.name + " gets the brief and sample frames in one call. You decide what to keep."
-      : "Compare a suggested change against your brief. Optional.");
-    start.textContent = !f.video && propose.checked ? "Ask for a plan" : f.count > 1 ? `Make ${f.count} clips` : "Make the clip";
+      ? tx("newClip.ifAChangeLooksPromising") + reviewer.name + tx("newClip.getsTheBriefAndSampleFrames")
+      : tx("newClip.compareASuggestedChangeAgainstYour"));
+    start.textContent = !f.video && propose.checked ? tx("newClip.askForAPlan") : f.count > 1 ? tx("newClip.makeClips", f.count) : tx("newClip.makeTheClip");
     start.hidden = !f.agent;
     start.disabled = sending || !!missing || !f.agent;
-    if (sending) start.replaceChildren(h("span", { class: "spin" }), "Starting…");
+    if (sending) start.replaceChildren(h("span", { class: "spin" }), tx("ui.starting"));
     handoff.control.disabled = sending || !!missing;
     handoff.sync();
     why.textContent = (f.want || f.video || f.lengthTouched ? missing : "") || (f.video && +f.length > sourceSeconds() && !f.more.length
-      ? `The source is ${secs(sourceSeconds())}. A longer cut may need extra material.`
+      ? tx("newClip.theSourceIsALongerCut", secs(sourceSeconds()))
       : "");
     const plan = !f.video && propose.checked;
-    const prefsLink = h("a", { href: "#/settings/agents" }, "connect an agent");
-    accessNote.replaceChildren(...(connecting ? ["Checking connected agents…"]
-      : !f.agent ? ["Use your chat, or ", prefsLink, " to run it here."]
-      : plan ? ["This turn uses your subscription to plan. You can reply before the agent starts making the clip."]
+    const prefsLink = h("a", { href: "#/settings/agents" }, tx("ui.connectAnAgent"));
+    accessNote.replaceChildren(...(connecting ? [tx("ui.checkingConnectedAgents")]
+      : !f.agent ? [tx("newClip.useYourChatOr"), prefsLink, tx("newClip.toRunItHere")]
+      : plan ? [tx("newClip.thisTurnUsesYourSubscriptionTo")]
       : d.settings.access === "own"
-        ? ["Uses your subscription and your agent’s ", h("a", { href: "#/settings" }, "own permissions"), "."]
-        : ["Uses your subscription with ", h("a", { href: "#/settings" }, "full access"),
-          " to files, shell, web and MCP without asking."]));
-    const ratio = RATIO[f.size || rememberedShape] || (f.video ? "Source" : "16:9");
-    const review = plan ? "Plan first" : firstReview.checked ? "Review on" : "Review off";
-    runSummary.textContent = [f.length && f.length + " s", plural(f.count, "clip"), ratio,
-      reviewer?.name || (connecting ? "Checking…" : "Clipboard"), review,
-      f.video ? (f.talk ? "Speech" : "Pictures") : null].filter(Boolean).join(" · ");
+        ? [tx("newClip.usesYourSubscriptionAndYourAgent"), h("a", { href: "#/settings" }, tx("newClip.ownPermissions")), "."]
+        : [tx("newClip.usesYourSubscriptionWith"), h("a", { href: "#/settings" }, tx("newClip.fullAccess")),
+          tx("newClip.toFilesShellWebAndMcp")]));
+    const ratio = RATIO[f.size || rememberedShape] || (f.video ? tx("ui.source") : "16:9");
+    const review = plan ? tx("newClip.planFirst") : firstReview.checked ? tx("newClip.reviewOn") : tx("newClip.reviewOff");
+    runSummary.textContent = [f.length && f.length + tx("ui.secondsSuffix"), plural(f.count, tx("ui.clipCount")), ratio,
+      reviewer?.name || (connecting ? tx("ui.checking") : tx("newClip.clipboard")), review,
+      f.video ? (f.talk ? tx("ui.speech") : tx("newClip.pictures")) : null].filter(Boolean).join(" · ");
     reviewNotice.hidden = !firstReview.checked;
     reviewNotice.textContent = firstReview.checked ? reviewHint.textContent : "";
   }
@@ -468,24 +469,24 @@ function compose(vid, isCurrent, d, availability, landing) {
       h("div", { class: "extras" }, choose, local, title)),
     extras, suggestions,
     h("details", { class: "brief-options" },
-      h("summary", {}, h("span", { class: "field-label" }, "Edit options"), runSummary, icon("chevron")),
+      h("summary", {}, h("span", { class: "field-label" }, tx("newClip.editOptions")), runSummary, icon("chevron")),
       h("div", { class: "brief-output" },
         editBy,
         h("div", { class: "inline" }, addMusic, addMore),
         proposalOption,
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Who is it for, and where will it go?"),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, tx("newClip.whoIsItForAndWhere")),
         h("input", {
-          type: "text", list: "purposes", placeholder: "LinkedIn reel for managers", autocomplete: "off",
+          type: "text", list: "purposes", placeholder: tx("ui.linkedinReelForManagers"), autocomplete: "off",
           oninput: (e) => { f.purpose = e.target.value; loadHint(); check(); preview.typing(e); },
           oncompositionend: (e) => { f.purpose = e.target.value; preview.typing(e); },
         }),
         h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p })))),
-        h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Target length in seconds"),
+        h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, tx("newClip.targetLengthInSeconds")),
           h("div", { class: "inline preset-times" }, lengthInput, chips), lengthHint),
-        h("div", { class: "field-row" }, h("span", { class: "field-label" }, "How many clips"), count),
-        h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
+        h("div", { class: "field-row" }, h("span", { class: "field-label" }, tx("newClip.howManyClips")), count),
+        h("div", { class: "field" }, h("span", { class: "field-label" }, tx("ui.shape")), seg, shapeHint),
         h("div", { class: "field agent-choice" },
-          h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Agent"), selectedModel),
+          h("div", { class: "field-row" }, h("span", { class: "field-label" }, tx("ui.agent")), selectedModel),
           agents),
         reviewOption)), memoryHint,
     h("div", { class: "go" }, accessNote, reviewNotice, why,
@@ -499,7 +500,7 @@ function compose(vid, isCurrent, d, availability, landing) {
     }
   });
   const root = landing ? firstVisit(isCurrent, form) : h("div", { class: "page creation" },
-    h("div", { class: "page-head" }, h("h1", {}, "New clip"), editSample(isCurrent)), form);
+    h("div", { class: "page-head" }, h("h1", {}, tx("newClip.newClip")), editSample(isCurrent)), form);
   $("view").replaceChildren(root);
   return () => {
     root.querySelector("video")?.pause();

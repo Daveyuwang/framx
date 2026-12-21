@@ -1,8 +1,9 @@
 // Keep each destination independent and preview the same layout the encoder receives.
+import { tx } from "./i18n.js";
 import { h, clock, icon } from "./api.js";
 import { TEXT_POSITIONS, cameraWindow } from "./draft.js";
 
-const fitLabel = { auto: "Fit automatically", pad: "Fit with padding", blur: "Fit over blur", crop: "Auto crop" };
+const fitLabel = { auto: tx("framing.fitAutomatically"), pad: tx("ui.fitWithPadding"), blur: tx("framing.fitOverBlur"), crop: tx("framing.autoCrop") };
 const field = (name, child) => h("label", {class:"field"}, h("span", {class:"field-label"}, name), child);
 const option = (key, label, selected) => h("option", {value:key, selected:key === selected}, label);
 const middle = c => c.t + c.d / 2;
@@ -15,29 +16,29 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
   const shot = () => clip.clips[index];
   const at = () => Math.min(shot().t + shot().d * fraction, (clip.frames - .01) / clip.fps);
   const settings = h("div", {class:"framing-settings"});
-  const picture = h("img", {alt:"Draft of the selected version", hidden:true});
+  const picture = h("img", {alt:tx("framing.draftOfTheSelectedVersion"), hidden:true});
   const status = h("p", {class:"hint", role:"status"});
   const save = h("button", {class:"primary", disabled:true, onclick() {
     if (!isCurrent()) return close();
     onApply(draft);
     close();
-  }}, "Use framing");
-  const shapes = h("div", {class:"seg", role:"group", "aria-label":"Preview shape"},
+  }}, tx("framing.useFraming"));
+  const shapes = h("div", {class:"seg", role:"group", "aria-label":tx("framing.previewShape")},
     ratios.map(r => h("button", {onclick() {
       if (ratio === r) return;
       ratio = r;
       update();
     }}, r)));
   const time = h("span", {class:"num"});
-  const scroll = h("input", {type:"range", min:0, max:999, value:500, "aria-label":"Time within shot",
+  const scroll = h("input", {type:"range", min:0, max:999, value:500, "aria-label":tx("framing.timeWithinShot"),
     oninput() {
       const before = overlays().map(o => o.i).join();
       fraction = +scroll.value / 1000;
       if (before !== overlays().map(o => o.i).join()) controls();
       schedule(160);
     }});
-  const cards = h("div", {class:"framing-shots", role:"group", "aria-label":"Select a shot"},
-    clip.clips.map((c, i) => h("button", {title:c.story || c.label, "aria-label":"Shot " + (i+1),
+  const cards = h("div", {class:"framing-shots", role:"group", "aria-label":tx("framing.selectAShot")},
+    clip.clips.map((c, i) => h("button", {title:c.story || c.label, "aria-label":tx("framing.shot") + (i+1),
       onclick() {
         index = i;
         fraction = .5;
@@ -55,13 +56,13 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
       removeEventListener("hashchange", close);
       dlg.remove();
     }},
-    h("div", {class:"framing-head"}, h("h2", {id:"framing-title"}, "Check framing"), shapes),
+    h("div", {class:"framing-head"}, h("h2", {id:"framing-title"}, tx("ui.checkFraming")), shapes),
     h("div", {class:"framing-work"},
       h("div", {class:"framing-monitor"},
         h("div", {class:"framing-picture"}, picture),
         h("div", {class:"field-row"}, time, scroll), cards),
       settings),
-    h("div", {class:"framing-actions"}, status, h("button", {class:"quiet", onclick:close}, "Cancel"), save));
+    h("div", {class:"framing-actions"}, status, h("button", {class:"quiet", onclick:close}, tx("ui.cancel")), save));
   function close() { dlg.close(); }
   function overlays() { return clip.overlays.filter(o => o.start <= at() && at() < o.end); }
   function get(kind, i) { return draft[ratio]?.[kind]?.[i] || {}; }
@@ -79,12 +80,12 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
   }
 
   function box(label, initial, change) {
-    const fields = ["Left", "Top", "Width", "Height"].map((caption, i) =>
-      h("input", {type:"number", "aria-label":label + " " + caption.toLowerCase() + " percent",
+    const fields = [tx("framing.left"), tx("ui.top"), tx("ui.width"), tx("ui.height")].map((caption, i) =>
+      h("input", {type:"number", "aria-label":label + " " + caption.toLowerCase() + tx("ui.percent"),
         value:+(initial[i]*100).toFixed(2), min:i<2 ? 0 : 1, max:100, step:"any", required:true,
         oninput() { change(fields.map(el => el.valueAsNumber / 100)); }}));
     return h("details", {}, h("summary", {}, label + " (%)"),
-      h("div", {class:"framing-box"}, fields.map((el,i) => field(["Left","Top","Width","Height"][i],el))));
+      h("div", {class:"framing-box"}, fields.map((el,i) => field([tx("framing.left"),tx("ui.top"),tx("ui.width"),tx("ui.height")][i],el))));
   }
   function focusSlider(axis, i) {
     const v = get("video", index).focus[i];
@@ -99,11 +100,11 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     return h("div", {class:"framing-focus"}, axis, el, value);
   }
   function cropPicker(c) {
-    const sliders = [focusSlider("Horizontal",0),focusSlider("Vertical",1)];
+    const sliders = [focusSlider(tx("framing.horizontal"),0),focusSlider(tx("framing.vertical"),1)];
     if (!c.picture || c.filtered || c.zoom) return sliders;
     const [w, hgt] = c.picture;
     const grip = h("div", {class:"crop-area"});
-    const source = h("img", {alt:"Source picture", draggable:"false"});
+    const source = h("img", {alt:tx("framing.sourcePicture"), draggable:"false"});
     const wrap = h("div", {class:"camera-frame crop-source", style:{aspectRatio:w+"/"+hgt,width:"min(100%, "+ Math.round(190*w/hgt)+"px)"}}, source, grip);
     const region = () => get("video",index).region || c.region || [0,0,1,1];
     function refresh() {
@@ -152,44 +153,44 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     refreshCrop = refreshSource = null;
     const c = shot(), own = get("video", index);
     const mode = own.focus ? "focus" : own.fit || "";
-    const parts = [h("h3", {}, "Shot " + (index+1) + " of " + clip.clips.length),
+    const parts = [h("h3", {}, tx("framing.shot") + (index+1) + tx("ui.of") + clip.clips.length),
       h("p", {class:"hint framing-name"}, c.story || c.label)];
     if (c.camera || c.split || !["clip","image","freeze","sequence"].includes(c.kind)) {
       parts.push(h("p", {class:"hint"}, c.camera || c.split
-        ? "This shot keeps its own framing." : "The title or background adapts to this shape."));
+        ? tx("framing.thisShotKeepsItsOwnFraming") : tx("framing.theTitleOrBackgroundAdaptsTo")));
     } else {
-      const select = h("select", {"aria-label":"Shot framing", onchange() {
+      const select = h("select", {"aria-label":tx("framing.shotFraming"), onchange() {
         const key = select.value;
         store("video", index, {fit:key && key !== "focus" ? key : null,
           focus:key === "focus" ? [.5,.5] : null, background:key === "pad" ? own.background : null});
         controls();
         settings.querySelector("select").focus({preventScroll:true});
-      }}, option("", "Default (" + fitLabel[fit] + ")", mode),
-      Object.entries(fitLabel).map(([k,l])=>option(k,l,mode)), option("focus","Choose crop centre",mode));
-      parts.push(field("Shot framing",select));
+      }}, option("", tx("framing.default") + fitLabel[fit] + ")", mode),
+      Object.entries(fitLabel).map(([k,l])=>option(k,l,mode)), option("focus",tx("framing.chooseCropCentre"),mode));
+      parts.push(field(tx("framing.shotFraming"),select));
       if (own.focus) parts.push(...cropPicker(c));
-      if (own.fit === "pad") parts.push(h("label", {class:"field-row"}, "Background",
+      if (own.fit === "pad") parts.push(h("label", {class:"field-row"}, tx("ui.background"),
         h("input", {type:"color", value:own.background || "#000000",
           oninput:e=>store("video",index,{background:e.target.value})})));
-      parts.push(box("Source area", own.region || c.region || [0,0,1,1], region=>store("video",index,{region})));
+      parts.push(box(tx("framing.sourceArea"), own.region || c.region || [0,0,1,1], region=>store("video",index,{region})));
     }
     for (const o of overlays()) {
       const overlay = get("overlays", o.i);
       const set = change => store("overlays",o.i,change);
       parts.push(h("h3", {class:"framing-name"}, o.name || o.text));
       if (o.kind === "text") {
-        parts.push(field("Text position",h("select", {onchange:e=>set({position:e.target.value || null})},
-          [["", "Original"], ...TEXT_POSITIONS].map(([key,label])=>option(key,label,overlay.position||"")))));
+        parts.push(field(tx("framing.textPosition"),h("select", {onchange:e=>set({position:e.target.value || null})},
+          [["", tx("ui.original")], ...TEXT_POSITIONS].map(([key,label])=>option(key,label,overlay.position||"")))));
       } else if (Array.isArray(o.box) && !o.moving) {
-        parts.push(box("Overlay position", overlay.box || o.box, box=>set({box})));
-        if (o.kind === "media") parts.push(box("Overlay area", overlay.region || o.region || [0,0,1,1], region=>set({region})));
-      } else parts.push(h("p", {class:"hint"}, "The moving overlay keeps its path."));
+        parts.push(box(tx("framing.overlayPosition"), overlay.box || o.box, box=>set({box})));
+        if (o.kind === "media") parts.push(box(tx("framing.overlayArea"), overlay.region || o.region || [0,0,1,1], region=>set({region})));
+      } else parts.push(h("p", {class:"hint"}, tx("framing.theMovingOverlayKeepsItsPath")));
     }
     parts.push(h("button", {class:"quiet small framing-reset", onclick() {
       delete draft[ratio];
       invalid.delete(ratio);
       update();
-    }}, icon("undo"), "Reset " + ratio));
+    }}, icon("undo"), tx("framing.reset") + ratio));
     settings.replaceChildren(...parts);
   }
   function update() {
@@ -204,7 +205,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     controller?.abort();
     save.disabled = true;
     picture.style.opacity = ".45";
-    status.textContent = "Rendering frame…";
+    status.textContent = tx("framing.renderingFrame");
     time.textContent = clock(at());
     scroll.setAttribute("aria-valuetext",clock(at()));
     timer = setTimeout(async () => {
@@ -226,7 +227,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
         picture.hidden = false;
         invalid.delete(ratio);
         save.disabled = invalid.size > 0;
-        status.textContent = invalid.size ? "Check the framing for " + [...invalid].join(", ") : "Only this version changes.";
+        status.textContent = invalid.size ? tx("framing.checkTheFramingFor") + [...invalid].join(", ") : tx("framing.onlyThisVersionChanges");
       } catch (err) {
         if (token === epoch) {
           picture.hidden = true;

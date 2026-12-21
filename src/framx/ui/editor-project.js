@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { ACTIVE, api, go, h, icon, plural, toast } from "./api.js";
 import { buildSaveBody, createDraft, createHistory } from "./draft.js";
 
@@ -28,7 +29,7 @@ export function createProject(context, studio) {
         break;
       case "indexed":
         if (!server.progress) server.convo.push({ type: "index" });
-        server.progress = { frac: 1, msg: ev.speech === false ? `${plural(ev.shots, "shot")}, not transcribed` : plural(ev.sentences, "sentence") };
+        server.progress = { frac: 1, msg: ev.speech === false ? tx("project.notTranscribed", plural(ev.shots, tx("project.shot"))) : plural(ev.sentences, tx("ui.sentence")) };
         if (live) loadTranscript();
         break;
       case "user":
@@ -98,8 +99,8 @@ export function createProject(context, studio) {
         if (ui.es) { ui.es.close(); ui.es = null; }
         if (live && server.clipId && !dirty() && !ui.busy) loadClip(server.clipId, true);
         if (live && server.run?.status === "waiting") { ui.sideTab = "assistant"; ui.prevSideTab = "assistant"; ui.pane = "side"; }
-        else if (live && ev.ok) toast(server.candidates.length > 1 ? `${server.candidates.length} clips are ready for review.`
-          : server.clipId ? "The clip is ready for review." : "The agent finished.");
+        else if (live && ev.ok) toast(server.candidates.length > 1 ? tx("project.clipsAreReadyForReview", server.candidates.length)
+          : server.clipId ? tx("project.theClipIsReadyForReview") : tx("project.theAgentFinished"));
         break;
     }
     if (live) { studio.assistant.drawSide(); studio.script.drawScript(); studio.viewer.drawStage(); studio.viewer.drawTimeline(); studio.shell.drawTop(); studio.shell.drawTabs(); }
@@ -113,14 +114,14 @@ export function createProject(context, studio) {
     if (server.candidates.length < 2) return null;
     const outputs = server.run?.outputs || [];
     const paired = server.run?.compare_prompt && outputs.length === 2 && server.candidates.every(x => outputs.includes(x.output));
-    const name = letter => paired ? (letter === "A" ? "A Brief" : "B Idea") : `Clip ${letter}`;
+    const name = letter => paired ? (letter === "A" ? tx("project.aBrief") : tx("project.bIdea")) : tx("ui.clipNumber", letter);
     const letter = (x, k) => String.fromCharCode(65 + (outputs.includes(x.output) ? outputs.indexOf(x.output) : k));
     const list = server.candidates.map((x, k) => ({ ...x, letter: letter(x, k) })).sort((a, b) => a.letter.localeCompare(b.letter));
-    return h("div", { class: paired ? "seg candidates paired" : "seg candidates", role: "group", "aria-label": "Candidate clips" }, list.map((x) => h("button", {
+    return h("div", { class: paired ? "seg candidates paired" : "seg candidates", role: "group", "aria-label": tx("project.candidateClips") }, list.map((x) => h("button", {
       type: "button", "aria-pressed": String(x.id === server.clipId), title: x.output.split("/").pop(),
       onclick: () => {
         if (x.id === server.clipId) return;
-        if (dirty()) { toast("Save or discard your edits before you open another clip.", true); return; }
+        if (dirty()) { toast(tx("project.saveOrDiscardYourEditsBefore"), true); return; }
         go(`#/clip/${x.id}`);
       },
     }, name(x.letter))));
@@ -226,7 +227,7 @@ export function createProject(context, studio) {
     let offer = false;
     studio.stage.pause();
     studio.script.stopListening();
-    ui.busy = andCheck ? "Saving and checking…" : "Rendering…";
+    ui.busy = andCheck ? tx("project.savingAndChecking") : tx("ui.rendering");
     el.script.inert = el.side.inert = true;
     studio.shell.drawTop(); studio.assistant.drawSide();
     try {
@@ -241,12 +242,12 @@ export function createProject(context, studio) {
       if (!andCheck) ui.prevSideTab = "clip";
       if (andCheck || offer) ui.pane = "side";
       ui.changesFirst = true;
-      ui.checkError = r.check_error ? { version: r.state.version, message: `Saved. The check failed. ${r.check_error}` } : null;
+      ui.checkError = r.check_error ? { version: r.state.version, message: tx("project.savedTheCheckFailed", r.check_error) } : null;
       studio.checks.loadPreview(r.state);
-      const sent = r.notified ? " Review sent back to your agent." : "";
+      const sent = r.notified ? tx("project.reviewSentBackToYourAgent") : "";
       if (r.notified) server.reviewing = false;
       if (r.warning) toast(r.warning + sent, true);
-      else if (!andCheck) toast((offer ? "Rendered. Choose what framx should remember." : "Rendered.") + sent);
+      else if (!andCheck) toast((offer ? tx("project.renderedChooseWhatFramxShouldRemember") : tx("project.rendered")) + sent);
       else if (sent) toast(sent.trim());
     } catch (err) {
       if (shell.isConnected) toast(err.message, true);
@@ -263,9 +264,9 @@ export function createProject(context, studio) {
 
   async function revertTo(revId) {
     if (ui.busy) return;
-    if (dirty() && !confirm("You have unsaved changes. Revert to an earlier version and discard them?")) return;
+    if (dirty() && !confirm(tx("project.youHaveUnsavedChangesRevertTo"))) return;
     studio.script.stopListening();
-    ui.busy = "Restoring…";
+    ui.busy = tx("project.restoring");
     el.script.inert = el.side.inert = true;
     studio.shell.drawTop();
     studio.assistant.drawSide();
@@ -276,7 +277,7 @@ export function createProject(context, studio) {
       session.hist = createHistory(createDraft(r.state));
       server.changes = null;
       studio.checks.loadPreview(r.state);
-      toast(r.warning || `Reverted to ${revId}.`, !!r.warning);
+      toast(r.warning || tx("project.revertedTo", revId), !!r.warning);
     } catch (err) {
       if (shell.isConnected) toast(err.message, true);
     } finally {
@@ -305,7 +306,7 @@ export function createProject(context, studio) {
 
   function retryButton() {
     const original = server.run?.compare_prompt || server.run?.shot_note;
-    return h("button", { onclick: retry }, icon("redo"), original ? "Retry original only" : "Start again");
+    return h("button", { onclick: retry }, icon("redo"), original ? tx("project.retryOriginalOnly") : tx("project.startAgain"));
   }
 
   async function retry() {

@@ -27,29 +27,31 @@ async function drag(page, target, dx, dy, touch) {
     await page.mouse.up();
   }
 }
-async function workflow(browser,width,colorScheme) {
+async function workflow(browser,width,colorScheme,zh) {
   const mobile=width===390;
   const context=await browser.newContext({viewport:{width,height:900},colorScheme,hasTouch:mobile,isMobile:mobile,
-    reducedMotion:"reduce",locale:"en-US"});
+    reducedMotion:"reduce",locale:zh?"zh-CN":"en-US"});
   const page=await context.newPage();
   page.setDefaultTimeout(6500);
   const log=[], errors=[];
   page.on("pageerror",e=>{errors.push(e.message);console.error(e.stack);});
   page.on("request",r=>{if(r.method()==="POST")log.push(r.url().split("/").pop());});
-  const name="stage-"+width+"-"+colorScheme;
+  const name="stage-"+width+"-"+colorScheme+(zh?"-zh":"");
   const {url}=await request(name);
   const capture=async label=>{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     if(process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/"+name+"-"+label+".png",fullPage:true});
   };
   const act=loc=>mobile ? loc.tap() : loc.click();
-  const button=name=>page.getByRole("button",{name,exact:true});
+  const button=(english,chinese)=>page.getByRole("button",{name:zh?chinese:english,exact:true});
   const title=page.locator('.stage-layer[data-kind=title]');
   const logo=page.locator('.stage-layer[data-kind=picture]');
   const line=page.locator('.stage-layer[data-kind=subtitle]');
-  const save=button("Save and render"),undo=button("Undo");
-  const metric=name=>page.getByLabel(name+" percent",{exact:true});
-  const guide=page.getByLabel("Safe area",{exact:true});
+  const save=button("Save and render","保存并渲染"),undo=button("Undo","撤销");
+  const labels={"Title X":"标题 X","Title Y":"标题 Y","Title size":"标题大小","Picture X":"图片 X",
+    "Picture Width":"图片 宽","Subtitle bottom":"字幕底部"};
+  const metric=name=>page.getByLabel(zh?labels[name]+"（百分比）":name+" percent",{exact:true});
+  const guide=page.getByLabel(zh?"安全区":"Safe area",{exact:true});
   const content=page.locator(".stage-plane");
   const st=page.locator(".clip.subtitle").first();
   const waitSource=()=>page.waitForFunction(()=> {
@@ -69,7 +71,7 @@ async function workflow(browser,width,colorScheme) {
       assert.equal(await page.locator(".safe-guides").evaluate(n=>getComputedStyle(n).pointerEvents),"none");
     }
     await guide.selectOption("social");
-    const text=page.getByLabel("Subtitle text",{exact:true});
+    const text=page.getByLabel(zh?"字幕文字":"Subtitle text",{exact:true});
     const requests=log.length;
     const latency=await text.evaluate(async n=>{
       const start=performance.now();
@@ -94,7 +96,7 @@ async function workflow(browser,width,colorScheme) {
     assert.ok(x>58 && x<64 && y>28 && y<34,"unexpected title "+[x,y]);
     await act(undo);
     assert.ok(await save.isDisabled(),"one gesture is one undo step");
-    await act(button("Redo"));
+    await act(button("Redo","重做"));
     assert.equal(Number(await metric("Title X").inputValue()),x);
     await metric("Title Y").fill("28");
     assert.equal(await title.evaluate(n=>n.style.top),"28%");
@@ -112,21 +114,21 @@ async function workflow(browser,width,colorScheme) {
     await text.fill("Turn it up.");
     await capture("compose");
     assert.ok(await content.evaluate(n=>n.getBoundingClientRect().top>=0),"typing hid the picture");
-    await act(button("Crop on canvas"));
+    await act(button("Crop on canvas","在画布上裁切"));
     const box=page.locator('.stage-layer[data-kind=crop]');
     await box.waitFor();
     const cr=await box.boundingBox();
     await drag(page,box,cr.width*.2,0,mobile);
-    await act(button("Finish crop"));
+    await act(button("Finish crop","完成裁切"));
     await waitSource();
     await guide.selectOption("none");
-    await act(button("Play"));
+    await act(button("Play","播放"));
     await page.waitForFunction(()=> {
       const music=document.querySelector(".draft-picture audio"), video=document.querySelector("video.draft-source");
       return music && video && !music.paused && !video.paused && !music.muted && video.muted &&
         Math.abs(music.currentTime-video.currentTime+.5)<.15;
     });
-    await act(button("Pause"));
+    await act(button("Pause","暂停"));
     assert.deepEqual(log.slice(requests),[]);
     const response=page.waitForResponse(r=>r.url().endsWith("/save"));
     await act(save);
@@ -140,6 +142,7 @@ async function workflow(browser,width,colorScheme) {
     assert.ok(Math.abs(disk.logo.box[0]*100-left)<.01);
     assert.ok(Math.abs(disk.style.position*100-bottom)<.01);
     assert.equal(disk.subtitle.text,"Turn it up.");
+    assert.equal(disk.title.text,"Light"); // Also the English name of the light theme.
     assert.ok(disk.camera.from[0]>.5);
     await save.waitFor();
     await page.reload();
@@ -149,6 +152,29 @@ async function workflow(browser,width,colorScheme) {
     assert.equal(await text.inputValue(),"Turn it up.");
     assert.ok(await save.isDisabled());
     await capture("saved");
+    // Reuse the live player to annotate an exact location. Only the explicit handoff shares it.
+    await act(button("Add frame note","添加画面批注"));
+    const frame=button("Mark a point on the frame","标记画面中的位置");
+    await act(frame);
+    const note=page.getByRole("textbox",{name:zh?"画面批注":"Frame note",exact:true});
+    await note.fill("Light {0}");
+    await capture("note");
+    await act(button("Attach note","添加批注"));
+    await act(button("Remove frame note 1","移除画面批注 1"));
+    if(width===1440 && zh && colorScheme==="dark") {
+      await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async v=>{window.copied=v;}}}));
+      await page.locator(".composer textarea").fill("Keep the title {0}");
+      await button("Protect parts of the edit","保护部分剪辑").click();
+      await page.getByLabel("保留混音").check();
+      await page.getByLabel("允许裁剪首尾").check();
+      await page.keyboard.press("Escape");
+      await page.getByText("保留混音（裁剪后）",{exact:true}).waitFor();
+      await button("Copy for agent","复制给智能体").click();
+      const prompt=await page.evaluate(()=>window.copied);
+      assert.match(prompt,/Keep the title \{0\}/);
+      assert.match(prompt,/"track":\s*"mix"/);
+      assert.match(prompt,/"scope":\s*"retained"/);
+    }
     assert.deepEqual(errors,[]);
     console.log(name,"subtitle ms",latency.ms,"title",[x,28,size],"reopened");
     if(width===1440 && colorScheme==="dark") {
@@ -168,6 +194,7 @@ async function workflow(browser,width,colorScheme) {
 (async()=>{
   const browser=await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
   try {
-    for(const width of [1440,390,900]) for(const scheme of ["dark","light"]) await workflow(browser,width,scheme);
+    for(const zh of [true,false]) for(const width of [1440,390,900])
+      for(const scheme of ["dark","light"]) await workflow(browser,width,scheme,zh);
   } finally { await browser.close(); }
 })().catch(err=>{ console.error(err); process.exitCode=1; }).finally(()=>server.stdin.end());

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-appearance="{{appearance}}">
+<html lang="en" data-appearance="{{appearance}}" data-language="{{language}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,8 @@
 <script>
   // Resolve the saved choice before loading CSS, including on a new local server port.
   const root = document.documentElement;
+  const choice = root.dataset.language;
+  root.lang = (choice === "system" ? /^zh(-|$)/i.test(navigator.language) : choice === "zh") ? "zh-Hans" : "en";
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
   function resolveAppearance() {
     const choice = root.dataset.appearance;

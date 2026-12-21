@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
 import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
 import { clipChanged, deriveTimeline, restyle, said, TEXT_POSITIONS } from "./draft.js";
@@ -12,7 +13,7 @@ export function createLayers(context, studio) {
     const out = h("output", { class: "num" }, say(value));
     const input = h("input", { type: "range", min, max, step: 1, "aria-label": label, ...draftField(value, apply, Number) });
     input.addEventListener("input", () => { out.textContent = say(+input.value); });
-    return h("div", { class: "range" }, h("span", {}, "Volume"), input, out);
+    return h("div", { class: "range" }, h("span", {}, tx("layers.volume")), input, out);
   }
 
   function soundForm(speech) {
@@ -43,56 +44,56 @@ export function createLayers(context, studio) {
             }, { redrawScript: true, redrawSide: true });
             el.side.querySelector(`[data-audio="${idx}"]`)?.focus({ preventScroll: true });
           },
-        }, "Keep at fixed time");
+        }, tx("layers.keepAtFixedTime"));
         if (da?.lost) {
           const reason = a.anchor?.reason ? `: ${sentenceCase(a.anchor.reason)}` : ".";
           pinBlock = [
-            h("p", { class: "notice warn", role: "note" }, `Sound lost its moment${reason}`),
+            h("p", { class: "notice warn", role: "note" }, tx("layers.soundLostItsMoment", reason)),
             h("div", { class: "sound-pin" }, unpinBtn),
           ];
         } else {
           const ownerIdx = da?.ownerDraftIndex;
           const clipNum = ownerIdx != null ? ownerIdx + 1 : (a.anchor?.clip != null ? a.anchor.clip + 1 : null);
           pinBlock = h("div", { class: "sound-pin num" },
-            h("span", {}, `Pinned${clipNum ? ` to clip ${clipNum}` : ""} at ${mins(a.pin.at)}`),
+            h("span", {}, tx("layers.pinnedAt", clipNum ? tx("layers.toClip", clipNum) : "", mins(a.pin.at))),
             ownerIdx != null ? h("button", {
               class: "small", type: "button",
               onclick: () => {
                 const live = deriveTimeline(server.clip, draft()).audio.find((x) => x.draftAudioIndex === idx);
                 if (live?.ownerDraftIndex != null) studio.viewer.showPassage(live.ownerDraftIndex);
               },
-            }, `Show clip ${clipNum}`) : null,
+            }, tx("ui.showClip", clipNum)) : null,
             unpinBtn);
         }
       }
       return h("div", { class: `sound${a.removed ? " removed" : ""}`, role: "group", tabindex: -1,
-        "data-audio": idx, "aria-label": `Audio track ${idx + 1}: ${a.name}` },
+        "data-audio": idx, "aria-label": tx("layers.audioTrack", idx + 1, a.name) },
         h("div", { class: "sound-head" }, icon("music"), h("b", { title: a.name }, a.name),
           h("span", { class: "meta num" }, a.tempo ? `${Math.round(a.tempo)} BPM` : a.role === "music" ? "" : a.role),
           h("button", { class: a.removed ? "quiet small" : "quiet icon", type: "button",
-            "aria-label": a.removed ? "Restore" : `Remove ${a.name}`, title: a.removed ? null : `Remove ${a.name}`,
+            "aria-label": a.removed ? tx("ui.restore") : tx("ui.removeItem", a.name), title: a.removed ? null : tx("ui.removeItem", a.name),
             onclick: () => {
               mutate((n) => { n.audio[idx].removed = !n.audio[idx].removed; }, { redrawScript: true, redrawSide: true });
               el.side.querySelector(`[data-audio="${idx}"] .sound-head button`)?.focus({ preventScroll: true });
             },
-          }, a.removed ? "Restore" : icon("trash"))),
+          }, a.removed ? tx("ui.restore") : icon("trash"))),
         pinBlock,
         a.removed ? null : [
           under
             ? slider(a.under, 0, 60,
               (n, v) => { n.audio[idx].under = v; },
-              (v) => `${v} dB under the voices`, `How far ${a.name} sits under the voices`)
+              (v) => tx("ui.dbUnderTheVoices", v), tx("layers.howFarSitsUnderTheVoices", a.name))
             : slider(a.gain, -60, 24,
               (n, v) => { n.audio[idx].gain = v; },
-              (v) => `${v > 0 ? "+" : ""}${v} dB`, `Level of ${a.name}`),
+              (v) => `${v > 0 ? "+" : ""}${v} dB`, tx("layers.levelOf", a.name)),
           under ? h("label", { class: "check" }, h("input", {
             type: "checkbox", checked: !!a.duck,
             onchange: (e) => mutate((n) => { n.audio[idx].duck = e.target.checked ? 12 : 0; }),
-          }), " Come up between the voices") : null,
-          h("label", { class: "check num fade-out" }, h("span", {}, "Fade out"), h("input", {
-            type: "number", min: 0, max: 30, step: 0.5, "aria-label": `Fade out of ${a.name}, seconds`,
+          }), tx("layers.comeUpBetweenTheVoices")) : null,
+          h("label", { class: "check num fade-out" }, h("span", {}, tx("layers.fadeOut")), h("input", {
+            type: "number", min: 0, max: 30, step: 0.5, "aria-label": tx("layers.fadeOutOfSeconds", a.name),
             ...draftField(a.fade_out, (n, v) => { n.audio[idx].fade_out = v; }, Number),
-          }), "s"),
+          }), tx("ui.secondsUnit")),
         ]);
     });
     const add = h("button", {
@@ -114,9 +115,9 @@ export function createLayers(context, studio) {
           }
         } catch (err) { if (shell.isConnected) toast(err.message, true); add.disabled = false; }
       },
-    }, icon("plus"), "Add music…");
+    }, icon("plus"), tx("ui.addMusic"));
     const level = st.sound.loudness !== null && st.sound.loudness !== undefined
-      ? h("p", { class: "hint num" }, `The whole clip plays at ${st.sound.loudness.toFixed(1)} LUFS, peaks ${st.sound.peak.toFixed(1)} dBFS.`) : null;
+      ? h("p", { class: "hint num" }, tx("layers.theWholeClipPlaysAtLufs", st.sound.loudness.toFixed(1), st.sound.peak.toFixed(1))) : null;
     return [rows, h("div", { class: "add-list" }, add), level];
   }
 
@@ -140,7 +141,7 @@ export function createLayers(context, studio) {
     const fps = server.clip.fps || 30;
     const first = Math.max(0, Math.floor((start - .5) * fps));
     const last = Math.ceil((Math.min(end, ui.timeline.total) + .5) * fps);
-    studio.clips.openRangePreview([first, last], null, { title: "Subtitle preview", onFullPreview: () => studio.viewer.openDraftPreview() });
+    studio.clips.openRangePreview([first, last], null, { title: tx("layers.subtitlePreview"), onFullPreview: () => studio.viewer.openDraftPreview() });
   }
 
   function validSubtitles() {
@@ -180,24 +181,24 @@ export function createLayers(context, studio) {
       return v >= min && v <= max && valid(v/100) ? v : undefined;
     };
     return h("label",{},label+" %",h("input",{
-      type:"number",min,max,step:.1,"aria-label": name+" percent",
+      type:"number",min,max,step:.1,"aria-label": name+tx("ui.percent"),
       ...draftField(round2(value*100),(n,v)=>apply(n,Number((v/100).toFixed(3))),parse),
     }));
   }
   function textMetrics(o,i) {
     const { xy } = titlePoint(o,server.clip.overlays[o.i]);
-    const coord = (key,k) => fraction(key,"Title "+key,xy[k],0,100,(n,v)=>{
+    const coord = (key,k) => fraction(key,tx("layers.title")+key,xy[k],0,100,(n,v)=>{
       const row = n.overlays[i];
       const point = [...titlePoint(row,server.clip.overlays[row.i]).xy];
       point[k] = v;
       row.position = point;
     });
     return h("div",{class:"layer-fields"},coord("X",0),coord("Y",1),
-      fraction("Size","Title size",o.size ?? .06,1,40,(n,v)=>{ n.overlays[i].size = v; }));
+      fraction(tx("ui.size"),tx("layers.titleSize"),o.size ?? .06,1,40,(n,v)=>{ n.overlays[i].size = v; }));
   }
   function pictureMetrics(o,i) {
-    const names = ["X","Y","Width","Height"];
-    return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,"Picture "+key,o.box[k],
+    const names = ["X","Y",tx("ui.width"),tx("ui.height")];
+    return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,tx("layers.picture")+key,o.box[k],
       k<2 ? 0 : .1,100,(n,v)=>{ n.overlays[i].box[k] = v; },
       v=>draft().overlays[i].box[(k+2)%4]+v<=1.00001)));
   }
@@ -205,8 +206,8 @@ export function createLayers(context, studio) {
     const d = draft(), st = server.clip;
     const look = captionStyle(st,d,shapeOf(st,d));
     return h("div",{class:"layer-fields"},
-      fraction("Bottom","Subtitle bottom",look.bottom,10,98,(n,v)=>restyle(n.set,{position:v})),
-      fraction("Size","Subtitle size",d.set.caption_style?.size ?? 1,50,200,(n,v)=>restyle(n.set,{size:v})));
+      fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,98,(n,v)=>restyle(n.set,{position:v})),
+      fraction(tx("ui.size"),tx("layers.subtitleSize"),d.set.caption_style?.size ?? 1,50,200,(n,v)=>restyle(n.set,{size:v})));
   }
 
   function textForm() {
@@ -216,28 +217,28 @@ export function createLayers(context, studio) {
     });
     const rows = draft().overlays.map((o, idx) => (o.kind !== "text" ? null : h("div", {
       class: `sound${o.removed ? " removed" : ""}`, role: "group", tabindex: -1,
-      "data-overlay": idx, "aria-label": `Text overlay ${idx + 1}`,
+      "data-overlay": idx, "aria-label": tx("layers.textOverlay", idx + 1),
     },
-      h("div", { class: "sound-head" }, h("span", { class: "meta num" }, o.i === null ? "New text" : `${clock(o.start)} to ${clock(o.end)}`),
+      h("div", { class: "sound-head" }, h("span", { class: "meta num" }, o.i === null ? tx("layers.newText") : tx("ui.range", clock(o.start), clock(o.end))),
         h("button", {
           class: "quiet small", type: "button",
           onclick: () => mutate((n) => {
             if (n.overlays[idx].i === null) n.overlays.splice(idx, 1);
             else n.overlays[idx].removed = !n.overlays[idx].removed;
           }, { redrawSide: true }),
-        }, o.removed ? "Restore" : "Remove")),
+        }, o.removed ? tx("ui.restore") : tx("ui.remove"))),
       o.removed ? null : h("input", {
-        type: "text", placeholder: "What the text says", "aria-label": `Text on screen ${idx + 1}`,
+        type: "text", "data-field": "overlay", placeholder: tx("layers.whatTheTextSays"), "aria-label": tx("layers.textOnScreen", idx + 1),
         ...draftField(o.text, (n, v) => { n.overlays[idx].text = v; }),
       }),
       o.removed ? null : h("div", { class: "times" },
-        "From", time(idx, "start", `Start of text ${idx + 1}, seconds`, o.start),
-        "to", time(idx, "end", `End of text ${idx + 1}, seconds`, o.end), "s, at the",
+        tx("ui.from"), time(idx, "start", tx("layers.startOfTextSeconds", idx + 1), o.start),
+        tx("layers.to"), time(idx, "end", tx("layers.endOfTextSeconds", idx + 1), o.end), tx("layers.sAtThe"),
         h("select", {
-          "aria-label": `Where text ${idx + 1} sits`,
+          "aria-label": tx("layers.whereTextSits", idx + 1),
           onchange: (e) => { if (e.target.value) mutate((n) => { n.overlays[idx].position = e.target.value; }); },
         }, [
-          ...(Array.isArray(o.position) ? [h("option", { value: "", disabled: true, selected: true }, "Custom")] : []),
+          ...(Array.isArray(o.position) ? [h("option", { value: "", disabled: true, selected: true }, tx("ui.custom"))] : []),
           ...TEXT_POSITIONS.map(([v, label]) =>
             h("option", { value: v, selected: !Array.isArray(o.position) && o.position === v }, label)),
         ])), o.removed || o.panel_box ? null : textMetrics(o,idx)))).filter(Boolean);
@@ -250,9 +251,9 @@ export function createLayers(context, studio) {
         mutate((n) => {
           n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top", removed: false });
         }, { redrawSide: true });
-        [...document.querySelectorAll('input[placeholder="What the text says"]')].pop()?.focus();
+        [...document.querySelectorAll('input[data-field="overlay"]')].pop()?.focus();
       },
-    }, icon("plus"), "Add text at the playhead");
+    }, icon("plus"), tx("layers.addTextAtThePlayhead"));
     return { rows, add };
   }
 
@@ -273,10 +274,10 @@ export function createLayers(context, studio) {
 
   function holdFrame() {
     const { t, saved, r, intact } = atPlayhead();
-    if (!saved || saved.kind === "title" || saved.kind === "color") { toast("Move the playhead onto a video clip first.", true); return; }
-    if (saved.kind === "sequence") { toast("To hold a sequence frame, add its numbered image as a still.", true); return; }
-    if (saved.kind !== "clip") { toast("That clip is a still already: change how long it lasts instead.", true); return; }
-    if (!intact) { toast("Save the changes to this clip first, then hold a frame in it.", true); return; }
+    if (!saved || saved.kind === "title" || saved.kind === "color") { toast(tx("layers.moveThePlayheadOntoAVideo"), true); return; }
+    if (saved.kind === "sequence") { toast(tx("layers.toHoldASequenceFrameAdd"), true); return; }
+    if (saved.kind !== "clip") { toast(tx("layers.thatClipIsAStillAlready"), true); return; }
+    if (!intact) { toast(tx("layers.saveTheChangesToThisClip"), true); return; }
     const speed = saved.speed || 1;
     const at = round2(saved.reverse ? saved.out - (t - saved.t) * speed : saved.in + (t - saved.t) * speed);
     const name = saved.source.split("/").pop();
@@ -300,7 +301,7 @@ export function createLayers(context, studio) {
       if (parts) n.clips.splice(r, 1, parts[0], hold, parts[1]);
       else n.clips.splice(r + 1, 0, hold);
     }, { redrawScript: true, redrawSide: true });
-    toast(`Holds the frame at ${clock(t)} for ${HOLD} s. ${studio.shell.hasScriptPane() ? "Change how long under Clips." : "Change how long in Inspector."}`);
+    toast(tx("layers.holdsTheFrameAtForS", clock(t), HOLD, studio.shell.hasScriptPane() ? tx("layers.changeHowLongUnderClips") : tx("layers.changeHowLongInInspector")));
   }
 
   async function addFiles() {
@@ -324,7 +325,7 @@ export function createLayers(context, studio) {
     });
     const rows = draft().overlays.map((o, idx) => (o.kind === "text" ? null : h("div", {
       class: `sound${o.removed ? " removed" : ""}`, role: "group", tabindex: -1,
-      "data-overlay": idx, "aria-label": `Overlay ${idx + 1}: ${o.name}`,
+      "data-overlay": idx, "aria-label": tx("layers.overlay", idx + 1, o.name),
     },
       h("div", { class: "sound-head" }, h("span", {}, h("b", {}, o.name), h("span", { class: "meta num" }, o.i === null ? " new" : "")),
         h("button", {
@@ -333,27 +334,27 @@ export function createLayers(context, studio) {
             if (n.overlays[idx].i === null) n.overlays.splice(idx, 1);
             else n.overlays[idx].removed = !n.overlays[idx].removed;
           }, { redrawSide: true }),
-        }, o.removed ? "Restore" : "Remove")),
+        }, o.removed ? tx("ui.restore") : tx("ui.remove"))),
       o.removed ? null : h("div", { class: "times" },
-        "From", time(idx, "start", `Start of ${o.name}, seconds`, o.start),
-        "to", time(idx, "end", `End of ${o.name}, seconds`, o.end), o.kind === "waveform" ? "s" : "s,",
+        tx("ui.from"), time(idx, "start", tx("layers.startOfSeconds", o.name), o.start),
+        tx("layers.to"), time(idx, "end", tx("layers.endOfSeconds", o.name), o.end), o.kind === "waveform" ? "s" : tx("layers.s"),
         o.kind === "waveform" ? null : h("select", {
-          "aria-label": `Where ${o.name} sits`,
+          "aria-label": tx("layers.whereSits", o.name),
           onchange: (e) => { const at = PLACES.find(([v]) => v === e.target.value); if (at) mutate((n) => { n.overlays[idx].box = [...at[2]]; }); },
         }, [
-          ...(PLACES.some(([, , b]) => JSON.stringify(b) === JSON.stringify(o.box)) ? [] : [h("option", { value: "", disabled: true, selected: true }, "Custom")]),
+          ...(PLACES.some(([, , b]) => JSON.stringify(b) === JSON.stringify(o.box)) ? [] : [h("option", { value: "", disabled: true, selected: true }, tx("ui.custom"))]),
           ...PLACES.map(([v, label, b]) => h("option", { value: v, selected: JSON.stringify(b) === JSON.stringify(o.box) }, label)),
         ]),
-        o.kind === "media" ? h("label", {}, "Blend ", h("select", {
+        o.kind === "media" ? h("label", {}, tx("layers.blend"), h("select", {
           onchange: (e) => mutate((n) => { n.overlays[idx].blend = e.target.value; }),
         }, ["normal", "multiply", "screen", "add"].map((v) =>
           h("option", { value: v, selected: v === (o.blend || "normal") }, v[0].toUpperCase() + v.slice(1))))) : null),
       o.removed || o.kind !== "media" || o.moving ? null : pictureMetrics(o,idx)))).filter(Boolean);
     const busy = !!ui.busy;
     return { rows, adds: [
-      h("button", { type: "button", disabled: busy, onclick: addPicture }, icon("plus"), "Add a picture at the playhead…"),
-      h("button", { type: "button", disabled: busy, onclick: holdFrame }, icon("pause"), "Hold the frame at the playhead"),
-      h("button", { type: "button", disabled: busy, onclick: addFiles }, icon("film"), "Add a clip from another file…"),
+      h("button", { type: "button", disabled: busy, onclick: addPicture }, icon("plus"), tx("layers.addAPictureAtThePlayhead")),
+      h("button", { type: "button", disabled: busy, onclick: holdFrame }, icon("pause"), tx("layers.holdTheFrameAtThePlayhead")),
+      h("button", { type: "button", disabled: busy, onclick: addFiles }, icon("film"), tx("layers.addAClipFromAnotherFile")),
     ] };
   }
 
@@ -364,12 +365,12 @@ export function createLayers(context, studio) {
       h("div", { class: "items" }, list.map((rev) => h("div", { class: "ver-row" },
         h("span", { class: "k" }, rev.id),
         h("span", {}, h("b", {}, REV_BY[rev.by] || rev.by),
-          h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, "clip")}, ${when(rev.time)}`),
-          rev.outside?.length ? h("span", { class: "meta" }, `Had changes made outside framx (${rev.outside.join("; ")}); Revert renders it without them`) : null),
+          h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, tx("ui.clipCount"))}, ${when(rev.time)}`),
+          rev.outside?.length ? h("span", { class: "meta" }, tx("layers.hadChangesMadeOutsideFramxRevert", rev.outside.join("; "))) : null),
         h("button", {
           class: "quiet small", type: "button", disabled: ui.busy,
           onclick: () => studio.project.revertTo(rev.id),
-        }, "Revert")))),
+        }, tx("ui.revert"))))),
     ];
   }
 
@@ -389,18 +390,18 @@ export function createLayers(context, studio) {
         ui.exporting = false;
         if (shell.isConnected) studio.assistant.drawSide();
       },
-    }, ui.exporting ? [h("span", { class: "spin" }), "Exporting…"] : [icon("film"), done ? "Export again" : "Export project"]);
+    }, ui.exporting ? [h("span", { class: "spin" }), tx("layers.exporting")] : [icon("film"), done ? tx("layers.exportAgain") : tx("layers.exportProject")]);
     return [
       versionExport.update(server.clip, unsaved, !!ui.busy),
-      h("h3", {}, "Editing project"),
+      h("h3", {}, tx("layers.editingProject")),
       h("p", { class: "hint" }, unsaved
-        ? "Save to export your project."
-        : "Exports FCPXML, OpenTimelineIO and any subtitles next to the video. The project links to your original media."),
+        ? tx("layers.saveToExportYourProject")
+        : tx("layers.exportsFcpxmlOpentimelineioAndAnySubtitles")),
       h("div", { class: "button-row" }, go, done ? h("button", {
         class: "quiet", type: "button",
         onclick: () => api("reveal", { path: done.fcpxml }).catch((err) => toast(err.message, true)),
-      }, icon("folder"), "Show in Finder") : null),
-      done ? h("div", { class: "changes" }, h("p", { class: "hint" }, "What differs from the render"),
+      }, icon("folder"), tx("ui.showInFinder")) : null),
+      done ? h("div", { class: "changes" }, h("p", { class: "hint" }, tx("layers.whatDiffersFromTheRender")),
         h("ul", {}, done.notes.map((x) => h("li", {}, x)))) : null,
     ];
   }

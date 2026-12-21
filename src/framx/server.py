@@ -992,13 +992,15 @@ def the_app():
 
 @tool()
 def settings(agent: str = "", model: str = "", effort: str = "", remove: str = "", choices: bool = False,
-             default_agent: str = "", appearance: str = "", access: str = "", clips: str = "") -> str:
+             default_agent: str = "", appearance: str = "", access: str = "", clips: str = "",
+             language: str = "") -> str:
     """Read local app settings. Change only what the user requests. Scope model ID, effort, remove (custom ID)
     or choices to agent (claude/codex/dsh/opencode). New IDs are saved. Use auto to inherit. appearance
-    system/light/dark, access own/full, clips absolute folder. New runs only."""
+    system/light/dark, language system/en/zh for Studio, access own/full, clips absolute folder. New runs only."""
     from .app_control import compact, configure
     return compact(configure(the_app(), agent=agent, model=model, effort=effort, remove=remove, choices=choices,
-                             default_agent=default_agent, appearance=appearance, access=access, clips=clips))
+                             default_agent=default_agent, appearance=appearance, access=access, clips=clips,
+                             language=language))
 
 
 @tool()

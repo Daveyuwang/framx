@@ -1,16 +1,17 @@
 // The bin contains this edit's sources and this session's imports. Only placed layers enter history.
+import { tx } from "./i18n.js";
 import { api, clock, h, icon, secs, toast } from "./api.js";
 import { clamp, PLACES, round3 } from "./editor-utils.js";
 import { mediaURL } from "./stage-media.js";
 
 const dragType = "application/x-framx-asset";
 const actions = [
-  ["clip", "Insert", "Insert after the current shot"],
-  ["overlay", "Overlay", "Layer at the playhead, keeping the original sound"],
-  ["music", "Audio", "Add sound at the playhead"],
+  ["clip", tx("assets.insert"), tx("assets.insertAfterTheCurrentShot")],
+  ["overlay", tx("ui.overlay"), tx("assets.layerAtThePlayheadKeepingThe")],
+  ["music", tx("ui.audio"), tx("assets.addSoundAtThePlayhead")],
 ];
 const supports = (item, mode) => mode==="music" ? item.audio : item.video || item.still;
-const names = {clip:"Insert",overlay:"Overlay",music:"Audio"};
+const names = {clip:tx("assets.insert"),overlay:tx("ui.overlay"),music:tx("ui.audio")};
 const defaultAction = f => !f.video && !f.still ? "music" : f.still ? "overlay" : "clip";
 
 function sourceItem(row) {
@@ -36,8 +37,8 @@ export function createAssets(context,studio) {
   let project, busy=false, query="", playing, selected, target;
   const marker = h("output",{class:"asset-marker",hidden:true});
   shell.append(marker);
-  const reveal = h("button",{class:"quiet small asset-reveal",type:"button",title:"Show assets",
-    "aria-label":"Show assets",onclick:()=>fold(false)},icon("film"),"Assets");
+  const reveal = h("button",{class:"quiet small asset-reveal",type:"button",title:tx("assets.showAssets"),
+    "aria-label":tx("assets.showAssets"),onclick:()=>fold(false)},icon("film"),tx("ui.assets"));
   el.timeline.querySelector(".tl-views").prepend(reveal);
 
   function collect() {
@@ -80,7 +81,7 @@ export function createAssets(context,studio) {
     collect();
     for (const file of files) bin.set(file.path,file);
     const items = files.filter(f=>supports(f,action || defaultAction(f)));
-    if (!items.length) { toast("Choose a file with the right kind of media for this track.",true); return; }
+    if (!items.length) { toast(tx("assets.chooseAFileWithTheRight"),true); return; }
     stop();
     studio.stage.pause();
     studio.script.stopListening();
@@ -121,7 +122,7 @@ export function createAssets(context,studio) {
         placements.push(f);
       }
     },{redrawScript:true,redrawSide:true});
-    if (!chosen) { toast("Move the playhead earlier to leave room.",true); return; }
+    if (!chosen) { toast(tx("assets.moveThePlayheadEarlierToLeave"),true); return; }
     ui.selectedAudio = chosen.kind==="music" ? chosen.index : null;
     ui.selectedOverlay = chosen.kind==="overlay" ? chosen.index : null;
     ui.selectedSubtitle = null;
@@ -132,8 +133,8 @@ export function createAssets(context,studio) {
     }
     studio.viewer.drawTime();
     if (ui.sideTab==="clip") studio.assistant.drawSide();
-    if (placements.length < files.length) toast("Only "+placements.length+" of "+files.length+" files fit. The others are in Assets.");
-    else toast(placements.length===1 ? "Added "+placements[0].name+"." : "Added "+placements.length+" files.");
+    if (placements.length < files.length) toast(tx("assets.only")+placements.length+tx("ui.of")+files.length+tx("assets.filesFitTheOthersAreIn"));
+    else toast(placements.length===1 ? tx("assets.added")+placements[0].name+"." : tx("assets.added")+placements.length+tx("assets.files"));
   }
 
   async function load(read, destination) {
@@ -158,7 +159,7 @@ export function createAssets(context,studio) {
           studio.shell.drawTabs();
         }
       }
-      if (usable.length!==files.length) toast("Some files could not be opened.",true);
+      if (usable.length!==files.length) toast(tx("assets.someFilesCouldNotBeOpened"),true);
     } catch(e) { if (!signal.aborted) toast(e.message,true); }
     finally { busy=false; refresh(); }
   }
@@ -171,7 +172,7 @@ export function createAssets(context,studio) {
         method:"POST", signal, headers:{"X-Framx-Import":"local"},body:file,
       });
       const f=await r.json().catch(()=>({}));
-      if (!r.ok || !f.media_id) throw new Error(f.error || "Could not copy "+file.name);
+      if (!r.ok || !f.media_id) throw new Error(f.error || tx("assets.couldNotCopy")+file.name);
       result.push(f);
       if (shell.isConnected && server.clip?.id===projectId) bin.set(f.path,f);
     }
@@ -181,7 +182,7 @@ export function createAssets(context,studio) {
   function tile(f) {
     const poster = mediaURL(f)+(f.still?"":"/thumb");
     const img = h("img",{loading:"lazy",draggable:false,src:poster,alt:"",onerror:e=>e.target.hidden=true});
-    const preview = h("button",{class:"asset-poster",title:"Preview "+f.name,"aria-label":"Preview "+f.name,
+    const preview = h("button",{class:"asset-poster",title:tx("ui.previewPrefix")+f.name,"aria-label":tx("ui.previewPrefix")+f.name,
       onclick:()=>{
         studio.stage.pause();
         studio.script.stopListening();
@@ -189,14 +190,14 @@ export function createAssets(context,studio) {
         if (selected?.isConnected) selected.remove();
         const node = f.still ? h("img",{alt:f.name}) :
           h(f.video ? "video":"audio",{controls:true,preload:"metadata",playsinline:true});
-        node.onerror=()=>{if(node.isConnected) toast("This file needs a rendered preview.",true);};
+        node.onerror=()=>{if(node.isConnected) toast(tx("assets.thisFileNeedsARenderedPreview"),true);};
         node.src=mediaURL(f);
         selected=h("div",{class:"asset-player"},node,h("button",{class:"quiet icon",
-          "aria-label":"Close asset preview",onclick:()=>{stop();selected.remove();preview.focus();}},icon("x")));
+          "aria-label":tx("assets.closeAssetPreview"),onclick:()=>{stop();selected.remove();preview.focus();}},icon("x")));
         preview.closest(".asset-item").append(selected);
         if (!f.still) { playing=node; node.play().catch(()=>{}); }
       }}, f.video || f.still ? img : icon("music"),!f.still ? h("span",{},icon("play")) : null);
-    const info=[f.still?"Image":f.video?"Video":"Audio", f.duration && !f.still ? secs(f.duration):null].filter(Boolean);
+    const info=[f.still?tx("assets.image"):f.video?tx("ui.video"):tx("ui.audio"), f.duration && !f.still ? secs(f.duration):null].filter(Boolean);
     const item=h("li",{class:"asset-item",draggable:"true","data-media":f.media_id, role:"listitem",
       ondragstart:e=>{e.dataTransfer.effectAllowed="copy";e.dataTransfer.setData(dragType,f.media_id);},
       ondragend:resetDrop},
@@ -210,30 +211,30 @@ export function createAssets(context,studio) {
     stop();
     collect();
     panel.classList.add("asset-bin");
-    const list = h("ul",{class:"asset-list","aria-label":"Project assets"});
-    const none = h("p",{class:"hint"},"No files match this search.");
+    const list = h("ul",{class:"asset-list","aria-label":tx("assets.projectAssets")});
+    const none = h("p",{class:"hint"},tx("assets.noFilesMatchThisSearch"));
     const drawList = () => {
       stop();
       const files=[...bin.values()].filter(f=>f.name.toLowerCase().includes(query.toLowerCase()));
       list.replaceChildren(...files.map(tile));
       none.hidden=!!files.length || !query;
     };
-    const search = h("input",{type:"search","aria-label":"Search assets",placeholder:"Search assets",value:query,
+    const search = h("input",{type:"search","aria-label":tx("assets.searchAssets"),placeholder:tx("assets.searchAssets"),value:query,
       oninput:e=>{query=e.target.value;drawList();}});
-    const pick = h("button",{type:"button",class:"asset-pick",disabled:busy,"aria-label":"Import media",
-      onclick:()=>load(async()=> (await api("pick",{kind:"assets"},signal)).files)},icon("plus"),busy?"Importing…":"Import media");
+    const pick = h("button",{type:"button",class:"asset-pick",disabled:busy,"aria-label":tx("assets.importMedia"),
+      onclick:()=>load(async()=> (await api("pick",{kind:"assets"},signal)).files)},icon("plus"),busy?tx("assets.importing"):tx("assets.importMedia"));
     panel.replaceChildren(h("div",{class:"asset-drop"},pick,
-      h("span",{class:"hint"},"Drop files to copy them into Assets. Import keeps originals in place.")),
+      h("span",{class:"hint"},tx("assets.dropFilesToCopyThemInto"))),
       ...(bin.size>5 || query ? [search] : []),list, none,
-      h("button",{class:"small quiet",onclick:()=>{stop();studio.clips.openTitle();}},icon("plus"),"New motion title"),
-      h("p",{class:"hint"},"Drag onto V1 to insert, or onto the picture for an overlay. Only items on the timeline reopen with this edit."));
+      h("button",{class:"small quiet",onclick:()=>{stop();studio.clips.openTitle();}},icon("plus"),tx("assets.newMotionTitle")),
+      h("p",{class:"hint"},tx("assets.dragOntoV1ToInsertOr")));
     drawList();
   }
   function drawBin() {
-    const head=h("div",{class:"bin-head"},h("h3",{},"Assets"),
-      h("button",{type:"button",class:"quiet icon","aria-label":"Hide assets",title:"Hide assets",onclick:()=>fold(true)},icon("left")));
+    const head=h("div",{class:"bin-head"},h("h3",{},tx("ui.assets")),
+      h("button",{type:"button",class:"quiet icon","aria-label":tx("assets.hideAssets"),title:tx("assets.hideAssets"),onclick:()=>fold(true)},icon("left")));
     const panel=h("div",{class:"pane"});
-    el.script.setAttribute("aria-label","Assets");
+    el.script.setAttribute("aria-label",tx("ui.assets"));
     studio.shell.keepScroll("script",()=>{el.script.replaceChildren(head,panel);fill(panel);});
   }
 

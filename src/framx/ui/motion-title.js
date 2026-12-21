@@ -1,44 +1,50 @@
 // One local composer for a first title or any title on the editing timeline.
+import { tx } from "./i18n.js";
 import { RATIO, SHAPES, api, go, h, icon } from "./api.js";
 
 export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent = () => true } = {}) {
   const fresh = !onSave;
   const card = clip?.motion;
   const fields = [
-    ["Headline", "Sound in orbit"],
-    ["Supporting text", "A short line under the headline"],
-    ["Label", "Optional series or chapter name"],
+    [tx("motionTitle.headline"), tx("motionTitle.soundInOrbit")],
+    [tx("motionTitle.supportingText"), tx("motionTitle.aShortLineUnderTheHeadline")],
+    [tx("motionTitle.label"), tx("motionTitle.optionalSeriesOrChapterName")],
   ].map(([name, placeholder], i) => h(i === 1 ? "textarea" : "input", {
     "aria-label": name, placeholder, required: !i,
-    value: [clip?.title[0] || "Sound in orbit", clip?.title.slice(1).join("\n") || "", card?.label || ""][i],
+    value: [clip?.title[0] || tx("motionTitle.soundInOrbit"), clip?.title.slice(1).join("\n") || "", card?.label || ""][i],
     ...(i === 1 ? { rows: 2 } : { type: "text", maxlength: i ? 64 : 240 }),
   }));
   const [headline, detail, label] = fields;
-  const palettes = [["Orbit", "#ff602d", "#111214"], ["Wave", "#1854ff", "#f5f2eb"], ["Stack", "#d8fa40", "#112c26"],
-    ["Marquee", "#ffc665", "#101932"], ["Ripple", "#bcefe7", "#062928"]];
+  const palettes = [
+    ["orbit", tx("motionTitle.orbit"), "#ff602d", "#111214"],
+    ["wave", tx("motionTitle.wave"), "#1854ff", "#f5f2eb"],
+    ["stack", tx("motionTitle.stack"), "#d8fa40", "#112c26"],
+    ["marquee", tx("motionTitle.marquee"), "#ffc665", "#101932"],
+    ["ripple", tx("motionTitle.ripple"), "#bcefe7", "#062928"],
+  ];
   let style = card?.style || "orbit", custom = !!card;
   const colour = (name, value) => h("input", { type: "color", "aria-label": name, value,
     oninput: () => { custom = true; } });
-  const accent = colour("Accent colour", card?.accent || palettes[0][1]);
-  const background = colour("Background colour", clip?.background || palettes[0][2]);
+  const accent = colour(tx("motionTitle.accentColour"), card?.accent || palettes[0][2]);
+  const background = colour(tx("motionTitle.backgroundColour"), clip?.background || palettes[0][3]);
   const length = h("input", { type: "number", min: 0.5, max: 60, step: "any", value: clip?.d || 3,
-    "aria-label": "Title duration in seconds", required: true });
-  const shape = h("select", { "aria-label": "Title shape" }, SHAPES.slice(1).map(([key, name]) =>
+    "aria-label": tx("motionTitle.titleDurationInSeconds"), required: true });
+  const shape = h("select", { "aria-label": tx("motionTitle.titleShape") }, SHAPES.slice(1).map(([key, name]) =>
     h("option", { value: key, selected: key === size }, name)));
-  const group = h("div", { class: "seg", role: "group", "aria-label": "Motion style" }, palettes.map(([name, a, b]) =>
-    h("button", { type: "button", "aria-pressed": String(style === name.toLowerCase()), onclick: e => {
-      style = name.toLowerCase();
+  const group = h("div", { class: "seg", role: "group", "aria-label": tx("motionTitle.motionStyle") }, palettes.map(([id, name, a, b]) =>
+    h("button", { type: "button", "aria-pressed": String(style === id), onclick: e => {
+      style = id;
       for (const btn of group.children) btn.setAttribute("aria-pressed", String(btn === e.currentTarget));
       if (!custom) { accent.value = a; background.value = b; }
       schedule(0);
     } }, name)));
   let sound = null, picking = false;
   const follow = h("input", { type: "checkbox", checked: card?.sync === "mix" });
-  const followRow = h("label", { class: "motion-follow" }, follow, "Move with the soundtrack");
-  const addSound = h("button", { type: "button", class: "small", onclick: pickAudio }, icon("music"), "Add audio…");
+  const followRow = h("label", { class: "motion-follow" }, follow, tx("motionTitle.moveWithTheSoundtrack"));
+  const addSound = h("button", { type: "button", class: "small", onclick: pickAudio }, icon("music"), tx("motionTitle.addAudio"));
   const fileName = h("strong");
   const fileLength = h("span", { class: "hint" });
-  const remove = h("button", { type: "button", class: "icon quiet", "aria-label": "Remove audio", onclick: () => {
+  const remove = h("button", { type: "button", class: "icon quiet", "aria-label": tx("motionTitle.removeAudio"), onclick: () => {
     sound = null;
     follow.checked = false;
     showSound();
@@ -46,7 +52,7 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
     addSound.focus();
   } }, icon("x"));
   const fileRow = h("div", { class: "motion-audio" }, icon("music"), h("div", {}, fileName, fileLength), remove);
-  const soundtrack = h("fieldset", { class: "motion-sound", "aria-label": "Soundtrack" }, addSound, fileRow, followRow);
+  const soundtrack = h("fieldset", { class: "motion-sound", "aria-label": tx("motionTitle.soundtrack") }, addSound, fileRow, followRow);
   function showSound() {
     soundtrack.hidden = !fresh && (style !== "wave" || !hasMix);
     addSound.hidden = !fresh || !!sound;
@@ -55,7 +61,7 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
     if (sound) {
       fileName.textContent = fileName.title = sound.name;
       fileLength.textContent = Math.min(length.valueAsNumber || 0, sound.duration).toFixed(2)
-        + " of " + sound.duration.toFixed(2) + " s";
+        + tx("ui.of") + sound.duration.toFixed(2) + tx("ui.secondsSuffix");
     }
   }
   async function pickAudio() {
@@ -67,7 +73,7 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
       const { files } = await api("pick", { kind: "music", forTitle: true });
       if (!files.length || !dlg.open || !isCurrent()) return;
       const chosen = files[0];
-      if (!chosen.sound || !(chosen.duration >= .5)) throw Error("Choose at least half a second of sound.");
+      if (!chosen.sound || !(chosen.duration >= .5)) throw Error(tx("motionTitle.chooseAtLeastHalfASecond"));
       sound = chosen;
       // A short jingle uses its full duration. A longer selection starts at zero.
       length.value = String(Math.min(60, Math.round(sound.duration * 30) / 30));
@@ -91,28 +97,28 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
   });
 
   let url, timer, epoch = 0, controller, working = false, valid = false;
-  const frame = h("video", { playsinline: true, muted: true, "aria-label": "Motion title preview" });
+  const frame = h("video", { playsinline: true, muted: true, "aria-label": tx("motionTitle.motionTitlePreview") });
   frame.muted = true;
   const play = h("button", { type: "button", class: "quiet small", disabled: true, onclick: () => {
     if (frame.paused) {
       frame.currentTime = 0;
       frame.muted = !sound && !data().motion.sync;
-      frame.play().catch(() => { hint.textContent = "This browser could not play the preview."; });
+      frame.play().catch(() => { hint.textContent = tx("ui.thisBrowserCouldNotPlayThe"); });
     } else frame.pause();
   } });
-  const sync = () => play.replaceChildren(icon(frame.paused ? "play" : "pause"), frame.paused ? sound || data().motion.sync ? "Play with sound" : "Play preview" : "Pause preview");
+  const sync = () => play.replaceChildren(icon(frame.paused ? "play" : "pause"), frame.paused ? sound || data().motion.sync ? tx("motionTitle.playWithSound") : tx("motionTitle.playPreview") : tx("motionTitle.pausePreview"));
   sync();
   frame.onplay = frame.onpause = sync;
   const hint = h("span", { class: "hint", role: "status" });
   const warning = h("p", { class: "notice error", role: "alert", hidden: true });
-  const cancel = h("button", { type: "button", class: "quiet", onclick: () => dlg.close() }, "Cancel");
-  const submitText = fresh ? "Create clip" : clip ? "Apply changes" : "Add title";
+  const cancel = h("button", { type: "button", class: "quiet", onclick: () => dlg.close() }, tx("ui.cancel"));
+  const submitText = fresh ? tx("motionTitle.createClip") : clip ? tx("motionTitle.applyChanges") : tx("motionTitle.addTitle");
   const save = h("button", { type: "submit", class: "primary", disabled: true }, submitText);
   const field = (text, el) => h("label", { class: "field" }, h("span", { class: "field-label" }, text), el);
-  const inputs = h("fieldset", { class: "motion-fields" }, group, field("Headline", headline),
-    field("Supporting text", detail), field("Label", label),
-    h("div", { class: "motion-row" }, field("Accent", accent), field("Background", background), field("Duration (s)", length)),
-    fresh ? field("Shape", shape) : null, warning);
+  const inputs = h("fieldset", { class: "motion-fields" }, group, field(tx("motionTitle.headline"), headline),
+    field(tx("motionTitle.supportingText"), detail), field(tx("motionTitle.label"), label),
+    h("div", { class: "motion-row" }, field(tx("motionTitle.accent"), accent), field(tx("ui.background"), background), field(tx("ui.durationS"), length)),
+    fresh ? field(tx("ui.shape"), shape) : null, warning);
   const form = h("form", { oninput: e => { if (!e.isComposing) schedule(); }, oncompositionend: () => schedule(),
     onsubmit: async e => {
       e.preventDefault();
@@ -122,7 +128,7 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
         working = true;
         save.disabled = cancel.disabled = inputs.disabled = soundtrack.disabled = play.disabled = true;
         frame.pause();
-        save.textContent = fresh ? "Rendering…" : "Applying…";
+        save.textContent = fresh ? tx("ui.rendering") : tx("motionTitle.applying");
         if (fresh) {
           const { id } = await api("motion-title", spec);
           if (isCurrent()) go("#/clip/" + id);
@@ -135,11 +141,11 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
         warn(ex.message);
       }
     } },
-    h("h2", { id: "motion-heading" }, clip ? "Edit motion title" : "Motion title"),
+    h("h2", { id: "motion-heading" }, clip ? tx("ui.editMotionTitle") : tx("ui.motionTitle")),
     h("div", { class: "motion-work" },
       h("div", { class: "motion-monitor" }, h("div", { class: "motion-picture" }, frame),
         h("div", { class: "field-row" }, play, hint), soundtrack), inputs),
-    h("div", { class: "motion-actions" }, h("span", { class: "hint" }, fresh ? "Rendered on this Mac." : "Preview the full cut before saving."),
+    h("div", { class: "motion-actions" }, h("span", { class: "hint" }, fresh ? tx("motionTitle.renderedOnThisMac") : tx("motionTitle.previewTheFullCutBeforeSaving")),
       cancel, save));
   const dlg = h("dialog", { class: "motion-title", "aria-labelledby": "motion-heading",
     oncancel: e => { if (working) e.preventDefault(); },
@@ -172,15 +178,15 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
     sync();
     const spec = data();
     if (sound && spec.duration > sound.duration + 1/30) {
-      hint.textContent = "Audio is shorter than this title.";
-      warn("Use up to " + sound.duration.toFixed(2) + " s or choose a longer soundtrack.");
+      hint.textContent = tx("motionTitle.audioIsShorterThanThisTitle");
+      warn(tx("motionTitle.useUpTo") + sound.duration.toFixed(2) + tx("motionTitle.sOrChooseALongerSoundtrack"));
       return;
     }
     if (!spec.title[0] || !length.validity.valid) {
-      hint.textContent = spec.title[0] ? "Use 0.5 to 60 seconds." : "Enter a headline.";
+      hint.textContent = spec.title[0] ? tx("motionTitle.use05To60Seconds") : tx("motionTitle.enterAHeadline");
       return;
     }
-    hint.textContent = "Preparing preview…";
+    hint.textContent = tx("motionTitle.preparingPreview");
     timer = setTimeout(async () => {
       try {
         controller = new AbortController();
@@ -203,16 +209,16 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
           frame.onseeked = null;
           frame.style.opacity = "1";
           play.disabled = false;
-          hint.textContent = spec.duration > 3 ? "First 3 seconds" : RATIO[spec.size] || spec.size;
+          hint.textContent = spec.duration > 3 ? tx("motionTitle.first3Seconds") : RATIO[spec.size] || spec.size;
         };
-        frame.onerror = () => { hint.textContent = "This browser could not load the preview."; };
+        frame.onerror = () => { hint.textContent = tx("motionTitle.thisBrowserCouldNotLoadThe"); };
         frame.src = url;
         if (old) URL.revokeObjectURL(old);
         valid = true;
         save.disabled = picking;
       } catch (err) {
         if (token !== epoch) return;
-        hint.textContent = "Preview unavailable";
+        hint.textContent = tx("motionTitle.previewUnavailable");
         warn(err.message);
       }
     }, ms);

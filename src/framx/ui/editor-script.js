@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { ACTIVE, h, icon, mins, secs, toast } from "./api.js";
 import { clipChanged, deriveTimeline, joinWords, said, spaced } from "./draft.js";
 
@@ -23,7 +24,7 @@ export function createScript(context, studio) {
     ui.nowWord = ui.nowRow = null;
     studio.shell.keepScroll("script", () => {
       const hasWords = studio.shell.scriptHasWords();
-      const scriptName = hasWords ? "Clip script" : "Clips";
+      const scriptName = hasWords ? tx("ui.clipScript") : tx("ui.clips");
       el.script.setAttribute("aria-label", scriptName);
       const spoken = server.sentences ? server.sentences.length > 0 : server.run ? server.run.talk !== false : !!server.videoId;
       const activeTab = tab === "assets" && server.clip ? tab : spoken ? tab : "clip";
@@ -35,11 +36,11 @@ export function createScript(context, studio) {
       });
       const list = [
         ["clip", scriptName, "tab-script-clip"],
-        ...(spoken ? [["source", "Source transcript", "tab-script-source"]] : []),
-        ...(server.clip ? [["assets", "Assets", "tab-script-assets"]] : []),
+        ...(spoken ? [["source", tx("script.sourceTranscript"), "tab-script-source"]] : []),
+        ...(server.clip ? [["assets", tx("ui.assets"), "tab-script-assets"]] : []),
       ];
       el.script.replaceChildren(studio.shell.tabs(list, activeTab, (v) => { ui.scriptTab = v; drawScript(); },
-        hasWords ? "Script view" : "Clips view", "script-panel"), pane);
+        hasWords ? tx("script.scriptView") : tx("script.clipsView"), "script-panel"), pane);
       if (activeTab === "assets") { stopListening(); studio.assets.fill(pane); }
       else if (tab === "source" && spoken) drawSource(pane);
       else { stopListening(); drawClipScript(pane); }
@@ -51,7 +52,7 @@ export function createScript(context, studio) {
 
   function labelListenButton(button, sentence) {
     const active = session.listening?.sentence.i === sentence.i;
-    const label = `${active ? "Stop listening to" : "Listen to"} “${sentence.text}” at ${mins(sentence.s)}`;
+    const label = tx("script.at", active ? tx("script.stopListeningTo") : tx("script.listenTo"), sentence.text, mins(sentence.s));
     button.title = label;
     button.setAttribute("aria-label", label);
     button.classList.toggle("listening", active);
@@ -80,7 +81,7 @@ export function createScript(context, studio) {
     studio.stage.pause();
     const take = { sentence };
     session.listening = take;
-    sourceTime.textContent = `Source audio at ${mins(sentence.s)}`;
+    sourceTime.textContent = tx("script.sourceAudioAt", mins(sentence.s));
     sourceLine.textContent = sentence.text;
     el.stage.hidden = true;
     sourceMonitor.hidden = false;
@@ -93,19 +94,19 @@ export function createScript(context, studio) {
     } catch (err) {
       if (session.listening !== take) return;
       stopListening();
-      if (err.name !== "AbortError") toast("Could not play the original recording.", true);
+      if (err.name !== "AbortError") toast(tx("script.couldNotPlayTheOriginalRecording"), true);
     }
   }
 
   sentenceAudio.addEventListener("ended", () => { if (sentenceAudio.ended) stopListening(); });
   sentenceAudio.addEventListener("error", () => {
-    if (session.listening && sentenceAudio.error) { stopListening(); toast("Could not play the original recording.", true); }
+    if (session.listening && sentenceAudio.error) { stopListening(); toast(tx("script.couldNotPlayTheOriginalRecording"), true); }
   });
 
   function drawSource(pane) {
     if (!server.sentences) {
       pane.append(h("div", { class: "status-line" }, server.progress && server.progress.frac < 1 ? h("span", { class: "spin" }) : null,
-        server.progress && server.progress.frac < 1 ? "The transcript appears when indexing finishes." : "Loading the transcript…"));
+        server.progress && server.progress.frac < 1 ? tx("script.theTranscriptAppearsWhenIndexingFinishes") : tx("script.loadingTheTranscript")));
       return;
     }
     const results = h("div", { class: "source-list" });
@@ -126,20 +127,20 @@ export function createScript(context, studio) {
           },
           listen,
           h("span", {}, x.text),
-          m && m.first ? h("span", { class: "k", title: `Passage ${m.k}` }, String(m.k))
+          m && m.first ? h("span", { class: "k", title: tx("script.passage", m.k) }, String(m.k))
             : server.clip && !m ? h("button", {
-              class: "quiet add", title: "Add this sentence to the clip",
-              "aria-label": `Add “${x.text.slice(0, 40)}” to the clip`,
+              class: "quiet add", title: tx("script.addThisSentenceToTheClip"),
+              "aria-label": tx("script.addToTheClip", x.text.slice(0, 40)),
               onclick: () => addSentence(x),
             }, icon("add")) : h("span"));
         })
-        : [h("p", { class: "muted small" }, "Nothing said matches. Try other words.")];
+        : [h("p", { class: "muted small" }, tx("script.nothingSaidMatchesTryOtherWords"))];
       results.replaceChildren(...nodes);
       if (session.listening && !results.querySelector(`[data-i="${session.listening.sentence.i}"]`)) stopListening();
       ui.flash = null;
     };
     const find = h("input", {
-      type: "search", class: "find", placeholder: "Search what is said", value: ui.query, "aria-label": "Search the transcript",
+      type: "search", class: "find", placeholder: tx("script.searchWhatIsSaid"), value: ui.query, "aria-label": tx("script.searchTheTranscript"),
       oninput: (e) => { ui.query = e.target.value; renderRows(); },
     });
     pane.append(find, results);
@@ -177,7 +178,7 @@ export function createScript(context, studio) {
       const bounds = totalDur > 10 ? studio.clips.clipPreviewBounds(i, 1) : null;
       if (bounds) {
         studio.clips.openRangePreview(bounds, activePos, {
-          title: `Draft preview, clip ${i + 1}`,
+          title: tx("script.draftPreviewClip", i + 1),
           onFullPreview: () => studio.viewer.openDraftPreview(activePos, 0, true),
         });
       } else {
@@ -207,20 +208,20 @@ export function createScript(context, studio) {
         server.plan.clips.forEach((c, k) => pane.append(h("div", { class: `passage${server.plan.stage === "rough" ? " rough" : ""}` },
           h("span", { class: "k" }, String(k + 1)),
           h("div", {}, h("div", { class: "passage-head num" }, secs(c.d)),
-            h("p", { class: "words" }, c.card ? `Title card: ${c.name}` : c.out ? `${c.name}, ${c.in.toFixed(2)} to ${c.out.toFixed(2)} s` : c.name)))));
+            h("p", { class: "words" }, c.card ? tx("script.titleCard", c.name) : c.out ? tx("ui.toS", c.name, c.in.toFixed(2), c.out.toFixed(2)) : c.name)))));
         return;
       }
       const marks = studio.project.shownPicks() || [];
       if (!marks.length) {
         pane.append(h("p", { class: "muted small" }, server.run && ACTIVE.includes(server.run.status)
-          ? "Clips appear here as the agent picks them." : "No clips yet."));
+          ? tx("script.clipsAppearHereAsTheAgent") : tx("script.noClipsYet")));
         return;
       }
       marks.forEach(([s, e], k) => {
         const text = (server.sentences || []).filter((x) => Math.min(e, x.e) - Math.max(s, x.s) > 0.5 * (x.e - x.s)).map((x) => x.text);
         pane.append(h("div", { class: `passage${server.stage === "rough" ? " rough" : ""}` },
           h("span", { class: "k" }, String(k + 1)),
-          h("div", {}, h("div", { class: "passage-head num" }, `${mins(s)} in the talk, ${secs(e - s)}`),
+          h("div", {}, h("div", { class: "passage-head num" }, tx("script.inTheTalk", mins(s), secs(e - s))),
             h("p", { class: "words" }, joinWords(text) || "…"))));
       });
       return;
@@ -237,10 +238,10 @@ export function createScript(context, studio) {
     list.forEach((c, i) => {
       const tools = h("span", { class: "tools" },
         h("button", { class: "quiet icon", disabled: c.removed && c.t === undefined && server.clip.clips[c.i]?.t === undefined,
-          title: "Play from here", "aria-label": "Play from here", onclick: () => playFromClip(i) }, icon("play")),
-        h("button", { class: "quiet icon", disabled: i === 0, title: "Move up", "aria-label": "Move up", onclick: () => studio.clips.swap(i, i - 1, "Move up") }, icon("up")),
-        h("button", { class: "quiet icon", disabled: i === list.length - 1, title: "Move down", "aria-label": "Move down", onclick: () => studio.clips.swap(i, i + 1, "Move down") }, icon("down")),
-        h("button", { class: "quiet", onclick: () => toggleRemoveClip(i) }, c.removed ? "Restore" : "Remove"));
+          title: tx("ui.playFromHere"), "aria-label": tx("ui.playFromHere"), onclick: () => playFromClip(i) }, icon("play")),
+        h("button", { class: "quiet icon", disabled: i === 0, "data-move": "up", title: tx("script.moveUp"), "aria-label": tx("script.moveUp"), onclick: () => studio.clips.swap(i, i - 1, "up") }, icon("up")),
+        h("button", { class: "quiet icon", disabled: i === list.length - 1, "data-move": "down", title: tx("script.moveDown"), "aria-label": tx("script.moveDown"), onclick: () => studio.clips.swap(i, i + 1, "down") }, icon("down")),
+        h("button", { class: "quiet", onclick: () => toggleRemoveClip(i) }, c.removed ? tx("ui.restore") : tx("ui.remove")));
       let body;
       if (!said(c)) body = studio.clips.mediaBody(c, i);
       else {
@@ -252,7 +253,7 @@ export function createScript(context, studio) {
           const b = h("button", {
             class: `w${inside ? " in" : ""}${fixed !== undefined || w.fixed ? " fixed" : ""}${w.unsure ? " unsure" : ""}`,
             type: "button", disabled: c.removed,
-            title: w.unsure ? "The transcript was unsure of this word: listen to it" : null,
+            title: w.unsure ? tx("script.theTranscriptWasUnsureOfThis") : null,
             "data-word": w.k, "data-s": w.s, "data-e": w.e,
           }, fixed ?? w.w);
           b.onclick = (e) => studio.clips.openPop(e.currentTarget, i, w);
@@ -261,11 +262,11 @@ export function createScript(context, studio) {
       }
       const storyText = !c.removed && typeof c.story === "string" ? c.story.trim() : "";
       const storyEl = h("span", { class: "passage-story", title: storyText || null, hidden: !storyText }, storyText);
-      const time = h("span", { class: "passage-time" }, c.removed ? "Removed" : "");
+      const time = h("span", { class: "passage-time" }, c.removed ? tx("ui.removed") : "");
       const rough = !c.removed && clipChanged(server.clip, c);
       const row = h("div", {
         class: `passage${c.removed ? " removed" : ""}${rough ? " rough" : ""}${ui.selected === i ? " selected" : ""}`,
-        "data-k": i, "data-i": c.i ?? "", role: "group", tabindex: -1, "aria-label": `Clip ${i + 1}`,
+        "data-k": i, "data-i": c.i ?? "", role: "group", tabindex: -1, "aria-label": tx("ui.clipNumber", i + 1),
         // Keyboard focus selects the row. A pointer selects on click, so nothing moves under a press.
         onfocusin: (e) => { if (e.target.matches(":focus-visible") && !e.target.matches("input, select, textarea")) studio.clips.selectRow(i); },
       },
@@ -277,14 +278,14 @@ export function createScript(context, studio) {
     });
     if (d.card.some((x) => x.trim())) {
       pane.append(h("div", { class: "passage" }, h("span", { class: "k card" }, icon("film")),
-        h("div", {}, h("div", { class: "passage-head num" }, "End card"),
+        h("div", {}, h("div", { class: "passage-head num" }, tx("ui.endCard")),
           h("p", { class: "words" }, d.card.filter((x) => x.trim()).join(" / ")))));
     }
     pane.append(h("p", { class: "hint", style: { marginTop: "12px" } }, list.some(said)
-      ? "Click a word to start or end its clip there, leave it out, or fix its spelling. Grey words sit just outside the cut."
+      ? tx("script.clickAWordToStartOr")
       : server.sentences?.length && list.some(c => c.kind === "clip" && c.speed !== 1)
-        ? "Trim retimed clips using source times. Open Source transcript to hear the original recording."
-        : "Change a clip’s times here, or open Shots to reorder clips."));
+        ? tx("script.trimRetimedClipsUsingSourceTimes")
+        : tx("script.changeAClipSTimesHere")));
   }
 
   return { drawScript, playFromClip, stopListening, toggleRemoveClip };

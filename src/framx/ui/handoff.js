@@ -1,4 +1,5 @@
 // Explicit clipboard actions only. Never put a brief, path or server token in a URL.
+import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
 
 export function briefPrompt(f, source, plan) {
@@ -41,26 +42,26 @@ export function copyForAgent(request, library) {
     const prompt = request();
     return prompt && [...prefix, prompt].join("\n");
   }
-  const fallback = h("textarea", { readonly: true, rows: 5, hidden: true, "aria-label": "Text for your agent" });
+  const fallback = h("textarea", { readonly: true, rows: 5, hidden: true, "aria-label": tx("handoff.textForYourAgent") });
   const control = h("button", {
-    type: "button", title: custom ? "Copy instructions with local file and library paths. Nothing is sent."
-      : "Copy instructions with local file paths. Nothing is sent.", onclick: async () => {
+    type: "button", title: custom ? tx("handoff.copyInstructionsWithLocalFileAnd")
+      : tx("handoff.copyInstructionsWithLocalFilePaths"), onclick: async () => {
       const snapshot = text();
       if (!snapshot) return;
       fallback.hidden = true;
       try {
         await navigator.clipboard.writeText(snapshot);
-        if (control.isConnected) toast("Copied. Paste into your agent chat.");
+        if (control.isConnected) toast(tx("handoff.copiedPasteIntoYourAgentChat"));
       } catch {
         if (!control.isConnected || text() !== snapshot) return;
         fallback.hidden = false;
         fallback.value = snapshot;
         fallback.focus();
         fallback.select();
-        toast("Select Copy to use this text in your agent chat.");
+        toast(tx("handoff.selectCopyToUseThisText"));
       }
     },
-  }, icon("copy"), "Copy for agent");
+  }, icon("copy"), tx("handoff.copyForAgent"));
   function sync() {
     if (!fallback.hidden && (control.disabled || fallback.value !== text())) fallback.hidden = true;
   }

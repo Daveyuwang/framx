@@ -1,4 +1,5 @@
 // Frame notes live in the composer until the user sends or copies the request.
+import { tx } from "./i18n.js";
 import { h, icon, mins } from "./api.js";
 
 export const MAX_NOTES = 8;
@@ -22,14 +23,14 @@ export function noteRequest(notes) {
 }
 
 export function noteList(notes, edit, remove) {
-  const list = h("ol", {class:"frame-notes", "aria-label":"Attached frame notes", hidden:!notes.length});
+  const list = h("ol", {class:"frame-notes", "aria-label":tx("frameNotes.attachedFrameNotes"), hidden:!notes.length});
   const hint = h("p", {class:"hint frame-warning", role:"alert", hidden:true});
   const rows = notes.map((note, i) => {
     const at = stamp(note.frame, note.fps);
-    const name = "Edit frame note " + (i+1);
+    const name = tx("frameNotes.editFrameNote") + (i+1);
     const open = h("button", {class:"quiet small", "aria-label":name, title:note.text, onclick:()=>edit(i)},
       h("time", {}, at), h("span", {}, note.text));
-    list.append(h("li", {}, open, h("button", {class:"quiet icon", "aria-label":"Remove frame note "+(i+1),
+    list.append(h("li", {}, open, h("button", {class:"quiet icon", "aria-label":tx("frameNotes.removeFrameNote")+(i+1),
       onclick:()=>remove(i)}, icon("x"))));
     return open;
   });
@@ -52,7 +53,7 @@ export function frameNote(clip, video, el, current, note, attach) {
   let frame = note?.frame ?? bounded(Math.floor(time*fps + .00001), last);
   let point = note?.point;
   const pin = h("span", {class:"frame-pin", hidden:true});
-  const picture = h("button", {class:"frame-picture", "aria-label":"Mark a point on the frame",
+  const picture = h("button", {class:"frame-picture", "aria-label":tx("frameNotes.markAPointOnTheFrame"),
     "aria-describedby":"point-hint", disabled:true, onclick:e=>{
       if (!e.detail) { setPoint(point || [.5,.5]); return; }
       const r = picture.getBoundingClientRect();
@@ -68,40 +69,40 @@ export function frameNote(clip, video, el, current, note, attach) {
   const clear = h("button", {class:"small quiet", onclick:()=>{
     setPoint();
     picture.focus();
-  }}, "Clear point");
-  const previous = h("button", {class:"quiet icon","aria-label":"Previous frame",onclick:()=>move(frame-1)}, icon("previous"));
-  const next = h("button", {class:"quiet icon","aria-label":"Next frame",onclick:()=>move(frame+1)}, icon("next"));
-  const slider = h("input", {type:"range",min:0,max:last,step:1,"aria-label":"Select frame",oninput:()=>move(+slider.value)});
+  }}, tx("frameNotes.clearPoint"));
+  const previous = h("button", {class:"quiet icon","aria-label":tx("ui.previousFrame"),onclick:()=>move(frame-1)}, icon("previous"));
+  const next = h("button", {class:"quiet icon","aria-label":tx("ui.nextFrame"),onclick:()=>move(frame+1)}, icon("next"));
+  const slider = h("input", {type:"range",min:0,max:last,step:1,"aria-label":tx("frameNotes.selectFrame"),oninput:()=>move(+slider.value)});
   const timing = h("span", {class:"num"});
   const error = h("p", {class:"frame-warning hint", role:"alert", hidden:true});
-  const text = h("textarea", {"aria-label":"Frame note", rows:2, placeholder:"Describe the change…",
+  const text = h("textarea", {"aria-label":tx("frameNotes.frameNote"), rows:2, placeholder:tx("frameNotes.describeTheChange"),
     value:note?.text || "", oninput:sync, onkeydown:e=>{
       if (!e.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
     }});
-  const submit = h("button", {class:"primary", disabled:true, onclick:save}, note ? "Update note" : "Attach note");
-  const dismiss = h("button", {"aria-label":"Close frame note", class:"quiet icon", onclick:()=>close()}, icon("x"));
+  const submit = h("button", {class:"primary", disabled:true, onclick:save}, note ? tx("frameNotes.updateNote") : tx("frameNotes.attachNote"));
+  const dismiss = h("button", {"aria-label":tx("frameNotes.closeFrameNote"), class:"quiet icon", onclick:()=>close()}, icon("x"));
   const dialog = h("dialog", {class:"frame-note", "aria-labelledby":"frame-heading","aria-modal":"false"},
     h("div",{class:"note-position"},
-      h("div",{class:"field-row"},h("h3",{id:"frame-heading"},"Frame note"),timing, dismiss),
+      h("div",{class:"field-row"},h("h3",{id:"frame-heading"},tx("frameNotes.frameNote")),timing, dismiss),
       h("div",{class:"frame-scrub"},previous, slider, next),
       h("div",{class:"field-row frame-location"},hint, clear)),
     h("div",{class:"note-body"},text,error,
-      h("div", {class:"field-row frame-attach"},h("span",{class:"hint"},"Review in Assistant before sending."), submit)));
+      h("div", {class:"field-row frame-attach"},h("span",{class:"hint"},tx("frameNotes.reviewBeforeSending")), submit)));
   function setPoint(value) {
     point = value?.map(v=>+bounded(v).toFixed(4));
     clear.hidden = pin.hidden = !point;
-    hint.textContent = "Select a point or comment on the whole frame.";
+    hint.textContent = tx("frameNotes.selectAPointOrCommentOn");
     if (point) {
       pin.style.left = point[0]*100 + "%";
       pin.style.top = point[1]*100 + "%";
-      hint.textContent = Math.round(point[0]*100) + "% across, " + Math.round(point[1]*100) + "% down";
-      if (picture.matches(":focus-visible")) hint.textContent += ". Use arrows to move.";
+      hint.textContent = Math.round(point[0]*100) + tx("frameNotes.across") + Math.round(point[1]*100) + tx("frameNotes.down");
+      if (picture.matches(":focus-visible")) hint.textContent += tx("frameNotes.useArrowsToMove");
     }
   }
   function sync() {
     if (verified) {
       error.hidden = current();
-      if (!error.hidden) error.textContent = "Undo changes to mark this saved frame.";
+      if (!error.hidden) error.textContent = tx("frameNotes.undoChangesToMarkThisSaved");
     }
     const ready = verified && !saving && current() && !video.error && video.readyState >= 2 && !video.seeking
       && Math.abs(video.currentTime*fps - (frame+.5)) < .51;
@@ -111,8 +112,8 @@ export function frameNote(clip, video, el, current, note, attach) {
   function move(n) {
     frame = bounded(n,last);
     slider.value = frame;
-    timing.textContent = stamp(frame, fps) + " / Frame " + frame;
-    slider.setAttribute("aria-valuetext", "Frame " + frame + " at " + stamp(frame, fps));
+    timing.textContent = stamp(frame, fps) + tx("frameNotes.frame") + frame;
+    slider.setAttribute("aria-valuetext", tx("frameNotes.framePrefix") + frame + tx("frameNotes.at") + stamp(frame, fps));
     previous.disabled = !frame;
     next.disabled = frame === last;
     // Seek inside the frame, away from the neighbouring cut even at 30000/1001 fps.
@@ -131,7 +132,7 @@ export function frameNote(clip, video, el, current, note, attach) {
   }
   function expired() {
     verified = false;
-    error.textContent = "Could not open this version. Reopen the saved video.";
+    error.textContent = tx("frameNotes.couldNotOpenThisVersionReopen");
     error.hidden = false;
     sync();
   }

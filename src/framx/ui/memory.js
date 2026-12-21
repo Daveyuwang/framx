@@ -1,10 +1,11 @@
+import { tx } from "./i18n.js";
 import { $, api, h, icon, loading, plural, secs, shape, toast, topbar } from "./api.js";
 import { landscape } from "./settings.js";
 
 // ---------- memory ----------
 export async function remembers(view, isCurrent = () => true) {
   topbar({ nav: "remembers" });
-  loading("Memory", true);
+  loading(tx("ui.memory"), true);
   const dirty = () => !!$("view").querySelector(".mem-form[data-dirty=true]");
   const onLeave = e => { if (dirty()) e.preventDefault(); };
   // Keep the current list on screen until its replacement is ready.
@@ -16,7 +17,7 @@ export async function remembers(view, isCurrent = () => true) {
   if (!isCurrent()) return;
   addEventListener("beforeunload", onLeave);
   const cleanupMemory = () => removeEventListener("beforeunload", onLeave);
-  cleanupMemory.canLeave = () => !dirty() || confirm("Discard the unsaved rule?");
+  cleanupMemory.canLeave = () => !dirty() || confirm(tx("memory.discardTheUnsavedRule"));
   return cleanupMemory;
 }
 
@@ -25,26 +26,26 @@ function memoryContent(d, view, isCurrent, refresh) {
   const rules = p.rules.filter(r => r.active || r.paused);
   const tentative = p.rules.filter(r => !r.active && !r.paused);
   const sections = [
-    ["saved", "Saved", "bookmark", rules.length + d.defaults.length + p.glossary.length],
-    ["suggestions", "Suggestions", "bulb", d.suggestions.length + tentative.length],
-    ["references", "References", "film", d.examples.length],
-    ["activity", "Activity", "history", d.edits.length],
+    ["saved", tx("ui.saved"), "bookmark", rules.length + d.defaults.length + p.glossary.length],
+    ["suggestions", tx("memory.suggestions"), "bulb", d.suggestions.length + tentative.length],
+    ["references", tx("memory.references"), "film", d.examples.length],
+    ["activity", tx("memory.activity"), "history", d.edits.length],
   ];
   const section = sections.find(s => s[0] === view) || sections[0];
-  const nav = h("nav", { class: "pref-nav", "aria-label": "Memory sections" },
+  const nav = h("nav", { class: "pref-nav", "aria-label": tx("memory.memorySections") },
     sections.map(([id, title, glyph, count]) => h("a", {
       href: id === "saved" ? "#/remembers" : "#/remembers/" + id,
       "aria-current": section[0] === id ? "page" : null,
     }, icon(glyph), title, h("span", { class: "num" }, String(count)))));
   const main = h("div", { class: "mem-content" });
   const page = h("div", { class: "page preferences memory" },
-    h("div", { class: "page-head" }, h("h1", {}, "Memory"),
-      h("p", {}, "Review what your agent has learned and choose what to keep.")),
+    h("div", { class: "page-head" }, h("h1", {}, tx("ui.memory")),
+      h("p", {}, tx("memory.reviewWhatYourAgentHasLearned"))),
     h("div", { class: "pref-layout" },
-      h("aside", {}, nav, h("details", { class: "mem-info" }, h("summary", {}, "How memory works", icon("chevron")),
-        h("p", {}, "Preferences and review history are stored on this Mac. Relevant preferences can be shared with your editing agent."),
-        h("p", {}, "Rules apply after two source videos support them or you choose Keep. Your brief comes first. Suggested settings need approval."),
-        h("p", {}, "Pausing a rule leaves it here for later. Forgetting a preference removes it from future edits. Review history is kept separately."))),
+      h("aside", {}, nav, h("details", { class: "mem-info" }, h("summary", {}, tx("memory.howMemoryWorks"), icon("chevron")),
+        h("p", {}, tx("memory.preferencesAndReviewHistoryAreStored")),
+        h("p", {}, tx("memory.rulesApplyAfterTwoSourceVideos")),
+        h("p", {}, tx("memory.pausingARuleLeavesItHere")))),
       main),
     h("datalist", { id: "remember-purposes" }, d.purposes.map(value => h("option", { value }))));
   const rows = [];
@@ -54,7 +55,7 @@ function memoryContent(d, view, isCurrent, refresh) {
   function proof(ids) {
     const list = paths(ids);
     if (!list.length) return null;
-    return h("details", { class: "mem-proof" }, h("summary", {}, plural(list.length, "review"), icon("chevron")),
+    return h("details", { class: "mem-proof" }, h("summary", {}, plural(list.length, tx("memory.review")), icon("chevron")),
       list.map(x => h("div", {}, h("span", {}, link(x)), h("time", { class: "num" }, x.time))));
   }
   async function save(button, path, body, message, focusKey) {
@@ -100,21 +101,21 @@ function memoryContent(d, view, isCurrent, refresh) {
         group.onkeydown = null;
         cancelForget = null;
       };
-      const cancel = h("button", { class: "quiet", onclick: () => { cancelForget(); button.focus(); } }, "Cancel");
+      const cancel = h("button", { class: "quiet", onclick: () => { cancelForget(); button.focus(); } }, tx("ui.cancel"));
       group.onkeydown = e => { if (e.key === "Escape") cancel.click(); };
-      const remove = x.version ? ruleAction(x, "Forget now", "forget", "Rule removed.")
-        : action("Forget now", "forget", x.ids ? { ids: x.ids } : { id: x.id }, "Removed from memory.");
+      const remove = x.version ? ruleAction(x, tx("memory.forgetNow"), "forget", tx("memory.ruleRemoved"))
+        : action(tx("memory.forgetNow"), "forget", x.ids ? { ids: x.ids } : { id: x.id }, tx("memory.removedFromMemory"));
       remove.className = "remove-memory";
       group.replaceChildren(cancel, remove);
       cancel.focus();
-    } }, "Forget");
+    } }, tx("ui.forget"));
     return button;
   }
   function row({ key, title, info, group, reviews, actions, image, paused }) {
     const item = h("article", { class: "mem-row", "data-key": key, tabindex: -1 },
       image, h("div", { class: "mem-summary" }, h("div", { class: "mem-title" }, title),
-        h("div", { class: "mem-meta" }, paused ? h("span", { class: "paused" }, "Paused") : null,
-          group ? h("span", { class: "scope" }, group === "every clip" ? "Every clip" : group) : null, info, proof(reviews))),
+        h("div", { class: "mem-meta" }, paused ? h("span", { class: "paused" }, tx("memory.paused")) : null,
+          group ? h("span", { class: "scope" }, group === "every clip" ? tx("memory.everyClip") : group) : null, info, proof(reviews))),
       actions?.length ? h("div", { class: "mem-actions" }, actions) : null);
     rows.push({ item, group, text: item.querySelector(".mem-summary").textContent.toLowerCase() });
     return item;
@@ -132,17 +133,17 @@ function memoryContent(d, view, isCurrent, refresh) {
       h("h3", {}, title), h("p", {}, body)));
   }
   const head = h("div", { class: "mem-head" }, h("h2", { tabindex: -1 }, {
-    saved: "Saved preferences", suggestions: "Suggestions", references: "Reference cuts", activity: "Review activity",
+    saved: tx("memory.savedPreferences"), suggestions: tx("memory.suggestions"), references: tx("memory.referenceCuts"), activity: tx("memory.reviewActivity"),
   }[section[0]]));
   main.append(head);
 
   function ruleForm(rule, trigger, starters = false) {
     cancelForget?.();
     const purpose = h("input", { type: "text", list: "remember-purposes", maxlength: 200,
-      placeholder: "Every clip", value: rule?.purpose || "" });
+      placeholder: tx("memory.everyClip"), value: rule?.purpose || "" });
     const text = h("textarea", { rows: 3, required: true, maxlength: 500,
-      placeholder: "Describe a choice you want framx to repeat.", value: rule?.text || "" });
-    const submit = h("button", { type: "submit", class: "primary", disabled: true }, rule ? "Save changes" : "Save rule");
+      placeholder: tx("memory.describeAChoiceYouWantFramx"), value: rule?.text || "" });
+    const submit = h("button", { type: "submit", class: "primary", disabled: true }, rule ? tx("memory.saveChanges") : tx("memory.saveRule"));
     const close = () => {
       if (busy) return;
       form.remove();
@@ -166,21 +167,21 @@ function memoryContent(d, view, isCurrent, refresh) {
         e.preventDefault();
         if (!text.value.trim()) return;
         save(submit, rule ? "rules/" + rule.id : "rules", { text: text.value.trim(), purpose: purpose.value.trim(),
-          action: "edit", version: rule?.version }, rule?.paused ? "Changes saved. Rule still paused." : "Rule saved.", rule?.id);
+          action: "edit", version: rule?.version }, rule?.paused ? tx("memory.changesSavedRuleStillPaused") : tx("memory.ruleSaved"), rule?.id);
       } },
-      h("h3", {}, rule ? "Edit rule" : "New rule"),
-      h("label", { class: "field" }, h("span", { class: "field-label" }, "Rule"), text),
+      h("h3", {}, rule ? tx("memory.editRule") : tx("memory.newRule")),
+      h("label", { class: "field" }, h("span", { class: "field-label" }, tx("memory.rule")), text),
       starters ? h("div", { class: "mem-starters" }, [
-        ["Opening", "Start on the strongest line and cut the greeting."],
-        ["Audio", "Keep dialogue clear and lower music under speech."],
-        ["Ending", "End on the last shot without a title card."],
+        [tx("memory.opening"), tx("memory.startOnTheStrongestLineAnd")],
+        [tx("ui.audio"), tx("memory.keepDialogueClearAndLowerMusic")],
+        [tx("memory.ending"), tx("memory.endOnTheLastShotWithout")],
       ].map(([label, example]) => h("button", { type: "button", onclick: () => {
         text.value = [text.value.trim(), example].filter(Boolean).join(" ").slice(0, 500);
         validate(); text.focus();
       } }, icon("plus"), label))) : null,
-      h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose (optional)"), purpose,
-        h("span", { class: "hint" }, "Name a platform or audience to limit where the rule applies.")),
-      h("div", { class: "mem-actions" }, h("button", { type: "button", class: "quiet", onclick: close }, "Cancel"), submit));
+      h("label", { class: "field" }, h("span", { class: "field-label" }, tx("memory.purposeOptional")), purpose,
+        h("span", { class: "hint" }, tx("memory.nameAPlatformOrAudienceTo"))),
+      h("div", { class: "mem-actions" }, h("button", { type: "button", class: "quiet", onclick: close }, tx("ui.cancel")), submit));
     trigger.hidden = true;
     // Keep a second action from redrawing the list while a rule is being edited.
     main.querySelectorAll(".mem-head, .mem-filter, .mem-row > .mem-actions").forEach(el => el.inert = true);
@@ -193,13 +194,13 @@ function memoryContent(d, view, isCurrent, refresh) {
       const item = edit.closest(".mem-row");
       item.append(ruleForm(r, edit));
       item.querySelector("textarea").focus();
-    } }, "Edit");
+    } }, tx("memory.edit"));
     const active = r.active || r.paused;
-    const control = !active ? ruleAction(r, "Keep", "confirm", "Rule confirmed.")
-      : r.paused ? ruleAction(r, "Resume", "resume", "Rule resumed.") : ruleAction(r, "Pause", "pause", "Rule paused.");
+    const control = !active ? ruleAction(r, tx("ui.keep"), "confirm", tx("memory.ruleConfirmed"))
+      : r.paused ? ruleAction(r, tx("ui.resume"), "resume", tx("memory.ruleResumed")) : ruleAction(r, tx("ui.pause"), "pause", tx("memory.rulePaused"));
     return row({ key: r.id, title: r.text, group: r.group, paused: r.paused, reviews: r.support,
-      info: r.stated ? (r.from === "note" ? "Added by you" : "Confirmed") :
-        r.active ? "Learned by your agent" : r.paused ? null : "Not applied yet",
+      info: r.stated ? (r.from === "note" ? tx("memory.addedByYou") : tx("memory.confirmed")) :
+        r.active ? tx("memory.learnedByYourAgent") : r.paused ? null : tx("memory.notAppliedYet"),
       actions: [control, edit, forget(r)] });
   }
 
@@ -210,68 +211,68 @@ function memoryContent(d, view, isCurrent, refresh) {
       const form = ruleForm(null, create, !section[3]);
       head.after(form);
       form.querySelector("textarea").focus();
-    } }, icon("plus"), "Add rule");
+    } }, icon("plus"), tx("memory.addRule"));
     head.append(create);
     if (!section[3]) {
-      empty("Your agent can learn as you edit", "Repeat a choice in two different videos and your agent can save it as a rule. You can also add a rule yourself.");
+      empty(tx("memory.yourAgentCanLearnAsYou"), tx("memory.repeatAChoiceInTwoDifferent"));
       if (sections[1][3]) main.lastElementChild.append(h("a", { href: "#/remembers/suggestions" },
-        "View " + plural(sections[1][3], "suggestion")));
+        tx("memory.view") + plural(sections[1][3], tx("memory.suggestion"))));
     }
-    list("Rules", rules.slice().reverse().map(renderRule));
-    list("Settings", d.defaults.map(x => row({ key: x.id, title: x.text, group: x.group,
+    list(tx("memory.rules"), rules.slice().reverse().map(renderRule));
+    list(tx("ui.settings"), d.defaults.map(x => row({ key: x.id, title: x.text, group: x.group,
       reviews: p.defaults.filter(v => x.ids.includes(v.id)).flatMap(v => v.support || [v.edit]),
       info: x.field === "length" ? x.sub.split(", ").slice(1).join(", ") : null, actions: [forget(x)] })));
-    list("Spellings", p.glossary.map(x => row({ key: x.id, title: x.term, info: x.was ? "Corrected from " + x.was : "All captions",
-      group: "every clip", reviews: [x.edit], actions: [forget(x)] })));
+    list(tx("memory.spellings"), p.glossary.map(x => row({ key: x.id, title: x.term, info: x.was ? tx("memory.correctedFrom") + x.was : tx("memory.allCaptions"),
+      group: tx("memory.everyClipInline"), reviews: [x.edit], actions: [forget(x)] })));
   } else if (section[0] === "suggestions") {
     const suggestion = s => {
       const decide = (label, op, message) => action(label, "suggestions/decide",
         { key: s.key, version: s.version, action: op }, message, s.key);
       return row({ key: s.key, title: s.label, group: s.group, info: s.evidence, reviews: s.reviews,
-        actions: s.dismissed ? [decide("Restore", "restore", "Suggestion restored.")] : [
-          s.kind !== "notice" ? decide("Keep", "keep", "Saved to preferences.") : null,
-          decide("Dismiss", "dismiss", "Suggestion dismissed.")] });
+        actions: s.dismissed ? [decide(tx("ui.restore"), "restore", tx("memory.suggestionRestored"))] : [
+          s.kind !== "notice" ? decide(tx("ui.keep"), "keep", tx("memory.savedToPreferences")) : null,
+          decide(tx("memory.dismiss"), "dismiss", tx("memory.suggestionDismissed"))] });
     };
-    main.append(h("p", { class: "muted" }, "Your agent can learn rules from two different videos. Choose Keep to apply a rule sooner or save a suggested setting."));
-    list("From your edits", d.suggestions.map(suggestion));
-    list("Proposed rules", tentative.map(renderRule));
-    if (!section[3]) empty("You’re caught up", "Repeated changes to different source videos will appear here for review.");
-    list("Dismissed", (d.dismissed || []).map(suggestion), { closed: true });
+    main.append(h("p", { class: "muted" }, tx("memory.yourAgentCanLearnRulesFrom")));
+    list(tx("memory.fromYourEdits"), d.suggestions.map(suggestion));
+    list(tx("memory.proposedRules"), tentative.map(renderRule));
+    if (!section[3]) empty(tx("memory.youReCaughtUp"), tx("memory.repeatedChangesToDifferentSourceVideos"));
+    list(tx("memory.dismissed"), (d.dismissed || []).map(suggestion), { closed: true });
   } else if (section[0] === "references") {
     referenceForm();
-    list("Saved examples", d.examples.slice().reverse().map(x => {
+    list(tx("memory.savedExamples"), d.examples.slice().reverse().map(x => {
       const cut = x.example_kind === "cut";
-      const title = cut ? link({ ...x, name: x.name || x.output?.split("/").pop() || "Clip" }) : x.instruction || "Revision";
+      const title = cut ? link({ ...x, name: x.name || x.output?.split("/").pop() || tx("ui.clip") }) : x.instruction || tx("memory.revision");
       const detail = cut ? x.note || x.digest?.opening || x.digest?.summary : (x.highlights || []).slice(0, 2).join(", ");
-      const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && "Imported"].filter(Boolean).map(value => h("span", {}, value))
-        : x.seconds?.before != null ? secs(x.seconds.before) + " → " + secs(x.seconds.after) : "Revision example";
+      const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && tx("memory.imported")].filter(Boolean).map(value => h("span", {}, value))
+        : x.seconds?.before != null ? secs(x.seconds.before) + " → " + secs(x.seconds.after) : tx("memory.revisionExample");
       return row({ key: x.id, title: [title, detail ? h("p", {}, detail) : null], group: x.group, info,
         image: x.clip_id ? h("img", { src: "/api/clips/" + x.clip_id + "/thumb", alt: "", loading: "lazy" }) : null,
         actions: [forget(x)] });
     }));
-    if (!d.examples.length) empty("Give your agent an example", "Import a finished video or choose Use as reference in the editor. Add a note about its pacing, framing or sound.");
+    if (!d.examples.length) empty(tx("memory.giveYourAgentAnExample"), tx("memory.importAFinishedVideoOrChoose"));
   } else {
     if (d.edits.length) main.append(costChart(d.edits.slice(-40), d.proposals));
-    else empty("No manual reviews yet", "After you edit and save a clip, you’ll see what changed here.");
-    list("Recurring checks", d.lessons.map(x => row({ title: x.label,
-      info: "Unresolved in " + x.left + " of " + plural(x.found, "video") + (x.pattern ? ". Shown to the agent" : "") })));
-    list("Accepted findings", d.accepted.map(x => row({ key: x.id, title: x.clip_id ? h("a", { href: "#/clip/" + x.clip_id }, x.text) : x.text,
-      info: x.scope === "purpose" ? "Applies to similar clips" : "Only for this render", actions: [forget(x)] })));
-    list("Recent reviews", d.edits.slice(-40).reverse().map(x => row({ key: x.id, title: link(x),
-      info: [x.time, x.purpose, "Edit cost " + x.cost.total].filter(Boolean).map(value => h("span", {}, value)) })));
+    else empty(tx("memory.noManualReviewsYet"), tx("memory.afterYouEditAndSaveA"));
+    list(tx("memory.recurringChecks"), d.lessons.map(x => row({ title: x.label,
+      info: tx("memory.unresolvedIn") + x.left + tx("ui.of") + plural(x.found, tx("ui.videoCount")) + (x.pattern ? tx("memory.shownToTheAgent") : "") })));
+    list(tx("memory.acceptedFindings"), d.accepted.map(x => row({ key: x.id, title: x.clip_id ? h("a", { href: "#/clip/" + x.clip_id }, x.text) : x.text,
+      info: x.scope === "purpose" ? tx("memory.appliesToSimilarClips") : tx("memory.onlyForThisRender"), actions: [forget(x)] })));
+    list(tx("memory.recentReviews"), d.edits.slice(-40).reverse().map(x => row({ key: x.id, title: link(x),
+      info: [x.time, x.purpose, tx("memory.editCost") + x.cost.total].filter(Boolean).map(value => h("span", {}, value)) })));
   }
 
   if (rows.length) {
-    const search = h("input", { type: "search", placeholder: "Search " + (section[0] === "saved" ? "preferences" : section[1].toLowerCase()), "aria-label": "Search memory" });
+    const search = h("input", { type: "search", placeholder: tx("memory.search") + (section[0] === "saved" ? tx("memory.preferences") : section[1].toLowerCase()), "aria-label": tx("memory.searchMemory") });
     const groups = [...new Set(rows.map(x => x.group).filter(Boolean))].sort();
-    const scope = h("select", { "aria-label": "Filter by purpose" }, h("option", { value: "" }, "All purposes"),
-      groups.map(g => h("option", { value: g }, g === "every clip" ? "Every clip" : g)));
-    const none = h("div", { class: "mem-no-results", hidden: true }, h("p", { role: "status" }, "No matching items."),
+    const scope = h("select", { "aria-label": tx("memory.filterByPurpose") }, h("option", { value: "" }, tx("ui.allPurposes")),
+      groups.map(g => h("option", { value: g }, g === "every clip" ? tx("memory.everyClip") : g)));
+    const none = h("div", { class: "mem-no-results", hidden: true }, h("p", { role: "status" }, tx("memory.noMatchingItems")),
       h("button", { class: "quiet", onclick: () => {
         search.value = scope.value = "";
         filter();
         search.focus();
-      } }, "Clear filters"));
+      } }, tx("memory.clearFilters")));
     const filter = () => {
       cancelForget?.();
       let matched = 0;
@@ -300,10 +301,10 @@ function memoryContent(d, view, isCurrent, refresh) {
       type: "button", class: "primary",
       onclick: () => { importOpen = !importOpen; importForm.hidden = !importOpen;
         importBtn.classList.toggle("primary", !importOpen);
-        importBtn.textContent = importOpen ? "Cancel" : "Add reference clip…";
+        importBtn.textContent = importOpen ? tx("ui.cancel") : tx("memory.addReferenceClip");
         if (importOpen) pickRef.focus(); },
-    }, icon("plus"), "Add reference clip…");
-    const fileLabel = h("span", { class: "small muted" }, "No file chosen yet.");
+    }, icon("plus"), tx("memory.addReferenceClip"));
+    const fileLabel = h("span", { class: "small muted" }, tx("memory.noFileChosenYet"));
     const pickRef = h("button", {
       type: "button", class: "small",
       onclick: async () => {
@@ -315,30 +316,30 @@ function memoryContent(d, view, isCurrent, refresh) {
         } catch (err) { toast(err.message, true); }
         pickRef.disabled = false;
       },
-    }, icon("file"), "Choose a video…");
-    const refPurpose = h("input", { type: "text", list: "remember-purposes", placeholder: "LinkedIn reel for managers", "aria-label": "Purpose" });
-    const refNote = h("input", { type: "text", placeholder: "Why this clip works (optional)", "aria-label": "Why this clip works" });
-    const saveRef = h("button", { type: "submit", class: "primary small", disabled: true }, "Save reference");
+    }, icon("file"), tx("memory.chooseAVideo"));
+    const refPurpose = h("input", { type: "text", list: "remember-purposes", placeholder: tx("ui.linkedinReelForManagers"), "aria-label": tx("memory.purpose") });
+    const refNote = h("input", { type: "text", placeholder: tx("memory.whyThisClipWorksOptional"), "aria-label": tx("memory.whyThisClipWorks") });
+    const saveRef = h("button", { type: "submit", class: "primary small", disabled: true }, tx("memory.saveReference"));
     importForm.append(
       h("div", { class: "field-row" }, pickRef, fileLabel),
       h("div", { class: "two" },
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Purpose"), refPurpose),
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Note"), refNote)),
-      h("div", { class: "inline" }, saveRef, h("span", { class: "hint" }, "Indexes the clip locally on this Mac to learn its hook, pacing and structure.")));
+        h("label", { class: "field" }, h("span", { class: "field-label" }, tx("memory.purpose")), refPurpose),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, tx("ui.note")), refNote)),
+      h("div", { class: "inline" }, saveRef, h("span", { class: "hint" }, tx("memory.indexesTheClipLocallyOnThis"))));
     importForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!importPath) return;
       saveRef.disabled = true;
-      saveRef.textContent = "Indexing…";
+      saveRef.textContent = tx("memory.indexing");
       try {
         await api("examples", { path: importPath, purpose: refPurpose.value.trim(), note: refNote.value.trim() });
-        toast("Saved reference clip.");
+        toast(tx("memory.savedReferenceClip"));
         if (isCurrent()) await refresh();
       } catch (err) {
         toast(err.message, true);
         if (isCurrent()) {
           saveRef.disabled = false;
-          saveRef.textContent = "Save reference";
+          saveRef.textContent = tx("memory.saveReference");
         }
       }
     });
@@ -348,11 +349,11 @@ function memoryContent(d, view, isCurrent, refresh) {
 }
 
 function costChart(rows, propStats) {
-  if (!rows.length) return h("p", { class: "muted small" }, "No reviews yet. Change a clip and save it, and the cost of each review shows here.");
+  if (!rows.length) return h("p", { class: "muted small" }, tx("memory.noReviewsYetChangeAClip"));
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `Edit cost of ${rows.length} reviews, latest ${rows[rows.length - 1].cost.total}`);
+  svg.setAttribute("aria-label", tx("memory.editCostOfReviewsLatest", rows.length, rows[rows.length - 1].cost.total));
   const add = (tag, attrs, text) => {
     const n = document.createElementNS(ns, tag);
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
@@ -385,13 +386,13 @@ function costChart(rows, propStats) {
   }).observe(svg);
   const last = rows[rows.length - 1];
   const avg = (xs) => Math.round(xs.reduce((a, b) => a + b.cost.total, 0) / xs.length);
-  const trend = rows.length >= 6 ? ` The first three averaged ${avg(rows.slice(0, 3))} changes, the latest three ${avg(rows.slice(-3))}.` : "";
-  const props = propStats?.total ? ` You accepted ${propStats.accepted} of ${propStats.total} proposals.` : "";
-  const edits = [["words", "Speech"], ["settings", "Settings"], ["spellings", "Captions"], ["clips", "Timeline"]];
+  const trend = rows.length >= 6 ? tx("memory.theFirstThreeAveragedChangesThe", avg(rows.slice(0, 3)), avg(rows.slice(-3))) : "";
+  const props = propStats?.total ? tx("memory.youAcceptedOfProposals", propStats.accepted, propStats.total) : "";
+  const edits = [["words", tx("ui.speech")], ["settings", tx("ui.settings")], ["spellings", tx("ui.captions")], ["clips", tx("ui.timeline")]];
   return h("section", { class: "chart panel card-pad" },
-    h("h3", {}, "Changes per review"), svg,
-    h("p", { class: "latest-edit" }, h("b", { class: "num" }, "Latest edit cost " + last.cost.total), last.name),
+    h("h3", {}, tx("memory.changesPerReview")), svg,
+    h("p", { class: "latest-edit" }, h("b", { class: "num" }, tx("memory.latestEditCost") + last.cost.total), last.name),
     h("dl", { class: "edit-counts" }, edits.map(([key, label]) =>
       h("div", {}, h("dt", {}, label), h("dd", { class: "num" }, String(last.cost[key] || 0))))),
-    h("p", { class: "muted num" }, "Edit cost counts changes to speech, settings, captions and timeline items.", trend, props));
+    h("p", { class: "muted num" }, tx("memory.editCostCountsChangesToSpeech"), trend, props));
 }
