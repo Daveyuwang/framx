@@ -93,9 +93,18 @@ class TestRecut(IsolatedTestCase):
         self.assertTrue(first["editable"]["can_trim_track"])
         self.assertFalse(first["editable"]["can_recut"])
         self.assertIn("--trim", headless.summary(first))
-        self.assertNotIn("--order", headless.summary(first))
+        self.assertIn("--order", headless.summary(first))
         record = review.record(base)
-        for options in [{"order":[1,0]}, {"speed":2}, {"cuts":[[0,1],[1.5,2]]}]:
+        ordered = self.root / "Over music.mp4"
+        change = headless.edit_video(ordered, video=base, order=[1, 0], check="media")
+        self.assertTrue(change["same_audio_packets"])
+        self.assertEqual(change["cuts"], [[.5, 2], [.1, 1.6]])
+        self.assertEqual(review.record(ordered)["request"]["audio"], spec["audio"])
+        record["timeline"]["audio"][0]["role"] = "voice"
+        with self.assertRaises(recut.ComplexEdit):
+            recut.apply(record, order=[1,0])
+        record["timeline"]["audio"][0]["role"] = "music"
+        for options in [{"order":[1,0], "speed":2}, {"speed":2}, {"cuts":[[0,1],[1.5,2]]}]:
             with self.subTest(options=options), self.assertRaises(recut.ComplexEdit):
                 recut.apply(record, **options)
         for field in ("fade_in", "anchor", "loop", "duck", "lost"):
@@ -347,7 +356,7 @@ class TestRecut(IsolatedTestCase):
         self.assertEqual((faster["in"], faster["speed"], faster["end"]), (1.2, 2, .5))
         with self.assertRaises(recut.ComplexEdit):
             recut.apply(project, speed=6)
-        for field, value in (("loop", True), ("mute", False), ("fade", .1), ("move", {"to": []})):
+        for field, value in (("loop", True), ("mute", False), ("sequence", {"fps": 25}), ("move", {"to": []})):
             modified = {**project["timeline"], "overlays": [{**project["timeline"]["overlays"][0], field: value}, project["timeline"]["overlays"][1]]}
             self.assertFalse(recut.can_recut(modified, project["request"]))
 

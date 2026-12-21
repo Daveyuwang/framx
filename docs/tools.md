@@ -12,6 +12,18 @@ framx edit-video cut.mp4 --video talk.mp4 --cuts '[[0,3.36]]' --json
 
 Add `--captions` to transcribe and caption the selection. Use `--max-duration` for seconds or [`--max-bytes`](agent-workflow.md#fit-a-file-limit) for the size of the movie. Use `--check full` for local editorial checks. With `--dry-run`, framx plans the edit. Add `--at 0 --at 2.5 --sheet preview.jpg` to see two proposed frames without exporting. Use `--preview-times '[0,2.5]'` or MCP `preview_times=[0,2.5]` for the same selection. Use up to six times within the edit. Omit `--dry-run` for frames from the actual export. Shot sizing accepts `cover` for `crop` and `contain` for `pad`. Set `--loudness false` to keep the level, or give a target between −40 and −5 LUFS. Use [sentence numbers](agent-workflow.md#choose-a-specific-take) for repeated lines, [word numbers](agent-workflow.md#cut-out-a-take-or-a-word) with `--remove` to cut out one occurrence, [motion titles](timelines.md#motion-titles) for an original opening, or [draft frames](agent-workflow.md#deliver-several-sizes) to choose framing before export. For more control over selection, use the individual steps below.
 
+### Revise without rebuilding the timeline
+
+Pass a saved movie as `--video` to keep its original shots, titles and mix editable. Supply a fresh destination. With no changes this makes an independent copy. A title revision can copy the encoded music, and a sound edit can reuse the original pictures.
+
+```bash
+framx edit-video intro.mp4 --video cut.mp4 --add-text '{"text":"Day one","position":"top-left","end":2}'
+framx edit-video revised.mp4 --video intro.mp4 --replace-text 'Day one' 'Day two'
+framx edit-video music.mp4 --video revised.mp4 --audio '{"source":"/absolute/path/song.wav","under":18,"fade_out":1}'
+```
+
+Use `--overlays` to add pictures or video. A layer can fade in and out independently with `"fade":[0.3,0.5]`. For original H.264 picture packets use `--codec copy` with an unchanged, constant-rate MP4 and a sound change. The call stops if it cannot preserve them. `--codec hevc` saves an H.265 version. Use `--codec h264` for wider playback support.
+
 ## Cut a recording from the terminal
 
 Use a local recording in place of `talk.mp4`. First find the passage and read its source times.
@@ -191,7 +203,9 @@ Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference 
 
 ## Choose a tool
 
-Chat clients initially see `prepare_edit`, `edit_video`, `deliver_versions`, `diff_video`, `check_video`, `frames`, `review`, `app`, `export` and `remember`. A configured generator adds `generate`. The review card has a private action. Additional tools remain callable by name through MCP `tools/call`. To list them at startup, set `FRAMX_MCP_FULL=1` in the server environment and reconnect. `FRAMX_DISABLED_TOOLS` blocks registration and execution in either mode. The editor's private agent sessions use the extended catalog for in-place renders and review history.
+Pass a saved MP4 as `video` with a fresh `output` to save an editable copy. Append image, video and music layers with `--overlays` and `--audio`. A layer can have independent fade times, such as `"fade":[0.4,0]`. `--codec hevc` selects H.265. For a whole-file sound edit, `--codec copy` requires the picture to stay unchanged. Unsupported inputs fail before publication. [Edit arguments and recipes](../src/framx/skills/framx/references/edits.md)
+
+Chat clients initially see `prepare_edit`, `edit_video`, `deliver_versions`, `diff_video`, `check_video`, `frames`, `review` and `app`. For project interchange or a preference, request `export` or `remember` by name. A configured generator adds `generate`. The review card has a private action. Additional tools remain callable by name through MCP `tools/call`. To list them at startup, set `FRAMX_MCP_FULL=1` in the server environment and reconnect. `FRAMX_DISABLED_TOOLS` blocks registration and execution in either mode. The editor's private agent sessions use the extended catalog for in-place renders and review history.
 
 If your chat client only calls advertised tools, use the same MCP arguments in a terminal. `framx call` reads help and flags from the registered tool signature. JSON objects can come from the command line, a file or standard input with `-`. Media blocks point to private temporary files. Paths must be absolute.
 

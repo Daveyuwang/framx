@@ -367,8 +367,8 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
                             line=back if boxed else "&H00000000"))
         x, align = text_anchor(o)
         y = text_y(o, n, box)
-        fade = round(o["fade"] * 1000)
-        tags = f"\\an{align}\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({fade},{fade})" if fade else "") \
+        intro, outro = (round(sec * 1000) for sec in timeline.overlay_fades(o))
+        tags = f"\\an{align}\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({intro},{outro})" if intro or outro else "") \
             + (f"\\alpha&H{round(255 * (1 - o['opacity'])):02X}&" if o["opacity"] < 1 else "")
         events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}{ass_text(o['text'])}")
     if not events:
@@ -813,6 +813,14 @@ def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tupl
     return f"b{k}"
 
 
+def _alpha_fades(layer, duration):
+    intro, outro = timeline.overlay_fades(layer)
+    if intro:
+        yield f"fade=t=in:st=0:d={intro:g}:alpha=1"
+    if outro:
+        yield f"fade=t=out:st={max(0.0, duration - outro):.3f}:d={outro:g}:alpha=1"
+
+
 def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, cancel=None, pcm=None) -> tuple[list[str], str]:
     """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text. A picture that
     leaves part of the frame is placed clear of the caption block `block` (lifted). The `text` filters draw the
@@ -1117,8 +1125,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                  "format=rgba"]
             if o["opacity"] < 1:
                 f.append(f"colorchannelmixer=aa={o['opacity']:g}")
-            if o["fade"]:
-                f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
+            f.extend(_alpha_fades(o, dur))
             parts.append(f"[{sound_at + (o['waveform'] == 'voices')}:a:0]{','.join(f)},{clock},setpts=PTS-STARTPTS+{first}[o{k}]")
             parts.append(f"[{cur}][o{k}]overlay=x={bx}:y={by}:enable='{enable}'"
                          f":eof_action=pass[b{k}]")
@@ -1218,8 +1225,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             f.append(f"crop={sw}:{sh}")
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
-        if o["fade"]:
-            f += [f"fade=t=in:st=0:d={o['fade']:g}:alpha=1", f"fade=t=out:st={max(0.0, dur - o['fade']):.3f}:d={o['fade']:g}:alpha=1"]
+        f.extend(_alpha_fades(o, dur))
         if opaque_normal and resized:  # the converter ffmpeg would add for overlay keeps the first size
             f += ["scale=w=iw:h=ih:eval=frame", "format=yuva420p"]
         foreground = f"{input_label}{','.join(f)},{clock}"
@@ -1942,7 +1948,8 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             lossless = preview_frames and out.suffix.lower() == ".mov"
             # Keep fine texture in a master that may be resized or edited again.
             # An explicit byte limit still takes precedence in file_size.fit.
-            crf = "28" if draft else "18"
+            hevc = n.get("codec") == "hevc" and not draft and not preview_frames
+            crf = "28" if draft else "21" if hevc else "18"
             if title_regions:
                 # High-detail first cuts need more bits to preserve their texture across a second encode.
                 pixels = n["frames"] * math.prod(n["size"])
@@ -1953,8 +1960,10 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
                 from . import smart_copy
                 video_quality += smart_copy.encoder_options(n)
             audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
+            codec = (["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:pools=4"]
+                     if hevc else ["libx264"])
             picture = ["-map", "0:v:0", "-c:v", "copy"] if copy_picture else [
-                "-filter_complex", filters, "-map", "[base2]" if title_regions else "[outv]", "-c:v", "libx264",
+                "-filter_complex", filters, "-map", "[base2]" if title_regions else "[outv]", "-c:v", *codec,
                 "-preset", "ultrafast" if draft else "fast", "-pix_fmt", "yuv420p"]
             audio = ["-c:a", "copy"] if copy_mix else [*audio_codec, "-ar", "48000"]
             graph_args = [ffmpeg(), "-nostdin", "-v", "error", *(["-xerror"] if sequences else []),
@@ -2286,6 +2295,8 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
             picture.append(revisions)
         if any(map(explicit_blur, n["video"])):
             picture.append("defocus-v2")
+        if n.get("codec"):
+            picture.append(n["codec"])
         streams["picture"] = _digest([common, files, picture, n["size"], n["fade_in"], n["fade_out"],
                                       head, events, box])
     return {"whole": _digest(whole), "parts": parts, "streams": streams}
@@ -2746,6 +2757,14 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     rendered says how to look at part of it first."""
     began = time.monotonic()
     tl, applied = _defaults(tl, use_defaults)
+    require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
+    if require_copy:
+        # The guarantee is for this operation. Keep the encoding choice on later revisions.
+        if file_limit or draft or preview_frames or not private_record:
+            raise ValueError("Use codec copy with edit_video, without a byte limit or a partial preview.")
+        tl = {k: v for k, v in tl.items() if k != "codec"}
+        if reuse_from and reuse_from[1]["timeline"].get("codec") == "hevc":
+            tl["codec"] = "hevc"
     audition_info = None
     if isinstance(tl, dict) and tl.get("audition") is not None:
         if not isinstance(tl.get("video"), list) or not tl.get("video"):
@@ -2876,14 +2895,28 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     elif dry_run and not prev and n["duration"] >= LONG:  # its first full render is still to come
         notes.append(f"a full render encodes all {n['frames']} frames: to look at a part you changed before rendering them "
                      f"all, render preview_frames: [start, end] in output frames ({n['fps']} per second) to a new output path")
+    packet_source = None
+    # For an ordinary mute, retain title edit points. Explicit copy and audio mixing favour original packets.
+    if (private_record and not (reuse_from or preview_frames or draft or file_limit or cues or n.get("codec"))
+            and out.suffix.lower() == ".mp4" and
+            (require_copy or (not dry_run and not _no_soundtrack(n) and (n["audio"] or n["loudness"] is not None)))):
+        from . import smart_copy
+        packet_source = smart_copy.original_picture(n, cancel)
+    if require_copy:
+        if reuse_from:
+            source, rendered = reuse_from
+            if out.suffix.lower() != ".mp4" or reusable_stream(rendered, source, layout, whole=True) not in ("picture", "movie"):
+                raise ValueError("codec copy needs an unchanged picture. Omit codec to re-encode the edit.")
+        elif not packet_source:
+            raise ValueError("codec copy needs a complete, constant-rate H.264 MP4 at its original size. "
+                             "Omit codec to re-encode with these changes.")
     if dry_run:
         usage.note("render", mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
         return result
     rec = private_record or record_path(out)
     source, baseline = reuse_from if reuse_from else (out, prev)
-    # A new, private file that is subject only to a byte cap can keep both
-    # verified streams. Other renders retain the normal single-stream rules.
-    whole = bool(file_limit and reuse_from and private_record and not preview_frames and not out.exists())
+    # Save As keeps unchanged, independently verified streams in a new file.
+    whole = bool(reuse_from and private_record and not preview_frames and not out.exists())
     reused = None if draft or out.suffix.lower() != ".mp4" else reusable_stream(baseline, source, layout, whole=whole)
     # A legacy silent edit may have a dummy AAC track. Preserve the requested
     # stream layout even when a previous timeline has the same mix signature.
@@ -2913,20 +2946,33 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         report(0.03, f"Reusing the unchanged {reused}")
     edit_points = bool(private_record and by == "agent" and not file_limit and not draft
                        and out.suffix.lower() == ".mp4" and n["duration"] <= 90
-                       and not title_regions and not preview_frames)
+                       and not title_regions and not preview_frames and not n.get("codec"))
+    if require_copy and reused not in ("picture", "movie") and not packet_source:
+        raise ValueError("The source changed before copying. Check the latest edit.")
     if reused == "movie":
         shutil.copyfile(source, out)
         if _movie_hash(out) != baseline["movie_hash"]:
             raise ValueError("The earlier export changed during copying. Reopen it before editing.")
-        file_limit["original_bytes"] = out.stat().st_size
+        if file_limit:
+            file_limit["original_bytes"] = out.stat().st_size
         stats = baseline["sound"]
     else:
         stats = _encode(n, out, captioned, draft, report=report, cancel=cancel,
-                        copy_picture=source if reused == "picture" else None,
+                        copy_picture=source if reused == "picture" else packet_source[0] if packet_source else None,
                         copy_mix=(source, baseline["sound"]) if same_mix else source_mix,
                         title_regions=title_regions, file_limit=file_limit, edit_points=edit_points,
                         size_reference=size_reference)
-    if edit_points and reused != "picture":
+    if packet_source or (require_copy and reused == "picture"):
+        from . import smart_copy
+        expected = packet_source[1] if packet_source else smart_copy.packets(source, n, cancel)
+        if not expected or smart_copy.packets(out, n, cancel) != expected:
+            raise ValueError("The output picture packets or their timing changed during copy. No movie was published.")
+        result["same_video_packets"] = True
+    if reused in ("picture", "movie"):
+        result["title_edit_points"] = baseline.get("title_edit_points", [])
+        if require_copy:
+            result["same_video_packets"] = True
+    elif edit_points and not packet_source:
         from . import smart_copy
         result["title_edit_points"] = smart_copy.boundaries(n)
     if (edit_points and reuse_from and same_mix and baseline.get("layout")
@@ -2935,7 +2981,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         from . import smart_copy
         ranges = changed_ranges(baseline, layout, n["frames"], timeline_now=n)
         if retained := smart_copy.retain(source, out, n, ranges, cancel):
-            result["copied_frames"] = retained
+            result["copied_ranges"] = retained
+            result["copied_frames"] = max(retained, key=lambda span: span[1] - span[0])
     srt = edit.srt(lines)
     if lines:
         result["srt"] = str(out.with_suffix(".srt"))

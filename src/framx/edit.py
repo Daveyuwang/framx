@@ -354,7 +354,8 @@ def validate_ranges(ranges: list, duration: float):
         if (not isinstance(span, list) or len(span) != 2
                 or not all(type(t) in (int, float) and math.isfinite(t) for t in span)
                 or not 0 <= span[0] < span[1] <= duration or span[1] - span[0] < 0.02):
-            raise ValueError(f"Range {i} needs at least 0.02 seconds within the video.")
+            raise ValueError(f"Range {i} needs at least 0.02 seconds within the video. "
+                             f"Use a start and end between 0 and {duration:g} seconds.")
 
 
 def without_ranges(removed, duration):

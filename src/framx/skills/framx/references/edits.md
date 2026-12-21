@@ -15,10 +15,14 @@ Pass it as `video`. A saved file reopens its tracks in a new chat. Options below
 | One continuous speech excerpt | `quotes={from:"first words",through:"last words"}`. Omit either key to keep that end. A list selects separate quotes. |
 | Captions | `captions=true` or `subtitles=[{start:0,end:2,text:"Hi"}]` in output time. For phones keep `caption_style.position` at 0.73 or less. |
 | Move a title with a shot | `add_text={text:"Now",position:"top-right",shot:"last"}`. Or use start and end. `order=[1,0]` swaps two shots. |
+| Save a copy | Use just `video` and a new `output`. This reopens saved layers and can copy an unchanged MP4 byte for byte. Keep the returned name, since moving the file can separate it from its record. |
+| Add layers | `overlays={"image":"/badge.png","box":[0.74,0.06,0.18,0.18],"fade":[0.4,0]}` or `audio={"source":"/track.wav","fade_out":1}`. These append to an existing edit. To replace the whole mix use one audio object with `"replace":true` and omit mute. |
 | Change one line | `replace_text=["Old","New"]` for editable text. For a patch use `base`, `version` and `replace={"/video/0/out":4}`. |
 | Resize | `size="4:5",fit="auto"`. For several sizes use `deliver_versions(video,directory,sizes=["9:16","1:1"],sidecars="none")`. Auto can stack a chart and notes. Pad and blur preserve the original layout. |
 | Compress | Add only `max_bytes`. Check actual bytes and detail. |
 | Reverse or loop | `direction="reverse"` plays backward. `"pingpong"` goes forward then back once. Add `mute=true` for no audio stream or `retime_to=6` for six seconds total. Preserve source credits. |
+| Change format | `codec="hevc"` or `"h264"`. For sound-only changes, `codec="copy"` requires unchanged picture packets, for instance a whole constant-rate H.264 MP4 with `mute=true`. |
+| Set volume | `loudness=-16` targets LUFS. Use `false` to keep levels. |
 | Shorten | `trim=[1,.3]` off the ends. `speed=2` doubles speed with pitch preserved. |
 
 ## Multiple inputs

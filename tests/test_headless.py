@@ -113,7 +113,7 @@ class TestHeadless(IsolatedTestCase):
     def test_reposition_written_captions_and_keep_them_with_padded_picture(self):
         cues = [{"start": .2, "end": 1.2, "text": "Rain"}]
         with self.assertRaisesRegex(ValueError, "single bottom edge"):
-            headless.edit_video(self.out, video=self.video, subtitles=cues, caption_style={"position":[.5, .8]})
+            headless.edit_video(self.out, video=self.video, subtitles=cues, caption_style={"position":[.5, .8, .3]})
         with self.assertRaisesRegex(ValueError, "track"):
             headless.edit_video(self.out, video=self.video, caption_style={"position":.75})
         headless.edit_video(self.out, video=self.video, size="640x360", subtitles=cues,
@@ -328,7 +328,7 @@ class TestHeadless(IsolatedTestCase):
 
     def test_common_guesses_about_timeline_fields_get_a_working_example(self):
         for bad in [{"clips": [{}]}, {"video": [{"path": str(self.video)}]},
-                    {"video": [{"source": str(self.video), "start": 0, "end": 1}]}]:
+                    {"video": [{"source": str(self.video), "start_time": 0, "end_time": 1}]}]:
             with self.assertRaisesRegex(ValueError, r'cuts=\[\[2,5\]\].+"in":2,"out":5'):
                 headless.edit_video(self.out, timeline=bad)
         with self.assertRaisesRegex(ValueError, "Moving clip"):
@@ -447,6 +447,75 @@ class TestHeadless(IsolatedTestCase):
         self.assertEqual(review.record(new)["timeline"]["video"][0]["source"], str(self.video.resolve()))
         self.assertIn("Hello", new.with_suffix(".srt").read_text())
         self.assertNotIn("Build", new.with_suffix(".srt").read_text())
+
+    def test_later_chat_adds_speech_on_original_cuts_then_compiles_a_quote_list(self):
+        make_index(self.video, sample_words())
+        first = headless.edit_video(self.out, video=self.video, cuts=[[0,1.4],[1.5,3]],
+                                    add_text={"text":"Archive", "shot":0}, captions=False, sidecars="none", check="media")
+        subtitles = self.root / "Subtitled.mp4"
+        with mock.patch("framx.headless.index.build", side_effect=AssertionError("transcribed a flattened movie")):
+            result = headless.edit_video(subtitles, video=self.out, captions=True, caption_style={"position":.8},
+                                         check="media")
+            self.assertEqual(result["resumed"]["version"], first["version"])
+            self.assertTrue(result["same_audio_packets"])
+            track = review.record(subtitles)["request"]
+            self.assertTrue(track["captions"])
+            self.assertEqual(track["caption_style"]["position"], .8)
+            self.assertEqual([c["source"] for c in track["video"]], [str(self.video.resolve())]*2)
+            self.assertEqual(track["overlays"][0]["text"], "Archive")
+            self.assertIn("Hello", subtitles.with_suffix(".srt").read_text())
+            second = self.root / "Quotes.mp4"
+            picked = headless.edit_video(second, video=subtitles, quotes=["Build fast", "Hello world"], check="media")
+            self.assertGreater(picked["cuts"][0][0], picked["cuts"][-1][0])
+            self.assertEqual(picked["resumed"]["version"], result["version"])
+            edit = review.record(second)["request"]
+            self.assertEqual(edit["video"][0]["source"], str(self.video.resolve()))
+            self.assertEqual(edit["overlays"][0]["text"], "Archive")
+            self.assertGreater(edit["overlays"][0]["start"], 0)
+
+    def test_speech_revisions_keep_layers_and_use_the_correct_transcript(self):
+        words = sample_words()
+        make_index(self.video, words)
+        first = headless.edit_video(self.out, video=self.video, captions=True, check="media", sidecars="none",
+                                    add_text={"text":"Guide", "start":1.8, "end":2.4})
+        destination = self.root / "tight.mp4"
+        with mock.patch("framx.headless.index.build", side_effect=AssertionError("transcribed rendered mix")):
+            tight = headless.edit_video(destination, video=self.out, max_pause=.2, check="media")
+        self.assertEqual(tight["cuts"], [[0, 1.22], [1.58, 3]])
+        self.assertEqual(tight["resumed"]["version"], first["version"])
+        saved = review.record(destination)["request"]
+        self.assertEqual([c["source"] for c in saved["video"]], [str(self.video.resolve())]*2)
+        self.assertEqual(saved["overlays"][0]["start"], 1.44)
+        self.assertTrue(saved["captions"])
+
+        make_index(self.out, words)
+        data = headless.prepare_edit(self.out, mode="speech", words=True)
+        pick = {"transcript": data["transcript"], "sentences": [2]}
+        second = self.root / "line.mp4"
+        result = headless.edit_video(second, video=self.out, selection=pick, check="media")
+        self.assertEqual(result["cuts"], [edit.span(words, 2, 3)])
+        self.assertEqual(review.record(second)["request"]["overlays"][0]["text"], "Guide")
+        self.assertNotIn("Hello", second.with_suffix(".srt").read_text())
+        third = self.root / "skip.mp4"
+        removal = {"transcript": data["transcript"], "words": [3]}
+        drop = headless.edit_video(third, video=self.out, remove=removal, check="media")
+        self.assertEqual(drop["removed"][0]["source"], edit.span(words, 2, 2))
+        self.assertEqual(review.record(third)["request"]["video"][0]["source"], str(self.video.resolve()))
+        self.assertNotIn("Build", third.with_suffix(".srt").read_text())
+        words[1].update(w="again.")
+        make_index(self.out, words)
+        with self.assertRaisesRegex(ValueError, "transcript changed"):
+            headless.edit_video(self.root / "stale.mp4", video=self.out, selection=pick, check="media")
+
+    def test_tightening_does_not_delete_a_silent_cutaway_between_lines(self):
+        make_index(self.video, sample_words())
+        path = str(self.video.resolve())
+        clips = [{"source":path, "out":1.5}, {"source":path, "mute":True, "out":2},
+                 {"source":path, "in":1.5, "out":3}]
+        headless.edit_video(self.out, timeline={"video":clips, "captions":True}, check="media")
+        result = headless.edit_video(self.root / "short.mp4", video=self.out, max_pause=.1, check="media")
+        self.assertEqual(result["frames"], 150)
+        self.assertEqual(result["cuts"], [[0, 1.5], [0, 2], [1.5, 3]])
 
     def test_quote_range_uses_playback_order_and_skips_unheard_words(self):
         make_index(self.video, sample_words())

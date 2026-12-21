@@ -43,6 +43,28 @@ def trim_range(trim, duration):
     return [[start, end]]
 
 
+def tighten(words, cuts, max_pause):
+    """Split only internal pauses between heard words. Keep handles on both sides of every join."""
+    if type(max_pause) not in (int, float) or not math.isfinite(max_pause) or max_pause < 0.1:
+        raise ValueError("max_pause is a gap in seconds, at least 0.1.")
+    if not words:
+        raise ValueError("No timed speech. Leave out max_pause or index the source with speech.")
+    result = []
+    for start, end in cuts:
+        if edges := edit.edges(words, start, end):
+            first, last = edges
+            for i in range(first, last):
+                left, right = words[i], words[i+1]
+                if left.get("section") != right.get("section"):
+                    continue  # Never erase a silent cutaway between two lines of speech.
+                a, b = left["off"], right["on"]
+                if b - a > max_pause and start < a < b < end:
+                    result.append([start, round(a + max_pause/2, 3)])
+                    start = round(b - max_pause/2, 3)
+        result.append([start, end])
+    return result
+
+
 def _ranges(n, cuts, remove, order, trim):
     duration = float(n["frames"] / timeline.rate(n))
     if sum(x is not None for x in (cuts, remove, order, trim)) > 1:
@@ -74,7 +96,7 @@ def can_recut(n, req, *, trim_track=False):
                 # A source region turns into a crop filter during normalization.
                 # Only carry that crop, never an arbitrary temporal filter.
                 (o["kind"] == "media" and o["mute"] and not raw.get("filters")
-                 and not any(o.get(k) for k in ("loop", "sequence", "move", "fade", "link"))))
+                 and not any(o.get(k) for k in ("loop", "sequence", "move", "link"))))
     return not (any(req.get(k) for k in ("caption_file", "audition", "snap", "length", "fade_in", "fade_out", "filters"))
             or (req.get("audio") and not (trim_track and len(req["audio"]) == 1 and timeline.continuous_track(n)))
             or len(n["video"]) != len(req["video"])
@@ -85,13 +107,16 @@ def can_recut(n, req, *, trim_track=False):
             or not all(portable(o, raw) for o, raw in zip(n["overlays"], req.get("overlays") or [], strict=True)))
 
 
-def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, retime_to=None):
+def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, retime_to=None,
+          words=None, max_pause=None):
     """Keep overlay positions, wording and shot sound attached to the selected intervals."""
     n, req = record["timeline"], record["request"]
     if not can_recut(n, req, trim_track=True):
         raise ComplexEdit("This timeline needs a manual change to its tracks. Use a complete timeline, "
                           "or video with flatten=true to cut the delivered picture and sound.")
     ranges, omitted = _ranges(n, cuts, remove, order, trim)
+    if max_pause is not None:
+        ranges = tighten(words, ranges, max_pause)
     factor = math.fsum(b-a for a, b in ranges) / retime_to if retime_to is not None else (speed if speed is not None else 1.)
     if not math.isfinite(factor) or not .1 <= factor <= 10:
         raise ValueError("Choose speed from 0.1 to 10.")
@@ -140,7 +165,16 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
                     if factor != 1:
                         item["speed"] = rate * factor
                 if item.get("fade"):
-                    item["fade"] = min(item["fade"]/factor, (window["end"]-window["start"])/2)
+                    intro, outro = timeline.overlay_fades(layer)
+                    # A newly exposed edge inside a held layer has no new fade.
+                    head = max(0, intro - max(0, a - layer["start"])) / factor
+                    tail = max(0, outro - max(0, layer["end"] - b)) / factor
+                    length = window["end"] - window["start"]
+                    scale = min(1, length / (head + tail)) if head + tail else 1
+                    fades = [round(sec * scale, 6) for sec in (head, tail)]
+                    if max(fades) > 5:
+                        raise ComplexEdit("Retiming would extend an overlay fade past five seconds.")
+                    item["fade"] = fades[0] if fades[0] == fades[1] else fades
                 overlays.append(item)
         for start, end, text in n["subtitles"]:
             if window := carried(start, end):
@@ -151,11 +185,18 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
     # A new first source can have a different frame rate and size.
     result = {**deepcopy(req), "fps":n["fps"], "size":"%dx%d" % tuple(n["size"]), "video":video}
     if req.get("audio"):
-        if len(ranges) != 1 or order is not None or factor != 1:
-            raise ComplexEdit("A continuous soundtrack can follow one trim. For other changes set its timing explicitly.")
-        track = result["audio"][0]
-        track["in"] = round(n["audio"][0]["in"] + ranges[0][0], 6)
-        track.pop("end", None)  # The track runs to the new last picture.
+        if order is not None and factor == 1 and n["audio"][0]["role"] == "music":
+            # A permutation of all muted shots keeps the complete bed in place.
+            # A rounding change would move its end by one frame. Refuse it.
+            if timeline.normalize(result)["frames"] != n["frames"]:
+                raise ComplexEdit("The new order changes the duration. Set the music timing explicitly.")
+        elif len(ranges) == 1 and order is None and factor == 1:
+            track = result["audio"][0]
+            track["in"] = round(n["audio"][0]["in"] + ranges[0][0], 6)
+            track.pop("end", None)  # The track runs to the new last picture.
+        else:
+            raise ComplexEdit("Trim one range or reorder all muted shots over the same music. "
+                              "For other changes set the soundtrack timing explicitly.")
     if "overlays" in req:
         result["overlays"] = overlays
     if "subtitles" in req:

@@ -70,8 +70,12 @@ def arguments(name, words, read_json):
 async def invoke(name, args):
     if not isinstance(args, dict):
         raise ValueError("Give one JSON object of tool arguments.")
-    async with Client(server.mcp) as client:
-        result = await client.call_tool(name, args)
+    token = server.CLI_TOOL.set(name)
+    try:
+        async with Client(server.mcp) as client:
+            result = await client.call_tool(name, args)
+    finally:
+        server.CLI_TOOL.reset(token)
     data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
     # Keep images and audio as private, directly inspectable files.
     for block in data["content"]:

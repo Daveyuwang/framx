@@ -109,6 +109,8 @@ def named_title(n, intent, x, y):
     w, h = n["size"]
     units = edit.width(name)
     size = round(min(.125 if units <= 6 else .11, .62 * w / (min(w, h) * .58 * units)), 3)
+    if isinstance(o["fade"], list):
+        return None  # Preserve an explicitly timed entrance or exit.
     fade = o["fade"] or (.16 if end - start >= 2.4 else 0)
     if size < o["size"] * 1.22 or end - start < max(1.4, units / 7 + 2 * fade):
         return []
@@ -170,7 +172,8 @@ def title_options(n, intent):
     if treatment is not None:
         return treatment
     options = []
-    hold = max(1.8, edit.width(title["text"]) / 12 + 2 * title["fade"], 2 * title["fade"] + 1.2)
+    fades = sum(timeline.overlay_fades(title))
+    hold = max(1.8, edit.width(title["text"]) / 12 + fades, fades + 1.2)
     if "time" not in intent.locked and end - start >= max(hold + 1, .68 * duration):
         length = round(max(hold, min(2.4, duration / 3)), 3)
         early, late = (start, round(start + length, 3)), (round(end - length, 3), end)
@@ -246,7 +249,7 @@ def alternatives(n, intent):
         if not name or _title_position(n, title) is None:
             return []
         start, end = title["start"], title["end"]
-        hold = max(1.8, 2 * title["fade"] + max(1.2, edit.width(name) / 7))
+        hold = max(1.8, sum(timeline.overlay_fades(title)) + max(1.2, edit.width(name) / 7))
         trim = min(.9, end - start - hold)
         if trim < .5:
             return []

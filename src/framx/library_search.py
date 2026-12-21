@@ -5,7 +5,7 @@ import unicodedata
 
 from .edit import HAN
 from .render import text_frames
-from .timeline import rate
+from .timeline import overlay_fades, rate
 
 
 def _normal(text):
@@ -86,7 +86,7 @@ def moments(rec, term):
         collect([(start, start + float(shot["frames"] / fps), text)], "title", 0 if shot.get("motion") else .25)
     for overlay in timeline.get("overlays", ()):
         if overlay.get("kind") == "text":
-            collect([(overlay["start"], overlay["end"], overlay["text"])], "text", overlay.get("fade", 0))
+            collect([(overlay["start"], overlay["end"], overlay["text"])], "text", overlay_fades(overlay)[0])
     unique = {}
     for hit in sorted(found, key=lambda x: x["at"]):
         unique.setdefault((hit["at"], hit["text"]), hit)

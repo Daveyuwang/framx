@@ -6,6 +6,7 @@ tiles to localise visible edits without treating every H.264 prediction error as
 import json
 import os
 import re
+from contextlib import contextmanager
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -497,7 +498,33 @@ def _picture_guard(a, b, window, paths, cancel):
     }
 
 
-def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None, picture_window=None):
+@contextmanager
+def reference(path):
+    """A decoded master for one sequential set of comparisons. No frames persist between requests."""
+    path = Path(path).resolve(strict=True)
+    expected = _identity(path)
+    saved = None
+    with TemporaryDirectory(prefix="framx-master-") as folder:
+        def load(info, cancel):
+            nonlocal saved
+            media.check_cancel(cancel)
+            if Path(info["path"]) != path or _identity(path) != expected:
+                raise ValueError("The master changed between comparisons. Reopen it before exporting.")
+            if saved is None:
+                decoded = _decode(info, Path(folder) / "base", cancel)
+                if _identity(path) != expected:
+                    raise ValueError("The master changed during decoding. Reopen it before exporting.")
+                saved = decoded, dict(info)
+            info.update(saved[1])
+            return saved[0]
+        try:
+            yield load
+        finally:
+            saved = None
+
+
+def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None,
+            picture_window=None, load_reference=None):
     from . import displacement, verify
     request = verify.parse(rules)
     paths = [Path(p).expanduser().resolve(strict=True) for p in (before, after)]
@@ -506,7 +533,7 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
     changes, alignment, coverage = [], [], []
     with TemporaryDirectory(prefix="framx-diff-") as folder:
         report(0.05, "Decoding the original")
-        a = _decode(base, Path(folder) / "before", cancel)
+        a = load_reference(base, cancel) if load_reference else _decode(base, Path(folder) / "before", cancel)
         report(0.4, "Decoding the revision")
         b = _decode(candidate, Path(folder) / "after", cancel)
         if picture_window is not None:

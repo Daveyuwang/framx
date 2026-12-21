@@ -50,12 +50,20 @@ def fit(movie, limit, picture, mux, duration, tmp, report, cancel, *, reference=
     # Reserve room for the codec's rate error. A short or complex shot can overshoot
     # even after two passes, so check the real file and allow one corrected second pass.
     kbps = max(1, int(.96 * available * 8 / duration / 1000))
-    shared = [*picture, "-passlogfile", "framx-rate"]
+    def encode_pass(number):
+        args = [*picture, "-b:v", f"{kbps}k"]
+        if "-x265-params" in args:
+            # libx265 reads its own pass number and stats path, in this render's private directory.
+            args[args.index("-x265-params") + 1] += f":pass={number}:stats=framx-rate"
+        else:
+            args.extend(("-passlogfile", "framx-rate", "-pass", str(number)))
+        return args
+
     report(.8, "Measuring picture complexity for the file size limit")
-    _run([*shared, "-b:v", f"{kbps}k", "-pass", "1", "-an", "-f", "null", os.devnull], tmp, cancel)
+    _run([*encode_pass(1), "-an", "-f", "null", os.devnull], tmp, cancel)
     for attempt in range(2):
         report(.88 + attempt * .06, f"Encoding at {kbps} kb/s for the file size limit")
-        _run([*shared, "-b:v", f"{kbps}k", "-pass", "2", *mux, str(movie)], tmp, cancel)
+        _run([*encode_pass(2), *mux, str(movie)], tmp, cancel)
         size = movie.stat().st_size
         if size <= maximum:
             limit["video_kbps"] = kbps

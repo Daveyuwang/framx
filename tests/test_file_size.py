@@ -34,6 +34,18 @@ class TestFileSize(IsolatedTestCase):
         self.assertEqual(changed["reused"], "mix")
         self.assertNotEqual(first.read_bytes(), Path(changed["output"]).read_bytes())
 
+    def test_hevc_compacts_against_the_previous_export(self):
+        previous = self.root / "Large.mp4"
+        first = headless.edit_video(previous, video=self.src, cuts=[[0, 3]], size="640x360", codec="hevc",
+                                    check="media", mute=True)
+        cap = int(previous.stat().st_size * .65)
+        compact = headless.edit_video(self.out, video=previous, max_bytes=cap, check="media")
+        self.assertLessEqual(self.out.stat().st_size, cap)
+        self.assertEqual(compact["frames"], first["frames"])
+        self.assertTrue(compact["media"]["format"].startswith("hevc"))
+        self.assertTrue(compact["file_limit"]["measured_previous"])
+        self.assertGreater(compact["file_limit"]["video_kbps"], 0)
+
     def test_source_means_supplied_canvas_even_when_the_first_clip_is_different(self):
         first = self.root / "Dusk.mp4"
         clips = [{"source": str(self.src), "in": a, "out": b} for a, b in self.args["cuts"]]

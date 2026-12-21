@@ -493,6 +493,21 @@ PER_VIDEO = ("keywords", "area")  # chosen for one video's words and picture: ne
 HIGHLIGHT = "#FFD60A"  # the colour that marks the spoken word or a key word unless caption_style gives another
 
 
+def caption_position(v):
+    """Convert [horizontal centre, bottom] into the native baseline and centred reading area."""
+    if not isinstance(v, dict) or not isinstance(v.get("position"), (list, tuple)):
+        return v
+    if len(v["position"]) != 2 or v.get("area") is not None:
+        raise ValueError('Use position as a single bottom edge with area, or [x, bottom] alone.')
+    x, bottom = v["position"]
+    x = num(x, "caption_style horizontal centre", .15, .85)
+    result = {**v, "position": num(bottom, "caption_style position", .1, .98)}
+    if x != .5:
+        half = min(x, 1 - x)
+        result["area"] = [round(x - half, 6), round(x + half, 6)]
+    return result
+
+
 def caption_style(v, frame: tuple[int, int] | None = None) -> dict | None:
     """How captions look, where the timeline says: their size against framx's default for the frame, where their
     bottom edge sits, a box behind, the text colour, the colour that marks the spoken word or the key words (false
@@ -518,9 +533,7 @@ def caption_style(v, frame: tuple[int, int] | None = None) -> dict | None:
             raise ValueError(f"caption_style size: {size:g} is outside 0.5 to 2 (1 is framx's default size)")
         out["size"] = round(min(2.0, max(0.5, size)), 3) if size > 0.15 or frame else size
     if v.get("position") is not None:
-        if isinstance(v["position"], (list, tuple)):
-            raise ValueError('caption_style position needs a single bottom edge from 0.1 to 0.98, '
-                             'e.g. {"position":0.73}. Use area for horizontal limits.')
+        v = caption_position(v)
         out["position"] = num(v["position"], "caption_style position", 0.1, 0.98)
     for key in ("background", "color"):
         if v.get(key):
@@ -741,20 +754,19 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
 
 def check_edit_fields(request):
     """Check new instructions before encoding. Old saved records may carry legacy metadata."""
-    from difflib import get_close_matches
+    from .contract import suggestion
 
     def check(item, allowed, where):
         if not isinstance(item, dict):
             raise ValueError(f"{where} needs an object.")
         for key in item:
             if key not in allowed:
-                close = get_close_matches(str(key), sorted(allowed), n=1, cutoff=.7)
-                hint = f"Did you mean {close[0]}?" if close else f"Use fields from {', '.join(sorted(allowed))}."
+                hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(allowed))}."
                 raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
 
     check(request, {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                     "filters", "loudness", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-                    "caption_file", "caption_style", "subtitles"}, "timeline")
+                    "caption_file", "caption_style", "subtitles", "codec"}, "timeline")
     for track in ("video", "overlays", "audio"):
         items = request.get(track)
         if items is None:
@@ -1466,7 +1478,7 @@ def normalize(tl: dict) -> dict:
             s, e = max(0, duration - num(o["last"], f"{what} last", 1e-6)), duration
         else:
             s, e = span(o, what)
-        out = {"start": s, "end": e, "fade": num(o.get("fade", 0), f"{what} fade", 0, 5),
+        out = {"start": s, "end": e, "fade": _fade(o, what),
                "opacity": num(o.get("opacity", 1), f"{what} opacity", 0, 1)}
         if "blend" in o and (o.get("text") or o.get("waveform")):
             raise ValueError(f"{what}: blend applies to image, video and sequence overlays")
@@ -1770,7 +1782,9 @@ def normalize(tl: dict) -> dict:
             and not any(o["kind"] == "media" and not o["mute"] and not o["still"] for o in overlays)):
         raise ValueError('A wave with "sync":"mix" needs sound. Add an audio source or omit sync.')
     loud = tl.get("loudness", LOUDNESS)
-    return {"size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
+    if tl.get("codec", "h264") not in ("h264", "h265", "hevc", "copy"):
+        raise ValueError("Use codec h264, hevc or copy.")
+    return {**({"codec": "hevc"} if tl.get("codec") in ("hevc", "h265") else {}), "size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
             "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
             "subtitles": subtitles(tl.get("subtitles"), duration),
@@ -1782,6 +1796,20 @@ def normalize(tl: dict) -> dict:
 
 def rate(n: dict) -> Fraction:
     return Fraction(n["fps"])
+
+
+def overlay_fades(o):
+    """The two handles of a layer, in output seconds. Older saves have one symmetric fade."""
+    fade = o.get("fade", 0)
+    return tuple(fade) if isinstance(fade, (list, tuple)) else (fade, fade)
+
+
+def _fade(o, what):
+    pair = overlay_fades(o)
+    if len(pair) != 2:
+        raise ValueError(f"{what} fade needs seconds or [in, out] in seconds.")
+    a, b = (num(sec, f"{what} fade", 0, 5) for sec in pair)
+    return a if a == b else [a, b]
 
 
 def overlay_frames(o: dict, fps: Fraction) -> tuple[int, int]:

@@ -137,8 +137,8 @@ def handshake(cmd: list[str], seen: dict | None = None) -> dict:
                      "make the command (or ~/.config/framx/launch and what it sources) print nothing on stdout; send "
                      "messages to stderr")
     from .mcp_tasks import disabled_tools
-    from .contract import CORE
-    expected = CORE - disabled_tools()
+    from .contract import CHAT
+    expected = CHAT - disabled_tools()
     missing = expected - (set(names_leg) & set(names_mod))
     ok = bool(expected) and not missing and max(t_leg, t_mod) < 15
     return check("MCP server", ok, f"`{' '.join(cmd)}` answered with {len(names_mod)} tools "

@@ -89,6 +89,8 @@ def editable(n, request, title_points=()):
              "can_recut": recut.can_recut(n, request), "title_edit_points": list(title_points)}
     if request.get("audio") and recut.can_recut(n, request, trim_track=True):
         state["can_trim_track"] = True
+        if n["audio"][0]["role"] == "music" and len(n["video"]) > 1:
+            state["can_order_over_music"] = True
     if view := detect(request):
         state["panels"] = view
     return state
@@ -110,10 +112,22 @@ def destination(output):
     return out
 
 
-def _decode(movie, n, cancel):
+def _verified_media(movie, n, cancel, comparison=None):
     info = media.probe(movie, cancel=cancel)
     if problem := render.unlike(info, n, movie.name):
         raise RuntimeError(problem)
+    if comparison is not None:
+        # compare already decoded this exact candidate with -xerror, checked timestamps,
+        # counted the frames and read stereo samples. Never decode a third time for a count.
+        data = comparison["candidate"]
+        if (Path(data["path"]) != movie.resolve() or data["frames"] != n["frames"]
+                or bool(data.get("samples")) != info["audio"]):
+            raise RuntimeError("Comparison did not verify the expected picture and sound. No movie saved.")
+        return {**info, "frames": data["frames"], "bytes": movie.stat().st_size}
+    return _decode(movie, n, cancel, info)
+
+
+def _decode(movie, n, cancel, info):
     result = media.capture([media.ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-progress", "pipe:1",
                             "-i", str(movie), "-map", "0:v:0", "-map", "0:a?", "-fps_mode", "passthrough",
                             "-f", "null", "-"], cancel=cancel, text=True)
@@ -216,8 +230,11 @@ def continuity_text(row):
         text.append("Encoded audio matches the base byte for byte (SHA-256).")
     if row.get("same_srt"):
         text.append("SRT matches the base byte for byte.")
+    if row.get("same_video_packets"):
+        text.append("Video packets and frame times match the original (SHA-256).")
     if copied := row.get("copied_frames"):
-        text.append(f"Original picture copied for frames {copied[0]} through {copied[1]-1}. Decoded frame checksums match.")
+        intervals = ", ".join(f"{a} through {b-1}" for a, b in row.get("copied_ranges", [copied]))
+        text.append(f"Original picture copied for frames {intervals}. Decoded frame checksums match.")
     return " ".join(text)
 
 
@@ -233,7 +250,7 @@ def _full_check(out, version, report, cancel):
 
 def render_edit(request, out, *, previous=None, rules=None, check="media", dry_run=False, max_duration=None, max_bytes=None,
                 guard=lambda: None, sidecars="all", source_mix=None, require_subtitles=False, on_plan=None,
-                report=lambda frac, msg: None, cancel=None, by="agent"):
+                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None):
     out = destination(out)
     check_sidecars(sidecars)
     limit = {"max_bytes": file_size.validate(max_bytes)} if max_bytes is not None else None
@@ -287,6 +304,8 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                 result["notes"].append("The previous MP4 already fits the limit. Copied it without re-encoding.")
             elif "video_kbps" in limit:
                 result["notes"].append("Re-encoded the picture to fit the byte limit. Inspect fine detail, motion and text.")
+        elif not dry_run and r["reused"] == "movie":
+            result["notes"].append("Saved a byte-identical MP4 with its own editable timeline.")
         if request.get("captions") is True and not r["speech_captions"]:
             raise ValueError("No captions were found for the selected speech. Check the transcript and range, or "
                              "index unmuted timeline sources with speech before rendering.")
@@ -300,7 +319,11 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
             guard()
             return result
         report(0.66, "Decoding the exported picture and audio")
-        result.update(media=_decode(movie, n, cancel), reused=r["reused"],
+        diff = None
+        if previous:
+            diff = revision.compare(previous[0], movie, rules, lambda f, s: report(0.7+0.1*f, s), cancel,
+                                    load_reference=load_reference)
+        result.update(media=_verified_media(movie, n, cancel, diff), reused=r["reused"],
                       frame_times=review_times(n, spans, titles))
         # Some MCP clients show only text. Keep enough timing evidence there to
         # inspect a short delivery without opening a sidecar or decoding twice.
@@ -310,8 +333,9 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         if any(c["kind"] == "clip" and not c["mute"] and abs(c["speed"] - 1) > 1e-6 for c in n["video"]):
             result["audio_tempo_filter"] = "atempo"
         result["editable"] = editable(n, request, r.get("title_edit_points", []))
-        if r.get("copied_frames"):
-            result["copied_frames"] = r["copied_frames"]
+        for key in ("copied_frames", "copied_ranges", "same_video_packets"):
+            if r.get(key):
+                result[key] = r[key]
         if r.get("sound"):
             result["audio"] = {k: r["sound"][k] for k in ("loudness", "peak", "change", "target") if k in r["sound"]}
         if limit and result["media"]["bytes"] > max_bytes:
@@ -319,11 +343,9 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         if max_duration is not None and result["media"]["duration"] > max_duration + 1e-9:
             raise ValueError(f"The exported streams run {result['media']['duration']:.3f} s, over the "
                              f"{max_duration:g} s limit. Shorten the cut by a frame. No movie was published.")
-        diff = None
         if source_mix and not previous:
             result.update(_continuity(source_mix[0], movie, result["media"]["audio"], False, cancel))
         if previous:
-            diff = revision.compare(previous[0], movie, rules, lambda f, s: report(0.7+0.1*f, s), cancel)
             result["comparison"] = saved_comparison.summary(diff)
             audio = diff["base"].get("audio") and diff["candidate"].get("audio")
             result.update(_continuity(previous[0], movie, audio, r["srt"] and sidecars != "none", cancel))

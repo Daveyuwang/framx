@@ -41,6 +41,18 @@ class TestChatTitles(IsolatedTestCase):
         self.assertGreater(float(values["shadow"]), 0)
         self.assertTrue(1 <= float(values["outline"]) < 2)
 
+    def test_new_unstyled_corner_labels_get_readable_defaults_on_a_busy_frame(self):
+        old = {"text": "Archive", "position": "top-right"}
+        title = {"text": "音乐现场 LIVE", "position": "top-left"}
+        custom = {**title, "background": None}
+        merged = headless._with_text({"overlays": [old]}, [title, custom])
+        self.assertEqual(merged["overlays"][0], old)
+        self.assertEqual(merged["overlays"][1]["background"], "#101620C8")
+        self.assertEqual(merged["overlays"][1]["size"], .07)
+        self.assertNotIn("background", title)
+        self.assertIsNone(merged["overlays"][2]["background"])
+        self.assertNotIn("size", merged["overlays"][2])
+
     def test_anchored_titles_fit_and_survive_the_next_size(self):
         original = {"text": "Quiet mornings", "font_size": 30, "color": "white",
                     "position": "top-left", "last": .8}

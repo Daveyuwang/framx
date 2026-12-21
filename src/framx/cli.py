@@ -75,7 +75,9 @@ def _edit_commands(sub):
     versions.add_argument("--dry-run", action="store_true", help="plan every layout without creating the delivery folder")
     versions.add_argument("--json", action="store_true", help="machine-readable result")
     prep = sub.add_parser("prepare-edit", help="read passages, shots or the editable timeline of a delivery")
-    prep.add_argument("video")
+    source = prep.add_mutually_exclusive_group(required=True)
+    source.add_argument("video", nargs="?")
+    source.add_argument("--video", dest="source", metavar="FILE", help="alternative to the positional path")
     prep.add_argument("--mode", **_option("mode"), default="auto")
     prep.add_argument("--query", default="", help="speech with context, or shot tags and on-screen text")
     prep.add_argument("--words", action="store_true", help="include stable word numbers and times for speech")
@@ -129,11 +131,14 @@ def _edit_commands(sub):
     picture.add_argument("--layout", metavar="JSON", help='per shot, e.g. {"video":{"0":{"focus":[0.7,0.5]}}}')
     picture.add_argument("--add-text", metavar="JSON", help='{"text":"Go","position":"top-left","end":3}, '
                          '{"text":"Fin","shot":"last"} or a list')
+    picture.add_argument("--overlays", metavar="JSON", help="append image, text or video layers in output seconds")
+    picture.add_argument("--audio", metavar="JSON", help="add music, voice or effects, or set replace=true in a single layer to replace the mix")
     picture.add_argument("--captions", action=argparse.BooleanOptionalAction, help="speech captions, on for quotes and selections")
     picture.add_argument("--caption-style", metavar="JSON", help='set caption bottom edge and scale, e.g. {"position":0.73,"size":0.9}')
     picture.add_argument("--subtitles", metavar="JSON", help="list of {start,end,text} in output seconds")
 
     output = make.add_argument_group("Delivery")
+    output.add_argument("--codec", **_option("codec"), help="H.264, HEVC or copy the picture for a whole-file sound edit")
     output.add_argument("--max-bytes", metavar="N", type=int, help="compress with --video FILE --max-bytes N alone. Keep size, rate and available tracks")
     output.add_argument("--max-duration", metavar="SEC", type=float, help="duration limit, never speeds up")
     output.add_argument("--loudness", type=lambda s: False if s.lower() in ("false", "off") else float(s),
@@ -174,7 +179,7 @@ def _edit_command(a):
     if a.listen_from is not None and not a.listen:
         raise ValueError("--listen-from needs --listen FILE.wav")
     if a.cmd == "prepare-edit":
-        result = headless.prepare_edit(a.video, mode=a.mode, query=a.query, purpose=a.purpose, words=a.words,
+        result = headless.prepare_edit(a.video or a.source, mode=a.mode, query=a.query, purpose=a.purpose, words=a.words,
                                        offset=a.offset, limit=a.limit, marks=_argument(a.marks, "marks"), report=report)
     else:
         if a.dry_run and a.listen:
@@ -188,11 +193,12 @@ def _edit_command(a):
                                      region="active" if a.region == "active" else _argument(a.region, "region"),
                                      order=_argument(a.order, "order"), quotes=quotes, selection=_argument(a.selection, "selection"),
                                      remove=_argument(a.remove, "remove"), music_bed=a.music_bed, layout=_argument(a.layout, "layout"),
+                                     overlays=_argument(a.overlays, "overlays"), audio=_argument(a.audio, "audio"),
                                      max_pause=a.max_pause, captions=a.captions, subtitles=_argument(a.subtitles, "subtitles"),
                                      caption_style=_argument(a.caption_style, "caption-style"),
                                      sidecars=a.sidecars, size=a.size, flatten=a.flatten,
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
-                                     direction=a.direction, mute=a.mute, loudness=a.loudness,
+                                     direction=a.direction, mute=a.mute, loudness=a.loudness, codec=a.codec,
                                      preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,
                                      timeline=_argument(a.timeline, "timeline"), base=a.base, version=a.version,

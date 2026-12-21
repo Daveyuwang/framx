@@ -58,7 +58,9 @@ class TestFootprint(IsolatedTestCase):
 
     def test_core_flags_and_mcp_have_one_parameter_registry(self):
         from framx import contract, tool_call
-        for tool in self.listed():
+        available = self.listed()
+        self.assertLessEqual(contract.CORE, {tool.name for tool in available})
+        for tool in available:
             if tool.name not in contract.CORE | {"generate"}:
                 continue
             registered = server.mcp.describe(tool.name)

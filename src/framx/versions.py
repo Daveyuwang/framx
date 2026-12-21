@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import delivery, framing, headless, media, render, sound, timeline
+from . import delivery, framing, headless, media, render, revision, sound, timeline
 
 PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
 
@@ -162,7 +162,7 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     for i, size in enumerate(sizes):
         media.check_cancel(cancel)
         out = root / f"{src.stem[:64]} {size}.mp4"
-        request = framing.adapt(rec["request"], size, fit, layouts.get(size), source_size=rec["timeline"]["size"])
+        request = framing.adapt(rec["request"], size, fit, layouts.get(size), source_size=rec["timeline"]["size"], cancel=cancel)
         renderings.append((out, request))
         report(.05 * i / len(sizes), f"Checking layout at {size}")
         plan = delivery.render_edit(request, out, previous=(src, rec), dry_run=True, max_bytes=max_bytes, cancel=cancel, by=by)
@@ -184,7 +184,8 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
         result["preview_times"] = preview_times
     root.mkdir(parents=True, exist_ok=False)
     try:
-        return _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview)
+        with revision.reference(src) as load_reference:
+            return _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview, load_reference)
     except CancelledError:
         if result["versions"] and sidecars == "all":
             result["status"] = "cancelled"
@@ -198,7 +199,7 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
                 root.rmdir()
 
 
-def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview):
+def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview, load_reference):
     root = Path(result["directory"])
     rows = result["versions"]
     result["status"] = "ready" if check == "full" else "decoded"
@@ -213,7 +214,7 @@ def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, repo
 
         try:
             made = delivery.render_edit(request, out, previous=(src, rec), rules=rules, guard=guard,
-                                        source_mix=source_mix,
+                                        source_mix=source_mix, load_reference=load_reference,
                                         max_bytes=result.get("max_bytes"), check=check, sidecars=sidecars, cancel=cancel, by=by, report=progress)
             rows.append(_row(made))
             if made["status"] == "needs_review":

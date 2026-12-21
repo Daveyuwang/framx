@@ -156,8 +156,9 @@ def edit(answer, options, frames, tl, n):
             item["position"] = v
         else:
             # Do not shorten a busy title below its reading time. Count wide glyphs twice.
-            readable = min(old["end"] - old["start"], width(old["text"]) / 16 + old["fade"])
-            if not (0 <= v[0] < v[1] <= n["duration"] and v[1] - v[0] >= max(.5, 2 * old["fade"], readable)):
+            fades = sum(timeline.overlay_fades(old))
+            readable = min(old["end"] - old["start"], width(old["text"]) / 16 + fades / 2)
+            if not (0 <= v[0] < v[1] <= n["duration"] and v[1] - v[0] >= max(.5, fades, readable)):
                 raise ValueError(invalid)
             item.update(start=v[0], end=v[1])
             a, b = timeline.overlay_frames(item, rate)

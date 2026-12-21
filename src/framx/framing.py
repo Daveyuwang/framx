@@ -59,7 +59,7 @@ def _anchor_captions(tl, original, size):
     style["size"] = round(min(2, max(.5, font)), 3)
 
 
-def adapt(request, size, fit, layout=None, *, source_size=None):
+def adapt(request, size, fit, layout=None, *, source_size=None, cancel=None):
     """Materialize layout overrides into a normal editable timeline before preflight."""
     fit = timeline.picture_fit(fit)
     if fit not in timeline.FITS:
@@ -72,7 +72,7 @@ def adapt(request, size, fit, layout=None, *, source_size=None):
     if fit in ("pad", "blur") and (not isinstance(layout, dict) or not layout.get("caption_style")):
         _anchor_captions(tl, source_size, size)
     if layout is None:
-        return tl
+        layout = {}
     if not isinstance(layout, dict) or set(layout) - {"video", "overlays", "caption_style"}:
         raise ValueError(f"{size} layout takes video and overlays maps keyed by zero-based index, and caption_style.")
     for kind, entries in layout.items():
@@ -81,7 +81,7 @@ def adapt(request, size, fit, layout=None, *, source_size=None):
                 raise ValueError(f"{size} caption_style takes size, position and area.")
             combined = {**(tl.get(kind) or {}), **deepcopy(entries)}
             timeline.caption_style(combined)
-            tl[kind] = combined
+            tl[kind] = timeline.caption_position(combined)
             continue
         items = tl.get(kind) or []
         if not isinstance(entries, dict):
@@ -102,6 +102,10 @@ def adapt(request, size, fit, layout=None, *, source_size=None):
                 # An explicit framing decision overrides automatic chart protection.
                 item.pop("caption_safe", None)
             _update(item, options, what, keys)
+    if fit == "auto":
+        from . import auto_frame
+        # Evaluate the final caption lane. Never override a user-chosen crop.
+        auto_frame.frame_presenters(tl, size, layout.get("video", {}), cancel=cancel)
     return tl
 
 

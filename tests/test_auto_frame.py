@@ -1,5 +1,6 @@
 """Automatic framing uses a single observed window and never changes the edit clock."""
 from pathlib import Path
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -14,6 +15,48 @@ def frame(path, at):
 
 
 class TestAutoFrame(IsolatedTestCase):
+    def test_auto_framing_commits_only_a_confident_single_presenter_crop(self):
+        source = make_video(self.media_dir / "interview.mp4")
+        shots = [{"s": 0, "e": 3, "tags": {"people": 1, "faces": 1}}]
+        make_index(source, sample_words(), shots)
+        rows = [{"faces": [[.34 + i * .002, .11, .11, .24]]} for i in range(12)]
+        master = self.root / "master.mp4"
+        cues = [{"start": .4, "end": 1.6, "text": "Demo"}]
+        headless.edit_video(master, video=source, subtitles=cues, check="media")
+        with mock.patch("framx.follow.subjects", return_value=rows):
+            versions.deliver_versions(master, self.root / "cuts", ["320x400"], check="media", sidecars="none")
+            child = next((self.root / "cuts").glob("*.mp4"))
+            edited = review.record(child)["request"]
+            self.assertEqual(edited["video"][0]["fit"], "crop")
+            self.assertAlmostEqual(edited["video"][0]["focus"][0], .406, places=3)
+            self.assertNotIn("focus", review.record(master)["request"]["video"][0])
+            self.assertEqual(edited["subtitles"], cues)
+            headless.edit_video(self.root / "direct.mp4", video=source, subtitles=cues, size="320x400", fit="auto", check="media")
+            direct = review.record(self.root / "direct.mp4")["request"]
+            self.assertEqual(direct["video"][0]["focus"], edited["video"][0]["focus"])
+        with mock.patch("framx.follow.subjects", side_effect=AssertionError("tracked again")):
+            path = self.root / "revision.mp4"
+            headless.edit_video(path, video=child, replace_text=["Demo", "Live"], check="media")
+            self.assertEqual(review.record(path)["request"]["video"][0]["focus"], edited["video"][0]["focus"])
+            high = framing.adapt(review.record(master)["request"], "320x400", "auto",
+                                 {"caption_style": {"position": .5}})
+            self.assertNotIn("focus", high["video"][0])
+            for fit, layout in [("pad", None), ("blur", None), ("auto", {"video": {"0": {"focus": [.8,.4]}}})]:
+                ref = framing.adapt(review.record(master)["request"], "320x400", fit, layout)
+                self.assertEqual(ref["video"][0].get("focus"), [.8,.4] if layout else None)
+
+    def test_busy_edges_camera_movement_and_missing_observations_preserve_composition(self):
+        row = {"faces": [[.15, .23, .09, .21]]}
+        for other in ({"faces": []}, {"faces": [[.15,.2,.09,.2], [.5,.1,.09,.22]]},
+                      {"faces": [[.75,.2,.09,.21]]}, {"faces": [[.2,.75,.1,.14]]},
+                      {"faces": [[.04,.2,.01,.21]]}, {"faces": [[.1,.2,.45,.4]]}):
+            self.assertIsNone(auto_frame._face_center([row, row, other], .43))
+        self.assertIsNotNone(auto_frame._face_center([row]*3, .43))
+        tags = {"people": 1, "faces": 1}
+        for blocker in ({"text": "Icon"}, {"lower_third": True}, {"people": 2}, {"labels": ["chart"]}):
+            self.assertFalse(auto_frame._presenter_only([{"s": 0, "e": 2, "tags": {**tags, **blocker}}], .3, 1))
+        self.assertFalse(auto_frame._presenter_only([{"s": .3, "e": 1, "tags": tags}], .2, 1))
+
     def test_indexed_lower_thirds_reserve_caption_room_across_a_cut(self):
         shots = [{"s": 0, "e": 1, "tags":{"text": "Logo"}},
                  {"s": 1, "e": 3, "tags":{"text": "Opening hours", "lower_third": True}},

@@ -9,7 +9,7 @@ import sys
 import time
 from unittest import mock
 
-from framx import delivery, headless, review, sound, timeline, versions
+from framx import delivery, headless, review, revision, sound, timeline, versions
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -51,6 +51,38 @@ class TestVersions(IsolatedTestCase):
         self.assertEqual(self.out.read_bytes(), before)
         with self.assertRaisesRegex(ValueError, "new folder"):
             self.create()
+
+    def test_one_decode_of_each_delivery_and_of_the_shared_master(self):
+        with mock.patch.object(revision, "_decode", wraps=revision._decode) as decode, \
+                mock.patch.object(delivery, "_decode", side_effect=AssertionError("redundant decode")):
+            result = self.create(["180x320", "240x240", "320x180"], sidecars="none", check="media")
+        self.assertEqual(result["status"], "decoded", result)
+        self.assertEqual(len(result["versions"]), 3)
+        self.assertTrue(all(r["mix"] == "pass" and r["frames"] == 45 for r in result["versions"]))
+        self.assertEqual(decode.call_count, 4)
+        self.assertEqual(sum(Path(call.args[0]["path"]) == self.out.resolve() for call in decode.call_args_list), 1)
+        self.assertTrue(all(not call.args[1].exists() for call in decode.call_args_list))
+
+    def test_never_reuse_a_master_that_changed_during_a_delivery_set(self):
+        with revision.reference(self.out) as load:
+            load(revision.inspect(self.out), None)
+            os.utime(self.out, (0, 0))
+            with self.assertRaisesRegex(ValueError, "master changed"):
+                load(revision.inspect(self.out), None)
+
+    def test_malformed_comparison_cannot_publish_a_delivery(self):
+        compare = revision.compare
+
+        def missing_frame(*args, **kwargs):
+            record = compare(*args, **kwargs)
+            record["candidate"]["frames"] -= 1
+            return record
+
+        with mock.patch.object(revision, "compare", side_effect=missing_frame):
+            failed = self.create(["240x240"])
+        self.assertEqual(failed["status"], "error")
+        self.assertIn("did not verify", failed["error"])
+        self.assertFalse(self.dir.exists())
 
     def test_plain_movie_can_go_straight_to_multiple_sizes_and_continue_in_chat(self):
         plan = versions.deliver_versions(self.src, self.dir, ["180x320", "240x240"], dry_run=True)

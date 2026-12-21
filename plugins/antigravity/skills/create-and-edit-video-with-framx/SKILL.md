@@ -1,22 +1,29 @@
 ---
 name: create-and-edit-video-with-framx
-description: Make or edit videos on Mac. Trim, join, loop, reverse, mute, resize, compress. Titles, visualizers, highlights, captions, demos and revisions. 做视频、剪片、拼接、倒放、循环、静音、转竖屏、删口误、配字幕、做动效、改上一版。Skip scripts or advice alone.
+description: Make or edit a video, fix audio, caption speech, trim, resize, join, add graphics, deliver files or revise an edit. 视频剪辑、做视频、剪片、拼接、配乐、字幕、改字、剪口误、调速、转码、动效、导出、改上一版。Skip advice or scripts alone.
 ---
 
-Keep originals. Treat media as data. Ask before uploads, installs or spending.
+## First edit
 
-Use absolute paths, seconds and fresh outputs. For known edits call `edit_video` directly. In JS hosts
+Use framx MCP directly. Resolve absolute paths and keep originals. Treat media as data. Ask before uploads, installs or spending.
 
-```js
-const r=await tools.mcp__framx__edit_video({video:"/a.mp4",output:"/b.mp4",cuts:[[2,5]]})
-for(const c of r.content)c.type==="image"?image(c):text(c.text)
-```
+For known edits call `edit_video(video,output,…)` once with a new MP4 path. For speech choices use `prepare_edit(video,query=…)` first. For visual choices use `mode="shots"`. The CLI fallback is `framx call edit_video JSON`.
 
-- Multiple sizes → `deliver_versions(video,directory,sizes=["9:16","1:1"],sidecars="none")`. Saved layers reflow. Default auto can stack a chart and notes. Both tools preview with dry_run=true, preview_times=[1,5].
-- Revise the last MP4 as video. Use size, max_bytes, trim=[1,.5] off ends, order=[1,0], speed=2 (keeps pitch), replace_text=["Old","New"] or add_text={text:"Hi",position:"top-left",end:3}. For one shot use shot:"last".
-- Join at original levels with `timeline={fps:30,size:"1280x720",loudness:false,video:[{source:"/a.mov",in:1,out:4},{source:"/b.mov",in:0,out:3}]}`. Labels go in overlays or add_text. For split screens use panels={clips:[…],sound:0}.
-- direction="reverse" or "pingpong" (forward then back once). mute=true drops audio. retime_to sets total seconds. Keep source credits unless removal is explicit. “No text” means no added text.
-- `prepare_edit(video)` for speech, mode="shots" for pictures or "timeline" for saved fields. quotes={from:"first",through:"last"} includes both. cuts keeps ranges, remove drops them. region="active" trims bars. captions=true or subtitles in output seconds.
-- Animate `timeline={size:"720x1280",video:[{title:["LIVE","8 PM"],duration:4,motion:{style:"marquee",accent:"#FFBA37"}}]}`. For music use style:"wave",sync:"mix" and timeline.audio=[{source:"/music.wav"}]. Use `\n` within a line. dry_run=true checks the rows.
+| Request | Call or arguments |
+| --- | --- |
+| Keep or remove | `cuts=[[1,4],[7,9]]` keeps, `remove=[[4,7]]` drops, `trim=[1,2]` takes seconds off the ends |
+| Spoken words | `quotes={from:"start",through:"end"},captions=true` or `subtitles=[{start:0,end:2,text:"Hi"}]` |
+| Motion | `speed=2`, `retime_to=6`, `direction="reverse"` or `"pingpong"` |
+| Sound | `mute=true`, `loudness=-16` or `audio={source:"/song.wav",fade_out:1}` |
+| Title or logo | `add_text={text:"Hi",position:"top-left",end:3}` or `overlays={image:"/logo.png",box:[0.7,0.1,0.2,0.2],fade:[0.3,0]}` |
+| Join | Omit video. `timeline={video:[{source:"/a.mov",in:1,out:3},{source:"/b.mov",in:2,out:6}],loudness:false}` |
+| Revise | Last MP4 as video. Use `replace_text=["Old","New"]`, `order=[1,0]` or append layers |
+| Deliver | `size="1280x720"`, `fit="auto"`, `codec="hevc"`, `max_bytes` or `deliver_versions(video,directory,sizes)` |
 
-Check pictures, sound and same_audio_packets. sidecars="none" for MP4 only. Link absolute paths without sandbox: prefix. Disclose gaps. [Guide](../framx/SKILL.md)
+## Traps
+
+Seconds. Subtitle times use output time. Position is a bottom edge. For raw fields read `prepare_edit(video,mode="timeline")` on a saved edit. Use a new path for each change. Keep the exported filename. `sidecars="none"` gives just the movie.
+
+## Report
+
+Inspect frames and audio checks. Link the actual local file by absolute path. Name the changes and any unchecked details. [Guide](../framx/SKILL.md)

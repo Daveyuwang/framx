@@ -4,10 +4,12 @@ import functools
 import os
 import re
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import CancelledError, ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -126,12 +128,54 @@ def font(name: str) -> tuple[float, float] | None:
     return MEASURED[name]
 
 
+# Metadata only. Never use the cache as proof of content, identity or delivery.
+# Manifests, image sequences and growing streams can depend on other files.
+_SELF_CONTAINED = frozenset("""
+    .mp4 .m4v .mov .mkv .webm .avi .mxf .mts .m2ts .flv .wmv .mpg .mpeg
+    .wav .mp3 .flac .aac .m4a .aif .aiff .opus .ogg .caf
+    .png .jpeg .jpg .webp .gif .bmp .tiff .tif .avif .heic
+""".split())
+_PROBES = OrderedDict()
+_PROBE_LOCK = threading.Lock()
+
+
+def _revision(path):
+    s = path.stat()
+    if stat.S_ISREG(s.st_mode):
+        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+
 def probe(path, *, cancel=None) -> dict:
     """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, whether
     there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
     colours as "matrix/primaries/transfer" under "hdr" (None for SDR)."""
-    p = str(Path(path).expanduser().resolve())
-    err = capture([ffmpeg(), "-hide_banner", "-i", p], cancel=cancel).stderr.decode("utf-8", errors="replace")
+    check_cancel(cancel)
+    p = Path(path).expanduser().resolve()
+    exe = ffmpeg()
+    try:
+        revision = _revision(p) if p.suffix.lower() in _SELF_CONTAINED and "%" not in p.name else None
+    except OSError:
+        revision = None  # preserve the original probe error
+    if not revision:
+        return _inspect(p, exe, cancel)
+    key = (exe, p, revision)
+    with _PROBE_LOCK:
+        if key in _PROBES:
+            _PROBES.move_to_end(key)
+            return _PROBES[key].copy()
+    # Don't block a parallel export on a slow volume or retain its cancellation token.
+    info = _inspect(p, exe, cancel)
+    check_cancel(cancel)
+    if revision == _revision(p):
+        with _PROBE_LOCK:
+            _PROBES[key] = info.copy()
+            if len(_PROBES) > 256:
+                _PROBES.popitem(last=False)
+    return info
+
+
+def _inspect(path, exe, cancel):
+    err = capture([exe, "-hide_banner", "-i", str(path)], cancel=cancel).stderr.decode("utf-8", errors="replace")
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     if not m and "Duration: N/A" not in err:
         raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
@@ -187,7 +231,7 @@ def _preroll(path, second, revision):
 def _picture_clock(path, at, info, near=None):
     path = str(path)
     second = int(near if near is not None else at)
-    seek = _preroll(path, second, Path(path).stat().st_ctime_ns) if second > 0 else 0
+    seek = _preroll(path, second, _revision(Path(path))) if second > 0 else 0
     args = (["-ss", str(seek), "-noaccurate_seek"] if seek else []) + video_input(path, info or {})
     return args, f"PTS-round(({at - seek:.9f})/TB)"
 
@@ -225,11 +269,11 @@ def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[
     its own brings to the frame, smaller than the source's after a crop in them."""
     check_cancel(cancel)
     p = Path(path).expanduser().resolve()
-    return _filtered_size(str(p), p.stat().st_mtime_ns, round(float(at), 3), filters)
+    return _filtered_size(str(p), _revision(p), round(float(at), 3), filters)
 
 
 @functools.lru_cache(maxsize=256)
-def _filtered_size(path: str, mtime: int, at: float, filters: str) -> tuple[int, int]:
+def _filtered_size(path: str, revision, at: float, filters: str) -> tuple[int, int]:
     r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{at:.3f}", *video_input(path, probe(path)), "-frames:v", "1", "-vf", filters,
                         "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True)
     m = re.match(rb"P[56]\s+(\d+)\s+(\d+)\s", r.stdout)

@@ -312,7 +312,7 @@ def original_aac(n, *, cancel=None):
             or len(timeline.sound_runs(n)) != 1
             or any(c.get("j_cut") or c.get("l_cut") or c.get("link") for c in n["video"])
             or any(a["out"] != b["in"] for a, b in zip(n["video"], n["video"][1:]))
-            or any(o["kind"] != "text" for o in n["overlays"])):
+            or any(o["kind"] == "waveform" or (o["kind"] == "media" and not o["mute"]) for o in n["overlays"])):
         return None
     clip = n["video"][0]
     if (clip["kind"] != "clip" or clip["mute"] or clip["gain"] or clip["in"] or clip["speed"] != 1
@@ -380,7 +380,7 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
         if o["kind"] == "media" and not o["mute"] and not o["still"]:
             need = round((o["end"] - o["start"]) * RATE)
             x = fit(decode(o["path"], o["in"], o["end"] - o["start"], cancel=cancel), need) * gain(o["gain"])
-            ramp(x, max(click, round(o["fade"] * RATE)), max(click, round(o["fade"] * RATE)))
+            ramp(x, *(max(click, round(sec * RATE)) for sec in timeline.overlay_fades(o)))
             place(other, x, round(o["start"] * RATE))
     tracks = []
     for a in n["audio"]:

@@ -36,6 +36,8 @@ Give a video, held frame, image or sequence clip `"camera": {"from": [x, y, zoom
 
 ## Overlays and audio
 
+A layer’s `fade` is either seconds at each edge or `[in,out]` in seconds. For example `[0.3,0]` fades in and stays visible through the end. An audio track uses separate `fade_in` and `fade_out` values.
+
 For text, use `{"text":"Outdoors","position":"top-left","size":0.055,"start":0,"end":3}`. Choose top, center, bottom, top-left, top-right, bottom-left, bottom-right, or a centre point [x,y] from 0 to 1. Corners preserve a margin across formats. Use `"last":2` instead of start and end for the last two seconds. Size is 0.01 to 0.4 of the short edge. Pixel sizes such as 36 are converted to a fraction for later exports. Options include bold, color (#RRGGBB), background (#RRGGBBAA), opacity and fade. Use `add_text` in `edit_video` to append one or several without rewriting the timeline.
 
 Graphics you render with code go on the video track or in an overlay as a numbered PNG or WebP `"sequence"`. [graphics.md](graphics.md) covers frame naming, rates, transparency, moving and resizing an overlay, loops, speed, drawing above the captions and reading positions off a grid.

@@ -24,11 +24,11 @@ class Catalog(IsolatedTestCase):
                 listed = {t.name for t in (await client.list_tools()).tools}
                 self.assertEqual(listed - contract.OPTIONAL,
                                  {"prepare_edit", "edit_video", "deliver_versions", "diff_video", "check_video",
-                                  "frames", "review", "app", "export", "remember", "framx_app_action"})
+                                  "frames", "review", "app", "framx_app_action"})
                 lookup = await client.call_tool("creative_tools", {"tool": "list"})
                 catalog = json.loads(lookup.content[0].text)
                 self.assertEqual(set(catalog["listed"]), listed - {"framx_app_action"})
-                self.assertIn("render", catalog["on_demand"])
+                self.assertTrue({"export", "remember", "render"} <= set(catalog["on_demand"]))
                 definition = await client.call_tool("creative_tools", {"tool": "render"})
                 schema = json.loads(definition.content[0].text)["inputSchema"]
                 self.assertFalse(schema["additionalProperties"])
@@ -74,6 +74,13 @@ class Catalog(IsolatedTestCase):
         self.assertEqual(response["structuredContent"]["preview_frames"], data["structuredContent"]["preview_frames"])
         self.assertEqual(len(response["content"]), 1)
         self.assertFalse(Path(job["output"]).exists())
+
+    def test_named_cli_call_can_validate_hidden_results_without_expanding_chat(self):
+        result = self.run_cli("call", "profile", check=True)
+        self.assertNotIn("not listed by server", result.stderr)
+        self.assertTrue(json.loads(result.stdout)["content"])
+        self.assertIsNone(server.CLI_TOOL.get())
+        self.assertIn("profile", server.mcp.describe()["on_demand"])
 
     def test_disabled_and_app_only_tools_are_unavailable_even_in_full_mode(self):
         env = {**os.environ, "FRAMX_DISABLED_TOOLS": "forget,render,media", "FRAMX_MCP_FULL": "1"}
