@@ -276,7 +276,8 @@ def static(without=()) -> dict:
     tools.sort(key=lambda x: -x["chars"])
     names = {t["name"] for t in tools}
     if unknown := [n for n in without if n not in names]:
-        raise ValueError(f"not framx tools: {', '.join(unknown)} (they are {', '.join(sorted(names))})")
+        raise ValueError(f"Outside the advertised catalog: {', '.join(unknown)}. "
+                         "Use FRAMX_MCP_FULL=1 framx usage --static to include on-demand tools.")
     kept = [t for t in tools if t["name"] not in without]
     n = len(mcp.instructions or "")
     files = skill.bundle("claude", plugin=True)

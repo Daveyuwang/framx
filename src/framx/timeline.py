@@ -55,6 +55,11 @@ ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse"
 SEQUENCE_KEYS = frozenset(("pattern", "start_number", "count", "fps"))
 
 
+def picture_fit(value):
+    """Accept overlay sizing names on shots. Save the canonical shot geometry."""
+    return "crop" if value == "cover" else "pad" if value == "contain" else value
+
+
 class DurationConflict(ValueError):
     """Raised when a clip's alternative is shorter than the slot it would fill."""
 
@@ -265,7 +270,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
         kinetic.design(alt["motion"], alt.get("background", kinetic.BACKGROUND), what)
     if alt.get("story") is not None:
         _story_text(alt["story"], f"{what}: story")
-    if alt.get("fit") is not None and alt["fit"] not in FITS:
+    if alt.get("fit") is not None and picture_fit(alt["fit"]) not in FITS:
         raise ValueError(f"{what}: fit {alt['fit']!r}: give one of {', '.join(FITS)}")
     if alt.get("focus") is not None:
         foc = alt["focus"]
@@ -295,7 +300,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
         if alt.get("focus") is not None:
             raise ValueError(f"{what}: camera places the window itself: give its centre in from and to as [x, y, zoom] "
                              'and leave out "focus"')
-        if alt.get("fit") not in (None, "crop"):
+        if picture_fit(alt.get("fit")) not in (None, "crop"):
             raise ValueError(f'{what}: camera fills the frame with its window: leave out "fit" or give "crop"')
         _validate_camera_struct(alt["camera"], what, fps)
     if alt.get("look") is not None:
@@ -974,7 +979,7 @@ def normalize(tl: dict) -> dict:
         if "motion" in c and (not c.get("title") or any(k in c for k in ("source", "image", "sequence", "color", "colour"))):
             raise ValueError(f"{what}: motion belongs to a title card.")
         cam = c.get("camera")  # a camera's window fills the frame: the timeline's fit and focus are not for it
-        out = {"fit": c.get("fit") or (None if cam is not None else tl.get("fit")) or "crop",
+        out = {"fit": picture_fit(c.get("fit") or (None if cam is not None else tl.get("fit")) or "crop"),
                "focus": c.get("focus") or (None if cam is not None else tl.get("focus")) or "auto",
                "zoom": c.get("zoom"), "look": c.get("look"), "filters": _picture_filters(c, what),
                "gain": 0.0, "mute": True}

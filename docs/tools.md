@@ -10,7 +10,7 @@
 framx edit-video cut.mp4 --video talk.mp4 --cuts '[[0,3.36]]' --json
 ```
 
-Add `--captions` to transcribe and caption the selection. Use `--max-duration` for seconds or [`--max-bytes`](agent-workflow.md#fit-a-file-limit) for the size of the movie. Use `--check full` for local editorial checks. With `--dry-run`, framx only plans the edit. Use [sentence numbers](agent-workflow.md#choose-a-specific-take) for repeated lines, [word numbers](agent-workflow.md#cut-out-a-take-or-a-word) with `--remove` to cut out one occurrence, [motion titles](timelines.md#motion-titles) for an original opening, or [draft frames](agent-workflow.md#deliver-several-sizes) to choose framing before export. For more control over selection, use the individual steps below.
+Add `--captions` to transcribe and caption the selection. Use `--max-duration` for seconds or [`--max-bytes`](agent-workflow.md#fit-a-file-limit) for the size of the movie. Use `--check full` for local editorial checks. With `--dry-run`, framx plans the edit. Add `--at 0 --at 2.5 --sheet preview.jpg` to see two proposed frames without exporting. Use `--preview-times '[0,2.5]'` or MCP `preview_times=[0,2.5]` for the same selection. Use up to six times within the edit. Omit `--dry-run` for frames from the actual export. Shot sizing accepts `cover` for `crop` and `contain` for `pad`. Set `--loudness false` to keep the level, or give a target between −40 and −5 LUFS. Use [sentence numbers](agent-workflow.md#choose-a-specific-take) for repeated lines, [word numbers](agent-workflow.md#cut-out-a-take-or-a-word) with `--remove` to cut out one occurrence, [motion titles](timelines.md#motion-titles) for an original opening, or [draft frames](agent-workflow.md#deliver-several-sizes) to choose framing before export. For more control over selection, use the individual steps below.
 
 ## Cut a recording from the terminal
 
@@ -189,6 +189,22 @@ Exit 0 means comparison completed without rules or all rules passed. Exit 1 mean
 
 Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference needs a neighbouring change on the same channel or evidence of a clean gain adjustment. After a trim changes AAC frame boundaries, small differences need support over 200 ms. Large changes still count in a single block. Short, subtle changes can escape these checks. A consistent, distinctive delay of up to half a second can be reported separately. Brief codec differences can still produce extra findings. Small edits can escape the RGB grid. Timing changes in the middle of a clip, repeated scenes, independent stems and mixed frame rates can require a full watch. A protected mix cannot establish that a particular title changed. Inspect the title separately and run `framx check` for technical issues.
 
+## Choose a tool
+
+Chat clients initially see `prepare_edit`, `edit_video`, `deliver_versions`, `diff_video`, `check_video`, `frames`, `review`, `app`, `export` and `remember`. A configured generator adds `generate`. The review card has a private action. Additional tools remain callable by name through MCP `tools/call`. To list them at startup, set `FRAMX_MCP_FULL=1` in the server environment and reconnect. `FRAMX_DISABLED_TOOLS` blocks registration and execution in either mode. The editor's private agent sessions use the extended catalog for in-place renders and review history.
+
+If your chat client only calls advertised tools, use the same MCP arguments in a terminal. `framx call` reads help and flags from the registered tool signature. JSON objects can come from the command line, a file or standard input with `-`. Media blocks point to private temporary files. Paths must be absolute.
+
+```bash
+framx tools
+framx tools render
+framx call prepare_edit --help
+framx call prepare_edit --video "$PWD/talk.mp4" --mode shots --no-pictures
+framx call edit_video --video "$PWD/talk.mp4" --output "$PWD/cut.mp4" --preview-times '[0,1]' --dry-run
+```
+
+The shorter human commands such as `framx edit-video cut.mp4 --video talk.mp4` also accept relative paths. They save editing sidecars by default. `framx call edit_video` uses the chat default of SRT for captioned movies.
+
 ## Tool reference
 
 The first column gives the MCP name. Prefix entries in the CLI column with `framx`. MCP calls take absolute file paths.
@@ -270,7 +286,7 @@ framx usage --log run.jsonl
 For each tool call, the MCP server adds one line to `usage.jsonl` in framx's data folder (`~/Library/Application Support/framx`, or `FRAMX_DATA`). The line holds the tool, the client and the client's id for the call, how long the call took, the stages it reported, and how many characters and pictures it sent back. Arguments are kept as sizes: numbers and switches as given, the `video`, `output` and `path` arguments as the paths given, and anything else as its length. Prompts, transcripts, scripts, queries, caption text and pictures are not written. The file stays on this Mac. Set `FRAMX_USAGE_LOG=0` to stop recording.
 
 - `framx usage` summarizes the log by tool: calls, errors, wall time, the slowest stages, and an estimate of the tokens sent back (text characters / 3, and ceil(w/28) × ceil(h/28) + 39 per picture, as Sonnet 5.5 reads pictures). `--since DAYS` keeps the recent calls, and `--run ID` the calls of a server started with `FRAMX_RUN=ID`.
-- `--static` lists each tool definition as Claude Code sends it to the API, in characters and estimated tokens, with the instructions and the skill. It flags text past Claude Code's limits: 4,096 characters of instructions, and of a tool description when tools load upfront, or 16,384 through tool search. `--without a,b` gives the total with those tools hidden, as `FRAMX_DISABLED_TOOLS=a,b` hides them. The rows count every tool even when this shell sets `FRAMX_DISABLED_TOOLS`, and a line names the tools it hides.
+- `--static` lists each tool definition as Claude Code sends it to the API, in characters and estimated tokens, with the instructions and the skill. It flags text past Claude Code's limits: 4,096 characters of instructions, and of a tool description when tools load upfront, or 16,384 through tool search. `--without a,b` gives the total with those tools hidden, as `FRAMX_DISABLED_TOOLS=a,b` hides them. The rows count the chosen catalog even when this shell sets `FRAMX_DISABLED_TOOLS`, and a line names the tools it hides.
 - `--log FILE` reads a Claude Code stream-json log (`claude -p --output-format stream-json --verbose`): its API calls, input tokens and price at list prices. It splits what each call adds to the context between the agent's own output and the tool results, to show which tool's results later calls read again and what that cost. It separates the model's time from the tools' time, and adds framx's own time for the calls found in `usage.jsonl`.
 - `--json` prints any of them as JSON.
 

@@ -4,8 +4,10 @@ Claude Code 2.1.311 cuts MCP server instructions at 4,096 characters, and each t
 load upfront (16,384 through tool search). A parameter's description arrives whole, so render's timeline grammar
 lives in its timeline parameter.
 """
+import argparse
 import asyncio
 import json
+import os
 from unittest import mock
 
 from mcp import Client
@@ -47,11 +49,28 @@ RENDER_044 = 12_971  # render's part of them
 
 class TestFootprint(IsolatedTestCase):
 
+    @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
     def listed(self):
         async def run():
             async with Client(server.mcp) as client:
                 return (await client.list_tools()).tools
         return [t for t in asyncio.run(run()) if ((t.meta or {}).get("ui") or {}).get("visibility") != ["app"]]
+
+    def test_core_flags_and_mcp_have_one_parameter_registry(self):
+        from framx import contract, tool_call
+        for tool in self.listed():
+            if tool.name not in contract.CORE | {"generate"}:
+                continue
+            registered = server.mcp.describe(tool.name)
+            self.assertEqual(registered["inputSchema"], tool.input_schema)
+            parser = tool_call.flags(registered)
+            args = {a.dest: a for a in parser._actions if a.dest != "help"}
+            self.assertEqual(set(args), set(tool.input_schema["properties"]))
+            self.assertEqual({k for k, a in args.items() if a.required}, set(tool.input_schema.get("required", [])))
+            for name, action in args.items():
+                self.assertIn("--" + name.replace("_", "-"), action.option_strings)
+                self.assertEqual(action.help, tool.input_schema["properties"][name].get("description", ""))
+                self.assertEqual(action.default, argparse.SUPPRESS)
 
     def test_instructions_fit_with_a_long_ffmpeg_path_and_the_generator_line(self):
         path = "/" + "f" * 119

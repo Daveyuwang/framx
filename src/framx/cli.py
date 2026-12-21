@@ -5,7 +5,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import __version__, edit
+from . import __version__, contract, edit
 
 
 def progress(frac: float, msg: str):
@@ -38,25 +38,45 @@ def _argument(raw, name):
     return data
 
 
+def _option(field):
+    from typing import get_args
+
+    def parse(value):
+        try:
+            return contract.valid_option(field, value)
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(str(error)) from None
+
+    return {"type": parse, "choices": get_args(contract.EDIT_OPTIONS[field])}
+
+
+def _preview_times(group):
+    options = group.add_mutually_exclusive_group()
+    options.add_argument("--at", dest="preview_times", action="append", type=edit.secs, metavar="SEC",
+                         help="preview one output time, up to six. With --dry-run, render only these frames")
+    options.add_argument("--preview-times", "--preview_times", type=cut_list, metavar="JSON",
+                         help="same as repeated --at, e.g. '[0,2.5,5]'")
+
+
 def _edit_commands(sub):
     versions = sub.add_parser("deliver-versions", help="reframe a video or saved edit at several sizes and verify the mix")
     versions.add_argument("video", help="video file or saved framx movie")
     versions.add_argument("directory", help="new delivery folder")
     versions.add_argument("--version", help="pin a version from prepare-edit, required for --layouts")
     versions.add_argument("--size", dest="sizes", action="append", required=True, help="repeat for 9:16, 4:5, 1:1, 16:9 or WIDTHxHEIGHT")
-    versions.add_argument("--fit", choices=["blur", "pad", "crop", "auto"], default="auto")
+    versions.add_argument("--fit", **_option("fit"), default="auto")
     versions.add_argument("--max-bytes", type=int, help="hard byte limit for each movie, excluding sidecars")
     versions.add_argument("--layouts", help="per-size shot and overlay framing as JSON or a file")
     versions.add_argument("--preview", "--sheet", type=Path,
                           help="new JPEG or auto for draft frames (--dry-run --at) or final frames (--sidecars none)")
-    versions.add_argument("--at", dest="preview_times", action="append", type=float, help="choose 1 to 6 times in seconds for the comparison sheet or draft, at most 20 cells across sizes")
-    versions.add_argument("--check", choices=["auto", "media", "full"], default="auto",
+    _preview_times(versions)
+    versions.add_argument("--check", **_option("check"), default="auto",
                           help="auto verifies streams and mix, reads written captions per size. Full adds editorial checks")
     versions.add_argument("--dry-run", action="store_true", help="plan every layout without creating the delivery folder")
     versions.add_argument("--json", action="store_true", help="machine-readable result")
     prep = sub.add_parser("prepare-edit", help="read passages, shots or the editable timeline of a delivery")
     prep.add_argument("video")
-    prep.add_argument("--mode", choices=["auto", "speech", "shots", "timeline"], default="auto")
+    prep.add_argument("--mode", **_option("mode"), default="auto")
     prep.add_argument("--query", default="", help="speech with context, or shot tags and on-screen text")
     prep.add_argument("--words", action="store_true", help="include stable word numbers and times for speech")
     prep.add_argument("--marks", help='saved version and up to 8 frame notes as JSON or a file, e.g. {"version":"…","frames":[{"frame":15,"point":[0.2,0.4]}]}')
@@ -86,9 +106,9 @@ def _edit_commands(sub):
     edit_group.add_argument("--fps", help='output frame rate, e.g. 24, 30000/1001, or source to keep the input rate')
     timing.add_argument("--speed", metavar="N", type=float, help="playback rate, 0.1 to 10")
     timing.add_argument("--retime-to", metavar="SEC", type=float, help="fit total duration to nearest frame")
-    edit_group.add_argument("--direction", choices=("reverse", "pingpong"), help="play selected shots backwards or forward then back once")
+    edit_group.add_argument("--direction", **_option("direction"), help="play selected shots backwards or forward then back once")
     edit_group.add_argument("--mute", action="store_true", help="video without an audio track")
-    edit_group.add_argument("--music-bed", choices=("start", "end"), help="continuous source music under cuts")
+    edit_group.add_argument("--music-bed", **_option("music_bed"), help="continuous source music under cuts")
     edit_group.add_argument("--flatten", action="store_true", help="discard tracks on purpose. Omit for compression or resizing")
 
     project = make.add_argument_group("Build or revise a timeline")
@@ -105,7 +125,7 @@ def _edit_commands(sub):
     picture = make.add_argument_group("Picture and text")
     picture.add_argument("--region", metavar="JSON", help="crop [left,top,width,height] in fractions or active for black bars")
     picture.add_argument("--size", metavar="SIZE", help="WxH, source, 9:16, 16:9, 4:5 or 1:1")
-    picture.add_argument("--fit", choices=["crop", "pad", "blur", "auto"], help="auto extends plain edges or softens the background")
+    picture.add_argument("--fit", **_option("fit"), help="auto extends plain edges or softens the background")
     picture.add_argument("--layout", metavar="JSON", help='per shot, e.g. {"video":{"0":{"focus":[0.7,0.5]}}}')
     picture.add_argument("--add-text", metavar="JSON", help='{"text":"Go","position":"top-left","end":3}, '
                          '{"text":"Fin","shot":"last"} or a list')
@@ -116,11 +136,14 @@ def _edit_commands(sub):
     output = make.add_argument_group("Delivery")
     output.add_argument("--max-bytes", metavar="N", type=int, help="compress with --video FILE --max-bytes N alone. Keep size, rate and available tracks")
     output.add_argument("--max-duration", metavar="SEC", type=float, help="duration limit, never speeds up")
+    output.add_argument("--loudness", type=lambda s: False if s.lower() in ("false", "off") else float(s),
+                        metavar="LUFS", help="false to preserve levels or a target from -40 to -5 LUFS")
     for cmd in (output, versions):
-        cmd.add_argument("--sidecars", choices=("all", "srt", "none"), default="all",
+        cmd.add_argument("--sidecars", **_option("sidecars"), default="all",
                          help="editing files (default), subtitles or movies only")
-    output.add_argument("--dry-run", action="store_true", help="plan without writing")
-    output.add_argument("--check", choices=["auto", "media", "full"], default="auto",
+    output.add_argument("--dry-run", action="store_true", help="plan without exporting a movie")
+    _preview_times(output)
+    output.add_argument("--check", **_option("check"), default="auto",
                         help="auto decodes streams, reads written cues and adds full checks for speech edits and mixes")
     for cmd in (prep, output, versions):
         cmd.add_argument("--progress", action=argparse.BooleanOptionalAction, default=None,
@@ -143,6 +166,7 @@ def _edit_progress(a):
 def _edit_command(a):
     from . import delivery, headless, verify
     report = _edit_progress(a)
+    selected = []
     if a.sheet and a.sheet != Path("auto") and (a.sheet.is_symlink() or a.sheet.exists() or a.sheet.suffix.lower() not in (".jpg", ".jpeg")):
         raise ValueError("--sheet needs a new .jpg file. Use --sheet auto for a unique path.")
     if a.listen and a.listen != Path("auto") and (a.listen.is_symlink() or a.listen.exists() or a.listen.suffix.lower() != ".wav"):
@@ -153,8 +177,10 @@ def _edit_command(a):
         result = headless.prepare_edit(a.video, mode=a.mode, query=a.query, purpose=a.purpose, words=a.words,
                                        offset=a.offset, limit=a.limit, marks=_argument(a.marks, "marks"), report=report)
     else:
-        if a.dry_run and (a.sheet or a.listen):
-            raise ValueError("--sheet and --listen need the finished file. Leave them out for --dry-run.")
+        if a.dry_run and a.listen:
+            raise ValueError("--listen needs a finished file. Leave it out for --dry-run.")
+        if a.dry_run and a.sheet and not a.preview_times:
+            raise ValueError("Choose at least one --at SEC for a --dry-run sheet.")
         quotes = a.quotes
         if a.quote_range:
             quotes = {key: text for key, text in zip(("from", "through"), a.quote_range) if text}
@@ -166,7 +192,8 @@ def _edit_command(a):
                                      caption_style=_argument(a.caption_style, "caption-style"),
                                      sidecars=a.sidecars, size=a.size, flatten=a.flatten,
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
-                                     direction=a.direction, mute=a.mute,
+                                     direction=a.direction, mute=a.mute, loudness=a.loudness,
+                                     preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,
                                      timeline=_argument(a.timeline, "timeline"), base=a.base, version=a.version,
                                      panels=_argument(a.panels, "panels"),
@@ -175,11 +202,15 @@ def _edit_command(a):
     start = a.listen_from
     if start is None:
         start = "match" if result.get("mode") == "speech" and a.query.strip() else 0
-    for path, suffix, make in ((a.sheet, ".jpg", headless.sheet), (a.listen, ".wav", lambda r: headless.listen(r, start))):
+    sheet_path = a.sheet
+    if result.get("preview_times"):
+        sheet_path = (sheet_path or Path("auto")) if selected else None
+    for path, suffix, make in ((sheet_path, ".jpg", headless.sheet), (a.listen, ".wav", lambda r: headless.listen(r, start))):
         if not path:
             continue
         try:
-            target = delivery.save_sample(make(result), suffix, path)
+            data = selected[0] if selected and suffix == ".jpg" else make(result)
+            target = delivery.save_sample(data, suffix, path)
             if suffix == ".jpg":
                 result["sheet"] = target
             else:
@@ -283,7 +314,7 @@ def main():
     r.add_argument("output")
     r.add_argument("--no-captions", action="store_true")
     r.add_argument("--size", help='such as 1080x1920, or "source" (default: your profile, else the source size)')
-    r.add_argument("--fit", choices=["crop", "pad", "blur", "auto"], help="default: your profile, else crop")
+    r.add_argument("--fit", **_option("fit"), help="default: your profile, else crop")
     r.add_argument("--focus", nargs="+", metavar="FOCUS",
                    help='with --fit crop: "follow", or two fractions X Y (default 0.5 0.5)')
     r.add_argument("--end-card", nargs="+", metavar="LINE", help="lines of a closing title card")
@@ -426,6 +457,12 @@ def main():
     sk.add_argument("--ref", help="print one bundled reference file (timelines, graphics, captions, material, moments, headless, directing, "
                                   "review-memory)")
     sk.add_argument("--list", action="store_true", help="list files installed by --install")
+    tools = sub.add_parser("tools", help="list available MCP tools or show one exact input schema")
+    tools.add_argument("name", nargs="?", default="list")
+    call = sub.add_parser("call", help="run an MCP tool with its exact JSON arguments and return JSON")
+    call.add_argument("name")
+    call.add_argument("arguments", nargs=argparse.REMAINDER,
+                      help="JSON object, file, - for stdin, or generated flags. Use framx call NAME --help")
     mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
     mc.add_argument("--video-prompts", action="store_true", help="also expose the read-only video_prompts tool")
     mc.add_argument("--self-review", action="store_true", help="expose self_review, which sends frames to Codex or Claude Code")
@@ -438,12 +475,24 @@ def main():
     # Chat agents sometimes use the tool spelling in a terminal. Only map
     # the subcommand. Never rewrite file names, quoted text or option values.
     argv = sys.argv[1:]
-    if argv and argv[0] in ("edit_video", "prepare_edit", "deliver_versions"):
-        argv[0] = argv[0].replace("_", "-")
+    if argv and contract.command(argv[0]) in sub.choices:
+        argv[0] = contract.command(argv[0])
     a = p.parse_args(argv)
 
     try:
-        if a.cmd == "deliver-versions":
+        if a.cmd == "tools":
+            from .server import mcp
+            print(json.dumps(mcp.describe(a.name), indent=2, ensure_ascii=False))
+        elif a.cmd == "call":
+            import asyncio
+            from . import tool_call
+            args = tool_call.arguments(a.name, a.arguments, cut_list)
+            answer = asyncio.run(tool_call.invoke(a.name, args))
+            print(json.dumps(answer, ensure_ascii=False), flush=True)
+            if answer.get("isError"):
+                sys.exit(1)
+            tool_call.serve_open_page(a.name, args)
+        elif a.cmd == "deliver-versions":
             from . import delivery, versions
             if a.preview:
                 if a.preview != Path("auto") and (a.preview.suffix.lower() not in (".jpg", ".jpeg")
@@ -722,7 +771,7 @@ def main():
             serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth,
                   prompt_tool=a.video_prompts, review_tool=a.self_review)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
-        if a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app") and a.json:
+        if a.cmd == "call" or (a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app") and a.json):
             print(json.dumps({"status": "error", "command": a.cmd, "error": str(e)}, ensure_ascii=False))
             sys.exit(1)
         sys.exit(f"framx: {e}")

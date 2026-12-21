@@ -14,6 +14,8 @@ def _fraction(x):
 def _update(item, data, what, keys):
     if not isinstance(data, dict) or not data or set(data) - keys:
         raise ValueError(f"{what} only takes {', '.join(sorted(keys))}.")
+    if "fit" in data:
+        data = {**data, "fit": timeline.picture_fit(data["fit"])}
     if "region" in data:
         timeline.check_area(data["region"], f"{what} region")
     if "background" in data and (not isinstance(data["background"], str)
@@ -59,6 +61,7 @@ def _anchor_captions(tl, original, size):
 
 def adapt(request, size, fit, layout=None, *, source_size=None):
     """Materialize layout overrides into a normal editable timeline before preflight."""
+    fit = timeline.picture_fit(fit)
     if fit not in timeline.FITS:
         raise ValueError("Choose auto, blur, pad or crop.")
     tl = deepcopy(request)
@@ -107,8 +110,7 @@ def check_times(times, clock, count):
     limit = min(6, 20 // count)
     if not isinstance(times, list) or not 1 <= len(times) <= limit:
         raise ValueError(f"For {count} sizes, supply 1 to {limit} preview times in seconds.")
-    for at in times:
-        _preview_index(at, clock)
+    return [_preview_index(at, clock) for at in times]
 
 
 def _preview_index(at, clock):

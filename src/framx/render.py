@@ -2020,6 +2020,22 @@ def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, pre
     return res
 
 
+def draft_sheet(n, captioned, indices, report, cancel):
+    """Use the exact normalized plan, including profile defaults and computed caption breaks."""
+    from . import media
+
+    with tempfile.TemporaryDirectory(prefix="framx-samples-") as folder:
+        cells = []
+        fps = timeline.rate(n)
+        for i, k in enumerate(indices):
+            media.check_cancel(cancel)
+            report(.1 + .8 * i / len(indices), f"Previewing frame {k}")
+            path = Path(folder) / f"{i}.mp4"
+            _encode(n, path, captioned, True, preview_frames=(k, k + 1), cancel=cancel)
+            cells.append((str(path), 0, f"{float(k/fps):.3f} s"))
+        return media.grid(cells, cols=min(3, len(indices)), row_height=320, cancel=cancel)
+
+
 def review_settings(tl, n, captions, music):
     simple = timeline.cuts_of(n)
     card = n["video"][-1] if n["video"][-1]["kind"] == "title" else None  # an end card is a title that closes the video
@@ -2722,7 +2738,7 @@ def story_notes(req: dict | None, n: dict, *, audition_clip: int | None = None) 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=(), source_mix=None,
-                    max_duration=None, file_limit=None, require_subtitles=False) -> dict:
+                    max_duration=None, file_limit=None, require_subtitles=False, on_plan=None) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
@@ -2827,6 +2843,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
               "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
               "described": timeline.describe(n),
               "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
+    if on_plan is not None:
+        on_plan(n, captioned)
     if dry_run and (cues or n["subtitles"]):
         # Report the computed geometry, including changes made by a resize.
         top, bottom = caption_box(n, look, look["rows"])

@@ -2,6 +2,8 @@
 
 Start with `edit_video` for known edits. Absolute paths, seconds and a new output. It probes, saves the edit, decodes the movie and returns pictures. Use `sidecars="none"` for MP4 alone or `"srt"` for subtitles too.
 
+Both edit and multi-size delivery take `preview_times=[0,2]` for up to six output times. Set `dry_run=true` for a draft sheet without delivery. For optional tools see `framx tools`, then `framx call NAME --help`.
+
 ## One source or a previous MP4
 
 Pass it as `video`. A saved file reopens its tracks in a new chat. Options below are alternatives.

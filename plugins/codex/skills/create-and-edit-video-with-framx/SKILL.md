@@ -12,7 +12,7 @@ const r=await tools.mcp__framx__edit_video({video:"/a.mp4",output:"/b.mp4",cuts:
 for(const c of r.content)c.type==="image"?image(c):text(c.text)
 ```
 
-- Multiple sizes → `deliver_versions(video,directory,sizes=["9:16","1:1"],sidecars="none")`. Saved layers reflow. Default auto can stack a chart and notes. Preview with dry_run=true, preview_times=[1,5].
+- Multiple sizes → `deliver_versions(video,directory,sizes=["9:16","1:1"],sidecars="none")`. Saved layers reflow. Default auto can stack a chart and notes. Both tools preview with dry_run=true, preview_times=[1,5].
 - Revise the last MP4 as video. Use size, max_bytes, trim=[1,.5] off ends, order=[1,0], speed=2 (keeps pitch), replace_text=["Old","New"] or add_text={text:"Hi",position:"top-left",end:3}. For one shot use shot:"last".
 - Join at original levels with `timeline={fps:30,size:"1280x720",loudness:false,video:[{source:"/a.mov",in:1,out:4},{source:"/b.mov",in:0,out:3}]}`. Labels go in overlays or add_text. For split screens use panels={clips:[…],sound:0}.
 - direction="reverse" or "pingpong" (forward then back once). mute=true drops audio. retime_to sets total seconds. Keep source credits unless removal is explicit. “No text” means no added text.

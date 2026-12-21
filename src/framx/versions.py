@@ -115,6 +115,7 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     root = raw.parent.resolve() / raw.name
     if not raw.name or root.exists() or root.is_symlink():
         raise ValueError("Choose a new folder for these versions. Existing files stay untouched.")
+    fit = timeline.picture_fit(fit)
     if fit not in timeline.FITS:
         raise ValueError("Choose auto, blur, pad or crop.")
     if check not in ("auto", "media", "full"):
@@ -252,7 +253,7 @@ def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, repo
     return result
 
 
-def summary(result):
+def summary(result, *, mcp=False):
     lines = [f"{result['status']} {result['directory']}"]
     if result.get("preview_times"):
         label = "Draft frames" if result["status"] == "planned" else "Comparison times"
@@ -260,9 +261,10 @@ def summary(result):
     for r in result["versions"]:
         mix = f", audio {r['mix']}" if r.get("mix") else ""
         size = f", {r['bytes']:,} bytes" if "bytes" in r else ""
-        lines.append(f"{r['status']} {r['output']} ({r['duration']:.3f} s{size}{mix})")
+        output = delivery.chat_link(r["output"]) if mcp and r.get("version") else r["output"]
+        lines.append(f"{r['status']} {output} ({r['duration']:.3f} s{size}{mix})")
         if r.get("srt"):
-            lines.append(r["srt"])
+            lines.append(delivery.chat_link(r["srt"]) if mcp else r["srt"])
         if evidence := delivery.continuity_text(r):
             lines.append(evidence)
         if r.get("check", {}).get("scope") == "subtitles":

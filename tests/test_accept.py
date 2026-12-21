@@ -4,6 +4,8 @@ check_video and every saved report apply what the user accepted whenever they ar
 import ast
 import asyncio
 import json
+import os
+from unittest import mock
 import re
 import urllib.error
 import urllib.request
@@ -176,7 +178,8 @@ class TestAccept(IsolatedTestCase):
         # no tool call the model can make accepts anything: the tool has no argument for a decision, the other ways
         # an agent sets what the user would (remember, index_video names, fix_words, adopt) leave the problems open,
         # and only the app's handler calls checks.decide
-        tools = asyncio.run(list_tools())
+        with mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"}):
+            tools = asyncio.run(list_tools())
         self.assertEqual(set(tools["ask_to_accept"].input_schema["properties"]), {"video", "problem", "why"})
         for name, args in (("ask_to_accept", {"video": str(out), "problem": 1, "why": "x", "scope": "purpose",
                                               "state": "accepted", "decided": {"by": "editor"}}),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3 (unreleased)
+
+- Edit from chat with `prepare_edit`, `edit_video` and `deliver_versions`. Use an earlier MP4 to reopen the project. Inspect draft frames at specific times and compare decoded pictures, sound and subtitles after delivery.
+- Open the sample cut, browse shots, select speech, leave a frame note, compare versions and hand off to an assistant in the editor.
+- MCP advertises ten editing tools by default. [Find more tools](docs/tools.md#choose-a-tool) and use the same arguments in the terminal.
+
 ## 0.9.2 (2026-12-14)
 
 - In **New clip**, choose **Self-review the first cut** to check a short visual edit against your original request. The first cut stays available while the check runs. Open **Assistant → Compare cuts** to decide whether to use a suggestion.

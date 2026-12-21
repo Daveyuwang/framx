@@ -1,6 +1,6 @@
 # From a chat request to a file
 
-Use the MCP tool names below or run the corresponding shell commands. Use a fresh local path. In the examples, replace /work with the actual folder.
+Use the MCP tool names below or run the corresponding shell commands. For on-demand tools use `framx tools`, `framx tools NAME`, then `framx call NAME JSON` or `framx call NAME --help`. Direct MCP tools/call also works. Use a fresh local path. In the examples, replace /work with the actual folder.
 
 Use [moments](moments.md) to find footage and [captions](captions.md) to retime text. To remove black bars use `region="active"` or `--region active`. This samples the selection and moves a detected fixed corner mark from the bars to an editable upper-right layer. Inspect the crop and the placement. After automatic bar removal, fit="auto" fills a close aspect match by trimming up to 1% per edge. Use fit="pad" to keep the entire detected area. A manual crop matching all four matte edges on a single video also retains a detected mark outside the crop. A close-up uses the requested region. Check both top corners if adding a title. If the margins vary, inspect the source before making a timeline. For a reusable title or shot, see [graphics](graphics.md) and [media permissions](material.md).
 

@@ -572,12 +572,14 @@ def _with_text(request, text):
 def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=None, quotes=None, selection=None,
                remove=None, timeline=None, panels=None, base=None, version=None,
                replace=None, replace_text=None, add_text=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
-               size=None, fit=None, purpose=None, direction=None, mute=False,
+               size=None, fit=None, purpose=None, direction=None, mute=False, loudness=None,
                max_duration=None, max_bytes=None, speed=None, retime_to=None, fps=None, dry_run=False, check="auto", sidecars="all",
-               report=lambda frac, msg: None, cancel=None):
+               preview_times=None, preview=None, report=lambda frac, msg: None, cancel=None):
     """One call for selection, render, verification and a durable editor handoff."""
     from . import verify
+    from .timeline import picture_fit
     media.check_cancel(cancel)
+    fit = picture_fit(fit)
     out = delivery.destination(output)
     delivery.check_sidecars(sidecars)
     if check not in ("auto", "media", "full"):
@@ -587,6 +589,11 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     for name, val in (("max_duration", max_duration), ("retime_to", retime_to), ("speed", speed)):
         if val is not None and (type(val) not in (int, float) or not math.isfinite(val) or val <= 0):
             raise ValueError(f"{name} must be a positive number.")
+    if loudness is not None:
+        if loudness is not False and (type(loudness) not in (int, float) or not -40 <= loudness <= -5):
+            raise ValueError("Use loudness=false for original levels or a target between -40 and -5 LUFS.")
+        if mute and loudness is not False:
+            raise ValueError("Remove loudness or mute. Silent video has no mix to adjust.")
     if type(mute) is not bool or direction not in (None, "reverse", "pingpong"):
         raise ValueError("Use mute=true for silence. Direction is reverse or pingpong.")
     if direction or mute:
@@ -686,7 +693,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     # A fresh chat often knows only the movie's filename. Prefer its original
     # sources whenever every independent track can be carried forward safely.
     if (video and not flatten and (direction or mute or size or arrange or fps is not None or fit or add_text or subtitles or caption_style is not None
-                                   or layout or max_bytes or recutting or replace_text is not None)
+                                   or layout or max_bytes or recutting or replace_text is not None or loudness is not None)
             and not source_only and (saved_quote or (not captions and render.has_edit(src)))):
         try:
             record = _saved(src, version)
@@ -785,7 +792,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if previous and size == "source" and timeline is None:
         size = "%dx%d" % tuple(previous[1]["timeline"]["size"])
     fps = _output_rate(fps, request, info, previous, speed if video else None, max_bytes, direction=direction)
-    overrides = {"captions": captions, "size": SIZES.get(size, size), "fit": fit, "purpose": purpose, "fps": fps}
+    overrides = {"captions": captions, "size": SIZES.get(size, size), "fit": fit, "purpose": purpose, "fps": fps,
+                 "loudness": loudness}
     request = {**request, **{k: v for k, v in overrides.items() if v is not None}}
     margins = {}
     if region is not None:
@@ -838,7 +846,16 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         from . import sound
         from .timeline import normalize
         source_mix = sound.original_aac(normalize(request), cancel=cancel)
+    frames, drafts = [], []
+
+    def sample_plan(clock, captioned):
+        from . import framing
+        frames.extend(framing.check_times(preview_times, clock, 1))
+        if dry_run:
+            drafts.append(render.draft_sheet(clock, captioned, frames, report, cancel))
+
     result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
+                                  on_plan=sample_plan if preview_times is not None else None,
                                   source_mix=source_mix, require_subtitles=subtitles is not None,
                                   guard=guard, sidecars=sidecars, report=report, cancel=cancel, max_duration=max_duration, max_bytes=max_bytes)
     if replace_text is not None:
@@ -887,6 +904,23 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         result["speed"] = request["video"][0].get("speed", 1.0)
         if retime_to is not None:
             result["retime_to"] = retime_to
+    if preview_times is not None:
+        result.update(preview_times=preview_times, preview_frames=frames)
+        if not dry_run:
+            result["frame_times"] = preview_times
+        # The saved movie is already delivered. A sheet error cannot unpublish it.
+        try:
+            media.check_cancel(cancel)
+            image = drafts[0] if dry_run else sheet(result, cancel)
+            if preview is None:
+                result["sheet"] = delivery.save_sample(image, ".jpg")
+            else:
+                preview(image)
+        except (RuntimeError, ValueError, OSError) as ex:
+            media.check_cancel(cancel)
+            if dry_run:
+                raise
+            result.setdefault("preview_errors", []).append(str(ex))
     return result
 
 
@@ -991,9 +1025,15 @@ def summary(result, *, mcp=False):
             lines.append(result["hint"])
     else:
         w, h = result["size"]
-        lines = [f"{result['status']} {result['output']} ({result['duration']:.3f} s, {w}x{h})"]
+        output = result["output"]
+        if mcp and result.get("version"):
+            output = delivery.chat_link(output)
+        lines = [f"{result['status']} {output} ({result['duration']:.3f} s, {w}x{h})"]
         if editable := result.get("editable"):
             lines.append(_next_edit(result) if mcp else _reopen_text(editable))
+        if times := result.get("preview_times"):
+            kind = "Draft" if result["status"] == "planned" else "Export"
+            lines.append(f"{kind} frames at " + ", ".join(f"{t:g}" for t in times) + " s.")
         for layout in result.get("motion_layout", [])[:8]:
             rows = [f"{r['text']} ({r['font_px']} px)" for r in layout["rows"]]
             lines.append(f"Title {layout['slot']} ({layout['style']}), top to bottom\n" + "\n".join(rows))
@@ -1044,7 +1084,7 @@ def summary(result, *, mcp=False):
         if result.get("version"):
             lines.append(f"version {result['version']}")
             if result.get("srt"):
-                lines.append(result["srt"])
+                lines.append(delivery.chat_link(result["srt"]) if mcp else result["srt"])
             audio = result.get("audio") or {}
             if audio.get("loudness") is not None and audio.get("peak") is not None:
                 if result.get("same_audio_packets"):

@@ -222,6 +222,7 @@ class TestMCPProtocol(IsolatedTestCase):
         page = subprocess.check_output([sys.executable, "-m", "framx", "app", "--page", "settings/appearance", "--inspect"], text=True)
         self.assertEqual(json.loads(page), {"appearance": "light"})
 
+    @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
     def test_every_tool_is_also_a_framx_command(self):
         async def run():
             async with Client(server.mcp) as client:
@@ -246,6 +247,7 @@ class TestMCPProtocol(IsolatedTestCase):
         ask.assert_called_once_with(str(own), 2, "the pause reads better")
         printed.assert_called_once_with("asked the user")
 
+    @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
     def test_render_discovery_explains_overlay_box_units(self):
         async def run():
             async with Client(server.mcp) as client:
@@ -491,6 +493,7 @@ class TestMCPProtocol(IsolatedTestCase):
             asyncio.run(run())
             transcribe.assert_called_once()
 
+    @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
     def test_learn_rules_discovery_preview_save_and_reuse(self):
         for i in range(2):
             fb.log(dict(output=f"/tmp/clip{i}.mp4", source=f"/tmp/input{i}.mov", purpose="LinkedIn",
@@ -536,6 +539,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("profile", names)
                 rpc = client.session._dispatcher.send_raw_request
                 for name, args in (("settings", {"access": "full"}), ("render", {"output": str(clip)}),
+                                   ("export", {"video": str(clip)}), ("narrate", {}),
                                    ("edit_video", {"output": str(clip)}),
                                    ("learn_rules", {"purpose": "YouTube", "save": True}),
                                    ("framx_app_action", {"action": "forget", "id": rule["id"]})):

@@ -137,6 +137,7 @@ class TestUsageLog(IsolatedTestCase):
         self.assertEqual(row["args"]["video"], str(self.root / "missing.mp4"))
 
 
+@mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
 class TestStatic(IsolatedTestCase):
 
     def test_static_sizes_are_the_tool_list_a_client_receives(self):
@@ -266,7 +267,7 @@ class TestAttribute(IsolatedTestCase):
         run = lambda *args: subprocess.run([sys.executable, "-m", "framx", "usage", *args], capture_output=True, text=True,
                                            check=True).stdout
         self.assertEqual(json.loads(run("--log", str(log), "--json")), json.loads(json.dumps(usage.attribute(log))))
-        s = json.loads(run("--static", "--without", "render,remember", "--json"))
+        s = json.loads(run("--static", "--without", "frames,remember", "--json"))
         sizes = {t["name"]: t["chars"] for t in s["tools"]}
-        self.assertEqual(s["without"]["chars"], s["total"]["chars"] - sizes["render"] - sizes["remember"])
+        self.assertEqual(s["without"]["chars"], s["total"]["chars"] - sizes["frames"] - sizes["remember"])
         self.assertIn("no tool calls recorded", run())

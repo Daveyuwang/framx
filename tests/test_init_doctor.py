@@ -663,7 +663,7 @@ class TestInit(IsolatedTestCase):
         r = doctor.run()
         by = {c["name"]: c for c in r["checks"]}
         self.assertTrue(by["MCP server"]["ok"], by["MCP server"])
-        self.assertRegex(by["MCP server"]["detail"], r"answered with (30|31) tools")
+        self.assertRegex(by["MCP server"]["detail"], r"answered with (11|12) tools")
         self.assertIn("prepare_edit and edit_video", by["MCP server"]["detail"])
         self.assertEqual(r["chat_editing"]["available"], ["prepare_edit", "edit_video", "deliver_versions"])
         self.assertEqual(r["chat_editing"]["missing"], [])

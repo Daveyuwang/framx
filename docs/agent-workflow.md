@@ -10,7 +10,7 @@ Stay in the conversation where the brief and files already live. Your agent choo
 
 Attach an accessible local path. After [connecting](setup.md#connect-an-agent), open a new session. A host can choose the task skill by name. Use `$framx` in Codex to specify it explicitly. The examples below use `framx` on PATH. In a source checkout prefix each command with `uv run`. Use a fresh output name each time.
 
-The CLI accepts both spellings for `edit-video`, `prepare-edit` and `deliver-versions`. You can use the underscores from the chat tools in those command names.
+Use [`framx call NAME`](tools.md#choose-a-tool) with the exact MCP arguments or run a short command such as `framx edit-video`. Command names accept the tool spelling too. Preview one to six output times with `preview_times=[0,2]` or `--at 0 --at 2`. With `dry_run=true`, only those frames render.
 
 In chat, `edit_video` returns the movie and a matching SRT when it has subtitles. For the movie alone pass `sidecars="none"`. Use `sidecars="all"` to include word timings. The Python and command-line defaults still include word timings.
 

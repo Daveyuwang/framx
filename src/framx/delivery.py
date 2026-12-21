@@ -8,8 +8,17 @@ import shlex
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory, mkdtemp
+from urllib.parse import quote
 
 from . import capcheck, checks, feedback, file_size, media, render, revision, saved_comparison, timeline
+
+
+def chat_link(path):
+    """Ready-to-copy local link. The structured result keeps the unescaped filesystem path."""
+    name = Path(path).name
+    label = name if all(ch.isalnum() or ch in ".-_ " for ch in name) else Path(name).suffix[1:].upper()
+    target = "".join(ch if ch.isalnum() else quote(ch) for ch in str(path))
+    return f"[{label}]({target})"
 
 
 def save_sample(data, suffix, path=None):
@@ -223,7 +232,7 @@ def _full_check(out, version, report, cancel):
 
 
 def render_edit(request, out, *, previous=None, rules=None, check="media", dry_run=False, max_duration=None, max_bytes=None,
-                guard=lambda: None, sidecars="all", source_mix=None, require_subtitles=False,
+                guard=lambda: None, sidecars="all", source_mix=None, require_subtitles=False, on_plan=None,
                 report=lambda frac, msg: None, cancel=None, by="agent"):
     out = destination(out)
     check_sidecars(sidecars)
@@ -237,7 +246,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         record = Path(folder) / "render.json"
         r = render.render_timeline(request, movie, dry_run=dry_run, private_record=record, reuse_from=previous, by=by, source_mix=source_mix,
                                    use_defaults=previous is None and by == "agent", max_duration=max_duration, file_limit=limit,
-                                   require_subtitles=require_subtitles,
+                                   require_subtitles=require_subtitles, on_plan=on_plan,
                                    report=lambda f, s: report(0.65*f, s), cancel=cancel)
         n = r["timeline"]
         spans = timeline.times(n)

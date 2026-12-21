@@ -742,6 +742,136 @@ class TestHeadless(IsolatedTestCase):
         self.assertEqual(len(paths), 4)
         self.assertEqual(len(list(self.media_dir.iterdir())), 3)
 
+    def test_single_preview_uses_the_proposed_frames_and_leaves_the_export_path_free(self):
+        import cv2
+        import numpy as np
+
+        # A selected frame on either side of a hard cut. The frame at the
+        # cut must come from the next shot even for a fractional clock.
+        request = {"size": "320x180", "fps": "30000/1001",
+                   "video": [{"color": "#bb1717", "duration": 1.001}, {"color": "#143fc1", "duration": 1.001}]}
+        args = dict(output=self.out, timeline=request, preview_times=[.995, 1.001], sidecars="none")
+        samples = []
+        for dry in [True, False]:
+            result = headless.edit_video(**args, preview=samples.append, dry_run=dry)
+            self.assertEqual(result["preview_frames"], [29, 30])
+            self.assertEqual(result["preview_times"], [.995, 1.001])
+            self.assertNotIn("sheet", result)
+            self.assertEqual(self.out.exists(), not dry)
+            self.assertEqual(len(samples), 1 if dry else 2)
+            pixels = cv2.imdecode(np.frombuffer(samples[-1], np.uint8), cv2.IMREAD_COLOR)
+            h, w = pixels.shape[:2]
+            self.assertGreater(int(pixels[h//2, w//4, 2]), 155)
+            self.assertLess(int(pixels[h//2, w//4, 0]), 60)
+            self.assertGreater(int(pixels[h//2, 3*w//4, 0]), 155)
+            self.assertLess(int(pixels[h//2, 3*w//4, 2]), 60)
+        self.assertEqual(review.record(self.out)["request"]["video"], request["video"])
+
+    def test_single_preview_rejects_invalid_times_before_rendering_or_publishing(self):
+        with mock.patch.object(render, "_encode", side_effect=AssertionError("encoded an invalid preview")):
+            for dry in (True, False):
+                for times in ([], [0]*7, [-.1], [.1, 2.0], [True], ["1"], [float("inf")], [float("nan")], 0):
+                    with self.subTest(dry=dry, times=times), self.assertRaisesRegex(ValueError, "preview"):
+                        headless.edit_video(self.out, video=self.video, cuts=[[0, 2]], fps=30, dry_run=dry,
+                                            preview_times=times, preview=lambda _: self.fail("image leaked"))
+        self.assertFalse(self.out.exists())
+
+    def test_agent_can_ask_for_a_preview_before_a_mobile_revision(self):
+        import asyncio
+        from mcp import Client
+        from framx import server
+
+        headless.edit_video(self.out, video=self.video, captions=False, sidecars="none")
+        original = self.out.read_bytes()
+        output = self.root / "Social" / "Phone.mp4"
+
+        async def run():
+            async with Client(server.mcp) as client:
+                args = {"video": str(self.out), "output": str(output), "size": "180x320", "fit": "contain",
+                        "preview_times": [0, 1.6], "dry_run": True, "sidecars": "none",
+                        "add_text": {"position": "top-left", "end": 1, "text": "Start"}}
+                draft = await client.call_tool("edit_video", args)
+                self.assertFalse(draft.is_error, draft.content[0].text)
+                self.assertEqual([item.type for item in draft.content], ["text", "image"])
+                self.assertIn("Draft frames", draft.content[0].text)
+                self.assertFalse(output.parent.exists())
+                movie = await client.call_tool("edit_video", {**args, "dry_run": False, "fit": "cover"})
+                self.assertFalse(movie.is_error, movie.content[0].text)
+                self.assertEqual([item.type for item in movie.content], ["text", "image"])
+                self.assertIn("Export frames", movie.content[0].text)
+        asyncio.run(run())
+        self.assertEqual(self.out.read_bytes(), original)
+        self.assertEqual(tuple(output.parent.iterdir()), (output,))
+        self.assertEqual(review.record(output)["timeline"]["video"][0]["fit"], "crop")
+
+    def test_cli_single_edit_supports_selected_draft_frames(self):
+        import subprocess
+        import sys
+        image = self.root / "proposal.jpg"
+        command = [sys.executable, "-m", "framx", "edit_video", str(self.out), "--video", str(self.video),
+                   "--dry-run", "--at", ".2", "--at", "2", "--sheet", str(image), "--size", "180x320",
+                   "--fit", "contain", "--json"]
+        proof = json.loads(subprocess.check_output(command, text=True))
+        self.assertFalse(self.out.exists())
+        self.assertEqual(proof["sheet"], str(image.resolve()))
+        self.assertEqual(proof["preview_times"], [.2, 2])
+        self.assertTrue(image.read_bytes().startswith(b"\xff\xd8"))
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
+    def test_chat_links_are_local_reusable_and_only_follow_a_delivery(self):
+        from urllib.parse import unquote
+        from framx import versions
+
+        out = self.root / "讨论 50% [A] (2) #1?.mp4"
+        request = {"video": str(self.video), "output": out, "subtitles": [{"start": 0, "end": 1, "text": "Ready"}]}
+        plan = headless.edit_video(**request, dry_run=True)
+        self.assertNotIn("](", headless.summary(plan, mcp=True))
+        complete = headless.edit_video(**request)
+        text = headless.summary(complete, mcp=True)
+        plain = headless.summary(complete)
+        for label, path in [("MP4", out), ("SRT", out.with_suffix(".srt"))]:
+            path = str(path.resolve())
+            target = text.split(f"[{label}](", 1)[1].split(")", 1)[0]
+            self.assertEqual(unquote(target), path)
+            self.assertTrue(target.startswith("/"))
+            self.assertFalse(set(target) & set("#[]()? "))
+            self.assertIn(path, plain)
+        result = versions.deliver_versions(out, self.root / "Team exports", ["180x320"], sidecars="none", fit="contain")
+        self.assertEqual(result["fit"], "pad")
+        self.assertIn("Team%20exports/", versions.summary(result, mcp=True))
+        self.assertNotIn("](", versions.summary(result))
+
+    def test_loudness_target_or_original_and_path_link_roundtrip(self):
+        from framx import delivery, runs
+        for value in (False, -16):
+            out = self.root / f"Save 50% ({value}) 片.mp4"
+            result = headless.edit_video(output=out, video=self.video, loudness=value, sidecars="none")
+            self.assertEqual(review.record(out)["request"]["loudness"], value)
+            self.assertEqual(runs.outcome("edit_video", headless.summary(result, mcp=True))[1][0][1]["output"],
+                             result["output"])
+            self.assertIn("%25", delivery.chat_link(out))
+        for value in (True, -4, -41, "false", float("nan")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "LUFS"):
+                headless.edit_video(self.out, video=self.video, loudness=value)
+        with self.assertRaisesRegex(ValueError, "mute"):
+            headless.edit_video(self.out, video=self.video, mute=True, loudness=-16)
+
+    def test_common_fit_names_translate_only_shot_framing(self):
+        from framx import framing, timeline
+        clip = {"source": str(self.video), "in": 0, "out": 1}
+        inset = {**clip, "box": [.4, .4, .5, .5], "start": 0, "end": 1, "fit": "cover", "mute": True}
+        params = {"size": "180x320", "fit": "contain", "video": [clip], "overlays": [inset]}
+        n = timeline.normalize(params)
+        self.assertEqual(n["video"][0]["fit"], "pad")
+        self.assertEqual(n["overlays"][0]["fit"], "cover")
+        layout = {"video": {"0": {"fit": "cover", "focus": [.6, .5]}}}
+        job = framing.adapt(params, "180x320", "contain", layout)
+        self.assertEqual(job["fit"], "pad")
+        self.assertEqual(job["video"][0]["fit"], "crop")
+        self.assertEqual(layout["video"]["0"]["fit"], "cover")
+        with self.assertRaisesRegex(ValueError, "fit"):
+            timeline.normalize({**params, "fit": "stretch"})
+
     def test_cli_audio_preview_and_dry_run(self):
         import subprocess
         import sys

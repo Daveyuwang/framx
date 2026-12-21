@@ -12,8 +12,6 @@ from pathlib import Path
 
 from . import __version__, init
 
-MIN_TOOLS = 21
-
 
 def check(name: str, ok: bool | None, detail: str, fix: str = "") -> dict:
     """ok True passes, False fails, None warns."""
@@ -139,14 +137,15 @@ def handshake(cmd: list[str], seen: dict | None = None) -> dict:
                      "make the command (or ~/.config/framx/launch and what it sources) print nothing on stdout; send "
                      "messages to stderr")
     from .mcp_tasks import disabled_tools
-    expected = {"prepare_edit", "edit_video", "deliver_versions"} - disabled_tools()
+    from .contract import CORE
+    expected = CORE - disabled_tools()
     missing = expected - (set(names_leg) & set(names_mod))
-    ok = not missing and len(names_leg) >= MIN_TOOLS and len(names_mod) >= MIN_TOOLS and max(t_leg, t_mod) < 15
+    ok = bool(expected) and not missing and max(t_leg, t_mod) < 15
     return check("MCP server", ok, f"`{' '.join(cmd)}` answered with {len(names_mod)} tools "
                  f"({v_leg} in {t_leg:.1f} s, {v_mod} in {t_mod:.1f} s)"
                  + (" (generate included)" if "generate" in names_mod else "")
                  + (" Missing " + ", ".join(sorted(missing)) if missing else
-                    " Chat editing with prepare_edit and edit_video, plus deliver_versions." if len(expected) == 3 else ""),
+                    " Chat editing with prepare_edit and edit_video, plus deliver_versions." if {"prepare_edit", "edit_video", "deliver_versions"} <= expected else ""),
                  "Check the server path and update framx to enable editing in chat." if missing else
                  "" if ok else "the server answered but with too few tools or too slowly: reinstall framx")
 

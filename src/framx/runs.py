@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 from . import agent_settings, edit, feedback
 from .agent_settings import NAMES
@@ -215,8 +216,10 @@ def outcome(tool: str, text: str) -> tuple[str, list]:
         if m:
             cuts = re.search(r"^cuts (\[.*\])$", text, re.M)
             label = {"planned": "Plan", "decoded": "Decoded", "needs_review": "Needs review", "ready": "Ready"}[m[1]]
+            link = re.fullmatch(r"\[[^\]\n]+\]\((/[^)\s]+)\)", m[2])
+            output = unquote(link[1]) if link else m[2]
             return f"{label}, {float(m[3]):.1f} s, {m[4]}", [] if m[1] == "planned" else [
-                ("clip", {"output": m[2], "id": uid(m[2]), "cuts": json.loads(cuts[1]) if cuts else None})]
+                ("clip", {"output": output, "id": uid(output), "cuts": json.loads(cuts[1]) if cuts else None})]
     if tool == "plan_cuts":
         m, n = re.search(r"^cuts: (\[.*\])$", text, re.M), re.search(r"^length: ([\d.]+) s", text, re.M)
         if m:
@@ -574,10 +577,14 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     disabled.update(t.strip() for t in os.getenv("FRAMX_DISABLED_TOOLS", "").split(",") if t.strip())
     if proposal:
         access = "restricted"  # Never grant blanket write access to a private review turn.
-        disabled.update(("render", "edit_video", "deliver_versions", "adopt", "fix_words", "feedback", "learn_rules", "remember", "forget", "ask_to_accept", "generate",
-                         "framx_app_action"))
+        disabled.update(("render", "edit_video", "deliver_versions", "adopt", "fix_words", "feedback",
+                         "learn_rules", "remember", "forget", "ask_to_accept", "generate", "export",
+                         "narrate", "framx_app_action"))
     run_env = {"FRAMX_NONINTERACTIVE": "1", "FRAMX_DISABLED_TOOLS": ",".join(sorted(disabled)),
                "FRAMX_DATA": str(feedback.data_dir().resolve()), "FRAMX_CACHE": str(edit.cache_dir().resolve())}
+    # The Studio prompts refer to specialist tools by name, including profile
+    # during a review. Disabled tools are excluded at registration and dispatch.
+    run_env["FRAMX_MCP_FULL"] = "1"
     if agent == "claude":
         cfg = {"mcpServers": {"framx": {"type": "stdio", "command": server[0], "args": server[1:],
                                        "env": run_env}}}
