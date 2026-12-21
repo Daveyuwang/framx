@@ -126,6 +126,13 @@ def state(out: str) -> dict:
             indexes[src] = index_of(src)
         return indexes[src]
 
+    def source_duration(src):
+        """A moved file can still be opened for review. Its trim bounds stay conservative."""
+        try:
+            return round(float(probe(src)["duration"]), 6)
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError):
+            return None
+
     def clip_picture(c: dict) -> list[int] | None:
         if c["kind"] not in ("clip", "sequence", "freeze", "image"):
             return None
@@ -167,6 +174,8 @@ def state(out: str) -> dict:
             clip.update(motion=dict(c["motion"]), background=c["background"])
         if c.get("filters"):
             clip["filtered"] = True
+        if c["kind"] == "clip":
+            clip["source_duration"] = source_duration(c["source"])
         if pic := clip_picture(c):
             clip["picture"] = pic
         if c.get("zoom") is not None:
@@ -224,6 +233,7 @@ def state(out: str) -> dict:
                                if a["start"] <= a["start"] + (t - a["in"]) / a["speed"] <= a["end"]]
         entry = {"i": k, "name": Path(a["source"]).name, **{key: a[key] for key in (
             "source", "start", "end", "in", "gain", "role", "loop", "fade_in", "fade_out")},
+            "speed": a["speed"], "source_duration": source_duration(a["source"]),
             "under": note["under"], "duck": a["duck"]["by"] if a["duck"] else 0, "ducks": note["ducks"],
             "wave": waves["audio"][k], "beats": place(m["beats"]) if m else [], "bars": place(m["bars"]) if m else [],
             "tempo": m["tempo"] if m else None, "parts": parts_in(m, a) if m else []}
@@ -234,10 +244,7 @@ def state(out: str) -> dict:
             raw_in = float(req_a["in"]) if req_a.get("in") is not None else float(anc.get("in", a["in"]))
             src_dur = anc.get("duration")
             if src_dur is None:
-                try:
-                    src_dur = round(float(probe(a["source"])["duration"]), 6)
-                except (OSError, RuntimeError, ValueError):
-                    src_dur = None
+                src_dur = entry["source_duration"]
             pin = ({**raw_pin, "source": anc["source"]} if raw_pin else
                    {"source": anc["source"], "at": anc["at"],
                     **({"sync": anc["sync"]} if anc.get("sync") is not None and anc["sync"] != raw_in else {}),
@@ -254,7 +261,11 @@ def state(out: str) -> dict:
     overlays = []
     req_overlays = req.get("overlays") or []
     for k, o in enumerate(n["overlays"]):
-        ov = {"i": k, **{key: o[key] for key in ("kind", "start", "end") if key in o}}
+        ov = {"i": k, **{key: o[key] for key in (
+            "kind", "start", "end", "in", "speed", "loop", "fit", "opacity", "fade", "size", "color",
+            "background", "bold", "panel_box", "above_captions", "end_offset") if key in o}}
+        if o.get("filters") or o.get("sequence"):
+            ov["filtered"] = True
         if o.get("move"):
             ov["moving"] = True
         if o["kind"] == "text":
@@ -264,6 +275,8 @@ def state(out: str) -> dict:
         else:
             ov.update(name=Path(o["path"]).name, path=o["path"], box=o["box"], still=o["still"],
                       blend=o.get("blend", "normal"))
+            if not o["still"] and not o.get("sequence"):
+                ov["source_duration"] = source_duration(o["path"])
             if k < len(req_overlays) and "region" in req_overlays[k]:
                 ov["region"] = req_overlays[k]["region"]
             if note := made_note(o["path"]):
@@ -526,6 +539,38 @@ def _is_simple_speech(video: list[dict]) -> bool:
             and bool(index_of(speech[0]["source"])))
 
 
+def _edited_overlay(rec, change):
+    i = change.get("i")
+    base = dict(rec["request"]["overlays"][int(i)]) if i is not None else {}
+    if not base:
+        if change.get("image"):
+            base["image"] = change["image"]
+        elif change.get("source"):
+            base["source"] = change["source"]
+        else:
+            base.update(text=change["text"], position="top")
+    # The client sees resolved times. Preserve a relative end or a full-length
+    # overlay across a picture edit unless its own timing was explicitly edited.
+    if i is not None:
+        prev = rec["timeline"]["overlays"][int(i)]
+        if any(change.get(k) is not None and abs(float(change[k]) - prev[k]) > 1e-6 for k in ("start", "end")):
+            if base.pop("last", None) is not None:
+                base.update(start=prev["start"], end=prev["end"])
+            for k in ("start", "end"):
+                if change.get(k) is not None:
+                    base[k] = change[k]
+        elif "end_offset" in prev:
+            base.pop("start", None)
+            base.pop("end", None)
+            base["last"] = prev["end_offset"]
+    else:
+        base.update(start=change.get("start", 0), end=change.get("end"))
+    if change.get("size") is not None:
+        base.pop("font_size", None)
+    base.update({k: change[k] for k in ("text", "position", "size", "in", "box", "blend") if change.get(k) is not None})
+    return base
+
+
 def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = None) -> dict:
     req, before = rec["request"], rec["settings"]
     video, used, origins, swaps = [], set(), [], []  # origins: the body clip each clip in video comes from
@@ -662,6 +707,8 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
         tl["audio"] = []
         for a in body["audio"]:
             base = dict(req["audio"][int(a["i"])]) if a.get("i") is not None else {"source": a["source"]}
+            if a.get("i") is None and a.get("role"):
+                base["role"] = a["role"]
             if "pin" in a:
                 if a["pin"] is None:
                     was_pinned = base.pop("pin", None) is not None
@@ -701,12 +748,7 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             raise ValueError("Subtitles must be a list of timed lines.")
         tl["subtitles"] = body["subtitles"]
     if body.get("overlays") is not None:
-        keys = ("text", "start", "end", "position", "box", "blend")
-        tl["overlays"] = [{**req["overlays"][int(o["i"])], **{k: o[k] for k in keys if o.get(k) is not None}} if o.get("i") is not None
-                          else {"image": o["image"], "start": o.get("start", 0), "end": o.get("end"), "box": o.get("box"),
-                                "blend": o.get("blend", "normal")} if o.get("image")
-                          else {"text": o["text"], "start": o.get("start", 0), "end": o.get("end"), "position": o.get("position", "top")}
-                          for o in body["overlays"]]
+        tl["overlays"] = [_edited_overlay(rec, o) for o in body["overlays"]]
     for pos in swaps:
         plan = timeline.audition_plan(
             tl, pos,

@@ -114,6 +114,7 @@ export function createViewer(context, studio) {
     board.root.hidden = !tlBody.hidden;
     [...views.children].forEach((b, i) => b.setAttribute("aria-pressed", String(!!i === tlBody.hidden)));
     if (tlBody.hidden) {
+      studio.tracks.sync();
       tlBody.replaceChildren();
       ui.timeline = deriveTimeline(server.clip, draft());
       board.draw(server.clip, draft(), ui.timeline, ui.selected);
@@ -123,6 +124,7 @@ export function createViewer(context, studio) {
     }
     const out = renderTimeline({
       container: tlBody,
+      scale: studio.tracks.scale,
       clip: server.clip,
       draft: draft(),
       live: server.live,
@@ -177,6 +179,7 @@ export function createViewer(context, studio) {
     ui.span = out.span;
     ui.timeline = out.derived;
     ui.tlDrawn = out.tlDrawn;
+    studio.tracks.sync();
     drawTimelineHead();
     drawPlayhead();
     drawPassageTimes();

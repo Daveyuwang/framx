@@ -119,6 +119,12 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 
 **Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
 
+### Trim and split on the timeline
+
+Drag a clip edge to trim or the middle to move it. V1 reorders shots. Text, subtitles and free audio use output time. For a pinned sound, choose **Keep at fixed time** first. **Snap** attracts edges to the playhead, other edits and beat markers. Hold Option to bypass it. Press S to split at a frame or the nearest boundary between words.
+
+Zoom with the slider or Cmd/Ctrl + wheel, and use **Fit** to see the entire cut. Focus a clip with Tab to nudge its start with comma or period. Add Shift for its end. Option + Left or Right moves it. One drag makes one Undo step. Escape abandons the drag.
+
 ### Review the shot order
 
 Switch **Timeline** to **Shots**. The tiles use frames from the saved movie. Click one to inspect it or play the shot. Drag it, use its arrow buttons or press Option with Left or Right to move it. Remove a shot and **Restore** it to compare orders. **Preview changes** renders the current draft with its graphics and audio.

@@ -1485,6 +1485,10 @@ def normalize(tl: dict) -> dict:
         if (o.get("text") or o.get("waveform")) and any(key in o for key in ("above_captions", "loop", "speed")):
             raise ValueError(f"{what}: above_captions, loop and speed apply to image, video and sequence overlays")
         if o.get("text"):
+            if "last" in o:
+                # The public request exposes absolute times for patching. Keep
+                # the authored end anchor on the render record for ripple edits.
+                out["end_offset"] = float(o["last"])
             pos = o.get("position", "center")
             if isinstance(pos, str):
                 pos = pos.lower().replace("_", "-").replace(" ", "-")

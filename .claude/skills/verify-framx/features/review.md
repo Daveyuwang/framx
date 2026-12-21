@@ -4,6 +4,7 @@ The app shows a rendered clip as passages of words. The user takes a passage out
 
 ## Sub-features
 
+- `node tests/timeline_browser.cjs` trims V1, T1, ST and M1 on real media. Check **Snap**, **Split**, **Fit**, cancellation and independent frame count after saving.
 - `review-open` shows the clip's passages, each with a `Remove` button.
 - `review-save` renders the changed clip to the same file.
 - `review-log` lists the change under `What changed` with an edit cost, and `framx feedback` reports it.

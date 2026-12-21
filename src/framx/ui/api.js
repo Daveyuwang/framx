@@ -40,6 +40,7 @@ export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const ICONS = {
   comment: '<path d="M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7l-4 2v-3a2 2 0 0 1-1-1.7z"/><path d="M6 7h4m-2-2v4"/>',
   copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10 3.5V3A1 1 0 0 0 9 2H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/>',
+  magnet: '<path d="M2 7v2a6 6 0 0 0 12 0V3h-4v6a2 2 0 0 1-4 0V3H2v4h4m4 0h4"/>',
   cut: '<circle cx="4" cy="4" r="2.3"/><circle cx="4" cy="12" r="2.3"/><path d="m6 5.3 8 6.2M6 10.7l8-6.2"/>',
   mark: '<path fill="currentColor" stroke="none" d="M2 1h13l-2.4 3.6H2zM2 6.6h9.2l-2.4 3.6H5.6V15H2z"/>',
   previous: '<path d="M3 3v10m10-10L6 8l7 5z"/>',

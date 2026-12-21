@@ -11,6 +11,35 @@ from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_vi
 
 class TestReviewAndFeedback(IsolatedTestCase):
 
+    def test_track_trim_save_keeps_media_offsets_type_scale_and_source_bounds(self):
+        source = str(make_video(self.media_dir / "take.mp4", duration=5, fps=24))
+        out = str(self.root / "output.mp4")
+        render.render_timeline({"size": "640x360", "fps": 24, "captions": False, "loudness": False,
+                                "video": [{"source": source, "in": 0, "out": 4, "mute": True}],
+                                "audio": [{"source": source, "in": .25, "role": "music", "start": .5, "end": 3.5}],
+                                "overlays": [{"text": "Cut", "last": 1, "size": .08},
+                                             {"source": source, "start": .5, "end": 3, "in": .25}]}, out)
+        state = review.state(out)
+        for track in (state["clips"][0], state["audio"][0], state["overlays"][1]):
+            self.assertAlmostEqual(track["source_duration"], 5, places=1)
+        body = {"clips": [{"i": 0, "in": .5, "out": 4}],
+                "audio": [{"i": 0, "start": 1, "end": 3.5, "in": .75}],
+                "overlays": [{"i": 0, "start": 3, "end": 4, "size": .1, "position": [.45, .25]},
+                             {"i": 1, "start": 1, "end": 3, "in": .75}]}
+        saved = review.save(out, body, threading.Lock())["state"]
+        self.assertEqual(saved["frames"], 84)
+        self.assertEqual(saved["overlays"][0]["start"], 2.5)
+        self.assertEqual(saved["overlays"][0]["size"], .1)
+        self.assertEqual(saved["overlays"][0]["position"], [.45, .25])
+        self.assertEqual(saved["overlays"][1]["in"], .75)
+        self.assertEqual(saved["audio"][0]["in"], .75)
+        self.assertEqual(saved["audio"][0]["role"], "music")
+        # A subsequent timing change should detach the title from the end.
+        body["overlays"][0].update(start=1.5, end=2.5)
+        moved = review.save(out, body, threading.Lock())["state"]["overlays"][0]
+        self.assertEqual((moved["start"], moved["end"]), (1.5, 2.5))
+        self.assertNotIn("end_offset", moved)
+
     def test_review_save_preserves_text_overlay_position(self):
         """review.save keeps an edited text overlay position instead of dropping it."""
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

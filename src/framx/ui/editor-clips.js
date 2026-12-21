@@ -5,6 +5,7 @@ import {
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
 import { motionTitle } from "./motion-title.js";
+import { makeContinuation } from "./timeline-edit.js";
 
 export function createClips(context, studio) {
   const { draft, draftField, draftPreview, el, isCurrent, mutate, numberValue, seek, server, ui, video } = context;
@@ -586,14 +587,6 @@ export function createClips(context, studio) {
 
     const options = rows.length ? h("div", { class: "clip-opts" }, rows) : null;
     return inSide ? [studio.inspector.section("clip-item", "Timing", studio.inspector.clipTimeText(i, c, derived), times, playback), options] : options;
-  }
-
-  function makeContinuation(row, patch) {
-    const next = { ...cloneDraft(row), ...patch, t: undefined, transition: null };
-    delete next.alternative;
-    delete next.take;
-    delete next.j_cut;
-    return next;
   }
 
   function swap(i, j, from) {

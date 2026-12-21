@@ -36,8 +36,8 @@ export function clipDuration(c, orig = null) {
     }
     if (c.in !== undefined && c.out !== undefined) return Math.max(0.05, (c.out - c.in) / (c.speed || 1));
   }
-  if (hasSourceRange(c)) return Math.max(0.05, ((c.out ?? 0) - (c.in ?? 0)) / (c.speed || 1));
-  return Math.max(0.05, c.newD ?? c.d ?? 2);
+  if (hasSourceRange(c)) return Math.max(0, ((c.out ?? 0) - (c.in ?? 0)) / (c.speed || 1)) || .05;
+  return Math.max(.001, c.newD ?? c.d ?? 2);
 }
 
 export function cloneDraft(d) {
@@ -486,9 +486,9 @@ export function overlayChanged(st, o) {
   if (!orig || o.removed) return true;
   if (o.kind !== "text") {
     return Math.abs(o.start - orig.start) > 1e-4 || Math.abs(o.end - orig.end) > 1e-4
-      || JSON.stringify(o.box) !== JSON.stringify(orig.box) || (o.blend || "normal") !== (orig.blend || "normal");
+      || o.in !== orig.in || JSON.stringify(o.box) !== JSON.stringify(orig.box) || (o.blend || "normal") !== (orig.blend || "normal");
   }
-  return (o.text || "").trim() !== (orig.text || "").trim()
+  return (o.text || "").trim() !== (orig.text || "").trim() || o.size !== orig.size
     || Math.abs(o.start - orig.start) > 1e-4
     || Math.abs(o.end - orig.end) > 1e-4
     || JSON.stringify(o.position) !== JSON.stringify(orig.position);
@@ -555,6 +555,7 @@ export function buildSaveBody(st, draft) {
       const unpin = !a.pin && Boolean(orig?.pin);
       const hasRange = a.start != null && a.end != null && a.end > a.start;
       const origReqIn = orig?.request_in ?? orig?.in ?? 0;
+      const trimmed = hasRange && (!orig || a.start !== orig.start || a.end !== orig.end || a.in !== orig.in);
       return {
         ...(a.i === null || a.i === undefined ? { source: a.source } : { i: a.i }),
         fade_out: a.fade_out,
@@ -570,7 +571,8 @@ export function buildSaveBody(st, draft) {
             : !orig.lost && a.start == null && a.end == null
               ? { start: 0, ...(a.in != null && Math.abs(a.in - origReqIn) > 1e-4 ? { in: a.in } : {}) }
               : {}),
-        } : {}),
+        } : trimmed ? { start: a.start, end: a.end, ...(a.in != null ? { in: a.in } : {}) } : {}),
+        ...(!orig && a.role ? { role: a.role } : {}),
       };
     }),
     ...(draft.subtitles.length !== (st.subtitles?.length || 0) || draft.subtitles.some((line, i) =>
@@ -579,12 +581,14 @@ export function buildSaveBody(st, draft) {
     } : {}),
     overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
-      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position }
+      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position,
+        ...(o.size != null && o.size !== st.overlays[o.i]?.size ? { size: o.size } : {}) }
         : { start: o.start, end: o.end,
           // a box left as it was stays the timeline's own, which may move between two boxes
           ...(o.i === null || o.i === undefined || JSON.stringify(o.box) !== JSON.stringify(st.overlays[o.i]?.box) ? { box: o.box } : {}),
           ...(o.kind === "media" && (o.blend || "normal") !== (st.overlays[o.i]?.blend || "normal") ? { blend: o.blend || "normal" } : {}),
-          ...(o.i === null || o.i === undefined ? { image: o.path } : {}) }),
+          ...(o.in != null && o.in !== st.overlays[o.i]?.in ? { in: o.in } : {}),
+          ...(o.i === null || o.i === undefined ? o.still === false ? { source: o.path } : { image: o.path } : {}) }),
     })),
     settings: {
       size: set.size,

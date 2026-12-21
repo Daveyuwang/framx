@@ -209,6 +209,8 @@ export function deriveTimeline(st, draft) {
       draftOverlayIndex,
       rough: overlayChanged(st, o),
       end: o.end ?? total,
+      ...(o.end_offset && o.start === st.overlays[o.i]?.start && o.end === st.overlays[o.i]?.end ?
+        { start: Math.max(0, total - o.end_offset), end: total } : {}),
     }));
 
   // Supplied lines stay on the output clock, separate from transcribed words.
@@ -232,7 +234,8 @@ export function deriveTimeline(st, draft) {
       const start = hasRange ? a.start : (a.start ?? 0);
       let end;
       if (isNew) {
-        end = Math.max(start + 0.5, total);
+        const available = a.source_duration && !a.loop ? (a.source_duration - (a.in || 0)) / (a.speed || 1) : total;
+        end = Math.min(a.end ?? total, start + available, total);
       } else if (unpinned && !hasRange) {
         const srcDur = a.source_duration ?? orig.source_duration ?? a.anchor?.duration ?? null;
         const rawIn = a.request_in ?? orig.request_in ?? a.anchor?.in ?? a.in ?? 0;
@@ -246,7 +249,8 @@ export function deriveTimeline(st, draft) {
       return {
         ...a, draftAudioIndex, start, end: round3(end),
         ...(unpinned ? { lost: false } : {}),
-        ownerDraftIndex: null, pinAtOut: null, rough: isNew || unpinned,
+        ownerDraftIndex: null, pinAtOut: null, rough: isNew || unpinned ||
+          a.start !== orig.start || a.end !== orig.end || a.in !== orig.in,
       };
     });
 
@@ -318,7 +322,7 @@ export function deriveTimeline(st, draft) {
   return { segs, overlays, audio, audioSpans, cues, subtitles, total, dirty, timingIntact };
 }
 
-function clipSourceRange(st, c) {
+export function clipSourceRange(st, c) {
   const orig = c.i !== null && c.i !== undefined ? st.clips[c.i] : null;
   if (said(c)) {
     const sameFirst = orig && c.first === orig.first;

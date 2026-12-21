@@ -13,6 +13,7 @@ import { createLayers } from "./editor-layers.js";
 import { createProject } from "./editor-project.js";
 import { createScript } from "./editor-script.js";
 import { createShell } from "./editor-shell.js";
+import { createTimelineTools } from "./editor-timeline.js";
 import { createViewer } from "./editor-viewer.js";
 import { createProposal, firstCutReview } from "./proposal.js";
 import { createStoryboard } from "./storyboard.js";
@@ -349,7 +350,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         return;
       }
     }
-    if (inField || session.listening || !server.clip || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (inField || session.listening || !server.clip) return;
+    studio.tracks.keydown(e);
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key.toLowerCase() === "m" && !e.repeat && !addNote.hidden && !addNote.disabled) {
       e.preventDefault();
       studio.assistant.markFrame();
@@ -387,6 +390,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   let peers;
   function teardown() {
+    studio.tracks.cancel();
     versionExport.dispose();
     ui.noteDialog?.close();
     timelineSize.disconnect();
@@ -417,6 +421,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   studio.script = createScript(context, studio);
   studio.clips = createClips(context, studio);
   studio.viewer = createViewer(context, studio);
+  studio.tracks = createTimelineTools(context, studio);
   studio.assistant = createAssistant(context, studio);
   studio.inspector = createInspector(context, studio);
   studio.framing = createFraming(context, studio);

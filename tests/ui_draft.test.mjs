@@ -1053,3 +1053,65 @@ test("Supplied lines keep output times and source indices, independent of speech
   d.subtitles.length = 0;
   assert.deepEqual(buildSaveBody(st, d).subtitles, []);
 });
+
+import { applyDrag, dragResult, editTarget, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";
+
+test("Every track edits on the output clock, snaps on demand and undoes once", () => {
+  const st = sampleClip();
+  st.fps = 30;
+  st.subtitles = [{ start:1.1, end:2.1, text:"Blue" }];
+  st.audio[0].beats = [.2, .8, 1.7, 2.5, 3.5, 4.5];
+  st.audio[0].in = .5;
+  st.audio[0].speed = 2;
+  st.audio[0].source_duration = 12;
+  const d = createDraft(st);
+  const target = (kind, edge) => editTarget(st, d, deriveTimeline(st,d), kind, 0, edge, 3.1);
+  const t = target("subtitles","move");
+  assert.deepEqual(dragResult(t,.58,.05).patch, { start:1.7, end:2.7 });
+  assert.deepEqual(dragResult(t,.58,null).patch, { start:1.68, end:2.68 });
+  assert.deepEqual(dragResult(t,-2,null).patch, { start:0, end:1 });
+  assert.deepEqual(dragResult(target("overlays","end"),1.62,.03).patch, { start:.2, end:3.1 });
+  const music = target("audio","start");
+  const after = structuredClone(d);
+  applyDrag(after,music,dragResult(music,.6,.01));
+  const hist = pushHistory(createHistory(d),after);
+  assert.equal(buildSaveBody(st,hist.present).audio[0].in,1.7);
+  assert.equal(buildSaveBody(st,hist.present).audio[0].start,.6);
+  assert.equal(deriveTimeline(st,after).audio[0].rough,true);
+  assert.equal(isDirty(st,undoHistory(hist).present),false);
+  const m = target("clips","move");
+  applyDrag(after,m,dragResult(m,2));
+  assert.deepEqual(buildSaveBody(st,after).clips.map(c=>c.i),[1,0]);
+  assert.equal(dragResult(target("clips","end"),-.3,null,true).patch.last,0);
+  assert.equal(dragResult(target("clips","start"),-.3,null,true),null);
+  d.audio[0].pin = {source:d.clips[0].source, at:1};
+  assert.equal(target("audio","start"),null);
+});
+
+test("Split preserves source coverage and only keeps transitions and split sound on the applicable edge", () => {
+  const st = sampleClip();
+  st.fps = "30000/1001";
+  const d = createDraft(st);
+  const cut = (s) => splitAt(st,d,deriveTimeline(st,d),s);
+  assert.equal(cut(0),null);
+  const spoken = cut(.58);
+  assert.equal(spoken.parts[0].last,0);
+  assert.equal(spoken.parts[1].first,1);
+  const c = d.clips[0];
+  Object.assign(c, {first:null,last:null,words:[],in:1,out:5,speed:2,reverse:true,source_duration:8,
+    j_cut:.3,l_cut:.4});
+  const piece = cut(1);
+  assert.equal(piece.parts[0].in,2.998);
+  assert.equal(piece.parts[1].out,2.998);
+  assert.equal(piece.parts[0].l_cut,undefined);
+  assert.equal(piece.parts[1].j_cut,undefined);
+  assert.equal(piece.parts[0].j_cut,.3);
+  assert.equal(piece.parts[1].l_cut,.4);
+  const trim = editTarget(st,d,deriveTimeline(st,d),"clips",0,"start",0);
+  assert.equal(dragResult(trim,.4).patch.out,4.2);
+  assert.equal(dragResult(trim,-15).patch.out,8);
+  assert.ok(dragResult(trim,40).end - dragResult(trim,40).start > .033);
+  const head = editTarget(st,d,deriveTimeline(st,d),"clips",0,"end",0);
+  assert.equal(dragResult(head,.8).patch.in,0);
+  assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
+});

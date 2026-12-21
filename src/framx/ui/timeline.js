@@ -1,6 +1,7 @@
 // Multi-track timeline renderer: draws either live agent picks/plans or the derived draft state.
 import { caption, clock, h, mins, secs } from "./api.js";
 import { deriveTimeline, lead, said } from "./draft.js";
+import { tickSpacing } from "./timeline-edit.js";
 
 const TRACK_H = 40;
 const SLIM_H = 26;
@@ -36,7 +37,7 @@ function shotStatusNote(status, reasons = []) {
 }
 
 export function renderTimeline({ container, clip, draft, live, plan, picks, shownPicks, stage, target, sentences, calm,
-  tlDrawn, selectedClip = null, selectedAudio = null, selectedOverlay = null,
+  tlDrawn, scale = 1, selectedClip = null, selectedAudio = null, selectedOverlay = null,
   selectedSubtitle = null, onSelectSubtitle, onSelect, onSelectAudioClip, onSelectAudio, onSelectOverlay, onSeek }) {
   const rows = [];
   let yCursor = 0;
@@ -81,10 +82,10 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     allRough = stage === "rough";
   }
 
-  const span = Math.max(total, (clip ? clip.settings.length : target) || 0, 10) * 1.04;
+  const span = clip ? Math.max(total, .1) * 1.02 : Math.max(total, target || 0, 10) * 1.04;
   const pct = (t) => `${(100 * t) / span}%`;
   const box = (t, d) => ({ left: pct(t), width: `calc(${pct(Math.max(0.05, d))} - 2px)` });
-  const width = Math.max(container.clientWidth - 68, innerWidth < 900 ? Math.round(span * 24) : 0);
+  const width = Math.max(container.clientWidth - 68, 1) * (clip ? scale : 1);
   const pxPerSec = width / span;
   const grown = clip ? Infinity : (tlDrawn ?? 0);
   const growing = [];
@@ -284,8 +285,8 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
 
   over.append(h("span", { class: "playhead", id: "playhead", hidden: !clip }));
   const tracks = h("div", { class: "tracks" }, rows, over);
-  const step = span > 120 ? 20 : span > 60 ? 10 : span > 20 ? 5 : 2;
-  const rulerEl = h("div", { class: "ruler" });
+  const step = tickSpacing(pxPerSec);
+  const rulerEl = h("div", { class: "ruler", "data-step": step });
   for (let t = 0; t < span; t += step) rulerEl.append(h("span", { style: { left: pct(t) } }, `${t}s`));
   if (clip) {
     const cursor = h("span", { class: "seek-marker", hidden: true, "aria-hidden": "true" });
@@ -322,9 +323,10 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   };
 
   const scroller = h("div", { class: "tl-scroll" }, h("div", { class: "tl-inner", style: { minWidth: `${width + 68}px` } }, rulerEl, tracks));
-  const prevLeft = container.querySelector(".tl-scroll")?.scrollLeft || 0;
+  const previous = container.querySelector(".tl-scroll");
+  const oldScroll = [previous?.scrollLeft || 0, previous?.scrollTop || 0];
   container.replaceChildren(scroller);
-  scroller.scrollLeft = prevLeft;
+  scroller.scrollTo(...oldScroll);
   if (growing.length) {
     void scroller.offsetWidth;
     for (const [v, style] of growing) Object.assign(v.style, style);
