@@ -318,6 +318,7 @@ def state(out: str) -> dict:
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
                          "caption_style": feedback.kept_look(st.get("caption_style"), st.get("size"), whole=True),
+                         **({"voice_clean": True} if n.get("voice_clean") else {}),
                          "caption_highlight_default": render.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": overlays,
@@ -681,6 +682,10 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             raise ValueError(f"The captions come from {Path(req['caption_file']).name}, which the agent wrote for this "
                              "shape. Ask the agent to change the shape.")
     tl = {**req, "video": video, "captions": bool(st.get("captions")), "size": size}
+    if "voice_clean" in st and st["voice_clean"] != bool(req.get("voice_clean")):
+        tl["voice_clean"] = st["voice_clean"]
+        if st["voice_clean"] and not tl.get("loudness"):
+            tl.pop("loudness", None)  # use the cleanup target, preserve a specific mix level
     if "story" in body or "story" in st:
         raw_outline = body["story"] if "story" in body else st["story"]
         if raw_outline is None or raw_outline == []:

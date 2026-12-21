@@ -305,6 +305,8 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
                 + (f", {a['duck']['by']:g} dB higher between them" if a["duck"] and a["under"] is not None else "")
                 for a, lv in kept_audio]
         out.append(f"Each sound track keeps the level framx set, against its own file: {'; '.join(set_)}.")
+    if n.get("voice_clean"):
+        out.append("Reapply voice cleanup on clip sound and narration. The exported tracks use the original audio.")
     if n["loudness"] is not None and (kept_audio or any(c["kind"] == "clip" and not c["mute"] for c in video)):
         out.append(f"The whole mix is not brought to {n['loudness']:g} LUFS here, and has no limiter: master it in the editor.")
     raw_video = (req or {}).get("video") or []

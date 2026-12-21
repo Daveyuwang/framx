@@ -1008,7 +1008,7 @@ def written_timing(lines, words):
 def _direct_track(n):
     """One audible cut under a muted insert, or a continuous independent soundtrack."""
     if (not .5 <= n["duration"] <= 90
-            or any(n.get(k) for k in ("captions", "caption_file", "subtitles", "filters", "fade_in", "fade_out"))):
+            or any(n.get(k) for k in ("captions", "caption_file", "subtitles", "filters", "fade_in", "fade_out", "voice_clean"))):
         return None
     if len(n["video"]) <= 16 and all(c["kind"] in ("clip", "color") or c.get("motion") for c in n["video"]):
         if track := timeline.continuous_track(n):

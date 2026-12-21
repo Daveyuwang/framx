@@ -118,7 +118,14 @@ export function createLayers(context, studio) {
     }, icon("plus"), tx("ui.addMusic"));
     const level = st.sound.loudness !== null && st.sound.loudness !== undefined
       ? h("p", { class: "hint num" }, tx("layers.theWholeClipPlaysAtLufs", st.sound.loudness.toFixed(1), st.sound.peak.toFixed(1))) : null;
-    return [rows, h("div", { class: "add-list" }, add), level];
+    const canClean = d.clips.some(c=>!c.removed && c.kind==="clip" && !c.mute)
+      || d.audio.some(a=>a.role==="voice" && !a.removed);
+    const clean = canClean || d.set.voice_clean ? h("label", {class:"opt"}, h("input", {
+      type:"checkbox", checked:!!d.set.voice_clean,
+      onchange:e=>mutate(n=>{ n.set.voice_clean=e.target.checked; },{redrawSide:true}),
+    }), tx("layers.cleanVoice")) : null;
+    return [clean, d.set.voice_clean ? h("p", {class:"hint"},tx("layers.cleanPreview")) : null,
+      rows, h("div", { class: "add-list" }, add), level];
   }
 
   function selectSubtitle(index) {

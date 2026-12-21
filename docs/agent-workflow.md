@@ -54,6 +54,17 @@ A timed trim needs no transcript or model. For a shot with muted cutaways, a spl
 framx edit-video trim.mp4 --video talk.mp4 --cuts '[[0,3.36]]' --json
 ```
 
+For an untranscribed recording, trim pauses by sound level and give the voice a more even level in one pass through the editor.
+
+```sh
+framx edit-video interview-cut.mp4 --video interview.mp4 --trim-silence --voice-clean
+framx edit-video talk.wav --video microphone.m4a --trim-silence --silence-db -42 --min-silence 0.8 --silence-padding 0.16
+```
+
+The MCP equivalents are `remove_silence=true` or `remove_silence={"threshold_db":-38,"min_silence":0.6,"padding":0.12}` and `voice_clean=true`. Silence detection reads the first audio stream. Every channel must stay below the threshold for the minimum interval. It leaves padding on audible edges, rounding outwards to keep whole picture frames. Review the cut list with `--dry-run --json` and listen at each join. Continuous music can mask pauses. Keep a lower threshold for soft speech. For a word-based edit, use `max_pause` instead.
+
+For sound-only output, choose WAV, FLAC, M4A or MP3. These deliver a stereo 48 kHz mix and report the source ranges as JSON. Only movie exports reopen with live tracks in Studio.
+
 A direct cut from one recording keeps its level. It skips loudness normalization. When mixing a cut, framx applies short ramps at the edges and lowers peaks if needed. Read `audio.change` for the gain in dB. A whole, unchanged AAC track in a compatible container can be copied, even when adding a title or reframing the picture. Check `same_audio_packets` for a confirmed match. Use `--loudness` for a target. Append an independent layer with `--audio '{"source":"/work/score.wav","role":"music","fade_out":1}'`. On a saved edit this adds to the existing tracks. To replace the mix, send a single object like `--audio '{"source":"/work/story.wav","role":"voice","replace":true}'`. Keep `--mute` for a silent delivery. The replacement silences the old picture sources and removes the other audio layers from the new edit. The previous file stays intact. If the mix drives captions or a waveform, specify the full timeline. With an unchanged picture from a whole constant-rate H.264 MP4, `--codec copy` requires the original encoded frames and their presentation times. Check `same_video_packets`. Choose `--codec hevc` to deliver HEVC or `--codec h264` for wider compatibility. A new timeline normalizes by default. Set `"loudness":false` to preserve original levels under a picture insert or motion graphic.
 
 For speech, find the setup and the consequence together. These times are from the [sample talk](../.claude/skills/verify-framx/features/headless.md). Read the times from your own recording.

@@ -308,7 +308,7 @@ def plays(n: dict) -> dict:
 
 def original_aac(n, *, cancel=None):
     """A whole, unaltered AAC run may span several shots with different framing."""
-    if (n["loudness"] is not None or n["fade_in"] or n["fade_out"] or n["audio"]
+    if (n.get("voice_clean") or n["loudness"] is not None or n["fade_in"] or n["fade_out"] or n["audio"]
             or len(timeline.sound_runs(n)) != 1
             or any(c.get("j_cut") or c.get("l_cut") or c.get("link") for c in n["video"])
             or any(a["out"] != b["in"] for a, b in zip(n["video"], n["video"][1:]))
@@ -335,6 +335,91 @@ def original_aac(n, *, cancel=None):
                  "waves": {"clips": [int(v) for v in (wave * 255).clip(0, 255)], "audio": []}}
 
 
+def clean_voice(samples, *, cancel=None):
+    """Process the dialogue bus once, leaving music, effects and word times intact."""
+    # afftdn delays the waveform by a 25 ms window. Flush a partial hop,
+    # discard the startup delay and retain exactly the original sample count.
+    delay = RATE // 40
+    filters = (f"apad=pad_len={2*delay},highpass=f=75,afftdn=nr=7:nf=-44,"
+               f"atrim=start_sample={delay},asetpts=PTS-STARTPTS,"
+               "deesser=i=.22:m=.35,acompressor=threshold=.13:ratio=2.2:attack=12:release=130")
+    return filter_track(samples, filters, "voice_clean", cancel=cancel)
+
+
+def master(out, target, stats, *, cancel=None):
+    """Master stereo PCM at the requested loudness, using the same peak guard for audio and video."""
+    loud, peak = measure(out, cancel=cancel)
+    stats.update(loudness=loud, peak=peak, target=target, change=0.0, held_back=0.0, limited=0.0)
+    if loud is not None and peak is not None:
+        room = CEILING - peak  # what the peaks leave before the ceiling
+        if target is None:
+            change = min(0.0, room)
+            out *= gain(change)
+            stats.update(change=round(change, 2), loudness=round(loud + change, 1), peak=round(peak + change, 1))
+        else:  # to the target; where the peaks are in the way, a limiter takes up to LIMIT dB off them
+            change = min(target - loud, room + LIMIT)
+            out *= gain(change)
+            if change > room:
+                out, stats["limited"] = limit(out, CEILING)
+                loud2, peak2 = measure(out, cancel=cancel)
+                if loud2 is not None and peak2 is not None:
+                    again = min(target - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
+                    if again > 0.2:  # the limiter took some loudness with it: once more
+                        out, more = limit(out * gain(again), CEILING)
+                        change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
+                        loud2, peak2 = measure(out, cancel=cancel)
+                    if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
+                        out *= gain(CEILING - peak2)
+                        change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
+            else:
+                loud2, peak2 = loud + change, peak + change
+            stats.update(change=round(change, 2),
+                         held_back=round(target - loud2, 2) if loud2 is not None else 0.0,
+                         loudness=round(loud2, 1) if loud2 is not None else None,
+                         peak=round(peak2, 1) if peak2 is not None else None)
+    return out
+
+
+def _passages(n, cancel):
+    """Share one bounded decode across nearby excerpts, in either playback order."""
+    samples = plays(n)
+    slots = []
+    for run in timeline.sound_runs(n):
+        clip = n["video"][run[0]]
+        if clip["kind"] == "clip" and not clip["mute"]:
+            s, e, start, _, head, tail, _ = _run_bounds(n, run)
+            slots.append((clip, s, e, head, tail, samples[run[0]], start))
+    i = 0
+    while i < len(slots):
+        c, *_, play, start = slots[i]
+        end = start + play/RATE
+        j = i+1
+        # Stop at a speed change or a long seek. At 48 kHz stereo the block stays under 30 MB.
+        if c["speed"] == 1:
+            while j < len(slots):
+                other, *_, count, at = slots[j]
+                stop = at + count/RATE
+                if (other["source"] != c["source"] or other["speed"] != 1 or
+                        max(at-end, start-stop) > 5 or max(end,stop)-min(start,at) > 75):
+                    break
+                start, end = min(start, at), max(end, stop)
+                j += 1
+        if j == i+1:
+            speed = c["speed"]
+            # Leave a short tail for atempo rounding.
+            block = decode(c["source"], start, play/RATE*speed + .1*max(1.,speed), speed, cancel=cancel)
+            yield *slots[i][:-1], block
+        else:
+            origin = math.floor(start)
+            block = decode(c["source"], origin, end-origin+.1, cancel=cancel)
+            for slot in slots[i:j]:
+                check_cancel(cancel)
+                pos = round((slot[-1]-origin)*RATE)
+                yield *slot[:-1], block[pos:pos+slot[-2]]
+        del block
+        i = j
+
+
 def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
     """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it; with `voices`, also the
     voices alone (the clips' own sound and voice tracks) at the level they have in the mix, for a waveform of the
@@ -351,16 +436,7 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
         if end > start:
             bus[start:end] += x[:end - start]
 
-    video, played = n["video"], plays(n)
-    for run in timeline.sound_runs(n):  # a passage split to frame each part is decoded and placed as one stretch
-        c = video[run[0]]
-        if c["kind"] != "clip" or c["mute"]:
-            continue
-        s, e, src_in, _, fade_in, fade_out, _ = _run_bounds(n, run)
-        play = played[run[0]]  # to the end of its frames, or to its out point before a word
-        # and 0.1 s more of the file (times the speed when faster), since ffmpeg's change of speed can return a little
-        # less sound than it should last
-        x = decode(c["source"], src_in, play / RATE * c["speed"] + 0.1 * max(1.0, c["speed"]), c["speed"], cancel=cancel)
+    for c, s, e, fade_in, fade_out, play, x in _passages(n, cancel):
         heard = min(len(x), play)
         x = fit(x[:heard], max(e - s, play)) * gain(c["gain"])
         if c["reverse"]:  # reversed once trimmed, so that it runs back through the stretch the frames show
@@ -400,6 +476,8 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
             x *= gain(a["gain"])
             ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
             place(voice, x, round(a["start"] * RATE))
+    if n.get("voice_clean"):
+        voice = clean_voice(voice, cancel=cancel)
     spoken = measure(voice, cancel=cancel)[0] if any(a["under"] is not None and not a.get("lost") for a in n["audio"]) else None
     stats = {"ducked": 0.0, "voices": spoken, "tracks": []}
     for a, x in zip(n["audio"], tracks):
@@ -427,35 +505,7 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
         stats["tracks"].append(note)
     out = voice + other
     ramp(out, round(n["fade_in"] * RATE), round(n["fade_out"] * RATE))
-    loud, peak = measure(out, cancel=cancel)
-    stats.update(loudness=loud, peak=peak, target=n["loudness"], change=0.0, held_back=0.0, limited=0.0)
-    if loud is not None and peak is not None:
-        room = CEILING - peak  # what the peaks leave before the ceiling
-        if n["loudness"] is None:
-            change = min(0.0, room)
-            out *= gain(change)
-            stats.update(change=round(change, 2), loudness=round(loud + change, 1), peak=round(peak + change, 1))
-        else:  # to the target; where the peaks are in the way, a limiter takes up to LIMIT dB off them
-            change = min(n["loudness"] - loud, room + LIMIT)
-            out *= gain(change)
-            if change > room:
-                out, stats["limited"] = limit(out, CEILING)
-                loud2, peak2 = measure(out, cancel=cancel)
-                if loud2 is not None and peak2 is not None:
-                    again = min(n["loudness"] - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
-                    if again > 0.2:  # the limiter took some loudness with it: once more
-                        out, more = limit(out * gain(again), CEILING)
-                        change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
-                        loud2, peak2 = measure(out, cancel=cancel)
-                    if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
-                        out *= gain(CEILING - peak2)
-                        change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
-            else:
-                loud2, peak2 = loud + change, peak + change
-            stats.update(change=round(change, 2),
-                         held_back=round(n["loudness"] - loud2, 2) if loud2 is not None else 0.0,
-                         loudness=round(loud2, 1) if loud2 is not None else None,
-                         peak=round(peak2, 1) if peak2 is not None else None)
+    out = master(out, n["loudness"], stats, cancel=cancel)
     level = lambda env: [int(v) for v in np.clip(env * gain(stats["change"]) * 255, 0, 255).round()]
     stats["waves"] = {"clips": level(waves["clips"]), "audio": [level(w) for w in waves["audio"]]}
     return (out, stats, voice * gain(stats["change"])) if voices else (out, stats)
@@ -502,6 +552,8 @@ def preview_pcm(n, directory, voices=False, *, cancel=None):
             f.truncate(round(n["frames"] / timeline.rate(n) * RATE) * 8)
         return path, path, "silence"
     settings = {k: n[k] for k in ("fps", "frames", "audio", "fade_in", "fade_out", "loudness")}
+    if n.get("voice_clean"):
+        settings["voice_clean"] = True
     sources = {}
     for path in paths:
         stat = Path(path).stat()

@@ -144,6 +144,8 @@ An overlay’s `start` is inclusive and its `end` exclusive. For a media overlay
 
 ### Music and sound
 
+Set `"voice_clean":true` on a timeline to high-pass at 75 Hz, reduce background noise and sibilance, and compress the dialogue bus before mixing music and effects. The default target for this mode is −16 LUFS. Override `loudness` for a delivery standard. All audio already mixed into a camera track receives the same treatment. In Studio, choose **Inspector → Sound → Clean up speech** and use **Preview changes** to hear it. See [acoustic cuts](agent-workflow.md) to remove quiet passages without a transcript.
+
 Audio tracks follow two clocks depending on what they tie to. Music (`"role": "music"`, the default for unpinned tracks) and unpinned narration (`"role": "voice"`) use the output clock (`start` and `end` in output seconds), so trimming an earlier clip leaves musical timing and voice-over placement intact. In contrast, J and L cuts are clip properties and pinned sound cues (`pin`) follow a source moment, so both move with their picture when earlier clips change.
 
 - **Levels, ducking and filters.** `under` sets a music track’s loudness in decibels below speech, 18 dB by default unless a saved preference applies, and `duck` lets music rise between voices. Set `gain` for a manual level instead. Use `start`, `in` and `speed` (0.25 to 4) to place or retime tracks. FFmpeg audio `filters` run after speed and looping and before gain and ducking; therefore, for a timing-changing effect that needs new word times or beat positions, process the file first and index or analyze the result.

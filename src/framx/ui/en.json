@@ -1381,5 +1381,7 @@
   "inspector.sm": "Small",
   "inspector.md": "Medium",
   "inspector.lg": "Large",
-  "inspector.captionStyleLabel": "Style"
+  "inspector.captionStyleLabel": "Style",
+  "layers.cleanVoice": "Clean up speech",
+  "layers.cleanPreview": "Use Preview changes to hear noise reduction and more even speech. Music tracks keep their tone."
 }

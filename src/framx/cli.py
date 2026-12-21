@@ -104,6 +104,12 @@ def _edit_commands(sub):
     edit_group.add_argument("--remove", metavar="JSON", help="ranges or transcript ID with words or sentences")
     edit_group.add_argument("--order", metavar="JSON", help="reorder all saved shots, e.g. [2,0,1]")
     edit_group.add_argument("--max-pause", metavar="SEC", type=float, help="cap pauses between words")
+    edit_group.add_argument("--trim-silence", "--remove-silence", action="store_true", help="cut silence without transcription")
+    edit_group.add_argument("--silence-db", type=float, help="quiet threshold in dBFS (default -38)")
+    edit_group.add_argument("--min-silence", type=float, metavar="SEC", help="minimum quiet interval (default 0.6)")
+    edit_group.add_argument("--silence-padding", type=float, metavar="SEC", help="protect this much sound per side (default 0.12)")
+    edit_group.add_argument("--voice-clean", action=argparse.BooleanOptionalAction,
+                            help="filter voice and level to -16 LUFS. Also supports WAV, M4A, MP3 or FLAC output")
     timing = edit_group.add_mutually_exclusive_group()
     edit_group.add_argument("--fps", help='output frame rate, e.g. 24, 30000/1001, or source to keep the input rate')
     timing.add_argument("--speed", metavar="N", type=float, help="playback rate, 0.1 to 10")
@@ -186,6 +192,10 @@ def _edit_command(a):
             raise ValueError("--listen needs a finished file. Leave it out for --dry-run.")
         if a.dry_run and a.sheet and not a.preview_times:
             raise ValueError("Choose at least one --at SEC for a --dry-run sheet.")
+        settings = {key: val for key, val in (("threshold_db", a.silence_db), ("min_silence", a.min_silence),
+                                               ("padding", a.silence_padding)) if val is not None}
+        if settings and not a.trim_silence:
+            raise ValueError("Use --trim-silence with the silence settings.")
         quotes = a.quotes
         if a.quote_range:
             quotes = {key: text for key, text in zip(("from", "through"), a.quote_range) if text}
@@ -194,6 +204,7 @@ def _edit_command(a):
                                      order=_argument(a.order, "order"), quotes=quotes, selection=_argument(a.selection, "selection"),
                                      remove=_argument(a.remove, "remove"), music_bed=a.music_bed, layout=_argument(a.layout, "layout"),
                                      overlays=_argument(a.overlays, "overlays"), audio=_argument(a.audio, "audio"),
+                                     remove_silence=settings if a.trim_silence else None, voice_clean=a.voice_clean,
                                      max_pause=a.max_pause, captions=a.captions, subtitles=_argument(a.subtitles, "subtitles"),
                                      caption_style=_argument(a.caption_style, "caption-style"),
                                      sidecars=a.sidecars, size=a.size, flatten=a.flatten,

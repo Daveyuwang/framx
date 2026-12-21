@@ -1381,5 +1381,7 @@
   "inspector.sm": "小",
   "inspector.md": "中",
   "inspector.lg": "大",
-  "inspector.captionStyleLabel": "样式"
+  "inspector.captionStyleLabel": "样式",
+  "layers.cleanVoice": "人声净化",
+  "layers.cleanPreview": "使用「预览改动」试听降噪和人声均衡效果。音乐轨保留原音色。"
 }

@@ -769,7 +769,7 @@ def check_edit_fields(request):
                 raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
 
     check(request, {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
-                    "filters", "loudness", "fade_in", "fade_out", "purpose", "story", "length", "captions",
+                    "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
                     "caption_file", "caption_words", "caption_style", "subtitles", "codec"}, "timeline")
     for track in ("video", "overlays", "audio"):
         items = request.get(track)
@@ -1070,7 +1070,9 @@ def normalize(tl: dict) -> dict:
                 out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), exact=exact((b - a) / speed),
                            gain=num(c.get("gain", 0), f"{what} gain", -60, 24), mute=bool(c.get("mute")) or not src["audio"],
                            have=src["duration"])
-                out["in"], out["out"] = round(a, 3), round(b, 3)
+                # At 48 kHz, rounding a frame-aligned cut to milliseconds moves up
+                # to 24 samples. Keep the same precision as a pinned sound cue.
+                out["in"], out["out"] = round(a, 6), round(b, 6)
                 if "sequence" in src:
                     if c.get("focus") == "follow":
                         raise ValueError(f"{what}: use a focus point for a frame sequence")
@@ -1794,7 +1796,13 @@ def normalize(tl: dict) -> dict:
             and not any(c["kind"] == "clip" and not c["mute"] for c in video)
             and not any(o["kind"] == "media" and not o["mute"] and not o["still"] for o in overlays)):
         raise ValueError('A wave with "sync":"mix" needs sound. Add an audio source or omit sync.')
-    loud = tl.get("loudness", LOUDNESS)
+    clean = tl.get("voice_clean", False)
+    if type(clean) is not bool:
+        raise ValueError("Use voice_clean=true for high-pass, denoise, de-ess and compression.")
+    if clean and not (any(c["kind"] == "clip" and not c["mute"] for c in video) or
+                      any(a["role"] == "voice" and not a.get("lost") for a in audio)):
+        raise ValueError("voice_clean needs clip sound or a voice track. Remove mute or add narration.")
+    loud = tl.get("loudness", -16. if clean else LOUDNESS)
     if tl.get("codec", "h264") not in ("h264", "h265", "hevc", "copy"):
         raise ValueError("Use codec h264, hevc or copy.")
     return {**({"codec": "hevc"} if tl.get("codec") in ("hevc", "h265") else {}), "size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
@@ -1803,6 +1811,7 @@ def normalize(tl: dict) -> dict:
             **({"caption_words": caption_presets.validate(tl["caption_words"], duration)} if "caption_words" in tl else {}),
             "subtitles": subtitles(tl.get("subtitles"), duration),
             "caption_file": caption_file(tl.get("caption_file"), (w, h), duration), "purpose": tl.get("purpose"),
+            **({"voice_clean": True} if clean else {}),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}

@@ -603,6 +603,7 @@ export function buildSaveBody(st, draft) {
       fit: set.fit,
       focus: set.focus,
       captions: !!set.captions,
+      ...(Boolean(set.voice_clean) !== Boolean(st.settings.voice_clean) ? {voice_clean:Boolean(set.voice_clean)} : {}),
       length: set.length ?? null,
       caption_style: normStyle(set.caption_style),
     },

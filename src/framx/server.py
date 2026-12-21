@@ -262,6 +262,8 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      quotes: Annotated[list[str] | dict[str, str] | None, Field(description='One inclusive speech range {"from":"opening words","through":"closing words"}. Omit either to keep that end of the movie. A list selects separate exact passages.')] = None,
                      selection: dict | None = None, max_pause: float | None = None,
                      remove: list[list[float]] | dict | None = None,
+                     remove_silence: Annotated[StrictBool | dict | None, Field(description='No transcript. true or {"threshold_db":-38,"min_silence":0.6,"padding":0.12}.')] = None,
+                     voice_clean: Annotated[StrictBool | None, Field(description="Clean speech, default -16 LUFS. Also accepts sound-only output WAV, M4A, MP3 or FLAC with video as input.")] = None,
                      max_duration: float | None = None, max_bytes: Annotated[int, Field(strict=True, gt=0)] | None = None,
                      speed: float | None = None, retime_to: float | None = None,
                      direction: Annotated[contract.Direction | None, Field(description='On video, reverse cuts or play them forward then back once (pingpong). retime_to sets total seconds.')] = None,
@@ -300,7 +302,8 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
         _edit_result, headless.edit_video, pictures, listen_from, output=output, video=video, cuts=cuts, trim=trim, region=region, order=order, quotes=quotes,
         max_duration=max_duration, max_bytes=max_bytes, speed=speed, retime_to=retime_to, fps=fps,
         direction=direction, mute=mute, loudness=loudness, codec=codec, preview_times=preview_times,
-        max_pause=max_pause, selection=selection, remove=remove, add_text=add_text, music_bed=music_bed, caption_style=caption_style,
+        max_pause=max_pause, selection=selection, remove=remove, remove_silence=remove_silence, voice_clean=voice_clean,
+        add_text=add_text, music_bed=music_bed, caption_style=caption_style,
         layout=layout, flatten=flatten, base=base, version=version, replace=replace, replace_text=replace_text,
         rules=rules, timeline=timeline, panels=panels, overlays=overlays, audio=audio,
         captions=captions, subtitles=subtitles, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
@@ -797,33 +800,21 @@ audio, in output seconds: {"source": file, "start": s, "in": s (where in the fil
   To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
   file under audio with "role": "voice": it is captioned like a clip. Start it where the clip's out point plays
   (the clip's start plus (out - in) / speed), with "in" at the out point, so nothing is heard twice.
-"snap" moves every cut onto the nearest beat (or bar) of the first music track by ending the clip before it
-there, a move of at most half a beat; give clip lengths roughly and let it place the cuts exactly. Each clip
-ends on the frame nearest its running time, so cuts never drift. Sound is placed to the sample and brought to
-"loudness" LUFS (null keeps levels), with a limiter on the loudest peaks. Captions come from the transcripts of
-indexed clips and voice tracks. By default they are heavy white type with an outline and a soft shadow, at most
-two rows broken between phrases, with the word being spoken in yellow (Chinese and Japanese: PingFang, no word
-colour); in a 9:16 frame they sit above the bottom quarter and clear of the button column TikTok, Reels and
-Shorts lay over the picture. "caption_style" changes the look: "keywords" (["mass extinction", "start today"]: a
-few one- to three-word phrases that carry the point, about one caption in four, coloured in place of the spoken
-word; the look most worth setting), "highlight" (the colour that marks them, or false for none), "color" (the
-text), "font" (any font installed on this Mac; framx has checked Arial Black, Arial, Helvetica Neue, Avenir Next,
-Futura, Georgia, PingFang SC and Hiragino Sans GB), "size" (against the default: 1.2 is a fifth larger),
-"position" (where the bottom edge sits, 0 at the top to 1 at the bottom; in 9:16 keep it at 0.73 or less), "area"
-([left, right] fractions of the width to centre them in, beside an inset picture) and "background" (a box behind
-them, which reads as TV subtitles on a phone). A key set to null goes back to framx's default, also when the
-user's profile keeps one. Text at "bottom" sits above the captions in a video that has them, where they would
-otherwise cover it; other text that covers them, and captions placed under a phone app's buttons, are reported
-as problems. To change a caption's words, correct the transcript with fix_words and render again. For speech
-framx does not transcribe (another language, a song), write the lines yourself: "subtitles": [{"start": s,
-"end": s, "text": "..."}], in output seconds, drawn like captions. Use caption_style.preset clean, bold-box,
-karaoke-highlight, word-pop or bilingual-stack (speech with a supplied translation in subtitles). Set
-caption_words to a .words.json file for word times on the output clock. For custom effects write an .ass
-script with PlayResX and PlayResY set to the
-output size, and pass it as "caption_file". Give the lines that caption the speech the style Caption: check_video
-compares them with what is said, and a wrong word in them is corrected in your file, not with fix_words. Lines in
-other styles are drawn but not compared. Its fonts must be installed on this Mac. A caption_file turns framx's
-captions off unless captions is true.
+"snap" aligns cuts with beats or bars of the first music track, moving the preceding clip end up to half a beat.
+Running time rounds to frames without drift. Sound is sample-accurate. "loudness" sets LUFS (null preserves
+levels). "voice_clean": true filters and compresses clip audio and voice tracks before adding music.
+Captions use indexed clips and voice tracks. Two rows of outlined white type with a soft shadow, active word
+yellow (Chinese and Japanese use PingFang without highlight). For 9:16 allow room for player text and buttons.
+"caption_style" accepts "preset" (clean, bold-box, karaoke-highlight, word-pop or bilingual-stack), "keywords"
+(short phrases to mark instead of active words), "highlight" (colour or false), "color", "background" (box),
+"font" (installed family such as Arial Black, Arial, Helvetica Neue, Avenir Next, Futura, Georgia, PingFang SC
+or Hiragino Sans GB), "size" (scale), "position" (bottom edge 0.1 to 0.98, at most 0.73 on a phone), "area"
+([left,right] width fractions). null restores defaults. Text at "bottom" avoids captions. Watch for overlaps.
+Use fix_words for indexed speech or "caption_words" with a .words.json path for edited output-time words.
+Write translations and other "subtitles" as [{"start":s,"end":s,"text":"..."}] in output seconds.
+bilingual-stack places them under speech. For effects use "caption_file" with an .ass script, installed
+fonts and PlayResX and PlayResY matching the output. Use the style Caption on speech lines for check_video
+and correct them directly in the script. Automatic captions stay off unless explicitly enabled.
 A video clip or media overlay can take "sequence" with "pattern" (an absolute /path/frame-%04d.png or .webp),
 "start_number" (default 0), "count" and "fps" (such as "30000/1001"). All numbered frames must exist.
 A transition overlaps its two clips, so it shortens the total by its length.

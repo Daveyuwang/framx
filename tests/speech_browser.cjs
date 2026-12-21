@@ -186,12 +186,17 @@ with tempfile.TemporaryDirectory() as root:
       assert.ok(await settings.locator(".seg").evaluate(el=>new Set([...el.children].map(b=>b.offsetTop)).size===1));
       if (process.env.FRAMX_TEST_CAPTURE)
         await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/caption-style.png"});
+      const sound=page.locator('[data-sec="sound"]');
+      if (!await sound.evaluate(el=>el.open)) await sound.locator("summary").click();
+      await page.getByLabel("Clean up speech",{exact:true}).check();
+      await page.getByText(/Use Preview changes to hear/).waitFor();
       const wrote=page.waitForResponse(r=>r.url().endsWith("/save"));
       await button("Save and render").click();
       assert.ok((await wrote).ok());
       await page.waitForFunction(()=>document.querySelector('[data-sec="captions"] select')?.value==="word-pop");
       const updated=await (await page.request.get(new URL("/api/clips/"+id,url).href)).json();
       assert.equal(updated.settings.caption_style.preset,"word-pop");
+      assert.equal(updated.settings.voice_clean,true);
       assert.deepEqual(updated.cues.map(c=>c.slice(0,2)),st.cues.map(c=>c.slice(0,2)));
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");

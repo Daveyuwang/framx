@@ -701,7 +701,7 @@ def _with_text(request, text, *, auto_style=True):
 
 
 def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=None, quotes=None, selection=None,
-               remove=None, timeline=None, panels=None, base=None, version=None,
+               remove=None, remove_silence=None, voice_clean=None, timeline=None, panels=None, base=None, version=None,
                replace=None, replace_text=None, add_text=None, overlays=None, audio=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
                size=None, fit=None, purpose=None, direction=None, mute=False, loudness=None, codec=None,
                max_duration=None, max_bytes=None, speed=None, retime_to=None, fps=None, dry_run=False, check="auto", sidecars="all",
@@ -713,9 +713,26 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     from .contract import valid_option
     fit = picture_fit(fit)
     valid_option("codec", codec)
-    from . import caption_presets
-    out = delivery.destination(output)
+    from . import audio_edit, caption_presets
+    silence = (audio_edit.silence_settings(remove_silence)
+               if remove_silence is not None and remove_silence is not False else None)
+    if voice_clean is not None and type(voice_clean) is not bool:
+        raise ValueError("Use voice_clean=true to clean clip audio and narration.")
+    if voice_clean and mute:
+        raise ValueError("Choose voice_clean or mute. A muted video has no voice to treat.")
+    if silence and (not video or base or timeline or panels or mute or any(x is not None for x in (
+            cuts, quotes, trim, selection, remove, order, max_pause, music_bed, direction))):
+        raise ValueError("Use remove_silence with video as the only selection. "
+                         "Use max_pause instead to trim indexed speech by word.")
     delivery.check_sidecars(sidecars)
+    audio_only = (silence is not None or voice_clean) and Path(output).suffix.lower() in audio_edit.FORMATS
+    out = delivery.movie_path(output) if audio_only else delivery.destination(output)
+    if audio_only and (not video or mute or flatten or captions or check == "full" or any(x is not None for x in (
+            base, replace, replace_text, layout, timeline, panels, cuts, trim, region, order, quotes, selection, remove,
+            add_text, overlays, audio, music_bed, rules, max_pause, subtitles, caption_style, size, fit, purpose,
+            direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times))):
+        raise ValueError("For an audio file give video, remove_silence, voice_clean and optional loudness. "
+                         "Use a movie output for other edits.")
     external_words = isinstance(caption_style, dict) and "words_file" in caption_style
     preset = caption_style.get("preset") if isinstance(caption_style, dict) else None
     if external_words and captions is False:
@@ -840,6 +857,20 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     verified_guard = None
     removed, factor = [], None
     info = media.probe(src, cancel=cancel) if src else None
+    if voice_clean and loudness is None:
+        loudness = -16.
+    gaps = []
+    if silence:
+        report(.02, "measuring quiet passages")
+        gaps = audio_edit.trim(src, info, silence, audio_only=audio_only, cancel=cancel)
+        if gaps:
+            remove = gaps
+            recutting = True
+    if audio_only:
+        target = None if loudness is False else loudness
+        return audio_edit.deliver(src, out, info, version, gaps, silence, voice_clean, target, dry_run, cancel)
+    if info and not info["width"] and (voice_clean or silence):
+        raise ValueError("Use an audio output (.wav, .flac, .m4a or .mp3) with an audio-only source.")
     # retime_to always refers to the final movie, including the return trip.
     target = retime_to / 2 if direction == "pingpong" and retime_to else retime_to
     playback = dict(cuts=cuts, remove=remove, order=order, trim=trim, speed=speed, retime_to=target)
@@ -963,7 +994,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         size = "%dx%d" % tuple(previous[1]["timeline"]["size"])
     fps = _output_rate(fps, request, info, previous, speed if video else None, max_bytes, direction=direction)
     overrides = {"captions": captions, "size": SIZES.get(size, size), "fit": fit, "purpose": purpose, "fps": fps,
-                 "loudness": loudness, "codec": "hevc" if codec == "h265" else codec}
+                 "voice_clean": voice_clean, "loudness": loudness, "codec": "hevc" if codec == "h265" else codec}
     request = {**request, **{k: v for k, v in overrides.items() if v is not None}}
     margins = {}
     if region is not None:
@@ -1044,6 +1075,12 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         result["muted"] = True
     if info:
         result["input_media"] = {k: info[k] for k in ("duration", "width", "height", "fps", "format", "audio")}
+    if silence:
+        result["remove_silence"] = {**silence, "removed_seconds": round(math.fsum(b-a for a, b in gaps), 6)}
+        if not gaps:
+            result["notes"].append("No silence met the specified threshold, length and padding. All audio was kept.")
+    if request.get("voice_clean"):
+        result["voice_clean"] = True
     if trim is not None:
         result["trim"] = trim
     if max_duration is not None:
@@ -1147,6 +1184,11 @@ def _next_edit(result):
 
 def summary(result, *, mcp=False):
     """Readable in the shell and by clients that ignore structured MCP content."""
+    if result.get("audio_only"):
+        output = delivery.chat_link(result["output"]) if mcp and result.get("version") else result["output"]
+        return (f"{result['status']} {output} ({result['duration']:.3f} s)\n"
+                f"Removed {len(result['removed'])} silent intervals. Voice cleanup "
+                + ("on." if result["voice_clean"] else "off."))
     if "mode" in result:
         # A transcript line can be used as a quote verbatim. Show surrounding lines with a distinct prefix.
         info = result["media"]
@@ -1206,6 +1248,11 @@ def summary(result, *, mcp=False):
         if mcp and result.get("version"):
             output = delivery.chat_link(output)
         lines = [f"{result['status']} {output} ({result['duration']:.3f} s, {w}x{h})"]
+        if quiet := result.get("remove_silence"):
+            lines.append(f"Removed {quiet['removed_seconds']:g} s below {quiet['threshold_db']:g} dB, "
+                         f"leaving {quiet['padding']:g} s around audible passages.")
+        if result.get("voice_clean"):
+            lines.append("Cleaned clip sound and narration before adding music.")
         if editable := result.get("editable"):
             lines.append(_next_edit(result) if mcp else _reopen_text(editable))
         if times := result.get("preview_times"):

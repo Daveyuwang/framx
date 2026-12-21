@@ -14,7 +14,8 @@ from .render import _defaults, _stamp, index_of, previous_srt, record_path, rend
 
 CAPTION_LOOK = (
     "caption_style is the caption look. Give only the keys you change; a key set to null goes back to framx's "
-    "default. size: 0.5 to 2, 1 is the default. position: where the bottom of the captions sits, 0.1 to 0.98 "
+    "default. For preset use clean, bold-box, karaoke-highlight, word-pop or bilingual-stack. "
+    "size: 0.5 to 2, 1 is the default. position: where the bottom of the captions sits, 0.1 to 0.98 "
     "(0 top, 1 bottom). background: a box behind them, \"#RRGGBB\" or \"#RRGGBBAA\". color: the text, \"#RRGGBB\", "
     "white by default. highlight: the colour of the spoken word, or of the key words when keywords are given, "
     "\"#RRGGBB\", yellow by default (off for Chinese or Japanese speech); false for none. keywords: 1 to 30 words or short phrases to colour instead of "

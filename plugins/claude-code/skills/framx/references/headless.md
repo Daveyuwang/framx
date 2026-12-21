@@ -34,6 +34,12 @@ For automatic speech captions use `captions=true`. If you have a final script, s
 
 Use `edit_video(output=…,panels={"clips":[{"source":"/a.mov","in":2,"out":6},{"source":"/b.mov","in":0,"out":4}],"sound":1},size="1920x540")`. Two to four equal-length ranges. Sound takes one zero-based source index or null for silence. Give the last MP4 as video with `panels={"order":[1,0]}` to swap views. `add_text={"panel":0,"position":"top-left","text":"A","end":2}` labels the first view in screen order and travels with it on later swaps. New panel labels default to white on translucent charcoal. Set `background="none"` for plain lettering. Use layout `rows` inside panels with a suitable size to stack them. Confirm the sound stayed put.
 
+## “Cut dead air and clean up the voice.”
+
+Use `remove_silence=true` for pauses without transcription, or `remove_silence={"threshold_db":-38,"min_silence":0.6,"padding":0.12}`. The CLI uses `--trim-silence`, `--silence-db`, `--min-silence`, `--silence-padding`. Check `removed` and listen near the joins. For pauses in speech over music use indexed words and `max_pause`.
+
+Use `voice_clean=true` or `--voice-clean` for clip sound and narration. It targets −16 LUFS unless you set `loudness`. Separate music and effects bypass speech filtering. Either edit can also take an audio file as `video` and write WAV, M4A, MP3 or FLAC.
+
 ## “Keep seconds 3 to 8. No sign-in or browser.”
 
 ```sh

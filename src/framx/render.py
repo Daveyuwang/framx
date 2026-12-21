@@ -2279,6 +2279,8 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     heard = sorted({c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in voiced})
     mixed = heard and [clips, voiced, [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")],
                        [_stamp(p) for p in heard], sound.plays(n)]  # plays() reads the sources' indexes
+    if mixed and n.get("voice_clean"):
+        mixed.append("voice_clean")
     head, _, events = (script(n, cues, look) or "").partition("[Events]")
     styles = dict(line[7:].split(",", 1) for line in head.splitlines() if line.startswith("Style: "))
     own = n["caption_file"]
@@ -2957,7 +2959,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     # For an ordinary mute, retain title edit points. Explicit copy and audio mixing favour original packets.
     if (private_record and not (reuse_from or preview_frames or draft or file_limit or cues or n.get("codec"))
             and out.suffix.lower() == ".mp4" and
-            (require_copy or (not dry_run and not _no_soundtrack(n) and (n["audio"] or n["loudness"] is not None)))):
+            (require_copy or (not dry_run and not _no_soundtrack(n) and (n["audio"] or n.get("voice_clean") or n["loudness"] is not None)))):
         from . import smart_copy
         packet_source = smart_copy.original_picture(n, cancel)
     if require_copy:

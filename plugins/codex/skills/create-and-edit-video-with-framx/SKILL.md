@@ -14,7 +14,7 @@ For known edits call `edit_video(video,output,…)` once with a new MP4 path. Fo
 | Keep or remove | `cuts=[[1,4],[7,9]]` keeps, `remove=[[4,7]]` drops, `trim=[1,2]` takes seconds off the ends |
 | Spoken words | `quotes={from:"start",through:"end"},captions=true` or `subtitles=[{start:0,end:2,text:"Hi"}]` |
 | Motion | `speed=2`, `retime_to=6`, `direction="reverse"` or `"pingpong"` |
-| Sound | `mute=true`, `loudness=-16` or `audio={source:"/song.wav",fade_out:1}` |
+| Sound | `remove_silence=true` trims quiet gaps without ASR. `voice_clean=true`, `mute=true`, `loudness=-16` or `audio={source:"/song.wav",fade_out:1}` |
 | Title or logo | `add_text={text:"Hi",position:"top-left",end:3}` or `overlays={image:"/logo.png",box:[0.7,0.1,0.2,0.2],fade:[0.3,0]}` |
 | Join | Omit video. `timeline={video:[{source:"/a.mov",in:1,out:3},{source:"/b.mov",in:2,out:6}],loudness:false}` |
 | Revise | Last MP4 as video. Use `replace_text=["Old","New"]`, `order=[1,0]` or append layers |
