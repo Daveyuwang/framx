@@ -7,9 +7,10 @@
     <div class="actions"><a class="primary" href="{{ url('quickstart') }}">{{ tr("Quickstart","快速上手") }}{{ icon("right") }}</a>
       <a href="{{ url('commands') }}">{{ tr("CLI & MCP","命令行与 MCP") }}</a></div>
   </div>
+  {% include 'examples.html' %}
   {{ screenshot('shots',
-      tr('The last of five shots is selected. A frame note at 10.8 seconds identifies the logo and tagline. The soundtrack is protected.', '选中第五个镜头，在 10.8 秒标记了标志和说明文字，并勾选保留混音。'),
-      tr('Mono M01. Move the logo and tagline up by 4% of the frame height. Keep the music.', 'Mono M01。把标志和说明文字上移画面高度的 4%，保留配乐。')) }}
+      tr('Frame 259 of the included sample. A point on the logo marks the requested change.', '在内置样片的第 259 帧，标出要移动的标志。'),
+      tr('Press M and click on the picture to tell your agent what to change.', '按 M，在画面上点出位置，告诉智能体怎么改。')) }}
 </section>
 <h2>{{ tr("Editing guides","剪辑指南") }}</h2>
 <div class="tasks">

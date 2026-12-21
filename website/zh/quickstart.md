@@ -11,17 +11,20 @@
 ```bash
 uv tool install framx
 framx init
-framx doctor
-framx app
+framx sample
 ```
 
 `init` 会为本机已安装的智能体配置 framx。如果只想预览配置变更，先运行 `framx init --dry-run`。想在聊天里剪片，配置好后新开一次对话。如果列表里找不到智能体，请[检查连接](../agents/#connect)。
 
-如果已安装的版本还没有 `framx edit-video`，请在[源码目录](https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#try-the-current-checkout)使用 `uv run framx`。
+`framx sample` 把内置样片复制成当前目录下的 `Speaker.mp4`，需要 0.9.3 或更高版本。发布前，请将第一步换成[安装候选版本](https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#try-the-current-checkout)。用 `framx doctor` 检查安装，用 `framx app` 打开编辑器。
 
 ## 直接在聊天里剪片 {#chat}
 
-把本地文件路径发给智能体，像平时一样说需求。如果希望明确指定工具，在 Codex 的请求前写上 `$framx`。
+在当前目录里开一个新会话，试试用一句话剪样片。
+
+> 用 Speaker.mp4 剪一段八秒的产品预告，保留原配乐，最后两秒打出“Mono M01”，存成 Teaser.mp4。
+
+换成自己的素材时，把本地文件路径发给智能体，像平时一样说需求。如果希望明确指定工具，在 Codex 的请求前写上 `$framx`。
 
 > 从 /Users/me/Movies/talk.mp4 里剪出开会的那条规则和实施结果。保留原速，控制在 15 秒内，加字幕，把成片给我。
 
@@ -37,13 +40,13 @@ framx app
 
 如果只想删掉一次口误，把 **Keep** 切换成 **Remove**，勾出说错的几句。点 **Play joins** 试听每个剪口前后，再用 **Remove selection** 把原片的其余部分按原顺序放回时间轴。之前的选段可以撤销恢复。
 
-手头没有素材时，选 **New clip → Start from a description → Motion title**。输入标题，播放预览。[用时间线做同一段动态片头](../timeline/#motion)。
+手头没有素材时，可以在输入框下方选择**动态标题**。输入标题，播放预览。[用时间线做同一段动态片头](../timeline/#motion)。
 
 ## 选一段有对白的素材 {#source}
 
-先到 **Settings → Agents** 看一下工具权限。默认的 **Full access** 允许智能体直接调用工具。如果改为 **Agent permissions**，需要你批准的操作会被拦下。你还可以[指定模型和推理强度](../agents/#model)。
+先到 **Settings → Agents** 看一下工具权限。新安装默认沿用**智能体权限**，无人值守时会拦下需要批准的操作。选择**完全访问**后智能体可直接调用工具。升级会保留之前设置的权限。你还可以[指定模型和推理强度](../agents/#model)。
 
-点 **New clip → Choose a file…** 导入视频。按说话内容来剪，选 **What is said**。时长选 **45 s**，画幅选 **9:16**。手头没有素材也可以[从一个想法开始](../create/)。
+在首页或新建短片页选文件，写下剪辑要求。要改默认设置，展开**剪辑选项**，选择按说话内容来剪，时长选 **45 秒**，画幅选 **9:16**。手头没有素材也可以[从一个想法开始](../create/)。
 
 ## 说清楚哪几句值得留 {#brief}
 

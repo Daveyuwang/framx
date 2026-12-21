@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const dist = path.join(__dirname, "dist");
-const mime = { ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".woff2":"font/woff2", ".svg":"image/svg+xml", ".png":"image/png" };
+const mime = { ".jpg":"image/jpeg", ".mp4":"video/mp4", ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".woff2":"font/woff2", ".svg":"image/svg+xml", ".png":"image/png" };
 const server = http.createServer((req, res) => {
   const file = path.resolve(dist, req.url.slice("/framx/".length) + (req.url.endsWith("/") ? "index.html" : ""));
   if (!req.url.startsWith("/framx/") || !file.startsWith(dist+path.sep) || !fs.existsSync(file)) {
@@ -52,6 +52,38 @@ async function test(browser, origin) {
   }
   console.log(slugs.length*2 + " pages checked at five widths.");
 
+  for (const lang of ["en","zh"]) {
+    await page.goto(root+lang+"/#examples");
+    const videos = page.locator(".examples video");
+    assert.equal(await videos.count(),6);
+    assert.ok(await videos.evaluateAll(nodes => nodes.every(v=>v.paused && v.controls && v.preload==="none")));
+    for (const [i,d] of [6,110/24,7,6,6,5].entries()) {
+      const video=videos.nth(i);
+      await video.scrollIntoViewIfNeeded();
+      const length=await video.evaluate(async v=>{
+        const image=new Image();
+        image.src=v.poster;
+        await image.decode();
+        v.muted=true;
+        await v.play();
+        return v.duration;
+      });
+      assert.ok(Math.abs(length-d)<.001);
+      assert.equal(await videos.evaluateAll(nodes=>nodes.filter(v=>!v.paused).length),1);
+    }
+    await videos.last().evaluate(v=>v.pause());
+    assert.ok((await page.locator("#afterglow a").getAttribute("href")).endsWith("drift.mp4"));
+    if (process.env.FRAMX_TEST_CAPTURE) {
+      await page.goto(root+lang+"/#examples");
+      await page.evaluate(()=>document.fonts.ready);
+      for (const width of [1440,390]) {
+        await page.setViewportSize({width,height:900});
+        await page.locator("#examples").evaluate(n=>n.scrollIntoView());
+        await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/site-"+lang+"-"+width+".png"});
+      }
+    }
+  }
+  await page.setViewportSize({width:320,height:810});
   await page.goto(root+"zh/");
   const screen = page.locator(".screen a");
   const viewer = page.locator("#viewer");

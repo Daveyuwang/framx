@@ -37,13 +37,13 @@ To return to a saved render, run `framx review "/path/to/clip.mp4"`.
 
 ### Start from a description
 
-In **New clip**, choose **Start from a description**. Describe one change on screen and the last frame you want. New scenes start at 12 seconds and use your saved shape or 16:9.
+Type a brief on Home or in **New clip**. If a video is selected, remove it or choose **Start from a description**. Describe one change on screen and the last frame you want. New scenes start at 12 seconds and use your saved shape or 16:9.
 
 > Start at street level after the rain. As the camera tilts up, another street folds over the rooftops. End on a reflection in a puddle. Use Blender and show me a low-resolution preview.
 
-To compare approaches before rendering, select **Show me a plan before making anything** and click **Ask for a plan**. Reply in **Assistant** or return to **Library → Waiting for your reply**.
+To compare approaches before rendering, open **Edit options**, select **Show me a plan before making anything** and click **Ask for a plan**. Reply in **Assistant** or return to **Library → Waiting for your reply**.
 
-![A 12-second scene brief with planning enabled, a saved rule for short films and Codex selected](new-clip.png)
+![A 12-second scene brief with Edit options expanded, planning enabled and Copy for agent available](new-clip.png)
 
 Open **Video Prompts** below your description to preview up to two shot ideas. Turn on **Include suggested timing** to see a three-part plan. **Copy prompt** copies a draft. Browsing and copying leave your clip request unchanged. You can start without waiting for search. [Search from the terminal or an MCP client](tools.md#video-prompts).
 
@@ -103,9 +103,9 @@ Choose **Review** on a clip in **Library**. Chats that support MCP Apps can also
 
 ## Review the timeline
 
-![At 7.7 seconds in Paris after rain, the third shot plays at 1.4× above the score. Keep audio mix is selected in Assistant.](editor.png)
+![A title dragged above a jellyfish with text timing, position and size open in Inspector](editor.png)
 
-In *Paris after rain*, vertical lines mark the beats of the 132 BPM score. The orange playhead crosses the third of four shots. To zoom in on the final reflection without changing the soundtrack, open **Assistant → Protect**, select **Keep the audio mix** and send the request.
+In [the screen recording](examples/studio.mp4), dragging the title moves it across the picture. The title has its own strip on T1. The music stays on M1. Open **Inspector** to set an exact position. To ask an agent to reframe the shot, open **Assistant → Protect**, select **Keep the audio mix** and send the request.
 
 [Compare revisions](#review-a-proposed-edit) | [View the editor in light mode](editor-light.png)
 

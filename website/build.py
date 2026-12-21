@@ -97,7 +97,7 @@ class Links(HTMLParser):
                 if value in self.ids:
                     raise ValueError(f"Duplicate HTML id: {value}")
                 self.ids.add(value)
-            elif key in {"href", "src"}:
+            elif key in {"href", "src", "poster"}:
                 self.urls.append(value)
 
 
@@ -146,6 +146,11 @@ def build():
             image.seek(16)
             screens[name] = struct.unpack(">II", image.read(8))
         shutil.copyfile(source, OUT / "assets" / source.name)
+    examples = HERE.parent / "docs" / "examples"
+    (OUT / "examples").mkdir()
+    for name in ("afterglow", "dawn", "night-watch", "studio", "cupola", "two-views", "drift"):
+        for ext in (["mp4"] if name == "drift" else ["jpg", "mp4"]):
+            shutil.copyfile(examples / f"{name}.{ext}", OUT / "examples" / f"{name}.{ext}")
     for lang, pages in books.items():
         def tr(en, zh):
             return zh if lang == "zh" else en

@@ -2,9 +2,11 @@
 
 ## 0.9.3 (unreleased)
 
-- Edit from chat with `prepare_edit`, `edit_video` and `deliver_versions`. Use an earlier MP4 to reopen the project. Inspect draft frames at specific times and compare decoded pictures, sound and subtitles after delivery.
-- Open the sample cut, browse shots, select speech, leave a frame note, compare versions and hand off to an assistant in the editor.
-- MCP advertises ten editing tools by default. [Find more tools](docs/tools.md#choose-a-tool) and use the same arguments in the terminal.
+- Run `framx sample` and ask your agent for an edit. In the app, choose footage and describe a clip in one place. See [six edits and their requests](docs/examples/README.md).
+- Reopen an earlier export from a new chat. Edit titles, cuts and sound, deliver multiple versions, and compare the decoded picture, mix and captions. MCP advertises [eight tools by default](docs/tools.md#choose-a-tool). Additional tools remain available by name or with `FRAMX_MCP_FULL=1`.
+- Switch between Chinese and English. Import media in Assets, trim and split on a zoomable timeline, and drag text, pictures and crops on a live canvas. Press M to mark a frame. New installations use the agent’s own permissions for unattended runs.
+- Remove long pauses, clean dialogue, stabilize footage, apply a color look or a cube LUT, and edit captions with word-level timing. Export an experimental Jianying draft with separate audio stems.
+- Choose a local or explicitly configured voice and image or video provider. [Check provider access and costs](docs/tools.md#create-material-from-a-description) before generating material.
 
 ## 0.9.2 (2026-12-14)
 

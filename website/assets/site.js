@@ -1,6 +1,12 @@
 const $ = selector => document.querySelector(selector);
 const html = document.documentElement;
 const tr = (en, zh) => html.lang === "en" ? en : zh;
+const examples = document.querySelectorAll(".examples video");
+for (const video of examples) {
+  video.addEventListener("play", () => {
+    for (const other of examples) if (other !== video && !other.paused) other.pause();
+  });
+}
 const theme = $("#theme");
 const system = matchMedia("(prefers-color-scheme: dark)");
 const isDark = () => html.dataset.theme ? html.dataset.theme === "dark" : system.matches;

@@ -19,6 +19,8 @@ Update a PyPI install with `uv tool upgrade framx`. For the development version,
 
 ### Try the current checkout
 
+For release candidate 0.9.3, replace the first quickstart command with `uv tool install .` from the repository root, or `uv tool install /path/to/framx-0.9.3-py3-none-any.whl` with the candidate wheel. Then run `framx init` and `framx sample` in an empty folder. The second command copies the bundled movie to `Speaker.mp4`. Start a new chat there. If the shell can't find the installed command, check the user tool directory reported by `uv tool dir --bin`.
+
 Run `uv run framx app` from the repository for the local editor. Use `uv run framx edit-video --help` to check for the [chat workflow](agent-workflow.md). If it is missing in a release, use these checkout commands. To register this checkout with Codex, use `uv run framx init --harness codex`, then `uv run framx doctor`. Keep the checkout and its virtual environment in place while registered.
 
 ### Optional visual search

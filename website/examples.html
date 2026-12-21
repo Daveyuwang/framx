@@ -1,0 +1,32 @@
+<h2 id="examples">{{ tr("Six requests, six cuts","六句话，六条成片") }}</h2>
+<div class="examples">
+  {% for slug, title, duration, request in [
+    ('afterglow', tr('On the beat', '按节拍切镜头'), '6',
+      tr('Cut from the blue jellyfish to the gold one on the beat of Tide.wav, with “Afterglow” on the second shot.', '跟着 Tide.wav 的节拍，从蓝色水母切到金色水母，在第二个镜头加上「Afterglow」。')),
+    ('dawn', tr('Spoken captions', '逐字高亮'), '4.6',
+      tr('Trim the long pause in Dawn.mp4 and highlight each word as I say it.', '剪短 Dawn.mp4 里的长停顿，我念到哪个词就高亮哪个词。')),
+    ('night-watch', tr('Opening title', '动态片头'), '7',
+      tr('Open Aurora.mp4 with a two-second animated “Night Watch” card in lime and black, with Moon.wav playing throughout.', '给 Aurora.mp4 加两秒黄绿色和黑色的「Night Watch」动态片头，Moon.wav 从头播到尾。')),
+    ('studio', tr('Screen recording', '屏幕录制'), '6',
+      tr('Zoom in as I drag the title in Studio.mp4, then pull back to show the whole editor.', '在 Studio.mp4 里，我拖动标题的时候放大，拖完再拉回来，露出整个编辑器。')),
+    ('cupola', tr('Seamless loop', '往返循环'), '6',
+      tr('Make a six-second seamless loop from Window.mp4 by playing it forward, then backward.', '把 Window.mp4 做成六秒钟的无缝循环，先正放再倒放。')),
+    ('two-views', tr('Side by side', '并排双画面'), '5',
+      tr('Put Wide.mp4 and Close.mp4 side by side for five seconds, with the wide shot on the left.', '把 Wide.mp4 和 Close.mp4 并排放五秒，远景放左边。'))
+  ] %}
+  <figure id="{{ slug }}">
+    <video controls playsinline preload="none"{% if slug == 'cupola' %} loop{% endif %}
+      aria-labelledby="{{ slug }}-title" aria-describedby="{{ slug }}-request"
+      poster="{{ prefix }}examples/{{ slug }}.jpg" src="{{ prefix }}examples/{{ slug }}.mp4"></video>
+    <figcaption>
+      <h3 id="{{ slug }}-title">{{ title }} <span>{{ duration }} {{ tr('s','秒') }}{% if slug == 'dawn' %} · {{ tr('silent preview','静音预览') }}{% endif %}</span></h3>
+      <p id="{{ slug }}-request">{{ request }}</p>
+      {% if slug == 'afterglow' %}
+      <a href="{{ prefix }}examples/drift.mp4">{{ tr("Watch the revision with “Drift” and the same music","看改成「Drift」的版本，配乐不变") }}</a>
+      {% endif %}
+    </figcaption>
+  </figure>
+  {% endfor %}
+</div>
+<p class="example-credit">{{ tr("Edited in Codex with framx. Footage from NOAA, USGS and NASA.", "以上示例由 Codex 调用 framx 剪辑，使用 NOAA、USGS 和 NASA 的素材。") }}
+  <a href="{{ repo }}/blob/main/docs/examples/README.md">{{ tr("Files and credits","文件与出处") }}</a></p>

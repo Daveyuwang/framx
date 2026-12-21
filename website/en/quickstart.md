@@ -11,17 +11,20 @@ For an existing PyPI installation managed by uv, replace the first command with 
 ```bash
 uv tool install framx
 framx init
-framx doctor
-framx app
+framx sample
 ```
 
 `init` registers framx with installed agents. To see the changes first, run `framx init --dry-run`. To use framx in chat, start a new agent session after registration. [Check the connection](../agents/#connect) if your agent is missing.
 
-If your installed release lacks `framx edit-video`, try the [current checkout](https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#try-the-current-checkout) and prefix the commands there with `uv run`.
+The sample command copies `Speaker.mp4` into the current folder. It needs version 0.9.3 or later. Before release, use the [candidate installation](https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#try-the-current-checkout) for step one. Run `framx doctor` to check the installation or `framx app` to open the editor.
 
 ## Start in chat {#chat}
 
-Give your agent a local path and ask for the video. If your host needs a hint, start with `$framx` in Codex.
+Start a new chat in that folder and try the sample.
+
+> Turn Speaker.mp4 into an eight-second product teaser with the original music and the words “Mono M01” on the last two seconds, saved as Teaser.mp4.
+
+For your own recording, give your agent a local path and ask for the video. If your host needs a hint, start with `$framx` in Codex.
 
 > From /Users/me/Movies/talk.mp4, keep the rule for meetings and the example that proves it. Under 15 seconds, natural pace, with captions.
 
@@ -37,13 +40,13 @@ For a talk, open **Select by text**. Transcribe locally or use the existing tran
 
 To cut out a retake, switch **Keep** to **Remove**, mark the lines and choose **Play joins**. **Remove selection** replaces your ranges with the rest of the original recording. Use Undo to go back.
 
-Without footage, choose **New clip → Start from a description → Motion title**. Set the title and play the preview. [Try the same title in a timeline](../timeline/#motion).
+Without footage, use **Motion title** in the composer. Set the title and play the preview. [Try the same title in a timeline](../timeline/#motion).
 
 ## Choose a recording {#source}
 
-Before your first run, check **Settings → Agents**. The default **Full access** allows unattended tool calls. With **Agent permissions**, actions that require approval are blocked. [Choose a model and reasoning effort](../agents/#model) for new runs.
+Before your first run, check **Settings → Agents**. New installations use **Agent permissions**. Actions requiring approval are blocked in unattended runs. **Full access** allows unattended tool calls. Upgrading preserves a saved choice. [Choose a model and reasoning effort](../agents/#model) for new runs.
 
-Open **New clip**, click **Choose a file…** and pick a talk. Select **What is said**, **45 s** and **9:16**. If you have an idea but no footage, [start from a description](../create/) instead.
+Choose a file on Home or in **New clip**. Describe what you want. To change the defaults, open **Edit options** and choose **What is said**, **45 s** and **9:16**. If you have an idea but no footage, [start from a description](../create/) instead.
 
 ## Make the clip {#brief}
 

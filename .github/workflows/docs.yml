@@ -5,6 +5,7 @@ on:
     paths:
       - website/**
       - docs/*.png
+      - docs/examples/**
       - src/framx/__init__.py
       - src/framx/ui/inter.woff2
       - src/framx/ui/OFL-Inter.txt
@@ -13,6 +14,7 @@ on:
     paths:
       - website/**
       - docs/*.png
+      - docs/examples/**
       - .github/workflows/docs.yml
   workflow_dispatch:
 

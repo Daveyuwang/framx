@@ -14,3 +14,12 @@ eval/runs/
 
 # The small, offline starter project shipped with the app
 !src/framx/sample/mono.mp4
+
+# Public examples used by the documentation site
+!docs/examples/afterglow.mp4
+!docs/examples/dawn.mp4
+!docs/examples/night-watch.mp4
+!docs/examples/studio.mp4
+!docs/examples/two-views.mp4
+!docs/examples/cupola.mp4
+!docs/examples/drift.mp4
