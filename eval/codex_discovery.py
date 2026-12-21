@@ -1,9 +1,10 @@
-"""Verify actual skill discovery and MCP tools in fresh Codex sessions without sending a model request."""
+"""Check local skill discovery or audit first uses from recorded Codex CLI conversations."""
 
 import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,94 @@ from framx import skill
 
 REPO = Path(__file__).resolve().parents[1]
 TOOLS = {"prepare_edit", "edit_video", "deliver_versions"}
+
+
+# A help lookup or profile read is context. It cannot by itself demonstrate a usable edit request.
+LOOKUPS = frozenset({"creative_tools", "profile", "help", "doctor", "tools", "init", "version", "skill", "usage",
+                     "reference", "settings", "learn_rules"})
+SHELL = re.compile(r"""(?:^|[\s/|;&('"$])framx['"]?\s+([a-z][a-z_-]+)\b([^\n;&|]*)""")
+SHELL_ERROR = re.compile(r'^(?:framx(?: [\w-]+)?: (?:error: )?|Error executing tool|usage: framx)|'
+                         r'"(?:isError|is_error)"\s*:\s*true', re.I | re.M)
+
+
+def first_call(events):
+    """Return first substantive invocation including failures, without returning private inputs.
+
+    Match initiation order when tools overlap. A successful shell pipeline
+    cannot erase a rejected tool. No tool, interrupted calls and ambiguous
+    nonzero shell exits are misses. This measures invocation, not film quality.
+    """
+    order, items = [], {}
+    for event in events:
+        if event.get("type") not in ("item.started", "item.completed"):
+            continue
+        item = event.get("item") or {}
+        if item.get("type") not in ("command_execution", "mcp_tool_call"):
+            continue
+        key = item.get("id", len(order))
+        if key not in items:
+            order.append(key)
+        items[key] = (item, event["type"] == "item.completed")
+    reads = False
+    for key in order:
+        item, done = items[key]
+        if item["type"] == "mcp_tool_call":
+            if item.get("server") != "framx":
+                continue
+            name = item.get("tool", "")
+            if name in LOOKUPS:
+                continue
+            result = item.get("result") or {}
+            rejected = bool(item.get("error") or result.get("isError") or result.get("is_error")
+                            or item.get("status") in ("failed", "cancelled", "in_progress"))
+            return dict(id=key, tool=name, via="mcp", read=reads, accepted=done and not rejected)
+        text = item.get("command") or ""
+        help_requested = False
+        for match in SHELL.finditer(text):
+            prefix = re.split(r"[;|&\n]", text[:match.start()])[-1].rstrip()
+            if re.search(r"(?:^|[\s'\"])(?:which|whereis|type|command -v|echo)\b[^;|&]*$", prefix):
+                continue
+            name, options = match.groups()
+            if name == "call":
+                words = options.strip().split(maxsplit=1)
+                if not words:
+                    continue
+                name = words[0]
+            name = name.replace("-", "_")
+            if re.search(r"(?:^|\s)(?:-h|--help)\b", options):
+                help_requested = True
+                continue
+            if name in LOOKUPS:
+                continue
+            output = item.get("aggregated_output") or ""
+            if help_requested and '{"_meta":' in output:
+                # An earlier --help and a successful call can share one shell invocation.
+                output = re.sub(r"^usage: framx[^\n]*", "", output, flags=re.M)
+            failed = bool(item.get("exit_code") != 0 or SHELL_ERROR.search(output))
+            return dict(id=key, tool=name, via="cli", read=reads, accepted=done and not failed)
+        if "create-and-edit-video-with-framx" in text and "SKILL.md" in text and item.get("exit_code") == 0:
+            reads = True
+    return dict(id=None, tool=None, via=None, read=reads, accepted=False)
+
+
+def audit_first_calls(root):
+    """One fresh record per prompt. Usage is the complete turn including follow-up work."""
+    rows = []
+    for path in sorted(root.rglob("events.jsonl")):
+        summary = json.loads((path.parent / "summary.json").read_text())
+        usage = summary.get("usage") or {}
+        total, cached = usage.get("input_tokens"), usage.get("cached_input_tokens")
+        output = usage.get("output_tokens")
+        if any(type(n) is not int or n < 0 for n in (total, cached, output)) or cached > total:
+            raise ValueError(f"Missing or inconsistent token data for {path.parent.name}")
+        with path.open() as stream:
+            first = first_call(json.loads(line) for line in stream)
+        rows.append({**first, "case": str(path.parent.relative_to(root)), "input": total, "cached": cached,
+                     "uncached": total-cached, "output": output})
+    if not rows:
+        raise ValueError("No CLI runs found")
+    return {"rows": rows, "attempted": len(rows), "accepted": sum(x["accepted"] for x in rows),
+            "tokens": {k: sum(x[k] for x in rows) for k in ("input", "cached", "uncached", "output")}}
 
 
 async def inspect_session(folder, via_init):
@@ -96,4 +185,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if len(sys.argv) == 3 and sys.argv[1] == "--first-calls":
+        print(json.dumps(audit_first_calls(Path(sys.argv[2])), ensure_ascii=False, indent=2))
+    elif len(sys.argv) == 1:
+        asyncio.run(main())
+    else:
+        raise SystemExit("Usage: python -m eval.codex_discovery [--first-calls FOLDER]")
