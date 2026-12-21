@@ -1,0 +1,7101 @@
+{
+  "casual": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 9,
+        "links": 9,
+        "view_image": 7
+      },
+      "rows": {
+        "loose-lobby-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "loose-lobby-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "loose-lobby-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "loose-loop-1": [
+          "ffprobe",
+          "links"
+        ],
+        "loose-loop-2": [
+          "ffprobe",
+          "links"
+        ],
+        "loose-loop-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "loose-meetup-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "loose-meetup-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "loose-meetup-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 5,
+        "edit_guide": 6,
+        "error": 2,
+        "ffprobe": 5,
+        "links": 8,
+        "mcp": 7,
+        "mcp_resumed": 3,
+        "skill": 5,
+        "view_image": 2
+      },
+      "rows": {
+        "loose-lobby-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "links"
+        ],
+        "loose-lobby-2": [
+          "mcp",
+          "mcp_resumed"
+        ],
+        "loose-lobby-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "loose-loop-1": [
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "loose-loop-2": [
+          "ffprobe",
+          "links"
+        ],
+        "loose-loop-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "loose-meetup-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "loose-meetup-2": [
+          "mcp",
+          "links"
+        ],
+        "loose-meetup-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "casual-final": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 8,
+        "links": 9,
+        "view_image": 7
+      },
+      "rows": {
+        "finalfree-lobby-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "finalfree-lobby-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "finalfree-lobby-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "finalfree-loop-1": [
+          "ffprobe",
+          "links"
+        ],
+        "finalfree-loop-2": [
+          "ffprobe",
+          "links"
+        ],
+        "finalfree-loop-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "finalfree-meetup-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "finalfree-meetup-2": [
+          "error",
+          "view_image",
+          "links"
+        ],
+        "finalfree-meetup-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 6,
+        "edit_guide": 6,
+        "error": 1,
+        "ffprobe": 2,
+        "links": 9,
+        "mcp": 9,
+        "mcp_resumed": 5,
+        "skill": 6,
+        "view_image": 2
+      },
+      "rows": {
+        "finalfree-lobby-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "finalfree-lobby-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "finalfree-lobby-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "finalfree-loop-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "finalfree-loop-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "finalfree-loop-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "finalfree-meetup-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "finalfree-meetup-2": [
+          "mcp",
+          "links"
+        ],
+        "finalfree-meetup-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "casual-recheck": {
+    "alone": {
+      "counts": {
+        "ffprobe": 9,
+        "links": 9,
+        "view_image": 7
+      },
+      "rows": {
+        "nohint-lobby-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "nohint-lobby-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "nohint-lobby-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "nohint-loop-1": [
+          "ffprobe",
+          "links"
+        ],
+        "nohint-loop-2": [
+          "ffprobe",
+          "links"
+        ],
+        "nohint-loop-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "nohint-meetup-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "nohint-meetup-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "nohint-meetup-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 5,
+        "edit_guide": 6,
+        "error": 1,
+        "ffprobe": 4,
+        "help": 1,
+        "links": 9,
+        "mcp": 8,
+        "mcp_resumed": 4,
+        "skill": 6,
+        "view_image": 1
+      },
+      "rows": {
+        "nohint-lobby-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "nohint-lobby-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "nohint-lobby-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "nohint-loop-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "nohint-loop-2": [
+          "ffprobe",
+          "links"
+        ],
+        "nohint-loop-3": [
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "nohint-meetup-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "nohint-meetup-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "nohint-meetup-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "casual-repeat": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 8,
+        "links": 9,
+        "view_image": 8
+      },
+      "rows": {
+        "revisit-lobby-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "revisit-lobby-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "revisit-lobby-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "revisit-loop-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "revisit-loop-2": [
+          "ffprobe",
+          "links"
+        ],
+        "revisit-loop-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "revisit-meetup-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "revisit-meetup-2": [
+          "view_image",
+          "links"
+        ],
+        "revisit-meetup-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 6,
+        "cli": 1,
+        "edit_guide": 6,
+        "ffprobe": 5,
+        "help": 1,
+        "links": 9,
+        "mcp": 7,
+        "mcp_resumed": 3,
+        "skill": 6,
+        "view_image": 5
+      },
+      "rows": {
+        "revisit-lobby-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "revisit-lobby-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "revisit-lobby-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "revisit-loop-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "revisit-loop-2": [
+          "ffprobe",
+          "links"
+        ],
+        "revisit-loop-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "revisit-meetup-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "revisit-meetup-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "revisit-meetup-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "checked": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 12,
+        "links": 12,
+        "view_image": 9
+      },
+      "rows": {
+        "checked-invite-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-invite-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-invite-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-survey-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-survey-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-survey-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-travel-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-travel-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-travel-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "checked-trim-1": [
+          "ffprobe",
+          "links"
+        ],
+        "checked-trim-2": [
+          "ffprobe",
+          "links"
+        ],
+        "checked-trim-3": [
+          "ffprobe",
+          "links"
+        ]
+      },
+      "turns": 12
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 8,
+        "cli": 2,
+        "edit_guide": 8,
+        "error": 2,
+        "ffprobe": 5,
+        "full": 2,
+        "help": 2,
+        "links": 12,
+        "mcp": 12,
+        "mcp_resumed": 6,
+        "skill": 8,
+        "view_image": 6
+      },
+      "rows": {
+        "checked-invite-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "checked-invite-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "checked-invite-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "checked-survey-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "checked-survey-2": [
+          "full",
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "checked-survey-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "checked-travel-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "checked-travel-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "checked-travel-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "help",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "checked-trim-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "checked-trim-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "checked-trim-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 12
+    }
+  },
+  "confirm": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "confirm-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-field-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "confirm-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "confirm-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "confirm-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "confirm-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "confirm-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "confirm-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-type-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "confirm-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 1,
+        "edit_guide": 11,
+        "error": 1,
+        "ffprobe": 7,
+        "help": 1,
+        "links": 18,
+        "mcp": 17,
+        "mcp_resumed": 9,
+        "skill": 12,
+        "view_image": 8
+      },
+      "rows": {
+        "confirm-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "confirm-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "confirm-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "confirm-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "confirm-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "confirm-mix-3": [
+          "app_guide",
+          "cli",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "confirm-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "confirm-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "confirm-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "confirm-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "confirm-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "confirm-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "confirm-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "confirm-type-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "confirm-type-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "confirm-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "confirm-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "confirm-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "extra-tasks": {
+    "alone": {
+      "counts": {
+        "ffprobe": 9,
+        "links": 9,
+        "view_image": 8
+      },
+      "rows": {
+        "extra-cutaway-1": [
+          "ffprobe",
+          "links"
+        ],
+        "extra-cutaway-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "extra-cutaway-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "extra-playlist-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "extra-playlist-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "extra-playlist-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "extra-radio-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "extra-radio-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "extra-radio-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 6,
+        "edit_guide": 6,
+        "error": 3,
+        "ffprobe": 4,
+        "help": 1,
+        "links": 9,
+        "mcp": 8,
+        "mcp_resumed": 1,
+        "skill": 6,
+        "view_image": 8
+      },
+      "rows": {
+        "extra-cutaway-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "extra-cutaway-2": [
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "extra-cutaway-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "extra-playlist-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "extra-playlist-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "extra-playlist-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "extra-radio-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "extra-radio-2": [
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "extra-radio-3": [
+          "app_guide",
+          "edit_guide",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "follow": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 9,
+        "links": 9,
+        "view_image": 6
+      },
+      "rows": {
+        "follow-cutaway-1": [
+          "ffprobe",
+          "links"
+        ],
+        "follow-cutaway-2": [
+          "ffprobe",
+          "links"
+        ],
+        "follow-cutaway-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "follow-playlist-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "follow-playlist-2": [
+          "ffprobe",
+          "links"
+        ],
+        "follow-playlist-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "follow-radio-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "follow-radio-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "follow-radio-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 6,
+        "cli": 1,
+        "edit_guide": 6,
+        "ffprobe": 5,
+        "full": 1,
+        "help": 1,
+        "links": 9,
+        "mcp": 8,
+        "mcp_resumed": 2,
+        "skill": 6,
+        "view_image": 5
+      },
+      "rows": {
+        "follow-cutaway-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "follow-cutaway-2": [
+          "mcp",
+          "links"
+        ],
+        "follow-cutaway-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "follow-playlist-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "follow-playlist-2": [
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "follow-playlist-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "follow-radio-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "follow-radio-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "follow-radio-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "handoffs": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 9,
+        "links": 9,
+        "view_image": 8
+      },
+      "rows": {
+        "handoffs-cutaway-1": [
+          "ffprobe",
+          "links"
+        ],
+        "handoffs-cutaway-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-cutaway-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-playlist-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-playlist-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-playlist-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-radio-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-radio-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-radio-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 6,
+        "edit_guide": 6,
+        "error": 1,
+        "ffprobe": 7,
+        "help": 2,
+        "links": 9,
+        "mcp": 6,
+        "mcp_resumed": 2,
+        "skill": 6,
+        "view_image": 4
+      },
+      "rows": {
+        "handoffs-cutaway-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "handoffs-cutaway-2": [
+          "ffprobe",
+          "mcp",
+          "links"
+        ],
+        "handoffs-cutaway-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "handoffs-playlist-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "handoffs-playlist-2": [
+          "error",
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "handoffs-playlist-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "handoffs-radio-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "handoffs-radio-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "handoffs-radio-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "mixed": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 9,
+        "links": 9,
+        "view_image": 5
+      },
+      "rows": {
+        "newmix-bed-1": [
+          "ffprobe",
+          "links"
+        ],
+        "newmix-bed-2": [
+          "ffprobe",
+          "links"
+        ],
+        "newmix-bed-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "newmix-duet-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "newmix-duet-2": [
+          "ffprobe",
+          "links"
+        ],
+        "newmix-duet-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "newmix-reminder-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "newmix-reminder-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "newmix-reminder-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 5,
+        "cli": 2,
+        "edit_guide": 6,
+        "ffprobe": 7,
+        "help": 2,
+        "links": 9,
+        "mcp": 6,
+        "mcp_resumed": 1,
+        "skill": 6,
+        "view_image": 4
+      },
+      "rows": {
+        "newmix-bed-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "newmix-bed-2": [
+          "ffprobe",
+          "mcp",
+          "links"
+        ],
+        "newmix-bed-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "newmix-duet-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "newmix-duet-2": [
+          "ffprobe",
+          "links"
+        ],
+        "newmix-duet-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "newmix-reminder-1": [
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "newmix-reminder-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "newmix-reminder-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "new-tasks": {
+    "alone": {
+      "counts": {
+        "ffprobe": 12,
+        "links": 12,
+        "view_image": 9
+      },
+      "rows": {
+        "new-invite-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-invite-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-invite-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-survey-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-survey-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-survey-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-travel-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-travel-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-travel-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-trim-1": [
+          "ffprobe",
+          "links"
+        ],
+        "new-trim-2": [
+          "ffprobe",
+          "links"
+        ],
+        "new-trim-3": [
+          "ffprobe",
+          "links"
+        ]
+      },
+      "turns": 12
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 8,
+        "cli": 1,
+        "edit_guide": 7,
+        "error": 2,
+        "ffprobe": 8,
+        "links": 11,
+        "mcp": 9,
+        "mcp_resumed": 4,
+        "skill": 8,
+        "view_image": 6
+      },
+      "rows": {
+        "new-invite-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "new-invite-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "new-invite-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "new-survey-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "new-survey-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "new-survey-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image"
+        ],
+        "new-travel-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "new-travel-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "new-travel-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "new-trim-1": [
+          "app_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "new-trim-2": [
+          "error",
+          "mcp",
+          "links"
+        ],
+        "new-trim-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 12
+    }
+  },
+  "recheck": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 12,
+        "links": 12,
+        "view_image": 9
+      },
+      "rows": {
+        "seen-invite-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-invite-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-invite-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-survey-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-survey-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-survey-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-travel-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-travel-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-travel-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "seen-trim-1": [
+          "ffprobe",
+          "links"
+        ],
+        "seen-trim-2": [
+          "ffprobe",
+          "links"
+        ],
+        "seen-trim-3": [
+          "ffprobe",
+          "links"
+        ]
+      },
+      "turns": 12
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 7,
+        "edit_guide": 8,
+        "ffprobe": 6,
+        "help": 1,
+        "links": 11,
+        "mcp": 12,
+        "mcp_resumed": 7,
+        "skill": 8,
+        "view_image": 5
+      },
+      "rows": {
+        "seen-invite-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "seen-invite-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "seen-invite-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "seen-survey-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "seen-survey-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "seen-survey-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill"
+        ],
+        "seen-travel-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "seen-travel-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "seen-travel-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "seen-trim-1": [
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "seen-trim-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "seen-trim-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 12
+    }
+  },
+  "remixed": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 9,
+        "links": 9,
+        "view_image": 5
+      },
+      "rows": {
+        "repairs-bed-1": [
+          "ffprobe",
+          "links"
+        ],
+        "repairs-bed-2": [
+          "ffprobe",
+          "links"
+        ],
+        "repairs-bed-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repairs-duet-1": [
+          "ffprobe",
+          "links"
+        ],
+        "repairs-duet-2": [
+          "ffprobe",
+          "links"
+        ],
+        "repairs-duet-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repairs-reminder-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repairs-reminder-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repairs-reminder-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 9
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 6,
+        "edit_guide": 6,
+        "ffprobe": 4,
+        "links": 9,
+        "mcp": 9,
+        "mcp_resumed": 4,
+        "skill": 6
+      },
+      "rows": {
+        "repairs-bed-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repairs-bed-2": [
+          "mcp",
+          "links"
+        ],
+        "repairs-bed-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repairs-duet-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repairs-duet-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "repairs-duet-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "repairs-reminder-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repairs-reminder-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "repairs-reminder-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 9
+    }
+  },
+  "repeats": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 15,
+        "links": 15,
+        "view_image": 15
+      },
+      "rows": {
+        "repeat0-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat0-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat0-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat1-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat1-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat1-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat2-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat2-field-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat2-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat3-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat3-field-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat3-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat4-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat4-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "repeat4-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 15
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 10,
+        "edit_guide": 10,
+        "error": 3,
+        "ffprobe": 10,
+        "full": 2,
+        "links": 15,
+        "mcp": 15,
+        "mcp_resumed": 4,
+        "skill": 10,
+        "view_image": 6
+      },
+      "rows": {
+        "repeat0-field-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repeat0-field-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "repeat0-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "repeat1-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repeat1-field-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "repeat1-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "repeat2-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "repeat2-field-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "repeat2-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "repeat3-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repeat3-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "repeat3-field-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repeat4-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "repeat4-field-2": [
+          "ffprobe",
+          "mcp",
+          "links"
+        ],
+        "repeat4-field-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 15
+    }
+  },
+  "repeats-2": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 15,
+        "links": 15,
+        "view_image": 15
+      },
+      "rows": {
+        "again0-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again0-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again0-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again1-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again1-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again1-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again2-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again2-field-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again2-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again3-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again3-field-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again3-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again4-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again4-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "again4-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 15
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 10,
+        "edit_guide": 10,
+        "error": 1,
+        "ffprobe": 5,
+        "links": 15,
+        "mcp": 15,
+        "mcp_resumed": 5,
+        "skill": 10,
+        "view_image": 5
+      },
+      "rows": {
+        "again0-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "again0-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "again0-field-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "again1-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "again1-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "again1-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "again2-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "again2-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "again2-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "again3-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "again3-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "again3-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "again4-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "again4-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "again4-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 15
+    }
+  },
+  "round-1": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f1-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f1-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f1-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f1-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f1-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f1-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f1-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-wild-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 11,
+        "edit_guide": 11,
+        "error": 8,
+        "ffprobe": 13,
+        "full": 13,
+        "help": 1,
+        "links": 18,
+        "mcp": 16,
+        "skill": 10,
+        "view_image": 11
+      },
+      "rows": {
+        "f1-field-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f1-field-2": [
+          "ffprobe",
+          "full",
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f1-field-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "full",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f1-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "links"
+        ],
+        "f1-mix-2": [
+          "ffprobe",
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f1-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f1-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f1-quick-2": [
+          "error",
+          "full",
+          "mcp",
+          "links"
+        ],
+        "f1-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f1-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f1-ride-2": [
+          "ffprobe",
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f1-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f1-type-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f1-type-2": [
+          "full",
+          "mcp",
+          "links"
+        ],
+        "f1-type-3": [
+          "app_guide",
+          "edit_guide",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f1-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f1-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f1-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-10": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f10-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f10-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f10-quick-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f10-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f10-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f10-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f10-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f10-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 1,
+        "edit_guide": 12,
+        "error": 1,
+        "ffprobe": 10,
+        "help": 2,
+        "links": 18,
+        "mcp": 17,
+        "mcp_resumed": 10,
+        "skill": 12,
+        "view_image": 11
+      },
+      "rows": {
+        "f10-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f10-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f10-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f10-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f10-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f10-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f10-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f10-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f10-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f10-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f10-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f10-ride-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f10-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f10-type-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f10-type-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f10-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f10-wild-2": [
+          "help",
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f10-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-11": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f11-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f11-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f11-quick-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f11-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f11-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f11-ride-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f11-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-type-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f11-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "error": 1,
+        "ffprobe": 6,
+        "help": 3,
+        "links": 18,
+        "mcp": 17,
+        "mcp_resumed": 7,
+        "skill": 12,
+        "view_image": 5
+      },
+      "rows": {
+        "f11-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f11-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f11-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f11-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f11-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f11-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f11-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f11-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f11-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f11-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f11-ride-2": [
+          "help",
+          "links"
+        ],
+        "f11-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f11-type-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f11-type-2": [
+          "ffprobe",
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f11-type-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f11-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f11-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f11-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-12": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f12-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f12-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f12-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f12-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f12-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f12-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f12-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f12-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 2,
+        "edit_guide": 12,
+        "error": 1,
+        "ffprobe": 6,
+        "help": 2,
+        "links": 18,
+        "mcp": 16,
+        "mcp_renamed": 1,
+        "mcp_resumed": 7,
+        "skill": 12,
+        "view_image": 6
+      },
+      "rows": {
+        "f12-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f12-field-2": [
+          "error",
+          "view_image",
+          "links"
+        ],
+        "f12-field-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f12-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f12-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f12-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f12-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f12-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f12-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f12-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f12-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f12-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f12-type-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f12-type-2": [
+          "ffprobe",
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f12-type-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f12-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f12-wild-2": [
+          "mcp",
+          "mcp_renamed",
+          "mcp_resumed",
+          "links"
+        ],
+        "f12-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-13": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f13-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f13-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f13-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f13-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f13-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f13-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f13-ride-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f13-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "error": 2,
+        "ffprobe": 6,
+        "links": 16,
+        "mcp": 18,
+        "mcp_resumed": 9,
+        "skill": 12,
+        "view_image": 3
+      },
+      "rows": {
+        "f13-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f13-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f13-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f13-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f13-mix-2": [
+          "error",
+          "mcp",
+          "links"
+        ],
+        "f13-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f13-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill"
+        ],
+        "f13-quick-2": [
+          "mcp",
+          "mcp_resumed"
+        ],
+        "f13-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f13-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f13-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f13-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f13-type-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f13-type-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f13-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f13-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f13-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f13-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-14": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f14-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f14-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f14-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f14-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f14-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f14-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f14-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f14-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "ffprobe": 7,
+        "links": 16,
+        "mcp": 18,
+        "mcp_resumed": 9,
+        "skill": 12,
+        "view_image": 3
+      },
+      "rows": {
+        "f14-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f14-field-2": [
+          "ffprobe",
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f14-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f14-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f14-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f14-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f14-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f14-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f14-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f14-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f14-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f14-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f14-type-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill"
+        ],
+        "f14-type-2": [
+          "mcp",
+          "mcp_resumed"
+        ],
+        "f14-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f14-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f14-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f14-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-15": {
+    "alone": {
+      "counts": {
+        "error": 5,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f15-field-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f15-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f15-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f15-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f15-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f15-ride-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f15-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f15-wild-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "error": 1,
+        "ffprobe": 5,
+        "links": 17,
+        "mcp": 18,
+        "mcp_resumed": 10,
+        "skill": 12,
+        "view_image": 3
+      },
+      "rows": {
+        "f15-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f15-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f15-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f15-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f15-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f15-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f15-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f15-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f15-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f15-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill"
+        ],
+        "f15-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f15-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f15-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f15-type-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f15-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f15-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f15-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f15-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-16": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f16-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f16-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f16-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f16-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f16-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f16-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f16-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f16-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "error": 1,
+        "ffprobe": 6,
+        "links": 17,
+        "mcp": 17,
+        "mcp_resumed": 10,
+        "skill": 12,
+        "view_image": 4
+      },
+      "rows": {
+        "f16-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f16-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f16-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f16-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f16-mix-2": [
+          "error",
+          "mcp",
+          "links"
+        ],
+        "f16-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill"
+        ],
+        "f16-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f16-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f16-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f16-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f16-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f16-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f16-type-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f16-type-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f16-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f16-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f16-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f16-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-17": {
+    "alone": {
+      "counts": {
+        "error": 4,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f17-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-field-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f17-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f17-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f17-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f17-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f17-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f17-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-type-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f17-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "error": 5,
+        "ffprobe": 4,
+        "links": 17,
+        "mcp": 18,
+        "mcp_resumed": 10,
+        "skill": 12,
+        "view_image": 3
+      },
+      "rows": {
+        "f17-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f17-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f17-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f17-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f17-mix-2": [
+          "error",
+          "mcp",
+          "links"
+        ],
+        "f17-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f17-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f17-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f17-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f17-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f17-ride-2": [
+          "error",
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f17-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f17-type-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f17-type-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f17-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill"
+        ],
+        "f17-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f17-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f17-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-18": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 11
+      },
+      "rows": {
+        "f18-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f18-mix-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f18-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f18-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f18-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f18-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f18-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f18-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-type-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-type-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f18-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 11,
+        "error": 4,
+        "ffprobe": 7,
+        "links": 18,
+        "mcp": 18,
+        "mcp_resumed": 10,
+        "skill": 12,
+        "view_image": 3
+      },
+      "rows": {
+        "f18-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f18-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f18-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f18-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f18-mix-2": [
+          "error",
+          "mcp",
+          "links"
+        ],
+        "f18-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f18-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f18-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f18-quick-3": [
+          "app_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f18-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f18-ride-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f18-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f18-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f18-type-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f18-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f18-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f18-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f18-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-2": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 11
+      },
+      "rows": {
+        "f2-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f2-mix-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f2-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f2-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f2-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f2-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f2-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f2-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-type-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-type-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f2-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 1,
+        "edit_guide": 12,
+        "error": 4,
+        "ffprobe": 9,
+        "help": 1,
+        "links": 16,
+        "mcp": 17,
+        "mcp_resumed": 4,
+        "skill": 12,
+        "view_image": 4
+      },
+      "rows": {
+        "f2-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f2-field-2": [
+          "error",
+          "mcp",
+          "links"
+        ],
+        "f2-field-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f2-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f2-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f2-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f2-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill"
+        ],
+        "f2-quick-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed"
+        ],
+        "f2-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f2-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f2-ride-2": [
+          "mcp",
+          "links"
+        ],
+        "f2-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f2-type-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f2-type-2": [
+          "error",
+          "ffprobe",
+          "mcp",
+          "links"
+        ],
+        "f2-type-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f2-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f2-wild-2": [
+          "error",
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f2-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-3": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f3-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f3-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f3-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f3-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f3-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f3-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f3-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f3-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "error": 1,
+        "ffprobe": 5,
+        "full": 1,
+        "help": 1,
+        "links": 13,
+        "mcp": 18,
+        "mcp_resumed": 6,
+        "skill": 12,
+        "view_image": 2
+      },
+      "rows": {
+        "f3-field-1": [
+          "app_guide",
+          "edit_guide",
+          "full",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f3-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f3-field-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f3-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f3-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f3-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f3-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill"
+        ],
+        "f3-quick-2": [
+          "mcp"
+        ],
+        "f3-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f3-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f3-ride-2": [
+          "mcp",
+          "links"
+        ],
+        "f3-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f3-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill"
+        ],
+        "f3-type-2": [
+          "mcp"
+        ],
+        "f3-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill"
+        ],
+        "f3-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f3-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f3-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-4": {
+    "alone": {
+      "counts": {
+        "error": 2,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f4-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f4-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f4-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f4-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f4-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f4-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f4-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f4-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 11,
+        "cli": 5,
+        "edit_guide": 12,
+        "ffprobe": 7,
+        "help": 1,
+        "links": 16,
+        "mcp": 13,
+        "mcp_resumed": 4,
+        "skill": 12,
+        "view_image": 4
+      },
+      "rows": {
+        "f4-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f4-field-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f4-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f4-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f4-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f4-mix-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f4-quick-1": [
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "links"
+        ],
+        "f4-quick-2": [
+          "cli",
+          "ffprobe",
+          "links"
+        ],
+        "f4-quick-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "links"
+        ],
+        "f4-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f4-ride-2": [
+          "cli",
+          "help",
+          "links"
+        ],
+        "f4-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f4-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f4-type-2": [
+          "mcp",
+          "links"
+        ],
+        "f4-type-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f4-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image"
+        ],
+        "f4-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image"
+        ],
+        "f4-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-5": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f5-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f5-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f5-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f5-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f5-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f5-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f5-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-type-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f5-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 5,
+        "edit_guide": 11,
+        "ffprobe": 8,
+        "full": 3,
+        "help": 5,
+        "links": 18,
+        "mcp": 13,
+        "mcp_resumed": 3,
+        "skill": 12,
+        "view_image": 9
+      },
+      "rows": {
+        "f5-field-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f5-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f5-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f5-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f5-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f5-mix-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f5-quick-1": [
+          "app_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f5-quick-2": [
+          "mcp",
+          "links"
+        ],
+        "f5-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f5-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "full",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f5-ride-2": [
+          "full",
+          "mcp",
+          "links"
+        ],
+        "f5-ride-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f5-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f5-type-2": [
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f5-type-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f5-wild-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f5-wild-2": [
+          "cli",
+          "help",
+          "view_image",
+          "links"
+        ],
+        "f5-wild-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-6": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f6-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f6-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f6-quick-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f6-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f6-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f6-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f6-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-type-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f6-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 7,
+        "edit_guide": 11,
+        "error": 3,
+        "ffprobe": 9,
+        "full": 2,
+        "help": 9,
+        "links": 16,
+        "mcp": 9,
+        "mcp_resumed": 4,
+        "skill": 11,
+        "view_image": 10
+      },
+      "rows": {
+        "f6-field-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "error",
+          "full",
+          "help",
+          "view_image",
+          "links"
+        ],
+        "f6-field-2": [
+          "cli",
+          "error",
+          "ffprobe",
+          "help",
+          "view_image",
+          "links"
+        ],
+        "f6-field-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f6-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f6-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f6-mix-3": [
+          "app_guide",
+          "error",
+          "ffprobe",
+          "help",
+          "skill",
+          "links"
+        ],
+        "f6-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill"
+        ],
+        "f6-quick-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed"
+        ],
+        "f6-quick-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f6-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f6-ride-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f6-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f6-type-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f6-type-2": [
+          "cli",
+          "help",
+          "view_image",
+          "links"
+        ],
+        "f6-type-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f6-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f6-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f6-wild-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-7": {
+    "alone": {
+      "counts": {
+        "error": 1,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f7-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f7-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f7-quick-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f7-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f7-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f7-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f7-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 12,
+        "edit_guide": 12,
+        "error": 1,
+        "ffprobe": 12,
+        "help": 10,
+        "links": 18,
+        "skill": 11,
+        "view_image": 16
+      },
+      "rows": {
+        "f7-field-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-field-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-mix-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "links"
+        ],
+        "f7-mix-2": [
+          "cli",
+          "view_image",
+          "links"
+        ],
+        "f7-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-quick-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f7-quick-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-ride-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-ride-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-ride-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-type-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-type-2": [
+          "cli",
+          "error",
+          "help",
+          "view_image",
+          "links"
+        ],
+        "f7-type-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-wild-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f7-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f7-wild-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-8": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 17,
+        "links": 18,
+        "view_image": 12
+      },
+      "rows": {
+        "f8-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f8-mix-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f8-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f8-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f8-quick-3": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f8-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f8-ride-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-type-1": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-type-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f8-wild-2": [
+          "view_image",
+          "links"
+        ],
+        "f8-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "edit_guide": 12,
+        "error": 2,
+        "ffprobe": 8,
+        "links": 16,
+        "mcp": 18,
+        "mcp_resumed": 10,
+        "skill": 12,
+        "view_image": 9
+      },
+      "rows": {
+        "f8-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f8-field-2": [
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f8-field-3": [
+          "app_guide",
+          "edit_guide",
+          "error",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f8-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f8-mix-2": [
+          "mcp",
+          "links"
+        ],
+        "f8-mix-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f8-quick-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f8-quick-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f8-quick-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f8-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f8-ride-2": [
+          "error",
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f8-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f8-type-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill"
+        ],
+        "f8-type-2": [
+          "mcp",
+          "mcp_resumed"
+        ],
+        "f8-type-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f8-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f8-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "f8-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "round-9": {
+    "alone": {
+      "counts": {
+        "error": 3,
+        "ffprobe": 18,
+        "links": 18,
+        "view_image": 11
+      },
+      "rows": {
+        "f9-field-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-field-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-field-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-mix-1": [
+          "ffprobe",
+          "links"
+        ],
+        "f9-mix-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f9-mix-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f9-quick-1": [
+          "error",
+          "ffprobe",
+          "links"
+        ],
+        "f9-quick-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f9-quick-3": [
+          "ffprobe",
+          "links"
+        ],
+        "f9-ride-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-ride-2": [
+          "ffprobe",
+          "links"
+        ],
+        "f9-ride-3": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-type-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-type-2": [
+          "error",
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-type-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-wild-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-wild-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "f9-wild-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 12,
+        "cli": 3,
+        "edit_guide": 10,
+        "ffprobe": 11,
+        "full": 3,
+        "help": 1,
+        "links": 16,
+        "mcp": 15,
+        "mcp_resumed": 7,
+        "skill": 12,
+        "view_image": 9
+      },
+      "rows": {
+        "f9-field-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f9-field-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f9-field-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f9-mix-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "f9-mix-2": [
+          "mcp",
+          "view_image",
+          "links"
+        ],
+        "f9-mix-3": [
+          "app_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "f9-quick-1": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "skill",
+          "links"
+        ],
+        "f9-quick-2": [
+          "cli",
+          "ffprobe",
+          "links"
+        ],
+        "f9-quick-3": [
+          "app_guide",
+          "cli",
+          "ffprobe",
+          "skill",
+          "links"
+        ],
+        "f9-ride-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "full",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f9-ride-2": [
+          "full",
+          "mcp",
+          "links"
+        ],
+        "f9-ride-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f9-type-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill"
+        ],
+        "f9-type-2": [
+          "mcp",
+          "mcp_resumed"
+        ],
+        "f9-type-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f9-wild-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "f9-wild-2": [
+          "mcp",
+          "mcp_resumed",
+          "view_image",
+          "links"
+        ],
+        "f9-wild-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ]
+      },
+      "turns": 18
+    }
+  },
+  "transfers": {
+    "alone": {
+      "counts": {
+        "ffprobe": 12,
+        "links": 12,
+        "view_image": 9
+      },
+      "rows": {
+        "transfers-invite-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-invite-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-invite-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-survey-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-survey-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-survey-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-travel-1": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-travel-2": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-travel-3": [
+          "ffprobe",
+          "view_image",
+          "links"
+        ],
+        "transfers-trim-1": [
+          "ffprobe",
+          "links"
+        ],
+        "transfers-trim-2": [
+          "ffprobe",
+          "links"
+        ],
+        "transfers-trim-3": [
+          "ffprobe",
+          "links"
+        ]
+      },
+      "turns": 12
+    },
+    "framx": {
+      "counts": {
+        "app_guide": 7,
+        "cli": 1,
+        "edit_guide": 7,
+        "ffprobe": 6,
+        "help": 1,
+        "links": 12,
+        "mcp": 12,
+        "mcp_resumed": 7,
+        "skill": 8,
+        "view_image": 2
+      },
+      "rows": {
+        "transfers-invite-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "transfers-invite-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "transfers-invite-3": [
+          "app_guide",
+          "cli",
+          "edit_guide",
+          "ffprobe",
+          "help",
+          "mcp",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "transfers-survey-1": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "transfers-survey-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "transfers-survey-3": [
+          "app_guide",
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "view_image",
+          "links"
+        ],
+        "transfers-travel-1": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "transfers-travel-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "transfers-travel-3": [
+          "app_guide",
+          "edit_guide",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ],
+        "transfers-trim-1": [
+          "edit_guide",
+          "ffprobe",
+          "mcp",
+          "skill",
+          "links"
+        ],
+        "transfers-trim-2": [
+          "mcp",
+          "mcp_resumed",
+          "links"
+        ],
+        "transfers-trim-3": [
+          "app_guide",
+          "ffprobe",
+          "mcp",
+          "mcp_resumed",
+          "skill",
+          "links"
+        ]
+      },
+      "turns": 12
+    }
+  }
+}

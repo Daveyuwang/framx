@@ -1,0 +1,33 @@
+{
+  "playlist": {
+    "files": [
+      "Update.mp4"
+    ],
+    "steps": [
+      "Clip the bit near the end of Update.mp4 where he recommends the Sounds of Yellowstone playlist. Start on “Now before you go” and finish after “go to sleep”. Keep his voice at normal speed and the whole frame. Burn in readable English subtitles. Give me Playlist.mp4 and Playlist.srt.",
+      "Make a shorter version that ends as soon as he finishes listing the thermal features of Yellowstone. Same beginning, picture and sound. Save Sounds.mp4 and the matching Sounds.srt. Keep the previous version.",
+      "Can I get Sounds.mp4 as a square post? Put “Sounds of Yellowstone” in the upper left for just the first two seconds. Keep all the original picture and captions visible and the audio unchanged. I only need ParkPost.mp4."
+    ]
+  },
+  "radio": {
+    "files": [
+      "Signal.wav"
+    ],
+    "steps": [
+      "给我的电台片花 Signal.wav 配一段七秒的动态图形。象牙白底，蓝色图形像声音一样律动。大字「OPEN CHANNEL」，下面一行小字「广播计划 01」，都要读得清。用整段原声，别额外加字或音乐。做成 1080×1080 的 Channel.mp4。",
+      "节目编号改成「广播计划 02」，其他都别改，另存 Second.mp4。",
+      "把 Second.mp4 重排成 1920×1080 的横屏。保留新编号、原声和动效风格，铺满画面，不要拉伸或用背景补边。给我 Broadcast.mp4。"
+    ]
+  },
+  "cutaway": {
+    "files": [
+      "Day.mp4",
+      "Night.mp4"
+    ],
+    "steps": [
+      "我想把白天喷发那段剪成八秒。用 Day.mp4 的第 2 到 10 秒，整段一直听白天的原声。成片第 3 到 5 秒画面切到 Night.mp4 的第 12 到 14 秒，再接回白天原来的位置。不需要字幕或转场。出一版 1280×720、30 帧的 Cut.mp4。",
+      "把夜景再往前延长一秒，夜景素材也往前多取一秒，切回去的时间别动。只在夜景这段右上方加小字 “After dark”。白天的声音不要变。上一版保留，另存 Later.mp4。",
+      "从 Later.mp4 开头和结尾各去掉一秒，字继续只跟夜景走，原有声音和画面同步，尺寸和帧率不动。我要 Short.mp4。"
+    ]
+  }
+}

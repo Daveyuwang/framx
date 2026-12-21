@@ -1,0 +1,32 @@
+{
+  "meetup": {
+    "files": [
+      "Ride.mp4"
+    ],
+    "steps": [
+      "群里有人问夜骑几点、在哪儿集合、要带什么。帮我剪个能直接发群里的短视频，只留回答这三个问题的原话，加上简体中文字幕。给我一条 MP4 就好。",
+      "东门集合那句话挪到最前面，再说时间，最后提醒带装备，字幕也跟着换。给我个新版，原来那版也留着。",
+      "把集合地点放在最前的那版做成方形。最开始两秒，左上写「出发前看这里」。原声和字幕都别动，再给我一条 MP4。"
+    ]
+  },
+  "lobby": {
+    "files": [
+      "Signal.wav"
+    ],
+    "steps": [
+      "帮我用这段声音做个直播前能直接放的等候画面，横屏，暖白底，墨绿色的图形跟着声音动。只写「稍后开始」，要看得清。原声从头放到尾，给我一条 MP4。",
+      "换成「读书会马上开始」，样子和声音别变。另存一版。",
+      "写着读书会的那个，我还想发到手机上。再给我一个 9:16 的版本。把字和图形重新排满竖屏，不要补边，声音保留。"
+    ]
+  },
+  "loop": {
+    "files": [
+      "Night.mp4"
+    ],
+    "steps": [
+      "Can you make me a four-second silent loop of this eruption? Play seconds 8 to 10 forward, then those same pictures backwards so it ends where it started. Full frame, no text. I just need the MP4.",
+      "Can you slow the loop down so one round trip takes eight seconds? Same pictures, still silent. Save a separate version.",
+      "Use the slower loop. Put “Kīlauea” in small white type at the bottom right the whole time and get it under 2 MB. Keep the resolution, timing and silence. Send me a new MP4."
+    ]
+  }
+}
