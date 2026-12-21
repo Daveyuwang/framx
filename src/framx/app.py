@@ -23,18 +23,20 @@ from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
 UI = Path(__file__).with_name("ui")
-ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
-          "/video-prompts.js": "text/javascript; charset=utf-8", "/start.js": "text/javascript; charset=utf-8",
-          "/clip-library.js": "text/javascript; charset=utf-8", "/frame-notes.js": "text/javascript; charset=utf-8",
-          "/quick-cut.js": "text/javascript; charset=utf-8", "/compare.js": "text/javascript; charset=utf-8",
-          "/handoff.js": "text/javascript; charset=utf-8", "/storyboard.js": "text/javascript; charset=utf-8",
-          "/subtitles.js": "text/javascript; charset=utf-8",
-          "/versions.js": "text/javascript; charset=utf-8", "/motion-title.js": "text/javascript; charset=utf-8",
-          "/framing.js": "text/javascript; charset=utf-8", "/speech.js": "text/javascript; charset=utf-8",
-          "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
-          "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
-          "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
-          "/agents.svg": "image/svg+xml", "/inter.woff2": "font/woff2"}
+# A closed list. A file placed beside the app cannot become a server route.
+UI_MODULES = """
+    api app clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
+    editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
+    editor-utils editor-viewer frame-notes framing handoff memory motion-title new-clip proposal quick-cut
+    settings speech start storyboard subtitles timeline versions video-prompts
+""".split()
+ASSETS = {
+    **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
+    "/app.css": "text/css; charset=utf-8",
+    "/review-card.html": "text/html; charset=utf-8",
+    "/agents.svg": "image/svg+xml",
+    "/inter.woff2": "font/woff2",
+}
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
 
 

@@ -165,6 +165,10 @@ Use a section list beside a single working area. At 900px and below, put navigat
 - **Preview the actual brief.** The brief and the preview share a selector. A purpose change must not carry an inherited duration into another platform.
 - **Protect concurrent edits.** If a rule or suggestion changed after the page loaded, show a recovery message instead of overwriting the newer change. Use a single write for a grouped default.
 
+## Studio modules
+
+Use native browser modules and local assets. The editor owns the session and undo history. Controllers share that one draft and release their listeners when the screen closes. Keep draft calculations independent of the DOM. The app serves an explicit file list. Keep each module below 800 lines and use `python -m unittest tests.test_studio_files` to check imports, routes and cycles.
+
 ## Making a change
 
 Before:
