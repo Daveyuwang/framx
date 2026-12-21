@@ -658,12 +658,12 @@ def main():
                 r = gen.picture(cfg, a.folder, a.prompt, a.size, a.transparent, a.name, references=a.references)
             print(gen.report(r, a.folder, cfg))
         elif a.cmd == "sample":
-            from . import delivery, local_cut
+            from .sample_files import MOVIE, save_sample
             path = a.output.expanduser()
             if path.suffix.lower() != ".mp4":
                 raise ValueError("choose a new .mp4 file")
             try:
-                print(delivery.save_sample(local_cut.MOVIE.read_bytes(), ".mp4", path))
+                print(save_sample(MOVIE.read_bytes(), ".mp4", path))
             except FileExistsError:
                 raise ValueError(f"{path} already exists. Choose another path, e.g. framx sample Take2.mp4") from None
         elif a.cmd == "init":

@@ -7,9 +7,10 @@ import re
 import shlex
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory, mkdtemp
+from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
+from .sample_files import save_sample as save_sample
 from . import capcheck, checks, feedback, file_size, media, render, revision, saved_comparison, timeline
 
 
@@ -19,17 +20,6 @@ def chat_link(path):
     label = name if all(ch.isalnum() or ch in ".-_ " for ch in name) else Path(name).suffix[1:].upper()
     target = "".join(ch if ch.isalnum() else quote(ch) for ch in str(path))
     return f"[{label}]({target})"
-
-
-def save_sample(data, suffix, path=None):
-    """Keep requested samples outside the delivery unless given a specific new path."""
-    if path is None or path == Path("auto"):
-        path = Path(mkdtemp(prefix="framx-")) / ("preview" + suffix)
-    else:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("xb") as f:
-        f.write(data)
-    return str(path.resolve())
 
 
 def version(path, expected=None):

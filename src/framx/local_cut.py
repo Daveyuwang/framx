@@ -6,9 +6,8 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from . import delivery, edit, headless, kinetic, media, passages, timeline
+from .sample_files import MOVIE, SAMPLE
 
-SAMPLE = Path(__file__).with_name("sample")
-MOVIE = SAMPLE / "mono.mp4"
 SHOTS = [
     {"name": "Turn the dial", "start": 0, "frame": 1.1},
     {"name": "Show the grille", "start": 2.5, "frame": 3.8},
