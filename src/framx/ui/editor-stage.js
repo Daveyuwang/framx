@@ -185,6 +185,7 @@ export function createStage(context, studio) {
     if (!live) return false;
     if (playing) { pause(); return true; }
     studio.script.stopListening();
+    studio.assets.stop();
     if (at >= timeline.total-.001) at = 0;
     start = performance.now() - at*1000;
     playing = true;

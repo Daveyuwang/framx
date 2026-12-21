@@ -126,10 +126,13 @@ def state(out: str) -> dict:
             indexes[src] = index_of(src)
         return indexes[src]
 
-    def source_duration(src):
+    def source_duration(src, target=None):
         """A moved file can still be opened for review. Its trim bounds stay conservative."""
         try:
-            return round(float(probe(src)["duration"]), 6)
+            info = probe(src)
+            if target is not None:
+                target["has_audio"] = bool(info.get("audio"))
+            return round(float(info["duration"]), 6)
         except (OSError, RuntimeError, ValueError, TypeError, KeyError):
             return None
 
@@ -181,7 +184,7 @@ def state(out: str) -> dict:
         if c.get("filters") or c.get("slide_panels") or c.get("auto_window"):
             clip["filtered"] = True
         if c["kind"] == "clip":
-            clip["source_duration"] = source_duration(c["source"])
+            clip["source_duration"] = source_duration(c["source"], clip)
         if pic := clip_picture(c):
             clip["picture"] = pic
         if c.get("zoom") is not None:
@@ -558,6 +561,8 @@ def _edited_overlay(rec, change):
             base["image"] = change["image"]
         elif change.get("source"):
             base["source"] = change["source"]
+            if "fit" in change:
+                base["fit"] = change["fit"]
         else:
             base.update(text=change["text"], position="top")
     # The client sees resolved times. Preserve a relative end or a full-length

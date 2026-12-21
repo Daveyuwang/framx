@@ -26,7 +26,7 @@ UI = Path(__file__).with_name("ui")
 # A closed list. A file placed beside the app cannot become a server route.
 UI_MODULES = """
     api app clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
-    editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
+    editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer frame-notes framing handoff memory motion-title new-clip proposal quick-cut
     settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
@@ -310,6 +310,7 @@ def about(*, quick=False) -> dict:
 PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
         "reference": ("Choose a finished video as a reference", '{"public.movie"}'),
         "music": ("Choose music or other sound", '{"public.audio"}'),
+        "assets": ("Choose videos, pictures or sounds", '{"public.movie", "public.image", "public.audio"}'),
         "more": ("Choose more videos and pictures to use", '{"public.movie", "public.image"}'),
         "picture": ("Choose a picture to put over the video", '{"public.image"}')}
 
@@ -317,7 +318,7 @@ PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
 def pick(kind="video") -> list[str]:
     """The Mac's own file picker; empty when the user cancels. "more" takes several files."""
     prompt, types = PICK[kind]
-    many = " with multiple selections allowed" if kind == "more" else ""
+    many = " with multiple selections allowed" if kind in ("more", "assets") else ""
     script = (f'set chosen to (choose file with prompt "{prompt}" of type {types}{many})\n'
               'if class of chosen is not list then set chosen to {chosen}\nset out to ""\n'
               'repeat with f in chosen\nset out to out & POSIX path of f & linefeed\nend repeat\nout')
@@ -645,6 +646,10 @@ def handler(app: App):
                 return self.send_json(prefs)
             if what == "source" and rid and not post:
                 path, proof = app.sources.lookup(rid)
+                if sub == "thumb":
+                    if proof != saved_comparison.stamp(path.stat()):
+                        raise ValueError("The source changed. Reopen this clip.")
+                    return self.reply(200, thumb(str(path), 0), "image/jpeg")
                 return self.file(str(path), proof=proof, ctype=app_media.TYPES[path.suffix.lower()])
             if what == "import" and post:
                 if self.headers.get("X-Framx-Import") != "local" or self.headers.get("Origin") != "http://" + self.headers["Host"]:

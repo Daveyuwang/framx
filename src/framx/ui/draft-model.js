@@ -588,7 +588,7 @@ export function buildSaveBody(st, draft) {
           ...(o.i === null || o.i === undefined || JSON.stringify(o.box) !== JSON.stringify(st.overlays[o.i]?.box) ? { box: o.box } : {}),
           ...(o.kind === "media" && (o.blend || "normal") !== (st.overlays[o.i]?.blend || "normal") ? { blend: o.blend || "normal" } : {}),
           ...(o.in != null && o.in !== st.overlays[o.i]?.in ? { in: o.in } : {}),
-          ...(o.i === null || o.i === undefined ? o.still === false ? { source: o.path } : { image: o.path } : {}) }),
+          ...(o.i === null || o.i === undefined ? o.still === false ? { source: o.path, ...(o.fit ? { fit:o.fit } : {}) } : { image: o.path } : {}) }),
     })),
     settings: {
       size: set.size,

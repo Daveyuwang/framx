@@ -16,7 +16,8 @@ export function createShell(context, studio) {
   function syncLayout() {
     const scriptVisible = hasScriptPane();
     shell.classList.toggle("no-script", !scriptVisible);
-    el.script.hidden = !scriptVisible;
+    shell.classList.toggle("with-assets",!!server.clip && !scriptVisible && !ui.binFolded);
+    el.script.hidden = !server.clip && !scriptVisible;
     if (!scriptVisible && server.clip && ui.selected == null && draft()?.clips.length) ui.selected = 0;
   }
 
@@ -108,23 +109,24 @@ export function createShell(context, studio) {
     syncLayout();
     const scriptVisible = hasScriptPane();
     let pane = ui.pane || (scriptVisible && server.clip ? "script" : "side");
-    if (!scriptVisible && pane === "script") pane = "side";
+    if (!scriptVisible && !server.clip && pane === "script") pane = "side";
     if (session.listening && pane === "side" && mtabs.offsetWidth) studio.script.stopListening();
+    if (pane === "side" && mtabs.offsetWidth && shell.dataset.pane === "script") studio.assets.stop();
     shell.dataset.pane = pane;
     shell.classList.toggle("awaiting-reply", !server.clip && server.run?.status === "waiting");
     const focusedTab = mtabs.contains(document.activeElement)
       ? document.activeElement.closest?.("[data-tab]")?.dataset.tab
       : null;
-    const current = pane === "script" ? "script" : ui.sideTab;
+    const current = pane === "script" ? (scriptVisible ? "script" : "assets") : ui.sideTab;
     const scriptName = scriptHasWords() ? "Clip script" : "Clips";
     const list = [
-      ...(scriptVisible ? [["script", scriptName]] : []),
+      ...(scriptVisible ? [["script", scriptName]] : server.clip ? [["assets", "Assets"]] : []),
       ["assistant", "Assistant"],
       ["clip", "Inspector"],
     ];
     mtabs.replaceChildren(h("div", { class: "side-head" },
       tabs(list, current, (v) => {
-        if (v === "script") ui.pane = "script";
+        if (v === "script" || v === "assets") ui.pane = "script";
         else { ui.pane = "side"; ui.sideTab = v; ui.prevSideTab = v; studio.assistant.drawSide(); }
         drawTabs();
       }, "Panels"),

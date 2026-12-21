@@ -42,7 +42,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   const rows = [];
   let yCursor = 0;
   const lane = (name, title, slim, ariaLabel) => {
-    const l = h("div", { class: "lane" });
+    const l = h("div", { class: "lane", "data-lane":name });
     const yTop = yCursor;
     yCursor += (slim ? SLIM_H : TRACK_H) + TRACK_GAP;
     rows.push(h("div", {

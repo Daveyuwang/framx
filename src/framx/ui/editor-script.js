@@ -8,10 +8,12 @@ export function createScript(context, studio) {
   } = context;
 
   function drawScript() {
+    studio.assets.stop();
     if (!studio.shell.hasScriptPane()) {
       stopListening();
       ui.nowWord = ui.nowRow = null;
-      el.script.replaceChildren();
+      if (server.clip) studio.assets.drawBin();
+      else el.script.replaceChildren();
       return;
     }
     const tab = ui.scriptTab || (server.clip ? "clip" : "source");
@@ -24,7 +26,7 @@ export function createScript(context, studio) {
       const scriptName = hasWords ? "Clip script" : "Clips";
       el.script.setAttribute("aria-label", scriptName);
       const spoken = server.sentences ? server.sentences.length > 0 : server.run ? server.run.talk !== false : !!server.videoId;
-      const activeTab = spoken ? tab : "clip";
+      const activeTab = tab === "assets" && server.clip ? tab : spoken ? tab : "clip";
       const pane = h("div", {
         class: "pane",
         id: "script-panel",
@@ -34,10 +36,12 @@ export function createScript(context, studio) {
       const list = [
         ["clip", scriptName, "tab-script-clip"],
         ...(spoken ? [["source", "Source transcript", "tab-script-source"]] : []),
+        ...(server.clip ? [["assets", "Assets", "tab-script-assets"]] : []),
       ];
       el.script.replaceChildren(studio.shell.tabs(list, activeTab, (v) => { ui.scriptTab = v; drawScript(); },
         hasWords ? "Script view" : "Clips view", "script-panel"), pane);
-      if (tab === "source" && spoken) drawSource(pane);
+      if (activeTab === "assets") { stopListening(); studio.assets.fill(pane); }
+      else if (tab === "source" && spoken) drawSource(pane);
       else { stopListening(); drawClipScript(pane); }
     });
     if (focusedTab) el.script.querySelector(`.tabs [data-tab="${focusedTab}"]`)?.focus({ preventScroll: true });

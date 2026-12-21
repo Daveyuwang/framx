@@ -103,6 +103,7 @@ export function createLayers(context, studio) {
           const r = await api("pick", { kind: "music" });
           if (!shell.isConnected) return;
           if (r.files.length) {
+            studio.assets.remember(r.files);
             mutate((n) => {
               for (const f of r.files) {
                 n.audio.push({ i: null, name: f.name, source: f.path, media_id: f.media_id, source_duration: f.duration, role: "music", under: speech ? 18 : null, gain: 0, duck: 0, fade_out: 1.5, removed: false });
@@ -306,27 +307,14 @@ export function createLayers(context, studio) {
     let files;
     try { files = (await api("pick", { kind: "more" })).files; } catch (err) { toast(err.message, true); return; }
     if (!files.length || !shell.isConnected) return;
-    const { r } = atPlayhead();
-    mutate((n) => {
-      const rows = files.filter((f) => f.still || f.video).map((f) => (f.still
-        ? { i: null, kind: "image", source: f.path, media_id: f.media_id, picture: f.picture, d: 3, newD: 3, label: f.name }
-        : { i: null, kind: "clip", source: f.path, media_id: f.media_id, picture: f.picture, source_duration: f.duration, in: 0, out: round2(Math.min(f.duration || 5, 5)), speed: 1, label: f.name })
-      ).map((x) => ({ ...x, words: [], first: null, last: null, transition: null, removed: false }));
-      n.clips.splice(r >= 0 ? r + 1 : n.clips.length, 0, ...rows);
-    }, { redrawScript: true, redrawSide: true });
-    toast(files.length === 1 ? `Added ${files[0].name} after the clip at the playhead.` : `Added ${files.length} files after the clip at the playhead.`);
+    studio.assets.place(files,"clip");
   }
 
   async function addPicture() {
     let files;
     try { files = (await api("pick", { kind: "picture" })).files; } catch (err) { toast(err.message, true); return; }
     if (!files.length || !shell.isConnected) return;
-    const dur = ui.timeline?.total || server.clip.duration || 0;
-    const t = round2(Math.max(0, Math.min(studio.stage.time(), dur - 0.5)));
-    mutate((n) => {
-      n.overlays.push({ i: null, kind: "media", path: files[0].path, media_id: files[0].media_id, name: files[0].name, start: t,
-        end: round2(Math.min(dur, t + 3)), box: [...PLACES[0][2]], still: true, removed: false });
-    }, { redrawSide: true });
+    studio.assets.place(files.slice(0,1),"overlay");
   }
 
   function pictureForm() {
@@ -353,7 +341,7 @@ export function createLayers(context, studio) {
           "aria-label": `Where ${o.name} sits`,
           onchange: (e) => { const at = PLACES.find(([v]) => v === e.target.value); if (at) mutate((n) => { n.overlays[idx].box = [...at[2]]; }); },
         }, [
-          ...(PLACES.some(([, , b]) => JSON.stringify(b) === JSON.stringify(o.box)) ? [] : [h("option", { value: "", disabled: true, selected: true }, "Where the agent put it")]),
+          ...(PLACES.some(([, , b]) => JSON.stringify(b) === JSON.stringify(o.box)) ? [] : [h("option", { value: "", disabled: true, selected: true }, "Custom")]),
           ...PLACES.map(([v, label, b]) => h("option", { value: v, selected: JSON.stringify(b) === JSON.stringify(o.box) }, label)),
         ]),
         o.kind === "media" ? h("label", {}, "Blend ", h("select", {

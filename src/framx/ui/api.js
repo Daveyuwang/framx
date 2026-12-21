@@ -38,6 +38,7 @@ export const TRANSITIONS = [
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 const ICONS = {
+  layers: '<path d="M1.5 5 8 1.5 14.5 5 8 8.5Z M1.5 8.5 8 12l6.5-3.5M1.5 12 8 15.5l6.5-3.5"/>',
   guides: '<rect x="1" y="2.5" width="14" height="11" rx="1.5"/><path stroke-dasharray="2 2" d="M4 5.5h8v5H4z"/>',
   crop: '<path d="M4 1v10a1 1 0 0 0 1 1h10M1 4h10a1 1 0 0 1 1 1v10"/>',
   comment: '<path d="M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7l-4 2v-3a2 2 0 0 1-1-1.7z"/><path d="M6 7h4m-2-2v4"/>',

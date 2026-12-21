@@ -4,6 +4,7 @@ import { createDraftPreview } from "./draft-preview.js";
 import {
   cloneDraft, createDraft, createHistory, fieldHistory, isDirty, pushHistory, redoHistory, undoHistory,
 } from "./draft.js";
+import { createAssets } from "./editor-assets.js";
 import { createAssistant } from "./editor-assistant.js";
 import { createChecks } from "./editor-checks.js";
 import { createClips } from "./editor-clips.js";
@@ -205,7 +206,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     raf = video.paused || !shell.isConnected ? 0 : requestAnimationFrame(animate);
   }
   video.addEventListener("play", () => {
-    if (!video.paused) studio.script.stopListening();
+    if (!video.paused) { studio.script.stopListening(); studio.assets.stop(); }
     session.preview?.updateControls();
     if (!raf) raf = requestAnimationFrame(animate);
     studio.viewer.drawTime();
@@ -397,6 +398,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   let peers;
   function teardown() {
+    studio.assets.dispose();
     studio.stage.dispose();
     studio.tracks.cancel();
     versionExport.dispose();
@@ -431,6 +433,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   studio.viewer = createViewer(context, studio);
   studio.tracks = createTimelineTools(context, studio);
   studio.stage = createStage(context, studio);
+  studio.assets = createAssets(context, studio);
   studio.assistant = createAssistant(context, studio);
   studio.inspector = createInspector(context, studio);
   studio.framing = createFraming(context, studio);

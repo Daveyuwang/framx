@@ -6,7 +6,7 @@ framx has two interfaces: the local app (`framx app`) and the review card an age
 
 ## Principles
 
-1. **The words lead.** A spoken clip is shown as the words it plays, and changing the words changes the cut. Visual edits without speech hide the empty script column, widen the stage and show the selected clip in **Inspector**.
+1. **The words lead.** A spoken clip is shown as the words it plays, and changing the words changes the cut. Visual edits show **Assets** on the left and the selected clip in **Inspector**. Hide Assets to widen the picture.
 2. **Show the agent's work.** The user sees what the agent chose, in plain steps with the time each took, in the same script and timeline they edit afterwards.
 3. **Review is one step away, never in the way.** A finished clip plays first. **Inspector** waits beside **Assistant**, and **Checks** sits as a compact status pill in the panel header.
 4. **Show what the agent learns.** Mark rules inferred from reviews and let the user inspect, pause or forget them. Only an explicit choice counts as user confirmation.
@@ -15,12 +15,12 @@ framx has two interfaces: the local app (`framx app`) and the review card an age
 
 ## Where things go
 
-The editor adapts to the cut. Spoken edits use the three-column layout that transcript editors share: script on the left, picture in the centre, a side panel on the right and a timeline along the bottom. Visual edits without speech omit the script column, giving the stage the left and centre space while keeping the selected clip’s controls in **Inspector**. Each region has one kind of content.
+The editor adapts to the cut. Spoken edits use the three-column layout that transcript editors share: script on the left, picture in the centre, a side panel on the right and a timeline along the bottom. Use **Assets** in the same column as the transcript. On visual edits it is the only view on the left. Keep it collapsible on desktop and accessible beside Assistant on a phone. Each region has one kind of content.
 
 | Region | Holds | Keep out |
 | --- | --- | --- |
 | Top bar | Where you are, undo and redo, the one action that commits | Settings and anything about the draft's timing |
-| Script (spoken edits) | What plays, as words and source transcript, in order | Settings for the whole clip, or a duplicate list on silent edits |
+| Assets and script | Source files, the spoken cut and transcript in separate tabs | Settings for the whole clip, or a duplicate list on silent edits |
 | Stage | The picture, plus a notice when the picture is out of date | Controls |
 | Timeline bar | Transport, draft state, Split, Snap, zoom and Fit. Show target length when set and clip count on spoken edits. | Destructive actions |
 | Tracks | One track per kind of thing in the edit, and only the tracks the edit has | Empty tracks |
@@ -61,6 +61,7 @@ At rest a screen shows its content and one primary action. Controls appear when 
 **New clip** offers a description alongside library videos under **Starting point**. A description requires a brief and hides speech and source-size controls. While a run waits for its first reply, show the conversation and composer without an empty timeline. Reopen it from **Waiting for your reply** on Home.
 
 - **Video Prompts** sits below the description. Keep the summary at **Preview only**. Load ideas on demand. Select a title to change the preview. Keep **Include suggested timing** off unless chosen, and hide it when the brief sets the timing. **Copy prompt** copies a draft without changing the form. A slow, failed or closed preview must never block submission or change the number of clips.
+- **Keep assets separate from the cut.** The native picker keeps files in place. A file drop copies bytes to the local Assets folder. Describe both before import. Only placement changes the movie. Provide direct **Insert**, **Overlay** and **Audio** buttons for touch and keyboard. Preview original media independently of the main player. Show a rendered motion clip like any other source.
 - **Preview the active edit.** Play the saved movie until the first change. For ordinary cuts, switch to **Live draft** on the same playhead. Draw the latest words and pictures over the original sources. Scrubbing, clip playback and the ruler share that clock. Keep timing, typography and sound explicitly approximate. For unsupported sources, transitions and effects use **Saved video** and keep **Preview changes** available as the rendered proof. Never present old text or sound as a draft.
 - **Work on the frame.** Drag a title, picture, crop window or subtitle. Corners resize the selected layer. Use arrow keys for position and plus or minus for size. Centre and margin lines appear while snapping. Alt bypasses them. Escape cancels the gesture. A release commits one undo step. Keep Inspector percentages and the selected track in sync. Place overlapping layers on separate tracks. On narrow screens keep the picture visible while the panel scrolls.
 - **Keep guides out of the movie.** Start with **None**. **9:16 TikTok & Reels** and **9:16 Shorts** reserve space for controls and the description. They approximate a phone layout. **Title safe** leaves ten percent around the edge. Guides accept no clicks and never change an export.
@@ -190,6 +191,7 @@ After, in a running app (see the recipes in [`.claude/skills/verify-framx/featur
 - The app holds at 1440, 900 and 390px wide, and the card at 320 and 560px in light and dark.
 - Reduced motion is honoured, and each new colour pair passes 4.5:1.
 - Run `node --test tests/ui_draft.test.mjs` and `python -m unittest tests.test_app_http tests.test_mcp_protocol tests.test_revision_workflow`. With the project environment active, Chrome installed and Playwright available to Node, run `node tests/review_card.cjs` and `node tests/editor_browser.cjs`. Keep development captures local.
+- Run `node tests/assets_browser.cjs`. Check picking, dropping and placing media, including a Unicode filename. Import alone must leave Save disabled. Reopen the saved tracks and inspect source paths.
 - Run `node tests/stage_browser.cjs`. Measure the update on the second animation frame after input, with no render requests. Check title, picture, subtitle and crop controls, the saved mix and picture changes, and reopen the timeline in chat.
 - Run `node tests/timeline_browser.cjs` for pointer, touch, keyboard and undo paths on V1, ST, T1 and M1. Check a long cut, zoom with wheel and slider, split at a known frame, save and count frames independently.
 - Run `node tests/start_browser.cjs`, `node tests/storyboard_browser.cjs` and `node tests/versions_browser.cjs` for first visit, Quick cut, handoff, Shots and export. Check real media, cancellation, reentry from Library and an independent read of the saved timeline. Follow the [headless recipe](../.claude/skills/verify-framx/features/headless.md) for the chat path.
