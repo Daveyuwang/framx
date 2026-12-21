@@ -236,7 +236,8 @@ def _edit_result(fn, pictures, listen_from, **kwargs):
     return CallToolResult(content=content, structured_content=result)
 
 
-@tool(annotations=ToolAnnotations(idempotentHint=True, openWorldHint=False))
+# Preparing local indexes can write cache files, but leaves source media and edits untouched.
+@tool(annotations=ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False))
 async def prepare_edit(video: Video, ctx: Context, mode: contract.Mode = "auto",
                        query: str = "", purpose: str | None = None, offset: int = 0, limit: int = 24, words: bool = False,
                        pictures: bool = True, listen_from: float | Literal["match"] | None = None,

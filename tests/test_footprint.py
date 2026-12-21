@@ -56,6 +56,14 @@ class TestFootprint(IsolatedTestCase):
                 return (await client.list_tools()).tools
         return [t for t in asyncio.run(run()) if ((t.meta or {}).get("ui") or {}).get("visibility") != ["app"]]
 
+    def test_prepare_adds_local_indexes_without_overwriting_edits(self):
+        tool = next(t for t in self.listed() if t.name == "prepare_edit")
+        hints = tool.annotations.model_dump(by_alias=True)
+        self.assertIs(hints["destructiveHint"], False)
+        self.assertIs(hints["idempotentHint"], True)
+        self.assertIs(hints["openWorldHint"], False)
+        self.assertFalse(hints["readOnlyHint"])  # may populate the local speech index
+
     def test_core_flags_and_mcp_have_one_parameter_registry(self):
         from framx import contract, tool_call
         available = self.listed()

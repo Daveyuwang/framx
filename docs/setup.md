@@ -100,7 +100,7 @@ args = ["mcp"]
 tool_timeout_sec = 1800
 ```
 
-For headless Codex runs where the tools should be preapproved, add `default_tools_approval_mode = "approve"` to that table. If a desktop client cannot find `framx`, use the absolute path printed by `command -v framx`.
+`framx init` leaves your approval settings in place. A noninteractive client can block tools that need confirmation. Review your agent’s permissions or run the request interactively if that happens. If a desktop client cannot find `framx`, use the absolute path printed by `command -v framx`.
 
 For OpenCode 2 with servers under `mcp.servers`, merge this entry into `~/.config/opencode/opencode.json`.
 

@@ -364,8 +364,8 @@ def codex(p: Plan, cmd: list[str]):
     p.status = "added"
     p.write(path, new, 0o600)
     _codex_skills(p)
-    p.notes.append("new Codex sessions have framx's tools; Codex asks before each call unless you add "
-                   'default_tools_approval_mode = "approve" to [mcp_servers.framx]')
+    p.notes.append("New Codex sessions can use framx. Approval settings are unchanged. "
+                   "For unattended runs, review which tools your Codex policy allows.")
 
 
 def short_timeout(server: dict) -> str | None:
