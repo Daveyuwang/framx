@@ -75,7 +75,7 @@ def creation(cases):
     return result
 
 
-def check_session(record, turns, reviews=0):
+def check_session(record, turns, reviews=0, *, sheets=None):
     require(record["turns"] == turns, "Unexpected number of turns")
     require(datetime.fromisoformat(record["first_run"]) < datetime.fromisoformat(record["last_completion"]),
             "Invalid session timestamps")
@@ -86,7 +86,8 @@ def check_session(record, turns, reviews=0):
         require(binary["probe"] and binary["frame"] and binary["offline"]
                 and binary["completed"] < record.get("seal", record["first_run"]), "Invalid preflight")
     if reviews:
-        require(record["verified_reviews"] == reviews and record["distinct_sheets_per_session_sum"] == 2 * reviews,
+        expected = 2 * reviews if sheets is None else sheets
+        require(record["verified_reviews"] == reviews and record["distinct_sheets_per_session_sum"] == expected,
                 "Review or image count mismatch")
 
 
@@ -115,7 +116,14 @@ def replay(folder=ROOT):
     keys = ("baseline", "candidate") if full else ("baseline",)
     for key in keys:
         original = key == "baseline"
-        check_session(checks["baseline" if original else "confirmation"], 108, 49 if original else 48)
+        # Each available movie appears in both orders. Missing movies have no sheet.
+        sheets = sum(2 * (2 if arm == "framx" else 1)
+                     for p in data[key] for arm in ARMS if p["final"][arm] is not None)
+        if original:
+            sheets += sum((p["final"]["framx"] is not None) + (p["original_skill_cut"] is not None)
+                          for p in data[key] if p["archived_order_vote"] is not None)
+        check_session(checks["baseline" if original else "confirmation"], 108,
+                      49 if original else 48, sheets=sheets)
         require(data["judging"][key]["calls"] == (49 if original else 48), "Missing edit reviews")
         votes = sum(v is not None for p in data[key] for arm in ARMS[1:] for v in p["votes"][arm])
         archived = sum(p.get("archived_order_vote") is not None for p in data[key])
