@@ -168,6 +168,31 @@ with tempfile.TemporaryDirectory() as root:
     assert.ok(st.cues.length);
     assert.ok(Math.abs(st.clips[0].in-original)<.001);
     if (!live) {
+      await page.getByRole("tab",{name:"Inspector",exact:true}).click();
+      const settings=page.locator('[data-sec="captions"]');
+      await settings.waitFor();
+      if (!await settings.evaluate(el=>el.open)) await settings.locator("summary").click();
+      const choice=page.getByLabel("Caption style",{exact:true});
+      await choice.selectOption("karaoke-highlight");
+      assert.equal(await choice.inputValue(),"karaoke-highlight");
+      const ruler=page.locator(".ruler");
+      const width=(await ruler.boundingBox()).width;
+      await ruler.click({position:{x:width*(st.cues[0][0]+.15)/st.duration,y:6}});
+      const cue=page.locator('[data-layer="cue"] .layer-content');
+      await cue.locator("span").waitFor();
+      assert.ok((await cue.textContent()).includes("Meetings"));
+      await choice.selectOption("word-pop");
+      await cue.waitFor();
+      assert.ok(await settings.locator(".seg").evaluate(el=>new Set([...el.children].map(b=>b.offsetTop)).size===1));
+      if (process.env.FRAMX_TEST_CAPTURE)
+        await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/caption-style.png"});
+      const wrote=page.waitForResponse(r=>r.url().endsWith("/save"));
+      await button("Save and render").click();
+      assert.ok((await wrote).ok());
+      await page.waitForFunction(()=>document.querySelector('[data-sec="captions"] select')?.value==="word-pop");
+      const updated=await (await page.request.get(new URL("/api/clips/"+id,url).href)).json();
+      assert.equal(updated.settings.caption_style.preset,"word-pop");
+      assert.deepEqual(updated.cues.map(c=>c.slice(0,2)),st.cues.map(c=>c.slice(0,2)));
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");
       assert.ok(retimed);

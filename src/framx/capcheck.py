@@ -641,19 +641,21 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     # A Chinese-first recognizer can miss English speech captions beside a translation.
     # Keep speech independent and read the authored text in its own script.
     reading = written if lang == "en" and not spoken_lines else lang
+    pops = (rec or {}).get("word_events") if not (rec or {}).get("outside") else None
     def read_picture():
         frames = ocr_lines(v, reading, top, cancel, readings=readings)
         written_frames = frames
         if supplied and written != reading and (spoken_lines or written != "en"):
             written_frames = ocr_lines(v, written, top, cancel, readings=readings)
-        return ocr_events(without_text_on_screen(frames, rec)), written_frames
+        coverage = subtitle_readings(frames, pops, top, rec.get("caption_box")) if pops else None
+        return ocr_events(without_text_on_screen(frames, rec)), written_frames, coverage
 
     words = []
     if len(audio):
         key = recognition.speech_key(audio, lang) if readings else None
         if key and (saved := readings.get(key)) is not None:
             words = saved
-            events, written_frames = read_picture()
+            events, written_frames, coverage = read_picture()
         else:
             # Vision runs in a separate process. Keep MLX on this thread and
             # wait for both before saving anything into the recognition cache.
@@ -661,11 +663,11 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
                 picture = pool.submit(read_picture)
                 report(0.5, "reading captions and transcribing the sound")
                 words = asr_words(audio, report, lang, cancel)
-                events, written_frames = picture.result()
+                events, written_frames, coverage = picture.result()
             if key:
                 readings.current[key] = words
     else:
-        events, written_frames = read_picture()
+        events, written_frames, coverage = read_picture()
     if readings:
         readings.save()
     report(0.85, "finding cuts")
@@ -677,7 +679,16 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     from .index import dictionary, name_targets
     names = set(name_targets(idx.meta["names"], dictionary())) if idx else set()
     r = find(events, words, cut_times, _speech_joins(rec, joins))
-    guarded = rec and rec.get("caption_box") and not r["captions"] and ocr_reads(rec["cues"], lang)
+    if coverage:
+        # Single words often disappear between OCR samples. Look for each one
+        # in its own window, independently of the sustained-phrase detector.
+        r["word_pop"] = coverage
+        if timing := written_timing(pops, words):
+            coverage["script_timing"] = timing
+            if not coverage["unread"]:
+                r.update(captions=timing["count"], lags=timing["count"],
+                         lag=timing["median"] if abs(timing["median"]) >= LATE else None)
+    guarded = not coverage and rec and rec.get("caption_box") and not r["captions"] and ocr_reads(rec["cues"], lang)
     r.update(band=top, unread=unread(events, rec["cues"], hidden_spans(rec)) if guarded else [],
              subtitles=bool(supplied), supplied=subtitle_readings(written_frames, supplied, top, rec and rec.get("caption_box")),
              caption_boxes=caption_boxes(events, top))
@@ -1367,7 +1378,9 @@ def unheard_notice(r: dict) -> str | None:
 def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
     """(problems to fix, measurements) from a caption check."""
     cuts = ", ".join(f"{c:.2f}" for c in r["cuts"])
-    if r.get("no_dialogue"):
+    if r.get("word_pop"):
+        details = [f"checked single-word captions against {r['words']} spoken words" + (f", cuts at {cuts}" if cuts else "")]
+    elif r.get("no_dialogue"):
         details = [f"cuts at {cuts}"] if cuts else []
     else:
         details = [f"checked {r['captions']} caption lines against {r['words']} spoken words" + (f"; cuts at {cuts}" if cuts else "")]
@@ -1384,7 +1397,17 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
                        f"Median start offset {timing['median']:+.3f} s, largest absolute offset {timing['worst']:.3f} s.")
         if r.get("other_text_lag") is not None:
             details.append("Other on-screen words also resemble the speech. Check those separately.")
-    if not r["captions"] and r["words"] and not r["unread"] and not r["subtitles"]:  # a measurement: no captions may be wanted
+    if pops := r.get("word_pop"):
+        count, missing = pops["total"], pops["unread"]
+        note = f"OCR matched {count-len(missing)} of {count} word pops inside their display windows at {FPS} fps."
+        if missing:
+            note += " Inspect " + ", ".join(f"{s:.2f} s" for s in missing[:5]) + (" and more." if len(missing)>5 else ".")
+        if aligned := pops.get("script_timing"):
+            note += f" The timed script matches the transcript with median onset offset {aligned['median']:+.3f} s."
+        else:
+            note += " The script and independent transcript could not be aligned word for word."
+        details.append(note)
+    elif not r["captions"] and r["words"] and not r["unread"] and not r["subtitles"]:  # a measurement: no captions may be wanted
         details.append(f"no text on screen read as captions of the speech; the check reads the frame from {r['band']:.0%} "
                        "of its height down")
     by = lambda v: [x for x in r["text"] if x["verdict"] == v]
@@ -1416,6 +1439,10 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
                                 f"A written cue at {timing['at']:g} s starts {timing['worst']:g} s {sign} "
                                 "the first word heard. Listen before adjusting it.",
                                 timing["at"], kind="caption_timing"))
+    if pops and len(pops["unread"])*2 >= pops["total"]:
+        problems.append(finding("Check the single words",
+                                "OCR missed at least half the timed words. Inspect their position and contrast on the movie.",
+                                pops["unread"][0], kind="caption_unread"))
     if r["unread"]:
         s, e = r["unread"][0]
         problems.append(finding("Captions could not be read",

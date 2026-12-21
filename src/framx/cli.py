@@ -134,7 +134,7 @@ def _edit_commands(sub):
     picture.add_argument("--overlays", metavar="JSON", help="append image, text or video layers in output seconds")
     picture.add_argument("--audio", metavar="JSON", help="add music, voice or effects, or set replace=true in a single layer to replace the mix")
     picture.add_argument("--captions", action=argparse.BooleanOptionalAction, help="speech captions, on for quotes and selections")
-    picture.add_argument("--caption-style", metavar="JSON", help='set caption bottom edge and scale, e.g. {"position":0.73,"size":0.9}')
+    picture.add_argument("--caption-style", metavar="JSON", help='preset, words_file, bottom edge and scale, e.g. {"preset":"word-pop","position":0.73}')
     picture.add_argument("--subtitles", metavar="JSON", help="list of {start,end,text} in output seconds")
 
     output = make.add_argument_group("Delivery")

@@ -30,7 +30,7 @@ import shlex
 from fractions import Fraction
 from pathlib import Path
 
-from . import kinetic, records, sequence
+from . import caption_presets, kinetic, records, sequence
 from .media import filtered_size, font as measured_font, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
@@ -488,7 +488,7 @@ CAPTION_FONTS = {"Arial Black": ("Arial Black", 0.43, 0.71), "Arial": ("Arial", 
                  "Helvetica Neue": ("Helvetica Neue", 0.445, 0.71), "Avenir Next": ("Avenir Next Bold", 0.39, 0.71),
                  "Futura": ("Futura", 0.46, 0.71), "Georgia": ("Georgia", 0.5, 1.0),
                  "PingFang SC": ("PingFang SC", 0.38, 0.71), "Hiragino Sans GB": ("Hiragino Sans GB", 0.49, 0.8)}
-CAPTION_KEYS = ("size", "position", "background", "color", "highlight", "keywords", "font", "area")
+CAPTION_KEYS = ("preset", "size", "position", "background", "color", "highlight", "keywords", "font", "area")
 PER_VIDEO = ("keywords", "area")  # chosen for one video's words and picture: never kept as the user's default look
 HIGHLIGHT = "#FFD60A"  # the colour that marks the spoken word or a key word unless caption_style gives another
 
@@ -522,6 +522,10 @@ def caption_style(v, frame: tuple[int, int] | None = None) -> dict | None:
     if bad:
         raise ValueError(f"caption_style takes {', '.join(CAPTION_KEYS)}, not {', '.join(sorted(bad))}")
     out = {}
+    if v.get("preset") is not None:
+        if not isinstance(v["preset"], str) or v["preset"] not in caption_presets.PRESETS:
+            raise ValueError("Use caption_style.preset " + ", ".join(caption_presets.PRESETS) + ".")
+        out["preset"] = v["preset"]
     if v.get("size") is not None:
         size = num(v["size"], "caption_style size")
         if not 0.02 <= size <= 2:
@@ -766,7 +770,7 @@ def check_edit_fields(request):
 
     check(request, {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                     "filters", "loudness", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-                    "caption_file", "caption_style", "subtitles", "codec"}, "timeline")
+                    "caption_file", "caption_words", "caption_style", "subtitles", "codec"}, "timeline")
     for track in ("video", "overlays", "audio"):
         items = request.get(track)
         if items is None:
@@ -853,6 +857,10 @@ def _text_size(o, what, edge):
 
 def text_fields(request):
     """Authored words with the saved position, before normalization or subtitle sorting."""
+    if isinstance(request.get("caption_words"), list):
+        for i, row in enumerate(request["caption_words"]):
+            if isinstance(row, dict) and isinstance(row.get("w"), str):
+                yield "caption_words", i, f"/caption_words/{i}/w", row["w"]
     for track in ("subtitles", "overlays"):
         for i, row in enumerate(request.get(track) or []):
             if isinstance(row.get("text"), str):
@@ -899,6 +907,7 @@ def normalize(tl: dict) -> dict:
     in frames and the frame it starts at. Raises ValueError naming what is wrong and where."""
     if not isinstance(tl, dict) or not tl.get("video"):
         raise ValueError('the timeline needs "video": a list with at least one clip')
+    tl = caption_presets.import_words(tl)
     if "region" in tl:
         raise ValueError("Give region on each affected video clip or picture overlay.")
     if tl.get("story") is not None:
@@ -1791,6 +1800,7 @@ def normalize(tl: dict) -> dict:
     return {**({"codec": "hevc"} if tl.get("codec") in ("hevc", "h265") else {}), "size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
             "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
+            **({"caption_words": caption_presets.validate(tl["caption_words"], duration)} if "caption_words" in tl else {}),
             "subtitles": subtitles(tl.get("subtitles"), duration),
             "caption_file": caption_file(tl.get("caption_file"), (w, h), duration), "purpose": tl.get("purpose"),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),

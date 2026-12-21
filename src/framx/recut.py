@@ -124,6 +124,7 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
     frame = float(1 / fps)
     spans = timeline.times(n)
     video, overlays, subtitles, joins = [], [], [], []
+    words = []
     posted = 0.
     for a, b in ranges:
         joins.append((a, b, posted))
@@ -176,6 +177,9 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
                         raise ComplexEdit("Retiming would extend an overlay fade past five seconds.")
                     item["fade"] = fades[0] if fades[0] == fades[1] else fades
                 overlays.append(item)
+        for word in n.get("caption_words", []):
+            if window := carried(word["s"], word["e"]):
+                words.append({"w": word["w"], "s": window["start"], "e": window["end"]})
         for start, end, text in n["subtitles"]:
             if window := carried(start, end):
                 subtitles.append({**window, "text":text})
@@ -184,6 +188,12 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
         raise ValueError("Keep at least one frame.")
     # A new first source can have a different frame rate and size.
     result = {**deepcopy(req), "fps":n["fps"], "size":"%dx%d" % tuple(n["size"]), "video":video}
+    if "caption_words" in req:
+        if words:
+            result["caption_words"] = words
+        else:
+            del result["caption_words"]
+            result["captions"] = False
     if req.get("audio"):
         if order is not None and factor == 1 and n["audio"][0]["role"] == "music":
             # A permutation of all muted shots keeps the complete bed in place.

@@ -194,6 +194,7 @@ export function restyle(set, change) {
 export function highlighted(set) {
   const cs = set.caption_style || {};
   if (cs.highlight === false) return false;
+  if (cs.preset && !cs.highlight) return cs.preset === "karaoke-highlight";
   return Boolean(cs.highlight) || Boolean(cs.keywords?.length) || set.caption_highlight_default !== false;
 }
 

@@ -3,7 +3,7 @@
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
 import { restyle } from "./draft.js";
-import { captionStyle, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
+import { activeWord, captionStyle, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
 import { mediaURL, releaseMedia, syncMedia } from "./stage-media.js";
 
 // libass sizes the font's line box. CSS sizes its em. Measure each local face once.
@@ -225,8 +225,11 @@ export function createLayers(root, context, studio, controls) {
     const tid = crop ? [] : tl.overlays.filter(here);
     const sid = crop ? [] : tl.subtitles.filter(here);
     if (last?.d !== d) cues = speechCues(st,d,tl);
-    const speech = !crop && live && d.set.captions && !sid.length && cues.find(([s,e])=>t>=s && t<e);
-    const key = [tid.map(x=>x.draftOverlayIndex),sid.map(x=>x.index),speech?.[0],crop?.index,crop?.key,
+    const preset = d.set.caption_style?.preset;
+    const stacked = preset === "bilingual-stack";
+    const speech = !crop && live && d.set.captions && (stacked || !sid.length) && cues.find(([s,e])=>t>=s && t<e);
+    const word = activeWord(speech,t,preset);
+    const key = [tid.map(x=>x.draftOverlayIndex),sid.map(x=>x.index),speech?.[0],word?.i,crop?.index,crop?.key,
       ui.selectedOverlay,ui.selectedSubtitle,edge,live,enabled,playing,margins.join(",")].join("|");
     const unchanged = last?.key === key && last.d === d;
     last = { key,d };
@@ -274,13 +277,42 @@ export function createLayers(root, context, studio, controls) {
       const style = captionStyle(st,d,frame);
       for (const line of sid) {
         const {index,text} = line;
-        const node = put("subtitle-"+index,{ kind:"subtitle",index,style,size:d.set.caption_style?.size || 1 },
+        const translation = stacked && d.set.captions;
+        const written = translation ? {...style,size:style.size*.78} : style;
+        const node = put("subtitle-"+index,{ kind:"subtitle",index,style:written,size:d.set.caption_style?.size || 1 },
           tx("stageLayers.moveSubtitles"),ui.selectedSubtitle === index);
-        node.firstElementChild.textContent = text;
+        const content = node.firstElementChild;
+        content.textContent = text;
+        if (stacked && !translation && text.includes("\n")) {
+          const [top,...rest] = text.split("\n");
+          const line = h("span",{},rest.join("\n"));
+          line.style.fontSize = ".78em";
+          content.replaceChildren(top+"\n",line);
+        }
       }
       if (speech) {
-        const node = put("cue",{kind:"subtitle",index:null,style,size:d.set.caption_style?.size || 1},tx("stageLayers.moveCaptions"),false);
-        node.firstElementChild.textContent = speech[2];
+        const lift = stacked && tl.subtitles.length ? Math.max(1,...sid.map(x=>x.text.split("\n").length)) : 0;
+        const spoken = lift ? {...style,bottom:style.bottom - (lift*.93+.2)*style.size*Math.min(...frame)/frame[1]} : style;
+        const node = put("cue",{kind:"subtitle",index:null,style:spoken,size:d.set.caption_style?.size || 1},tx("stageLayers.moveCaptions"),false);
+        const content = node.firstElementChild;
+        content.textContent = word && preset === "word-pop" ? word.text : speech[2];
+        content.style.color = preset === "word-pop" && !d.set.caption_style?.keywords?.length
+          ? d.set.caption_style?.highlight || "" : "";
+        if (word && preset === "karaoke-highlight" && d.set.caption_style?.highlight !== false) {
+          const text = speech[2];
+          let at = 0;
+          for (let k=0;k<word.i;k++) {
+            const before = speech[3][k].w;
+            const found = text.indexOf(before,at);
+            if (found>=0) at = found+before.length;
+          }
+          const start = text.indexOf(word.text,at);
+          if (start>=0) {
+            const mark = h("span",{},word.text);
+            mark.style.color = d.set.caption_style?.highlight || "#FFD60A";
+            content.replaceChildren(text.slice(0,start),mark,text.slice(start+word.text.length));
+          }
+        }
       }
       for (const [id,node] of nodes) if (!keep.has(id)) {
         if (drag?.node === node) end(true);
@@ -290,6 +322,8 @@ export function createLayers(root, context, studio, controls) {
       }
     }
     if (!live) return;
+    const content = nodes.get("cue")?.firstElementChild;
+    if (content) content.style.scale = word && preset === "word-pop" ? String(word.scale) : "";
     for (const o of tid) {
       const node = nodes.get("overlay-"+o.draftOverlayIndex);
       if (!node) continue;

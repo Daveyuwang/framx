@@ -10,10 +10,12 @@
 - By default, captions are styled for phone viewing (heavy white type, outline and soft shadow, spoken word highlighted in yellow, placed clear of TikTok/Reels/Shorts UI in 9:16).
 - When a clip makes a clear point, pass the few short phrases that carry it in `caption_style.keywords` so those phrases highlight in place of the spoken word.
 - `caption_style.font` accepts any font installed on the Mac.
+- Set `caption_style.preset` to `clean`, `bold-box`, `karaoke-highlight`, `word-pop` or `bilingual-stack`. For the last one, put the translation in `subtitles` below speech captions, or supply both languages with a line break. Verify the translation.
+- Use indexed speech for timed effects. To import the same output clock from a previous cut, add `words_file` to the style with its absolute `.words.json` path. Pick another output stem. Reopen the saved movie to change the preset or correct one imported word with `replace_text`.
 
 ## Custom `.ass` captions (`caption_file`)
 
-- For styles `caption_style` cannot draw (such as word-by-word karaoke or bilingual subtitles), write an `.ass` script with `PlayResX` and `PlayResY` matching the output size and pass it as `caption_file`.
+- For other effects (such as text following a moving speaker), write an `.ass` script with `PlayResX` and `PlayResY` matching the output size and pass it as `caption_file`.
 - Base timestamps on the `.words.json` file that `render` and `dry_run` write next to the output (`clip.words.json` for `clip.mp4`: every word's time in output seconds and how framx groups cues).
 - Give lines that caption the speech the style `Caption`: `check_video` reads and compares them with the speech. Fix wrong words in your `.ass` file rather than with `fix_words`. Lines in other styles are drawn without being compared.
 

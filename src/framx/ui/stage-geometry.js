@@ -33,13 +33,14 @@ export function captionStyle(st, d, frame) {
   const style = d.set.caption_style || {};
   const prev = st.caption_look;
   const same = parseSize(st.size)?.every((v,i) => v === frame[i]);
-  const base = prev && same ? prev.size / Math.min(w,h) / (st.settings.caption_style?.size || 1) : h/w > 1.5 ? .088 : .08;
+  const scale = cs => cs?.size || (cs?.preset === "word-pop" ? 1.32 : 1);
+  const base = prev && same ? prev.size / Math.min(w,h) / scale(st.settings.caption_style) : h/w > 1.5 ? .088 : .08;
   return {
-    size: base * (style.size || 1), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
+    size: base * scale(style), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
     left: style.area?.[0] ?? (same && prev ? prev.left / w : .1),
     right: 1 - (style.area?.[1] ?? (same && prev ? 1-prev.right / w : .9)),
     font: style.font || prev?.face, color: style.color || prev?.colour || "#ffffff",
-    background: style.background || null,
+    background: style.background || (style.preset === "bold-box" ? "#11131cf2" : null),
   };
 }
 
@@ -47,9 +48,21 @@ export function captionStyle(st, d, frame) {
 // Regroup the words once per draft and keep the engine responsible for the final line breaks.
 export function speechCues(st,d,tl) {
   if (!d.set.captions) return [];
-  if (tl.cues?.length && !Object.keys(d.fixes).length) return tl.cues;
-  const cues = [];
-  for (const seg of tl.segs) {
+  const preset = d.set.caption_style?.preset;
+  const animated = preset === "word-pop" || preset === "karaoke-highlight";
+  const saved = tl.cues?.length && !Object.keys(d.fixes).length;
+  if (saved && !animated) return tl.cues;
+  const cues = [], words = [];
+  const groupWords = group => {
+    if (!group.length) return;
+    cues.push([group[0].s,group.at(-1).e,joinWords(group.map(w=>w.w)),group]);
+  };
+  if (st.caption_words?.length) {
+    words.push(...st.caption_words);
+    if (!saved) {
+      for (let i=0; i<words.length; i+=5) groupWords(words.slice(i,i+5));
+    }
+  } else for (const seg of tl.segs) {
     const row = d.clips[seg.draftIndex];
     if (!row || !said(row) || row.mute || row.reverse) continue;
     const [origin] = clipSourceRange(st,row);
@@ -57,19 +70,43 @@ export function speechCues(st,d,tl) {
     let group = [];
     const emit = () => {
       if (!group.length) return;
-      cues.push([time(group[0].s),time(group.at(-1).e),
-        joinWords(group.map(w=>d.fixes[row.source+"|"+w.k]?.text ?? w.w))]);
+      groupWords(group);
       group = [];
     };
     for (const w of row.words) {
       if (w.k<row.first || w.k>row.last) continue;
       if (group.length && (group.length>=5 || w.s-group.at(-1).e>.35)) emit();
-      group.push(w);
+      const word = {s:time(w.s),e:time(w.e),w:d.fixes[row.source+"|"+w.k]?.text ?? w.w};
+      words.push(word);
+      group.push(word);
       if (/[.?!。！？]$/.test(w.w)) emit();
     }
     emit();
   }
-  return cues;
+  if (!saved) return cues;
+  let i = 0;
+  return tl.cues.map(([s,e,text])=>{
+    const group = [];
+    while (i<words.length && words[i].s<e) {
+      if (words[i].e>s) group.push(words[i]);
+      i++;
+    }
+    return [s,e,text,group];
+  });
+}
+
+// Clock-based emphasis also works while paused or stepping backwards.
+export function activeWord(cue, t, preset) {
+  const words = cue?.[3];
+  if (!words?.length || !["word-pop","karaoke-highlight"].includes(preset)) return null;
+  const i = Math.max(0, words.findLastIndex(w=>w.s<=t));
+  const w = words[i];
+  const span = (words[i+1]?.s ?? cue[1]) - w.s;
+  const a = Math.max(.001,Math.min(.082,span*.35));
+  const b = Math.max(a+.001,Math.min(.144,span*.65));
+  const dt = Math.max(0,t-w.s);
+  const scale = dt<a ? .82+.24*dt/a : dt<b ? 1.06-.06*(dt-a)/(b-a) : 1;
+  return { i, scale, text:w.w };
 }
 
 // FFmpeg follows the same piecewise linear curve, evaluated in source seconds.

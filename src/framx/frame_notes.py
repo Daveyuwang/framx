@@ -9,7 +9,10 @@ from . import media, render, timeline
 def _text_ranges(request, n, rate, overlays):
     """Map output frames to original paths even when subtitles were sorted or the request was paged."""
     for track, i, path, text in timeline.text_fields(request):
-        if track == "subtitles":
+        if track == "caption_words":
+            row = n[track][i]
+            span = render.subtitle_frames(row["s"], row["e"], rate)
+        elif track == "subtitles":
             row = request[track][i]
             span = render.subtitle_frames(float(row["start"]), float(row["end"]), rate)
         elif track == "overlays":

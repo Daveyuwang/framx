@@ -158,6 +158,22 @@ export function createInspector(context, studio) {
     const scriptVisible = studio.shell.hasScriptPane();
     const selIdx = !scriptVisible ? selectedClipIndex(d) : null;
     const ownCaptions = st.caption_file?.captions > 0;
+    const timed = Boolean(st.caption_words?.length || speech || st.cues?.length);
+    const preset = set.caption_style?.preset || "";
+    const captionChoice = () => h("label", { class:"row2" }, h("span",{},tx("inspector.captionStyleLabel")),
+      h("select", {
+        "aria-label": tx("inspector.captionPreset"),
+        onchange: ({target}) => mutate(n => {
+          const previous = n.set.caption_style;
+          const choice = target.value || null;
+          // A preset sets the emphasis. Preserve independent type, colour and placement changes.
+          restyle(n.set, {preset: choice, highlight: typeof previous?.highlight === "string" &&
+            (!choice || choice === "karaoke-highlight") ? previous.highlight : null});
+        }, {redrawSide:true}),
+      }, [["",tx("ui.default")], ["clean",tx("inspector.clean")], ["bold-box",tx("inspector.boldBox")],
+        ...(timed ? [["karaoke-highlight",tx("inspector.karaoke")], ["word-pop",tx("inspector.pop")]] : []),
+        ["bilingual-stack",tx("inspector.stack")]].map(([value, label]) =>
+          h("option", {value, selected:value === preset}, label))));
     const pictured = st.clips.find((c) => ["clip", "sequence", "freeze", "image"].includes(c.kind));
     // two crops of one picture that the agent placed: Follow and Keep in frame would replace them with one crop
     const split = st.clips.find((c) => c.split);
@@ -321,20 +337,23 @@ export function createInspector(context, studio) {
       // captions from the agent's own script: the app cannot change them, and word fixes do not reach them
       ownCaptions ? section("captions", tx("ui.captions"), values.captions, h("p", { class: "hint" },
         tx("inspector.captionsComeFromWhichTheAgent", st.caption_file.name)))
-        : speech ? section("captions", tx("ui.captions"), values.captions,
+        : timed ? section("captions", tx("ui.captions"), values.captions,
           h("label", { class: "opt" }, h("input", {
             type: "checkbox", checked: !!set.captions,
             onchange: (e) => mutate((n) => { n.set.captions = e.target.checked; }, { redrawSide: true }),
           }), tx("inspector.burnInCaptions")),
           set.captions ? [
+            captionChoice(),
+            preset === "bilingual-stack" && !d.subtitles.length ? h("p", {class:"hint"},tx("inspector.translationTrack")) : null,
             h("div", { class: "row2" }, h("span", {}, tx("ui.size")), h("div", { class: "seg", role: "group", "aria-label": tx("inspector.captionSize") },
-              [["small", 0.8], ["medium", null], ["large", 1.25]].map(([t, v]) => h("button", {
+              [[tx("inspector.sm"), 0.8], [tx("inspector.md"), null], [tx("inspector.lg"), 1.25]].map(([t, v]) => h("button", {
                 type: "button", "aria-pressed": String((set.caption_style?.size ?? 1) === (v ?? 1)),
                 onclick: () => mutate((n) => restyle(n.set, { size: v }), { redrawSide: true }),
-              }, t[0].toUpperCase() + t.slice(1))))),
+              }, t)))),
             h("label", { class: "opt" }, h("input", {
-              type: "checkbox", checked: !!set.caption_style?.background,
-              onchange: (e) => mutate((n) => restyle(n.set, { background: e.target.checked ? "#000000AA" : null })),
+              type: "checkbox", checked: preset === "bold-box" || !!set.caption_style?.background,
+              onchange: (e) => mutate((n) => restyle(n.set, { background: e.target.checked ? "#000000AA" : null,
+                ...(!e.target.checked && preset === "bold-box" ? {preset:"clean"} : {}) }), {redrawSide:true}),
             }), tx("inspector.onABox")),
             h("label", { class: "opt" }, h("input", {
               type: "checkbox", checked: highlighted(set),
@@ -342,6 +361,7 @@ export function createInspector(context, studio) {
             }), tx("inspector.highlightWords")),
           ] : null) : null,
       d.subtitles.length ? section("subtitles", tx("ui.subtitles"), values.subtitles,
+        !ownCaptions && (!timed || !set.captions) ? captionChoice() : null,
         subtitleEditor({ lines: d.subtitles, selected: ui.selectedSubtitle, draftField,
           current: () => ui.timeline || deriveTimeline(st, draft()), onSelect: studio.layers.selectSubtitle, onRemove: studio.layers.removeSubtitle, onPlay: studio.layers.previewSubtitle }),
         studio.layers.subtitleMetrics(),

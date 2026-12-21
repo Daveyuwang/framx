@@ -1370,5 +1370,16 @@
   "storyboard.restored": "已恢复{0}。",
   "newClip.indexing": "索引",
   "newClip.cutting": "剪辑",
-  "frameNotes.reviewBeforeSending": "发送前可在助手中检查。"
+  "frameNotes.reviewBeforeSending": "发送前可在助手中检查。",
+  "inspector.captionPreset": "字幕样式",
+  "inspector.clean": "简洁",
+  "inspector.boldBox": "深色底框",
+  "inspector.karaoke": "逐词高亮",
+  "inspector.pop": "逐词弹出",
+  "inspector.stack": "双语上下排",
+  "inspector.translationTrack": "在「字幕行」中添加译文，显示在口播字幕下方。",
+  "inspector.sm": "小",
+  "inspector.md": "中",
+  "inspector.lg": "大",
+  "inspector.captionStyleLabel": "样式"
 }

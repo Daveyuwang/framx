@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, edit, feedback, file_size, kinetic, records, sequence, sound, timeline, usage
+from . import __version__, caption_presets, edit, feedback, file_size, kinetic, records, sequence, sound, timeline, usage
 from .checks import finding
 from .edit import cache_dir
 from .media import ffmpeg, filtered_size, font as font_widths, held_frame, picture_input, probe, sdr, video_input
@@ -138,6 +138,11 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     goes then). `cjk` says the speech is Chinese or Japanese, which picks the font and how wide a character draws."""
     w, h = n["size"]
     look = timeline.caption_style(n.get("caption_style"), (w, h)) or {}  # also reads a record made before scales
+    preset = look.get("preset")
+    look = {**caption_presets.PRESETS.get(preset, {}), **look}
+    if n.get("caption_words"):
+        sample = "".join(w["w"] for w in n["caption_words"][:80])
+        cjk = len(edit.TIGHT.findall(sample)) > len(sample) / 3
     phone = feed(w, h)
     if any(c.get("caption_safe") for c in n["video"]):
         # Keep the presenter and the diagram legible when a long line reflows in a narrower frame.
@@ -171,11 +176,17 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
         if authored * per * size > line_width:
             size = max(lower, .95 * line_width / (authored * per))
     outline = size * 0.09
-    rows = 1 if subtitles and n.get("captions") is False else 2
+    rows = 1 if subtitles and (n.get("captions") is False or preset == "bilingual-stack") else 2
     max_chars = max(4, int((w - left - right) / (size * per)))
     for _, _, text in subtitles:
         lines = edit.written_lines(text, max_chars, look.get("keywords") or [])
         rows = max(rows, sum(math.ceil(edit.width(line) * size * per / (w - left - right)) for line in lines))
+    if preset == "word-pop" and not subtitles:
+        rows = 1
+    stacked = preset == "bilingual-stack" and subtitles and n.get("captions") is not False
+    if stacked:
+        # Keep both baselines fixed even while the translation crosses speech boundaries.
+        rows += 2
     block = (1.1 * size * rows + 2 * outline) / h
     if (n["video"] and all(c.get("caption_safe") == "lower_third" for c in n["video"])
             and not (n.get("caption_style") or {}).get("position") and block <= .24):
@@ -184,7 +195,7 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     pictures = [c for c in n["video"] if c["kind"] in ("clip", "sequence", "freeze", "image")]
     on_seam = h >= w and pictures and all(timeline.split(c) for c in pictures)
     framed = w == h and subtitles and pictures and all(c.get("fit") in ("blur", "pad") for c in pictures)
-    return {"face": face, "size": size, "colour": look.get("color") or "#FFFFFF", "highlight": highlight,
+    return {**({"preset": preset} if preset else {}), "face": face, "size": size, "colour": look.get("color") or "#FFFFFF", "highlight": highlight,
             "keywords": look.get("keywords") or [], "box": look.get("background"), "rows": rows, "seam": seam,
             # placed higher than `block + 0.02`, the first row would leave the frame
             "bottom": max(block + 0.02, look.get("position") or (seam if on_seam else 0.73 if phone else 0.85 if h > w else 0.935 if framed else 0.88)),
@@ -243,6 +254,9 @@ def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
                 else:
                     a = max(0, round((w[0] - start) * 1000))
                     b = max(a + 1, round(((words[k + 1][0] if k + 1 < len(words) else w[1]) - start) * 1000))
+                    if look.get("preset") == "karaoke-highlight":
+                        # End each one-millisecond colour change on the onset frame.
+                        a, b = max(0, a - 1), max(1, b - 1)
                     tags = (f"\\1c{mark}" if a == 0 else f"\\t({a},{a + 1},\\1c{mark})") + f"\\t({b},{b + 1},\\1c{base})"
                 core = f"{{{tags}}}{ass_text(core)}{{\\1c{base}}}"
             else:
@@ -339,14 +353,46 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
     stamp = lambda t: _event_time(t, fps)
     events = []
     room = w - look["left"] - look["right"]
+    preset = look.get("preset")
+    stack = preset == "bilingual-stack"
+    x, y = round(look["left"] + room / 2), round(h * look["bottom"])
+    lifted = round(y - ((look["rows"] - 2) * .93 + .2) * look["size"])
+    speech_pos = rf"\pos({x},{lifted})" if stack and n["subtitles"] else ""
     for s, e, rows in cues:
         if isinstance(rows, str):
             rows = [[(s, e, x, False) for x in line.split()] for line in rows.splitlines()]
+        if preset == "word-pop":
+            for begin, end, words in caption_presets.pop_events(rows, e, fps):
+                literal = edit.join(word[2] for word in words)
+                wide = max(1, edit.width(literal) * look["size"] * look["per"])
+                scale = caption_presets.pop_scale(end - begin, room / wide)
+                flat = r"\fsp0" if shaped(literal) else ""
+                accent = rf"\1c{ass_bgr(look['highlight'])}" if look["highlight"] and not look["keywords"] else ""
+                tags = rf"\q2\pos({x},{y}){flat}{scale}{accent}"
+                events.append(f"Dialogue: 0,{stamp(begin)},{stamp(end)},Caption,,0,0,0,,{{{tags}}}{keyed_text(literal, look)}")
+            continue
         wide = max(edit.width(edit.join(x[2] for x in row)) for row in rows) * look["size"] * look["per"]
         fit = f"\\fscx{int(100 * room / wide)}\\fscy{int(100 * room / wide)}" if wide > room else ""  # one long word
         flat = "\\fsp0" if shaped("".join(x[2] for row in rows for x in row)) else ""
-        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\\q2{fit}{flat}}}{marked(rows, s, look)}")
+        tags = rf"\q2{speech_pos}{fit}{flat}"
+        origin = timeline.ass_seconds(stamp(s)) if preset == "karaoke-highlight" else s
+        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{{tags}}}{marked(rows, origin, look)}")
     for s, e, t in n["subtitles"]:
+        if stack:
+            first, _, second = t.partition("\n")
+            if cues:
+                first, second = "", t
+            lines = []
+            for text, scale in ((first, 1.), (second, .78)):
+                if not text:
+                    continue
+                face = r"\fnPingFang SC" if edit.TIGHT.search(text) else ""
+                text = "\n".join(edit.written_lines(text, look["max_chars"], look["keywords"]))
+                tags = rf"\fs{max(1, round(look['size'] * scale))}{face}"
+                lines.append(f"{{{tags}}}{keyed_text(text, look)}")
+            body = r"\N".join(lines)
+            events.append(rf"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\pos({x},{y})\q2}}{body}")
+            continue
         t = "\n".join(edit.written_lines(t, look["max_chars"], look["keywords"]))
         flat = "{\\fsp0}" if shaped(t) else ""
         events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{flat}{keyed_text(t, look)}")
@@ -1728,8 +1774,11 @@ def _caption_cues(n, speech, grouped=False, cancel=None) -> tuple[list, dict]:
     look = caption_look(n, spoken_cjk(speech))
     if n["captions"] is False and not grouped:
         return [], look
-    segments = [(_caption_words(idx, a, b, speed, cancel), a, b, at, speed)
-                for _, _, idx, a, b, at, speed in played_through(speech, n)]
+    if n.get("caption_words"):
+        segments = [(n["caption_words"], 0, n["duration"], 0, 1)]
+    else:
+        segments = [(_caption_words(idx, a, b, speed, cancel), a, b, at, speed)
+                    for _, _, idx, a, b, at, speed in played_through(speech, n)]
     cues = edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"])
     # The last requested out-point can round down to a whole video frame. A sidecar must
     # finish inside the delivered movie, including at fractional frame rates.
@@ -1749,8 +1798,8 @@ def words_of(out: Path, n: dict, played: list, grouped: list) -> dict:
     sources = list(dict.fromkeys(idx.source for *_, idx in played))
     end = _last_ms(n)
     r = lambda t: min(end, round(t, 3))
-    return {"output": str(out), "size": n["size"], "duration": n["duration"], "sources": sources,
-            "words": [{"w": w["w"], "s": r(s), "e": r(e), "src": sources.index(idx.source), "at": round(w["s"], 3),
+    return {"output": str(out), "size": n["size"], "duration": n["duration"], "sources": [] if n.get("caption_words") else sources,
+            "words": n.get("caption_words") or [{"w": w["w"], "s": r(s), "e": r(e), "src": sources.index(idx.source), "at": round(w["s"], 3),
                        **({"lang": w["lang"]} if w.get("lang") else {})} for s, e, w, idx in played],
             "cues": [{"s": s, "e": e, "rows": [[{"w": x[2], "s": r(x[0]), "e": r(x[1])} for x in row] for row in rows]}
                      for s, e, rows in grouped]}
@@ -1764,7 +1813,10 @@ def plain(cues: list) -> list:
 def subtitle_lines(n, spoken):
     """The same SRT for the movie and project. Only spoken cues belong in the speech check."""
     end = _last_ms(n)
-    return sorted((s, min(e, end), text) for s, e, text in [*spoken, *n["subtitles"]] if s < min(e, end))
+    lines = [(s, min(e, end), text) for s, e, text in [*spoken, *n["subtitles"]] if s < min(e, end)]
+    if spoken and n["subtitles"] and (n.get("caption_style") or {}).get("preset") == "bilingual-stack":
+        return caption_presets.stacked_lines(lines[:len(spoken)], lines[len(spoken):])
+    return sorted(lines)
 
 
 def previous_srt(movie, record, writing):
@@ -2759,7 +2811,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     also says which of its frames this timeline changes ("changed"); a dry run of a long edit to a file framx has not
     rendered says how to look at part of it first."""
     began = time.monotonic()
-    tl, applied = _defaults(tl, use_defaults)
+    tl, applied = _defaults(caption_presets.import_words(tl, output), use_defaults)
     require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
     if require_copy:
         # The guarantee is for this operation. Keep the encoding choice on later revisions.
@@ -2794,6 +2846,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         n = timeline.normalize(tl)
     caption_note = _subtitle_range(tl.get("subtitles"), n, require_subtitles)
     tl = timeline.saved_text(tl, n)
+    if "caption_words" in n:
+        tl = {**tl, "caption_words": n["caption_words"]}
     if max_duration is not None:
         planned = float(n["frames"] / timeline.rate(n))
         if planned > max_duration + 1e-9:
@@ -3002,6 +3056,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
+        **({"word_events": [[round(a, 6), round(b, 6), edit.join(w[2] for w in words)]
+                            for _, e, rows in captioned[0] for a, b, words in caption_presets.pop_events(rows, e, fps)]}
+           if look.get("preset") == "word-pop" and cues else {}),
         **({"crop_paths": paths} if paths else {}),
         **({"srt_hash": _digest(srt)} if lines else {}),
         **({"title_edit_points": result["title_edit_points"]} if result.get("title_edit_points") else {}),

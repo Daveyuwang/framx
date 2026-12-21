@@ -1370,5 +1370,16 @@
   "storyboard.restored": "{0} restored.",
   "newClip.indexing": "indexing",
   "newClip.cutting": "cutting",
-  "frameNotes.reviewBeforeSending": "Review in Assistant before sending."
+  "frameNotes.reviewBeforeSending": "Review in Assistant before sending.",
+  "inspector.captionPreset": "Caption style",
+  "inspector.clean": "Plain",
+  "inspector.boldBox": "Solid box",
+  "inspector.karaoke": "Highlight each word",
+  "inspector.pop": "One word at a time",
+  "inspector.stack": "Two languages",
+  "inspector.translationTrack": "Add the translation in Subtitles. It sits below the spoken words.",
+  "inspector.sm": "Small",
+  "inspector.md": "Medium",
+  "inspector.lg": "Large",
+  "inspector.captionStyleLabel": "Style"
 }

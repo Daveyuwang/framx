@@ -909,6 +909,9 @@ input[type=range]:hover::-webkit-slider-thumb { background: var(--accent); }
 .filerow > span { min-width: 0; }
 .row2 { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: center; }
 [data-sec=format] .row2 { grid-template-columns: 76px minmax(0, 1fr); }
+[data-sec=captions] .row2 { grid-template-columns: minmax(66px, 1fr) minmax(0, 2.7fr); }
+[data-sec=captions] .seg { display: grid; grid-template-columns: 1fr 1.25fr 1fr; }
+[data-sec=captions] .seg button { justify-content: center; font-size: 12px; padding-inline: 2px; }
 .row2 > span:first-child { font-size: 12px; color: var(--muted); }
 .sound-pin { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
 .sound .notice.warn { padding: 6px 8px; font-size: 12px; color: var(--amber); }

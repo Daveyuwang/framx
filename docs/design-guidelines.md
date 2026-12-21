@@ -104,6 +104,7 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 - **One accent.** Keep surfaces, labels and primary buttons neutral. Use warm orange sparingly for selection and playback. Pair it with an outline, shape or weight change.
 - **Underline links in running text.** Clip names that open source reviews need the same cue. Keep navigation and card titles distinct through layout.
 - **Keep stage controls legible.** Use light progress fills on a dark track in both themes. Outline the crop window against both bright and dark footage.
+- **Keep caption styling with the text.** Offer one style selector beside speech or written subtitles. Word effects need timed words. Keep the original text, type size, position and translations editable. Animate the video content on its own clock, including during scrubbing.
 - **Tracks keep their colours.** Use charcoal for video, a darker shade for title cards and grey for captions. Keep audio tracks green in both themes.
 - **One shadow.** `--pop` belongs to layers that float over content: the word menu, toasts and the status chip. Panels, rows and buttons stay flat.
 - **One typeface.** Inter, on whole-pixel sizes from 10 to 28px: 14px body, 13px labels, 15px script words. Memory and Settings use 15px body text, 16px rule titles and 13–14px secondary information. Every time, length and count uses tabular numerals (`.num`).

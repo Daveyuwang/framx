@@ -713,8 +713,16 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     from .contract import valid_option
     fit = picture_fit(fit)
     valid_option("codec", codec)
+    from . import caption_presets
     out = delivery.destination(output)
     delivery.check_sidecars(sidecars)
+    external_words = isinstance(caption_style, dict) and "words_file" in caption_style
+    preset = caption_style.get("preset") if isinstance(caption_style, dict) else None
+    if external_words and captions is False:
+        raise ValueError("Remove captions=false to show the words from .words.json.")
+    if (subtitles and preset in ("word-pop", "karaoke-highlight") and not external_words
+            and captions is not True and not base):
+        raise ValueError("Word effects need timed speech. Use captions=true or caption_style.words_file instead of written lines.")
     if check not in ("auto", "media", "full"):
         raise ValueError("check must be auto, media or full.")
     if captions is not None and type(captions) is not bool:
@@ -770,7 +778,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                 raise ValueError("Use one nonempty list of text layers in overlays, without timeline.text or add_text.")
             timeline = timeline.copy()
             add_text = timeline.pop("text")
-        timeline = _canonical_layers(timeline)
+        timeline = caption_presets.import_words(_canonical_layers(timeline), out)
         _timeline_input(timeline)
         if video and base is None and version is None and str(video) == timeline["video"][0].get("source"):
             # Some clients repeat the first source at the top level. No selectors may be lost.
@@ -897,8 +905,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     elif video is not None and not recovered:
         if trim is not None:
             cuts = recut.trim_range(trim, info["duration"])
+        if preset and captions is None and not subtitles:
+            captions = True
         request, omitted = _source_edit(src, info, cuts, quotes, selection, remove, max_pause,
-                                        False if replacing_mix else captions, speed, target, music_bed, report, cancel)
+                                        False if replacing_mix or external_words else captions, speed, target, music_bed, report, cancel)
         if region is not None and region != "active":
             for item in request["video"]:
                 item["region"] = region
@@ -912,8 +922,12 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         request = split.arrange(request, panels)
     if replace_text is not None:
         request, changed_path = _rewrite(request, replace_text)
+    if external_words:
+        captions = True
+        request = {**request, "captions": True}
     if subtitles is not None:
-        if request.get("subtitles") or request.get("caption_file") or (recovered and request.get("captions")):
+        stacked = (preset or (request.get("caption_style") or {}).get("preset")) == "bilingual-stack"
+        if request.get("subtitles") or request.get("caption_file") or (recovered and request.get("captions") and not stacked):
             raise ValueError("This edit already has subtitles. Change the existing track with replace or a complete timeline.")
         request = {**request, "subtitles": subtitles}
     bottom = None
@@ -926,8 +940,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if not captions and not any(request.get(key) for key in ("captions", "subtitles", "caption_file")):
             raise ValueError("caption_style needs captions=true, written subtitles or a saved subtitle track.")
         style = caption_position({**(request.get("caption_style") or {}), **caption_style})
-        bottom = (validate_style(style) or {}).get("position")
-        request = {**request, "caption_style": style}
+        request = caption_presets.import_words({**request, "caption_style": style}, out)
+        bottom = (validate_style(request["caption_style"]) or {}).get("position")
     if (video and not recovered and (request.get("captions") or subtitles) and not music_bed
             and (bottom is None or bottom >= .8)
             and not layout and fit not in ("crop", "pad") and speed in (None, 1) and retime_to is None):
@@ -939,7 +953,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         else:
             request = auto_frame.protect_graphics(request, indexed.shots)
     request = _append_layers(request, overlays, audio)
-    if captions and (not request.get("captions") or audio):
+    if captions and not request.get("caption_words") and (not request.get("captions") or audio):
         _index_dialogue(request, report, cancel)
     if add_text is not None:
         request = _with_text(request, add_text, auto_style=style_title)

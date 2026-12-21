@@ -279,7 +279,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      audio: Annotated[dict | list[dict] | None, Field(description='Add sound. {"source":"/song.wav","role":"music","fade_out":1}. Roles music, voice, effect. Set replace=true inside one audio object to replace the mix.')] = None,
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
                      replace: dict | None = None, rules: dict | None = None, captions: bool | None = None,
-                     caption_style: Annotated[dict | None, Field(description='Move or resize written or automatic captions. {"position":0.73,"size":0.9}. Bottom edge 0.1–0.98 (≤0.73 on phones). Size 0.5–2.')] = None,
+                     caption_style: Annotated[dict | None, Field(description='{"position":0.73,"size":0.9}. Bottom edge 0.1–0.98 (≤0.73 on phones). Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Use speech or words_file (.words.json).')] = None,
                      subtitles: Annotated[list[dict] | None, Field(description='Written subtitles in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. For automatic speech captions use captions=true alone.')] = None,
                      size: str | None = None, fit: contract.Fit | None = None,
                      codec: Annotated[contract.Codec | None, Field(description='h264, hevc or copy (require unchanged video packets for a whole-file sound edit).')] = None,
@@ -816,8 +816,10 @@ user's profile keeps one. Text at "bottom" sits above the captions in a video th
 otherwise cover it; other text that covers them, and captions placed under a phone app's buttons, are reported
 as problems. To change a caption's words, correct the transcript with fix_words and render again. For speech
 framx does not transcribe (another language, a song), write the lines yourself: "subtitles": [{"start": s,
-"end": s, "text": "..."}], in output seconds, drawn like captions. For a look caption_style cannot give
-(word-by-word karaoke, two languages, effects), write your own .ass script with PlayResX and PlayResY set to the
+"end": s, "text": "..."}], in output seconds, drawn like captions. Use caption_style.preset clean, bold-box,
+karaoke-highlight, word-pop or bilingual-stack (speech with a supplied translation in subtitles). Set
+caption_words to a .words.json file for word times on the output clock. For custom effects write an .ass
+script with PlayResX and PlayResY set to the
 output size, and pass it as "caption_file". Give the lines that caption the speech the style Caption: check_video
 compares them with what is said, and a wrong word in them is corrected in your file, not with fix_words. Lines in
 other styles are drawn but not compared. Its fonts must be installed on this Mac. A caption_file turns framx's
