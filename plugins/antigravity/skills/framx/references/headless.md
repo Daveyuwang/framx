@@ -40,6 +40,10 @@ Use `remove_silence=true` for pauses without transcription, or `remove_silence={
 
 Use `voice_clean=true` or `--voice-clean` for clip sound and narration. It targets −16 LUFS unless you set `loudness`. Separate music and effects bypass speech filtering. Either edit can also take an audio file as `video` and write WAV, M4A, MP3 or FLAC.
 
+## “Steady the shot and use my grade.”
+
+Use `stabilize=true` for mild hand shake and `look={"lut":"/path/to/film.cube"}` for a 1D or 3D colour table. With a single video, `--stabilize --lut film.cube` applies both. Check moving edges for mirror artefacts. Use `stabilize=false` or `look={"lut":null}` on a revision to remove one.
+
 ## “Keep seconds 3 to 8. No sign-in or browser.”
 
 ```sh

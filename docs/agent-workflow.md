@@ -34,6 +34,15 @@ In chat, `edit_video` returns the movie and a matching SRT when it has subtitles
 | Meet a file limit | `max_bytes` on `edit_video` or `deliver_versions` | Actual byte count, retained dimensions and mix, fine detail in motion |
 | Deliver several formats | `deliver_versions` on the export | Rebuilt layouts, decoded mixes and comparison sheet |
 
+## Steady a clip and apply a colour grade
+
+```sh
+framx edit-video stable.mp4 --video handheld.mov --stabilize --lut film.cube
+framx edit-video softer.mp4 --video stable.mp4 --look '{"contrast":0.94}'
+```
+
+The second edit keeps the original clip, the LUT and the shake correction. Use `--no-stabilize` or `--look '{"lut":null}'` to remove one. For several different grades, put a `look` object on each timeline clip. Watch the edges during camera moves. The stabilizer handles small shakes and mirrors edges, which can repeat moving objects near the border.
+
 ## Make a silent loop
 
 ```sh

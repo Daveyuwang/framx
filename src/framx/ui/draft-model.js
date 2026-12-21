@@ -472,6 +472,7 @@ export function clipChanged(st, c) {
   if (clipTimingChanged(st, c)) return true;
   const orig = st.clips[c.i];
   if (titleChanged(c, orig) || normClipStory(c) !== normClipStory(orig)) return true;
+  if (!!c.stabilize !== !!orig.stabilize) return true;
   if (!sameCamera(c.camera, orig.camera)) return true;
   return (c.take || "original") !== (orig.take || "original");
 }
@@ -532,6 +533,7 @@ export function buildSaveBody(st, draft) {
       ...(c.l_cut != null ? { l_cut: c.l_cut } : orig?.l_cut != null ? { l_cut: null } : {}),
       ...(clipStory ? { story: clipStory } : origStory ? { story: null } : {}),
       ...(camChanged ? { camera: cameraPayload(c.camera) } : {}),
+      ...(!!c.stabilize !== !!orig?.stabilize ? { stabilize: !!c.stabilize } : {}),
       ...(firstOfOrig && c.take === "alternative" ? { take: "alternative" } : {}),
     };
     if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...o, first: c.first, last: c.last };

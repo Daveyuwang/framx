@@ -131,6 +131,10 @@ def _edit_commands(sub):
     project.add_argument("--rules", metavar="JSON", help="v1 safeguards for --base, also YAML file")
 
     picture = make.add_argument_group("Picture and text")
+    picture.add_argument("--stabilize", action=argparse.BooleanOptionalAction, help="reduce handheld shake on moving clips")
+    colour = picture.add_mutually_exclusive_group()
+    colour.add_argument("--lut", metavar="FILE.cube", help="apply a local colour table to footage")
+    colour.add_argument("--look", metavar="JSON", help="brightness, contrast, saturation, gamma or lut")
     picture.add_argument("--region", metavar="JSON", help="crop [left,top,width,height] in fractions or active for black bars")
     picture.add_argument("--size", metavar="SIZE", help="WxH, source, 9:16, 16:9, 4:5 or 1:1")
     picture.add_argument("--fit", **_option("fit"), help="auto extends plain edges or softens the background")
@@ -210,6 +214,7 @@ def _edit_command(a):
                                      sidecars=a.sidecars, size=a.size, flatten=a.flatten,
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
                                      direction=a.direction, mute=a.mute, loudness=a.loudness, codec=a.codec,
+                                     stabilize=a.stabilize, look={"lut": a.lut} if a.lut is not None else _argument(a.look, "look"),
                                      preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,
                                      timeline=_argument(a.timeline, "timeline"), base=a.base, version=a.version,

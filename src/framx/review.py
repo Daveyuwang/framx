@@ -205,6 +205,8 @@ def state(out: str) -> dict:
                             words=word_range(idx.words, span[0] - CONTEXT, span[1] + CONTEXT + 1))
         raw_c = req_video[k] if k < len(req_video) and isinstance(req_video[k], dict) else None
         if raw_c:
+            if raw_c.get("stabilize"):
+                clip["stabilize"] = True
             if "region" in raw_c:
                 clip["region"] = raw_c["region"]
             if raw_c.get("fit") and raw_c["fit"] != tl_fit and not c.get("camera"):
@@ -624,6 +626,13 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             base["duration"] = float(c["duration"])
         if c.get("speed") is not None and (base.get("source") or base.get("sequence")) and "at" not in base:
             base["speed"] = float(c["speed"])
+        if "stabilize" in c:
+            if type(c["stabilize"]) is not bool:
+                raise ValueError("Set stabilize to true or false.")
+            if c["stabilize"]:
+                base["stabilize"] = True
+            else:
+                base.pop("stabilize", None)
         if "transition" in c:  # {"type", "d"} from the clip before, or None for a straight cut
             base.pop("transition", None)
             if c["transition"]:

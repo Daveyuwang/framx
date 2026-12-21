@@ -263,6 +263,8 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      selection: dict | None = None, max_pause: float | None = None,
                      remove: list[list[float]] | dict | None = None,
                      remove_silence: Annotated[StrictBool | dict | None, Field(description='No transcript. true or {"threshold_db":-38,"min_silence":0.6,"padding":0.12}.')] = None,
+                     stabilize: Annotated[StrictBool | None, Field(description="Reduce handheld shake on moving clips.")] = None,
+                     look: Annotated[dict | None, Field(description='{"brightness":0,"contrast":1,"saturation":1,"gamma":1,"lut":"/film.cube"}. Give only changes.')] = None,
                      voice_clean: Annotated[StrictBool | None, Field(description="Clean speech, default -16 LUFS. Also accepts sound-only output WAV, M4A, MP3 or FLAC with video as input.")] = None,
                      max_duration: float | None = None, max_bytes: Annotated[int, Field(strict=True, gt=0)] | None = None,
                      speed: float | None = None, retime_to: float | None = None,
@@ -303,7 +305,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
         max_duration=max_duration, max_bytes=max_bytes, speed=speed, retime_to=retime_to, fps=fps,
         direction=direction, mute=mute, loudness=loudness, codec=codec, preview_times=preview_times,
         max_pause=max_pause, selection=selection, remove=remove, remove_silence=remove_silence, voice_clean=voice_clean,
-        add_text=add_text, music_bed=music_bed, caption_style=caption_style,
+        add_text=add_text, music_bed=music_bed, caption_style=caption_style, stabilize=stabilize, look=look,
         layout=layout, flatten=flatten, base=base, version=version, replace=replace, replace_text=replace_text,
         rules=rules, timeline=timeline, panels=panels, overlays=overlays, audio=audio,
         captions=captions, subtitles=subtitles, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
@@ -768,7 +770,8 @@ or a picture file) fills space around "pad" and widened follow crops. Default bl
 excludes titles. Pictures avoid crossing captions. "zoom": [1, 1.15] (a push in or out over the clip), "camera": {"from": [x, y, zoom], "to": [x, y,
 zoom], "start": s, "land": s, "ease": "ease_in"|"ease_out"|"ease_in_out"|"linear"} (the frame moving inside the
 clip's picture, in seconds of the clip; see references/timelines.md), "look": {"brightness": 0, "contrast": 1,
-"saturation": 1, "gamma": 1}. Clips and media overlays take "filters" then "region" [x,y,w,h] to crop the
+"saturation": 1, "gamma": 1, "lut": "/film.cube"}. Use "stabilize":true for handheld video.
+Clips and media overlays take "filters" then "region" [x,y,w,h] to crop the
 input in fractions from top left before fitting.
 overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|"top-left"|"top-right"|"bottom-left"|"bottom-right"|[x, y],
   "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,

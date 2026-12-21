@@ -15,7 +15,7 @@ For clips and media overlays, `region` selects the input after filters and befor
 - **Following the subject:** When wide footage of people has to fill a tall frame, give the clip `"focus": "follow"` so the crop tracks the subject shot by shot (and widens onto `background` when action is too wide).
 - **Two-person splits:** For two people apart (such as a panel), pass two points `"focus": [[x1, y1], [x2, y2]]` to stack two crops in a tall or square frame, or place them side by side in a wide frame. Use `zoom` to tighten each crop.
 - **Custom backgrounds:** Give a clip (or the whole timeline) `"background"` as `#RRGGBB`, `"blur"`, or the path of a card image you made. It fills the frame around `"fit": "pad"` or a follow crop that widened (black by default).
-- **Looks and filters:** Put colour grading in a clip's `look` or `filters`. A clip's `filters` run on its own picture before fitting to the output frame.
+- **Looks and filters.** Set `stabilize` to `true` on moving shots to correct small shakes before the clip's `filters` and crop. Put brightness, contrast, saturation, gamma or a local `.cube` path in `look`, e.g. `{"look":{"lut":"/path/to/film.cube"}}`. Inspect the rendered edges during motion.
 
 ## Camera moves
 

@@ -22,7 +22,8 @@ export const round3 = (v) => Math.round(v * 1000) / 1000;
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const isPictureClip = (c) => Boolean(c && !c.removed && ["clip", "sequence", "freeze", "image"].includes(c.kind) && !c.split);
 export const formatGain = (g) => `${g > 0 ? "+" : ""}${Math.round(g * 10) / 10} dB`;
-export const formatLook = (look) => Object.entries(look).map(([k, v]) => `${k} ${v}`).join(", ");
+export const formatLook = (look) => Object.entries(look).map(([k, v]) =>
+  k === "lut" ? `LUT ${String(v).split(/[\\/]/).pop()}` : `${k} ${v}`).join(", ");
 export function sentenceCase(text) {
   const s = String(text || "").trim().replace(/\s*->\s*/g, tx("ui.to"));
   if (!s) return "";

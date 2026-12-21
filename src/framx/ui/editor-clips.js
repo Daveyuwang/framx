@@ -286,6 +286,7 @@ export function createClips(context, studio) {
     if (c.l_cut > 0 && !lBlocked) notes.push(tx("ui.lCut", secs(c.l_cut)));
     if (activeCount > 0) notes.push(plural(activeCount, tx("clips.sound")));
 
+    if (c.stabilize) notes.push(tx("clips.stabilized"));
     let lookTitle = "";
     if (!c.camera) {
       const zText = describeClipZoom(c.zoom);
@@ -546,6 +547,18 @@ export function createClips(context, studio) {
       }
     }
 
+    const moving = ["clip","sequence"].includes(c.kind) && c.take !== "alternative" && !c.removed;
+    const stabilize = moving ? h("label", {class:"opt"}, h("input", {
+      type:"checkbox", "data-field":"stabilize", checked:!!c.stabilize,
+      onchange:e=>{
+        mutate(n=>{ n.clips[i].stabilize=e.target.checked; }, {redrawScript:studio.shell.hasScriptPane(),redrawSide:true});
+        scopeEl.querySelector(`${focusPrefix}input[data-field="stabilize"]`)?.focus({preventScroll:true});
+      },
+    }), tx("clips.stabilize")) : null;
+    const pending = moving && !!c.stabilize !== !!server.clip.clips[c.i]?.stabilize
+      ? h("span", {class:"hint"}, tx("clips.previewStabilize")) : null;
+    if (stabilize && !inSide) rows.push(h("div", {class:"clip-opt-row"}, stabilize, pending));
+
     // In the inspector, Framing is already beside Timing.
     const hasCustomFraming = !inSide && isPictureClip(c) && Boolean(c.camera || (Array.isArray(c.zoom) && c.zoom.length === 2) || c.own_focus || c.own_fit);
     const lookNote = c.look && Object.keys(c.look).length ? tx("clips.look", formatLook(c.look)) : "";
@@ -588,7 +601,7 @@ export function createClips(context, studio) {
     if (soundsEl) rows.push(soundsEl);
 
     const options = rows.length ? h("div", { class: "clip-opts" }, rows) : null;
-    return inSide ? [studio.inspector.section("clip-item", tx("ui.timing"), studio.inspector.clipTimeText(i, c, derived), times, playback), options] : options;
+    return inSide ? [studio.inspector.section("clip-item", tx("ui.timing"), studio.inspector.clipTimeText(i, c, derived), times, playback, stabilize, pending), options] : options;
   }
 
   function swap(i, j, from) {

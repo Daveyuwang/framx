@@ -704,6 +704,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                remove=None, remove_silence=None, voice_clean=None, timeline=None, panels=None, base=None, version=None,
                replace=None, replace_text=None, add_text=None, overlays=None, audio=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
                size=None, fit=None, purpose=None, direction=None, mute=False, loudness=None, codec=None,
+               stabilize=None, look=None,
                max_duration=None, max_bytes=None, speed=None, retime_to=None, fps=None, dry_run=False, check="auto", sidecars="all",
                preview_times=None, preview=None, report=lambda frac, msg: None, cancel=None):
     """One call for selection, render, verification and a durable editor handoff."""
@@ -716,6 +717,13 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     from . import audio_edit, caption_presets
     silence = (audio_edit.silence_settings(remove_silence)
                if remove_silence is not None and remove_silence is not False else None)
+    if stabilize is not None and type(stabilize) is not bool:
+        raise ValueError("Use stabilize=true on a moving video.")
+    if look is not None or stabilize is not None:
+        if timeline is not None or panels is not None:
+            raise ValueError("Set look and stabilize on each timeline clip or use video for all shots.")
+        if look is not None and (not isinstance(look, dict) or not look):
+            raise ValueError("Set look to an object with lut or colour adjustments.")
     if voice_clean is not None and type(voice_clean) is not bool:
         raise ValueError("Use voice_clean=true to clean clip audio and narration.")
     if voice_clean and mute:
@@ -730,7 +738,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if audio_only and (not video or mute or flatten or captions or check == "full" or any(x is not None for x in (
             base, replace, replace_text, layout, timeline, panels, cuts, trim, region, order, quotes, selection, remove,
             add_text, overlays, audio, music_bed, rules, max_pause, subtitles, caption_style, size, fit, purpose,
-            direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times))):
+            direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times, stabilize, look))):
         raise ValueError("For an audio file give video, remove_silence, voice_clean and optional loudness. "
                          "Use a movie output for other edits.")
     external_words = isinstance(caption_style, dict) and "words_file" in caption_style
@@ -949,6 +957,25 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         raise ValueError("Give a source video, a complete timeline, or a base render with version.")
     if direction or mute:
         request = recut.playback(request, direction, mute)
+    if look is not None or stabilize is not None:
+        request = {**request, "video": [dict(clip) for clip in request["video"]]}
+        count = 0
+        for clip in request["video"]:
+            if not any(k in clip for k in ("source", "image", "sequence")):
+                continue
+            if look:
+                merged = {**(clip.get("look") or {}), **look}
+                if "lut" in merged and merged["lut"] is None:
+                    del merged["lut"]
+                clip["look"] = merged or None
+            if "at" not in clip and "image" not in clip:
+                if stabilize is not None:
+                    clip["stabilize"] = stabilize
+                count += 1
+        if stabilize and not count:
+            raise ValueError("stabilize needs a moving clip.")
+        if look and not any(c.get("source") or c.get("image") or c.get("sequence") for c in request["video"]):
+            raise ValueError("Set look on footage or an image.")
     if arrange:
         request = split.arrange(request, panels)
     if replace_text is not None:

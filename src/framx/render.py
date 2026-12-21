@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, caption_presets, edit, feedback, file_size, kinetic, records, sequence, sound, timeline, usage
+from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .checks import finding
 from .edit import cache_dir
 from .media import ffmpeg, filtered_size, font as font_widths, held_frame, picture_input, probe, sdr, video_input
@@ -1072,7 +1072,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:
             head = f"fps={rate},trim=end_frame={frames}"
-        grade = "eq=" + ":".join(f"{key}={float(v):g}" for key, v in c["look"].items()) if c["look"] else ""
+        grade = colour_grade.filters(c, tmp)
         pic = base["kind"] != "color"
         # a picture placed over a colour or card of the agent's (fit pad, or a follow crop that widened) is graded and
         # brought to SDR on its own, so the background keeps its colours; a blurred copy of itself is graded with it
@@ -2202,7 +2202,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:

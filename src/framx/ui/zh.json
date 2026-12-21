@@ -1383,5 +1383,8 @@
   "inspector.lg": "大",
   "inspector.captionStyleLabel": "样式",
   "layers.cleanVoice": "人声净化",
-  "layers.cleanPreview": "使用「预览改动」试听降噪和人声均衡效果。音乐轨保留原音色。"
+  "layers.cleanPreview": "使用「预览改动」试听降噪和人声均衡效果。音乐轨保留原音色。",
+  "clips.stabilize": "画面防抖",
+  "clips.stabilized": "已防抖",
+  "clips.previewStabilize": "保存并渲染后查看运动变化。"
 }

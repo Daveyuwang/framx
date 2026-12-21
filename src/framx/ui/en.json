@@ -1383,5 +1383,8 @@
   "inspector.lg": "Large",
   "inspector.captionStyleLabel": "Style",
   "layers.cleanVoice": "Clean up speech",
-  "layers.cleanPreview": "Use Preview changes to hear noise reduction and more even speech. Music tracks keep their tone."
+  "layers.cleanPreview": "Use Preview changes to hear noise reduction and more even speech. Music tracks keep their tone.",
+  "clips.stabilize": "Stabilize clip",
+  "clips.stabilized": "Stabilized",
+  "clips.previewStabilize": "Save and render to see the change in motion."
 }

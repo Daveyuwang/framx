@@ -212,6 +212,11 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     if any(c.get("camera") for c in video):
         out.append(f"The camera is position and scale in the .fcpxml ({clips(lambda c: c.get('camera'))}), keyed on every "
                    "frame of a move; the .otio holds it only in the clip's framx metadata.")
+    for k,c in enumerate(video, 1):
+        if table := (c.get("look") or {}).get("lut"):
+            out.append(f"Reapply {Path(table).name} to clip {k}.")
+        if (c.get("filters") or "").startswith("deshake="):
+            out.append(f"Reapply stabilization to clip {k}.")
     if any(c.get("look") or c.get("filters") for c in video) or n.get("filters"):
         out.append("Colour looks and ffmpeg filters are left out: grade in the editor.")
     for k, o in enumerate(n["overlays"], 1):

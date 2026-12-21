@@ -30,7 +30,7 @@ import shlex
 from fractions import Fraction
 from pathlib import Path
 
-from . import caption_presets, kinetic, records, sequence
+from . import caption_presets, grade, kinetic, records, sequence
 from .media import filtered_size, font as measured_font, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
@@ -49,7 +49,7 @@ SPLIT_MAX = 5.0  # seconds a j_cut or l_cut may overhang its neighbour
 STORY_MAX = 80
 STORY_BEATS_MAX = 12
 SLOT_KEYS = ("transition", "mute", "gain", "j_cut", "l_cut")
-ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "filters", "region", "background", "story")
+ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story")
 ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse", "at", "duration",
                           "image", "sequence", "title", "color", "colour", "motion"))
 SEQUENCE_KEYS = frozenset(("pattern", "start_number", "count", "fps"))
@@ -304,14 +304,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
             raise ValueError(f'{what}: camera fills the frame with its window: leave out "fit" or give "crop"')
         _validate_camera_struct(alt["camera"], what, fps)
     if alt.get("look") is not None:
-        look = alt["look"]
-        if not isinstance(look, dict):
-            raise ValueError(f"{what}: look: give an object with brightness, contrast, saturation or gamma")
-        bad = set(look) - {"brightness", "contrast", "saturation", "gamma"}
-        if bad:
-            raise ValueError(f"{what}: look takes brightness, contrast, saturation and gamma, not {', '.join(sorted(bad))}")
-        for k, v in look.items():
-            num(v, f"{what} look {k}")
+        grade.look(alt["look"], what)
     _picture_filters(alt, what)
     if alt.get("background") is not None:
         bg = alt["background"]
@@ -811,6 +804,15 @@ def _picture_filters(item, what):
     filters = item.get("filters")
     if filters is not None and not isinstance(filters, str):
         raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
+    if "stabilize" in item:
+        if type(item["stabilize"]) is not bool:
+            raise ValueError(f"{what}: use stabilize=true on a moving clip.")
+        if item["stabilize"]:
+            if "at" in item or not (item.get("source") or item.get("sequence")):
+                raise ValueError(f"{what}: stabilize needs a moving source or sequence.")
+            # Compute motion on the original canvas, then crop and frame.
+            motion = "deshake=rx=16:ry=16:edge=mirror:contrast=64:search=less"
+            filters = f"{motion},{filters}" if filters else motion
     if "region" not in item:
         return filters
     if not any(k in item for k in ("source", "image", "sequence")) or "text" in item or "waveform" in item:
@@ -880,6 +882,11 @@ def text_fields(request):
 
 def saved_text(request, n):
     """Keep short forms editable in the app and in subsequent revisions."""
+    if any(c.get("lut") for c in n["video"]):
+        # Reopening in another client can change the current directory.
+        items = [({**item, "look": {**item["look"], "lut": clip["look"]["lut"]}} if clip.get("lut") else item)
+                 for item, clip in zip(request["video"], n["video"], strict=True)]
+        request = {**request, "video": items}
     items = request.get("overlays") or []
     changed = {}
     for i, (raw, o) in enumerate(zip(items, n["overlays"])):
@@ -1042,12 +1049,9 @@ def normalize(tl: dict) -> dict:
                 raise ValueError(f"{what}: zoom: give [from, to], each from 1 to 4, such as [1, 1.15] for a slow push in")
             out["zoom"] = [float(out["zoom"][0]), float(out["zoom"][1])]
         if out["look"] is not None:
-            if not isinstance(out["look"], dict):
-                raise ValueError(f"{what}: look: give an object with brightness, contrast, saturation or gamma")
-            bad = set(out["look"]) - {"brightness", "contrast", "saturation", "gamma"}
-            if bad:
-                raise ValueError(f"{what}: look takes brightness, contrast, saturation and gamma, not {', '.join(sorted(bad))}")
-            out["look"] = {k: num(v, f"{what} look {k}") for k, v in out["look"].items()}
+            out["look"] = grade.look(out["look"], what)
+            if table := out["look"].get("lut"):
+                out["lut"] = grade.inspect(table)
         if c.get("source") or "sequence" in c:
             src = picture(c, what)
             if not src["width"]:

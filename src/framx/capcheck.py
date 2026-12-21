@@ -2158,6 +2158,15 @@ def opaque_difference(shown: tuple, under: tuple, mask: np.ndarray, band=None, f
 def changed_since(n: dict, rendered_at: float) -> str | None:
     """A file the timeline draws that is gone or changed since the render, by name: drawn again, it would differ. A
     numbered sequence goes by its pattern's name, and is gone or changed when any of its frames is."""
+    from . import grade
+    for clip in n["video"]:
+        if stored := clip.get("lut"):
+            path = clip["look"]["lut"]
+            try:
+                if grade.inspect(path) != stored:
+                    return Path(path).name
+            except ValueError:
+                return Path(path).name
     drawn = {}  # each file, or sequence of frames, once: its name and its files
     for f in [c.get("sequence") or c.get("source") or c.get("image") for c in n["video"]] \
             + [c.get("background") for c in n["video"]] + [o.get("sequence") or o.get("path") for o in n["overlays"]] \
