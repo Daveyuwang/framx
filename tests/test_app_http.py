@@ -1149,6 +1149,7 @@ class TestCandidateRuns(IsolatedTestCase):
                          "narrate", "framx_app_action"}
         with mock.patch("pathlib.Path.home", return_value=home), mock.patch.dict(os.environ, {
             "FRAMX_CLOUD_API_KEY": "test-cloud-key", "FRAMX_GEN_API_KEY": "test-gen-key", "FRAMX_DISABLED_TOOLS": "media",
+            "HF_HUB_OFFLINE": "1",
         }):
             for proposal in (False, True):
                 for agent in ("claude", "codex", "dsh", "opencode"):
@@ -1168,7 +1169,7 @@ class TestCandidateRuns(IsolatedTestCase):
                             self.assertNotIn("test-gen-key", patch)
                             env = {}
                             for line in patch.splitlines():
-                                if line.strip().startswith("FRAMX_"):
+                                if line.strip().startswith(("FRAMX_", "HF_HUB_OFFLINE")):
                                     name, value = line.strip().split(": ", 1)
                                     env[name] = json.loads(value)
                         else:
@@ -1180,6 +1181,7 @@ class TestCandidateRuns(IsolatedTestCase):
                         self.assertEqual(env["FRAMX_DATA"], str(self.data_dir.resolve()))
                         self.assertEqual(env["FRAMX_CACHE"], str(self.cache_dir.resolve()))
                         self.assertEqual(env["FRAMX_NONINTERACTIVE"], "1")
+                        self.assertEqual(env["HF_HUB_OFFLINE"], "1")
                         self.assertEqual(set(env["FRAMX_DISABLED_TOOLS"].split(",")), expected | (proposal_only if proposal else set()))
 
     def test_turn_closes_stdout_on_exit_and_cancellation(self):

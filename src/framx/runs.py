@@ -581,6 +581,8 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
                          "narrate", "framx_app_action"))
     run_env = {"FRAMX_NONINTERACTIVE": "1", "FRAMX_DISABLED_TOOLS": ",".join(sorted(disabled)),
                "FRAMX_DATA": str(feedback.data_dir().resolve()), "FRAMX_CACHE": str(edit.cache_dir().resolve())}
+    if "HF_HUB_OFFLINE" in os.environ:
+        run_env["HF_HUB_OFFLINE"] = os.environ["HF_HUB_OFFLINE"]
     # The Studio prompts refer to specialist tools by name, including profile
     # during a review. Disabled tools are excluded at registration and dispatch.
     run_env["FRAMX_MCP_FULL"] = "1"

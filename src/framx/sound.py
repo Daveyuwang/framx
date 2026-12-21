@@ -96,6 +96,11 @@ def ramp(x: np.ndarray, fade_in: int, fade_out: int):
         x[-b:] *= np.linspace(1.0, 0.0, b, dtype=np.float32)[:, None]
 
 
+def track_fades(x: np.ndarray, track: dict):
+    """Apply the authored fades and the mixer's 5 ms de-click at both edges."""
+    ramp(x, *(max(RATE // 200, round(track.get(k, 0) * RATE)) for k in ("fade_in", "fade_out")))
+
+
 def gain(db: float) -> float:
     return float(10 ** (db / 20))
 
@@ -484,7 +489,7 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
         tracks.append(x)
         if a["role"] == "voice":  # voices first: the other tracks sit under them
             x *= gain(a["gain"])
-            ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
+            track_fades(x, a)
             place(voice, x, round(a["start"] * RATE), "Voice")
     if clean:
         voice = clean_voice(voice, cancel=cancel)
@@ -504,7 +509,7 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
                 level = spoken - a["under"] - own + (a["duck"]["by"] if a["duck"] else 0.0) + a["gain"]
                 note["under"] = a["under"]
             x *= gain(level)
-            ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
+            track_fades(x, a)
             if a["duck"]:
                 curve = duck_curve(voice, a["duck"]["by"], a["duck"]["attack"], a["duck"]["release"])[start:start + len(x)]
                 x = x[:len(curve)] * curve[:, None]

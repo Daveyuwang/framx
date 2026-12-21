@@ -1011,7 +1011,7 @@ def _direct_track(n):
             or any(n.get(k) for k in ("captions", "caption_file", "subtitles", "filters", "fade_in", "fade_out", "voice_clean"))):
         return None
     if len(n["video"]) <= 16 and all(c["kind"] in ("clip", "color") or c.get("motion") for c in n["video"]):
-        if track := timeline.continuous_track(n):
+        if track := timeline.continuous_track(n, allow_fades=True):
             return track
     if len(n["video"]) != 1:
         return None
@@ -1099,6 +1099,10 @@ def source_match(video, n, cancel=None):
     movie = sound.decode(video, cancel=cancel)
     if min(len(reference), len(movie)) < count - 16:
         return None
+    # Apply the requested envelope to the reference only. Check the edges
+    # at the same clock and thresholds as the rest of the exported track.
+    if n["audio"]:
+        sound.track_fades(reference[:count], track)
     end = min(count, len(reference), len(movie))
     edges = [*range(0, end, sound.RATE // 2), end]
     if not (match := _window_match(reference, movie, edges, cancel)):

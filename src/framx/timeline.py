@@ -1866,7 +1866,7 @@ def times(n: dict) -> list[tuple[float, float]]:
     return [(float(c["start"] / f), float((c["start"] + c["frames"]) / f)) for c in n["video"]]
 
 
-def continuous_track(n):
+def continuous_track(n, *, allow_fades=False):
     """A single unbroken soundtrack with no camera sound or other audible layers."""
     if (len(n["audio"]) != 1 or n.get("fade_in") or n.get("fade_out")
             or any(c["kind"] == "clip" and not c["mute"] for c in n["video"])
@@ -1874,8 +1874,8 @@ def continuous_track(n):
         return None
     track = n["audio"][0]
     if (track["speed"] == 1 and abs(track["end"] - n["duration"]) < .001
-            and not any(track.get(k) for k in ("start", "lost", "anchor", "fade_in", "fade_out", "loop", "filters",
-                                               "duck", "under"))):
+            and (allow_fades or not (track.get("fade_in") or track.get("fade_out")))
+            and not any(track.get(k) for k in ("start", "lost", "anchor", "loop", "filters", "duck", "under"))):
         return track
     return None
 

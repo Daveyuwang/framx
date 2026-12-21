@@ -136,6 +136,26 @@ class TestRecut(IsolatedTestCase):
                              "video":[{"color":"#000000","duration":2.3}]}, check="media", sidecars="none")
         self.assertEqual(delivery._audio_hash(result, None), delivery._audio_hash(expected, None))
 
+    def test_verify_faded_soundtrack_without_transcription_or_loosening_recut(self):
+        from unittest.mock import patch
+        from framx import capcheck, timeline
+
+        spec = {"video": [{"source": str(self.original), "in": start, "out": start + 1, "mute": True}
+                          for start in (1, 0)],
+                "audio": [{"source": str(self.original), "in": .5, "fade_in": .4, "fade_out": .35}],
+                "loudness": False}
+        output = self.root / "Music.mp4"
+        with patch.object(capcheck, "check_video", side_effect=AssertionError("Unexpected transcription")):
+            result = headless.edit_video(output, timeline=spec, sidecars="none")
+        self.assertEqual(result["check"]["scope"], "source")
+        self.assertGreater(result["check"]["min_correlation"], .98)
+        n = review.record(output)["timeline"]
+        self.assertIsNone(timeline.continuous_track(n))
+        track, = n["audio"]
+        for change in ({"fade_in": 0}, {"fade_out": 0}, {"in": .25}, {"loop": True}, {"filters": "volume=0.5"}):
+            with self.subTest(change=change):
+                self.assertIsNone(capcheck.source_match(output, {**n, "audio": [{**track, **change}]}))
+
     def test_check_every_source_sound_and_fail_closed_on_bad_order_dropouts_and_shifts(self):
         import subprocess
         from framx import capcheck, media

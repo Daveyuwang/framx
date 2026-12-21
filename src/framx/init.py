@@ -33,7 +33,8 @@ CODEX_APPS = ("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
               "/Applications/Codex.app/Contents/Resources/codex")
 OPENCODE_PATHS = ("~/.opencode/bin/opencode", "/opt/homebrew/bin/opencode", "/usr/local/bin/opencode")
 SECRETS = ("FRAMX_CLOUD_API_KEY", "FRAMX_GEN_API_KEY", "FRAMX_VOICE_API_KEY")
-ENV_NAMES = ["HOME", "PATH", "FRAMX_DATA", "FRAMX_CACHE", "FRAMX_NO_BROWSER", "FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY",
+ENV_NAMES = ["HOME", "PATH", "HF_HUB_OFFLINE", "FRAMX_DATA", "FRAMX_CACHE", "FRAMX_NO_BROWSER",
+             "FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY",
              "FRAMX_CLOUD_MODEL", "FRAMX_CLOUD_EXTRA", "FRAMX_GEN_API_KEY", "FRAMX_GEN_BASE_URL", "FRAMX_GEN_IMAGE_MODEL",
              "FRAMX_GEN_VIDEO_MODEL", "FRAMX_GEN_LIMIT", "FRAMX_GEN_EXTRA", "FRAMX_GEN_PROVIDER", "FRAMX_GEN_PROJECT",
              "FRAMX_GEN_REGION", "FRAMX_VOICE_PROVIDER", "FRAMX_VOICE_MODEL", "FRAMX_VOICE_API_KEY",

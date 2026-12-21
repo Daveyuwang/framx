@@ -39,6 +39,8 @@ Indexing samples several frames per shot. Allow up to half a minute extra for te
 
 The first speech index downloads Whisper large-v3-turbo (about 1.6 GB). After that, local transcription, rendering and checks work offline. The agent’s model provider still receives the material you share through its tools, such as transcripts or frames. A second independent listen for disputed captions uses Apple’s speech model on macOS 26. On earlier macOS, disputed lines remain flagged unless you configure a [cloud listener](#cloud-listener).
 
+To prevent Hugging Face model downloads, set `HF_HUB_OFFLINE=1` before launching Codex or Studio. Run `framx init` again on an older installation and restart the client so its server inherits the setting. Speech and visual search then require cached models. An agent may still contact its provider.
+
 ## Connect an agent
 
 `framx init` registers the MCP server and editing skills with the harnesses it finds. You can preview the changes or select a single harness.

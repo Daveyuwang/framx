@@ -65,6 +65,7 @@ class TestInit(IsolatedTestCase):
         self.assertEqual({k: codex["mcp_servers"]["framx"][k] for k in ("command", "args", "tool_timeout_sec")},
                          {"command": cmd[0], "args": ["mcp"], "tool_timeout_sec": 1800})
         self.assertIn("FRAMX_GEN_API_KEY", codex["mcp_servers"]["framx"]["env_vars"])  # passed by name
+        self.assertIn("HF_HUB_OFFLINE", codex["mcp_servers"]["framx"]["env_vars"])
         oc = json.loads((h / ".config" / "opencode" / "opencode.json").read_text())
         self.assertEqual((oc["theme"], sorted(oc["mcp"]["servers"])), ("dark", ["framx", "other"]))
         self.assertEqual(oc["mcp"]["servers"]["framx"],
