@@ -80,6 +80,7 @@ with tempfile.TemporaryDirectory() as folder:
       assert.equal(await brief.inputValue(),input);
       assert.equal(requests, 1);
       assert.deepEqual(await submit(),baseline);
+      await click(p.locator(".brief-options > summary"));
       await click(button("6 s"));
       await panel.locator(".num").filter({hasText:/–6s$/}).waitFor({state:"attached"});
       await click(button("9:16"));
@@ -186,7 +187,7 @@ with tempfile.TemporaryDirectory() as folder:
         await brief.fill("correct a name in the captions");
         await panel.getByText(/requested edit/).waitFor();
         assert.equal(await panel.locator(".prompt-summary").innerText(),"Preview only");
-        await p.getByText("Demo.mp4",{exact:true}).click();
+        await p.locator(".picker").getByText("Demo.mp4",{exact:true}).click();
         assert.ok(await panel.isHidden());
         await click(p.getByText("Start from a description", {exact:true}));
         assert.equal(await brief.inputValue(),"correct a name in the captions");

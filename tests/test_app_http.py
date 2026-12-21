@@ -39,6 +39,23 @@ class TestAppHTTP(IsolatedTestCase):
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, json.loads(r.read())
 
+    def test_tool_access_is_opt_in_and_cannot_increase_for_an_existing_run(self):
+        self.assertEqual(app.settings()["access"], "own")
+        self.assertEqual(runs.access(), "own")
+        for agent in ("claude", "codex", "opencode"):
+            cmd = runs.command(agent, agent, "cut", None, self.root)
+            self.assertTrue({"bypassPermissions", "danger-full-access", "--auto"}.isdisjoint(cmd))
+        old = runs.new_run("codex", None, "Cut", None, None, None, "cut.mp4")
+        self.post_json("/api/settings", {"access": "full"})
+        self.assertEqual(runs.access(old), "own")
+        new = runs.new_run("codex", None, "Cut", None, None, None, "full.mp4")
+        self.assertEqual(runs.access(new), "full")
+        with mock.patch.object(runs, "start") as start:
+            self.post_json("/api/runs", {"want": "New scene", "access": "own"})
+            self.assertEqual(runs.access(start.call_args.args[0]), "own")
+        self.post_json("/api/settings", {"access": "own"})
+        self.assertEqual(runs.access(new), "own")
+
     def test_agent_preferences_are_atomic_per_agent_and_apply_to_new_runs(self):
         self.app.use_model("claude-sonnet-5-5")
         original = self.get_json("/api/settings?models=1")[1]
@@ -1193,7 +1210,7 @@ class TestCandidateRuns(IsolatedTestCase):
         self.assertTrue(any(k == "clip" and kw["output"] == out for k, kw in dsh_evs))
 
         # 2. opencode command + event stream parser
-        oc_cmd = runs.command("opencode", "/opt/homebrew/bin/opencode", "cut clip", "ses_42", self.root, model="opencode/big-pickle")
+        oc_cmd = runs.command("opencode", "/opt/homebrew/bin/opencode", "cut clip", "ses_42", self.root, model="opencode/big-pickle", access="full")
         self.assertEqual(oc_cmd[:5], ["/opt/homebrew/bin/opencode", "run", "--standalone", "--format", "json"])
         self.assertIn("--auto", oc_cmd)
         self.assertIn("--session", oc_cmd)

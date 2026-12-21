@@ -423,6 +423,8 @@ def main():
     rm.add_argument("--replaces", nargs="+", default=(), metavar="ID", help="rules it merges or replaces")
     fo = sub.add_parser("forget", help="remove a preference by the id profile shows")
     fo.add_argument("item")
+    example = sub.add_parser("sample", help="copy 12 seconds of product footage to Speaker.mp4 for a first edit")
+    example.add_argument("output", type=Path, nargs="?", default=Path("Speaker.mp4"), help="new .mp4 path")
     it = sub.add_parser("init", help="register framx's MCP server and skill with the agent harnesses on this Mac")
     it.add_argument("--harness", nargs="+", choices=["claude", "codex", "opencode", "antigravity", "dsh", "generic"],
                     help="which ones (default: every one installed)")
@@ -654,6 +656,15 @@ def main():
             else:
                 r = gen.picture(cfg, a.folder, a.prompt, a.size, a.transparent, a.name, references=a.references)
             print(gen.report(r, a.folder, cfg))
+        elif a.cmd == "sample":
+            from . import delivery, local_cut
+            path = a.output.expanduser()
+            if path.suffix.lower() != ".mp4":
+                raise ValueError("choose a new .mp4 file")
+            try:
+                print(delivery.save_sample(local_cut.MOVIE.read_bytes(), ".mp4", path))
+            except FileExistsError:
+                raise ValueError(f"{path} already exists. Choose another path, e.g. framx sample Take2.mp4") from None
         elif a.cmd == "init":
             from . import init
             r = init.run(a.harness, a.dry_run)

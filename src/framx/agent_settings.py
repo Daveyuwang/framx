@@ -26,11 +26,13 @@ def settings_path() -> Path:
 
 
 def settings() -> dict:
-    s = {"clips": str(Path.home() / "Movies" / "framx"), "agent": "claude", "access": "full",
+    s = {"clips": str(Path.home() / "Movies" / "framx"), "agent": "claude", "access": "own",
          "appearance": "system", "agents": {}}
     path = settings_path()
     if path.exists():
         s.update(json.loads(path.read_text()))
+    if s.get("access") != "full":
+        s["access"] = "own"
     if s.get("appearance") not in APPEARANCES:
         s["appearance"] = "system"
     return s

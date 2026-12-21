@@ -353,8 +353,9 @@ def new_run(agent: str, video: str | None, want: str, purpose: str | None, lengt
     if agent not in NAMES:
         raise ValueError(f"unknown agent {agent}")
     rid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
-    config = agent_settings.resolve(agent_settings.settings(), agent, model)
-    run = Run({"id": rid, "agent": agent, "video": video, "want": want, "purpose": purpose, "length": length,
+    preferences = agent_settings.settings()
+    config = agent_settings.resolve(preferences, agent, model)
+    run = Run({"id": rid, "agent": agent, "access": preferences["access"], "video": video, "want": want, "purpose": purpose, "length": length,
                "size": size, "output": outputs[0], "outputs": outputs, "status": "starting", "session": None, "created": time.time(),
                "turns": 0, "base": base, "model": config["model"], "effort": config["effort"], "more": more or [],
                "music": music, "talk": bool(video) and talk, "propose": propose}, workspace=workspace)
@@ -495,16 +496,14 @@ def change_prompt(m: dict, text: str, output: str | None = None) -> str:
             "rendering. Do not call review. " + MATERIAL.format(folder=Path(m["output"]).parent / "material"))
 
 
-ACCESS = {"full": "every tool the agent has, without asking: the web, the shell, files and its other MCP servers",
-          "own": "what the user's own Claude Code or Codex settings allow; anything else is refused, since nobody is there to approve it"}
 LOOP = ("review", "app", "settings")  # Nested runs must not reopen the app or change their own permissions.
 
 
-def access() -> str:
-    """What the user set in the app: "full" (the default) or "own"."""
-    path = feedback.data_dir() / "app.json"
-    got = json.loads(path.read_text()).get("access") if path.exists() else None
-    return got if got in ACCESS else "full"
+def access(run=None) -> str:
+    """A settings change can restrict a pending edit, never grant it more access."""
+    if run is not None and run.meta.get("access") != "full":
+        return "own"
+    return agent_settings.settings()["access"]
 
 
 def _dsh_patch_file(folder: Path, server: list[str], run_env: dict[str, str], path, model, effort) -> Path:
@@ -567,7 +566,7 @@ def _dsh_patch_file(folder: Path, server: list[str], run_env: dict[str, str], pa
 
 
 def command(agent: str, path: str, prompt: str, session: str | None, folder: Path, model: str | None = None,
-            access: str = "full", proposal=False, effort: str | None = None) -> list[str]:
+            access: str = "own", proposal=False, effort: str | None = None) -> list[str]:
     """The agent's command line. framx adds its tools and leaves the agent's own: its tools, skills, MCP servers
     and settings. With access "full" the agent may use all of them without asking, since a run has nobody to
     approve a step; with "own" the user's own permission settings decide."""
@@ -918,7 +917,7 @@ def turn(run: Run, prompt: str, shown: str | None, finish=None, *,
     try:
         with (run.folder / "agent.err").open("a") as err:
             planning = run.meta.get("propose") and run.meta["turns"] == 1
-            cmd = command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(),
+            cmd = command(agent, path, prompt, run.meta["session"], run.folder, run.meta.get("model"), access(run),
                           proposal=finish is not None or planning, effort=run.meta.get("effort"))
             with subprocess.Popen(cmd, cwd=run.folder,
                                   env={**os.environ, "FRAMX_NONINTERACTIVE": "1"},

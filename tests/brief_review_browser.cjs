@@ -82,6 +82,7 @@ const fixture = spawn("python", ["-u", "-c", source], { stdio: ["pipe", "pipe", 
         await page.goto(url.toString().trim());
         const box = page.getByRole("checkbox", { name:"Review the first cut against my brief" });
         await page.getByLabel("Describe the clip", { exact:true }).fill(prompt);
+        await act(page.locator(".brief-options > summary"));
         assert.equal(await box.isChecked(), false);
         await box.check();
         await act(button("30 s"));

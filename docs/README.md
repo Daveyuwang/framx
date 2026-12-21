@@ -8,6 +8,8 @@
 
 Open [framx](setup.md#install-on-a-mac) with `framx app`. On your first visit, play the Mono sample and try **Edit sample**. You get your own four-shot edit with a score and a wordmark. Changes stay in your copy. You can also enter a brief or choose a file. Nothing runs on an agent until you ask.
 
+To try the chat workflow without your own footage, run `framx sample` in an empty folder. It copies a 12-second product video and soundtrack to `Speaker.mp4`. Open a fresh chat in the same folder and ask for an edit. To use another filename, run `framx sample Another.mp4`. Existing files are kept.
+
 ### Cut by time without an agent
 
 Choose a video in **New clip** or **Library** and click **Quick cut**. Drag the handles, set the start and end with I and O, or type seconds. Use the arrow keys on the playhead for one frame and S to split. Reorder the ranges, choose **Play cut**, then **Create cut**. This keeps the source intact and opens the new movie in the editor. It works without speech recognition.
@@ -27,9 +29,9 @@ To cut out a retake, switch **Keep** to **Remove** and mark its lines. **Play jo
 
 For chat, choose **Copy for agent** and paste the brief into a trusted conversation. The text includes any selected file paths. To start a run in the app, sign in to your agent’s CLI first.
 
-1. Open **New clip → Choose a file…**. For a talk, choose **What is said** and name one claim and the example that supports it. For a montage, choose **The pictures** and say where the pace should change.
-2. Set the length and shape. To get different cuts from one recording, set **How many clips** to a number from one to five.
-3. Choose your agent and click **Make the clip** for one cut. Open the result in **Library**. New clips go to `~/Movies/framx` by default.
+1. Choose a file on Home or in **New clip**. Write what you want to keep or change.
+2. Check the summary. Open **Edit options** to adjust the length, shape, number of cuts or agent, or to switch between **What is said** and **The pictures**.
+3. Read the access notice and click **Make the clip**. Open the result in **Library**. New clips go to `~/Movies/framx` by default.
 
 To return to a saved render, run `framx review "/path/to/clip.mp4"`.
 
@@ -77,7 +79,7 @@ Agents can also [read or change app settings](tools.md#app-settings-and-navigati
 
 ### Agent access
 
-The app runs Claude Code, Codex, OpenCode or DeepSeek Harness through its installed CLI and sign-in. By default, an unattended run can use the agent’s shell, downloads and connected accounts. To restrict access, open **Settings → Agents** and set **Tool access** to **Agent permissions**. Actions that need approval are blocked. The agent can save additional material beside the clip and record its source and license.
+The app runs Claude Code, Codex, OpenCode or DeepSeek Harness through its installed CLI and sign-in. New installations use **Agent permissions**. Actions that need approval are blocked. Check **Settings → Agents → Tool access** before you start. **Full access** allows unattended use of the shell, files, web and connected tools. Saved choices survive an upgrade. A run keeps its original permission limit even if another tab grants more access. The agent can save additional material beside the clip and record its source and license.
 
 The app serves the review page on the Mac’s loopback address. With no agent connected you can still create local cuts, revise saved edits and export versions. To edit from a chat or terminal, see the [setup guide](setup.md) and [command reference](tools.md).
 

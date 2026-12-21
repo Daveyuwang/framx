@@ -216,17 +216,8 @@ label.field { display: grid; gap: 6px; }
 }
 .start-here h1 { font-size: 36px; line-height: 1.15; letter-spacing: -.045em; }
 .start-here > p.muted { font-size: 15px; margin: 10px 0 24px; }
-.start-here .hint { margin-top: 18px; }
-.start-brief {
-  border: 1px solid var(--line-strong); border-radius: var(--r-group);
-  background: var(--panel); padding: 16px 12px 12px; display: grid; gap: 12px;
-}
-.start-brief:focus-within { border-color: var(--ink); }
-.start-brief textarea { padding: 0 4px; border: none; min-height: 100px; font-size: 16px; line-height: 1.5; resize: vertical; }
-.start-brief textarea:focus-visible { box-shadow: none; }
-.start-brief button, .starter .field-row button { height: 36px; }
-.start-brief button.quiet { padding-inline: 6px; }
-.starters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; min-height: 34px; align-content: flex-start; }
+.starter .field-row button { height: 36px; }
+.starters { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; align-content: flex-start; }
 .starters button { font-weight: 450; color: var(--muted); border-radius: var(--r-pill); height: 30px; background: transparent; }
 .starters button:hover { color: var(--ink); }
 .starter { min-width: 0; }
@@ -265,7 +256,7 @@ label.field { display: grid; gap: 6px; }
   .library-page .section-head { flex-wrap: wrap; gap: 8px; }
 }
 @media (pointer: coarse) {
-  .start-brief button, .starter .field-row button { height: 44px; }
+  .starter .field-row button { height: 44px; }
   .starters button { min-height: 36px; }
 }
 
@@ -332,27 +323,46 @@ label.field { display: grid; gap: 6px; }
   .cut-order .field-row > button { height: 40px; }
 }
 
-/* The brief is a small composer next to a live output panel. */
+/* The same composer on Home and New clip. The current file and permissions stay in view. */
 .page.creation { max-width: 1120px; gap: 24px; }
-.brief { display: grid; gap: clamp(24px, 4vw, 56px); grid-template-columns: minmax(0, 1fr) minmax(380px, 41%); align-items: start; }
-.brief-main, .brief-output { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 18px; }
-.brief-message { display: grid; grid-template-columns: minmax(0, 1fr); }
-.brief-message textarea { min-height: 132px; font-size: 15px; line-height: 1.55; padding: 14px; border-bottom: 0; border-radius: var(--r-group) var(--r-group) 0 0; }
+.page.creation:has(.brief-sources[hidden]) { max-width: 660px; }
+.brief { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; align-items: start; gap: 32px; }
+.brief:has(.brief-sources:not([hidden])) { grid-template-columns: minmax(0,1fr) minmax(320px,38%); gap: clamp(24px, 4vw, 64px); }
+.brief-main, .brief-output { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.brief-sources { min-width: 0; display: grid; gap: 14px; }
+.brief-message { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-group); background: var(--panel); padding: 12px; }
+.brief-message:hover { border-color: var(--faint); }
+.brief-message:focus-within { border-color: var(--accent-text); }
+.brief-message textarea { padding: 2px 4px; border: none; min-height: 98px; font-size: 16px; line-height: 1.5; resize: vertical; }
 .brief-message textarea:focus-visible { box-shadow: none; }
-.brief-message textarea:hover, .brief-message:has(textarea:hover) .extras { border-color: var(--faint); }
-.brief-message textarea:focus, .brief-message:has(textarea:focus) .extras { border-color: var(--accent-text); }
-.brief-message .extras { display: flex; gap: 4px; border: 1px solid var(--line-strong); border-top: 0; background: var(--panel);
-  padding: 4px 8px 8px; border-radius: 0 0 var(--r-group) var(--r-group); transition: border-color 150ms var(--ease); }
-.extras button { padding: 0 8px; background: transparent; border: 0; color: var(--muted); }
-.extras button:hover { color: var(--ink); }
-.brief .filelist:not(:empty) { margin-top: 8px; }
+.brief-message .extras { display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.brief-message .field-label { padding-left: 4px; }
+.first-visit .brief-message .field-label { display: none; }
+.extras button { height: 36px; padding: 0 6px; background: transparent; border: 0; color: var(--muted); }
+.extras button:hover { color: var(--ink); background: var(--hover); }
+.chosen-file { display: flex; align-items: center; gap: 10px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+.chosen-file > span { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.chosen-file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.chosen-file img { width: 62px; aspect-ratio: 16/9; object-fit: cover; border-radius: 5px; background: var(--stage); }
+.chosen-file .meta { font-size: 12px; color: var(--muted); }
+.brief .filelist:empty { display: none; }
+.brief-options > summary { display: flex; gap: 10px; align-items: center; min-height: 44px; padding-block: 8px;
+  list-style: none; cursor: pointer; border-block: 1px solid var(--line); }
+.brief-options > summary::-webkit-details-marker { display: none; }
+.brief-options > summary .field-label { flex: none; font-weight: 530; }
+.brief-options > summary:hover .field-label { color: var(--accent-text); }
+.brief-options > summary .i { width: 14px; flex: none; }
+.brief-options[open] > summary .i { transform: rotate(90deg); }
+.run-summary { margin-left: auto; color: var(--muted); font-size: 12px; text-align: right; text-wrap: balance; }
 .brief .field.edit-kind { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
 .brief .edit-kind .hint { flex: 1 0 min(180px, 100%); text-wrap: pretty; }
-.brief-output { background: var(--panel); border: 1px solid var(--line); padding: 20px; border-radius: var(--r-group); }
+.brief-output { gap: 18px; padding-block: 18px; border-bottom: 1px solid var(--line); }
+.brief-output .agent-choice:has(.agents[hidden]) { display: none; }
 .brief-output input[type=number] { width: 78px; }
 .brief-output .preset-times { gap: 10px; }
 .brief .hint:empty { display: none; }
-.brief .picker { max-height: 228px; overflow: auto; padding: 2px; }
+.brief .picker { max-height: max(260px, 56vh); overflow: auto; padding: 2px; }
 .brief .choice > span { min-width: 0; }
 .brief .choice { grid-template-columns: 20px 72px minmax(0,1fr); gap: 10px; }
 .brief .choice.description { grid-template-columns: 20px minmax(0,1fr); }
@@ -378,22 +388,18 @@ label.field { display: grid; gap: 6px; }
 .brief-output .agent:has(:checked) { background: var(--accent-soft); }
 .brief-output .agent:last-child:nth-child(odd) { grid-column: 1/-1; }
 .brief-output .first-review { border-top: 0; padding: 0; gap: 2px; }
-.brief-output .go { flex-direction: column; align-items: stretch; gap: 8px; }
-.brief-output .go .run-summary { display: none; }
+.brief .go { flex-direction: column; align-items: stretch; gap: 8px; }
+.brief-options[open] ~ .go > .review-notice { display: none; }
 .run-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .run-actions button { height: 40px; flex: 1 0 auto; justify-content: center; }
 .run-actions button.primary { flex-grow: 2; }
 .brief .go textarea { max-height: 18dvh; }
 @media (max-width: 900px) {
-  .page.creation { max-width: 640px; padding-bottom: 0; }
-  .brief { gap: 20px; }
-  .brief-main, .brief-output { gap: 16px; }
-  .brief-message textarea { min-height: 102px; font-size: 16px; }
-  .brief-output[aria-label] { display: contents; }
-  .brief-output .go { position: sticky; bottom: 0; background: var(--bg); z-index: 2; padding-block: 8px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-  .brief-output .go .run-summary:not(:empty) { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-  .brief-output .go button { min-height: 44px; }
-  .brief :is(button, input, textarea, summary) { scroll-margin-block: calc(var(--top) + 6px) 132px; }
+  .page.creation { max-width: 640px; }
+  .brief:has(.brief-sources:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+  .brief-message textarea { min-height: 92px; }
+  .brief .go button, .brief .extras button, .chosen-file button.icon { min-height: 44px; }
+  .brief :is(button, input, textarea, summary) { scroll-margin-block: calc(var(--top) + 6px) 10px; }
   .brief-output .agent { min-height: 44px; }
 }
 @media (max-width: 420px) {
@@ -403,13 +409,11 @@ label.field { display: grid; gap: 6px; }
   .brief-main .field-row .inline { gap: 4px; }
   .run-actions button { padding-inline: 8px; }
   .brief-output .agent { padding-inline: 8px; gap: 6px; }
+  .brief-options > summary { gap: 6px; }
 }
 @media (max-width: 359px) {
   .brief-output .field .shape-choice { grid-auto-flow: row; grid-template-columns: repeat(3,minmax(0,1fr)); }
   .brief-output .agent { grid-column: 1/-1; }
-}
-@media (max-height: 500px) {
-  .brief-output .go { position: static; }
 }
 .picker { display: grid; gap: 6px; }
 .field { display: grid; gap: 8px; }
@@ -939,7 +943,8 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .chart .bar { fill: var(--faint); }
 .chart .bar.last { fill: var(--accent); }
 .items { display: grid; }
-.video-prompts { margin-top: -12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
+.first-visit .brief-main:has(.brief-message textarea:placeholder-shown) .video-prompts:not([open]) { display: none; }
+.video-prompts { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
 .video-prompts > summary { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 13px;
   border-radius: var(--r); cursor: pointer; list-style: none; font-size: 13px; font-weight: 550; }
 .video-prompts > summary b { font-weight: 550; white-space: nowrap; }
@@ -1283,7 +1288,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
   .library-search { order: 2; width: 100%; }
   .library-search input { width: 100%; }
   .library .clip-filter { margin-left: auto; max-width: 45%; }
-  .brief-output { padding: 14px; }
+  .brief-output { gap: 16px; }
   .stage { height: clamp(190px, 61vw, 310px); min-height: 190px; }
   .transport { gap: 3px; }
   .timeline { min-height: 190px; }

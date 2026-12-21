@@ -61,10 +61,9 @@ with tempfile.TemporaryDirectory() as root:
     const request = "做一条沿街看夜景的短片 / 12s";
     await brief.fill(request);
     await brief.press("Control+Enter");
-    await page.getByLabel("Describe the clip", {exact:true}).waitFor();
-    assert.equal(await page.getByLabel("Describe the clip", {exact:true}).inputValue(), request);
+    assert.equal(await brief.inputValue(), request);
     assert.ok(!decodeURIComponent(page.url()).includes(request));
-    assert.ok(await button("Make the clip").isDisabled());
+    assert.equal(await page.locator("button[type=submit]").evaluate(b => b.disabled && b.hidden), true);
     const copy = button("Copy for agent");
     assert.ok(await copy.evaluate(b => b.getBoundingClientRect().bottom <= innerHeight));
     await copy.click();
@@ -72,9 +71,12 @@ with tempfile.TemporaryDirectory() as root:
     assert.ok(prompt.includes(request) && prompt.startsWith("$framx"));
     assert.deepEqual(Object.keys(JSON.parse(prompt.match(/^Library (.*)$/m)[1])).sort(),["FRAMX_CACHE","FRAMX_DATA"]);
     assert.ok(!prompt.includes(new URL(url).searchParams.get("k")));
+    await page.locator(".brief-options > summary").press("Enter");
     await page.getByRole("checkbox", {name: "Show me a plan before making anything"}).check();
     await copy.press("Enter");
     assert.match(await page.evaluate(()=>window.lastCopy),/Wait for my reply/);
+    await page.getByRole("link", {name:"Settings",exact:true}).click();
+    await page.waitForURL("**/#/settings");
     await page.goBack();
     assert.equal(await page.getByLabel("Video brief").inputValue(), request);
     await page.getByRole("button", {name:/Play shot 3/}).press("Enter");
@@ -98,6 +100,7 @@ with tempfile.TemporaryDirectory() as root:
     const slow = new Promise(resolve=>{resume=resolve;});
     await phone.route("**/api/agents", async route=>{await slow; await route.continue();});
     await tap("Choose a file…");
+    await phone.locator(".brief-options > summary").tap();
     assert.equal(await phone.getByLabel("Length in seconds").inputValue(),"6");
     await phone.getByLabel("Length in seconds").fill("18");
     await phone.getByText(/A longer cut may need extra material/).waitFor();

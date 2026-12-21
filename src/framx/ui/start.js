@@ -89,14 +89,13 @@ function sample(isCurrent) {
       h("div", {}, h("h2", {}, "Mono M01"), h("p", { class: "muted" }, "4 shots and a score. No agent needed.")), edit));
 }
 
-export function firstVisit(isCurrent, next, draft) {
-  const text = h("textarea", { "aria-label": "Video brief", rows: 3, value: draft,
-    placeholder: "Open on a close-up of the dial. Pull back to reveal the whole speaker…" });
+export function examples(text) {
   const options = h("div", { class: "starters", role: "group", "aria-label": "Example briefs" });
   let example = "";
   for (const [name, brief] of ideas) {
     options.append(h("button", { type: "button", onclick: () => {
       example = text.value = brief;
+      text.dispatchEvent(new Event("input", { bubbles: true }));
       text.focus();
       text.setSelectionRange(brief.length, brief.length);
     } }, name));
@@ -105,20 +104,13 @@ export function firstVisit(isCurrent, next, draft) {
   const update = () => { options.style.visibility = text.value && text.value !== example ? "hidden" : ""; };
   update();
   text.addEventListener("input", update);
-  const choose = pickVideo(isCurrent, v => next(v.id, text.value));
-  choose.className = "quiet";
-  const start = h("button", { type: "submit", class: "primary" }, "New clip", icon("right"));
-  const form = h("form", { class: "start-brief", onsubmit(e) {
-    e.preventDefault();
-    next("description", text.value);
-  } }, text, h("div", { class: "field-row" }, choose, start));
-  text.addEventListener("keydown", e => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) form.requestSubmit();
-  });
+  return options;
+}
+
+export function firstVisit(isCurrent, form) {
   return h("div", { class: "page first-visit" },
     h("section", { class: "start-here" }, h("h1", {}, "What are you making?"),
       h("p", { class: "muted" }, "Describe a video or choose footage on your Mac."),
-      form, options,
-      h("p", { class: "hint" }, "Continue here or copy the brief to your agent. Quick cut works offline.")),
+      form),
     sample(isCurrent));
 }

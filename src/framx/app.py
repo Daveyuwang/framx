@@ -88,7 +88,7 @@ def add_video(path: str) -> dict:
         rows = json.loads(vp.read_text()) if vp.exists() else []
         rows = [r for r in rows if r["path"] != str(p)]
         rows.append({"path": str(p), "added": time.time(), "duration": info["duration"],
-                     "size": f"{info['width']}x{info['height']}"})
+                     "size": f"{info['width']}x{info['height']}", "audio": bool(info["audio"])})
         feedback._write(vp, rows)
     return next(v for v in videos() if v["path"] == str(p))
 
@@ -999,6 +999,9 @@ def handler(app: App):
                 run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
                                    model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
                                    propose=not video and b.get("propose") is True)
+                if b.get("access") == "own" and run.meta.get("access") == "full":
+                    # Keep the permissions shown at submit, even if another tab enabled full access.
+                    run.set(access="own")
                 if auto:
                     target = run.meta["output"]
                     run.after_render = lambda finished: app.review_first_cut(finished, target)

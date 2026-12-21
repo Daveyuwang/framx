@@ -144,6 +144,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await section("Saved").click();
     await p.goto(data.toString().trim().split("#")[0] + "#/new");
     const purpose = p.getByPlaceholder("LinkedIn reel for managers");
+    await p.locator(".brief-options > summary").click();
     const length = p.locator("#len");
     await purpose.fill("LinkedIn");
     await p.waitForFunction(() => document.getElementById("len")?.value === "27");
