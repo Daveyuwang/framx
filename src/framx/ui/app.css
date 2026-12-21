@@ -516,6 +516,10 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .screen.live > video { visibility: hidden; }
 .layer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 6px; margin-block: 8px; }
 .layer-fields label { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--muted); }
+.sound > .layer-fields { margin-block: 0; }
+.layer-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.layer-position:last-child { grid-column: 1 / -1; }
+.layer-times select { width: 100%; min-width: 0; color: var(--ink); }
 .layer-fields label input[type=number] { width: 100%; min-width: 0; padding-inline: 7px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .stage-plane { position: absolute; z-index: 1; isolation: isolate; pointer-events: none; }
 .screen:has(.stage-plane) { overflow: hidden; padding: 0; }

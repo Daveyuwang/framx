@@ -28,6 +28,7 @@ The editor adapts to the cut. Spoken edits use the three-column layout that tran
 
 - **A control sits beside the thing it changes.** The transport sits centred on the timeline bar. Visual edits without a conversation open in **Inspector**. A conversation opens in **Assistant**. Respect direct panel links. Selecting a visual clip on V1 opens **Inspector**. Keep playback on the thumbnail and put **Move earlier**, **Move later**, **Remove clip** and source details in **Clip actions** beside the filename. Keep **Restore** visible after removal.
 - **One primary button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
+- **Keep related values in sync.** Overlay start and end fields show seconds. Position presets sit next to the numeric fields. Editing a coordinate updates the preset without interrupting typing. Picking a preset updates the fields and canvas together. Preserve keyboard focus through both changes.
 - **New controls go into an existing region.** A new setting becomes a row in an **Inspector** section, or a new section when none fits.
 - **Centre each page around its task.** The library uses up to 1180px. New clip pairs its composer with available sources in 1120px and stacks them at 900px. Use 760px for lists and 640px of content for the review card. Give the page a single heading.
 

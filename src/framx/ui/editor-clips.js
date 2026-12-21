@@ -83,7 +83,7 @@ export function createClips(context, studio) {
   function mediaBody(c, idx) {
     const name = c.kind === "title" ? c.title.join(" / ") : c.label.split(" [")[0];
     const [start, end] = timingFields(c, idx, name);
-    const times = h("div", { class: "times" }, end ? [tx("ui.from"), start, "to", end, "s"] : [tx("clips.lasts"), start, "s"]);
+    const times = h("div", { class: "times" }, end ? [tx("ui.from"), start, tx("layers.to"), end, tx("layers.s")] : [tx("clips.lasts"), start, tx("layers.s")]);
     return h("div", { class: "media-row" },
       c.t !== undefined ? h("img", { class: "shot", alt: "", loading: "lazy", src: `/api/clips/${server.clipId}/thumb?t=${(c.t + c.d / 2).toFixed(2)}&v=${server.clip.version}` }) : null,
       h("div", {}, h("b", {}, name), h("span", { class: "kind" }, `${KIND[c.kind]}${c.mute === false ? tx("clips.withItsSound") : ""}`),

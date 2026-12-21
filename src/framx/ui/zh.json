@@ -570,7 +570,6 @@
   "layers.startOfTextSeconds": "文字 {0} 起点（秒）",
   "layers.to": "到",
   "layers.endOfTextSeconds": "文字 {0} 终点（秒）",
-  "layers.sAtThe": "秒，位于",
   "layers.whereTextSits": "文字 {0} 位置",
   "ui.custom": "自定义",
   "layers.addTextAtThePlayhead": "在播放头处添加文字",
@@ -584,9 +583,9 @@
   "layers.overlay": "叠加画面 {0}，{1}",
   "layers.startOfSeconds": "{0} 起点（秒）",
   "layers.endOfSeconds": "{0} 终点（秒）",
-  "layers.s": "秒，",
+  "layers.s": "秒",
   "layers.whereSits": "{0} 位置",
-  "layers.blend": "混合 ",
+  "layers.blend": "混合模式",
   "layers.addAPictureAtThePlayhead": "在播放头处添加图片…",
   "layers.holdTheFrameAtThePlayhead": "定格播放头处的画面",
   "layers.addAClipFromAnotherFile": "从其他文件添加片段…",
@@ -1390,5 +1389,11 @@
   "settings.imagesOnly": "每个文件夹最多 {0} 张图，每天最多 {1} 张图。此服务不提供视频生成。",
   "settings.voiceProvider": "云端配音",
   "settings.localByDefault": "默认使用本地配音，指定 ElevenLabs 时才会联网。",
-  "settings.voiceCosts": "ElevenLabs 会收到配音文稿并收费。每个文件夹限 {0} 个字符，每天限 {1} 个字符。"
+  "settings.voiceCosts": "ElevenLabs 会收到配音文稿并收费。每个文件夹限 {0} 个字符，每天限 {1} 个字符。",
+  "layers.position": "位置",
+  "layers.newMedia": " 新增",
+  "layers.normal": "正常",
+  "layers.multiply": "正片叠底",
+  "layers.screen": "滤色",
+  "layers.add": "相加"
 }

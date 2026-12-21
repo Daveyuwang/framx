@@ -570,7 +570,6 @@
   "layers.startOfTextSeconds": "Start of text {0}, seconds",
   "layers.to": "to",
   "layers.endOfTextSeconds": "End of text {0}, seconds",
-  "layers.sAtThe": "s, at the",
   "layers.whereTextSits": "Where text {0} sits",
   "ui.custom": "Custom",
   "layers.addTextAtThePlayhead": "Add text at the playhead",
@@ -584,9 +583,9 @@
   "layers.overlay": "Overlay {0}: {1}",
   "layers.startOfSeconds": "Start of {0}, seconds",
   "layers.endOfSeconds": "End of {0}, seconds",
-  "layers.s": "s,",
+  "layers.s": "s",
   "layers.whereSits": "Where {0} sits",
-  "layers.blend": "Blend ",
+  "layers.blend": "Blend",
   "layers.addAPictureAtThePlayhead": "Add a picture at the playhead…",
   "layers.holdTheFrameAtThePlayhead": "Hold the frame at the playhead",
   "layers.addAClipFromAnotherFile": "Add a clip from another file…",
@@ -1390,5 +1389,11 @@
   "settings.imagesOnly": "Up to {0} images per folder and {1} per day. Video generation is unavailable with this provider.",
   "settings.voiceProvider": "Cloud narration",
   "settings.localByDefault": "Narration stays local unless you request ElevenLabs.",
-  "settings.voiceCosts": "ElevenLabs receives the script and charges for speech. Limits are {0} characters per folder and {1} per day."
+  "settings.voiceCosts": "ElevenLabs receives the script and charges for speech. Limits are {0} characters per folder and {1} per day.",
+  "layers.position": "Position",
+  "layers.newMedia": " New",
+  "layers.normal": "Normal",
+  "layers.multiply": "Multiply",
+  "layers.screen": "Screen",
+  "layers.add": "Add"
 }

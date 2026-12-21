@@ -182,32 +182,32 @@ export function createLayers(context, studio) {
   }
 
   // Show percentages in Inspector, fractions in the shared timeline.
-  function fraction(label, name, value, min, max, apply, valid = () => true) {
+  function fraction(label, name, value, min, max, apply, valid = () => true, sync = null) {
     const parse = text => {
       const v = numberValue(text);
       return v >= min && v <= max && valid(v/100) ? v : undefined;
     };
     return h("label",{},label+" %",h("input",{
       type:"number",min,max,step:.1,"aria-label": name+tx("ui.percent"),
-      ...draftField(round2(value*100),(n,v)=>apply(n,Number((v/100).toFixed(3))),parse),
+      ...draftField(round2(value*100),(n,v)=>apply(n,Number((v/100).toFixed(3))),parse,sync),
     }));
   }
-  function textMetrics(o,i) {
+  function textMetrics(o,i,sync) {
     const { xy } = titlePoint(o,server.clip.overlays[o.i]);
     const coord = (key,k) => fraction(key,tx("layers.title")+key,xy[k],0,100,(n,v)=>{
       const row = n.overlays[i];
       const point = [...titlePoint(row,server.clip.overlays[row.i]).xy];
       point[k] = v;
       row.position = point;
-    });
+    },undefined,sync);
     return h("div",{class:"layer-fields"},coord("X",0),coord("Y",1),
       fraction(tx("ui.size"),tx("layers.titleSize"),o.size ?? .06,1,40,(n,v)=>{ n.overlays[i].size = v; }));
   }
-  function pictureMetrics(o,i) {
+  function pictureMetrics(o,i,sync) {
     const names = ["X","Y",tx("ui.width"),tx("ui.height")];
     return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,tx("layers.picture")+key,o.box[k],
       k<2 ? 0 : .1,100,(n,v)=>{ n.overlays[i].box[k] = v; },
-      v=>draft().overlays[i].box[(k+2)%4]+v<=1.00001)));
+      v=>draft().overlays[i].box[(k+2)%4]+v<=1.00001,sync)));
   }
   function subtitleMetrics() {
     const d = draft(), st = server.clip;
@@ -217,11 +217,52 @@ export function createLayers(context, studio) {
       fraction(tx("ui.size"),tx("layers.subtitleSize"),d.set.caption_style?.size ?? 1,50,200,(n,v)=>restyle(n.set,{size:v})));
   }
 
+  function layerControls(o, i) {
+    const text = o.kind === "text";
+    const time = (key, label, name) => h("label", {}, label, h("input", {
+      type: "number", min: 0, step: 0.1, "aria-label": name,
+      ...draftField(round2(o[key]), (n, v) => { n.overlays[i][key] = v; },
+        value => Number(value) >= 0 ? numberValue(value) : undefined),
+    }));
+    const times = h("div", { class: "layer-fields layer-times" },
+      time("start", tx("subtitles.startS"), text ? tx("layers.startOfTextSeconds", i + 1) : tx("layers.startOfSeconds", o.name)),
+      time("end", tx("subtitles.endS"), text ? tx("layers.endOfTextSeconds", i + 1) : tx("layers.endOfSeconds", o.name)));
+    if (o.kind === "waveform") return times;
+    const presets = text ? TEXT_POSITIONS : PLACES;
+    const place = h("select", {
+      "aria-label": text ? tx("layers.whereTextSits", i + 1) : tx("layers.whereSits", o.name),
+      onchange: () => {
+        const preset = presets.find(([key]) => key === place.value);
+        if (!preset) return;
+        mutate(n => {
+          if (text) n.overlays[i].position = preset[0];
+          else n.overlays[i].box = [...preset[2]];
+        }, { redrawSide: true });
+        el.side.querySelector(`[data-overlay="${i}"] .layer-position select`)?.focus({ preventScroll: true });
+      },
+    }, h("option", { value: "", disabled: true }, tx("ui.custom")),
+    presets.map(([key, label]) => h("option", { value: key }, label)));
+    // Numeric changes keep focus while the selected preset follows the new coordinates.
+    const sync = () => {
+      const row = draft().overlays[i];
+      const match = text ? row.position : PLACES.find(([, , box]) => box.every((v,k) => row.box[k] === v))?.[0];
+      place.value = typeof match === "string" ? match : "";
+    };
+    sync();
+    times.append(h("label", { class: "layer-position" }, tx("layers.position"), place));
+    if (o.kind === "media") {
+      const modes = [["normal", tx("layers.normal")], ["multiply", tx("layers.multiply")],
+        ["screen", tx("layers.screen")], ["add", tx("layers.add")]];
+      times.append(h("label", {}, tx("layers.blend"), h("select", {
+        onchange: e => mutate(n => { n.overlays[i].blend = e.target.value; }),
+      }, modes.map(([v, label]) => h("option", { value: v, selected: v === (o.blend || "normal") }, label)))));
+    }
+    const metrics = text ? !o.panel_box && textMetrics(o, i, sync)
+      : o.kind === "media" && !o.moving && pictureMetrics(o, i, sync);
+    return [times, metrics];
+  }
+
   function textForm() {
-    const time = (idx, key, label, val) => h("input", {
-      type: "number", min: 0, step: 0.1, "aria-label": label,
-      ...draftField(+(+val).toFixed(2), (n, v) => { n.overlays[idx][key] = v; }, (text) => Number(text) >= 0 ? numberValue(text) : undefined),
-    });
     const rows = draft().overlays.map((o, idx) => (o.kind !== "text" ? null : h("div", {
       class: `sound${o.removed ? " removed" : ""}`, role: "group", tabindex: -1,
       "data-overlay": idx, "aria-label": tx("layers.textOverlay", idx + 1),
@@ -238,17 +279,7 @@ export function createLayers(context, studio) {
         type: "text", "data-field": "overlay", placeholder: tx("layers.whatTheTextSays"), "aria-label": tx("layers.textOnScreen", idx + 1),
         ...draftField(o.text, (n, v) => { n.overlays[idx].text = v; }),
       }),
-      o.removed ? null : h("div", { class: "times" },
-        tx("ui.from"), time(idx, "start", tx("layers.startOfTextSeconds", idx + 1), o.start),
-        tx("layers.to"), time(idx, "end", tx("layers.endOfTextSeconds", idx + 1), o.end), tx("layers.sAtThe"),
-        h("select", {
-          "aria-label": tx("layers.whereTextSits", idx + 1),
-          onchange: (e) => { if (e.target.value) mutate((n) => { n.overlays[idx].position = e.target.value; }); },
-        }, [
-          ...(Array.isArray(o.position) ? [h("option", { value: "", disabled: true, selected: true }, tx("ui.custom"))] : []),
-          ...TEXT_POSITIONS.map(([v, label]) =>
-            h("option", { value: v, selected: !Array.isArray(o.position) && o.position === v }, label)),
-        ])), o.removed || o.panel_box ? null : textMetrics(o,idx)))).filter(Boolean);
+      !o.removed && layerControls(o, idx)))).filter(Boolean);
     const add = h("button", {
       type: "button",
       onclick: () => {
@@ -326,15 +357,11 @@ export function createLayers(context, studio) {
   }
 
   function pictureForm() {
-    const time = (idx, key, label, val) => h("input", {
-      type: "number", min: 0, step: 0.1, "aria-label": label,
-      ...draftField(+(+val).toFixed(2), (n, v) => { n.overlays[idx][key] = v; }, (text) => Number(text) >= 0 ? numberValue(text) : undefined),
-    });
     const rows = draft().overlays.map((o, idx) => (o.kind === "text" ? null : h("div", {
       class: `sound${o.removed ? " removed" : ""}`, role: "group", tabindex: -1,
       "data-overlay": idx, "aria-label": tx("layers.overlay", idx + 1, o.name),
     },
-      h("div", { class: "sound-head" }, h("span", {}, h("b", {}, o.name), h("span", { class: "meta num" }, o.i === null ? " new" : "")),
+      h("div", { class: "sound-head" }, h("span", {}, h("b", {}, o.name), h("span", { class: "meta num" }, o.i === null ? tx("layers.newMedia") : "")),
         h("button", {
           class: "quiet small", type: "button",
           onclick: () => mutate((n) => {
@@ -342,21 +369,7 @@ export function createLayers(context, studio) {
             else n.overlays[idx].removed = !n.overlays[idx].removed;
           }, { redrawSide: true }),
         }, o.removed ? tx("ui.restore") : tx("ui.remove"))),
-      o.removed ? null : h("div", { class: "times" },
-        tx("ui.from"), time(idx, "start", tx("layers.startOfSeconds", o.name), o.start),
-        tx("layers.to"), time(idx, "end", tx("layers.endOfSeconds", o.name), o.end), o.kind === "waveform" ? "s" : tx("layers.s"),
-        o.kind === "waveform" ? null : h("select", {
-          "aria-label": tx("layers.whereSits", o.name),
-          onchange: (e) => { const at = PLACES.find(([v]) => v === e.target.value); if (at) mutate((n) => { n.overlays[idx].box = [...at[2]]; }); },
-        }, [
-          ...(PLACES.some(([, , b]) => JSON.stringify(b) === JSON.stringify(o.box)) ? [] : [h("option", { value: "", disabled: true, selected: true }, tx("ui.custom"))]),
-          ...PLACES.map(([v, label, b]) => h("option", { value: v, selected: JSON.stringify(b) === JSON.stringify(o.box) }, label)),
-        ]),
-        o.kind === "media" ? h("label", {}, tx("layers.blend"), h("select", {
-          onchange: (e) => mutate((n) => { n.overlays[idx].blend = e.target.value; }),
-        }, ["normal", "multiply", "screen", "add"].map((v) =>
-          h("option", { value: v, selected: v === (o.blend || "normal") }, v[0].toUpperCase() + v.slice(1))))) : null),
-      o.removed || o.kind !== "media" || o.moving ? null : pictureMetrics(o,idx)))).filter(Boolean);
+      !o.removed && layerControls(o, idx)))).filter(Boolean);
     const busy = !!ui.busy;
     return { rows, adds: [
       h("button", { type: "button", disabled: busy, onclick: addPicture }, icon("plus"), tx("layers.addAPictureAtThePlayhead")),
