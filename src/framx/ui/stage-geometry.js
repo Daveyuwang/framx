@@ -109,8 +109,13 @@ export function activeWord(cue, t, preset) {
   return { i, scale, text:w.w };
 }
 
+export function widenedFollow(track) {
+  return track && track.window > track.native + .01;
+}
+
 // FFmpeg follows the same piecewise linear curve, evaluated in source seconds.
-export function followBox({keys,window,native}, time) {
+export function followBox(track, time) {
+  const {keys,window,native} = track;
   const i = keys.findLastIndex(([t])=>t<=time);
   let x = .5;
   if (keys.length) {
@@ -118,7 +123,7 @@ export function followBox({keys,window,native}, time) {
     const [end,b] = keys[i+1] || [start,a];
     x = a + (b-a)*clamp((time-start)/(end-start || 1),0,1);
   }
-  const w = window>native+.01 ? window : native;
+  const w = widenedFollow(track) ? window : native;
   const h = w / native;
   return [clamp(x-w/2,0,1-w),(1-h)/2,w,h];
 }

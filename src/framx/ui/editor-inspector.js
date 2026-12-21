@@ -6,6 +6,7 @@ import {
 } from "./draft.js";
 import { clamp, OPEN_FIRST, OPEN_FIRST_VISUAL, OPEN_KEY, round3 } from "./editor-utils.js";
 import { subtitleEditor } from "./subtitles.js";
+import { widenedFollow } from "./stage-geometry.js";
 
 export function createInspector(context, studio) {
   const {
@@ -52,7 +53,11 @@ export function createInspector(context, studio) {
   function sectionValues() {
     const d = draft(), st = server.clip, set = d.set;
     const reshaped = set.size !== "source" && set.size !== st.source_size;
-    const fill = { crop: tx("format.cropped"), pad: tx("format.bars"), blur: tx("format.blurred"), auto: tx("format.automatic") }[set.fit];
+    const follows = set.fit === "crop" && set.focus === "follow";
+    const widened = follows && set.size === st.size && d.clips.some(c =>
+      !c.removed && !c.camera && !c.own_fit && !c.own_focus && widenedFollow(c.tracking));
+    const crop = follows ? tx("ui.follow") + (widened ? " · " + tx("format.bars") : "") : tx("format.cropped");
+    const fill = { crop, pad: tx("format.bars"), blur: tx("format.blurred"), auto: tx("format.automatic") }[set.fit];
     const tracks = d.audio.filter((a) => !a.removed);
     const over = d.overlays.filter((o) => !o.removed);
     const counts = [[over.filter((o) => o.kind === "text").length, tx("inspector.text")],

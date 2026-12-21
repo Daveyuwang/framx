@@ -177,6 +177,7 @@ export function createViewer(context, studio) {
           return;
         }
         if (studio.stage.live || !ui.timeline?.dirty) seek(o.start);
+        studio.stage.prime(o.start);
         ui.selectedOverlay = o.draftOverlayIndex;
         ui.selectedAudio = null;
         drawTime();

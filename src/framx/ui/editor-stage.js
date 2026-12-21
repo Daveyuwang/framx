@@ -69,8 +69,6 @@ export function createStage(context, studio) {
       at = clamp(at,0,timeline.total);
       if (playing) start = performance.now()-at*1000;
     }
-    picture.hidden = !live;
-    screen.classList.toggle("live",live);
     frame = live ? shapeOf(owner,draft()) : parseSize(owner.size) || shapeOf(owner,draft());
     resize();
   }
@@ -119,7 +117,9 @@ export function createStage(context, studio) {
     const row = seg && draft().clips[seg.draftIndex];
     cropTool.hidden = !available || !row?.picture || !paused() || !!ui.busy;
     const t = Math.min(time(),Math.max(0,timeline.total-.0001));
-    if (live) media.draw(owner,draft(),timeline,seg,t,frame,playing,cropping);
+    const ready = live && media.draw(owner,draft(),timeline,seg,t,frame,playing,cropping);
+    picture.hidden = !ready;
+    screen.classList.toggle("live",!!ready);
     let crop = null;
     if (cropping && row) {
       const key = cropping.animate && row.camera ? ui.camBox : null;
@@ -146,6 +146,13 @@ export function createStage(context, studio) {
     studio.viewer.drawTime();
   }
   function transient(value) { dragging = value; sync(); }
+  // Fetch the frame under a selected layer while the inspector opens.
+  // Keep playing the saved movie until an edit actually starts.
+  function prime(t) {
+    if (live || !available || !timeline || owner !== server.clip) return;
+    const seg = timeline.segs.findLast(s=>s.t <= t);
+    if (seg) media.prime(owner,draft().clips[seg.draftIndex],t-seg.t);
+  }
   function invalidate() {
     if (!pending && !playing && live) pending = requestAnimationFrame(()=>{ pending = 0; if (live) render(); });
   }
@@ -211,5 +218,5 @@ export function createStage(context, studio) {
     layers.clear();
     media.clear();
   }
-  return { mount, sync, render, time, paused, pause, toggle, seek, cancel, dispose, get live() { return live; } };
+  return { mount, sync, render, time, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
 }

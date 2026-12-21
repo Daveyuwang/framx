@@ -61,6 +61,14 @@ async function workflow(browser,width,colorScheme,zh) {
   try {
     await page.goto(url);
     await st.waitFor();
+    let release;
+    if (width===900 && colorScheme==="dark") {
+      const pending = new Promise(resolve=>release=resolve);
+      await page.route("**/api/source/*",async route=>{
+        await pending;
+        await route.continue();
+      });
+    }
     await act(st);
     await page.waitForFunction(()=>document.querySelector(".screen > video").currentTime>=1);
     const {width:w,height:h}=await content.boundingBox();
@@ -84,6 +92,12 @@ async function workflow(browser,width,colorScheme,zh) {
     assert.equal(latency.value,"Turn it up.");
     assert.equal(latency.visible,"visible");
     assert.ok(latency.ms<100,JSON.stringify(latency));
+    if (release) {
+      assert.ok(await page.locator(".screen > video").isVisible());
+      assert.ok(await line.isVisible());
+      await capture("loading");
+      release();
+    }
     await waitSource();
     assert.deepEqual(log.slice(requests),[]);
     await act(undo);

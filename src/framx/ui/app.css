@@ -536,6 +536,11 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .stage-layer[data-kind="picture"] .layer-content { width: 100%; height: 100%; }
 .edit-plane:not(.composed) .stage-layer { background: transparent !important; }
 .edit-plane:not(.composed) .layer-content { visibility: hidden; }
+/* The saved frame already includes its layers. Show only the active subtitle
+   over a backing while the first clean picture is being decoded. */
+.screen:not(.live) .composed .stage-layer:not([data-kind="subtitle"].active) { background: transparent !important; }
+.screen:not(.live) .composed .stage-layer:not([data-kind="subtitle"].active) .layer-content { visibility: hidden; }
+.screen:not(.live) .composed [data-kind="subtitle"].active { width: 100%; background: var(--stage) !important; }
 .layer-editing .stage-layer { pointer-events: auto; }
 .layer-editing .stage-layer:is(.active, .transforming, :hover, :focus-visible) {
   outline: 1.5px solid var(--on-stage); outline-offset: 2px; box-shadow: 0 0 0 3px rgb(0 0 0 / 40%); z-index: 8 !important; }
@@ -984,7 +989,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .step-report p { white-space: pre-wrap; }
 
 .ruler { position: relative; height: 26px; cursor: ew-resize; touch-action: pan-y; user-select: none; margin: 0 16px 0 52px; font-size: 11px; color: var(--faint); border-bottom: 1px solid var(--line); }
-.ruler span { position: absolute; top: 4px; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+.ruler span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ruler span:first-child { transform: none; }
 .ruler .seek-marker { background: var(--ink); color: var(--bg); padding: 1px 6px; top: 2px; border-radius: 4px; pointer-events: none; font-weight: 600; }
 .editor.focus-view { --cols: minmax(0,1fr) auto minmax(0,1fr); }

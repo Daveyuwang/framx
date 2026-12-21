@@ -80,6 +80,17 @@ export function createMedia(root, invalidate, failed) {
     return cache.get(url);
   }
 
+  function sourceTime(st, row, local) {
+    if (row.kind !== "clip") return row.kind === "freeze" ? row.at : 0;
+    if (!offsets.has(row)) offsets.set(row, clipSourceRange(st,row)[0]);
+    return offsets.get(row) + local * (row.speed || 1);
+  }
+
+  function prime(st, row, local) {
+    const node = source(row);
+    if (node?.tagName === "VIDEO") syncMedia(node, sourceTime(st,row,local), 1, false, 0);
+  }
+
   function draw(st, d, tl, seg, t, frame, playing, crop) {
     const row = d.clips[seg.draftIndex];
     const next = source(row);
@@ -91,9 +102,7 @@ export function createMedia(root, invalidate, failed) {
       if (next.error) { failed(); return; }
       const fit = d.set.fit !== st.settings.fit ? d.set.fit : row.own_fit || d.set.fit || "crop";
       const fill = !crop && (row.camera || fit === "crop");
-      if (row.kind === "clip" && !offsets.has(row)) offsets.set(row,clipSourceRange(st,row)[0]);
-      const at = row.kind === "freeze" ? row.at : row.kind === "clip" ?
-        offsets.get(row) + local * (row.speed || 1) : 0;
+      const at = sourceTime(st,row,local);
       const inherit = JSON.stringify(d.set.focus) === JSON.stringify(st.settings.focus);
       const focus = inherit ? row.own_focus || d.set.focus : d.set.focus;
       const follow = fill && !row.camera && row.tracking && focus === "follow" && frame.join("x") === st.size;
@@ -120,8 +129,7 @@ export function createMedia(root, invalidate, failed) {
       const item = d.clips[after.draftIndex];
       const queued = source(item);
       if (queued && queued !== next && queued.tagName === "VIDEO") {
-        const offset = item.kind === "freeze" ? item.at : clipSourceRange(st,item)[0];
-        syncMedia(queued,offset,item.speed,false,0);
+        syncMedia(queued,sourceTime(st,item,0),item.speed,false,0);
       }
     }
     const used = new Set();
@@ -143,6 +151,9 @@ export function createMedia(root, invalidate, failed) {
       syncMedia(audio.get(id),at,speed,playing,volume(a,t-a.start,a.end-a.start));
     }
     for (const [key,node] of audio) if (!used.has(key)) { stop(node); audio.delete(key); }
+    // A solid colour is ready immediately. For the first media source keep the
+    // saved player on screen until a frame at the requested source time exists.
+    return !next || !!visible;
   }
   function clear() {
     requested = visible = null;
@@ -150,5 +161,5 @@ export function createMedia(root, invalidate, failed) {
     audio.clear();
     cache.clear();
   }
-  return { draw, clear };
+  return { draw, clear, prime };
 }

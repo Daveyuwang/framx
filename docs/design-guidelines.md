@@ -178,6 +178,10 @@ Use a section list beside a single working area. At 900px and below, put navigat
 
 ## Studio modules
 
+Keep a ruler label and its unit on the same line, including the last tick. When a following shot widens to keep subjects in frame, show the resulting bars in the Format summary. The stage and inspector use the same tracking window.
+
+Keep the saved frame visible until the live source has decoded the requested instant. Show subtitle edits immediately on a temporary backing so the old and new words remain distinct. Hold the preceding source during later draft seeks.
+
 Use native browser modules and local assets. The editor owns the session and undo history. Controllers share that one draft and release their listeners when the screen closes. Keep draft calculations independent of the DOM. The app serves an explicit file list. Keep each module below 800 lines and use `python -m unittest tests.test_studio_files` to check imports, routes and cycles.
 
 ## Making a change

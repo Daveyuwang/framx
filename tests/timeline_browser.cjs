@@ -50,6 +50,11 @@ async function workflow(browser,width,colorScheme,zh) {
   assert.equal(await video.count(),2);
   assert.ok(await undo.isDisabled());
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const ticks = page.locator(".ruler span:visible");
+  assert.ok(await ticks.evaluateAll(labels=>labels.length>1 && labels.every(label=>
+    label.offsetTop + label.offsetHeight <= label.parentElement.clientHeight)), "Time and unit stay on one line");
+  const format = page.locator('[data-sec="format"] .sec-value');
+  assert.ok((await format.textContent()).includes(zh ? "跟随 · 留边" : "Follow · bars"));
   const capture=async name=>{
     if(process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+
       "/"+name+"-"+width+"-"+colorScheme+(zh?"-zh":"")+".png",fullPage:true});
@@ -58,8 +63,27 @@ async function workflow(browser,width,colorScheme,zh) {
   const trim=async()=>drag(page,handle(".clip.v","end"),-px*.5,phone);
   await capture("start");
   await act(button("Snap","吸附")); // exact frame clamp is tested separately from the beat magnet
+  let resume;
+  const holdSource = width === 900 && colorScheme === "dark";
+  if (holdSource) {
+    await page.waitForFunction(()=>document.querySelector(".screen > video").readyState >= 2);
+    const pending = new Promise(resolve=>resume=resolve);
+    await page.route("**/api/source/*",async route=>{
+      await pending;
+      await route.continue();
+    });
+  }
   await trim();
   assert.ok(await save.isEnabled());
+  if (holdSource) {
+    try {
+      await page.locator(".draft-source").first().waitFor({state:"attached"});
+      assert.ok(await page.locator(".screen > video").isVisible());
+      assert.ok(await page.locator(".draft-picture").isHidden());
+    } finally { resume(); }
+  }
+  await page.locator(".draft-source:visible").first().waitFor();
+  assert.ok(await page.locator(".screen > video").isHidden());
   await capture("trim");
   await act(undo);
   assert.ok(await undo.isDisabled() && await save.isDisabled());

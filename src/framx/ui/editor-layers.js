@@ -137,6 +137,7 @@ export function createLayers(context, studio) {
     if (shell.classList.contains("focus-view")) { studio.viewer.seekTimeline(t); return; }
     studio.stage.pause();
     if (studio.stage.live || (ui.timeline?.timingIntact && t < server.clip.duration)) seek(t);
+    studio.stage.prime(t);
     ui.selectedAudio = ui.selectedOverlay = null;
     ui.selectedSubtitle = index;
     studio.viewer.drawTime();
