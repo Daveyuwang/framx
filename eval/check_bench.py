@@ -170,20 +170,26 @@ def cuts_for(idx: edit.Index) -> list:
     raise ValueError(f"{idx.source}: no two passages that do not overlap")
 
 
-def clip_render(idx, cuts, out: Path, **kw) -> Path:
+def reset_render(out: Path):
+    """Start each case from scratch, including only subtitles the previous render still owns."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        render.record_path(out).unlink(missing_ok=True)
-        out.unlink()
+    if not out.exists():
+        return
+    record = render.record_path(out)
+    if record.exists() and render.previous_srt(out, review.record(out), writing=False):
+        out.with_suffix(".srt").unlink()
+    record.unlink(missing_ok=True)
+    out.unlink()
+
+
+def clip_render(idx, cuts, out: Path, **kw) -> Path:
+    reset_render(out)
     render.render(idx, cuts, out, captions=kw.pop("captions", True), size="1280x720", limit=False, **kw)
     return out
 
 
 def timeline_render(tl: dict, out: Path) -> Path:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        render.record_path(out).unlink(missing_ok=True)
-        out.unlink()
+    reset_render(out)
     render.render_timeline(tl, out, True)
     return out
 

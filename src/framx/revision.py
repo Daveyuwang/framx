@@ -332,7 +332,7 @@ def review_queue(result):
     """Pair padded windows on both clocks. A deletion keeps its playable old side."""
     changes = result["changes"]
     failed = {cid for r in result["rules"] if r["state"] == "fail" for cid in r["changes"]}
-    missing = any(r.get("op") == "change_within" and r["state"] == "fail" and not r["changes"]
+    missing = any(r.get("op") in ("change_within", "move_region") and r["state"] == "fail" and not r["changes"]
                   for r in result["rules"])
     if missing or not result["alignment"] or any(r["state"] == "unknown" for r in result["rules"]) or not changes:
         return [dict(before_s=[0, result["base"]["duration_s"]], after_s=[0, result["candidate"]["duration_s"]],
@@ -359,8 +359,7 @@ def review_queue(result):
 
 def highlights(result, focus=None):
     """Short listening/viewing cues. Only measured changes qualify. The complete queue remains authoritative."""
-    if (result["verification"] not in ("pass", "not_requested") or len(result["alignment"]) != 1
-            or any(not c["before_s"] or not c["after_s"] or c["track"] == "timeline" for c in result["changes"])):
+    if result["verification"] not in ("pass", "not_requested") or len(result["alignment"]) != 1:
         return []
     clock = result["alignment"][0]
     if clock["before_s"] != clock["after_s"]:
@@ -368,13 +367,25 @@ def highlights(result, focus=None):
     duration = min(clock["after_s"][1], result["base"]["duration_s"], result["candidate"]["duration_s"])
     if duration <= 0:
         return []
+    # An inserted or removed soundtrack is audible against silence on the same
+    # picture clock. Use that span only for listening, not for the evidence.
+    changes = []
+    for c in result["changes"]:
+        if c["track"] == "timeline":
+            return []
+        if not c["before_s"] or not c["after_s"]:
+            span = c["after_s"] or c["before_s"]
+            if c["track"] != "mix" or c["kind"] not in ("insert", "delete") or not span:
+                return []
+            c = {**c, "after_s": [span[0], min(span[1], duration)], "stream_change": True}
+        changes.append(c)
     cues = []
     labels = {"mix": "Audio", "picture": "Picture"}
 
     def add(change, at=None, label=None):
         start, end = change["after_s"]
         track = change["track"]
-        length = min(duration, max(2., min(2.5, end - start)))
+        length = min(duration, 2. if change.get("stream_change") else max(2., min(2.5, end - start)))
         center = (start + end) / 2 if at is None else at
         left = center - length / 2
         if end - start <= length:
@@ -392,12 +403,12 @@ def highlights(result, focus=None):
         if not isinstance(hint, dict) or type(hint.get("at")) not in (int, float):
             continue
         at = hint["at"]
-        match = next((c for c in result["changes"] if c["track"] == hint.get("track")
+        match = next((c for c in changes if c["track"] == hint.get("track")
                       and c["track"] in labels and c["after_s"][0] <= at < c["after_s"][1]), None)
         if match:
             add(match, at, hint.get("label"))
     # Fill in missing tracks with their longest sustained change.
-    ranked = sorted((c for c in result["changes"] if c["track"] in labels),
+    ranked = sorted((c for c in changes if c["track"] in labels),
                     key=lambda c: c["after_s"][0] - c["after_s"][1])
     for c in ranked:
         if len(cues) < 3 and not any(q["track"] == c["track"] for q in cues):
@@ -487,7 +498,7 @@ def _picture_guard(a, b, window, paths, cancel):
 
 
 def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None, picture_window=None):
-    from . import verify
+    from . import displacement, verify
     request = verify.parse(rules)
     paths = [Path(p).expanduser().resolve(strict=True) for p in (before, after)]
     versions = [_identity(p) for p in paths]
@@ -530,6 +541,7 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
                                  reason="Decoded frame checksums match." if exact else "RGB tiles can miss small or low-contrast edits."))
             _mix(a, b, left, right, n, changes, cancel, aac=any("aac" in f["format"] for f in (base, candidate)))
             coverage.append(dict(track="mix", state="checked", reason="Stereo mix only. Individual stems are unverified."))
+        movements = displacement.measure(request, base, candidate, a, b, cancel)
     media.check_cancel(cancel)
     if versions != [_identity(p) for p in paths]:
         raise ValueError("A file changed during comparison. Run the comparison again.")
@@ -542,7 +554,7 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
                   tolerances=TOLERANCES, coverage=coverage)
     if picture_window is not None:
         result["picture_guard"] = guard
-    verify.evaluate(request, result)
+    verify.evaluate(request, result, movements)
     result["highlights"] = highlights(result, focus)
     first = review_queue(result)[0]
     # Compute this before MCP pagination. Do not repeat an unbounded list of IDs.

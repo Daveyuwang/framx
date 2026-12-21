@@ -15,7 +15,7 @@ The user picks a video or starts from a description. The app runs the selected a
 
 ## Driving it with a browser tool and vv
 
-The steps below come from the page's code and have not been checked against a real run with this helper.
+The recording route can be verified with one live run on the synthetic sample. Use the browser fixtures for the remaining interactions without spending more subscription calls.
 
 Preconditions: `vv doctor` passes and its last line names an agent. The sample is in the library: `vv api videos "{\"path\": \"$D/sample/talk.mp4\"}"`, since a browser tool cannot drive the Mac's file dialog behind `Choose a file…`. Set `E=$D/evidence/agent-run; mkdir -p $E`.
 

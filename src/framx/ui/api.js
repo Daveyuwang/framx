@@ -38,6 +38,9 @@ export const TRANSITIONS = [
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 const ICONS = {
+  comment: '<path d="M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7l-4 2v-3a2 2 0 0 1-1-1.7z"/><path d="M6 7h4m-2-2v4"/>',
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10 3.5V3A1 1 0 0 0 9 2H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/>',
+  cut: '<circle cx="4" cy="4" r="2.3"/><circle cx="4" cy="12" r="2.3"/><path d="m6 5.3 8 6.2M6 10.7l8-6.2"/>',
   mark: '<path fill="currentColor" stroke="none" d="M2 1h13l-2.4 3.6H2zM2 6.6h9.2l-2.4 3.6H5.6V15H2z"/>',
   previous: '<path d="M3 3v10m10-10L6 8l7 5z"/>',
   next: '<path d="M13 3v10M3 3l7 5-7 5z"/>',
@@ -62,6 +65,7 @@ const ICONS = {
   film: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M5.5 3v10M10.5 3v10M2.5 8h11"/>',
   redo: '<path d="M12.5 6.5A5 5 0 1 0 13 10"/><path d="M13 3v3.5H9.5"/>',
   undo: '<path d="M3.5 6.5A5 5 0 1 1 3 10"/><path d="M3 3v3.5h3.5"/>',
+  compare: '<rect x="1.5" y="3" width="13" height="10" rx="1.6"/><path d="M8 1v14M3.6 5H6v6H3.6Z" />',
   history: '<path d="M2 7a6 6 0 1 1 1.2 4.7M2 3.5V7h3.5M8 5v3l2 1.5"/>',
   sourceLink: '<path d="M6 3H3v10h10V9M9 2h5v5M7 9l7-7"/>',
   bulb: '<path d="M6 12h4m-3 2h2M5.5 10C5.5 8.8 3.7 8 3.7 5.9a4.3 4.3 0 0 1 8.6 0c0 2.1-1.8 2.9-1.8 4.1"/>',

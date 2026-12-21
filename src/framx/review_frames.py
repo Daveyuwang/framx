@@ -11,7 +11,8 @@ from . import media, render, revision, timeline
 def title_bounds(n, title, cancel):
     """Measure the whole glyph run with the renderer's own font fallback, outline and backing."""
     w, h = n["size"]
-    sample = dict(title, position="center", start=0, end=1, fade=0)
+    anchor = "center" if render.text_anchor(title)[1] == 5 else title["position"]
+    sample = dict(title, position=anchor, start=0, end=1, fade=0)
     mask = dict(n, video=[], overlays=[sample], subtitles=[])
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "title.ass").write_text(render.script(mask, []))
@@ -27,7 +28,9 @@ def title_bounds(n, title, cancel):
         return None
     left, top, right, bottom = box
     if 0 < left and 0 < top and right < w and bottom < h:
-        return left - w // 2, top - h // 2, right - w // 2, bottom - h // 2
+        x = round(w * render.text_anchor(sample)[0])
+        y = round(h * render.text_y(sample, n, None))
+        return left - x, top - y, right - x, bottom - y
 
 
 def title_fits(n, title, position, cancel):
@@ -56,13 +59,12 @@ def title_regions(before, after, cancel):
             return ()
         title = n["overlays"][0]
         bounds = title_bounds(n, title, cancel)
-        p = title["position"]
-        xy = (.5 if isinstance(p, str) else p[0], render.text_y(title, n, None))
+        xy = (render.text_anchor(title)[0], render.text_y(title, n, None))
         if not fits_at(n, bounds, xy):
             return ()
         left, top, right, bottom = bounds
         x, y = round(w * xy[0]), round(h * xy[1])
-        a, z = render._shown(render.ass_time(title["start"]), render.ass_time(title["end"]), timeline.rate(n))
+        a, z = render.text_frames(title["start"], title["end"], timeline.rate(n))
         if x + left < 2 or y + top < 2 or x + right > w - 2 or y + bottom > h - 2 or a >= z:
             return ()
         regions.append((x + left - 2, y + top - 2, right - left + 4, bottom - top + 4, a, z))
@@ -77,14 +79,18 @@ def title_context(paths, records, index, cancel):
     if n["filters"]:
         return None
     w, h = n["size"]
-    bounds = title_bounds(n, n["overlays"][index], cancel)
+    first = n["overlays"][index]
+    bounds = title_bounds(n, first, cancel)
     if not bounds:
         return None
     left, top, right, bottom = bounds
     masks = []
     for rec in records:
         o = rec["timeline"]["overlays"][index]
-        x = round(w * (.5 if isinstance(o["position"], str) else o["position"][0]))
+        x, align = render.text_anchor(o)
+        if align != render.text_anchor(first)[1]:
+            return None
+        x = round(w * x)
         y = round(h * render.text_y(o, n, rec.get("caption_box")))
         a, b = timeline.overlay_frames(o, timeline.rate(n))
         masks.append((x + left - 2, y + top - 2, right - left + 4, bottom - top + 4, a, b))

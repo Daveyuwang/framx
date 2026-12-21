@@ -1,0 +1,286 @@
+"""Independently editable versions from a saved timeline or a finished movie."""
+from concurrent.futures import CancelledError
+from contextlib import suppress
+import json
+from pathlib import Path
+import re
+import subprocess
+
+from . import delivery, framing, headless, media, render, sound, timeline
+
+PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
+
+
+def _sizes(sizes):
+    # Three labelled samples per row, within media.grid's 20-cell limit.
+    if not isinstance(sizes, list) or not 1 <= len(sizes) <= 6:
+        raise ValueError("Choose one to six output sizes for a comparison sheet.")
+    chosen = []
+    for raw in sizes:
+        size = headless.SIZES.get(raw, raw) if isinstance(raw, str) else ""
+        if not re.fullmatch(r"[1-9]\d{1,4}x[1-9]\d{1,4}", size):
+            raise ValueError("Use 9:16, 4:5, 1:1, 16:9 or a size such as 720x1280.")
+        if any(int(x) % 2 or int(x) < 16 for x in size.split("x")):
+            raise ValueError(f"{size} needs even dimensions of at least 16 pixels.")
+        if size in chosen:
+            raise ValueError(f"{size} is already in this set. Choose each size once.")
+        chosen.append(size)
+    return chosen
+
+
+def _layouts(layouts, sizes):
+    if layouts is None:
+        return {}
+    if not isinstance(layouts, dict):
+        raise ValueError("layouts needs a map keyed by requested size.")
+    result = {}
+    for name, layout in layouts.items():
+        key = headless.SIZES.get(name, name)
+        if key not in sizes or key in result or not isinstance(layout, dict):
+            raise ValueError(f"Give one layout per requested size. Check {name}.")
+        result[key] = layout
+    return result
+
+
+def _row(result):
+    row = {k: result[k] for k in ("output", "size", "frames", "duration", "captions", "speech_captions", "status", "notes",
+                                   "version", "srt", "reused", "open", "file_limit", "same_audio_packets", "audio_sha256", "same_srt") if k in result}
+    if "media" in result:
+        row["bytes"] = result["media"]["bytes"]
+    if "comparison" in result:
+        row["mix"] = result["comparison"]["verification"]
+        row["mix_rules"] = result["comparison"]["rules"]
+    if checked := result.get("check"):
+        row["check"] = {k: checked[k] for k in ("scope", "read", "frames", "findings", "accepted", "notice", "error") if k in checked}
+    return row
+
+
+def _sheet(rows, cancel, times=None):
+    cells = []
+    for r in rows:
+        w, h = r["size"]
+        delivery.version(Path(r["output"]), r["version"])
+        for at in times or [r["duration"] * fraction for fraction in (.15, .5, .87)]:
+            cells.append((r["output"], at, f"{w}x{h}  {at:.2f} s"))
+    return media.grid(cells, cols=len(times) if times else 3, cancel=cancel, row_height=320)
+
+
+def _manifest(result):
+    # This file may travel with the exports. Keep private source paths, the
+    # transcript, instructions and review notes out of it.
+    rows = []
+    for r in result["versions"]:
+        entry = {k: r[k] for k in ("size", "frames", "duration", "captions", "speech_captions", "status", "mix", "bytes", "file_limit") if k in r}
+        entry.update(file=Path(r["output"]).name, check=r["check"]["scope"])
+        if r.get("srt"):
+            entry["subtitles"] = Path(r["srt"]).name
+        rows.append(entry)
+    return {"status": result["status"], "fit": result["fit"], "versions": rows}
+
+
+def _write_manifest(result):
+    manifest = Path(result["directory"]) / "Delivery.json"
+    with manifest.open("x", encoding="utf-8") as f:
+        json.dump(_manifest(result), f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    result["manifest"] = str(manifest)
+
+
+def _master(src, version, layouts, cancel):
+    """Reopen a native edit or start with the pixels and sound of the supplied file.
+
+    Never substitute a flat movie if a native master or any dependency is stale.
+    An explicitly adopted change is different. The user chose the external movie.
+    """
+    if render.has_edit(src):
+        if saved := headless._saved(src, version, allow_adopted=True):
+            return saved, "timeline"
+    if layouts:
+        raise ValueError("Per-shot layouts require a saved timeline. Start with fit and a size for a single movie.")
+    info = media.probe(src, cancel=cancel)
+    if not info["width"] or not info["duration"]:
+        raise ValueError("Give a video with a picture and a duration.")
+    request = {"video": [{"source": str(src), "in": 0, "out": info["duration"]}],
+               "captions": False, "loudness": False}
+    rec = {"request": request, "timeline": timeline.normalize(request), "mtime": int(version),
+           "rendered_at": src.stat().st_mtime, "movie_hash": render._movie_hash(src)}
+    return rec, "movie"
+
+
+def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_run=False, check="auto",
+                     layouts=None, max_bytes=None, sidecars="all", preview_times=None, preview=None, report=lambda f, msg: None, cancel=None, by="agent"):
+    """Preflight every layout, then publish each independently with its own mix comparison and checks."""
+    src = Path(video).expanduser().resolve(strict=True)
+    raw = Path(directory).expanduser()
+    root = raw.parent.resolve() / raw.name
+    if not raw.name or root.exists() or root.is_symlink():
+        raise ValueError("Choose a new folder for these versions. Existing files stay untouched.")
+    if fit not in timeline.FITS:
+        raise ValueError("Choose auto, blur, pad or crop.")
+    if check not in ("auto", "media", "full"):
+        raise ValueError("Choose auto, media or full checks.")
+    if not version and (version is not None or layouts):
+        raise ValueError("Use prepare_edit on the saved movie and pass its version for layout overrides.")
+    delivery.check_sidecars(sidecars)
+    sizes = _sizes(sizes)
+    layouts = _layouts(layouts, sizes)
+    version = delivery.version(src, version)
+    rec, mode = _master(src, version, layouts, cancel)
+    if check == "auto":
+        # Each layout can move or wrap the captions differently. Check each
+        # encoded picture independently, even when its soundtrack was copied.
+        n = rec["timeline"]
+        if n.get("captions") or n.get("caption_file"):
+            check = "full"
+        else:
+            check = "subtitles" if n.get("subtitles") else "media"
+
+    if preview_times is not None:
+        framing.check_times(preview_times, rec["timeline"], len(sizes))
+    guard = headless.revision_guard(src, rec)
+    guard()
+    renderings = []
+    result = {"directory": str(root), "source": str(src), "version": version, "fit": fit,
+              "source_mode": mode, "status": "planned", "versions": [], "notes": []}
+    if preview_times is not None and preview is None and (dry_run or sidecars != "all"):
+        # The caller asked for specific frames but disabled inline images and
+        # delivery sidecars. Return the sheet by path without adding a file there.
+        def save_sheet(image):
+            result["sheet"] = delivery.save_sample(image, ".jpg")
+
+        preview = save_sheet
+    if mode == "movie":
+        result["notes"].append("Reframing the supplied movie as one clip. Baked-in titles and captions stay "
+                               "inside the picture. Check their size and the mix comparison.")
+    if max_bytes is not None:
+        result["max_bytes"] = max_bytes
+    if any(c.get("camera") for c in rec["request"]["video"]):
+        result["notes"].append("Shots with camera moves keep their own crop. Check both ends of each move.")
+    if any(rec["request"].get(key) for key in ("overlays", "caption_file", "subtitles")):
+        result["notes"].append("Review overlay positions and any custom subtitles at each size.")
+    for i, size in enumerate(sizes):
+        media.check_cancel(cancel)
+        out = root / f"{src.stem[:64]} {size}.mp4"
+        request = framing.adapt(rec["request"], size, fit, layouts.get(size), source_size=rec["timeline"]["size"])
+        renderings.append((out, request))
+        report(.05 * i / len(sizes), f"Checking layout at {size}")
+        plan = delivery.render_edit(request, out, previous=(src, rec), dry_run=True, max_bytes=max_bytes, cancel=cancel, by=by)
+        if plan["frames"] != rec["timeline"]["frames"]:
+            raise ValueError(f"Reframing to {size} would change the timing. Inspect the original sources.")
+        if dry_run:
+            result["versions"].append(_row(plan))
+    guard()
+    if dry_run:
+        if preview_times is not None:
+            image = framing.sheet(renderings, preview_times, rec["timeline"], report, cancel)
+            guard()
+            preview(image)
+            result["preview_times"] = preview_times
+            report(1, "Preview ready")
+        return result
+
+    if preview_times is not None:
+        result["preview_times"] = preview_times
+    root.mkdir(parents=True, exist_ok=False)
+    try:
+        return _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview)
+    except CancelledError:
+        if result["versions"] and sidecars == "all":
+            result["status"] = "cancelled"
+            with suppress(OSError):
+                _write_manifest(result)
+        raise
+    finally:
+        # Never delete a finished movie or any file someone added after mkdir.
+        if not result["versions"]:
+            with suppress(OSError):
+                root.rmdir()
+
+
+def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview):
+    root = Path(result["directory"])
+    rows = result["versions"]
+    result["status"] = "ready" if check == "full" else "decoded"
+    # These requests vary only in framing. Measure the original soundtrack
+    # once for the set. A native edit continues to use its verified mix.
+    source_mix = sound.original_aac(rec["timeline"], cancel=cancel) if result["source_mode"] == "movie" else None
+    # An absent stream cannot pass a mix comparison. Verify its absence explicitly.
+    rules = PROTECT_MIX if media.probe(src, cancel=cancel)["audio"] else {"version": 1, "require": [{"op": "no_audio"}]}
+    for i, (out, request) in enumerate(renderings):
+        def progress(frac, text):
+            report(.05 + .9 * (i + frac) / len(sizes), f"{request['size']}  {text}")
+
+        try:
+            made = delivery.render_edit(request, out, previous=(src, rec), rules=rules, guard=guard,
+                                        source_mix=source_mix,
+                                        max_bytes=result.get("max_bytes"), check=check, sidecars=sidecars, cancel=cancel, by=by, report=progress)
+            rows.append(_row(made))
+            if made["status"] == "needs_review":
+                result["status"] = "needs_review"
+        except CancelledError:
+            raise
+        except (ValueError, OSError, RuntimeError, LookupError, subprocess.SubprocessError) as exc:
+            # The encoder stops with RuntimeError while decoders use CancelledError.
+            media.check_cancel(cancel)
+            result.update(status="partial" if rows else "error", error=str(exc), pending=sizes[i:])
+            break
+
+    if rows:
+        media.check_cancel(cancel)
+        try:
+            report(.96, "Comparing output frames")
+            if sidecars == "all":
+                sheet = _sheet(rows, cancel, result.get("preview_times"))
+                link = root / "Comparison.jpg"
+                with link.open("xb") as f:
+                    f.write(sheet)
+                result["sheet"] = str(link)
+            elif preview:
+                preview(_sheet(rows, cancel, result.get("preview_times")))
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            result["notes"].append(f"Comparison sheet unavailable. {exc}")
+            if result["status"] != "partial":
+                result["status"] = "needs_review"
+    if rows and sidecars == "all":
+        try:
+            _write_manifest(result)
+        except OSError as exc:
+            result["notes"].append(f"Could not write the delivery list. {exc}")
+            if result["status"] != "partial":
+                result["status"] = "needs_review"
+    report(1, "Finished")
+    return result
+
+
+def summary(result):
+    lines = [f"{result['status']} {result['directory']}"]
+    if result.get("preview_times"):
+        label = "Draft frames" if result["status"] == "planned" else "Comparison times"
+        lines.append(label + " in seconds " + ", ".join(f"{t:g}" for t in result["preview_times"]))
+    for r in result["versions"]:
+        mix = f", audio {r['mix']}" if r.get("mix") else ""
+        size = f", {r['bytes']:,} bytes" if "bytes" in r else ""
+        lines.append(f"{r['status']} {r['output']} ({r['duration']:.3f} s{size}{mix})")
+        if r.get("srt"):
+            lines.append(r["srt"])
+        if evidence := delivery.continuity_text(r):
+            lines.append(evidence)
+        if r.get("check", {}).get("scope") == "subtitles":
+            lines.append(r["check"]["notice"])
+        for finding in r.get("check", {}).get("findings") or []:
+            lines.append(f"  {finding.get('title', 'Review')}  {finding.get('detail', '')}")
+        for rule in r.get("mix_rules", []):
+            if rule["state"] != "pass":
+                lines.append(rule["reason"])
+        if error := r.get("check", {}).get("error"):
+            lines.append(error)
+        lines.extend(r["notes"])
+    lines.extend(result["notes"])
+    for key in ("sheet", "manifest", "error"):
+        if result.get(key):
+            lines.append(result[key])
+    if result.get("pending"):
+        lines.append("Remaining sizes " + ", ".join(result["pending"]))
+    if result["status"] != "planned":
+        lines.append("Inspect each crop, captions and titles. Decoding alone does not verify composition.")
+    return "\n".join(lines)

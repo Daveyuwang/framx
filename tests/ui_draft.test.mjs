@@ -1026,3 +1026,30 @@ test("spoken clipDuration matches word-midpoint padding and unpinning handles ne
   assert.equal(reviveBody.start, beforeUnpin.start);
   assert.equal(reviveBody.end, beforeUnpin.end);
 });
+
+test("Supplied lines keep output times and source indices, independent of speech and picture trims", () => {
+  const st = sampleClip();
+  st.subtitles = [
+    { start: 2.4, end: 5.9, text: "快一点。" },
+    { start: 0, end: 1, text: "你好！" },
+  ];
+  const d = createDraft(st);
+  const live = deriveTimeline(st, d);
+  assert.deepEqual(live.cues, st.cues);
+  assert.deepEqual(live.subtitles.map(line => [line.index, line.end]), [[1, 1], [0, 5]]);
+  assert.equal(isDirty(st, d), false);
+  assert.equal("subtitles" in buildSaveBody(st, d), false);
+  d.set.captions = false;
+  d.clips[0].removed = true;
+  d.subtitles[1].text = "你好，世界！";
+  assert.deepEqual(deriveTimeline(st, d).cues, []);
+  const [first, last] = deriveTimeline(st, d).subtitles;
+  assert.equal(first.rough, true);
+  assert.equal(first.text, "你好，世界！");
+  assert.equal(last.start, 2.4);
+  assert.equal(last.rough, false);
+  assert.equal(st.subtitles[1].text, "你好！");
+  assert.deepEqual(buildSaveBody(st, d).subtitles, [st.subtitles[0], { start: 0, end: 1, text: first.text }]);
+  d.subtitles.length = 0;
+  assert.deepEqual(buildSaveBody(st, d).subtitles, []);
+});

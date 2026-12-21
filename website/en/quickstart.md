@@ -1,6 +1,6 @@
 # Quickstart
 
-Turn a recorded talk into a 45-second vertical clip. You’ll need an Apple silicon Mac, a recording and a signed-in coding agent such as Claude Code or Codex.
+On an Apple silicon Mac you can edit a sample, trim your own footage or ask an agent like Claude Code or Codex to cut a talk.
 
 ## Install framx {#install}
 
@@ -16,6 +16,28 @@ framx app
 ```
 
 `init` registers framx with installed agents. To see the changes first, run `framx init --dry-run`. To use framx in chat, start a new agent session after registration. [Check the connection](../agents/#connect) if your agent is missing.
+
+If your installed release lacks `framx edit-video`, try the [current checkout](https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#try-the-current-checkout) and prefix the commands there with `uv run`.
+
+## Start in chat {#chat}
+
+Give your agent a local path and ask for the video. If your host needs a hint, start with `$framx` in Codex.
+
+> From /Users/me/Movies/talk.mp4, keep the rule for meetings and the example that proves it. Under 15 seconds, natural pace, with captions.
+
+Then ask “Add a small title that says One rule in the top left for the first two seconds. Keep the sound and subtitles. Save it as Rule.mp4.”
+
+In a new chat on the same Mac, give the agent the path to Rule.mp4. Try “Change One rule to Meeting notes and send me [a square and a vertical version](../export/#versions).” Keep the original footage and saved edit in place so the title can reopen as text. You can also [edit in the terminal](../commands/#direct).
+
+## Try it without an agent {#local}
+
+On first launch, choose **Edit sample**. Open **Shots** to rearrange four shots and play the result. For your own recording choose **New clip → Choose a file… → Quick cut**. Set the range with I and O, split with S and use **Create cut** to save an editable movie.
+
+For a talk, open **Select by text**. Transcribe locally or use the existing transcript. Find a phrase and use Enter or Shift+Enter to step through matches in the transcript. Click a line to hear it and press **+** to keep it. Shift-click to add a range. Use **Play selection** to check the order, then **Use selection** to adjust the edges. Captions include an SRT file. **Copy for agent** hands the current selection to a chat you choose.
+
+To cut out a retake, switch **Keep** to **Remove**, mark the lines and choose **Play joins**. **Remove selection** replaces your ranges with the rest of the original recording. Use Undo to go back.
+
+Without footage, choose **New clip → Start from a description → Motion title**. Set the title and play the preview. [Try the same title in a timeline](../timeline/#motion).
 
 ## Choose a recording {#source}
 

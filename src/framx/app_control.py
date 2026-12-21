@@ -1,4 +1,5 @@
 """Small, browser-free views of saved app state for the CLI and MCP."""
+from datetime import datetime
 import json
 import os
 import re
@@ -61,11 +62,13 @@ def route(name):
     raise ValueError("Unknown page. Use library, new, settings, memory, clip/ID, review/ID or run/ID.")
 
 
-def interact(page, name, action, offset=0, item="", version=""):
+def interact(page, name, action, offset=0, item="", version="", query=""):
+    if query and (action != "inspect" or name != "library"):
+        raise ValueError("Search saved movies with action inspect on the library page.")
     if action == "inspect":
         if item or version:
             raise ValueError("Inspect a page first, then use its item and version for a change.")
-        return inspect_page(page, name, offset)
+        return inspect_page(page, name, offset, query)
     if not item or not version or offset or os.environ.get("FRAMX_NONINTERACTIVE") == "1":
         raise ValueError("Use the item and version from Memory in the parent session.")
     if name in ("memory/saved", "memory/suggestions") and action in ("pause", "resume"):
@@ -77,7 +80,7 @@ def interact(page, name, action, offset=0, item="", version=""):
     return {"item": item, "action": action, "saved": True}
 
 
-def inspect_page(page, name, offset=0):
+def inspect_page(page, name, offset=0, query=""):
     """Only persisted state. Never expose a browser session key or a private, unsaved draft."""
     route(name)
     if offset < 0:
@@ -106,6 +109,11 @@ def inspect_page(page, name, offset=0):
             return {"appearance": settings()["appearance"]}
         return configure(page)
     if section == "library":
+        if query:
+            found = app.clips(query=query)
+            return {**batch([{**fields(c, "id", "output", "version", "current", "duration", "size", "matches"),
+                              "saved": datetime.fromtimestamp(c["time"]).astimezone().isoformat(timespec="seconds")}
+                             for c in found]), "total": len(found)}
         return {**batch([fields(c, "id", "name", "purpose", "duration", "size") for c in app.clips()]),
                 "runs": [fields(m, "id", "agent", "status", "purpose") for m in runs.recent(5)]}
     if section == "new":

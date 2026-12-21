@@ -20,6 +20,8 @@ Each has four sections: `Sub-features`, `How to get to it (user POV)`, `Driving 
 
 ## Features
 
+- [Edit in chat and deliver versions](headless.md) covers selection, evidence, protection and continuing in the app.
+
 - [Cut a clip from a talk](clip.md): index, search, plan, render with captions, check.
 - [Review a clip in the app](review.md): change a clip by its passages, render again, see what changed.
 - [Brief an agent in the app](agent-run.md): New clip, a run on the user's subscription, the result.

@@ -6,7 +6,7 @@
 
 framx uses Apple silicon, Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Install the Xcode Command Line Tools with `xcode-select --install` if needed. framx compiles its Apple Vision helpers on first use and ships a copy of FFmpeg.
 
-Sign in to your agent’s CLI and install framx from PyPI.
+Install a release from PyPI. Quick cut and the included sample work without signing in. For edits in the app with an agent, sign in to its CLI.
 
 ```bash
 uv tool install framx
@@ -16,6 +16,10 @@ framx app
 ```
 
 Update a PyPI install with `uv tool upgrade framx`. For the development version, use `uv tool install git+https://github.com/Daveyuwang/framx@main`. To run your checkout, install with `uv tool install .` from its root. Use `framx --version` to check which version you’re running.
+
+### Try the current checkout
+
+Run `uv run framx app` from the repository for the local editor. Use `uv run framx edit-video --help` to check for the [chat workflow](agent-workflow.md). If it is missing in a release, use these checkout commands. To register this checkout with Codex, use `uv run framx init --harness codex`, then `uv run framx doctor`. Keep the checkout and its virtual environment in place while registered.
 
 ### Optional visual search
 
@@ -35,7 +39,7 @@ The first speech index downloads Whisper large-v3-turbo (about 1.6 GB). After th
 
 ## Connect an agent
 
-`framx init` registers the MCP server and editing skill with the harnesses it finds. You can preview the changes or select a single harness.
+`framx init` registers the MCP server and editing skills with the harnesses it finds. You can preview the changes or select a single harness.
 
 ```bash
 framx init --dry-run
@@ -53,9 +57,19 @@ framx init --harness codex
 
 The installer backs up configs before editing, preserves custom registrations and points entries it manages at the current executable. It gives manual instructions for OpenCode configs with comments where an edit is needed. For help interpreting `framx doctor --json` or using the CLI before MCP loads, follow the [agent setup steps](../AGENT_SETUP.md).
 
+### Ask in your own words
+
+Try “剪出访谈里最有用的建议，保留例子，15 秒内，加字幕” with a local file. The installed `create-and-edit-video-with-framx` skill covers ordinary video requests. `framx` covers explicit requests, the editor and project controls. Your host decides when to load a skill. In Codex use `$framx` to specify the route. If a session predates installation, the [CLI](agent-workflow.md) works immediately.
+
+In the source checkout, Codex can discover both skills from `.agents/skills`. If an older installation offers the same name, pick the entry from the checkout or invoke `$create-and-edit-video-with-framx` for an edit. To use framx from any folder, run `uv run framx init --harness codex --dry-run` in the checkout to inspect the changes. Run it without `--dry-run` to apply them. This also makes updated shared skills available if a registered plugin still carries the earlier single skill. It leaves the plugin cache alone.
+
+Check `uv run framx doctor --json` for the launcher and `chat_editing`. A working local launcher and the skills or tools in an already open chat can differ. Start a new chat to refresh them. [Check discovery without starting a model turn](../eval/README.md#check-the-chat-workflow).
+
+If a terminal rejects `edit-video` while the chat tools work, run `.venv/bin/framx doctor --json` from the checkout in that terminal. The `shell CLI` check compares the active installation to the executable your shell finds. The `command` field names the MCP launcher. Custom launchers can point elsewhere. The check leaves both paths alone and shows an explicit command for the current installation.
+
 ### Marketplace plugins
 
-The plugins bundle the editing skill and a launcher for the installed `framx` executable. Choose the commands for your client.
+The plugins bundle both skills and a launcher for the installed `framx` executable. Choose the commands for your client.
 
 **Claude Code**
 
@@ -73,7 +87,7 @@ codex plugin marketplace add Daveyuwang/framx
 codex plugin add framx@framx
 ```
 
-Ask Codex to cut a video or open the framx app. It loads the editing skill when the request calls for it.
+Ask Codex to cut a video or open the framx app. Skill selection depends on the host and the request.
 
 ### Manual MCP configuration
 

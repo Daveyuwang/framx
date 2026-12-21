@@ -26,6 +26,10 @@ jobs:
           uv pip install -e .
       - name: Lint
         run: uvx ruff check src tests eval
+      - name: Check packaged skills, media and code
+        run: |
+          uv build --out-dir "$RUNNER_TEMP/framx-dist"
+          .venv/bin/python tests/check_distribution.py "$RUNNER_TEMP/framx-dist"
       - name: Speech model cache
         uses: actions/cache@v6
         with:
@@ -49,4 +53,4 @@ jobs:
         run: |
           uv pip install -e ".[visual]"
           .venv/bin/python -c "from framx.visual import model_path; print(model_path())"
-          .venv/bin/python -m unittest tests.test_visual -v
+          .venv/bin/python -m unittest tests.test_visual tests.test_moments.TestPictureModel -v

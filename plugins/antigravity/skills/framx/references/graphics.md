@@ -1,6 +1,43 @@
 # Graphics Made with Code
 
-Draw graphics with any tool you have, such as a script with Pillow, Cairo or matplotlib, a page in a headless browser, or an animation library. framx reads the frames you write, places and times them on the timeline, composites them with the footage, text and captions, and checks the result. It adds no look of its own.
+Start with a motion title for animated type. Save each line as text so a wording or size change can rebuild the composition. For custom illustrations, draw graphics with any tool you have, such as a script with Pillow, Cairo or matplotlib, a page in a headless browser, or an animation library. framx reads the frames you write, places and times them on the timeline, composites them with the footage, text and captions, and checks the result.
+
+## Motion titles
+
+For a fast local animated opening, chapter break or closing title, send a timeline like this to `edit_video`. Without music or voice, a standalone motion title or graphic made from numbered frames has no audio stream. Keep sequences, scripts and other dependencies in a stable project directory. A temporary path can prevent later revisions. No external footage or extra software is needed. Use purpose and size deliberately.
+
+```json
+{
+  "size": "1280x720",
+  "fps": 30,
+  "video": [
+    {"title": ["Sound in orbit", "A pocket speaker"], "duration": 3,
+     "motion": {"style": "orbit", "label": "MONO / 01", "accent": "#FF602D"},
+     "background": "#111214", "story": "Introduce the dial"}
+  ]
+}
+```
+
+The first line is the headline. Up to three more lines are supporting text. Use a short phrase. For a single line, still pass an array so a revision can address `/video/0/title/0`. The optional small label is separate. Use a solid six-digit hex background. Check actual frames for glyph support, breaks and reading time. For a revision pass the MP4 as `video` and specify `replace_text=["Old","New"]` or a new `size`.
+
+- `ripple` draws expanding water rings behind serif type. Use it for an invitation, a poster or a reflective title. Two to four Chinese characters stack vertically on tall posters. Keep the date and venue on separate lines so each can change independently.
+- `marquee` reveals a star, skyline and headline on a theatre stage. Use it for shows and events. The stage changes layout with the frame.
+- `orbit` rotates rings around a central opening. Try it as a match cut from a dial or a lens.
+- `wave` moves a field of lines. Add `"sync":"mix"` to turn the soundtrack's measured frequency bands into motion. A waveform overlay can also plot the amplitude directly.
+
+For an audio-reactive title, set the duration to the desired sound length. The text, picture and audio remain separate. Pass the resulting movie as `video` with `replace_text` or a new `size` for subsequent changes.
+
+```json
+{
+  "size": "1080x1080",
+  "video": [{"title": ["Night shift", "Live at 8"], "duration": 5,
+             "background": "#141738", "motion": {"style": "wave", "accent": "#B0D9FF", "sync": "mix"}}],
+  "audio": [{"source": "/path/intro.wav", "role": "music"}]
+}
+```
+- `stack` separates and turns layers. Use it to introduce sections or steps.
+
+Give the sound a separate audio track. Titles adjust layout per size and stay editable in **Shots**. For more complex changes, use `prepare_edit` on the saved film, then `edit_video` with a new output, `base`, exact version and a targeted replacement. The project export includes ProRes motion clips, title markers and the OTIO settings. For a product demo, real footage of the action should carry the story.
 
 ## A shot in 3D
 

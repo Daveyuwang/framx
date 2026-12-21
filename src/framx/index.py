@@ -25,9 +25,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, cloud, feedback
+from . import __version__, cloud, feedback, phrasing
 from .edit import VERSION, cache_dir, index_dir, join
-from .media import SR, capture, check_cancel, compile_swift, ffmpeg, load_audio, probe, sdr
+from .media import SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -274,6 +274,28 @@ def foreign_sentences(words: list[dict], audio: np.ndarray, main: str, vocab: se
     return found
 
 
+def _trim_silent_edges(db, on, off):
+    """Keep an ASR timestamp inside digital silence from masquerading as speech.
+
+    Limit the adjustment to the margins of a confidently audible word. Use
+    complete 20 ms windows and leave a further 20 ms on each side. Room tone,
+    a quiet speaker, uncertain levels or a short dip retain the original guard.
+    """
+    a, b = max(0, int(on / HOP)), min(len(db), int(off / HOP) - 1)
+    if b - a < 8 or (db[a] > -70 and db[b-1] > -70):
+        return on, off
+    levels = db[a:b]
+    if not levels.max() > -42:
+        return on, off
+    active = np.flatnonzero(levels > -70)
+    lead, trail = int(active[0]), len(levels) - 1 - int(active[-1])
+    if lead >= 6:
+        on = round(min(on + LEAD, (a + lead - 2) * HOP), 3)
+    if trail >= 6:
+        off = round(max(off - LEAD, (b - trail + 3) * HOP), 3)
+    return on, off
+
+
 def add_cut_points(words: list[dict], db: np.ndarray, duration: float) -> list[dict]:
     """For every gap between words, the quietest 10 ms point (searched slightly into the neighbouring
     words, since Whisper's word edges are only accurate to about 0.1 s). Then where each word's sound
@@ -294,7 +316,7 @@ def add_cut_points(words: list[dict], db: np.ndarray, duration: float) -> list[d
                          else quietest(db, max(0.0, w["s"] - 0.5), w["s"]))
         on = round(max(before, sound_edge(db, w["s"], w["s"] - LEAD, level + RISE)), 3)
         off = round(min(w["cut_after"], sound_edge(db, w["e"], w["e"] + TAIL, w["cut_db"] + RISE)), 3)
-        w["on"], w["off"] = min(on, off), off
+        w["on"], w["off"] = _trim_silent_edges(db, min(on, off), off)
     return words
 
 
@@ -400,18 +422,21 @@ LONG = 8.0  # seconds: a Chinese or Japanese sentence this long also ends at its
 
 
 def build_sentences(words: list[dict]) -> list[dict]:
-    sentences, cur = [], []
+    sentences = []
+    first = sentence_start = 0
     for k, w in enumerate(words):
-        cur.append(k)
         gap = words[k + 1]["s"] - w["e"] if k + 1 < len(words) else 0.0
         other = k + 1 < len(words) and words[k + 1].get("lang") != w.get("lang")  # a sentence keeps to one language
-        clause = w["w"].endswith(("，", "；")) and w["e"] - words[cur[0]]["s"] >= LONG  # Whisper runs Chinese on with commas
+        # A pause can subdivide a long sentence. Keep its existing punctuation boundaries.
+        clause = w["w"].endswith(("，", "；")) and w["e"] - words[sentence_start]["s"] >= LONG
         if re.search(r"[.?!。？！][\"')\]」”]*$", w["w"]) or gap > 1.2 or other or clause or k + 1 == len(words):
-            first, last = words[cur[0]], words[cur[-1]]
-            sentences.append({"i": len(sentences), "s": first["s"], "e": last["e"], "w0": cur[0], "w1": cur[-1],
-                              "text": join(words[j]["w"] for j in cur), "gap_after": round(gap, 2),
-                              **({"lang": w["lang"]} if w.get("lang") else {})})
-            cur = []
+            sentence_start = k+1
+        elif not w.get("pause_after"):
+            continue
+        sentences.append({"i": len(sentences), "s": words[first]["s"], "e": w["e"], "w0": first, "w1": k,
+                          "text": join(v["w"] for v in words[first:k+1]), "gap_after": round(gap, 2),
+                          **({"lang": w["lang"]} if w.get("lang") else {})})
+        first = k+1
     return sentences
 
 
@@ -427,8 +452,9 @@ def tag_shots(src: Path, shots: list[dict], hdr: str | None = None, cancel=None)
     times = [round((s["s"] + s["e"]) / 2, 2) for s in shots]
     with tempfile.TemporaryDirectory() as tmp:
         def grab(k: int):
-            capture([ffmpeg(), "-v", "error", "-ss", f"{times[k]:.2f}", "-i", str(src), "-frames:v", "1",
-                            "-vf", f"scale=640:-2{sdr(hdr)}", "-q:v", "3", f"{tmp}/{k:05d}.jpg"], cancel=cancel)
+            args, hold = held_frame(src, times[k])
+            capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1", "-vf", f"{hold},scale=640:-2{sdr(hdr)}",
+                     "-q:v", "3", f"{tmp}/{k:05d}.jpg"], cancel=cancel)
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(grab, range(len(times))))
         paths = [f"{tmp}/{k:05d}.jpg" for k in range(len(times))]
@@ -440,7 +466,8 @@ def tag_shots(src: Path, shots: list[dict], hdr: str | None = None, cancel=None)
     for q in paths:
         v = seen.get(q, {})
         out.append({"labels": [n.replace("_", " ") for n, _ in v.get("labels", [])],
-                    "text": " / ".join(v.get("text", []))[:240], "people": v.get("people", 0), "faces": v.get("faces", 0)})
+                    "text": " / ".join(v.get("text", []))[:240], "people": v.get("people", 0), "faces": v.get("faces", 0),
+                    **{key: v[key] for key in ("lower_third", "clear_caption_band") if key in v}})
     return out
 
 
@@ -547,8 +574,9 @@ def grayscale(path: Path, duration: float, hdr: str | None = None, cancel=None) 
     """Black-and-white picture: the mean colour saturation of eight frames across the video under 4%."""
     sats = []
     for k in range(8):
-        r = capture([ffmpeg(), "-v", "error", "-ss", f"{duration * (k + 0.5) / 8:.2f}", "-i", str(path), "-frames:v", "1",
-                            "-vf", f"scale=64:-2{sdr(hdr)},format=rgb24", "-f", "rawvideo", "-"], cancel=cancel)
+        args, hold = held_frame(path, duration * (k + 0.5) / 8)
+        r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1",
+                     "-vf", f"{hold},scale=64:-2{sdr(hdr)},format=rgb24", "-f", "rawvideo", "-"], cancel=cancel)
         px = np.frombuffer(r.stdout, np.uint8).reshape(-1, 3).astype(float)
         if len(px):
             hi, lo = px.max(axis=1), px.min(axis=1)
@@ -588,7 +616,9 @@ def detect_shots(path: Path, duration: float, hdr: str | None = None, cancel=Non
             watcher.join()
     if not scenes:
         return [{"i": 0, "s": 0.0, "e": round(duration, 3)}]
-    return [{"i": i, "s": round(a.get_seconds(), 3), "e": round(b.get_seconds(), 3)} for i, (a, b) in enumerate(scenes)]
+    # SceneDetect estimates the duration of the last frame on variable-rate footage.
+    return [{"i": i, "s": round(a.seconds, 3), "e": min(duration, round(b.seconds, 3))}
+            for i, (a, b) in enumerate(scenes) if a.seconds < duration]
 
 
 # --- the cloud vote ---
@@ -919,6 +949,36 @@ def lock(path: Path, on_wait=lambda: None, cancel=None):
         yield
 
 
+def _phrases(words, sentences, db):
+    count = phrasing.refine(words, sentences, db, HOP)
+    if count:
+        sentences = build_sentences(words)
+    return sentences, {"pause_breaks": count, "n_sentences": len(sentences)}
+
+
+def cached_phrases(src, report, cancel):
+    """Upgrade old transcripts once from local audio. Keep word keys, review fixes and cloud results."""
+    out = index_dir(src)
+    with lock(out / "build.lock", lambda: report(0, "waiting for another build of this video"), cancel):
+        meta = _read(out / "meta.json")
+        if not meta or meta.get("version") != VERSION or "pause_breaks" in meta:
+            return
+        sentences = _read(out / "sentences.json")
+        if not phrasing.needed(meta, sentences):
+            return
+        report(.1, "Finding pauses in long passages on this Mac")
+        words = _read(out / "words.json")
+        db = energy_db(load_audio(src, cancel))
+        sentences, stats = _phrases(words, sentences, db)
+        check_cancel(cancel)
+        if index_dir(src) != out:
+            raise ValueError("The recording changed while checking pauses. Reopen it and try again.")
+        if stats["pause_breaks"]:
+            _write(out / "words.json", words)
+            _write(out / "sentences.json", sentences)
+        _write(out / "meta.json", {**meta, **stats})
+
+
 def _reusable(old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
     return bool(old and old.get("version") == VERSION and names is None and use_cloud is None and other_langs is None
                 and old.get("speech", True) == speech and language in (None, old.get("language"))
@@ -948,6 +1008,10 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     glossary = feedback.glossary()  # spellings the user kept in review; used here only, never sent as hints
     old = _read(out / "meta.json")
     want_speech = (old.get("speech", True) if old else True) if speech is None else speech
+    if (want_speech and old and "pause_breaks" not in old
+            and _reusable(old, names, use_cloud, other_langs, want_speech, language)):
+        cached_phrases(src, report, cancel)
+        old = _read(out / "meta.json")
     if _reusable(old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
         return _measured(src, out, {**old, "reused": True}, report, cancel)
     cfg = cloud.config()
@@ -1030,11 +1094,11 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                 words = add_cut_points(words, db, dur)
             report(0.97, "finding and tagging shots")
             shots, measuring = shots_job.result()
-        sentences = build_sentences(words)
-        meta = {**info, "source": str(src), "version": VERSION, "framx": __version__,
+        sentences, breaks = _phrases(words, build_sentences(words), db)
+        meta = {**info, **breaks, "source": str(src), "version": VERSION, "framx": __version__,
                 "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": language or "en",
                 "language_detected": detected, "other_languages": languages, "speech": bool(want_speech),
-                "n_words": len(words), "n_sentences": len(sentences), "n_shots": len(shots),
+                "n_words": len(words), "n_shots": len(shots),
                 "tagged": sum("tags" in x for x in shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),
                 "unsure_words": sum(w.get("p", 1.0) < 0.3 and not w.get("src") for w in words),
@@ -1073,6 +1137,7 @@ def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
         words, more = correct_phrases(words, [n for n in spell if len(n.split()) > 1])
     meta = {**meta, "glossary": glossary, "name_fixes": meta["name_fixes"] + fixes + more}
     sentences = build_sentences(words)
+    meta["n_sentences"] = len(sentences)
     check_cancel(cancel)
     for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
         _write(out / f"{name}.json", obj)

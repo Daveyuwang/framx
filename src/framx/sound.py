@@ -26,6 +26,21 @@ CEILING = -1.0  # dBFS the mix may peak at
 LIMIT = 6.0     # dB the limiter may take off the loudest peaks to reach the loudness target
 
 
+def silent_track(path, *, cancel=None):
+    """A completely silent first audio stream. Uncertain or quiet still counts as sound."""
+    command = [ffmpeg(), "-hide_banner", "-nostdin", "-nostats", "-xerror", "-i", str(path),
+               "-map", "0:a:0", "-af", "astats=measure_perchannel=none:measure_overall=Peak_level+Number_of_samples",
+               "-map_metadata", "-1", "-f", "null", "-"]
+    result = capture(command, cancel=cancel)
+    if result.returncode:
+        return False
+    # Measure channels without downmixing. Summing opposite stereo channels
+    # could turn a real track into silence.
+    levels = re.findall(rb"^\[Parsed_astats_\S+ @ [^\]]+\] Peak level dB: (\S+)", result.stderr, re.M)
+    samples = re.findall(rb"^\[Parsed_astats_\S+ @ [^\]]+\] Number of samples: (\d+)", result.stderr, re.M)
+    return levels == [b"-inf"] and len(samples) == 1 and int(samples[0]) > 0
+
+
 def decode(path, start=0.0, seconds=None, speed=1.0, rate=RATE, channels=2, *, cancel=None) -> np.ndarray:
     """Samples of a file's sound as float32, shaped (n, channels). `seconds` counts in the file, before speed."""
     if not math.isfinite(speed) or speed <= 0:
@@ -42,7 +57,14 @@ def decode(path, start=0.0, seconds=None, speed=1.0, rate=RATE, channels=2, *, c
         af.append(f"atempo={s:.6f}")
     st = max(0.0, start)
     ss = f"{st:.4f}" if abs(st - round(st, 4)) < 1e-9 else f"{st:.6f}"
-    args = [ffmpeg(), "-v", "error", "-ss", ss] + (["-t", f"{seconds:.4f}"] if seconds is not None else []) \
+    # Input seeking at zero can skip an AAC priming packet and also trim the
+    # first 1024 samples. Decode through the beginning for very short seeks.
+    seek = ["-ss", ss] if st >= .25 else []
+    if st and not seek:
+        af[:0] = [f"atrim=start={ss}", "asetpts=PTS-STARTPTS"]
+        if seconds is not None:
+            seconds += st
+    args = [ffmpeg(), "-v", "error", *seek] + (["-t", f"{seconds:.6f}"] if seconds is not None else []) \
         + ["-i", p, "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
         + ["-ac", str(channels), "-ar", str(rate), "-f", "f32le", "-"]
     r = capture(args, cancel=cancel)
@@ -282,6 +304,35 @@ def plays(n: dict) -> dict:
                         play = min(play, max(to_out, take + click))
         out[run[0]] = play
     return out
+
+
+def original_aac(n, *, cancel=None):
+    """A whole, unaltered AAC run may span several shots with different framing."""
+    if (n["loudness"] is not None or n["fade_in"] or n["fade_out"] or n["audio"]
+            or len(timeline.sound_runs(n)) != 1
+            or any(c.get("j_cut") or c.get("l_cut") or c.get("link") for c in n["video"])
+            or any(a["out"] != b["in"] for a, b in zip(n["video"], n["video"][1:]))
+            or any(o["kind"] != "text" for o in n["overlays"])):
+        return None
+    clip = n["video"][0]
+    if (clip["kind"] != "clip" or clip["mute"] or clip["gain"] or clip["in"] or clip["speed"] != 1
+            or clip["reverse"]):
+        return None
+    from .media import probe
+    src = Path(clip["source"])
+    if src.suffix.lower() not in (".mp4", ".m4v", ".mov"):
+        return None
+    info = probe(src, cancel=cancel)
+    if n["video"][-1]["out"] != info["duration"] or ", aac " not in info["format"]:
+        return None
+    # Measure the actual signal and keep the editor's waveform. Do not substitute
+    # a mix with fades at the boundaries for a stream that will be copied.
+    samples = decode(src, cancel=cancel)
+    loud, peak = measure(samples, cancel=cancel)
+    wave = envelope(samples, 0, round(n["duration"] * RATE))
+    return src, {"ducked": 0., "voices": None, "tracks": [], "target": None, "change": 0.,
+                 "loudness": loud, "peak": peak, "held_back": 0., "limited": 0.,
+                 "waves": {"clips": [int(v) for v in (wave * 255).clip(0, 255)], "audio": []}}
 
 
 def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:

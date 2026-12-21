@@ -110,7 +110,14 @@ def state(out: str) -> dict:
     alt_probed: dict = {}
     pic_probed: dict[str, list[int] | None] = {}
     indexes, clips = {}, []
-    fps_val = float(timeline.rate(n))
+    rate = timeline.rate(n)
+    fps_val = float(rate)
+    subtitles = []
+    for row in req.get("subtitles") or []:
+        start, end = float(row["start"]), float(row["end"])
+        first, stop = render.subtitle_frames(start, end, rate)
+        subtitles.append({"start": start, "end": end, "text": str(row["text"]),
+                          "frame": first if first < min(n["frames"], stop) else None})
     tl_fit = req.get("fit") or "crop"
     tl_focus = req.get("focus")
 
@@ -156,6 +163,10 @@ def state(out: str) -> dict:
         clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "at", "title", "j_cut", "l_cut") if key in c},
                     split=timeline.split(c),  # two crops the agent placed, which the app's crop controls would replace
                     made=clip["source"] and made_note(clip["source"]))  # where the file came from, from its .made.json
+        if c.get("motion"):
+            clip.update(motion=dict(c["motion"]), background=c["background"])
+        if c.get("filters"):
+            clip["filtered"] = True
         if pic := clip_picture(c):
             clip["picture"] = pic
         if c.get("zoom") is not None:
@@ -176,6 +187,8 @@ def state(out: str) -> dict:
                             words=word_range(idx.words, span[0] - CONTEXT, span[1] + CONTEXT + 1))
         raw_c = req_video[k] if k < len(req_video) and isinstance(req_video[k], dict) else None
         if raw_c:
+            if "region" in raw_c:
+                clip["region"] = raw_c["region"]
             if raw_c.get("fit") and raw_c["fit"] != tl_fit and not c.get("camera"):
                 clip["own_fit"] = raw_c["fit"]
             if raw_c.get("focus") not in (None, "auto") and raw_c["focus"] != tl_focus and not c.get("camera") and not clip["split"]:
@@ -239,8 +252,11 @@ def state(out: str) -> dict:
         info = index(first["source"]) if first and not first.get("sequence") else None
         dimensions = info.meta if info else (first or {}).get("sequence")
     overlays = []
+    req_overlays = req.get("overlays") or []
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in ("kind", "start", "end") if key in o}}
+        if o.get("move"):
+            ov["moving"] = True
         if o["kind"] == "text":
             ov.update(text=o["text"], position=o["position"])
         elif o["kind"] == "waveform":
@@ -248,6 +264,8 @@ def state(out: str) -> dict:
         else:
             ov.update(name=Path(o["path"]).name, path=o["path"], box=o["box"], still=o["still"],
                       blend=o.get("blend", "normal"))
+            if k < len(req_overlays) and "region" in req_overlays[k]:
+                ov["region"] = req_overlays[k]["region"]
             if note := made_note(o["path"]):
                 ov["made"] = note
             if shot := shot_map.get(f"overlay {k + 1}"):
@@ -262,6 +280,8 @@ def state(out: str) -> dict:
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "fps": fps_val, "frames": int(n.get("frames", 0)),
             **({"story": story_beats} if story_beats else {}),
+            **({"compared_to": Path(rec["revision"]["base"]["output"]).name}
+               if rec.get("revision") and not rec.get("outside") else {}),
             "caption_file": own and {"name": Path(own["path"]).name, "captions": len(own["captions"])},
             # changes made outside framx and adopted, which a render here leaves out; or one not adopted yet
             "outside": rec.get("outside") or [], "changed": bool(changed := render.changed_after(Path(out).expanduser().resolve())),
@@ -274,6 +294,7 @@ def state(out: str) -> dict:
                          "caption_highlight_default": render.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": overlays,
+            "subtitles": subtitles,
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
                          "size": h["size"], "clips": h["clips"], "outside": h.get("outside") or []}
@@ -355,8 +376,8 @@ def _cameras(rec: dict, video: list[dict], origins: list[dict]):
                     u = ((c["out"] - base["at"]) if c["reverse"] else (base["at"] - c["in"])) / c["speed"]
                     held = timeline.camera_point(c, u * fps, n["size"])
                     base["camera"] = {"from": held, "to": held}
-                    if req["video"][int(near["i"])].get("filters"):
-                        base["filters"] = req["video"][int(near["i"])]["filters"]
+                    source = req["video"][int(near["i"])]
+                    base.update({key: source[key] for key in ("filters", "region") if source.get(key)})
                     break
             continue
         c = n["video"][int(row["i"])]
@@ -497,7 +518,7 @@ def _splits(rec: dict, tl: dict, origins: list[dict]):
 
 def _is_simple_speech(video: list[dict]) -> bool:
     speech = [c for c in video if c.get("source") and "at" not in c]
-    card = video[-1] if video and "title" in video[-1] else None
+    card = video[-1] if video and "title" in video[-1] and not video[-1].get("motion") else None
     return (bool(speech) and len({c["source"] for c in speech}) == 1
             and len(speech) == len(video) - bool(card)
             and all(c.get("speed", 1) == 1 and not c.get("reverse") and not c.get("transition") for c in speech)
@@ -530,6 +551,12 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             base["title"] = [x.strip() for x in c["title"] if x.strip()]
             if not base["title"]:
                 continue
+        if "motion" in c:
+            if "title" not in base:
+                raise ValueError("Motion belongs to a title card.")
+            from . import kinetic
+            bg = c.get("background", base.get("background", kinetic.BACKGROUND))
+            base.update(motion=kinetic.design(c["motion"], bg, "Title"), background=bg)
         if c.get("duration") is not None:
             base["duration"] = float(c["duration"])
         if c.get("speed") is not None and (base.get("source") or base.get("sequence")) and "at" not in base:
@@ -669,6 +696,10 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             if "duck" in a:  # the page sets how far it comes up between the voices; the timing stays as it was
                 base["duck"] = {**(base["duck"] if isinstance(base.get("duck"), dict) else {}), "by": float(a["duck"])} if a["duck"] else None
             tl["audio"].append(base)
+    if body.get("subtitles") is not None:
+        if not isinstance(body["subtitles"], list):
+            raise ValueError("Subtitles must be a list of timed lines.")
+        tl["subtitles"] = body["subtitles"]
     if body.get("overlays") is not None:
         keys = ("text", "start", "end", "position", "box", "blend")
         tl["overlays"] = [{**req["overlays"][int(o["i"])], **{k: o[k] for k in keys if o.get(k) is not None}} if o.get("i") is not None

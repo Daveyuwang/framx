@@ -40,7 +40,7 @@ async function test(browser, origin) {
         await img.scrollIntoViewIfNeeded();
         await img.evaluate(el => el.decode());
         assert.ok(await img.evaluate(el => el.alt && el.naturalWidth === +el.getAttribute("width")
-          && el.naturalHeight === +el.getAttribute("height") && el.currentSrc === el.closest("a").href));
+          && el.naturalHeight === +el.getAttribute("height") && el.currentSrc === el.closest("a").href), url);
       }
       for (const width of [1440,1024,768,390,320]) {
         await page.setViewportSize({width,height:810});
@@ -60,16 +60,16 @@ async function test(browser, origin) {
   const dimensions = await thumbnail.boundingBox();
   await thumbnail.tap({position:{x:Math.floor(dimensions.width*0.92), y:50}});
   await viewer.waitFor();
-  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor-light.png"));
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/shots-light.png"));
   const viewport = viewer.locator(".viewport");
   assert.ok(await viewport.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollLeft > 0.8 * (el.scrollWidth - el.clientWidth)));
   await page.locator("#zoom").tap();
   assert.ok(await viewport.evaluate(el => el.scrollWidth === el.clientWidth));
   await viewer.locator(".close").tap();
   await page.locator("#theme").tap();
-  await page.waitForFunction(() => document.querySelector(".screen img").currentSrc.endsWith("/editor.png"));
+  await page.waitForFunction(() => document.querySelector(".screen img").currentSrc.endsWith("/shots.png"));
   await screen.press("Enter");
-  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor.png"));
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/shots.png"));
   await page.keyboard.press("Escape");
   assert.ok(await screen.evaluate(el => el === document.activeElement));
   await page.locator("#theme").tap();

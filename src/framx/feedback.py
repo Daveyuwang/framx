@@ -40,6 +40,14 @@ def data_dir() -> Path:
     if DATA != _INITIAL_DATA:
         return Path(DATA)
     return Path(os.environ.get("FRAMX_DATA") or Path.home() / "Library" / "Application Support" / "framx")
+
+
+def library_overrides() -> dict[str, str]:
+    """Carry an explicitly chosen library into another process, even from a different working directory."""
+    return {key: str(folder.absolute()) for key, folder in (("FRAMX_DATA", data_dir()), ("FRAMX_CACHE", edit.cache_dir()))
+            if os.environ.get(key)}
+
+
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
 TASTE = ("caption_style", "reframe", "duck", "music_fade", "snap")  # recorded since these were learned
 DEFAULTABLE = ("size", "fit", "captions", "caption_style")  # render takes these from the profile when the agent leaves them out
@@ -104,7 +112,7 @@ def show(field: str, v) -> str:
     if field == "captions":
         return "on" if v else "off"
     if field == "fit":
-        return {"pad": "bars", "blur": "blurred fill"}.get(v, "crop")
+        return {"pad": "bars", "blur": "blurred fill", "auto": "fit each shot"}.get(v, "crop")
     if field == "focus":
         return "follows the subject" if v == "follow" else f"x {v[0]:.2f}, y {v[1]:.2f}"
     if field == "end_card":
@@ -815,7 +823,7 @@ def _valid_size(v) -> bool:
 
 CHECKS = {  # what each typed default takes, for an agent that sets one
     "size": _valid_size,
-    "fit": lambda v: v in ("crop", "pad", "blur"), "captions": lambda v: isinstance(v, bool),
+    "fit": lambda v: v in ("crop", "pad", "blur", "auto"), "captions": lambda v: isinstance(v, bool),
     "caption_style": _valid_caption_style, "card": lambda v: isinstance(v, bool),
     "music": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 40,
     "reframe": lambda v: v in ("follow", "still"),
@@ -1003,7 +1011,7 @@ def display_defaults(prof: dict | None = None) -> list[dict]:
             text = f"Captions {'on' if v else 'off'}"
         elif field == "fit":
             text = {"crop": "Crop to fill the frame", "pad": "Fit the full picture with bars",
-                    "blur": "Fill the edges with a blurred background"}.get(v, "Fit the picture to the frame")
+                    "blur": "Fill the edges with a blurred background", "auto": "Fit each shot automatically"}.get(v, "Fit the picture to the frame")
         elif field == "size":
             text = f"Shape {RATIO[v]}, {v}" if v in RATIO else f"Shape {v}"
         elif field == "card":

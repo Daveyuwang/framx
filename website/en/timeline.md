@@ -28,6 +28,21 @@ framx timeline edit.json card.mp4
 
 The first command reports the timing. The second writes 60 frames to `card.mp4`. For MCP, pass the JSON object as `timeline` to `render`.
 
+## Create a motion title {#motion}
+
+Replace the first item in `video` with this object. Use the same render command with a new output name. Pick a solid colour and keep the headline short.
+
+```json
+{
+  "title": ["Sound in orbit"],
+  "duration": 3,
+  "background": "#111214",
+  "motion": {"style": "orbit", "label": "MONO / 01", "accent": "#FF602D"}
+}
+```
+
+Use `orbit` for turning rings, `wave` for a field of moving lines, or `stack` for rotating layers. The layout adapts to the output shape. Edit the title in **Shots**. Project export includes ProRes clips with the design settings in OTIO.
+
 ## Read the two clocks {#time}
 
 | Field | Time base |
@@ -56,6 +71,8 @@ Replace the source path with a real recording at least 70 seconds long. This exa
   ]
 }
 ```
+
+To place a picture precisely, `region` selects a part of its source. The overlay’s `box` places it on the output. Both use `[left, top, width, height]` as fractions from the top left. A clip can also use `region`. Filters apply before this crop. Preview the result at the intended size.
 
 ## Mix speech and music {#audio}
 

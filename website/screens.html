@@ -4,8 +4,8 @@
   <figure class="screen screen-{{ name }}">
     <a href="{{ src }}">
       <picture>
-        {% if name == 'editor' %}
-        <source media="(prefers-color-scheme: light)" srcset="{{ prefix }}assets/editor-light.png">
+        {% if name in ('editor', 'shots') %}
+        <source data-light media="(prefers-color-scheme: light)" srcset="{{ prefix }}assets/{{ name }}-light.png">
         {% endif %}
         <img src="{{ src }}" alt="{{ alt }}" width="{{ size[0] }}" height="{{ size[1] }}"
              {% if home %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>

@@ -167,15 +167,57 @@ def video_input(path, info: dict) -> list[str]:
     return [*decoder, "-i", str(path)]
 
 
-@functools.lru_cache(maxsize=128)
-def first_video_pts(path, seek, decoder, revision):
-    """Source timestamp and time base of the first frame an accurate input seek actually delivers."""
-    r = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-copyts", "-ss", seek,
-                        *video_input(path, {"alpha_decoder": decoder}), "-map", "0:v:0", "-vf", "showinfo=checksum=0",
-                        "-frames:v", "1", "-an", "-f", "null", "-"], capture_output=True, text=True)
-    base = re.search(r"config in time_base: (\d+/\d+)", r.stderr)
-    frame = re.search(r"\bn:\s*0 pts:\s*(-?\d+)", r.stderr)
-    return (int(frame[1]), base[1]) if not r.returncode and base and frame else None
+@functools.lru_cache(maxsize=512)
+def _preroll(path, second, revision):
+    """Seek before the picture on screen. A keyframe can decode *before* a long hold and display after it."""
+    step = 1
+    while second > 0:
+        # Inspect just the first packet without decoding the GOP. framecrc columns start with stream, DTS, PTS.
+        r = subprocess.run([ffmpeg(), "-v", "error", "-ss", str(second), "-noaccurate_seek", "-i", path,
+                            "-map", "0:v:0", "-c:v", "copy", "-frames:v", "1", "-f", "framecrc", "-"],
+                           capture_output=True, text=True)
+        pts = re.search(r"^0,\s*-?\d+,\s*(-?\d+),", r.stdout, re.M)
+        if not r.returncode and pts and int(pts[1]) <= 0:
+            return second
+        second -= step
+        step *= 4
+    return 0
+
+
+def _picture_clock(path, at, info, near=None):
+    path = str(path)
+    second = int(near if near is not None else at)
+    seek = _preroll(path, second, Path(path).stat().st_ctime_ns) if second > 0 else 0
+    args = (["-ss", str(seek), "-noaccurate_seek"] if seek else []) + video_input(path, info or {})
+    return args, f"PTS-round(({at - seek:.9f})/TB)"
+
+
+def picture_input(path, at, info=None, *, near=None, speed=1):
+    """Read the picture visible at the in point. Seeking directly to the next frame can skip a long hold.
+
+    Retain preroll at zero until fps selects the last such picture. A preview can seek later, keeping
+    timestamps relative to the same in point as the full cut.
+    """
+    args, pts = _picture_clock(path, at, info, near)
+    scale = f"/{speed:g}" if speed != 1 else ""
+    return args, f"setpts='max(0,{pts}){scale}'"
+
+
+def sampled_pictures(path, start, duration, rate, info=None):
+    """Timed frames for motion, subject tracking and search on the same clock as the render."""
+    args, clock = picture_input(path, start, info)
+    return args, f"{clock},fps={rate}:start_time=0,trim=duration={duration:.9f}"
+
+
+def held_frame(path, at, info=None, *, max_tail=None):
+    """Read the frame displayed at a given time. Search can limit how far to extend an audio-only tail."""
+    if max_tail is None:
+        args, clock = picture_input(path, at, info)
+        clock += ",tpad=stop_mode=clone:stop=1"
+    else:
+        args, pts = _picture_clock(path, at, info)
+        clock = f"tpad=stop_mode=clone:stop_duration={max_tail:g},setpts={pts}"
+    return args, f"{clock},fps=1:start_time=0:round=up:eof_action=pass,trim=end_frame=1"
 
 
 def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[int, int]:
@@ -295,8 +337,28 @@ def check_region(region) -> tuple[float, float, float, float]:
     return x, y, w, h
 
 
+def output_frame(path, frame, fps, width, height, hdr, *, gray=False, cancel=None):
+    """Decode the exact zero-based tick on a constant output clock, even next to a fractional-rate cut."""
+    from fractions import Fraction
+    rate = Fraction(fps)
+    start = max(0, float((frame-2) / rate))
+    filters = f"select='eq(round(t*{rate}),{frame})',scale={width}:{height}" + sdr(hdr)
+    r = capture([ffmpeg(), "-v", "error", "-nostdin", "-copyts", "-ss", f"{start:.9f}",
+                 "-t", f"{float(5 / rate):.9f}", "-i", str(path), "-map", "0:V:0", "-frames:v", "1",
+                 "-vf", filters, "-pix_fmt", "gray" if gray else "rgb24", "-f", "rawvideo", "-"], cancel=cancel)
+    if r.returncode or len(r.stdout) != width*height*(1 if gray else 3):
+        raise RuntimeError(f"Could not read output frame {frame} of {Path(path).name}.")
+    shape = (height, width) if gray else (height, width, 3)
+    return np.frombuffer(r.stdout, np.uint8).reshape(shape)
+
+
+def frame_time(t):
+    """Keep hundredths for ordinary labels and all significant subframe digits at a cut."""
+    return f"{t:.2f}" if round(t, 2) == t else f"{t:.9f}".rstrip("0").rstrip(".")
+
+
 def frames(path, times: list[float], width: int = 640, grid: bool | str = False,
-           region=None) -> list[tuple[float, bytes]]:
+           region=None, *, cancel=None) -> list[tuple[float, bytes]]:
     """(time, JPEG) pictures of a video at the given times (at most 12), `width` pixels wide. Near the end,
     where the picture can stop before the sound does, the last picture before the time. grid: True draws
     the grid, a name from ZONES draws it with that platform's safe zone. region: only that part of the picture,
@@ -328,15 +390,13 @@ def frames(path, times: list[float], width: int = 640, grid: bool | str = False,
     lines = grid_filters(width, grid if isinstance(grid, str) else None, region or (0, 0, 1, 1)) if grid else ""
     out = []
     for t in times:
-        for seek in (t, t - 0.5, t - 2.0):
-            r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", p, "-frames:v", "1",
-                                "-vf", f"{size}{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
-                               capture_output=True)
-            if not r.returncode and r.stdout:
-                out.append((round(max(0.0, seek), 2), r.stdout))
-                break
-        else:
+        args, hold = held_frame(p, t, info)
+        r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1",
+                     "-vf", f"{hold},{size}{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
+                    cancel=cancel)
+        if r.returncode or not r.stdout:
             raise RuntimeError(f"ffmpeg could not read the picture at {t:.2f} s: {r.stderr.decode(errors='replace')[-300:]}")
+        out.append((t, r.stdout))
     return out
 
 
@@ -348,11 +408,11 @@ def sheet(path, marks: list[tuple[float, str]], cols=5) -> bytes:
     return grid([(path, t, label) for t, label in marks], cols)
 
 
-def grid(cells: list[tuple[str, float, str]], cols=3, cancel=None) -> bytes:
+def grid(cells: list[tuple[str, float, str]], cols=3, cancel=None, *, row_height=None) -> bytes:
     """One JPEG of moments of one or more videos, (path, time, label) each, in rows of `cols` in reading order, each
     with its label. Tiles are 320 pixels wide for landscape and 180 for portrait, at the videos' shape when they
     share one; otherwise each picture is letterboxed into 320x180 (180x320 when every video is portrait). At most 20
-    cells."""
+    cells. With row_height, put labels above the image and make room for vertical versions."""
     if not 1 <= len(cells) <= 20:
         raise ValueError("give 1 to 20 cells")
     infos = {path: probe(path, cancel=cancel) for path in dict.fromkeys(path for path, _, _ in cells)}
@@ -362,24 +422,31 @@ def grid(cells: list[tuple[str, float, str]], cols=3, cancel=None) -> bytes:
     w, one = 180 if tall else 320, len({round(i["width"] / i["height"], 2) for i in infos.values()}) == 1
     first = next(iter(infos.values()))
     h = round(w * first["height"] / first["width"] / 2) * 2 if one else (320 if tall else 180)
-    for backoff in (0.05, 0.5, 2.0):
-        args, parts = [ffmpeg(), "-v", "error", "-nostdin"], []
-        for i, (path, t, label) in enumerate(cells):
-            info = infos[path]
-            args += ["-ss", f"{max(0.0, min(t, info['duration'] - backoff)):.3f}", "-i", str(Path(path).expanduser().resolve())]
-            text = label.replace("\\", "").replace("'", "").replace(":", "\\:").replace("%", "")
-            fit = f"scale={w}:{h}{sdr(info['hdr'])}" if one else (
-                f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2{sdr(info['hdr'])},"
-                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
-            parts.append(f"[{i}:v:0]setpts=PTS-STARTPTS,{fit},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
-                         f"fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4:x=5:y=5[t{i}]")
-        if len(cells) > 1:
-            layout = "|".join(f"{(i % cols) * w}_{(i // cols) * h}" for i in range(len(cells)))
-            parts.append("".join(f"[t{i}]" for i in range(len(cells))) + f"xstack=inputs={len(cells)}:layout={layout}:fill=black[o]")
-        r = capture(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(cells) > 1 else "[t0]", "-frames:v", "1",
-                            "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], cancel=cancel)
-        if not r.returncode and r.stdout:
-            return r.stdout
+    if row_height:
+        # Keep the frame intact. A label over the picture can hide a logo or a subtitle.
+        aspect = max(i["width"] / i["height"] for i in infos.values())
+        w, h, one = min(480, max(180, round(row_height * aspect / 2) * 2)), row_height, False
+    args, parts = [ffmpeg(), "-v", "error", "-nostdin"], []
+    for i, (path, t, label) in enumerate(cells):
+        info = infos[path]
+        inputs, hold = held_frame(Path(path).expanduser().resolve(), min(t, info["duration"]), info)
+        args.extend(inputs)
+        text = label.replace("\\", "").replace("'", "").replace(":", "\\:").replace("%", "")
+        fit = f"scale={w}:{h}{sdr(info['hdr'])}" if one else (
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2{sdr(info['hdr'])},"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
+        if row_height:
+            fit += f",pad={w}:{h+28}:0:28:color=0x131416"
+        parts.append(f"[{i}:v:0]{hold},{fit},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
+                     f"fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4:x=5:y=5[t{i}]")
+    if len(cells) > 1:
+        stride = h+28 if row_height else h
+        layout = "|".join(f"{(i % cols) * w}_{(i // cols) * stride}" for i in range(len(cells)))
+        parts.append("".join(f"[t{i}]" for i in range(len(cells))) + f"xstack=inputs={len(cells)}:layout={layout}:fill=black[o]")
+    r = capture(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(cells) > 1 else "[t0]", "-frames:v", "1",
+                        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], cancel=cancel)
+    if not r.returncode and r.stdout:
+        return r.stdout
     raise RuntimeError(f"ffmpeg could not draw the sheet: {r.stderr.decode(errors='replace')[-300:]}")
 
 

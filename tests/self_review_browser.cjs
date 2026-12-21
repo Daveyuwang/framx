@@ -29,7 +29,8 @@ def answer(meta, text, schema, image, cancel, timeout):
     return dict(move="time", target="t1", frame=12, values=[2,3],
                 reason="The title gives the name away before the reveal."), dict(seconds=1)
 
-with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", return_value=[]), \
+with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", return_value=[
+        dict(id=k, name=v, ready=True) for k,v in runs.NAMES.items()]), \
         patch.object(review_agent,"ask",answer), patch.object(self_review.secrets,"choice",return_value="B"):
     os.environ.update(FRAMX_CACHE=folder+"/cache", FRAMX_DATA=folder+"/data", FRAMX_NO_BROWSER="1")
     src = make_video(Path(folder)/"scene.mp4",duration=4,size="640x360",fps=24)

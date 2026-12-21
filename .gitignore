@@ -1,3 +1,5 @@
+.DS_Store
+/.plans/
 __pycache__/
 .venv/
 dist/
@@ -9,3 +11,6 @@ eval/runs/
 
 # Local showcase renders and machine-specific timelines
 /showcase/milestone-2/
+
+# The small, offline starter project shipped with the app
+!src/framx/sample/mono.mp4

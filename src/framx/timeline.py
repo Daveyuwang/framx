@@ -14,7 +14,7 @@ A video clip is one of
     {"image": file, "duration": s}              a still
     {"color": "#101014", "duration": s}         a plain colour
     {"title": [lines], "duration": s}           a title card; background "blur" (the frame before it) or a colour
-and may carry fit ("crop", "pad", "blur"), focus [x, y] (or two points [[x, y], [x, y]]: two crops of the
+and may carry fit ("crop", "pad", "blur", "auto"), focus [x, y] (or two points [[x, y], [x, y]]: two crops of the
 picture, stacked in a tall or square frame and side by side in a wide one), background ("#RRGGBB", "blur" or
 a picture file: what fills the frame around a picture that does not fill it), zoom [from, to], look
 {brightness, contrast, saturation, gamma}, filters (ffmpeg video filters for this clip) and transition
@@ -30,13 +30,13 @@ import shlex
 from fractions import Fraction
 from pathlib import Path
 
-from . import records, sequence
+from . import kinetic, records, sequence
 from .media import filtered_size, font as measured_font, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
                "circleclose", "radial", "zoomin", "pixelize", "grain")
-FITS = ("crop", "pad", "blur")
+FITS = ("crop", "pad", "blur", "auto")
 IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif")
 DUCK = {"by": 12.0, "attack": 0.15, "release": 0.6}
 LOUDNESS = -14.0  # LUFS, what YouTube, TikTok and Spotify play back at
@@ -49,9 +49,9 @@ SPLIT_MAX = 5.0  # seconds a j_cut or l_cut may overhang its neighbour
 STORY_MAX = 80
 STORY_BEATS_MAX = 12
 SLOT_KEYS = ("transition", "mute", "gain", "j_cut", "l_cut")
-ALT_COMMON = ("fit", "focus", "zoom", "camera", "look", "filters", "background", "story")
+ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "filters", "region", "background", "story")
 ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse", "at", "duration",
-                          "image", "sequence", "title", "color", "colour"))
+                          "image", "sequence", "title", "color", "colour", "motion"))
 SEQUENCE_KEYS = frozenset(("pattern", "start_number", "count", "fps"))
 
 
@@ -144,7 +144,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
         raise ValueError(f"{what}: unknown key{'' if len(unknown) == 1 else 's'} {names}; "
                          "an alternative takes one picture form (source/in/out, source/at/duration, image/duration, "
                          "sequence, title/duration or color/duration) plus optional fit, focus, zoom, camera, look, "
-                         "filters, background and story")
+                         "filters, region, background and story")
 
     has_source, has_image, has_seq, has_title = "source" in alt, "image" in alt, "sequence" in alt, "title" in alt
     has_color = "color" in alt or "colour" in alt
@@ -259,6 +259,10 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
         if "duration" in alt:
             num(alt["duration"], f"{what} duration", 0.04, 600)
 
+    if "motion" in alt:
+        if kind != "title":
+            raise ValueError(f"{what}: motion belongs to a title card.")
+        kinetic.design(alt["motion"], alt.get("background", kinetic.BACKGROUND), what)
     if alt.get("story") is not None:
         _story_text(alt["story"], f"{what}: story")
     if alt.get("fit") is not None and alt["fit"] not in FITS:
@@ -303,8 +307,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
             raise ValueError(f"{what}: look takes brightness, contrast, saturation and gamma, not {', '.join(sorted(bad))}")
         for k, v in look.items():
             num(v, f"{what} look {k}")
-    if alt.get("filters") is not None and not isinstance(alt["filters"], str):
-        raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
+    _picture_filters(alt, what)
     if alt.get("background") is not None:
         bg = alt["background"]
         if kind == "title":
@@ -510,6 +513,9 @@ def caption_style(v, frame: tuple[int, int] | None = None) -> dict | None:
             raise ValueError(f"caption_style size: {size:g} is outside 0.5 to 2 (1 is framx's default size)")
         out["size"] = round(min(2.0, max(0.5, size)), 3) if size > 0.15 or frame else size
     if v.get("position") is not None:
+        if isinstance(v["position"], (list, tuple)):
+            raise ValueError('caption_style position needs a single bottom edge from 0.1 to 0.98, '
+                             'e.g. {"position":0.73}. Use area for horizontal limits.')
         out["position"] = num(v["position"], "caption_style position", 0.1, 0.98)
     for key in ("background", "color"):
         if v.get(key):
@@ -554,7 +560,9 @@ def subtitles(v, duration: float) -> list:
         if not a < b:
             raise ValueError(f"{what}: end {b:g} must come after start {a:g}")
         if a < duration:
-            out.append([round(a, 3), round(min(b, duration), 3), " ".join(str(x["text"]).split())])
+            # A line break sets the reading order, a blank line would end a cue in SRT.
+            text = "\n".join(" ".join(line.split()) for line in str(x["text"]).splitlines() if line.strip())
+            out.append([round(a, 3), round(min(b, duration), 3), text])
     return sorted(out)
 
 
@@ -726,11 +734,156 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
     return tl
 
 
+def check_edit_fields(request):
+    """Check new instructions before encoding. Old saved records may carry legacy metadata."""
+    from difflib import get_close_matches
+
+    def check(item, allowed, where):
+        if not isinstance(item, dict):
+            raise ValueError(f"{where} needs an object.")
+        for key in item:
+            if key not in allowed:
+                close = get_close_matches(str(key), sorted(allowed), n=1, cutoff=.7)
+                hint = f"Did you mean {close[0]}?" if close else f"Use fields from {', '.join(sorted(allowed))}."
+                raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
+
+    check(request, {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
+                    "filters", "loudness", "fade_in", "fade_out", "purpose", "story", "length", "captions",
+                    "caption_file", "caption_style", "subtitles"}, "timeline")
+    for track in ("video", "overlays", "audio"):
+        items = request.get(track)
+        if items is None:
+            continue
+        if not isinstance(items, list):
+            raise ValueError(f"timeline.{track} needs an array of objects.")
+        for i, item in enumerate(items):
+            where = f"{track}[{i}]"
+            if not isinstance(item, dict):
+                raise ValueError(f"{where} needs an object.")
+            if track == "video":
+                check(item, ALT_ALL_KEYS.union(SLOT_KEYS, {"alternative"}), where)
+                if isinstance(item.get("transition"), dict):
+                    check(item["transition"], {"type", "duration"}, where + ".transition")
+            elif track == "audio":
+                check(item, {"source", "role", "start", "end", "in", "speed", "loop", "gain", "duck", "under",
+                             "fade_in", "fade_out", "filters", "pin"}, where)
+            else:
+                common = {"start", "end", "fade", "opacity"}
+                if "text" in item:
+                    keys = {"text", "position", "size", "font_size", "color", "background", "bold", "last", "panel"}
+                elif "waveform" in item:
+                    keys = {"waveform", "color", "box"}
+                else:
+                    keys = {"source", "image", "sequence", "in", "gain", "mute", "loop", "speed", "box",
+                            "region", "fit", "blend", "above_captions", "filters", "margin_credit"}
+                check(item, common | keys, where)
+
+
+def check_area(box, name):
+    """Framing controls use fractions of the picture, with at least one percent per edge."""
+    if (not isinstance(box, list) or len(box) != 4 or not all(type(v) in (float, int) and 0 <= v <= 1 for v in box)
+            or min(box[2:]) < .01 or box[0]+box[2] > 1.000001 or box[1]+box[3] > 1.000001):
+        raise ValueError(f"{name} needs [left, top, width, height] inside the frame, in fractions from 0 to 1.")
+
+
+def _picture_filters(item, what):
+    filters = item.get("filters")
+    if filters is not None and not isinstance(filters, str):
+        raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
+    if "region" not in item:
+        return filters
+    if not any(k in item for k in ("source", "image", "sequence")) or "text" in item or "waveform" in item:
+        raise ValueError(f"{what}: region needs a source picture, video or sequence.")
+    check_area(item["region"], f"{what} region")
+    x, y, w, h = item["region"]
+    # Keep the crop editable in the request. Lower to a filter just once, after
+    # any user-supplied filters and before fit, camera windows or overlay placement.
+    crop = f"crop=iw*{w:.8f}:ih*{h:.8f}:iw*{x:.8f}:ih*{y:.8f}"
+    return f"{filters},{crop}" if filters else crop
+
+
+def loop_pass(info, start):
+    """Whole pictures per loop and the rate that fits exactly between the in point and the end."""
+    seconds = Fraction(str(info["duration"])) - Fraction(str(start))
+    count = max(1, round(seconds * (info["fps"] or 30)))
+    return count, (count / seconds).limit_denominator(1_000_000)
+
+
+TEXT_POSITIONS = ("top", "center", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")
+
+
+def _text_colour(value, name):
+    if isinstance(value, str) and value.strip().isalpha():
+        from PIL import ImageColor
+        key = value.strip().lower()
+        if key in ImageColor.colormap:
+            return "#%02X%02X%02X" % ImageColor.getrgb(key)
+    return colour(value, name)
+
+
+def _text_size(o, what, edge):
+    if "font_size" in o and "size" in o:
+        raise ValueError(f"{what}: use size or font_size, not both.")
+    size = num(o.get("font_size", o.get("size", .06)), f"{what} size")
+    # Pixel requests become relative once so variants keep the same visual hierarchy.
+    if size >= 4:
+        size /= edge
+    if not .01 <= size <= .4:
+        raise ValueError(f"{what}: use 0.01 to 0.4 of the short edge, or pixels from "
+                         f"{max(4, edge * .01):g} to {edge * .4:g}.")
+    return size
+
+
+def text_fields(request):
+    """Authored words with the saved position, before normalization or subtitle sorting."""
+    for track in ("subtitles", "overlays"):
+        for i, row in enumerate(request.get(track) or []):
+            if isinstance(row.get("text"), str):
+                yield track, i, f"/{track}/{i}/text", row["text"]
+    for i, row in enumerate(request.get("video") or []):
+        title = row.get("title")
+        if isinstance(title, str):
+            yield "video", i, f"/video/{i}/title", title
+        elif isinstance(title, list):
+            for j, line in enumerate(title):
+                if isinstance(line, str):
+                    yield "video", i, f"/video/{i}/title/{j}", line
+        motion = row.get("motion")
+        if isinstance(motion, dict) and isinstance(motion.get("label"), str):
+            yield "video", i, f"/video/{i}/motion/label", motion["label"]
+
+
+def saved_text(request, n):
+    """Keep short forms editable in the app and in subsequent revisions."""
+    items = request.get("overlays") or []
+    changed = {}
+    for i, (raw, o) in enumerate(zip(items, n["overlays"])):
+        if o["kind"] != "text":
+            continue
+        if "last" in raw or "font_size" in raw or float(raw.get("size", .06)) >= 4:
+            item = changed[i] = dict(raw)
+            if "last" in item:
+                item.pop("last")
+                item.update(start=o["start"], end=o["end"])
+            if "font_size" in item or "size" in item:
+                item.pop("font_size", None)
+                if panel := o.get("panel_box"):
+                    w, h = n["size"]
+                    item["size"] = _text_size(raw, f"overlay {i+1}", min(w*panel[2], h*panel[3]))
+                else:
+                    item["size"] = o["size"]
+    if not changed:
+        return request
+    return {**request, "overlays": [changed.get(i, item) for i, item in enumerate(items)]}
+
+
 def normalize(tl: dict) -> dict:
     """The timeline with every default filled in and every time on a frame: each video clip gets its length
     in frames and the frame it starts at. Raises ValueError naming what is wrong and where."""
     if not isinstance(tl, dict) or not tl.get("video"):
         raise ValueError('the timeline needs "video": a list with at least one clip')
+    if "region" in tl:
+        raise ValueError("Give region on each affected video clip or picture overlay.")
     if tl.get("story") is not None:
         _validate_timeline_story(tl["story"])
     seen = {}
@@ -818,12 +971,21 @@ def normalize(tl: dict) -> dict:
         what = f"video clip {n}"
         if not isinstance(c, dict):
             raise ValueError(f"{what}: give an object, such as {{\"source\": ..., \"in\": 3, \"out\": 8}}")
+        if "motion" in c and (not c.get("title") or any(k in c for k in ("source", "image", "sequence", "color", "colour"))):
+            raise ValueError(f"{what}: motion belongs to a title card.")
         cam = c.get("camera")  # a camera's window fills the frame: the timeline's fit and focus are not for it
         out = {"fit": c.get("fit") or (None if cam is not None else tl.get("fit")) or "crop",
                "focus": c.get("focus") or (None if cam is not None else tl.get("focus")) or "auto",
-               "zoom": c.get("zoom"), "look": c.get("look"), "filters": c.get("filters"), "gain": 0.0, "mute": True}
+               "zoom": c.get("zoom"), "look": c.get("look"), "filters": _picture_filters(c, what),
+               "gain": 0.0, "mute": True}
+        if "caption_safe" in c and type(c["caption_safe"]) is not bool and c["caption_safe"] != "lower_third":
+            raise ValueError(f'{what}: caption_safe must be true, false or "lower_third".')
         if out["fit"] not in FITS:
             raise ValueError(f"{what}: fit {out['fit']!r}: give one of {', '.join(FITS)}")
+        if c.get("caption_safe"):
+            if (not c.get("source") or cam is not None or c.get("focus") or c.get("zoom") or c.get("at") is not None):
+                raise ValueError(f"{what}: use caption_safe on a moving source without a camera, focus or zoom.")
+            out.update(caption_safe=True, fit="pad", focus=[.5, .5])
         if cam is not None:
             if out["zoom"] is not None:
                 raise ValueError(f'{what}: camera sets the zoom itself: give it in from and to as [x, y, zoom] and leave '
@@ -901,11 +1063,19 @@ def normalize(tl: dict) -> dict:
                 raise ValueError(f"{what}: {src['path']} has no picture")
             out.update(kind="image", image=src["path"], hdr=src["hdr"], exact=exact(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
         elif c.get("title"):
-            lines = [" ".join(str(x).split()) for x in ([c["title"]] if isinstance(c["title"], str) else c["title"])]
+            raw = [c["title"]] if isinstance(c["title"], str) else c["title"]
+            if "motion" in c:
+                lines = ["\n".join(" ".join(t.split()) for t in str(x).splitlines() if t.strip()) for x in raw]
+            else:
+                lines = [" ".join(str(x).split()) for x in raw]
             lines = [x for x in lines if x]
             if not 1 <= len(lines) <= 4:
                 raise ValueError(f"{what}: title: give 1 to 4 lines")
             bg = c.get("background") or ("blur" if video else "#101014")
+            if "motion" in c:
+                bg = c.get("background", kinetic.BACKGROUND)
+                out["motion"] = kinetic.design(c["motion"], bg, what)
+                out["motion_rows"] = kinetic.check_layout((w, h), lines, out["motion"])
             if bg == "blur" and not video:
                 raise ValueError(f"{what}: background \"blur\" holds the frame before the card, and this is the first clip")
             out.update(kind="title", title=lines, background=bg if bg == "blur" else colour(bg, f"{what} background"),
@@ -1033,7 +1203,44 @@ def normalize(tl: dict) -> dict:
         c["exact"] += d if end else -d
         return True
 
+    # The clear band was measured in source coordinates. A resize
+    # or reframing can invalidate it. The usual reservation below the picture still works.
+    def same_frame(c):
+        info = seen.get(c.get("source"))
+        return info and not c.get("filters") and info["width"] * h == info["height"] * w
+
+    above_text = (w > h and not tl.get("filters") and
+                  all(item.get("caption_safe") == "lower_third" for item in tl["video"]) and
+                  all(map(same_frame, video)))
     for k, c in enumerate(video, 1):  # with no focus given, a video cropped to a much narrower frame follows its subject
+        if above_text:
+            c["caption_safe"] = "lower_third"
+        if (c.get("caption_safe") and h > w and
+                (tl["video"][k-1].get("fit") or tl.get("fit")) == "auto"):
+            from . import auto_frame
+            if slide := auto_frame.slide_window(c, seen.get(c.get("source"))):
+                x, y, cw, ch = slide
+                c.update(slide_window=slide, filters=f"crop={cw}:{ch}:{x}:{y}")
+                if h > 1.4*w and (panels := auto_frame.slide_panels(c, slide)):
+                    c["slide_panels"] = panels
+        if c["fit"] == "auto":
+            from . import auto_frame
+            # Persist the request, then lower its per-shot choice to the same geometry in previews and exports.
+            window = auto_frame.window(c, seen.get(c.get("source")), (w, h)) if not split(c) else None
+            c["fit"] = "blur"
+            if isinstance(window, str):
+                c.update(fit="pad", background=window)
+            elif window:
+                x, y, cw, ch = window
+                c.update(fit="pad", auto_window=window, filters=f"crop={cw}:{ch}:{x}:{y}")
+            elif c["kind"] == "clip":
+                c["auto_surround"] = True
+        elif c["fit"] == "blur" and c["kind"] == "clip" and not c.get("filters"):
+            # The defocused border should borrow colour from the edges it extends.
+            geometry = seen[c["source"]]
+            delta = geometry["width"]*h - geometry["height"]*w
+            if delta:
+                c["blur_edges"] = "vertical" if delta > 0 else "horizontal"
         if c["focus"] == "auto":
             src = seen.get(c.get("source")) if c.get("source") else None
             pic = (src["width"], src["height"]) if src and src["width"] else None
@@ -1246,7 +1453,14 @@ def normalize(tl: dict) -> dict:
         if "camera" in o:
             raise ValueError(f'{what}: camera is for video clips; an overlay moves with "box": {{"from": [x, y, width, '
                              'height], "to": [x, y, width, height], "during": [start, end]}')
-        s, e = span(o, what)
+        if "region" in o and ("text" in o or "waveform" in o):
+            raise ValueError(f"{what}: region needs a source picture, video or sequence.")
+        if "last" in o:
+            if "text" not in o or "start" in o or "end" in o:
+                raise ValueError(f"{what}: last is for a text overlay without start or end.")
+            s, e = max(0, duration - num(o["last"], f"{what} last", 1e-6)), duration
+        else:
+            s, e = span(o, what)
         out = {"start": s, "end": e, "fade": num(o.get("fade", 0), f"{what} fade", 0, 5),
                "opacity": num(o.get("opacity", 1), f"{what} opacity", 0, 1)}
         if "blend" in o and (o.get("text") or o.get("waveform")):
@@ -1255,14 +1469,35 @@ def normalize(tl: dict) -> dict:
             raise ValueError(f"{what}: above_captions, loop and speed apply to image, video and sequence overlays")
         if o.get("text"):
             pos = o.get("position", "center")
-            if pos not in ("top", "center", "bottom"):
+            if isinstance(pos, str):
+                pos = pos.lower().replace("_", "-").replace(" ", "-")
+                if pos in ("top-center", "bottom-center", "center-center"):
+                    pos = pos.split("-")[0]
+            if pos not in TEXT_POSITIONS:
                 if not isinstance(pos, (list, tuple)) or len(pos) != 2 \
                         or not all(0 <= num(p, f"{what} position") <= 1 for p in pos):
-                    raise ValueError(f"{what}: position: give \"top\", \"center\", \"bottom\" or [x, y] from 0 to 1")
+                    raise ValueError(f"{what}: position needs {', '.join(TEXT_POSITIONS)} or [x, y] from 0 to 1")
                 pos = [float(pos[0]), float(pos[1])]
-            out.update(kind="text", text=str(o["text"]).strip(), position=pos, size=num(o.get("size", 0.06), f"{what} size", 0.01, 0.4),
-                       color=colour(o.get("color", "#FFFFFF"), f"{what} color"), bold=bool(o.get("bold", True)),
-                       background=colour(o["background"], f"{what} background") if o.get("background") else None)
+            edge = min(w, h)
+            out.update(kind="text", text=str(o["text"]).strip(), position=pos,
+                       color=_text_colour(o.get("color", "#FFFFFF"), f"{what} color"), bold=bool(o.get("bold", True)),
+                       background=_text_colour(o["background"], f"{what} background") if o.get("background") and
+                       str(o["background"]).lower() not in ("none", "transparent") else None)
+            if "panel" in o:
+                from .panels import detect
+                view, panel = detect(tl), o["panel"]
+                if not view or type(panel) is not int or not 0 <= panel < len(view["slots"]):
+                    raise ValueError(f"{what}: panel needs a split screen and a valid panel number from 0.")
+                out["panel"] = panel
+                out["panel_box"] = tl["overlays"][view["slots"][panel]]["box"]
+                edge = min(w * out["panel_box"][2], h * out["panel_box"][3])
+            # A fractional label keeps its size relative to its own panel, even
+            # when the canvas changes from side by side to top and bottom.
+            out["size"] = _text_size(o, what, edge) * (edge / min(w, h))
+            # Transparent RGBA is the same as no box. Keep the outline even
+            # when an agent spells out the transparent background.
+            if out["background"] and len(out["background"]) == 9 and out["background"].endswith("00"):
+                out["background"] = None
         elif o.get("waveform"):
             which = "voices" if o["waveform"] is True else o["waveform"]
             if which not in ("voices", "mix"):
@@ -1283,9 +1518,7 @@ def normalize(tl: dict) -> dict:
             blend = o.get("blend", "normal")
             if blend not in ("normal", "multiply", "screen", "add"):
                 raise ValueError(f'{what}: blend: give "normal", "multiply", "screen" or "add"')
-            filters = o.get("filters")
-            if filters is not None and not isinstance(filters, str):
-                raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
+            filters = _picture_filters(o, what)
             path = o["box"] if isinstance(o.get("box"), dict) else None
             if path is not None and (set(path) - {"from", "to", "ease", "during"} or "from" not in path or "to" not in path):
                 raise ValueError(f'{what}: a moving box is {{"from": [x, y, width, height], "to": [x, y, width, height]}}, '
@@ -1323,8 +1556,11 @@ def normalize(tl: dict) -> dict:
             if loop and out["end"] - out["start"] > have:
                 out["loop"] = True
                 if out["in"] and "sequence" not in src:  # ffmpeg's loop filter holds one pass of decoded frames in memory
-                    held = (src["duration"] - out["in"]) * (src["fps"] or 30) * src["width"] * src["height"] \
-                        * (2 if src["hdr"] else 1) * (4 if src["alpha"] else 1.5)
+                    count, _ = loop_pass(src, out["in"])
+                    if count > 32767:
+                        raise ValueError(f"{what}: a loop from an in point can keep at most 32767 frames. "
+                                         "Cut the part to loop into its own file and loop it from its start.")
+                    held = count * src["width"] * src["height"] * (2 if src["hdr"] else 1) * (4 if src["alpha"] else 1.5)
                     if held > 2**31:
                         raise ValueError(f"{what}: a loop from in {out['in']:g} s keeps one pass of the video in memory, about "
                                          f"{held / 2**30:.1f} GB here. Cut the part to loop into its own file and loop that "
@@ -1463,6 +1699,8 @@ def normalize(tl: dict) -> dict:
         what = f"audio {n}"
         if not isinstance(a, dict) or not a.get("source"):
             raise ValueError(f"{what}: give \"source\", a sound or video file")
+        if "region" in a:
+            raise ValueError(f"{what}: region is for video clips or picture overlays.")
         src = info(a["source"], what)
         if not src["audio"]:
             raise ValueError(f"{what}: {src['path']} has no sound")
@@ -1501,6 +1739,15 @@ def normalize(tl: dict) -> dict:
                 raise ValueError(f"{what}: {Path(src['path']).name} has {have:.2f} s from its {cut:g} s on, not the {e - s:.2f} s "
                                  "asked for: shorten it, start earlier in the file, or set loop")
             s_out, e_out, in_out = round(s, 3), round(e, 3), round(cut, 3)
+        # A detached audio track can be the matching location sound of a
+        # muted picture insert. Don't cut it to a beat or duck it as a song.
+        if ("role" not in a and pin is None and not loop and
+                any(o["kind"] == "media" and not o["still"] and o["mute"] and o["path"] == src["path"]
+                    and not o.get("loop") and abs(o["in"] - in_out) < .001
+                    and abs(o.get("speed", 1) - speed) < 1e-6
+                    and abs(o["start"] - s_out) < .001 and abs(o["end"] - e_out) < .001
+                    for o in overlays)):
+            role = "effect"
         under = num(a["under"], f"{what} under", 0, 60) if a.get("under") is not None else \
             UNDER if role == "music" and "gain" not in a and voices else None  # with no voices it keeps its own level
         entry = {"source": src["path"], "start": s_out, "end": e_out, "in": in_out, "speed": speed,
@@ -1512,6 +1759,11 @@ def normalize(tl: dict) -> dict:
             entry["lost"] = lost
             entry["anchor"] = anchor
         audio.append(entry)
+    if (any(kinetic.reactive(c) for c in video)
+            and not any(not a.get("lost") for a in audio)
+            and not any(c["kind"] == "clip" and not c["mute"] for c in video)
+            and not any(o["kind"] == "media" and not o["mute"] and not o["still"] for o in overlays)):
+        raise ValueError('A wave with "sync":"mix" needs sound. Add an audio source or omit sync.')
     loud = tl.get("loudness", LOUDNESS)
     return {"size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
@@ -1554,6 +1806,20 @@ def times(n: dict) -> list[tuple[float, float]]:
     return [(float(c["start"] / f), float((c["start"] + c["frames"]) / f)) for c in n["video"]]
 
 
+def continuous_track(n):
+    """A single unbroken soundtrack with no camera sound or other audible layers."""
+    if (len(n["audio"]) != 1 or n.get("fade_in") or n.get("fade_out")
+            or any(c["kind"] == "clip" and not c["mute"] for c in n["video"])
+            or any(o["kind"] == "media" and not o["still"] and not o["mute"] for o in n["overlays"])):
+        return None
+    track = n["audio"][0]
+    if (track["speed"] == 1 and abs(track["end"] - n["duration"]) < .001
+            and not any(track.get(k) for k in ("start", "lost", "anchor", "fade_in", "fade_out", "loop", "filters",
+                                               "duck", "under"))):
+        return track
+    return None
+
+
 def sound_runs(n: dict) -> list[list[int]]:
     """The video clips as runs whose sound plays straight on: a clip joins the run before it when it picks up the
     same file where that one stopped, at the same speed and gain, with its sound on, not reversed and with no
@@ -1593,6 +1859,10 @@ def layout(c: dict, size) -> str:
     if split(c):
         return ", split: " + ", ".join(f"{part} around [{x:.2f}, {y:.2f}]" for part, (x, y) in zip(halves(size), c["focus"]))
     bg = c.get("background") or "#000000"
+    if c.get("slide_window"):
+        return ", slide margins trimmed above captions"
+    if c.get("auto_window"):
+        return ", plain edges extended to fit"
     on = "a blurred copy of itself" if c["fit"] == "blur" or bg == "blur" else bg if bg.startswith("#") else Path(bg).name
     return f", the whole picture on {on}" if c["fit"] in ("pad", "blur") else ""
 

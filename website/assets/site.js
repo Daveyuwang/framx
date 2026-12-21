@@ -7,8 +7,7 @@ const isDark = () => html.dataset.theme ? html.dataset.theme === "dark" : system
 function setTheme(dark) {
   html.style.colorScheme = dark ? "dark" : "light";
   theme.setAttribute("aria-pressed", dark);
-  const source = $(".screen-editor source");
-  if (source) {
+  for (const source of document.querySelectorAll(".screen source[data-light]")) {
     source.media = dark ? "not all" : "all";
     const link = source.closest("a");
     link.href = dark ? link.querySelector("img").src : source.srcset;

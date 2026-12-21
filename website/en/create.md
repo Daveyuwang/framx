@@ -10,6 +10,14 @@ Choose **New clip → Start from a description**. Name what changes on screen, w
 
 New scenes start at 12 seconds. Choose a shape or use your saved preference. Without a preference, framx uses 16:9. To see an approach before rendering, select **Show me a plan before making anything**.
 
+## Animate a title or a recording {#motion}
+
+Choose **New clip → Start from a description → Motion title**. Type the headline and a second line. Try **Marquee** for a show opening or **Ripple** for a quieter card. **Create clip** renders locally.
+
+For an audio clip, choose **Wave → Add audio…**. Pick a file and click **Play with sound** to hear up to three seconds. The animation follows the recording. Uncheck **Move with the soundtrack** for a regular wave with the same audio. Use **Duration (s)** to keep a shorter section from the beginning, up to 60 seconds.
+
+To change the text later, select the title in **Shots** and choose **Edit motion title**. You can also send the saved MP4’s path to your agent and ask it to change just the date.
+
 ## Preview a shot idea {#prompts}
 
 In **New clip**, start from a description. Try “A city street after dark. Rain in the puddles. No music.” Open **Video Prompts** to see up to two ways to stage the shot.

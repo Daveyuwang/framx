@@ -1,0 +1,36 @@
+# Editing from chat
+
+Start with `edit_video` for known edits. Absolute paths, seconds and a new output. It probes, saves the edit, decodes the movie and returns pictures. Use `sidecars="none"` for MP4 alone or `"srt"` for subtitles too.
+
+## One source or a previous MP4
+
+Pass it as `video`. A saved file reopens its tracks in a new chat. Options below are alternatives.
+
+| Task | Arguments |
+| --- | --- |
+| Trim a source | `cuts=[[2,5],[8,10]]` keeps these ranges. `remove=[[5,8]]` drops an interval. |
+| Find words or pictures | Call `prepare_edit(video,query="…")` or `prepare_edit(video,mode="shots")` first. |
+| One continuous speech excerpt | `quotes={from:"first words",through:"last words"}`. Omit either key to keep that end. A list selects separate quotes. |
+| Captions | `captions=true` or `subtitles=[{start:0,end:2,text:"Hi"}]` in output time. For phones keep `caption_style.position` at 0.73 or less. |
+| Move a title with a shot | `add_text={text:"Now",position:"top-right",shot:"last"}`. Or use start and end. `order=[1,0]` swaps two shots. |
+| Change one line | `replace_text=["Old","New"]` for editable text. For a patch use `base`, `version` and `replace={"/video/0/out":4}`. |
+| Resize | `size="4:5",fit="auto"`. For several sizes use `deliver_versions(video,directory,sizes=["9:16","1:1"],sidecars="none")`. Auto can stack a chart and notes. Pad and blur preserve the original layout. |
+| Compress | Add only `max_bytes`. Check actual bytes and detail. |
+| Reverse or loop | `direction="reverse"` plays backward. `"pingpong"` goes forward then back once. Add `mute=true` for no audio stream or `retime_to=6` for six seconds total. Preserve source credits. |
+| Shorten | `trim=[1,.3]` off the ends. `speed=2` doubles speed with pitch preserved. |
+
+## Multiple inputs
+
+Omit video. Use `timeline` for cuts and sound. To hear only the added music, mute each shot.
+
+```json
+{"size":"1280x720","fps":30,"loudness":false,
+ "video":[{"source":"/a.mov","in":1,"out":4,"mute":true},{"source":"/b.mov","in":3,"out":5,"mute":true}],
+ "audio":[{"source":"/music.wav","role":"music"}]}
+```
+
+- To cover part of a shot without changing the sound, add `overlays=[{source:"/b.mov",in:1,start:2,end:4,mute:true,box:[0,0,1,1]}]` to the timeline.
+- For equal views use `panels={clips:[{source:"/a.mov",in:1,out:4},{source:"/b.mov",in:0,out:3}],sound:0}` instead of timeline. Later pass the movie and `panels={order:[1,0]}` to swap views or set `panel:0` in add_text to label the current first view.
+- For an animated title, see [graphics](graphics.md). Use `\n` within a line for a hard break. Check `motion_layout` with `dry_run=true`. A saved title reflows when resized.
+
+Check frames, timing, sound evidence and warnings. For unchanged media look for `same_audio_packets`, `same_srt` and `copied_frames`. Preserve sources and existing cuts. Link the delivered files. [Examples and recovery](headless.md) · [Timeline options](timelines.md)

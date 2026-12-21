@@ -82,7 +82,7 @@ class TestMCPProtocol(IsolatedTestCase):
 
                 listed = await client.session._dispatcher.send_raw_request("skills/list", {})
                 self.assertEqual(listed["resultType"], "complete")
-                self.assertEqual(len(listed["skills"]), 1)
+                self.assertEqual(len(listed["skills"]), 2)
                 entry = listed["skills"][0]
                 self.assertEqual(entry["uri"], "skill://framx/SKILL.md")
                 self.assertEqual(entry["frontmatter"]["name"], "framx")
@@ -90,6 +90,18 @@ class TestMCPProtocol(IsolatedTestCase):
 
                 got = await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://framx/SKILL.md"})
                 self.assertEqual(got["skill"], entry)
+
+                task = listed["skills"][1]
+                self.assertEqual(task["frontmatter"]["name"], skill.TASK)
+                self.assertIn("剪片", task["frontmatter"]["description"])
+                task_uri = f"skill://{skill.TASK}/SKILL.md"
+                self.assertEqual(task["uri"], task_uri)
+                got = await client.session._dispatcher.send_raw_request("skills/get", {"uri": task_uri})
+                self.assertEqual(got["skill"], task)
+                read_task = (await client.read_resource(task_uri)).contents[0].text
+                self.assertIn("(skill://framx/SKILL.md)", read_task)
+                self.assertEqual(task["resources"], [{"uri": task_uri, "size": len(read_task.encode()),
+                    "digest": f"sha256:{hashlib.sha256(read_task.encode()).hexdigest()}"}])
 
                 with self.assertRaises(MCPError):
                     await client.session._dispatcher.send_raw_request("skills/get", {"uri": "skill://framx/missing.md"})
@@ -143,6 +155,9 @@ class TestMCPProtocol(IsolatedTestCase):
                     self.assertIn(expected, result.content[0].text)
                     self.assertIn("Blender", result.content[0].text)
                     self.assertNotIn(absent, result.content[0].text)
+                titles = (await client.call_tool("creative_tools", {"brief":"动态海报"})).content[0].text
+                self.assertIn("edit_video", titles)
+                self.assertIn("ripple", titles)
                 args = {"brief": "cinematic Paris street", "examples": False}
                 output = (await client.call_tool("creative_tools", args)).content[0].text
                 self.assertIn("Blender", output)
@@ -178,6 +193,16 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertTrue((await client.call_tool("app", {"action": "inspect", "page": "../secret"})).is_error)
                 self.assertEqual((await call("app", action="inspect", page="settings"))["agents"]["claude"]["effort"], "max")
                 cid = runs.uid(output)
+                found = await call("app", action="inspect", query="sample")
+                self.assertEqual(found["total"], 1)
+                self.assertIn("edit_video", found["edit"])
+                self.assertIn('mode="timeline"', (await call("app", action="inspect", page="clip/" + cid))["edit"])
+                self.assertNotIn("edit", await call("app", action="inspect", query="nonexistent"))
+                self.assertEqual(found["items"][0]["id"], cid)
+                self.assertEqual(found["items"][0]["output"], str(output.resolve()))
+                self.assertEqual(found["items"][0]["version"], str(output.stat().st_mtime_ns))
+                self.assertNotIn(server.the_app().key, json.dumps(found))
+                self.assertTrue((await client.call_tool("app", {"query": "sample"})).is_error)
                 for page in ("library", "new", "settings/appearance", "settings/cloud", "settings/storage",
                              "memory", "memory/references", "memory/suggestions", "memory/activity", "run/" + run.id,
                              "review/" + cid, "clip/" + cid, "clip/" + cid + "/checks", "clip/" + cid + "/settings",
@@ -501,7 +526,7 @@ class TestMCPProtocol(IsolatedTestCase):
         entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["framx"]
         env = entry["environment"]
         disabled = set(env["FRAMX_DISABLED_TOOLS"].split(","))
-        self.assertTrue({"render", "remember", "learn_rules", "framx_app_action", "app", "settings"} <= disabled)
+        self.assertTrue({"render", "edit_video", "remember", "learn_rules", "framx_app_action", "app", "settings"} <= disabled)
 
         async def run():
             async with Client(StdioServerParameters(command=entry["command"][0], args=entry["command"][1:],
@@ -511,6 +536,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("profile", names)
                 rpc = client.session._dispatcher.send_raw_request
                 for name, args in (("settings", {"access": "full"}), ("render", {"output": str(clip)}),
+                                   ("edit_video", {"output": str(clip)}),
                                    ("learn_rules", {"purpose": "YouTube", "save": True}),
                                    ("framx_app_action", {"action": "forget", "id": rule["id"]})):
                     with self.assertRaisesRegex(MCPError, "disabled"):

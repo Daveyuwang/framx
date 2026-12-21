@@ -2,7 +2,15 @@
 
 Use `video` and `cuts` (with optional `audio`) for parts of one recording back to back. Use a `timeline` object for everything else: clips from several files, stills, held frames, title cards, speed changes, transitions, overlays, music and sound mixing.
 
+Use [motion](graphics.md) for an animated title. Save each line as text so it stays editable and reflows for new sizes. A timeline without footage needs an explicit size. For example, `{"size":"1280x720","video":[{"title":["Welcome","Doors at 7"],"duration":4,"motion":{"style":"marquee"},"background":"#17162A"}]}` reveals a skyline and holds the type. Other styles include `ripple` for water, `orbit` for circles and `stack` for layers. Use `"motion":{"style":"wave","sync":"mix"}` with `"audio":[{"source":"/sound.wav"}]` to animate the measured mix. In an audio track, `in` is the source offset and `start` and `end` are output times. Omit them to use the full track up to the picture duration.
+
+For a [split screen](headless.md) use `edit_video` with `panels`. This produces a timeline with a color bed, independent audio and one muted source per view. Text overlays can specify `panel` (zero-based screen order) to use the cell's coordinates and scale.
+
 ## Framing and backgrounds
+
+Choose `fit="auto"` for changing aspect ratio shot by shot. It samples the edges, trims plain margins with a fixed window and extends simple backgrounds. It fits busy scenes over blur. Inspect the beginning and end of a moving shot. Use `blur` or `pad` when the full source must stay visible. To fill a detail shot and keep the wider scene, give `edit_video` the target size and `layout={"video":{"0":{"focus":[0.6,0.5]}}}`. Use a focal point from the actual frames. For `deliver_versions` place each layout under its size in `layouts`.
+
+For clips and media overlays, `region` selects the input after filters and before fitting. For media overlays, `box` sets the placement in the output. Both use [left, top, width, height] in fractions from the top left. Keep the source area inside the picture, at least 1% on each axis. Verify the destination at its actual size. A time-window rule or a matching mix cannot establish where the logo landed.
 
 - **Following the subject:** When wide footage of people has to fill a tall frame, give the clip `"focus": "follow"` so the crop tracks the subject shot by shot (and widens onto `background` when action is too wide).
 - **Two-person splits:** For two people apart (such as a panel), pass two points `"focus": [[x1, y1], [x2, y2]]` to stack two crops in a tall or square frame, or place them side by side in a wide frame. Use `zoom` to tighten each crop.
@@ -27,6 +35,8 @@ Give a video, held frame, image or sequence clip `"camera": {"from": [x, y, zoom
 - Draw the voice as it plays with `{"waveform": "voices", "box": [0.1, 0.52, 0.8, 0.14]}`. Keep the waveform clear of captions.
 
 ## Overlays and audio
+
+For text, use `{"text":"Outdoors","position":"top-left","size":0.055,"start":0,"end":3}`. Choose top, center, bottom, top-left, top-right, bottom-left, bottom-right, or a centre point [x,y] from 0 to 1. Corners preserve a margin across formats. Use `"last":2` instead of start and end for the last two seconds. Size is 0.01 to 0.4 of the short edge. Pixel sizes such as 36 are converted to a fraction for later exports. Options include bold, color (#RRGGBB), background (#RRGGBBAA), opacity and fade. Use `add_text` in `edit_video` to append one or several without rewriting the timeline.
 
 Graphics you render with code go on the video track or in an overlay as a numbered PNG or WebP `"sequence"`. [graphics.md](graphics.md) covers frame naming, rates, transparency, moving and resizing an overlay, loops, speed, drawing above the captions and reading positions off a grid.
 

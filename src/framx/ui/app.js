@@ -4,6 +4,11 @@ import {
   api, closePop, go, h, icon, loading, mins, plural, secs, shape, toast, topbar, when,
 } from "./api.js";
 import { editor } from "./editor.js";
+import { clipLibrary } from "./clip-library.js";
+import { editSample, firstVisit, pickVideo } from "./start.js";
+import { quickCut } from "./quick-cut.js";
+import { motionTitle } from "./motion-title.js";
+import { briefPrompt, copyForAgent } from "./handoff.js";
 
 let cleanup = null;
 let routeSeq = 0;
@@ -70,6 +75,7 @@ async function route() {
   const views = {
     "": home,
     new: brief,
+    cut: quickCut,
     review: reviewCard,
     run: (x, isCurrent) => editor("run", x, undefined, isCurrent),
     clip: (x, isCurrent) => editor("clip", x, panel, isCurrent),
@@ -131,47 +137,7 @@ async function reviewCard(id, isCurrent) {
 }
 
 // ---------- home ----------
-let clipFilter = "all";
-
-function clipLibrary(clips) {
-  const state = (c) => c.issues == null ? "unchecked" : c.issues ? "issues" : "passed";
-  const labels = { all: "All clips", issues: "Needs review", unchecked: "Unchecked", passed: "Checks passed" };
-  const filters = h("select", { class: "clip-filter", "aria-label": "Filter clips by check result",
-    onchange: (e) => { clipFilter = e.target.value; limit = 30; draw(); } },
-    Object.entries(labels).map(([key, label]) => h("option", { value: key, selected: key === clipFilter }, label)));
-  const search = h("input", { type: "search", placeholder: "Search clips", "aria-label": "Search clips",
-    oninput: () => { limit = 30; draw(); } });
-  const grid = h("div", { class: "clips" });
-  const count = h("span", { class: "muted", role: "status" });
-  const more = h("button", { class: "quiet", onclick: () => { limit += 30; draw(); } }, "Show more clips");
-  let limit = 30;
-  function draw() {
-    const query = search.value.trim().toLowerCase();
-    const matches = clips.filter(c => (clipFilter === "all" || state(c) === clipFilter) &&
-      [c.name, c.purpose, c.source_name].some(s => s?.toLowerCase().includes(query)));
-    count.textContent = plural(matches.length, "clip");
-    more.hidden = limit >= matches.length;
-    grid.replaceChildren(...matches.slice(0, limit).map((c) => {
-      const status = state(c);
-      return h("article", { class: "library-item" },
-        h("a", { class: "tile", href: `#/clip/${c.id}${clipFilter === "all" ? "" : "/checks"}` },
-        h("div", { class: "thumb" }, h("img", { src: `/api/clips/${c.id}/thumb?v=${c.time}`, alt: "", loading: "lazy" }),
-          h("span", { class: "duration num" }, mins(Math.ceil(c.duration)))),
-        h("b", { title: c.name }, c.name.replace(/\.[^.]+$/, "")),
-        h("span", { class: "meta num" }, h("span", {}, shape(c.size)), h("span", {}, when(c.time))),
-        h("span", { class: "status-line" }, h("span", { class: `dot ${status === "issues" ? "warn" : status === "passed" ? "ok" : ""}` }),
-          c.issues ? `${plural(c.issues, "issue")} to review` : labels[status])),
-        h("a", { class: "quick-review", href: `#/review/${c.id}`, "aria-label": `Review card for ${c.name}` }, icon("film"), "Review"));
-    }));
-    if (!matches.length) grid.append(h("p", { class: "muted" }, query ? "No clips match your search." : {
-      issues: "No checks have flagged an issue.", unchecked: "Every clip has been checked.", passed: "No clips have passed yet.",
-    }[clipFilter]));
-  }
-  draw();
-  return h("section", { class: "section library" }, h("div", { class: "section-head" }, h("h2", {}, "Recent clips"), count,
-    h("label", { class: "library-search" }, icon("search"), search), filters),
-    grid, h("div", {}, more));
-}
+let incomingBrief = null;
 
 async function home(_, isCurrent = () => true) {
   topbar({
@@ -179,16 +145,35 @@ async function home(_, isCurrent = () => true) {
     actions: [h("button", { class: "primary", "aria-label": "New clip", onclick: () => go("#/new") }, icon("plus"), h("span", { class: "label" }, "New clip"))],
   });
   loading("Clips");
-  const d = await api("home");
+  const d = await api("home?quick=1");
   if (!isCurrent()) return;
-  const ready = d.agents.filter((a) => a.ready);
   const working = d.runs.filter((r) => ACTIVE.includes(r.status));
-  const page = h("div", { class: "page" });
+  if (!d.clips.length && !d.videos.length && !working.length && !d.runs.some(r => r.status === "waiting")) {
+    topbar({ nav: "home" });
+    const landing = firstVisit(isCurrent, (source, text) => {
+      incomingBrief = { source, text };
+      go("#/new/" + source);
+    }, incomingBrief?.text || "");
+    $("view").replaceChildren(landing);
+    return () => landing.querySelector("video")?.pause();
+  }
+  const page = h("div", { class: "page library-page" });
   page.append(h("div", { class: "page-head" }, h("h1", {}, "Library")));
-  if (!ready.length) {
-    page.append(h("div", { class: "notice warn" }, h("span", {},
-      "You can review and edit saved clips. To start a new clip, sign in to an agent and ",
-      h("a", { href: "#/settings/agents" }, "check the connection in Settings"), ".")));
+  if (d.exports?.length) {
+    const section = h("section", { class: "section" }, h("h2", {}, "Exporting versions"),
+      h("div", { class: "panel" }, d.exports.map(job => h("a", { class: "runline", href: `#/clip/${job.clip}/export` },
+        h("span", { class: "spin" }), h("b", {}, job.name)))));
+    page.append(section);
+    // Leave the links in place when a delivery finishes, including during a search.
+    const watch = async () => {
+      if (!isCurrent()) return;
+      const active = await Promise.all(d.exports.map(j => api(`clips/${j.clip}/versions`).catch(() => null)));
+      if (!isCurrent()) return;
+      if (active.some(d => d?.job?.status === "working")) { setTimeout(watch, 1500); return; }
+      section.querySelector("h2").textContent = "Recent exports";
+      section.querySelectorAll(".spin").forEach(s => s.replaceWith(icon("film")));
+    };
+    setTimeout(watch, 1500);
   }
   if (working.length) {
     page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Working now")),
@@ -202,27 +187,27 @@ async function home(_, isCurrent = () => true) {
       h("div", { class: "panel" }, waiting.map((r) => h("a", { class: "runline", href: `#/run/${r.id}` },
         h("b", {}, r.purpose || r.output.split("/").pop()), h("span", {}, AGENTS[r.agent]))))));
   }
-  if (!d.clips.length && !d.videos.length) {
-    $("top").querySelector(".primary").classList.remove("primary");
-    page.append(h("section", { class: "panel empty" }, h("h2", {}, "Make your first clip"),
-      h("ol", {},
-        h("li", {}, "Start with a description or choose a video on this Mac."),
-        h("li", {}, "Say what the clip is for and how long it should be. Add music or more footage if you like."),
-        h("li", {}, "Watch the agent build the edit, then change any word, clip or level before you render again.")),
-      h("button", { class: "primary", onclick: () => go("#/new") }, icon("plus"), "New clip")));
-    $("view").replaceChildren(page);
-    return;
-  }
-  if (d.clips.length) page.append(clipLibrary(d.clips));
+  const library = d.clips.length ? clipLibrary(d.clips) : null;
+  if (library) page.append(library.panel);
   page.append(h("section", { class: "section" }, h("div", { class: "section-head" }, h("h2", {}, "Source videos"),
-    h("span", { class: "muted" }, plural(d.videos.length, "video"))),
+    h("span", { class: "muted" }, plural(d.videos.length, "video")),
+    pickVideo(isCurrent, v => go("#/new/" + v.id))),
     d.videos.length ? h("div", { class: "rows" }, d.videos.map((v) => h("div", { class: "row" },
       h("img", { class: "thumb", src: `/api/videos/${v.id}/thumb`, alt: "", loading: "lazy" }),
       h("div", {}, h("b", {}, v.name), h("span", { class: "meta num" },
         `${mins(v.duration)}, ${v.size}, ${v.indexed ? (v.sentences ? `indexed, ${plural(v.sentences, "sentence")}` : "indexed by its shots") : "not indexed yet"}`)),
-      h("button", { onclick: () => go(`#/new/${v.id}`) }, "Make a clip"))))
+      h("div", { class: "inline" },
+        h("button", { class: "quiet", onclick: () => go(`#/cut/${v.id}`) }, icon("cut"), "Quick cut"),
+        h("button", { onclick: () => go(`#/new/${v.id}`) }, "Make a clip")))))
       : h("p", { class: "muted" }, "Videos you make clips from appear here.")));
   $("view").replaceChildren(page);
+  api("agents").then(({ agents }) => {
+    if (!isCurrent() || agents.some(a => a.ready)) return;
+    page.append(h("div", { class: "notice" }, h("span", {},
+      "Quick cut and saved edits work offline. To run an agent here, ",
+      h("a", { href: "#/settings/agents" }, "connect an agent"), ".")));
+  }).catch(() => {});
+  return library?.stop;
 }
 
 // ---------- brief ----------
@@ -298,13 +283,22 @@ function shotIdeas(form, isCurrent) {
 async function brief(vid, isCurrent = () => true) {
   topbar({ crumb: [h("a", { href: "#/" }, "Home"), " / ", h("b", {}, "New clip")] });
   loading("New clip", true);
-  const d = await api("home");
+  // A slow agent login check must not block footage, Quick cut or the clipboard.
+  const availability = api("agents").catch(() => null);
+  const d = await api("home?quick=1");
   if (!isCurrent()) return;
   const f = {
-    video: vid || d.videos[0]?.id || null, want: "", purpose: "", length: 45, size: null, talk: true, music: null, more: [], count: 1,
-    agent: (d.agents.find((a) => a.id === d.settings.agent && a.ready) || d.agents.find((a) => a.ready) || {}).id || null,
+    video: vid === "description" ? null : vid || d.videos[0]?.id || null,
+    want: incomingBrief?.source === vid ? incomingBrief?.text || "" : "",
+    purpose: "", length: 45, size: null, talk: true, music: null, more: [], count: 1,
+    agent: null,
   };
-  if (!f.video) f.length = 12;
+  const fromStart = !!incomingBrief && incomingBrief.source === vid;
+  if (!fromStart) incomingBrief = null;
+  const sourceSeconds = () => d.videos.find(v => v.id === f.video)?.duration;
+  const defaultSeconds = (suggested = 45) => !f.video ? 12 :
+    Math.max(5, Math.min(600, Math.round(suggested), Math.floor(sourceSeconds() || 600)));
+  f.length = defaultSeconds();
   const purposes = [...new Set(d.clips.map((c) => c.purpose).filter(Boolean))];
   const videos = h("div", { class: "picker", role: "radiogroup", "aria-label": "Starting point" });
   const drawVideos = (list) => videos.replaceChildren(
@@ -316,29 +310,33 @@ async function brief(vid, isCurrent = () => true) {
     h("img", { src: `/api/videos/${v.id}/thumb`, alt: "" }),
     h("span", {}, h("b", {}, v.name), h("span", { class: "meta num" }, `${mins(v.duration)}, ${v.size}${v.indexed ? "" : ", indexes first (about a minute per 8 to 10 minutes)"}`)))));
   drawVideos(d.videos);
-  const choose = h("button", {
-    type: "button",
-    onclick: async () => {
-      choose.disabled = true;
-      try {
-        const r = await api("pick", {});
-        if (r.video) { const list = (await api("home")).videos; selectSource(r.video.id); drawVideos(list); }
-      } catch (err) { toast(err.message, true); }
-      choose.disabled = false;
-    },
-  }, icon("file"), "Choose a file…");
+  const choose = pickVideo(isCurrent, video => {
+    d.videos = [video, ...d.videos.filter(v => v.id !== video.id)];
+    selectSource(video.id);
+    drawVideos(d.videos);
+  });
+  const title = h("button", { type: "button", class: "quiet", hidden: !!f.video,
+    title: "Create an animated title on this Mac", onclick: () => motionTitle({ size: f.size, isCurrent }) },
+    icon("film"), "Motion title");
+  const local = h("button", { type: "button", class: "quiet", hidden: !f.video,
+    title: "Trim and rearrange ranges without an agent", onclick: () => go("#/cut/" + f.video) },
+    icon("cut"), "Quick cut");
 
   const preview = shotIdeas(f, isCurrent);
   const wantLabel = h("span", { class: "field-label" });
   const describe = (e) => {
     f.want = e.target.value;
+    if (fromStart && incomingBrief) incomingBrief.text = f.want;
     preview.typing(e);
     check();
   };
-  const wantBox = h("textarea", { oninput: describe, oncompositionend: describe });
+  const wantBox = h("textarea", { value: f.want, oninput: describe, oncompositionend: describe });
+  function pressed(button) {
+    for (const b of button.parentElement.children) b.setAttribute("aria-pressed", String(button === b));
+  }
   const kind = h("div", { class: "seg", role: "group", "aria-label": "Edit by" });
   const kindHint = h("span", { class: "hint" });
-  const editBy = h("div", { class: "field" }, h("span", { class: "field-label" }, "Edit by"), kind, kindHint);
+  const editBy = h("div", { class: "field edit-kind" }, h("span", { class: "field-label" }, "Edit by"), kind, kindHint);
   const propose = h("input", { type: "checkbox", onchange: () => check() });
   const proposalOption = h("label", { class: "inline" }, propose, "Show me a plan before making anything");
   const drawKind = () => {
@@ -347,16 +345,16 @@ async function brief(vid, isCurrent = () => true) {
     wantBox.required = !f.video;
     if (!f.video) {
       wantLabel.textContent = "Describe the clip";
-      wantBox.placeholder = "A rainy Paris street opens like a book to reveal a glass garden. Use Blender if available.";
+      wantBox.placeholder = "A rainy Paris street folds open like a book. Hold on the glass garden inside.";
       return;
     }
     kind.replaceChildren(...[[true, "What is said"], [false, "The pictures"]].map(([v, t]) =>
-      h("button", { type: "button", "aria-pressed": String(f.talk === v), onclick: () => { f.talk = v; drawKind(); check(); } }, t)));
-    kindHint.textContent = f.talk ? "The agent reads the transcript and cuts between the words."
-      : "For footage without talk: the agent looks at the shots, and the video is not transcribed.";
+      h("button", { type: "button", "aria-pressed": String(f.talk === v), onclick: e => { f.talk = v; drawKind(); kind.querySelector('[aria-pressed="true"]').focus({ preventScroll: true }); check(); } }, t)));
+    kindHint.textContent = f.talk ? "Find passages in the transcript and cut between words."
+      : "Choose shots from the footage. Skip transcription.";
     wantLabel.textContent = f.talk ? "What should the clip say?" : "What should the clip show?";
-    wantBox.placeholder = f.talk ? "For example: the strongest case for fewer meetings, and the line about the slowest yes."
-      : "For example: the best moments of the trip, cut on the beat, ending on the sunset.";
+    wantBox.placeholder = f.talk ? "Keep the problem, the rule that fixed it and what changed. Add captions."
+      : "Cut the best moments of the trip to the beat. End on the sunset.";
   };
   drawKind();
   const extras = h("div", { class: "filelist" });
@@ -382,20 +380,25 @@ async function brief(vid, isCurrent = () => true) {
   const addMore = picker("more", "Add footage…", (files) => { f.more.push(...files.filter((x) => !f.more.some((m) => m.path === x.path))); });
 
   const lengthInput = h("input", {
-    type: "number", min: 5, max: 600, step: 1, value: f.length, id: "len",
+    type: "number", min: 5, max: 600, step: 1, value: f.length, required: true, id: "len",
     oninput: (e) => { f.length = e.target.value; f.lengthTouched = true; drawChips(); check(); preview.update(220); },
   });
   const lengthHint = h("span", { class: "hint" });
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Common lengths" });
   const drawChips = () => chips.replaceChildren(...(f.video ? [30, 45, 60, 90] : [6, 12, 15, 30]).map((n) => h("button", {
     type: "button", "aria-pressed": String(+f.length === n),
-    onclick: () => { f.length = n; f.lengthTouched = true; lengthInput.value = n; drawChips(); check(); preview.update(0); },
+    onclick: e => { f.length = n; f.lengthTouched = true; lengthInput.value = n; pressed(e.currentTarget); check(); preview.update(0); },
   }, `${n} s`)));
   drawChips();
   const shapeHint = h("span", { class: "hint" });
-  const seg = h("div", { class: "seg", role: "group", "aria-label": "Shape" });
-  const drawSeg = () => seg.replaceChildren(...[[null, "Your default"], ...SHAPES.filter(([v]) => f.video || v !== "source").map(([v]) => [v, v === "source" ? "Source" : RATIO[v]])]
-    .map(([v, t]) => h("button", { type: "button", "aria-pressed": String(f.size === v), onclick: () => { f.size = v; drawSeg(); preview.update(0); } }, t)));
+  const seg = h("div", { class: "seg shape-choice", role: "group", "aria-label": "Shape" });
+  const drawSeg = () => seg.replaceChildren(...[[null, "Default"], ...SHAPES.filter(([v]) => f.video || v !== "source").map(([v]) => [v, v === "source" ? "Source" : RATIO[v]])]
+    .map(([v, t]) => h("button", { type: "button", "aria-pressed": String(f.size === v), onclick: e => {
+      f.size = v;
+      pressed(e.currentTarget);
+      check();
+      preview.update(0);
+    } }, v && RATIO[v] ? h("span", { class: "ratio-glyph", "aria-hidden": "true", "data-ratio": t }) : null, t)));
   drawSeg();
   const memoryHint = h("details", { class: "brief-memory", hidden: true });
   let hintTimer;
@@ -406,7 +409,7 @@ async function brief(vid, isCurrent = () => true) {
     memoryHint.hidden = true;
     lengthHint.textContent = shapeHint.textContent = "";
     if (!f.lengthTouched && f.video) {
-      lengthInput.value = f.length = 45;
+      lengthInput.value = f.length = defaultSeconds();
       drawChips();
     }
     hintTimer = setTimeout(async () => {
@@ -422,7 +425,7 @@ async function brief(vid, isCurrent = () => true) {
         : "Uses the source aspect ratio.";
       lengthHint.textContent = def.length ? `You usually keep about ${Math.round(def.length)} s ${at}.` : "";
       if (def.length && !f.lengthTouched && f.video) {
-        f.length = Math.max(5, Math.min(600, Math.round(def.length)));
+        f.length = defaultSeconds(def.length);
         lengthInput.value = f.length;
         drawChips();
         check();
@@ -430,28 +433,40 @@ async function brief(vid, isCurrent = () => true) {
     }, 250);
   };
   loadHint();
-  const agents = h("div", { class: "agents", role: "radiogroup", "aria-label": "Agent" }, d.agents.map((a) => h("label", { class: "agent" },
-    h("input", { type: "radio", name: "agent", value: a.id, checked: a.id === f.agent, disabled: !a.ready, onchange: () => { f.agent = a.id; check(); } }),
-    h("span", {}, h("b", {}, a.name), h("span", { class: "meta block" }, a.ready && d.models?.[a.id] ? modelSummary(d.models[a.id]) : a.detail)))));
+  let connecting = true;
+  const selectedModel = h("span", { class: "brief-model", "aria-live": "polite" });
+  const agents = h("div", { class: "agents", role: "radiogroup", "aria-label": "Agent", hidden: true });
+  const accessNote = h("span", { class: "hint" });
+  function describeAgent() {
+    const model = d.models?.[f.agent];
+    selectedModel.replaceChildren(...(model ? modelSummary(model) : []));
+  }
+  describeAgent();
   const reviewHint = h("span", { id: "first-review-hint", class: "hint" });
   const firstReview = h("input", { type: "checkbox", "aria-describedby": reviewHint.id, onchange: () => check() });
-  const reviewOption = h("div", { class: "field first-review" },
+  const reviewOption = h("div", { class: "field first-review", hidden: true },
     h("label", { class: "inline" }, firstReview, "Review the first cut against my brief"), reviewHint);
-  const start = h("button", { class: "primary", type: "submit" }, "Make the clip");
+  const start = h("button", { class: f.agent ? "primary" : "", type: "submit" }, "Make the clip");
+  const handoff = copyForAgent(() => briefPrompt(f, d.videos.find(v => v.id === f.video), !f.video && propose.checked), d.library);
+  if (!f.agent) handoff.control.className = "primary";
   const count = h("div", { class: "seg", role: "group", "aria-label": "How many clips" });
   const drawCount = () => {
     count.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h("button", {
-      type: "button", "aria-pressed": String(f.count === n), onclick: () => { f.count = n; drawCount(); },
+      type: "button", "aria-pressed": String(f.count === n), onclick: e => { f.count = n; pressed(e.currentTarget); check(); },
     }, String(n))));
     check();
   };
-  const why = h("span", { class: "hint" });
+  const why = h("span", { class: "hint", id: "brief-hint", "aria-live": "polite" });
+  start.setAttribute("aria-describedby", why.id);
+  const runSummary = h("span", { class: "hint run-summary" });
   let sending = false;
   drawCount();
   function selectSource(video) {
     f.video = video;
+    local.hidden = !video;
+    title.hidden = !!video;
     if (!video && f.size === "source") f.size = null;
-    if (!f.lengthTouched) lengthInput.value = f.length = video ? 45 : 12;
+    if (!f.lengthTouched) lengthInput.value = f.length = defaultSeconds();
     drawKind();
     drawSeg();
     drawChips();
@@ -461,8 +476,10 @@ async function brief(vid, isCurrent = () => true) {
     check();
   }
   function check() {
-    const missing = !f.video && !f.want.trim() ? "Describe the clip or choose a video." : !f.agent ? "No agent is ready. See Settings." : "";
-    const reviewer = d.agents.find(a => a.id === f.agent);
+    const missing = !f.video && !f.want.trim() ? "Describe the clip or choose a video."
+      : !lengthInput.validity.valid ? "Choose a whole number from 5 to 600 seconds."
+      : f.video && !d.videos.some(v => v.id === f.video) ? "Choose an available video." : "";
+    const reviewer = d.agents?.find(a => a.id === f.agent);
     const reason = !["claude", "codex"].includes(f.agent) ? "Choose Claude Code or Codex for a visual review."
       : f.count !== 1 ? "Available for a single clip."
       : f.video && f.talk ? "Select “The pictures” to review a visual cut."
@@ -477,12 +494,45 @@ async function brief(vid, isCurrent = () => true) {
       ? "If a change looks promising, " + reviewer.name + " gets the brief and sample frames in one call. You decide what to keep."
       : "Compare a suggested change against your brief. Optional.");
     start.textContent = !f.video && propose.checked ? "Ask for a plan" : f.count > 1 ? `Make ${f.count} clips` : "Make the clip";
-    start.disabled = sending || !!missing;
-    why.textContent = missing;
+    start.disabled = sending || !!missing || !f.agent;
+    if (sending) start.replaceChildren(h("span", { class: "spin" }), "Starting…");
+    handoff.control.disabled = sending || !!missing;
+    handoff.sync();
+    why.textContent = missing || (f.video && +f.length > sourceSeconds() && !f.more.length
+      ? `The source is ${secs(sourceSeconds())}. A longer cut may need extra material.`
+      : !f.agent && !connecting ? "Paste your brief into a chat with framx." : "");
+    const plan = !f.video && propose.checked;
+    const prefsLink = h("a", { href: "#/settings/agents" }, "connect an agent");
+    accessNote.replaceChildren(...(connecting ? ["Checking connected agents…"]
+      : !f.agent ? ["Use your chat, or ", prefsLink, " to run it here."]
+      : plan ? ["This turn uses your subscription to plan. You can reply before the agent starts making the clip."]
+      : d.settings.access === "own"
+        ? ["Uses your subscription and your agent’s ", h("a", { href: "#/settings" }, "own permissions"), "."]
+        : ["Uses your subscription with ", h("a", { href: "#/settings" }, "full access"),
+          " to files, shell, web and MCP without asking."]));
+    runSummary.replaceChildren(h("span", {}, [reviewer?.name, f.length && f.length + " s", RATIO[f.size] ||
+      (f.size === "source" ? "Source" : null)].filter(Boolean).join(", ")),
+      reviewer ? h("a", { href: "#/settings" }, plan ? "Plan only" :
+        d.settings.access === "own" ? "Agent permissions" : "Full access") : h("span", {}, "Local copy"));
   }
-  const accessNote = d.settings.access === "own"
-    ? ["Runs on your subscription under your agent's own permission settings. Change this in ", h("a", { href: "#/settings" }, "Settings"), "."]
-    : ["Runs on your subscription with every tool your agent has (web, shell, files and MCP) without asking. Change this in ", h("a", { href: "#/settings" }, "Settings"), "."];
+  availability.then(data => {
+    if (!isCurrent()) return;
+    connecting = false;
+    Object.assign(d, data);
+    const connected = (d.agents || []).filter(a => a.ready);
+    f.agent = (connected.find(a => a.id === d.settings.agent) || connected[0])?.id || null;
+    agents.hidden = reviewOption.hidden = !f.agent;
+    agents.replaceChildren(...connected.map(a => h("label", { class: "agent" },
+      h("input", { type: "radio", name: "agent", value: a.id, checked: a.id === f.agent, onchange: () => {
+        f.agent = a.id;
+        describeAgent();
+        check();
+      } }), agentMark(a.id), h("span", {}, a.name))));
+    start.classList.toggle("primary", !!f.agent);
+    handoff.control.classList.toggle("primary", !f.agent);
+    describeAgent();
+    check();
+  });
 
   const form = h("form", {
     class: "brief",
@@ -498,36 +548,46 @@ async function brief(vid, isCurrent = () => true) {
           video: f.video, want: f.want, purpose: f.purpose, length: f.length, size: f.size, agent: f.agent,
           talk: !!f.video && f.talk, propose: !f.video && propose.checked, music: f.music?.path || null, more: f.more.map((m) => m.path), count: f.count,
         });
-        if (isCurrent()) go(`#/run/${r.id}`);
+        if (isCurrent()) { incomingBrief = null; go(`#/run/${r.id}`); }
       } catch (err) {
         if (isCurrent()) { toast(err.message, true); sending = false; check(); }
       }
     },
   },
   h("section", { class: "brief-main" },
-  h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Starting point"), choose), videos),
+  h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Starting point"),
+    h("span", { class: "inline" }, local, title, choose)), videos),
   editBy,
-  h("label", { class: "field" }, wantLabel, wantBox), preview.panel, proposalOption,
-  h("div", { class: "field" }, h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Music and more footage"),
-    h("span", { class: "inline" }, addMusic, addMore)), extras,
-    h("span", { class: "hint" }, "Optional. Cut to the beat or keep the music under the dialogue.")),
+  h("div", { class: "brief-message" },
+    h("label", { class: "field" }, wantLabel, wantBox),
+    h("div", { class: "extras" }, addMusic, addMore), extras),
+  preview.panel, proposalOption,
   h("label", { class: "field" }, h("span", { class: "field-label" }, "Who is it for, and where will it go?"),
     h("input", {
       type: "text", list: "purposes", placeholder: "LinkedIn reel for managers", autocomplete: "off",
       oninput: (e) => { f.purpose = e.target.value; loadHint(); check(); preview.typing(e); },
       oncompositionend: (e) => { f.purpose = e.target.value; preview.typing(e); },
     }),
-    h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p }))),
-    h("span", { class: "hint" }, "Preferences are grouped by audience and purpose.")), memoryHint),
+    h("datalist", { id: "purposes" }, purposes.map((p) => h("option", { value: p })))), memoryHint),
   h("section", { class: "brief-output", "aria-label": "Output" },
-  h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Length in seconds"), h("div", { class: "inline" }, lengthInput, chips), lengthHint),
-  h("div", { class: "field" }, h("span", { class: "field-label" }, "How many clips"), count,
-    h("span", { class: "hint" }, "Each extra take adds render time.")),
-  h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
-  h("div", { class: "field" }, h("span", { class: "field-label" }, "Agent"), agents, h("span", { class: "hint" }, ...accessNote)),
-  reviewOption,
-  h("div", { class: "go" }, start, why)));
-  $("view").replaceChildren(h("div", { class: "page creation" }, h("div", { class: "page-head" }, h("h1", {}, "New clip")), form));
+    h("div", { class: "field" }, h("label", { class: "field-label", for: "len" }, "Target length in seconds"),
+      h("div", { class: "inline preset-times" }, lengthInput, chips), lengthHint),
+    h("div", { class: "field-row" }, h("span", { class: "field-label" }, "How many clips"), count),
+    h("div", { class: "field" }, h("span", { class: "field-label" }, "Shape"), seg, shapeHint),
+    h("div", { class: "field agent-choice" },
+      h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Agent"), selectedModel),
+      agents, accessNote),
+    reviewOption,
+    h("div", { class: "go" }, runSummary,
+      h("div", { class: "run-actions" }, handoff.control, start),
+      why, handoff.fallback)));
+  wantBox.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !start.disabled) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  $("view").replaceChildren(h("div", { class: "page creation" }, h("div", { class: "page-head" }, h("h1", {}, "New clip"), editSample(isCurrent)), form));
   return () => { clearTimeout(hintTimer); preview.cancel(); };
 }
 

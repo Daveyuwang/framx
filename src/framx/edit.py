@@ -83,6 +83,9 @@ class Index:
         if self.meta.get("version") != VERSION:
             raise LookupError(f"{video} was indexed by another version of framx: index it again (index_video, or framx index)")
         self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
+        # Older indexes can put the last frame beyond the file on a variable-rate recording.
+        if self.shots and (duration := self.meta.get("duration")) and self.shots[-1]["e"] > duration:
+            self.shots = [dict(sh, e=min(sh["e"], duration)) for sh in self.shots if sh["s"] < duration]
         self.source = self.meta["source"]
         self._keys = _word_keys(self.words)
         fixes = self.fixes()
@@ -344,6 +347,40 @@ def span(words: list[dict], first: int, last: int) -> list[float]:
     return [round(max(before, words[first]["on"] - 0.15), 2), round(min(words[last]["cut_after"], words[last]["off"] + 0.15), 2)]
 
 
+def validate_ranges(ranges: list, duration: float):
+    if not isinstance(ranges, list) or not ranges:
+        raise ValueError("Choose a range to keep.")
+    for i, span in enumerate(ranges, 1):
+        if (not isinstance(span, list) or len(span) != 2
+                or not all(type(t) in (int, float) and math.isfinite(t) for t in span)
+                or not 0 <= span[0] < span[1] <= duration or span[1] - span[0] < 0.02):
+            raise ValueError(f"Range {i} needs at least 0.02 seconds within the video.")
+
+
+def without_ranges(removed, duration):
+    """Union overlapping source intervals and retain their complement, in source order."""
+    validate_ranges(removed, duration)
+    spans = []
+    for start, end in sorted(removed):
+        if spans and start <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([start, end])
+    cuts = []
+    first = 0
+    for start, end in spans:
+        if first < start:
+            cuts.append([first, start])
+        first = end
+    if first < duration:
+        cuts.append([first, duration])
+    if not cuts:
+        raise ValueError("Removing those ranges leaves no video.")
+    if any(b - a < .02 for a, b in cuts):
+        raise ValueError("Removal leaves less than 0.02 seconds in one piece. Adjust or join the ranges.")
+    return cuts, spans
+
+
 def edges(words: list[dict], s: float, e: float) -> tuple[int, int] | None:
     """Indices of the first and last word inside a cut, by word midpoint (Whisper's word edges are
     only good to about 0.1 s), or None."""
@@ -398,7 +435,8 @@ def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]
     for t in (s, e):
         w = next((w for w in near if clips(w, t)), None)
         if w:
-            detail = f"the edge at {fmt(t)} cuts into {w['w']!r}, which sounds from {fmt(w['on'])} to {fmt(w['off'])}"
+            detail = (f"the edge at {fmt(t)} cuts into {w['w']!r} by the estimated word times "
+                      f"({fmt(w['on'])} to {fmt(w['off'])}). Listen to the join before moving it.")
             out.append((t, w["w"], detail))
     return out
 
@@ -574,7 +612,57 @@ def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[li
     return [cue[0] for cue in cues_of(phrase, max_chars, glued, rows=1)]
 
 
+def written_lines(text: str, limit: int, keywords=()) -> list[str]:
+    """Preserve written line breaks. Add display breaks to long Chinese and Japanese lines.
+
+    libass can treat a whole unspaced sentence as one word. Prefer a nearby
+    punctuation break while keeping numbers, Latin words and highlights intact.
+    As with speech captions, count wide characters twice.
+    """
+    lines = []
+    for line in text.splitlines():
+        total = width(line)
+        if total <= limit or not TIGHT.search(line):
+            lines.append(line)
+            continue
+        protected = set()
+        for key in keywords:
+            if key and width(key) <= limit:
+                for m in re.finditer(re.escape(key), line, re.I):
+                    protected.update(range(m.start()+1, m.end()))
+        start = 0
+        while total > limit:
+            target = total / math.ceil(total / limit)
+            options = []
+            used = 0
+            for i in range(start+1, len(line)):
+                a, b = line[i-1], line[i]
+                used += width(a)
+                if used > limit and options:
+                    break
+                if i in protected or (not TIGHT.match(a) and not TIGHT.match(b) and not a.isspace()):
+                    continue
+                if (unicodedata.category(b) in {"Pe", "Pf", "Po"} or unicodedata.category(a) in {"Ps", "Pi"}
+                        or b.isspace() or unicodedata.combining(b)):
+                    continue
+                cost = abs(target-used)
+                if a in "，。；：、！？,.:;!?":
+                    cost -= 4
+                if total-used > (math.ceil(total/limit)-1)*limit:
+                    cost += limit
+                options.append((cost, i, used))
+            if not options:
+                break
+            _, end, used = min(options)
+            lines.append(line[start:end].rstrip())
+            start = end
+            total -= used
+        lines.append(line[start:])
+    return lines
+
+
 def keyed(texts: list[str], keywords, bounds: set[int] | None = None) -> tuple[set[int], set[int]]:
+
     """Which of a phrase's words make up one of the key words or phrases, matched whole and without case or the
     punctuation around them, and the breaks (before word j) that would split one. In Chinese or Japanese, where a
     word is one character at a time, a match must also start and end where a word does (`bounds`, the character
@@ -675,10 +763,15 @@ def placed(segments: list) -> list[tuple[int, float, float, dict]]:
     out = []
     for k, (words, s, e, at, speed) in enumerate(segments):
         stop = at + (e - s) / speed
-        for w in (w for w in words if w["w"] and w.get("on", w["s"]) >= s - 0.05 and w.get("off", w["e"]) <= e + 0.05):
-            ws = min(stop, at + max(0.0, w["s"] - s) / speed)
+        for i, w in enumerate(words):
+            if not w["w"] or w.get("on", w["s"]) < s - 0.05 or w.get("off", w["e"]) > e + 0.05:
+                continue
+            # A recovered pause can occupy the first half of the following word's ASR span.
+            begin = w["on"] if i and words[i-1].get("pause_after") else w["s"]
+            end = w["off"] if w.get("pause_after") else w["e"]
+            ws = min(stop, at + max(0.0, begin - s) / speed)
             if ws < stop:
-                out.append((k, ws, min(stop, max(ws, at + max(0.0, min(w["e"], e) - s) / speed)), w))
+                out.append((k, ws, min(stop, max(ws, at + (end - s) / speed)), w))
     return out
 
 
@@ -690,12 +783,14 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
     a short pause until the next cue of its segment, so a slow speaker's lines do not blink off between phrases,
     and it never runs past its segment."""
     phrases, by = [], {}  # (words, end of their segment in output time, segment number)
-    pauses = set()
+    pauses, ends = set(), set()
     for k, ws, we, w in placed(segments):
         if not w.get("lang"):
             by.setdefault(k, []).append((ws, we, w["w"]))
             if w.get("caption_pause"):
                 pauses.add((k, ws))
+            if w.get("pause_after"):
+                ends.add((k, ws))
     for k, (_, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
         close = lambda: phrases.append((cur, stop, k))
@@ -717,7 +812,11 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
         glued = [g + (INSIDE if j in inside else 0) for j, g in enumerate(glue(cur, bounds.get(n)))]
         marked = [(*w, i in marks) for i, w in enumerate(cur)]
         breaks = [i for i in range(1, len(cur)) if (k, cur[i][0]) in pauses and bounds.get(n) and glued[i] < INSIDE]
-        cues.extend((cue, stop, k) for cue in cues_of(marked, max_chars, glued, rows, breaks))
+        # Match the transcript's phrase boundaries unless one would split a word or keyword.
+        cuts = [i for i in range(1, len(cur)) if (k, cur[i-1][0]) in ends and glued[i] < INSIDE]
+        for a, b in zip([0, *cuts], [*cuts, len(cur)]):
+            short = [i-a for i in breaks if a < i < b]
+            cues.extend((cue, stop, k) for cue in cues_of(marked[a:b], max_chars, glued[a:b], rows, short))
     cues.sort(key=lambda item: (item[0][0][0][0], item[2]))
     out = []
     for n, (cue, stop, k) in enumerate(cues):

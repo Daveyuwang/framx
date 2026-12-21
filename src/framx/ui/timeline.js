@@ -37,7 +37,7 @@ function shotStatusNote(status, reasons = []) {
 
 export function renderTimeline({ container, clip, draft, live, plan, picks, shownPicks, stage, target, sentences, calm,
   tlDrawn, selectedClip = null, selectedAudio = null, selectedOverlay = null,
-  onSelect, onSelectAudioClip, onSelectAudio, onSelectOverlay, onSeek }) {
+  selectedSubtitle = null, onSelectSubtitle, onSelect, onSelectAudioClip, onSelectAudio, onSelectOverlay, onSeek }) {
   const rows = [];
   let yCursor = 0;
   const lane = (name, title, slim, ariaLabel) => {
@@ -153,6 +153,22 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
       const C = lane("CC", "Captions", true, "Captions track CC");
       for (const [s, e, text] of derived.cues) {
         C.el.append(h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12)));
+      }
+    }
+    if (derived.subtitles.length) {
+      const S = lane("ST", "Subtitles", false, "Subtitles track ST");
+      for (const [i, line] of derived.subtitles.entries()) {
+        const { start, end, text, index } = line;
+        if (start >= derived.total) continue;
+        const label = text.trim() || "New subtitle";
+        const desc = `Subtitle ${i + 1}, ${clock(start)} to ${clock(end)}, ${label}`;
+        S.el.append(h("button", {
+          type: "button", "data-track-subtitle": index,
+          class: `clip subtitle${line.rough ? " rough" : ""}${index === selectedSubtitle ? " selected" : ""}`,
+          "aria-label": desc, title: desc,
+          style: box(start, Math.max(0, end - start)),
+          onclick: (e) => { e.stopPropagation(); onSelectSubtitle?.(index); },
+        }, label));
       }
     }
     const hasClipSound = clip.wave.some((v) => v > 2) || derived.audioSpans.some((sp) => sp.j_cut > 0 || sp.l_cut > 0);

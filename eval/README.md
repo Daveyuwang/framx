@@ -2,6 +2,23 @@
 
 [Project home](../README.md) | [Architecture](../docs/ARCHITECTURE.md)
 
+## Real three-turn comparisons
+
+[Codex alone and with framx](codex_rounds/README.md) compares delivery quality, elapsed time and reported token use across an initial request, a revision and a new conversation. The user prompts never name the editor. Replay the published measurements locally or inspect the [evaluation rules](codex_rounds/protocol.md).
+
+## Check the chat workflow
+
+From the repository root on an Apple silicon Mac with the project environment, use a fresh directory for each run.
+
+```sh
+uv run python eval/agent_workflow.py /tmp/framx-demo
+uv run python eval/codex_discovery.py
+```
+
+- [The workflow](agent_workflow.py) uses a real MCP client with isolated local data and the bundled [Mono source](../src/framx/sample/README.md). It renders a 12-second product film, recovers its timeline, changes one headline with the mix and surrounding picture protected, reads it back, previews framing and exports vertical and square versions. All four renders must contain 360 frames and pass local checks. Both versions must pass the mix comparison. Play `Mono v2.mp4`, inspect `Framing.jpg`, `Social/Comparison.jpg` and `Results.json`. The folder contains the sources and state needed to reopen the timeline.
+- [The discovery check](codex_discovery.py) requires the Codex CLI. It inspects local skill and MCP tool lists through the [Codex app server](https://learn.chatgpt.com/docs/app-server) in temporary trusted projects. It checks both skill names in a checkout and again after a user installation in a temporary home.
+- Neither exercise sends a model turn or measures automatic routing. For a speech cut, follow the [local verification recipe](../.claude/skills/verify-framx/features/headless.md). For historical model comparisons, see [the benchmark summaries](../docs/evidence.md).
+
 ## Does a visual review improve the cut?
 
 The [camera movement pilot](results/0.9.3/camera/README.md) compares a new opening crop with 0.9.2. On 12 agent edits, one pan tied and 11 files matched. Two upward reveals won in a separate check that started from full-frame footage.

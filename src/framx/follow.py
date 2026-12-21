@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .edit import cache_dir
-from .media import capture, compile_swift, ffmpeg, probe, sdr, video_input
+from .media import capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
 
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
@@ -41,7 +41,7 @@ def subjects(video, start: float, end: float, every: float | None = None, region
     st = p.stat()
     part = ("|" + ",".join(f"{v:.4f}" for v in region) if region else "") \
         + (f"|{json.dumps(own)}" if own else "")  # the whole picture keeps its earlier key
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|2{part}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|3{part}".encode()).hexdigest()[:16]
     mine = ""
     if own:  # the clip's time at each frame for its filters, then frame numbers again, in order, for what follows
         filters, speed, reverse = own
@@ -55,8 +55,8 @@ def subjects(video, start: float, end: float, every: float | None = None, region
             pass
     with tempfile.TemporaryDirectory() as tmp:
         info = probe(p, cancel=cancel)
-        r = capture([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{max(0.3, end - start):.3f}", *video_input(p, info),
-                            "-vf", f"fps={rate:g}," + mine
+        args, sample = sampled_pictures(p, start, max(0.3, end - start), f"{rate:g}", info)
+        r = capture([ffmpeg(), "-v", "error", *args, "-vf", sample + "," + mine
                             + ("crop=iw*{2}:ih*{3}:iw*{0}:ih*{1},".format(*region) if region else "")
                             + f"scale=480:-2{sdr(info['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
                            cancel=cancel, text=True)

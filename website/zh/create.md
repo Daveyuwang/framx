@@ -10,6 +10,14 @@
 
 新场景默认 12 秒。画幅沿用已保存的偏好，没有偏好时用 16:9。想先商量拍法，就勾选 **Show me a plan before making anything**。
 
+## 给标题或录音做动效 {#motion}
+
+点 **New clip → Start from a description → Motion title**，填好主标题和第二行字。节目开场可以试试 **Marquee**，想让画面安静一些就选 **Ripple**。点 **Create clip** 在本机出片。
+
+有录音时，选 **Wave → Add audio…**，选择文件后点 **Play with sound**，试听开头最多三秒。波形会随录音变化。取消勾选 **Move with the soundtrack**，就能保留原声，改用匀速波形。想只用开头一段，在 **Duration (s)** 里填秒数，最长 60 秒。
+
+日后想改字，在 **Shots** 里选中片头，点 **Edit motion title**。也可以给智能体之前导出的 MP4 路径，让它只改日期。
+
 ## 先看看有哪些拍法 {#prompts}
 
 在 **New clip** 里选 **Start from a description**，写下“雨后的城市街景，天刚黑，不要配乐”。展开 **Video Prompts**，最多会看到两种拍法。

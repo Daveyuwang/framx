@@ -45,6 +45,11 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 path = "src/framx/__init__.py"
 
+# Skip the Codex directory link before Hatch traverses the canonical packaged skill.
+[tool.hatch.build]
+exclude = ["/.agents/"]
+skip-excluded-dirs = true
+
 [tool.hatch.build.targets.sdist]
 include = [
     "/src",

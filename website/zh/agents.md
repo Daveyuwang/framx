@@ -14,6 +14,8 @@ framx doctor
 
 只接入一个工具时，把 `codex` 换成 `claude`、`opencode` 或 `dsh` 即可。要配置本机检测到的所有客户端，直接运行 `framx init`。配置后新开一次对话。
 
+在聊天里可以直接说想怎么剪。Codex 能发现 `create-and-edit-video-with-framx` 这个技能，是否自动选用取决于宿主。要明确指定，输入 `$framx`。如果旧会话缺少工具，运行 `framx doctor --json`，查看 `chat_editing` 里的本机启动器检查结果，再新开一次对话。
+
 在 **Settings → Agents** 点 **Check again**。展开对应条目，再点 **Connection details**，核对登录账号、程序路径和模型 ID。其他 MCP 客户端可以用 `framx init --harness generic --json` 查看所需配置。
 
 ## 换模型，调推理强度 {#model}

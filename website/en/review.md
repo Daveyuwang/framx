@@ -10,6 +10,20 @@ Choose **Review** in **Library**, or open the card in a chat that supports MCP A
 2. Choose **Open in editor**. With the filmstrip focused, the arrow keys step between samples, Enter opens the editor and Escape clears the pin.
 3. If you closed the editor, open it again from the card. If your browser opens a second tab, unsaved changes stay in the first one. [Use the fallback link](../help/#browser) if no window appears.
 
+## Change the shot order {#shots}
+
+Switch from **Timeline** to **Shots**. Drag a shot or use Option with the arrow keys. Tiles show the saved movie. Use **Preview changes** to see the draft. Choose **Ask** to attach a shot’s position and time. To continue in another chat, save first, then choose **Copy for agent**. Paste only into a trusted chat because the text includes local paths.
+
+## Mark a detail {#notes}
+
+Open a saved cut and choose **Note** or press **M**. Step to a frame, click a detail or leave the whole frame selected. Describe the change and choose **Attach note**. Click the note in **Assistant** to adjust it. You can add up to eight before choosing **Send** or **Copy for agent**. Unsent notes stay in this editor tab. After saving another version, mark the new frame.
+
+To check a requested move in chat, the agent can give `diff_video` a `move_region` rule. It reports the shift in pixels for a distinctive area on a selected frame. Repeated marks or a change in scale can make the measurement inconclusive.
+
+## Compare two saved versions {#saved}
+
+Open a revision saved as a new movie or a size from **Video versions**. Choose **Compare**. Expand the changes for the measured intervals and protection results. Use **Compare frames** to step through both files together. Drag the divider in **Split view** when the shapes match. To ask in chat, give the agent the later movie and ask what changed. `prepare_edit` verifies both files before returning the saved comparison.
+
 ## Check a flagged cut {#checks}
 
 In **Checks**, select a timestamp and play the surrounding seconds. Listen for clipped words and compare the captions with the speaker. Correct the word or adjust the cut, then choose **Save and check**.

@@ -1,0 +1,1087 @@
+"""Editing from a conversation. Keep the same timeline, render record and checks as the editor."""
+from bisect import bisect_left
+from copy import deepcopy
+from fractions import Fraction
+import io
+import json
+import math
+from pathlib import Path
+import re
+import unicodedata
+import wave
+
+from . import checks, delivery, edit, feedback, frame_notes, index, media, passages, phrasing, render, review, saved_comparison, timeline
+
+SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
+
+
+def _saved(path, version, *, allow_adopted=False):
+    # A finished file can have replaced a draft at the same name. Only the
+    # matching export's edit applies. Never migrate or adopt the old history.
+    record = render.moved_record(path) or review.record(path)
+    current = str(record.get("mtime")) == version and delivery.movie_path(record.get("output") or "") == path
+    if current and allow_adopted and record.get("outside"):
+        return None  # Only the adopted movie can be used. Its old tracks no longer describe it.
+    if not current or record.get("outside") or not record.get("request"):
+        raise ValueError(f"{path.name} changed or has no reproducible timeline. Use mode speech or shots to edit "
+                         "the delivered file as new footage. Replaying the old timeline could lose changes.")
+    return record
+
+
+def revision_guard(path, rec):
+    """The saved plan depends on the original assets, not just the flat export."""
+    from . import capcheck
+    verified = None
+    when = rec.get("rendered_at", rec["mtime"] / 1e9)
+
+    def check():
+        nonlocal verified
+        stat = path.stat()
+        identity = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+        delivery.version(path, rec["mtime"])
+        # A single export set can recheck the same large master many times.
+        if identity != verified and rec.get("movie_hash"):
+            if rec["movie_hash"] != render._movie_hash(path):
+                raise ValueError(f"{path.name} changed. Read the movie as a new source.")
+            verified = identity
+        changed = capcheck.changed_since(rec["timeline"], when)
+        for row in rec["timeline"].get("audio", []):
+            src = Path(row["source"])
+            if not src.is_file() or src.stat().st_mtime > when:
+                changed = src.name
+                break
+        if changed:
+            raise ValueError(f"{changed} changed or moved after this render. Restore the asset, or inspect it "
+                             "before supplying a complete new timeline.")
+    return check
+
+
+def _indexed(path, speech, report, cancel):
+    try:
+        idx = edit.Index(path)
+        if speech and phrasing.needed(idx.meta, idx.sentences):
+            index.cached_phrases(path, report, cancel)
+            idx = edit.Index(path)
+        if not speech or idx.meta.get("speech", True):
+            return idx
+    except LookupError:
+        pass
+    index.build(path, use_cloud=False, speech=speech, report=report, cancel=cancel)
+    return edit.Index(path)
+
+
+def _tokens(text):
+    """Leave apostrophes inside words and split Han/kana so adjacent characters need no spaces."""
+    text = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    return re.findall(fr"[{edit.HAN}]|(?:[^\W_{edit.HAN}]|(?<=\w)'(?=\w))+", text)
+
+
+def _validate_quotes(quotes):
+    if isinstance(quotes, dict) and quotes and set(quotes) <= {"from", "through"}:
+        values = quotes.values()
+    elif isinstance(quotes, list) and quotes:
+        values = quotes
+    else:
+        raise ValueError('quotes needs a list of passages or {"from":"first words","through":"last words"}.')
+    if any(not isinstance(v, str) or not _tokens(v) for v in values):
+        raise ValueError("quotes needs nonempty passages from the transcript.")
+
+
+def _quote_cuts(words, quotes, duration):
+    """Resolve literal passages or one inclusive range. Word boundaries are indivisible."""
+    tokens, positions = [], []
+    for i, (text, _, _) in enumerate(words):
+        for token in _tokens(text):
+            tokens.append(token)
+            positions.append(i)
+
+    def matches(phrase):
+        wanted = _tokens(phrase)
+        hits = []
+        for i, token in enumerate(tokens):
+            if token != wanted[0] or tokens[i:i+len(wanted)] != wanted:
+                continue
+            j = i + len(wanted) - 1
+            if ((i and positions[i-1] == positions[i])
+                    or (j+1 < len(positions) and positions[j+1] == positions[j])):
+                continue
+            hits.append((positions[i], positions[j]))
+        if not hits:
+            raise ValueError(f"No exact, whole-word match for {phrase!r}. Check the transcript or give cuts in seconds.")
+        return hits
+
+    def unique(phrase, cuts):
+        if len(cuts) > 1:
+            raise ValueError(f"{phrase!r} occurs more than once. Choose cuts from {cuts[:12]} "
+                             "or include the surrounding words.")
+        return cuts[0]
+
+    if isinstance(quotes, list) and quotes:
+        return [unique(q, [[words[a][1], words[b][2]] for a, b in matches(q)]) for q in quotes]
+    # An earlier occurrence of the closing phrase cannot close this range.
+    # Stop at twelve choices even for a common word in a long recording.
+    starts = matches(quotes["from"]) if "from" in quotes else [(-1, -1)]
+    ends = matches(quotes["through"]) if "through" in quotes else [(len(words), len(words))]
+    candidates = []
+    cursor = 0
+    for first, last in starts:
+        while cursor < len(ends) and (ends[cursor][0] < first or ends[cursor][1] < last):
+            cursor += 1
+        if cursor == len(ends):
+            break
+        for _, end in ends[cursor:cursor + 12 - len(candidates)]:
+            candidates.append([words[first][1] if first >= 0 else 0,
+                               words[end][2] if end < len(words) else duration])
+        if len(candidates) == 12:
+            break
+    if not candidates:
+        raise ValueError("The closing words precede the opening words. Check the transcript or give cuts in seconds.")
+    return [unique(quotes, candidates)]
+
+
+def quote_ranges(idx, quotes):
+    _validate_quotes(quotes)
+    return _quote_cuts([(w["w"], *passages.span(idx, k, k)) for k, w in enumerate(idx.words)],
+                       quotes, idx.meta["duration"])
+
+
+def _saved_quote(record, quotes, report, cancel):
+    """Locate the words heard in this version, then let recut move the original tracks."""
+    from . import recut
+    n = record["timeline"]
+    if not recut.can_recut(n, record["request"]):
+        raise recut.ComplexEdit("A quote range needs direct clip sound. Inspect the saved tracks or choose cuts.")
+    words, indexes = [], {}
+    for clip, (start, stop) in zip(n["video"], timeline.times(n), strict=True):
+        if clip["mute"]:
+            continue
+        src = Path(clip["source"])
+        if src not in indexes:
+            indexes[src] = _indexed(src, True, report, cancel)
+        idx = indexes[src]
+        limits = edit.edges(idx.words, clip["in"], clip["out"])
+        if not limits:
+            continue
+        for k in range(limits[0], limits[1]+1):
+            a, b = passages.span(idx, k, k)
+            left = max(start, start + (a-clip["in"]) / clip["speed"])
+            right = min(stop, start + (b-clip["in"]) / clip["speed"])
+            if right > left:
+                words.append((idx.words[k]["w"], round(left, 6), round(right, 6)))
+    return _quote_cuts(words, quotes, n["duration"])
+
+
+def _tighten(words, cuts, max_pause):
+    if type(max_pause) not in (int, float) or not math.isfinite(max_pause) or max_pause < 0.1:
+        raise ValueError("max_pause is a gap in seconds, at least 0.1.")
+    if not words:
+        raise ValueError("No timed speech. Leave out max_pause or index the source with speech.")
+    result = []
+    for start, end in cuts:
+        if edges := edit.edges(words, start, end):
+            first, last = edges
+            for i in range(first, last):
+                a, b = words[i]["off"], words[i+1]["on"]
+                if b - a > max_pause and start < a < b < end:
+                    result.append([start, round(a + max_pause/2, 3)])
+                    start = round(b - max_pause/2, 3)
+        result.append([start, end])
+    return result
+
+
+def _page(items, offset, limit):
+    if offset < 0 or not 1 <= limit <= 80:
+        raise ValueError("offset must be nonnegative and limit must be 1 to 80.")
+    stop = offset + limit
+    return items[offset:stop], {"total": len(items), "offset": offset, "next_offset": stop if stop < len(items) else None}
+
+
+def _passages(idx, query, offset, limit, words=False):
+    rows = list(enumerate(idx.sentences, 1))
+    if query:
+        # A common word in a long recording must not push a verbatim quote off the first page.
+        phrase = " ".join(_tokens(query))
+        exact = [s for _, s in rows if phrase and f" {phrase} " in f" {' '.join(_tokens(s['text']))} "]
+        ranked = [s["i"] for s in exact or edit.rank(idx, query, top=len(rows))]
+        hits = set(ranked)
+        order = dict.fromkeys(i+d for i in ranked for d in (0, -1, 1, -2, 2) if 0 <= i+d < len(rows))
+        rows = [rows[i] for i in order]
+    rows, page = _page(rows, offset, limit)
+    if query and rows:
+        here = {s["i"] for _, s in rows}
+        best = next((i+1 for i in ranked if i in here), None)
+        if best:
+            page.update(best_match=best, match_type="phrase" if exact else "keywords")
+        rows.sort(key=lambda row: row[0])
+    if not query and not offset and len(idx.sentences) > max(limit, 24):
+        page["outline"] = passages.outline(idx)
+    results = [{**passages.passage(idx, n), **({"match": s["i"] in hits} if query else {}),
+                **({"words": passages.word_list(idx, s)} if words else {})} for n, s in rows]
+    if not results and offset == 0:
+        page["hint"] = ("No matching passages. Try another query or omit it to read the transcript."
+                        if idx.words else "No speech found. Try mode shots or index_video with the spoken language.")
+    return {**page, "transcript": passages.identity(idx), "passages": results, "language": idx.meta.get("language")}
+
+
+def sheet(result, cancel=None):
+    if not result.get("frame_times"):
+        raise ValueError("No pictures to show. Check the query and offset or use mode shots.")
+    path = result.get("output") or result["video"]
+    delivery.version(Path(path), result["version"])
+    cells = [(path, t, f"{media.frame_time(t)} s") for t in result["frame_times"]]
+    if "marks" in result:
+        image = frame_notes.sheet(result, cancel)
+    else:
+        width, height = result.get("size", [1, 1])
+        tile = 180 if result.get("mode") == "shots" else 300 if height > width else 212
+        # grid caps a tile at 480 px wide. Don't send black strips around
+        # wide panel views. Round up to keep the same visible width.
+        tile = min(tile, max(2, 2 * math.ceil(240 * height / width)))
+        columns = 4 if len(cells) > 9 else 2 if len(cells) in (2, 4) else min(3, len(cells))
+        image = media.grid(cells, cols=columns, row_height=tile, cancel=cancel)
+    delivery.version(Path(path), result["version"])
+    return image
+
+
+def listen(result, start=0.0, cancel=None):
+    """A bounded excerpt for a host that can hear audio. Keep the full stereo mix in the movie."""
+    path = Path(result.get("output") or result["video"])
+    delivery.version(path, result["version"])
+    if not result["media"]["audio"]:
+        raise ValueError("The movie has no audio stream.")
+    if start == "match":
+        best = result.get("best_match")
+        hit = next((s for s in result.get("passages", []) if s["number"] == best), None)
+        if not hit:
+            raise ValueError("No speech match on this page. Choose a start time or search for another phrase.")
+        start = max(0, round(hit["cut"][0] - 1, 3))
+    if not 0 <= start < result["media"]["duration"]:
+        raise ValueError("The audio excerpt must start inside the movie.")
+    # Seek on decoded audio near the start so the AAC priming packet is retained.
+    seek = ["-ss", str(start)] if start else []
+    source = ["-i", str(path)]
+    sound = media.capture([media.ffmpeg(), "-nostdin", "-v", "error", *(source+seek if start < .25 else seek+source),
+                           "-t", "20", "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                          cancel=cancel)
+    if sound.returncode or not sound.stdout:
+        raise RuntimeError(f"Could not extract audio from {path.name} at {start:g} s.")
+    delivery.version(path, result["version"])
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(sound.stdout)
+    result["audio_excerpt"] = {"start": start, "duration": len(sound.stdout) / 32000, "channels": 1, "rate": 16000}
+    return buf.getvalue()
+
+
+def _timeline_page(rec, offset, limit):
+    req = rec["request"]
+    arrays = {k: v for k, v in req.items() if isinstance(v, list)}
+    info = {} if offset else {"editable": delivery.editable(rec["timeline"], req, rec.get("title_edit_points", ()))}
+    if not offset and len(json.dumps(req, ensure_ascii=False)) < 24000:
+        return {**info, "timeline": req}
+    _, page = _page(range(max(map(len, arrays.values()))), offset, limit)
+    return {**info, "timeline_page": {**req, **{k: v[offset:offset+limit] for k, v in arrays.items()}},
+            "array_lengths": {k: len(v) for k, v in arrays.items()}, **page,
+            "hint": "Partial timeline. Add offset to array indices in replace paths. Do not render this page alone."}
+
+
+def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=24, words=False, marks=None,
+                 report=lambda frac, msg: None, cancel=None):
+    """Return evidence for the next editorial decision, without launching an app or another agent."""
+    path = Path(video).expanduser().resolve(strict=True)
+    version = delivery.version(path)
+    meta = {**media.probe(path, cancel=cancel), "bytes": path.stat().st_size}
+    if mode == "auto" and render.has_edit(path):
+        mode = "timeline"
+    if mode in ("auto", "shots") and meta["width"] and meta["audio"] and not words and meta["duration"] <= 480:
+        from . import sound
+        if sound.silent_track(path, cancel=cancel):
+            meta["silent_track"] = True
+    if mode == "auto":
+        mode = "speech" if meta["audio"] and not meta.get("silent_track") else "shots"
+    if mode not in ("speech", "shots", "timeline"):
+        raise ValueError("Use auto, speech, shots or timeline.")
+    if marks is not None and mode != "timeline":
+        raise ValueError("Frame notes need the saved framx timeline.")
+    if words and mode != "speech":
+        raise ValueError("Word numbers need mode speech.")
+    # A caller can request a large upper bound. Keep responses bounded and
+    # return next_offset for the rest, even on the first call.
+    limit = min(limit, 80)
+    _page([], offset, limit)
+    media.check_cancel(cancel)
+    result = {"mode": mode, "video": str(path), "version": version, "media": meta}
+    if mode == "timeline":
+        if query:
+            raise ValueError("To search the rendered movie, set mode to speech or shots.")
+        rec = _saved(path, version)
+        purpose = purpose or rec["request"].get("purpose")
+        result.update(_timeline_page(rec, offset, limit))
+        if not offset and (pair := saved_comparison.read(rec)):
+            result["revision"] = pair
+        if marks is not None:
+            result["marks"] = frame_notes.resolve(marks, rec)
+            result["frame_times"] = [row["time"] for row in result["marks"]["frames"]]
+        else:
+            result["frame_times"] = delivery.samples(timeline.times(rec["timeline"]), meta["duration"], True)
+        if rec.get("renamed"):
+            result["renamed"] = True
+        elif checked := checks.latest(render.record_path(path), version):
+            result["last_check"] = {k: checked.get(k) for k in ("findings", "accepted", "notice")}
+    else:
+        from . import shot_sheet
+        if mode == "speech":
+            idx = _indexed(path, True, report, cancel)
+            result.update(_passages(idx, query.strip(), offset, limit, words))
+            if meta["width"]:
+                from . import auto_frame
+                spans = [[a, b] for a, b in auto_frame.graphic_spans(idx.shots) if any(
+                    row["cut"][0] < b and row["cut"][1] > a for row in result["passages"])]
+                if spans:
+                    result["graphics"] = spans[:8]
+                changes = [shot["s"] for shot in idx.shots if shot["s"] > 0 and any(
+                    s["cut"][0] - .25 <= shot["s"] <= s["cut"][1] + .25 for s in result["passages"])]
+                if changes and len(changes) <= 32:
+                    result["shot_changes"] = changes
+                result["frame_times"] = delivery.samples([s["cut"] for s in result["passages"]], meta["duration"])
+        else:
+            if not meta["width"]:
+                raise ValueError("Shots need a video with pictures.")
+            if query.strip():
+                idx = _indexed(path, False, report, cancel)
+                rows = edit.rank_shots(idx, query, top=len(idx.shots))
+            else:
+                rows = shot_sheet.shots(path, meta, cancel)
+            rows, page = _page(rows, offset, limit)
+            shots = [{"cut": [s["s"], s["e"]], "seen": edit.seen(s),
+                      **({"approximate":True} if s.get("approximate") else {})} for s in rows]
+            times = shot_sheet.moments([s["cut"] for s in shots])
+            result.update(page, shots=shots, frame_times=times)
+            if not offset and render.has_edit(path):
+                try:
+                    rec = _saved(path, version)
+                except (LookupError, ValueError):
+                    result["hint"] = "The saved edit is stale. Treat this file as new footage."
+                else:
+                    result.update(_timeline_page(rec, offset, limit))
+            if query and not shots:
+                result["hint"] = "No tag or text match. Omit the query for the contact sheet or try search."
+        # A talking head can have a matte too. Give the agent a usable crop on
+        # the same page as the dialogue instead of requiring a second search.
+        if finding := shot_sheet.margins(path, meta, result.get("frame_times"), cancel):
+            result.update(finding)
+    result["preferences"] = {"defaults": feedback.defaults(purpose), "confirmed": feedback.brief_rules(purpose)}
+    delivery.version(path, version)
+    return result
+
+
+def _patched(request, replace):
+    """Replace existing values by JSON Pointer. A typo must never turn into a successful no-op."""
+    result = deepcopy(request)
+    if not isinstance(replace, dict):
+        raise ValueError("replace needs a map of existing JSON Pointer paths to new values.")
+    for pointer, value in replace.items():
+        if (not isinstance(pointer, str) or not pointer.startswith("/") or re.search(r"~(?![01])", pointer)
+                or any(pointer.startswith(p + "/") for p in replace if isinstance(p, str))):
+            raise ValueError(f"Use distinct, non-overlapping JSON Pointer paths, such as /overlays/0/text. Got {pointer!r}.")
+        node = result
+        keys = pointer[1:].split("/")
+        for i, part in enumerate(keys):
+            key = part.replace("~1", "/").replace("~0", "~")
+            if isinstance(node, list) and re.fullmatch(r"0|[1-9][0-9]*", key) and int(key) < len(node):
+                key = int(key)
+            elif not isinstance(node, dict) or key not in node:
+                raise ValueError(f"No such path {pointer!r} in the saved timeline. Use prepare_edit, indices start at 0.")
+            if i == len(keys)-1:
+                node[key] = value
+            else:
+                node = node[key]
+    return result
+
+
+def _rewrite(request, change):
+    if not isinstance(change, list) or len(change) != 2 or not all(isinstance(s, str) and s.strip() for s in change):
+        raise ValueError('Use replace_text=["old wording", "new wording"] with two non-empty strings.')
+    old, new = change
+    if old.strip() == new.strip():
+        raise ValueError("Use different wording for replace_text.")
+    matches = [(p, text) for _, _, p, text in timeline.text_fields(request) if old in text]
+    if not matches:
+        raise ValueError("No exact match in editable titles, labels or written subtitles. "
+                         "Inspect the saved text with prepare_edit. Words baked into footage cannot be replaced.")
+    path, text = matches[0]
+    if len(matches) != 1 or text.find(old) != text.rfind(old):
+        raise ValueError("Multiple matches. Specify more of the line or use prepare_edit and replace by path.")
+    return _patched(request, {path: text.replace(old, new, 1)}), path
+
+
+def _continuous_music(request, info, edge):
+    """Keep one uninterrupted section of the original soundtrack across picture cuts."""
+    if not info["audio"]:
+        raise ValueError("music_bed needs a source with audio.")
+    duration = timeline.normalize(request)["duration"]
+    spare = info["duration"] - duration
+    if spare < -.05:
+        raise ValueError("The edit outlasts the music. Use a timeline to choose how the track should end.")
+    track = {"source": request["video"][0]["source"], "role": "music"}
+    if spare > 0:
+        fade = min(.32, duration / 2)
+        if edge == "end":
+            track.update({"in": round(spare, 4), "fade_in": fade})
+        else:
+            track["fade_out"] = fade
+    for clip in request["video"]:
+        clip["mute"] = True
+    request["audio"] = [track]
+
+
+def _source_edit(path, info, cuts, quotes, selection, remove, max_pause, captions, speed, retime_to, music_bed, report, cancel):
+    if sum(value is not None for value in (quotes, cuts, selection, remove)) > 1:
+        raise ValueError("Choose one of quotes, cuts, selection or remove.")
+    if not info["width"] or not info["duration"]:
+        raise ValueError("Give a video, or use a timeline with pictures and an audio track.")
+    omitted = []
+    # FFmpeg prints only centiseconds in the input header. A frame-accurate end
+    # may be up to half a centisecond higher than that rounded value.
+    limit = info["duration"] + .005000001
+    if cuts is not None:
+        edit.validate_ranges(cuts, limit)
+    if selection is not None or isinstance(remove, dict):
+        idx = edit.Index(path)
+        if selection is not None:
+            cuts = passages.resolve(idx, selection)
+        else:
+            cuts, omitted = passages.removals(idx, remove)
+    else:
+        if remove is not None:
+            cuts, omitted = edit.without_ranges(remove, info["duration"])
+        if quotes is not None or max_pause is not None or captions:
+            idx = _indexed(path, True, report, cancel)
+            if quotes is not None:
+                cuts = quote_ranges(idx, quotes)
+    if cuts is None:
+        cuts = [[0, info["duration"]]]
+    if max_pause is not None:
+        cuts = _tighten(idx.words, cuts, max_pause)
+    edit.validate_ranges(cuts, limit)
+    if retime_to is not None:
+        speed = math.fsum(e - s for s, e in cuts) / retime_to
+    if speed is not None and not 0.1 <= speed <= 10:
+        raise ValueError(f"These cuts would play at {speed:g}x. Choose a speed from 0.1 to 10 or change the selection.")
+    request = {"video": [{"source": str(path), "in": s, "out": e, **({"speed": speed} if speed is not None else {})}
+                         for s, e in cuts],
+               "captions": (quotes is not None or selection is not None) if captions is None else captions}
+    if music_bed:
+        _continuous_music(request, info, music_bed)
+    else:
+        # A cut of a single recording should not become a louder mix.
+        request["loudness"] = False
+    return request, omitted
+
+
+def _timeline_input(request):
+    """Catch common agent guesses before they turn into a full, untrimmed movie."""
+    hint = ('For one source use video="/path/talk.mp4", cuts=[[2,5]] without timeline. '
+            'For a montage use timeline={"video":[{"source":"/path/talk.mp4","in":2,"out":5}]}.')
+    if not isinstance(request, dict) or not isinstance(request.get("video"), list) or not request["video"]:
+        raise ValueError(hint)
+    for i, c in enumerate(request["video"]):
+        if not isinstance(c, dict) or not any(k in c for k in ("source", "image", "title", "color", "colour", "sequence")):
+            raise ValueError(f"Missing picture at video[{i}]. {hint}")
+        if c.get("source") or c.get("sequence"):
+            if bad := ({"start", "end", "start_time", "end_time", "cuts"} & c.keys()):
+                raise ValueError(f"Use in and out at video[{i}] instead of {', '.join(sorted(bad))}. {hint}")
+            if "at" not in c and "duration" in c:
+                raise ValueError(f"Moving clip video[{i}] uses in and out in source seconds. Use speed to change "
+                                 "playback or retime_to on a direct video edit for a specific playing time.")
+    timeline.check_edit_fields(request)
+
+
+def _loop_rate(request, fps):
+    """Use the nominal rate only if each pass keeps its frame count and lands exactly on time."""
+    native = Fraction(str(fps))
+    nominal = round(native)
+    if nominal not in (24, 30, 60, 120) or native != Fraction(nominal * 1000, 1001):
+        return None
+    elapsed = []
+    for shot in request["video"]:
+        if "in" not in shot or "out" not in shot:
+            return None
+        seconds = (shot["out"] - shot["in"]) / shot.get("speed", 1)
+        count = seconds * nominal
+        if not math.isclose(count, round(count), rel_tol=0, abs_tol=1e-6):
+            return None
+        elapsed.append(seconds)
+    total = math.fsum(elapsed)
+    if round(total * float(native)) == round(total * nominal):
+        return str(nominal)
+    return None
+
+
+def _output_rate(fps, request, info, previous, speed, max_bytes, *, direction=None):
+    """An unconstrained speed-up of one recording can retain more of its motion."""
+    if fps not in (None, "source"):
+        return fps  # timeline.normalize validates numeric and fractional frame rates
+    source = previous[1]["timeline"]["fps"] if previous else media.rate(info["fps"]) if info and info.get("fps") else None
+    if fps == "source":
+        if source is None:
+            raise ValueError('fps="source" needs a video with a known frame rate.')
+        return source
+    if direction == "pingpong" and source:
+        return _loop_rate(request, source)
+    if (not source or not speed or speed <= 1 or max_bytes is not None
+            or len(request["video"]) != 1 or request["video"][0].get("speed") != speed
+            or any(request.get(k) for k in ("audio", "overlays", "captions", "subtitles", "caption_file"))):
+        return None
+    rate = Fraction(str(source))
+    if 1 <= rate < 60:
+        return str(min(60, (rate * Fraction(str(speed))).limit_denominator(1001)))
+    return None
+
+
+def _with_text(request, text):
+    items = text if isinstance(text, list) else [text]
+    if not items or any(not isinstance(o, dict) or not isinstance(o.get("text"), str) or not o["text"].strip()
+                        for o in items):
+        raise ValueError('add_text needs a text object or list, e.g. {"text":"Opening","position":"top-left","end":3}.')
+    if any("shot" in item for item in items):
+        clock = timeline.normalize(request)
+        spans = timeline.times(clock)
+        items = deepcopy(items)
+        for item in items:
+            if "shot" not in item:
+                continue
+            shot = item.pop("shot")
+            if shot == "last":
+                shot = len(spans)-1
+            if type(shot) is not int or not 0 <= shot < len(spans) or {"start","end","last"} & item.keys():
+                raise ValueError(f"shot needs a video slot from 0 to {len(spans)-1} or 'last', without start, end or last.")
+            item["start"], item["end"] = spans[shot]
+    timeline.check_edit_fields({"overlays": items})
+    # Preserve indices of all existing titles, images and cutaways, including on revisions.
+    titles = [{"position": "center", **({} if "last" in o else {"start": 0, "end": None}), **o} for o in items]
+    # Short labels compete with two or more moving backgrounds. Choose a
+    # backing at creation so an old project never changes on reopening.
+    for title in titles:
+        if "panel" in title and "color" not in title:
+            title.setdefault("background", "#101620B8")
+    return {**request, "overlays": [*(request.get("overlays") or []), *titles]}
+
+
+def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=None, quotes=None, selection=None,
+               remove=None, timeline=None, panels=None, base=None, version=None,
+               replace=None, replace_text=None, add_text=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
+               size=None, fit=None, purpose=None, direction=None, mute=False,
+               max_duration=None, max_bytes=None, speed=None, retime_to=None, fps=None, dry_run=False, check="auto", sidecars="all",
+               report=lambda frac, msg: None, cancel=None):
+    """One call for selection, render, verification and a durable editor handoff."""
+    from . import verify
+    media.check_cancel(cancel)
+    out = delivery.destination(output)
+    delivery.check_sidecars(sidecars)
+    if check not in ("auto", "media", "full"):
+        raise ValueError("check must be auto, media or full.")
+    if captions is not None and type(captions) is not bool:
+        raise ValueError("captions must be true or false.")
+    for name, val in (("max_duration", max_duration), ("retime_to", retime_to), ("speed", speed)):
+        if val is not None and (type(val) not in (int, float) or not math.isfinite(val) or val <= 0):
+            raise ValueError(f"{name} must be a positive number.")
+    if type(mute) is not bool or direction not in (None, "reverse", "pingpong"):
+        raise ValueError("Use mute=true for silence. Direction is reverse or pingpong.")
+    if direction or mute:
+        if not video or panels is not None or captions or music_bed or any(
+                x is not None for x in (quotes, selection, max_pause)) or isinstance(remove, dict):
+            raise ValueError("Use direction or mute with video and timed cuts, without speech selection, panels or music.")
+        if direction and remove is not None:
+            raise ValueError("For reverse or pingpong, use cuts to select the ranges to keep.")
+    if music_bed is not None and (music_bed not in ("start", "end") or video is None or captions or
+                                  quotes is not None or selection is not None or isinstance(remove, dict) or max_pause is not None):
+        raise ValueError("Use music_bed start or end with a source video and timed cuts only. "
+                         "It plays the original music continuously and cannot follow speech edits.")
+    if speed is not None and retime_to is not None:
+        raise ValueError("Choose speed or retime_to. Omit both for the original pace.")
+    if size is not None and not isinstance(size, str):
+        raise ValueError('Use a size string, e.g. "1280x720" or "9:16".')
+    arrange = panels is not None and (video is not None or base is not None)
+    if panels is not None:
+        from . import panels as split
+        if (flatten or captions or any(arg is not None for arg in (timeline, order, region, replace, layout, trim,
+                cuts, speed, retime_to, selection, quotes, remove, max_pause, music_bed))):
+            raise ValueError("Use panels alone or rearrange a saved split screen with video. Add text or change size together.")
+        if not arrange:
+            timeline = split.compose(panels, SIZES.get(size, size), fps, cancel)
+            fps = None
+    if timeline is not None:
+        if caption_style is not None:
+            raise ValueError("Set caption_style inside the complete timeline.")
+        if fps is not None:
+            raise ValueError("Set fps inside the complete timeline.")
+        # A list of timed labels is an unambiguous add_text request. Save
+        # canonical overlays so the next session can address and move them.
+        if isinstance(timeline, dict) and "text" in timeline:
+            if not timeline["text"] or "overlays" in timeline or add_text is not None:
+                raise ValueError("Use one nonempty list of text layers in overlays, without timeline.text or add_text.")
+            timeline = timeline.copy()
+            add_text = timeline.pop("text")
+        _timeline_input(timeline)
+    if subtitles is not None:
+        if not isinstance(subtitles, list) or not subtitles:
+            raise ValueError('subtitles needs a non-empty list of start, end and text in output seconds.')
+        if video and captions is None:
+            captions = False
+    if video is not None and (timeline is not None or base is not None):
+        raise ValueError("Use video for edits like order, trim, size and replace_text. "
+                         "For a complete timeline omit video. To revise an existing timeline use base and version.")
+    if quotes is not None:
+        _validate_quotes(quotes)  # Reject malformed requests before building a speech index.
+    if trim is not None and any(x is not None for x in (cuts, quotes, selection, remove, order)):
+        raise ValueError("Use trim alone or with speed. Omit cuts, quotes, selection, remove and order.")
+    recutting = any(x is not None for x in (cuts, trim, remove, order, speed, retime_to))
+    source_only = any(x is not None for x in (quotes, selection, max_pause, music_bed, region)) or isinstance(remove, dict)
+    if video is None and source_only:
+        raise ValueError("quotes, selection, transcript removals, region and max_pause need video.")
+    if video is None and recutting and (not base or timeline is not None or replace is not None):
+        raise ValueError("Use cuts, trim, remove, order or speed with video or a saved base, without timeline or replace.")
+    if order is not None and (source_only or flatten or (captions and video)):
+        raise ValueError("Use order with a saved edit only. For a raw video, list cuts in the desired order.")
+    if replace_text is not None and (not (base or video) or flatten or timeline is not None or replace is not None
+                                    or source_only or (video and captions)):
+        raise ValueError("Use replace_text on a saved movie, without flatten, a new timeline or path replacements.")
+    if base is None and (rules is not None or replace is not None):
+        raise ValueError("replace and rules require a base edit and its version.")
+    if base is not None and not version:
+        raise ValueError("Run prepare_edit on base and pass its version.")
+    if region is not None:
+        if not video:
+            raise ValueError("Use region with video. A timeline takes region on each clip.")
+        from .timeline import check_area
+        if region != "active":
+            check_area(region, "region")
+    if video == "" or base == "":
+        raise ValueError("Give a file path for video or base.")
+    verify.parse(rules)
+    src = Path(base or video).expanduser().resolve(strict=True) if base or video else None
+    if src:
+        version = delivery.version(src, version)
+    elif version is not None:
+        raise ValueError("version requires video or base.")
+    if type(flatten) is not bool or (flatten and not video):
+        raise ValueError("flatten is a boolean for video. A base revision always uses the original timeline.")
+    from . import recut
+    previous, recovered, fallback = None, False, None
+    verified_guard = None
+    removed, factor = [], None
+    info = media.probe(src, cancel=cancel) if src else None
+    # retime_to always refers to the final movie, including the return trip.
+    target = retime_to / 2 if direction == "pingpong" and retime_to else retime_to
+    playback = dict(cuts=cuts, remove=remove, order=order, trim=trim, speed=speed, retime_to=target)
+    # A range in spoken words can also trim an existing edit. Never
+    # silently replace its saved captions or clips with a flat export.
+    saved_quote = video and isinstance(quotes, dict) and not flatten and render.has_edit(src)
+    if saved_quote:
+        if any(x is not None for x in (cuts, remove, selection, max_pause, region, order)):
+            raise ValueError("Use a quote range without other selectors on the saved movie.")
+        recutting, source_only = True, False
+    # A fresh chat often knows only the movie's filename. Prefer its original
+    # sources whenever every independent track can be carried forward safely.
+    if (video and not flatten and (direction or mute or size or arrange or fps is not None or fit or add_text or subtitles or caption_style is not None
+                                   or layout or max_bytes or recutting or replace_text is not None)
+            and not source_only and (saved_quote or (not captions and render.has_edit(src)))):
+        try:
+            record = _saved(src, version)
+            verified_guard = revision_guard(src, record)
+            verified_guard()
+        except (OSError, LookupError, ValueError) as exc:
+            if saved_quote:
+                raise
+            fallback = f"Using the delivered file as footage because the saved edit cannot be replayed. {exc}"
+        else:
+            if saved_quote:
+                playback["cuts"] = _saved_quote(record, quotes, report, cancel)
+            try:
+                if recutting:
+                    request, removed, factor = recut.apply(record, **playback)
+                else:
+                    request = deepcopy(record["request"])
+            except recut.ComplexEdit as exc:
+                if saved_quote:
+                    raise
+                fallback = f"Using the delivered file as footage. {exc}"
+            else:
+                previous = (src, record)
+                recovered = True
+                # On a supplied movie, captions=False asks for no *new* speech
+                # captions. Carry any visible ones through, just as a flat cut
+                # would. Explicit track changes use base and version.
+                if not (saved_quote and captions and not request.get("subtitles")):
+                    captions = None
+    if video and replace_text is not None and not recovered:
+        raise ValueError("replace_text needs the original editable timeline. " +
+                         (fallback or "The supplied movie has no saved edit."))
+    if video and arrange and not recovered:
+        raise ValueError(fallback or "Pass a saved split screen with editable panels.")
+    if video and order is not None and not recovered:
+        raise ValueError(fallback or "order needs a saved timeline. Use cuts on raw footage.")
+    if base is not None:
+        if timeline is not None and replace is not None:
+            raise ValueError("Choose a complete timeline or replace paths.")
+        rec = _saved(src, version)
+        previous = (src, rec)
+        if recutting:
+            request, removed, factor = recut.apply(rec, **playback)
+        else:
+            request = timeline if timeline is not None else _patched(rec["request"], replace or {})
+        if replace and any(isinstance(v, (list, dict)) for v in replace.values()):
+            _timeline_input(request)
+    elif video is not None and not recovered:
+        if trim is not None:
+            cuts = recut.trim_range(trim, info["duration"])
+        request, omitted = _source_edit(src, info, cuts, quotes, selection, remove, max_pause, captions, speed, target,
+                                        music_bed, report, cancel)
+        if region is not None and region != "active":
+            for item in request["video"]:
+                item["region"] = region
+    elif timeline is not None:
+        request = timeline
+    elif not recovered:
+        raise ValueError("Give a source video, a complete timeline, or a base render with version.")
+    if direction or mute:
+        request = recut.playback(request, direction, mute)
+    if arrange:
+        request = split.arrange(request, panels)
+    if replace_text is not None:
+        request, changed_path = _rewrite(request, replace_text)
+    if subtitles is not None:
+        if request.get("subtitles") or request.get("caption_file") or (recovered and request.get("captions")):
+            raise ValueError("This edit already has subtitles. Change the existing track with replace or a complete timeline.")
+        request = {**request, "subtitles": subtitles}
+    bottom = None
+    if caption_style is not None:
+        from .timeline import caption_style as validate_style
+        if not isinstance(caption_style, dict) or not caption_style:
+            raise ValueError('Give caption_style as an object, e.g. {"position":0.73}.')
+        if isinstance(layout, dict) and "caption_style" in layout:
+            raise ValueError("Set caption_style once, directly or in layout.")
+        if not any(request.get(key) for key in ("captions", "subtitles", "caption_file")):
+            raise ValueError("caption_style needs captions=true, written subtitles or a saved subtitle track.")
+        style = {**(request.get("caption_style") or {}), **caption_style}
+        bottom = (validate_style(style) or {}).get("position")
+        request = {**request, "caption_style": style}
+    if (video and not recovered and (request.get("captions") or subtitles) and not music_bed
+            and (bottom is None or bottom >= .8)
+            and not layout and fit not in ("crop", "pad") and speed in (None, 1) and retime_to is None):
+        from . import auto_frame
+        try:
+            indexed = edit.Index(src)
+        except LookupError:
+            pass
+        else:
+            request = auto_frame.protect_graphics(request, indexed.shots)
+    if add_text is not None:
+        request = _with_text(request, add_text)
+    # The source for a revision is the movie the caller supplied. Its first
+    # underlying camera clip can have an entirely different size or orientation.
+    if previous and size == "source" and timeline is None:
+        size = "%dx%d" % tuple(previous[1]["timeline"]["size"])
+    fps = _output_rate(fps, request, info, previous, speed if video else None, max_bytes, direction=direction)
+    overrides = {"captions": captions, "size": SIZES.get(size, size), "fit": fit, "purpose": purpose, "fps": fps}
+    request = {**request, **{k: v for k, v in overrides.items() if v is not None}}
+    margins = {}
+    if region is not None:
+        from .shot_sheet import unbox
+        margins = unbox(request, info, cancel, None if region == "active" else region)
+    if add_text and not layout and (margins.get("margin_mark") or recovered):
+        from .shot_sheet import place_credit
+        margins.update(place_credit(request))
+    if layout is not None or (previous and size and fit and timeline is None):
+        from . import framing
+        if not size or not isinstance(size, str):
+            raise ValueError("Give the destination size with layout, e.g. 9:16.")
+        original = previous[1]["timeline"]["size"] if previous and timeline is None and caption_style is None else None
+        request = framing.adapt(request, SIZES.get(size, size), fit or "auto", layout, source_size=original)
+    if check == "auto":
+        speech = request.get("captions") or quotes or selection or isinstance(remove, dict) or max_pause
+        # Written cues may be translations. Read each from the encoded picture.
+        # Keep a full listen for automatic speech captions, selections and complex mixes.
+        def simple_layer(o):
+            # A fixed crop from this recording, e.g. a credit rescued from
+            # the bars, adds no sound. Still read every cue from the output.
+            return ("text" in o or
+                    (request.get("subtitles") and o.get("mute") and o.get("region")
+                     and o.get("source") in {c.get("source") for c in request["video"]}
+                     and isinstance(o.get("box"), list) and not o.get("above_captions")
+                     and not any(o.get(k) for k in ("filters", "loop", "fade"))))
+
+        complex_edit = (request.get("audio") or request.get("caption_file") or request.get("filters") or
+                        not all(map(simple_layer, request.get("overlays") or [])) or
+                        any(c.get("transition") or c.get("camera") or c.get("look") for c in request["video"]))
+        if speech:
+            check = "full"
+        elif complex_edit:
+            check = "source"  # a verified, continuous soundtrack or the full review
+        else:
+            check = "subtitles" if request.get("subtitles") else "media"
+
+    def guard():
+        if src:
+            delivery.version(src, version)
+        picked = remove if isinstance(remove, dict) else selection
+        if picked is not None:
+            passages.check(edit.Index(src), picked["transcript"])
+
+    if previous:
+        guard = verified_guard or revision_guard(*previous)
+    source_mix = None
+    if (not dry_run and video and not previous and not music_bed and not mute and not direction and info["audio"]
+            and request["video"][0]["in"] == 0 and request["video"][-1]["out"] == info["duration"]):
+        from . import sound
+        from .timeline import normalize
+        source_mix = sound.original_aac(normalize(request), cancel=cancel)
+    result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
+                                  source_mix=source_mix, require_subtitles=subtitles is not None,
+                                  guard=guard, sidecars=sidecars, report=report, cancel=cancel, max_duration=max_duration, max_bytes=max_bytes)
+    if replace_text is not None:
+        result["text_change"] = {"path": changed_path, "before": replace_text[0], "after": replace_text[1]}
+    if direction:
+        result["direction"] = direction
+    if mute:
+        result["muted"] = True
+    if info:
+        result["input_media"] = {k: info[k] for k in ("duration", "width", "height", "fps", "format", "audio")}
+    if trim is not None:
+        result["trim"] = trim
+    if max_duration is not None:
+        result["max_duration"] = max_duration
+    if removed:
+        result["removed"] = removed
+    if factor is not None:
+        result["speed"] = factor
+        if retime_to is not None:
+            result["retime_to"] = retime_to
+    if margins:
+        result.update(margins)
+        if margins.get("matte_fill"):
+            result["notes"].append("Filled the frame after removing bars. Auto fit allows up to 1% per edge here.")
+        if margins.get("margin_warning"):
+            result["notes"].append(margins["margin_warning"])
+        if margins.get("margin_mark") or margins.get("margin_corner"):
+            side = margins.get("margin_corner", "upper right")
+            result["notes"].append(f"Retained a possible margin credit as an editable {side} overlay. Inspect its placement.")
+    if flatten and render.has_edit(src):
+        result["notes"].append(f"Flattened the saved picture and sound. Use {src.name} for earlier tracks.")
+    if fallback:
+        result["notes"].append(fallback)
+    if previous and previous[1].get("renamed"):
+        result["renamed"] = True
+        result["notes"].append("Recovered the original tracks after a local rename. Verified the entire movie.")
+    if recovered:
+        result["resumed"] = {"base": str(src), "version": version}
+        result["notes"].append("Rebuilt the saved edit from its original sources. Titles and captions remain editable.")
+    if video is not None and not recovered:
+        if omitted:
+            # Use the actual output clock, including frame rounding and any requested retiming.
+            starts = [clip["in"] for clip in request["video"]]
+            times = [start for start, _ in result["spans"][:len(starts)]] + [result["spans"][len(starts)-1][1]]
+            result["removed"] = [{"source": span, "at": times[bisect_left(starts, span[1])]} for span in omitted]
+        result["speed"] = request["video"][0].get("speed", 1.0)
+        if retime_to is not None:
+            result["retime_to"] = retime_to
+    return result
+
+
+def _reopen_text(editable):
+    """Surface useful operations at the point where the next chat starts."""
+    if panels := editable.get("panels"):
+        return (f"Saved {len(panels['slots'])} panels ({panels['layout']}). Reopen the MP4 as video. "
+                'Use panels={"order":[1,0]} for a two-panel swap. add_text accepts panel=0,1,… in screen order.')
+    count = editable["video_slots"]
+    choices = ["--size", "--max-bytes"]
+    if editable.get("can_trim_track"):
+        choices.append("--trim HEAD TAIL (keeps picture and soundtrack together)")
+    if editable["text_fields"]:
+        choices.append("--replace-text OLD NEW")
+    if editable["can_recut"]:
+        choices.append("--trim HEAD TAIL")
+        if count > 1:
+            choices.append("--order")
+    keep = " --add-text checks unchanged audio and can copy untouched frames." if editable.get("title_edit_points") else ""
+    return (f"Saved {count} video slot{'s' if count != 1 else ''}. Reopen as --video for " +
+            ", ".join(choices) + "." + keep)
+
+
+def _next_edit(result):
+    """Use tool arguments in MCP replies. Shell flags belong in the CLI."""
+    edit = result["editable"]
+    if edit.get("panels"):
+        return _reopen_text(edit)
+    options = []
+    if edit["can_recut"]:
+        if edit["video_slots"] > 1:
+            options.append(f'order (list all slots 0–{edit["video_slots"]-1}, including sound and titles)')
+        options.append("cuts or remove in output seconds")
+    if edit["text_fields"]:
+        options.append('replace_text=["old","new"]')
+    if edit.get("can_trim_track"):
+        options.append("trim=[head,tail] for picture and soundtrack")
+    options.append('add_text={"text":"Hi","position":"top-right","end":2}')
+    options.append('size with fit="auto"')
+    keep = " Subtitles follow cuts." if edit["can_recut"] and (result.get("captions") or
+        result.get("timeline", {}).get("subtitles")) else ""
+    if edit.get("title_edit_points"):
+        keep += " For opening or closing text check copied_frames, same_audio_packets and same_srt after export."
+    return ("Pass this MP4 as video to edit_video with a new output. Omit timeline. " +
+            ", ".join(options) + "." + keep)
+
+
+def summary(result, *, mcp=False):
+    """Readable in the shell and by clients that ignore structured MCP content."""
+    if "mode" in result:
+        # A transcript line can be used as a quote verbatim. Show surrounding lines with a distinct prefix.
+        info = result["media"]
+        dims = f", {info['width']}x{info['height']} at {info['fps']:g} fps" if info.get("width") else ""
+        audio = ", silent audio track" if info.get("silent_track") else ", audio" if info.get("audio") else ", silent"
+        lines = [f"{result['video']} ({info['duration']:g} s{dims}{audio})\nversion {result['version']}"]
+        if edit := result.get("editable"):
+            lines.append(_next_edit(result) if mcp else _reopen_text(edit))
+        if token := result.get("transcript"):
+            lines.append(f"transcript {token} (sentence numbers stay the same across searches)")
+            lines.append("Each [in, out] is a suggested speech cut. Keep exact decimals to avoid clipped words or flash frames.")
+            if result.get("shot_changes"):
+                lines.append("Picture changes at " + ", ".join(f"{t:.12g}" for t in result["shot_changes"]) + " s.")
+            if result.get("graphics"):
+                intervals = ", ".join(f"{a:g}–{b:g}" for a, b in result["graphics"])
+                lines.append(f"Possible slides, charts or on-screen text at {intervals} s. For a straight cut use the original video "
+                             "with cuts and captions or subtitles. Default framing leaves room for captions around the graphics.")
+        if result.get("best_match"):
+            lines.append(f"Best match #{result['best_match']} ({result['match_type']}). * marks matching lines.")
+        if result.get("outline"):
+            lines.append("Samples across this recording. Use offset without a query to read each section.")
+            for sample in result["outline"]:
+                lines.append(f'  Offset {sample["offset"]} at {sample["start"]:g} s, #{sample["sample"]} {sample["text"]}')
+        if any(row.get("approximate") for row in result.get("shots", [])):
+            lines.append("~ marks a possible dissolve or colour change. Leave a margin from those boundaries or inspect nearby frames.")
+        for row in result.get("passages", []) + result.get("shots", []):
+            a, b = row["cut"]
+            number = f"#{row['number']} " if "number" in row else "~" if row.get("approximate") else ""
+            lines.append(f"{'*' if row.get('match') else ' '} {number}[{a:.12g}, {b:.12g}] {row.get('text', row.get('seen'))}")
+            if row.get("uncertain"):
+                lines.append("  Check spelling of " + ", ".join(row["uncertain"]))
+            if row.get("words"):
+                lines.append("  Words " + " ".join(f'#{w["number"]} {w["text"]} {w["start"]:.12g}-{w["end"]:.12g}' for w in row["words"]))
+        for key in ("marks", "timeline", "timeline_page", "array_lengths", "revision", "last_check", "preferences"):
+            if key not in result or (key == "preferences" and not any(result[key].values())):
+                continue
+            value = result[key]
+            if mcp and key == "revision" and value.get("available"):
+                # Keep measured changes, coverage, rules and verdicts in text.
+                # Machine tolerances also travel in structured content.
+                value = {k: v for k, v in value.items() if k != "tolerances"}
+            lines.append(f"{key} " + json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+        if region := result.get("active_region"):
+            if warning := result.get("margin_warning"):
+                lines.append(f"Possible active area {region}. {warning}")
+            else:
+                credit = (' This preserves a possible credit in the bars as an upper right overlay. Inspect it after cropping.'
+                          if result.get("margin_mark") else "")
+                lines.append(f'Black margins around {region}. Use region="active" to remove them.{credit}')
+        if result.get("next_offset") is not None:
+            lines.append(f"Continue at offset {result['next_offset']} of {result['total']}.")
+        if result.get("hint"):
+            lines.append(result["hint"])
+    else:
+        w, h = result["size"]
+        lines = [f"{result['status']} {result['output']} ({result['duration']:.3f} s, {w}x{h})"]
+        if editable := result.get("editable"):
+            lines.append(_next_edit(result) if mcp else _reopen_text(editable))
+        for layout in result.get("motion_layout", [])[:8]:
+            rows = [f"{r['text']} ({r['font_px']} px)" for r in layout["rows"]]
+            lines.append(f"Title {layout['slot']} ({layout['style']}), top to bottom\n" + "\n".join(rows))
+        if plan := result.get("caption_layout"):
+            lines.append(f"Caption area estimate {plan['top']:.1%}–{plan['bottom']:.1%} from the top, "
+                         f"{plan['font_px']} px type, {plan['rows']} rows reserved." +
+                         (" Keep the bottom at or above the 73% line for phone controls." if plan["phone"] else ""))
+        if source := result.get("input_media"):
+            audio = "" if source["audio"] else ", no audio"
+            rate = f" at {source['fps']:g} fps" if source["fps"] else ""
+            lines.append(f"Input {source['duration']:g} s, {source['width']}x{source['height']}{rate}, {source['format']}{audio}.")
+        if change := result.get("text_change"):
+            lines.append(f"{change['path']} {json.dumps(change['before'], ensure_ascii=False)} → "
+                         f"{json.dumps(change['after'], ensure_ascii=False)}")
+        if trim := result.get("trim"):
+            lines.append(f"Trimmed {trim[0]:g} s from the start and {trim[1]:g} s from the end before retiming.")
+        if info := result.get("media"):
+            sound = ", audio decoded" if info.get("audio") else ", no audio stream"
+            lines.append(f"Decoded {info['frames']} frames at {result['fps']} fps, {info['format']}{sound}, {info['bytes']:,} bytes.")
+        if result.get("direction"):
+            lines.append("Playback " + ("forward then reverse" if result["direction"] == "pingpong" else "reverse") +
+                         ". Keep source credits unless the user specifically requested their removal.")
+        if result.get("muted"):
+            lines.append("Muted output.")
+        if result.get("cuts"):
+            lines.append(f"cuts {result['cuts']}")
+            if len(result["spans"]) > 1:
+                lines.append(f"Output spans {result['spans']}.")
+        for omission in result.get("removed", [])[:12]:
+            lines.append(f'Removed {omission["source"]} in the source. Check {omission["at"]:g} s in the result.')
+        if budget := result.get("file_limit"):
+            measured = f"{result['media']['bytes']:,} bytes. " if result.get("media") else ""
+            lines.append(f"{measured}File limit {budget['max_bytes']:,} bytes.")
+        if "max_duration" in result:
+            lines.append(f"Within the {result['max_duration']:g} s limit.")
+        if result.get("speed", 1) != 1:
+            lines.append(f"Playback speed {result['speed']:.5g}x.")
+        if result.get("audio_tempo_filter") == "atempo":
+            lines.append("Retimed clip audio uses FFmpeg atempo to preserve pitch.")
+        for layer in result.get("inserts", [])[:4]:
+            state = "muted" if layer["mute"] else "audio enabled"
+            lines.append(f"{layer['path']} {Path(layer['source']).name} from {layer['in']:g} s, {state}, "
+                         f"{layer['start']:g}–{layer['end']:g} s, frames [{layer['frames'][0]}, {layer['frames'][1]})")
+        for title in result.get("titles", [])[:4]:
+            lines.append(f"{title['path']}/text {json.dumps(title['text'][:100], ensure_ascii=False)} "
+                         f"{title['position']} {title['start']:g}–{title['end']:g} s, "
+                         f"frames [{title['frames'][0]}, {title['frames'][1]})")
+        if result.get("version"):
+            lines.append(f"version {result['version']}")
+            if result.get("srt"):
+                lines.append(result["srt"])
+            audio = result.get("audio") or {}
+            if audio.get("loudness") is not None and audio.get("peak") is not None:
+                if result.get("same_audio_packets"):
+                    lines.append(f"Retained mix {audio['loudness']} LUFS, peak {audio['peak']} dBFS.")
+                else:
+                    lines.append(f"Mix before encoding {audio['loudness']} LUFS, peak {audio['peak']} dBFS.")
+                    if source and source["audio"] and not result.get("resumed") and audio.get("target") is None:
+                        change = audio.get("change", 0)
+                        gain = f"Peak protection {change:g} dB" if change else "No gain adjustment"
+                        lines.append(f"Source audio re-encoded. {gain}.")
+            if runs := result.get("clip_audio"):
+                weakest = min(row["min_correlation"] for row in runs)
+                sources = ", ".join(f"{q['file']} at {q['source_in']:g}s" for q in runs[:6])
+                count = sum(row["windows"] for row in runs)
+                lines.append(f"Stereo matches {len(runs)} source runs at zero lag ({sources}{', …' if len(runs)>6 else ''}). "
+                             f"Weakest correlation {weakest:g} in {count} audible windows, excluding 40 ms at each edge.")
+            if evidence := delivery.continuity_text(result):
+                lines.append(evidence)
+            if result.get("words"):
+                lines.append(result["words"]["path"])
+            if sample := result.get("caption_sample"):
+                lines.append(f"{result['captions']} cues. SRT sample")
+                lines.extend(" ".join(row.splitlines()[1:]) for row in sample.split("\n\n")[:12])
+            check = result["check"]
+            if check["scope"] == "full":
+                lines.append(checks.as_text(check))
+            else:
+                lines.append(check.get("notice") or f"{check['error']}\n{check['retry']}")
+            if diff := result.get("comparison"):
+                lines.append(f"Verification {diff['verification']}, {diff['total_changes']} changes.")
+                lines.extend(f"{row['id']} {row['state']}  {row['reason']}" for row in diff["rules"])
+        lines.extend(result["notes"])
+    if "sheet" in result:
+        lines.append(result["sheet"])
+    if excerpt := result.get("audio_excerpt"):
+        lines.append(f"Mono audio from {excerpt['start']:g} s for {excerpt['duration']:.3f} s")
+        if "path" in excerpt:
+            lines.append(excerpt["path"])
+    lines.extend(result.get("preview_errors", []))
+    return "\n".join(lines)

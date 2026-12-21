@@ -133,9 +133,20 @@ export function findingTargets(st, draft, finding) {
   return targets.sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
 }
 
+// A motion title is a regular, reorderable shot even at the end of an edit.
+function endCard(st) {
+  const last = st.clips.at(-1);
+  return last?.kind === "title" && !last.motion ? last : null;
+}
+
+export const TEXT_POSITIONS = [
+  ["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"],
+  ["top-left", "Top left"], ["top-right", "Top right"],
+  ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"],
+];
+
 export function createDraft(st) {
-  const last = st.clips[st.clips.length - 1];
-  const card = last && last.kind === "title" ? last : null;
+  const card = endCard(st);
   const set = {
     ...st.settings,
     focus: Array.isArray(st.settings.focus) ? [...st.settings.focus] : st.settings.focus,
@@ -160,6 +171,7 @@ export function createDraft(st) {
       removed: false,
     })),
     overlays: st.overlays.map((o) => ({ ...o, position: Array.isArray(o.position) ? [...o.position] : o.position, removed: false })),
+    subtitles: (st.subtitles || []).map((line, i) => ({ ...line, i })),
     card: card ? [...card.title] : [],
     cardI: card ? card.i : null,
     fixes: {},
@@ -422,8 +434,7 @@ export function previewSeekTime(spans, clipIndex = 0, fraction = 0, offset = 0) 
 
 function slotTimingUnchanged(st, draft, derived) {
   if (derived?.timingIntact) return true;
-  const last = st.clips[st.clips.length - 1];
-  const origClips = last && last.kind === "title" ? st.clips.slice(0, -1) : st.clips;
+  const origClips = endCard(st) ? st.clips.slice(0, -1) : st.clips;
   const active = draft.clips.filter((c) => !c.removed);
   if (active.length !== origClips.length) return false;
   if (!active.every((c, idx) => c.i === origClips[idx].i && !clipTimingChanged(st, c))) return false;
@@ -536,12 +547,29 @@ function clipTimingChanged(st, c) {
   return c.newD !== undefined && Math.abs(c.newD - orig.d) > 1e-4;
 }
 
+function titleChanged(c, orig) {
+  return c.kind === "title" && (JSON.stringify(c.title) !== JSON.stringify(orig?.title)
+    || c.background !== orig?.background || JSON.stringify(c.motion) !== JSON.stringify(orig?.motion));
+}
+
 export function clipChanged(st, c) {
   if (clipTimingChanged(st, c)) return true;
   const orig = st.clips[c.i];
-  if (normClipStory(c) !== normClipStory(orig)) return true;
+  if (titleChanged(c, orig) || normClipStory(c) !== normClipStory(orig)) return true;
   if (!sameCamera(c.camera, orig.camera)) return true;
   return (c.take || "original") !== (orig.take || "original");
+}
+
+function subtitleChanged(st, line) {
+  const original = st.subtitles?.[line.i];
+  return !original || line.start !== original.start || line.end !== original.end || line.text !== original.text;
+}
+
+export function subtitleProblem(line, total) {
+  if (!line.text.trim()) return "Write a subtitle or remove the empty line.";
+  if (line.end <= line.start) return "End must come after start.";
+  if (line.start >= total) return "This subtitle starts after the video ends.";
+  return "";
 }
 
 export function overlayChanged(st, o) {
@@ -559,8 +587,7 @@ export function overlayChanged(st, o) {
 }
 
 export function speechClipsUnchanged(st, draft) {
-  const last = st.clips[st.clips.length - 1];
-  const origClips = last && last.kind === "title" ? st.clips.slice(0, -1) : st.clips;
+  const origClips = endCard(st) ? st.clips.slice(0, -1) : st.clips;
   const active = draft.clips.filter((c) => !c.removed);
   if (active.length !== origClips.length) return false;
   return active.every((c, idx) => c.i === origClips[idx].i && !clipTimingChanged(st, c)
@@ -581,7 +608,8 @@ export function buildSaveBody(st, draft) {
     const origStory = normClipStory(orig);
     const camChanged = !sameCamera(c.camera, orig?.camera);
     const o = {
-      ...(orig ? { i: c.i } : c.kind === "image" ? { image: c.source } : { source: c.source }),
+      ...(orig ? { i: c.i } : c.kind === "title" ? {} : c.kind === "image" ? { image: c.source } : { source: c.source }),
+      ...(titleChanged(c, orig) ? { title: c.title, ...(c.motion ? { motion: c.motion, background: c.background } : {}) } : {}),
       ...(!sameTransition(effTr, origTr) ? { transition: effTr } : {}),
       ...(hasSourceRange(c) && (c.speed || 1) !== ((orig && orig.speed) || 1) ? { speed: c.speed } : {}),
       ...(c.j_cut != null ? { j_cut: c.j_cut } : orig?.j_cut != null ? { j_cut: null } : {}),
@@ -637,6 +665,10 @@ export function buildSaveBody(st, draft) {
         } : {}),
       };
     }),
+    ...(draft.subtitles.length !== (st.subtitles?.length || 0) || draft.subtitles.some((line, i) =>
+      line.i !== i || subtitleChanged(st, line)) ? {
+      subtitles: draft.subtitles.map(({ start, end, text }) => ({ start, end, text })),
+    } : {}),
     overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
       ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position }
@@ -704,7 +736,7 @@ export function deriveTimeline(st, draft) {
       d: round3(d),
       card: c.kind === "title",
       fade,
-      rough: timingChanged || moved || takeChanged || cameraChanged,
+      rough: timingChanged || moved || takeChanged || cameraChanged || titleChanged(c, orig),
       story: normClipStory(c) || null,
       hasAlternative: Boolean(c.alternative),
       take: c.alternative ? (activeAlt ? "alternative" : "original") : null,
@@ -776,6 +808,11 @@ export function deriveTimeline(st, draft) {
       end: o.end ?? total,
     }));
 
+  // Supplied lines stay on the output clock, separate from transcribed words.
+  const subtitles = draft.subtitles.map((line, index) => ({
+    ...line, index, rough: subtitleChanged(st, line),
+    problem: subtitleProblem(line, total), end: Math.min(line.end, total),
+  })).sort((a, b) => a.start - b.start);
   const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact ? st.cues : [];
 
   const audio = draft.audio
@@ -875,7 +912,7 @@ export function deriveTimeline(st, draft) {
       rough: x.audioRough,
     }));
 
-  return { segs, overlays, audio, audioSpans, cues, total, dirty, timingIntact };
+  return { segs, overlays, audio, audioSpans, cues, subtitles, total, dirty, timingIntact };
 }
 
 function clipSourceRange(st, c) {

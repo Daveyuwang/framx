@@ -17,6 +17,22 @@ flowchart LR
     V -->|Saved preferences| A
 ```
 
+## Continue an edit across interfaces
+
+[Chat and terminal](agent-workflow.md) use the same calls. `headless.py` selects source ranges or reads an existing request. It keeps the movie version as a string, checks the source identities and applies replacements to the saved request. The editor’s **Shots** and **Timeline** share one draft and one undo history. A clipboard handoff identifies the saved movie and version without embedding session keys.
+
+`delivery.py` renders to a private staging folder, decodes the streams, verifies the frame count and publishes to fresh files. The saved record points back to the original sources. A full check records editorial findings separately. A plan uses a private record so a dry run leaves the user’s delivery directory untouched. `local_cut.py` shares this path for sample and range edits.
+
+`saved_comparison.py` stores the previous movie’s identity, bounded timeline differences, playback windows, rule results and coverage with the local record for a new revision. It verifies both movies before returning the comparison. The editor binds its byte-range requests to the checked file identities and reuses the proposal player in read-only mode.
+
+`passages.py` numbers sentences against the whole source. Search changes which numbers are visible. A transcript ID combines the source identity, words with fixes and sentence boundaries. Selecting sentences in chat or in Quick cut uses the same guarded times. Consecutive numbers form one continuous source range.
+
+`phrasing.py` uses the local audio level to subdivide long passages where the recognizer missed punctuation. It accepts a pause only between adjacent word midpoints, preserves word timestamps and correction keys, and adjusts the sound edges used for cutting. The caption builder respects these boundaries unless they split a word or keyword. Opening older long transcripts for editing can run this pass once under the index lock, without another transcription. An updated transcript ID invalidates stale selections.
+
+`kinetic.py` draws motion titles on the timeline clock. The editor preview and partial renders carry the same local frame offset. A wave with `sync="mix"` reads the stereo mix on the global output clock. Analysis uses a finite history before each frame. A seek can therefore recover the same frequency levels without drawing earlier pictures. The app accepts a fresh soundtrack through a picker handle that expires when the file changes or the app closes. Export writes ProRes media for the moving picture, title markers and the design metadata in OTIO.
+
+`framing.py` applies per-size framing to a copy of the saved request. An optional proof sheet renders individual frames on the original clock. `versions.py` preflights all sizes against the saved frame count, renders each from the same request, compares the mix and reports partial results. The app tracks one export per master and local transcript jobs in `app_jobs.py`. A tab can rejoin while the local server runs. Completed movies survive a restart, in-flight progress does not.
+
 ## Index the source
 
 **Speech.** Whisper large-v3-turbo runs on the Apple silicon GPU through MLX. framx cuts audio into roughly 60-second chunks at quiet points and decodes without conditioning on earlier text. This avoids repeated-phrase loops observed on the project’s test talks. The 8-bit model reuses the audio encoding for decoding and alignment. Batching eight windows saved 12% in one test but needed 900 MB more memory. [Precision and speed measurements](../eval/runs/ASR.md)
@@ -47,6 +63,8 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 
 `revision.py` decodes each delivery with the bundled FFmpeg. It reads presentation times and frame checksums, builds a 96 by 54 RGB grid for every frame, measures edges in a central patch up to 256 pixels square and compares 48 kHz stereo in 20 ms blocks. The grids and sound use temporary memory-mapped files. Render records provide context only. The first alignment pass accepts a common clock or a distinctive head or tail edit. A visual delay estimate never shifts the audio to match.
 
+`frame_notes.py` resolves frame numbers and points against a saved version. The UI, CLI and MCP use the same output clock. `media.output_frame` decodes the requested tick. `displacement.py` uses matching native grayscale pixels to check a requested translation of a distinctive region on the same clock. Each selected frame is decoded once per movie. Ambiguous matches remain inconclusive.
+
 `verify.py` validates explicit revision rules and evaluates them against the observations. An uncertain alignment preserves the entire review window. A matching record alone cannot verify decoded output. The CLI and MCP use the same report. The app pairs excerpts on both clocks and gives priority to sustained violations. A proposal pins the saved version, draft, material, constraints and delivered files. A repair reuses the original comparison base. Acceptance rechecks identities under the app lock and rolls back the movie, subtitles, word timings and history on a write failure. The technical check remains separate.
 
 ## Visual self-review
@@ -69,7 +87,7 @@ Both routes check frame times, decoded audio, the changed span and delivery find
 
 ## Check the rendered file
 
-Apple Vision reads the visible captions, and Whisper transcribes the render’s own audio. If their words differ, a second speech model listens to the disputed line. framx uses the configured cloud listener or Apple’s SpeechTranscriber on macOS 26. Without a second listener, disputed lines stay flagged. A supplied name gets the same second listen.
+Apple Vision reads the visible captions, and Whisper transcribes the render’s own audio. For a native edit with only explicitly labelled music, silent picture sources and captions off, the checker can skip speech recognition. It reports the omission and still checks the picture and mix. If their words differ, a second speech model listens to the disputed line. framx uses the configured cloud listener or Apple’s SpeechTranscriber on macOS 26. Without a second listener, disputed lines stay flagged. A supplied name gets the same second listen.
 
 The check also looks for captions that outlast a cut, unreadable captions, bad timing, words cut short, distortion, dead air, still pictures under speech, untranslated lines and framing errors. Against the render record, it counts the frames the file lacks and, after an adopted change, redraws frames through the lossless range preview to find overlay areas drawn opaque where they were transparent. One decode of every frame at 160 pixels across also measures stretches of a single colour, exposure and tint jumps at cuts, and flicker. Further measurements give the WCAG contrast of text overlays, text read inside AI-generated pictures and opaque overlays on a flat ground. Measurements never hold a video back. For a crop that trims the top or bottom of a face, it can inspect the uncropped source to measure how much the output kept. The result includes the findings an agent needs to revise the timeline. [Check evaluation and known misses](../eval/runs/CHECK.md)
 

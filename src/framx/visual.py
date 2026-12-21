@@ -23,13 +23,13 @@ from pathlib import Path
 import numpy as np
 
 from .edit import cache_dir
-from .media import capture, check_cancel, ffmpeg, sdr
+from .media import capture, check_cancel, ffmpeg, held_frame, sampled_pictures, sdr
 
 MODEL = "google/siglip2-base-patch16-256"
 REVISION = "3f9f96cb90da5dbc758b01813f2f6f1aee24c1ab"
 FILES = ["config.json", "model.safetensors", "tokenizer.json"]
 BITS = 8  # the smallest precision whose vectors match the publisher's (tests/test_visual.py)
-VERSION = 1  # of visual.npy and visual.json
+VERSION = 2  # Keyframes now use the picture displayed at the requested time, including screen holds.
 SIZE, WIDTH, CAP = 256, 768, 1500  # input pixels, vector size, keyframes per video
 EOS = 1
 
@@ -66,11 +66,11 @@ def frames(src, times: list[float], hdr: str | None = None, cancel=None, threads
     from PIL import Image
 
     def grab(t):
-        for seek in (t, t - 0.5, t - 2.0):
-            r = capture([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", str(src), "-frames:v", "1",
-                         *(["-vf", sdr(hdr)[1:]] if hdr else []), "-f", "image2pipe", "-c:v", "ppm", "pipe:1"], cancel=cancel)
-            if not r.returncode and r.stdout:
-                return np.asarray(Image.open(io.BytesIO(r.stdout)).convert("RGB").resize((SIZE, SIZE), Image.BILINEAR))
+        args, hold = held_frame(src, t, max_tail=2)
+        r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1", "-vf", f"{hold}{sdr(hdr)}",
+                     "-f", "image2pipe", "-c:v", "ppm", "pipe:1"], cancel=cancel)
+        if not r.returncode and r.stdout:
+            return np.asarray(Image.open(io.BytesIO(r.stdout)).convert("RGB").resize((SIZE, SIZE), Image.BILINEAR))
         return None
     # Only a few grabs wait in the queue: a reader left running at exit, as index_video leaves one, makes Python run
     # every queued grab before it can end.
@@ -276,8 +276,13 @@ def _tokenizer():
     with _hold:
         if "tokenizer" not in _held:
             tok = Tokenizer.from_file(str(model_path() / "tokenizer.json"))
-            tok.no_padding()  # the file pads to 64 itself; the end token must follow the words
-            tok.no_truncation()
+            # Append EOS before padding. Tokenizers 1.x runs encoding on a compiled tokenizer.
+            if hasattr(tok, "compile"):
+                tok.padding = tok.truncation = None
+                tok = tok.compile()
+            else:
+                tok.no_padding()
+                tok.no_truncation()
             _held["tokenizer"] = tok
         return _held["tokenizer"]
 
@@ -422,8 +427,9 @@ def dense(src, info: dict, a: float, b: float, cancel=None) -> tuple[np.ndarray,
             return _dense[key]
     scale = min(1.0, 512 / max(info["width"], info["height"]))  # 2x the model's input, then resized as keyframes are
     w, h = (max(2, round(v * scale / 2) * 2) for v in (info["width"], info["height"]))
-    r = capture([ffmpeg(), "-v", "error", "-nostdin", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(p), "-map", "0:v:0",
-                 "-vf", f"fps={DENSE:g},scale={w}:{h}:flags=area{sdr(info.get('hdr'))},format=rgb24", "-f", "rawvideo", "-"],
+    args, frames_filter = sampled_pictures(p, a, b - a, DENSE, info)
+    r = capture([ffmpeg(), "-v", "error", "-nostdin", *args, "-map", "0:v:0",
+                 "-vf", f"{frames_filter},scale={w}:{h}:flags=area{sdr(info.get('hdr'))},format=rgb24", "-f", "rawvideo", "-"],
                 cancel=cancel)
     n = len(r.stdout) // (w * h * 3)
     if r.returncode or not n:

@@ -13,8 +13,8 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
-from . import edit, records, render, sequence, timeline
-from .media import ffmpeg, probe, rate, sdr, video_input
+from . import edit, kinetic, records, render, sequence, sound, timeline
+from .media import ffmpeg, held_frame, probe, rate, sdr
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
 ROLES = {"music": "music", "voice": "dialogue", "effect": "effects"}
@@ -68,10 +68,10 @@ class Files:
 
 def grab(path: str, t: float, dest: Path):
     """The frame on screen at time t, as the render holds it: the last one shown up to t."""
-    lead = min(max(0.0, t), 0.5)
     info = probe(path)
-    r = subprocess.run([ffmpeg(), "-v", "error", "-y", "-ss", f"{t - lead:.6f}", "-t", f"{lead + 0.001:.6f}", *video_input(path, info),
-                        "-vf", f"reverse{sdr(info['hdr'], alpha=bool(info.get('alpha_decoder')))}", "-frames:v", "1", str(dest)],
+    args, hold = held_frame(path, t, info)
+    r = subprocess.run([ffmpeg(), "-v", "error", "-y", *args,
+                        "-vf", f"{hold}{sdr(info['hdr'], alpha=bool(info.get('alpha_decoder')))}", "-frames:v", "1", str(dest)],
                        capture_output=True, text=True)
     if r.returncode or not dest.exists():
         raise RuntimeError(f"could not take a still of {Path(path).name} at {t:.2f} s: {r.stderr[-300:]}")
@@ -190,6 +190,8 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         rest = "its line in another style is not here" if k == 1 else f"its {k} lines in other styles are not here" if k else ""
         kept = "its Caption lines are in the .srt as plain text, without their look" if own["captions"] else ""
         out.append(f"{Path(own['path']).name} is left out: " + (", and ".join(x for x in (kept, rest) if x) or "none of its lines are here") + ".")
+    if any(c.get("motion") for c in video):
+        out.append("Motion titles are ProRes 422 HQ clips. Change their text and animation in framx, then export again.")
     if any(c["kind"] in ("title", "color") for c in video):
         out.append(f"Title cards and plain colours are main-track stills ({clips(lambda c: c['kind'] in ('title', 'color'))}); "
                    "a title's words are also in a marker.")
@@ -263,6 +265,8 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
                    "filled to the frame: put a second copy above it and crop the two.")
     if any(c["kind"] != "title" and (c["fit"] == "blur" or c["fit"] == "pad" and c.get("background") == "blur") for c in video):
         out.append("A blurred fill behind a picture becomes plain bars.")
+    if any(c.get("auto_window") for c in video):
+        out.append("Automatic framing uses an extended background in the movie. Recreate the edge fill in the editor.")
     if any(c["kind"] != "title" and c.get("background") not in (None, "blur", "#000000") and c["fit"] == "pad" for c in video):
         out.append("A colour or picture behind a picture becomes black bars: put it on a track below.")
     other = sorted({c["transition"]["type"] for c in video if c["transition"] and c["transition"]["type"] not in ("fade", "dissolve")})
@@ -364,6 +368,34 @@ def export(output) -> dict:
             item.update(kind="clip", source=assets[key])
         else:
             item["path"] = assets[key]
+    pcm = None
+    for c in n["video"]:
+        if not c.get("motion"):
+            continue
+        # Each graphic is a moving asset with handles for the adjoining transitions.
+        spec = [n["size"], n["fps"], c["frames"], c["title"], c["motion"], c["background"]]
+        if version := kinetic.art_version(c):
+            spec.append(version)
+        levels = None
+        if kinetic.reactive(c):
+            if pcm is None:
+                pcm = sound.mix(original)[0]
+            levels = kinetic.spectrum(pcm, c, timeline.rate(n), c["frames"])
+            spec.append(hashlib.sha256(levels.tobytes()).hexdigest())
+        key = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
+        path = folder / "titles" / f"{c['motion']['style']}-{key[:16]}.mov"
+        fps = timeline.rate(n)
+        if str(path) not in files.seen:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+                movie = Path(tmp) / path.name
+                kinetic.draw_clip(c, n["size"], fps, movie, c["frames"], output="project", levels=levels)
+                movie.replace(path)
+            w, h = n["size"]
+            files.seen[str(path)] = {"width": w, "height": h, "fps": fps, "still": False,
+                                     "audio": False, "length": c["frames"] / fps}
+        c.update(kind="clip", source=str(path), speed=1, reverse=False, mute=True, fit="crop",
+                 focus=[.5, .5], **{"in": 0, "out": float(c["frames"]/fps)})
     # Prepare every still before replacing assets referenced by an earlier export.
     folder.mkdir(parents=True, exist_ok=True)
     items = placed(n)
@@ -394,7 +426,7 @@ def export(output) -> dict:
         tracks = mix(n)[1]["tracks"]
     levels = [t.get("level", a["gain"]) for a, t in zip(n["audio"], tracks)]
     ducks = [t.get("ducks") or [] for t in tracks]
-    lines = sorted([tuple(x) for x in rec.get("cues") or []] + [tuple(x) for x in n["subtitles"]])
+    lines = render.subtitle_lines(n, rec.get("cues") or [])
     srt = folder / f"{out.stem}.srt" if lines else None
     if srt:
         srt.write_text(edit.srt(lines))
@@ -524,7 +556,7 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
             path = str(stills[k]) if k in stills else c["image"]
             f, start = files(path), Fraction(0)
             el, inner = still(path, dur, offset=secs(at), name=timeline.name_of(c))
-        drawn_by_framx = c["kind"] in ("title", "color")
+        drawn_by_framx = c["kind"] in ("title", "color") or c.get("motion")
         ET.SubElement(el, "adjust-conform", type="fit")
         if c.get("camera"):  # the window from the clip's first frame here, keyed on every frame of its move
             head, (a, b) = it["fade"], c["camera"]["frames"]
@@ -539,7 +571,7 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
             ET.SubElement(el, "adjust-volume", amount=f"{c['gain']:g}dB")
         if c["kind"] != "clip":
             el.append(inner)
-        marks = [ET.Element("marker", start=secs(start), duration=secs(dur), value=" / ".join(c["title"]))] if c["kind"] == "title" else []
+        marks = [ET.Element("marker", start=secs(start), duration=secs(dur), value=" / ".join(c["title"]))] if c.get("title") else []
         raw_c = raw_video[k] if len(raw_video) == len(video) and isinstance(raw_video[k], dict) else None
         if raw_c and isinstance(raw_c.get("story"), str) and raw_c["story"].strip():
             marks.append(ET.Element("marker", start=secs(start), duration=secs(dur), value=f"story: {raw_c['story'].strip()}"))
@@ -752,8 +784,10 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
                 a1[-1]["metadata"].setdefault("framx", {}).update(split_meta)
         if c.get("link"):
             v1[-1]["metadata"].setdefault("framx", {})["link"] = _link_meta(c["link"])
-        if c["kind"] == "title":
+        if c.get("title"):
             markers.append(_marker(" / ".join(c["title"]), frame(it["at"]), dur, fps))
+        if c.get("motion"):
+            v1[-1]["metadata"].setdefault("framx", {}).update({k: c[k] for k in ("motion", "title", "background")})
         raw_c = raw_video[k] if len(raw_video) == len(items) and isinstance(raw_video[k], dict) else None
         if raw_c:
             if isinstance(raw_c.get("story"), str) and raw_c["story"].strip():

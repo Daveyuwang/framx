@@ -20,10 +20,10 @@ TIMELINE_TERMS = [
     '"filters"', '"snap"', '"beats"', '"bars"', '"caption_style"', '"subtitles"', '"caption_file"', '"background"',
     # clips
     '"source"', '"in"', '"out"', '"speed"', '"reverse"', '"gain"', '"mute"', '"at"', '"duration"', '"image"',
-    '"color"', '"title"', '"blur"', '0.1 to 10',
+    '"color"', '"title"', '"motion"', '"orbit"', '"wave"', '"stack"', '"blur"', '0.1 to 10',
     '"transition"', '"type"', '"fade"', 'fadeblack', 'fadewhite', 'dissolve', 'wipeleft/right/up/down',
     'slideleft/right/up/down', 'smoothleft/right', 'circleopen', 'circleclose', 'radial', 'grain', 'zoomin', 'pixelize',
-    '"fit"', '"pad"', '"focus"', '"follow"', '[[x, y], [x, y]]', '"zoom"', '"#RRGGBB"', '"look"', '"brightness"',
+    '"fit"', '"pad"', '"region"', '"focus"', '"follow"', '[[x, y], [x, y]]', '"zoom"', '"#RRGGBB"', '"look"', '"brightness"',
     '"contrast"', '"saturation"', '"gamma"',
     '"camera"', '[x, y, zoom]', '"land"', '"ease_in"', 'references/timelines.md',
     '"story"', '"alternative"', '"audition"',

@@ -222,7 +222,7 @@ class JobManager:
             if job.status in TERMINAL:
                 return job
             job.cancel_event.set()
-        if job.tool in ("index_video", "check_video"):
+        if job.tool in ("index_video", "check_video", "prepare_edit", "edit_video", "deliver_versions"):
             # Cancelling the asyncio task would detach the AnyIO worker thread.
             # The worker signals the terminal state after unwinding its locks.
             return job

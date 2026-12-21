@@ -138,7 +138,8 @@ def build():
     for name in ("inter.woff2", "OFL-Inter.txt"):
         shutil.copyfile(APP / "ui" / name, OUT / "assets" / name)
     screens = {}
-    for name in ("editor", "editor-light", "review-card", "agent-settings", "new-clip", "video-prompts", "video-prompts-zh", "memory"):
+    for name in ("shots", "shots-light", "editor", "editor-light", "review-card", "agent-settings",
+                 "new-clip", "video-prompts", "video-prompts-zh", "memory"):
         source = HERE.parent / "docs" / f"{name}.png"
         with source.open("rb") as image:
             # Read the PNG's intrinsic dimensions so the page can reserve space before loading.
@@ -150,8 +151,8 @@ def build():
             return zh if lang == "zh" else en
 
         pages["home"] = dict(slug="home", title=tr("Overview", "文档首页"),
-                             desc=tr("Edit video on your Mac with a coding agent.",
-                                     "在 Mac 上用编程智能体剪视频。"), sections=[])
+                             desc=tr("Make and edit video in chat, then pick up the same edit on your Mac.",
+                                     "在对话里做视频、剪片，随时在 Mac 上接着改。"), sections=[])
         groups = [(tr(en, zh), slugs) for en, zh, slugs in GROUPS]
         index = []
         for i, slug in enumerate(ORDER):

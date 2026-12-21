@@ -14,6 +14,7 @@ default; ~/.agents/skills)."""
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -53,6 +54,21 @@ def server_command() -> list[str]:
         return [str(own), "mcp"]
     found = shutil.which("framx")
     return [found, "mcp"] if found else [sys.executable, "-m", "framx", "mcp"]
+
+
+def shell_cli() -> tuple[str, str]:
+    """Return the command for this installation and any PATH mismatch. Never run a different binary."""
+    own = Path(sys.executable).with_name("framx")
+    found = shutil.which("framx")
+    if found and own.is_file():
+        try:
+            if own.samefile(found):
+                return "framx", ""
+        except OSError:
+            pass
+    cmd = shlex.quote(str(own)) if own.is_file() else shlex.join([sys.executable, "-m", "framx"])
+    problem = f"PATH selects {found}, which may have different commands." if found else "No framx executable on PATH."
+    return cmd, problem
 
 
 def quoted(value) -> str:
@@ -189,8 +205,8 @@ class Plan:
         self.changed.append(str(path))
 
     def skill(self, folder: Path, harness: str = "generic", plugin: bool = True):
-        for rel, content in skill.bundle(harness, plugin=plugin).items():
-            self.write(folder / "framx" / rel, content)
+        for rel, content in skill.installation(harness, plugin=plugin).items():
+            self.write(folder / rel, content)
 
     def result(self) -> dict:
         status = {"added": "would add", "updated": "would update"}.get(self.status, self.status) if self.dry else self.status
@@ -276,6 +292,30 @@ def _section(text: str) -> tuple[int, int] | None:
     return sum(map(len, lines[:at])), sum(map(len, lines[:stop]))
 
 
+def _codex_skills(p: Plan, plugins=()):
+    """An enabled plugin may predate the task skill. Never write into the plugin cache."""
+    for key in plugins:
+        market = key.partition("@")[2]
+        if not re.fullmatch(r"[\w-][\w.-]*", market):
+            continue
+        cache = codex_home() / "plugins" / "cache" / market / "framx"
+        try:
+            if any(path.read_bytes() == skill.TASK_FILE.read_bytes()
+                   for path in cache.glob(f"*/skills/{skill.TASK}/SKILL.md")):
+                p.notes.append(f"found {skill.TASK} in the plugin cache")
+                return
+        except OSError:
+            continue
+    before = len(p.changed)
+    p.skill(home() / ".agents" / "skills")
+    if len(p.changed) != before:
+        p.notes.append(f"{'refresh' if p.dry else 'refreshed'} the shared skills for chat editing, including {skill.TASK}")
+        if p.status == "already" and plugins:
+            p.status = "updated"
+    else:
+        p.notes.append(f"found {skill.TASK} in the shared skills")
+
+
 def codex(p: Plan, cmd: list[str]):
     path = codex_home() / "config.toml"
     text = path.read_text() if path.exists() else ""
@@ -285,11 +325,12 @@ def codex(p: Plan, cmd: list[str]):
         p.status = "manual"
         p.notes.append(f"{path} is not valid TOML ({e}); add [mcp_servers.framx] by hand")
         return
-    plugin = any(k.startswith("framx@") and (v or {}).get("enabled", True) for k, v in (cfg.get("plugins") or {}).items())
+    plugins = [k for k, v in (cfg.get("plugins") or {}).items() if k.startswith("framx@") and (v or {}).get("enabled", True)]
     server = (cfg.get("mcp_servers") or {}).get("framx")
     q = quoted
-    if plugin:
-        p.notes.append("framx is already registered (the framx plugin)")
+    if plugins:
+        p.notes.append("framx is registered through the Codex plugin")
+        _codex_skills(p, plugins)
         return
     if server:
         existing = [server.get("command"), *(server.get("args") or [])]
@@ -307,7 +348,7 @@ def codex(p: Plan, cmd: list[str]):
         if (t := short_timeout(server)) is not None:
             p.notes.append(f"its tool_timeout_sec is {t}: set it to {TIMEOUT} in {path}, since indexing and checks take "
                            "minutes")
-        p.skill(home() / ".agents" / "skills")
+        _codex_skills(p)
         return
     block = (f"\n[mcp_servers.framx]\ncommand = {q(cmd[0])}\nargs = {q(cmd[1:])}\nstartup_timeout_sec = 60\n"
              f"tool_timeout_sec = {TIMEOUT}\nenv_vars = {q(ENV_NAMES)}\n")
@@ -320,7 +361,7 @@ def codex(p: Plan, cmd: list[str]):
         return
     p.status = "added"
     p.write(path, new, 0o600)
-    p.skill(home() / ".agents" / "skills")
+    _codex_skills(p)
     p.notes.append("new Codex sessions have framx's tools; Codex asks before each call unless you add "
                    'default_tools_approval_mode = "approve" to [mcp_servers.framx]')
 
@@ -747,8 +788,10 @@ def run(harnesses: list[str] | None = None, dry_run: bool = False) -> dict:
             p.status = "failed"
             p.notes.append(f"{type(e).__name__}: {str(e)[:300]}")
         out.append(p.result())
+    cli, warning = shell_cli()
+    next_step = f"Run `{cli} doctor` to check this installation. Start a new chat to load its tools and skills."
     return {"command": cmd, "dry_run": dry_run, "harnesses": out,
-            "next": "run `framx doctor` to check the setup; harnesses that load servers per session see framx in a new one"}
+            "next": f"{warning} {next_step}" if warning else next_step}
 
 
 def report(r: dict) -> str:

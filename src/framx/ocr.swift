@@ -10,7 +10,7 @@ if paths.isEmpty {
         if !line.isEmpty { paths.append(line) }
     }
 }
-for path in paths {
+func recognize(_ path: String) -> String {
     autoreleasepool {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
@@ -31,6 +31,33 @@ for path in paths {
             lines.append(["error": "\(error)"])
         }
         let data = try! JSONSerialization.data(withJSONObject: ["file": path, "lines": lines])
-        print(String(data: data, encoding: .utf8)!)
+        return String(data: data, encoding: .utf8)!
     }
+}
+
+// Decode in parallel with a bounded queue. Keep correspondence to source frames
+// by collecting the observations in input order, including failures.
+final class Results: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String]
+
+    init(count: Int) { lines = Array(repeating: "", count: count) }
+    func store(_ value: String, at i: Int) {
+        lock.lock()
+        lines[i] = value
+        lock.unlock()
+    }
+    func write() { for line in lines { print(line) } }
+}
+
+let queue = OperationQueue()
+queue.maxConcurrentOperationCount = 2
+for start in stride(from: 0, to: paths.count, by: 64) {
+    let batch = paths[start..<min(start + 64, paths.count)]
+    let results = Results(count: batch.count)
+    for (i, path) in batch.enumerated() {
+        queue.addOperation { results.store(recognize(path), at: i) }
+    }
+    queue.waitUntilAllOperationsAreFinished()
+    results.write()
 }

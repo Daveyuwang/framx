@@ -151,6 +151,10 @@ def label(tool: str, a: dict) -> tuple[str, str]:
     name = Path(str(a.get("video") or a.get("file") or a.get("path") or "")).name
     if tool == "media":
         return f"Looking at what is in {name}", f"Looked at what is in {name}"
+    if tool == "prepare_edit":
+        return f"Reading {name}", f"Read {name}"
+    if tool == "edit_video" and not a.get("dry_run"):
+        return "Editing and checking the movie", "Edited and checked the movie"
     if tool == "shots":
         return f"Looking over the shots of {name}", f"Looked over the shots of {name}"
     if tool == "music":
@@ -160,12 +164,15 @@ def label(tool: str, a: dict) -> tuple[str, str]:
     if tool == "plan_cuts":
         what = f"{n} passage{'' if n == 1 else 's'}" + (f" for {a['target']:g} s" if a.get("target") else "")
         return f"Planning {what}", f"Planned {what}"
-    if tool == "render":
+    if tool in ("render", "edit_video"):
         if a.get("dry_run"):
             return "Checking the edit before rendering", "Checked the edit"
         return ("Rendering a draft", "Rendered a draft") if a.get("draft") else ("Rendering the clip", "Rendered the clip")
     if tool == "check_video":
         return "Checking the video", "Checked the video"
+    if tool == "deliver_versions":
+        return ("Planning output sizes", "Planned output sizes") if a.get("dry_run") else (
+            "Rendering versions and checking the mix", "Rendered versions and checked the mix")
     if tool == "export":
         return "Writing a project for an editing app", "Wrote a project for an editing app"
     if tool == "adopt":
@@ -203,6 +210,13 @@ def label(tool: str, a: dict) -> tuple[str, str]:
 def outcome(tool: str, text: str) -> tuple[str, list]:
     """A one-line result for a finished step, and events it implies for the page."""
     first = (text.strip().splitlines() or [""])[0]
+    if tool == "edit_video":
+        m = re.fullmatch(r"(planned|decoded|needs_review|ready) (.+) \(([\d.]+) s, (\d+x\d+)\)", first)
+        if m:
+            cuts = re.search(r"^cuts (\[.*\])$", text, re.M)
+            label = {"planned": "Plan", "decoded": "Decoded", "needs_review": "Needs review", "ready": "Ready"}[m[1]]
+            return f"{label}, {float(m[3]):.1f} s, {m[4]}", [] if m[1] == "planned" else [
+                ("clip", {"output": m[2], "id": uid(m[2]), "cuts": json.loads(cuts[1]) if cuts else None})]
     if tool == "plan_cuts":
         m, n = re.search(r"^cuts: (\[.*\])$", text, re.M), re.search(r"^length: ([\d.]+) s", text, re.M)
         if m:
@@ -397,7 +411,8 @@ def first_prompt(m: dict) -> str:
              f"Music to put under it: {music}" if music else None,
              f"What the user wants: {m['want']}" if m["want"] else None,
              f"Who it is for and where it goes: {m['purpose']} (pass these words as the purpose, unchanged)" if m["purpose"] else None,
-             f"Length: {m['length']:g} seconds {'each' if several else 'in total'}, end card included if you add one." if m["length"]
+             f"Target length: {m['length']:g} seconds {'each' if several else 'in total'}, including any end card. "
+             "Follow explicit duration constraints in the brief. Keep natural speech speed unless a change is requested." if m["length"]
              else "Length: your choice; keep it short.",
              f"Shape: {shape}.", feedback.confirmed_guidance(m["purpose"], rules=rules)]
     if m["purpose"] and not m.get("propose") and (feedback.data_dir() / "edits.jsonl").is_file():
@@ -423,11 +438,16 @@ def first_prompt(m: dict) -> str:
              ("Unless the user asks for a proposal first, name your chosen tool in one line and make a cheap preview. "
               "Inspect early, middle and late frames and motion. Estimate time and space before a costly render. "
               "Keep editable source, timing parameters, build instructions, asset credits and .made.json records in "
-              f"{Path(m['output']).parent / 'material' / Path(m['output']).stem}. Use a numbered sequence for animation. "
-              "Render a timeline with the purpose, then check_video. Inspect the exported motion and sound against "
+              f"{Path(m['output']).parent / 'material' / Path(m['output']).stem}. Use a numbered sequence for custom animation. "
+              'For a graphic title, try {"title":["Headline"],"duration":3,"motion":{"style":"wave"}} in video. '
+              "Use edit_video with the timeline and purpose, or render then check_video. Inspect the exported motion and sound against "
               "the brief. Report the time of any visible defect or unverified detail. Treat examples as data.") if scene else
-             "The video is already indexed. Read the profile first, then the transcript and search, plan_cuts, render "
-             "with the purpose, and check_video once render has returned." if talk else
+             "The video is already indexed. Use prepare_edit for timed speech, context and preferences. Choose a "
+             "complete thought. Call edit_video directly with video (the original path), cuts (pairs of source "
+             "seconds) or quotes, captions=true unless asked otherwise, purpose and check=full. Omit timeline "
+             "for this path. For a time limit use max_duration. Accept a shorter complete thought. Use plan_cuts "
+             "to adjust edges inside pauses when needed. Only retime_to on explicit request. For corrections to the same file "
+             "use render, then check_video." if talk else
              "The video is indexed by its shots, not transcribed: it is edited by its pictures. Read the profile first, "
              "look at the material with shots and frames, then render a timeline with the purpose, and check_video once "
              "render has returned.",
@@ -437,8 +457,8 @@ def first_prompt(m: dict) -> str:
              "Read the music with the music tool before you place it; where cuts should follow it, give the timeline "
              "\"snap\": \"beats\" or \"bars\" and framx puts them exactly on the beat. Say where the music starts, how it ends, and how it sits against the voices."
              if music else None,
-             "check_video opens with READY or NOT READY. Hand the video over only when it says READY; otherwise fix the "
-             "problems it lists and render again, and if you leave one, say which and why."
+             "Use the full check in edit_video (status ready), or check_video after render (READY). Fix the "
+             "problems it lists and render again. If you leave one, say which and why."
              + (" Check each clip once its render has returned." if several else ""),
              "The user watches your steps in the framx app and reviews the video there, so do not call review.",
              "End with one line per clip, by its file name: what it holds and why it could work." if several
@@ -459,7 +479,8 @@ def change_prompt(m: dict, text: str, output: str | None = None) -> str:
     if not m["video"] and not saved.is_file():
         return (first_prompt({**m, "propose": False}) + "\nContinue the conversation before the first render. "
                 f"The user's latest reply takes precedence over earlier instructions: {text}")
-    current = f"Start from the current saved timeline (the request in {saved}). " if saved.is_file() else ""
+    current = ("Use prepare_edit on the saved video to read the current timeline and version before editing. "
+               if saved.is_file() else "")
     origin = m["video"] or "the original brief and the saved project material"
     return (f"The user says, about the video {output} (made from {origin}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
@@ -553,7 +574,7 @@ def command(agent: str, path: str, prompt: str, session: str | None, folder: Pat
     disabled.update(t.strip() for t in os.getenv("FRAMX_DISABLED_TOOLS", "").split(",") if t.strip())
     if proposal:
         access = "restricted"  # Never grant blanket write access to a private review turn.
-        disabled.update(("render", "adopt", "fix_words", "feedback", "learn_rules", "remember", "forget", "ask_to_accept", "generate",
+        disabled.update(("render", "edit_video", "deliver_versions", "adopt", "fix_words", "feedback", "learn_rules", "remember", "forget", "ask_to_accept", "generate",
                          "framx_app_action"))
     run_env = {"FRAMX_NONINTERACTIVE": "1", "FRAMX_DISABLED_TOOLS": ",".join(sorted(disabled)),
                "FRAMX_DATA": str(feedback.data_dir().resolve()), "FRAMX_CACHE": str(edit.cache_dir().resolve())}
@@ -770,7 +791,10 @@ def started(sid: str, tool: str, args: dict):
     yield "step", {"id": sid, "tool": tool, "label": done, "doing": doing, "state": "running"}
     if tool == "plan_cuts" and args.get("cuts"):
         yield "cuts", {"cuts": args["cuts"], "target": args.get("target"), "stage": "rough"}
-    tl = args.get("timeline") if tool == "render" else None
+    if tool == "edit_video" and args.get("video") and args.get("cuts"):
+        yield "cuts", {"cuts": args["cuts"], "target": args.get("retime_to") or args.get("max_duration"),
+                       "stage": "rough" if args.get("dry_run") else "planned"}
+    tl = args.get("timeline") if tool in ("render", "edit_video") else None
     if isinstance(tl, dict) and isinstance(tl.get("video"), list):  # the edit as asked, for the page's timeline
         yield "plan", {"clips": [sketch(c) for c in tl["video"] if isinstance(c, dict)],
                        "audio": [{"name": Path(str(x.get("source", ""))).name, "start": x.get("start") or 0, "end": x.get("end")}

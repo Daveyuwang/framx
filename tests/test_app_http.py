@@ -1,6 +1,7 @@
 """HTTP integration tests against a real local framx.app.App server."""
 import io
 import json
+from pathlib import Path
 import unittest
 import urllib.error
 import urllib.request
@@ -138,10 +139,164 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertIn("clips", body)
         self.assertIn("settings", body)
 
-        for asset in ("/app.js", "/api.js", "/draft.js", "/timeline.js", "/editor.js", "/draft-preview.js", "/app.css"):
-            with urllib.request.urlopen(f"{self.base}{asset}", timeout=5) as r:
+        # A missing import in the server allowlist would prevent the entire editor from loading.
+        for asset in ["app.css", *(p.name for p in app.UI.glob("*.js"))]:
+            with self.subTest(asset=asset), urllib.request.urlopen(f"{self.base}/{asset}", timeout=5) as r:
                 self.assertEqual(r.status, 200)
+                self.assertEqual(r.headers.get_content_type(), "text/javascript" if asset.endswith(".js") else "text/css")
                 self.assertGreater(len(r.read()), 100)
+
+    def test_local_library_does_not_need_an_agent_login(self):
+        with mock.patch.object(runs, "statuses", side_effect=AssertionError("waited for agents")):
+            home = self.get_json("/api/home?quick=1")[1]
+            self.assertNotIn("agents", home)
+            self.assertEqual(home["exports"], [])
+        with mock.patch.object(runs, "statuses", return_value=[dict(id="codex", ready=True)]):
+            self.assertEqual(self.get_json("/api/agents")[1]["agents"], [dict(id="codex", ready=True)])
+
+    def test_version_job_rejects_stale_state_duplicate_start_and_cancel_from_an_old_tab(self):
+        import threading
+        from framx import versions
+        src = make_video(self.media_dir / "talk.mp4", duration=2)
+        out = self.root / "cut.mp4"
+        render.render_timeline({"captions": False, "video": [{"source": str(src), "in": .3, "out": 1.4}]}, out)
+        cid = runs.uid(out)
+        url = f"/api/clips/{cid}/versions"
+        body = {"version": str(out.stat().st_mtime_ns), "sizes": ["9:16"], "fit": "pad"}
+        for bad in [{"version": ""}, {"version": "stale"}, {"fit": "invalid"}, {"sizes": ["garbage"]}]:
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json(url, {**body, **bad})
+        entered = threading.Event()
+        ended = threading.Event()
+
+        def wait_for_cancel(video, root, sizes, *, cancel, **kwargs):
+            self.assertEqual(root, out.with_name("cut versions").resolve())
+            entered.set()
+            cancel.wait(timeout=5)
+            ended.set()
+            media.check_cancel(cancel)
+
+        with mock.patch.object(versions, "deliver_versions", side_effect=wait_for_cancel):
+            created = self.post_json(url, body)[1]["job"]
+            self.assertTrue(entered.wait(timeout=3))
+            self.assertEqual(self.get_json("/api/home?quick=1")[1]["exports"][0]["clip"], cid)
+            self.assertEqual(self.get_json(url)[1]["job"]["status"], "working")
+            for request in (body, {"cancel": "old"}):
+                with self.assertRaises(urllib.error.HTTPError):
+                    self.post_json(url, request)
+            self.post_json(url, {"cancel": created["id"]})
+            self.assertTrue(ended.wait(timeout=3))
+
+    def test_sample_is_local_editable_and_never_replaces_an_earlier_cut(self):
+        folder = self.root / "movies"
+        app.settings_path().write_text(json.dumps({"clips": str(folder)}))
+        req = urllib.request.Request(self.base + "/api/sample/video", headers={**self.headers, "Range": "bytes=0-31"})
+        with urllib.request.urlopen(req) as r:
+            self.assertEqual((r.status, len(r.read())), (206, 32))
+        self.assertFalse(folder.exists())
+        with mock.patch.object(runs, "start", side_effect=AssertionError("started an agent")):
+            _, project = self.post_json("/api/sample", {})
+        _, st = self.get_json("/api/clips/" + project["id"])
+        self.assertEqual([c["story"] for c in st["clips"]], ["Turn the dial", "Show the grille", "Reveal the speaker", "Name the product"])
+        self.assertEqual(len(st["audio"]), 1)
+        self.assertEqual(len(st["overlays"]), 1)
+        first = Path(app.clip(project["id"])["output"])
+        self.assertTrue(first.is_relative_to(folder.resolve()))
+        self.assertTrue(Path(st["clips"][0]["source"]).is_relative_to(folder.resolve()))
+        self.assertAlmostEqual(media.probe(first)["duration"], 12, delta=0.05)
+        stamp = first.stat().st_mtime_ns
+        _, again = self.post_json("/api/sample", {})
+        self.assertNotEqual(again["id"], project["id"])
+        self.assertEqual(first.stat().st_mtime_ns, stamp)
+        self.assertFalse(app.videos())
+
+    def test_cut_by_transcript_matches_chat_and_rejects_changed_words(self):
+        from framx import headless
+        app.settings_path().write_text(json.dumps({"clips": str(self.root / "movies")}))
+        source = make_video(self.media_dir / "recording.mp4", duration=3)
+        vid = app.add_video(str(source))
+        url = "/api/videos/" + vid["id"]
+        self.assertNotIn("sentences", self.get_json(url+"/speech")[1])
+        words = sample_words()
+        make_index(source, words)
+        transcript = self.get_json(url+"/speech")[1]
+        page = headless.prepare_edit(source)
+        self.assertEqual(transcript["sentences"], page["passages"])
+        self.assertEqual(transcript["transcript"], page["transcript"])
+        req = {"version": page["version"], "selection": {"transcript": page["transcript"], "sentences": [2,1]}}
+        excluded = {"version": page["version"], "remove": {"transcript": page["transcript"], "words": [2]}}
+        pair = self.post_json(url+"/select", excluded)[1]
+        self.assertEqual(pair["ranges"], [[0, .64], [1.27, 3]])
+        self.assertEqual(pair["preview"], [[0, .64], [1.27, 2.77]])
+        ranges = self.post_json(url+"/select", req)[1]["ranges"]
+        self.assertEqual(ranges, [s["cut"] for s in reversed(page["passages"])])
+        cut = {"version": page["version"], "transcript": page["transcript"], "ranges": ranges, "captions": True}
+        with mock.patch.object(runs, "start", side_effect=AssertionError("started an agent")):
+            made = self.post_json(url+"/cut", cut)[1]
+        state = self.get_json("/api/clips/"+made["id"])[1]
+        self.assertTrue(state["cues"])
+        self.assertEqual(state["clips"][0]["in"], ranges[0][0])
+        words[0]["w"] = "Corrected"
+        make_index(source, words)
+        for route, data in [("/cut", cut), ("/select", req), ("/select", excluded)]:
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                self.post_json(url+route, data)
+            self.assertIn(b"transcript changed", err.exception.read())
+
+    def test_transcription_can_be_stopped_and_does_not_use_cloud_or_an_agent(self):
+        import threading
+        from framx import index
+        source = make_video(self.media_dir / "test.mp4", duration=3)
+        url = "/api/videos/"+app.add_video(str(source))["id"]+"/speech"
+        version = str(source.stat().st_mtime_ns)
+        entered = threading.Event()
+
+        def wait_for_cancel(path, *, cancel, **kwargs):
+            entered.set()
+            cancel.wait(4)
+            media.check_cancel(cancel)
+
+        with mock.patch.object(index, "build", side_effect=wait_for_cancel) as build:
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json(url, {"version": "old"})
+            started = self.post_json(url, {"version": version})[1]["job"]
+            self.assertTrue(entered.wait(3))
+            self.assertFalse(build.call_args.kwargs["use_cloud"])
+            self.assertTrue(build.call_args.kwargs["speech"])
+            self.assertEqual(self.get_json(url)[1]["job"]["id"], started["id"])
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json(url, {"cancel": "different"})
+            self.post_json(url, {"cancel": started["id"]})
+        self.assertEqual(build.call_count, 1)
+
+    def test_quick_cut_keeps_source_and_orders_ranges_without_an_agent(self):
+        app.settings_path().write_text(json.dumps({"clips": str(self.root / "movies")}))
+        source = make_video(self.media_dir / "original.mp4", duration=4, fps=24)
+        original = source.read_bytes()
+        video = app.add_video(str(source))
+        url = "/api/videos/" + video["id"] + "/cut"
+        state = self.get_json("/api/videos/" + video["id"] + "/info")[1]
+        self.assertEqual(state["fps"], 24)
+        self.assertEqual(state["version"], str(source.stat().st_mtime_ns))
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            self.post_json(url, {"ranges": [[0, 2]], "version": "old-version"})
+        self.assertIn(b"changed", err.exception.read())
+        for bad in ([], [None], [[True, 2]], [[0, ""]], [[-1, 1]], [[1, 1]], [[0, 5]], [[0, 1, 2]]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    self.post_json(url, {"ranges": bad})
+                self.assertEqual(err.exception.code, 400)
+        self.assertEqual(app.clips(), [])
+        with mock.patch.object(runs, "start", side_effect=AssertionError("started an agent")):
+            _, cut = self.post_json(url, {"ranges": [[2, 3], [0, 1.5]]})
+        row = app.clip(cut["id"])
+        info = media.probe(row["output"])
+        self.assertEqual((info["width"], info["height"], info["fps"]), (640, 360, 24))
+        self.assertAlmostEqual(info["duration"], 2.5, delta=0.05)
+        self.assertTrue(info["audio"])
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(app.review.record(row["output"])["cuts"], [[2, 3], [0, 1.5]])
+        self.assertIsNone(app.indexed(source))
 
     def test_clip_endpoint_serves_rendered_clip_state(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
@@ -252,6 +407,35 @@ class TestAppHTTP(IsolatedTestCase):
         job.worker.join(30)
         self.assertEqual(job.run.meta["status"], "done", job.run.events[-1])
         return "/api/proposals/" + job.run.id
+
+    def test_delivered_pair_reopens_only_for_the_same_two_movies(self):
+        from framx import headless
+        src = make_video(self.media_dir / "Partner.mp4", duration=2)
+        before, after = self.root / "First.mp4", self.root / "Second.mp4"
+        original = headless.edit_video(before, video=src)
+        candidate = headless.edit_video(after, base=before, version=original["version"], size="320x320",
+                                        check="media", rules={"version": 1, "preserve": [{"track": "mix"}]})
+        prefix = f"/api/clips/{runs.uid(after)}"
+        self.assertEqual(self.get_json(prefix)[1]["compared_to"], before.name)
+        pair = prefix + "/comparison?version="
+        with self.assertRaises(urllib.error.HTTPError):
+            self.get_json(pair + "old")
+        data = self.get_json(pair + candidate["version"])[1]
+        self.assertEqual(data["verification"], "pass")
+        self.assertTrue(data["queue"])
+        for side, file in (("candidate", after), ("base", before)):
+            info = data[side]
+            self.assertEqual(info["id"], runs.uid(file))
+            url = f"/api/clips/{info['id']}/video?proof={info['stamp']}"
+            req = urllib.request.Request(self.base + url, headers={**self.headers, "Range": "bytes=18-58"})
+            with urllib.request.urlopen(req, timeout=5) as response:
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.read(), file.read_bytes()[18:59])
+        before.write_bytes(src.read_bytes() + b"more")
+        for request in (url, pair + candidate["version"]):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.get_json(request)
+            self.assertIn(b"changed", error.exception.read())
 
     def test_protected_saved_cut_has_two_seekable_files_and_a_repair(self):
         from framx import feedback, review
@@ -887,7 +1071,7 @@ class TestCandidateRuns(IsolatedTestCase):
         launch.write_text("#!/bin/sh\nexit 0\n")
         launch.chmod(0o700)
         expected = {"review", "app", "settings", "media"}
-        proposal_only = {"render", "adopt", "fix_words", "feedback", "learn_rules", "remember", "forget", "ask_to_accept", "generate",
+        proposal_only = {"render", "edit_video", "deliver_versions", "adopt", "fix_words", "feedback", "learn_rules", "remember", "forget", "ask_to_accept", "generate",
                          "framx_app_action"}
         with mock.patch("pathlib.Path.home", return_value=home), mock.patch.dict(os.environ, {
             "FRAMX_CLOUD_API_KEY": "test-cloud-key", "FRAMX_GEN_API_KEY": "test-gen-key", "FRAMX_DISABLED_TOOLS": "media",

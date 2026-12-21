@@ -2,7 +2,7 @@
 
 Never marks any tool as task-required (clients like DeepSeek Harness reject task-required tools at call time).
 When a client opts into Tasks — either via the 2026-07-28 `io.modelcontextprotocol/tasks` extension capability
-or via a 2025-11-25 `task` metadata field on `tools/call` — long-running framx tools (`index_video`, `render`,
+or via a 2025-11-25 `task` metadata field on `tools/call` — long-running framx tools (`prepare_edit`, `edit_video`, `deliver_versions`, `index_video`, `render`,
 `check_video`, `diff_video`, `generate`, `review`) immediately return a task handle and execute in the background with
 cooperative cancellation. Clients that do not opt in run synchronously without any change in behaviour.
 """
@@ -27,7 +27,8 @@ from . import __version__
 from .jobs import CURRENT_JOB, TERMINAL, JobManager
 
 EXTENSION_ID = "io.modelcontextprotocol/tasks"
-TASK_TOOLS: frozenset[str] = frozenset({"index_video", "render", "check_video", "diff_video", "generate", "review"})
+TASK_TOOLS: frozenset[str] = frozenset({"prepare_edit", "edit_video", "deliver_versions", "index_video", "render", "check_video",
+                                       "diff_video", "generate", "review"})
 
 
 class TaskIdParams(RequestParams):
@@ -48,7 +49,10 @@ MODERN = frozenset({"2026-07-28"})
 
 
 def disabled_tools() -> set[str]:
-    return {name.strip() for name in os.getenv("FRAMX_DISABLED_TOOLS", "").split(",") if name.strip()}
+    hidden = {name.strip() for name in os.getenv("FRAMX_DISABLED_TOOLS", "").split(",") if name.strip()}
+    if "render" in hidden:
+        hidden.update(("edit_video", "deliver_versions"))
+    return hidden
 
 
 class FramxTasksExtension(Extension):

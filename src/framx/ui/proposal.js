@@ -1,5 +1,6 @@
 import { api, h, icon } from "./api.js";
 import { describeFrameMove } from "./draft.js";
+import { frameViewer, movieURL, savedNotes } from "./compare.js";
 
 // A repair has its own player. Retire the previous attempt only after the new one can play.
 export function createProposal(shell, onAccept, onDiscard) {
@@ -15,6 +16,7 @@ export function createProposal(shell, onAccept, onDiscard) {
 
   function release(job, rejected = false) {
     job.events?.close();
+    job.frames?.close();
     job.panel?.remove();
     if (job.player) {
       job.player.pause();
@@ -36,6 +38,7 @@ export function createProposal(shell, onAccept, onDiscard) {
     active = null;
     release(job, rejected && job.ready);
     if (job.previous) release(job.previous);
+    dialog.classList.remove("delivered");
     if (dialog.open) dialog.close();
   }
   dialog.addEventListener("cancel", (e) => { e.preventDefault(); dismiss(); });
@@ -43,8 +46,8 @@ export function createProposal(shell, onAccept, onDiscard) {
   addEventListener("pagehide", leave);
 
   function actions(job) {
-    close.textContent = job.draft ? "Keep my draft" : "Keep original";
-    use.hidden = !job.ready;
+    close.textContent = job.delivered ? "Close" : job.draft ? "Keep my draft" : "Keep original";
+    use.hidden = !!job.delivered || !job.ready;
     use.disabled = !job.allowed || !!job.accepting;
     use.textContent = job.accepting ? "Saving…" : "Use this cut";
     close.disabled = !!job.accepting;
@@ -83,9 +86,9 @@ export function createProposal(shell, onAccept, onDiscard) {
   function review(job, result) {
     const { changes, rules, alignment, highlights = [] } = result;
     const finding = result.self_review;
-    title.textContent = finding ? "Visual review" : "Proposed edit";
+    title.textContent = job.delivered ? "Compare versions" : finding ? "Visual review" : "Proposed edit";
     let queue = result.queue, pairing = false;
-    job.allowed = ["pass", "not_requested"].includes(result.verification);
+    job.allowed = !job.delivered && ["pass", "not_requested"].includes(result.verification);
     const player = job.player = h("video", { controls: true, playsinline: true });
     const before = h("button", { onclick: () => switchSide(true) }, "Before");
     const after = h("button", { onclick: () => switchSide(false) }, "After");
@@ -131,16 +134,29 @@ export function createProposal(shell, onAccept, onDiscard) {
           play(original, at, true);
         } }, icon("film"), label + " " + at.toFixed(2) + "s");
     }
+    if (job.delivered) job.frames = frameViewer(result, {
+      current: () => ({ before: oldSide, at: player.currentTime }),
+      enter: () => {
+        player.pause();
+        pairMode(false);
+        job.panel.classList.add("inspecting");
+      },
+      leave: (a, b) => {
+        job.panel.classList.remove("inspecting");
+        full = true;
+        play(oldSide, oldSide ? a : b, true);
+      },
+    });
     job.panel = h("fieldset", { hidden: true },
       finding ? h("div", { class: "review-evidence" }, h("p", {}, finding.evidence),
         h("div", { class: "compare-row" }, inspectFrame(true), inspectFrame(false))) : null,
-      reasons,
+      job.delivered ? savedNotes(result) : reasons,
       !alignment.length ? h("p", { class: "blocked" }, "No common clock. Review both full videos.") : null,
-      h("div", { class: "compare-row" }, h("div", { class: "seg" }, before, after), paired, all, whole),
-      player,
+      h("div", { class: "compare-row controls" }, h("div", { class: "seg" }, before, after), paired, all, whole, job.frames?.button),
+      job.frames?.panel, player,
       h("div", { class: "compare-row navigation" }, prev, info, next),
       topics,
-      finding ? h("p", { class: "hint" }, "Duration and audio match. Watch both cuts before saving.")
+      job.delivered ? null : finding ? h("p", { class: "hint" }, "Duration and audio match. Watch both cuts before saving.")
         : h("details", {}, h("summary", {}, "Request a repair"), text, repair),
       job.preference ? preferencePanel(job, job.preference) : null);
     dialog.append(job.panel);
@@ -150,14 +166,17 @@ export function createProposal(shell, onAccept, onDiscard) {
       full = i < 0 || !!queue[0].full;
       if (i >= 0) index = i;
       const removed = !full && changes.some((c) => queue[index].ids.includes(c.id) && !c.after_s);
-      play(pair || removed);
+      const measured = job.delivered && !pair && !full
+        ? changes.find(c => queue[index].ids.includes(c.id) && c.track === "picture" && c.after_s) : null;
+      const at = measured ? (measured.after_s[0] + measured.after_s[1]) / 2 : undefined;
+      play(pair || removed, removed ? undefined : at, job.delivered && !pair);
     }
     function switchSide(old) {
       pairMode(false);
       if (old === oldSide) return;
       const a = alignment[0];
       const shift = a ? a.before_s[0] - a.after_s[0] : 0;
-      play(old, a ? player.currentTime + (old ? shift : -shift) : 0);
+      play(old, a ? player.currentTime + (old ? shift : -shift) : 0, job.delivered && player.paused);
     }
     function play(old, seek, inspect = false) {
       oldSide = old;
@@ -178,7 +197,7 @@ export function createProposal(shell, onAccept, onDiscard) {
       whole.textContent = full ? "Back to changes" : "Full video";
       const kinds = changes.filter((c) => w.ids.includes(c.id)).map((c) => {
         if (c.kind === "delete") return c.track === "mix" ? "Audio removed" : "Removed from original";
-        if (c.kind === "insert") return c.track === "mix" ? "Audio added" : "Added to proposal";
+        if (c.kind === "insert") return c.track === "mix" ? "Audio added" : job.delivered ? "Added to edit" : "Added to proposal";
         const value = c.offset_s != null ? " " + Math.round(c.offset_s * 1000) + " ms"
           : Math.abs(c.gain_db) >= 0.05 ? " " + c.gain_db.toFixed(1) + " dB" : "";
         const labels = { replace: "changed", shift: "shifted", mute: "muted", resize: "resized",
@@ -192,15 +211,17 @@ export function createProposal(shell, onAccept, onDiscard) {
           pace: "Cut timing", fit: "Show full picture" }[finding?.move];
       const topic = reviewed || w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
       const label = full ? "Full review" : queue.length === 1 ? topic : (index + 1) + " of " + queue.length + ", " + topic;
-      info.replaceChildren(h("span", {}, label), h("span", {}, start.toFixed(2) + " to " + end.toFixed(2) + " s"));
-      player.setAttribute("aria-label", old ? "Original video" : "Proposed video");
+      info.replaceChildren(h("span", {}, label), h("span", {}, (full ? "" : "Preview ") +
+        start.toFixed(2) + " to " + end.toFixed(2) + " s"));
+      player.setAttribute("aria-label", old ? "Original video" : job.delivered ? "Saved video" : "Proposed video");
       player.pause();
       player.onloadedmetadata = () => {
-        if (active !== job) return;
+        if (active !== job || job.panel.classList.contains("inspecting")) return;
         player.currentTime = at;
         if (!inspect) player.play().catch(() => {});
       };
-      player.src = `/api/proposals/${job.id}/${old ? "before" : "video"}`;
+      player.src = job.delivered ? movieURL(old ? result.base : result.candidate)
+        : `/api/proposals/${job.id}/${old ? "before" : "video"}`;
     }
     function advance() {
       if (active !== job || player.seeking || stop === Infinity) return;
@@ -235,7 +256,8 @@ export function createProposal(shell, onAccept, onDiscard) {
       if (job.previous) release(job.previous);
       job.previous = null;
     };
-    player.onerror = () => failed(job, "This browser could not play the comparison.");
+    player.onerror = () => failed(job, job.delivered ? "Can’t play these files. Reopen the comparison to check both versions."
+      : "This browser could not play the comparison.");
     select(0);
   }
 
@@ -320,7 +342,24 @@ export function createProposal(shell, onAccept, onDiscard) {
   function compare(id) {
     if (!active) return start(null, {}, null, id);
   }
-  return { open, compare, dialog, cleanup, accepting: () => !!active?.accepting };
+  async function saved(clip) {
+    if (active) return;
+    const job = active = { delivered: true };
+    dialog.classList.add("delivered");
+    actions(job);
+    title.textContent = "Compare versions";
+    status.textContent = "Checking both files…";
+    dialog.showModal();
+    close.focus();
+    try {
+      const result = await api(`clips/${clip.id}/comparison?version=${clip.version}`);
+      if (active !== job) return;
+      status.replaceChildren(h("a", {href:"#/clip/"+result.base.id,title:"Open the previous version",
+        onclick: () => dismiss()},result.base.name), " → ", result.candidate.name);
+      review(job, result);
+    } catch (err) { failed(job, err.message); }
+  }
+  return { open, compare, saved, dialog, cleanup, accepting: () => !!active?.accepting };
 }
 
 // Completing the first render never steals focus. Reconnect to its one review on reload.

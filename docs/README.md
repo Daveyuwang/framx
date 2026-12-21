@@ -2,11 +2,30 @@
 
 [Documentation](https://daveyuwang.github.io/framx/en/) | [中文文档](https://daveyuwang.github.io/framx/zh/) | [Setup](setup.md) | [CLI and MCP tools](tools.md) | [Timeline reference](timelines.md)
 
-[New clip](#start-from-a-description) | [Agent settings](#model-and-reasoning-effort) | [Review card](#review-from-a-chat) | [Editor](#review-the-timeline) | [Memory](#keep-preferences-for-later-edits)
+[Work entirely in chat](agent-workflow.md) | [New clip](#start-from-a-description) | [Agent settings](#model-and-reasoning-effort) | [Review card](#review-from-a-chat) | [Editor](#review-the-timeline) | [Memory](#keep-preferences-for-later-edits)
 
 ## Make your first cut
 
-Open [framx](setup.md#install-on-a-mac) with `framx app`. Sign in to your agent’s CLI before starting an edit.
+Open [framx](setup.md#install-on-a-mac) with `framx app`. On your first visit, play the Mono sample and try **Edit sample**. You get your own four-shot edit with a score and a wordmark. Changes stay in your copy. You can also enter a brief or choose a file. Nothing runs on an agent until you ask.
+
+### Cut by time without an agent
+
+Choose a video in **New clip** or **Library** and click **Quick cut**. Drag the handles, set the start and end with I and O, or type seconds. Use the arrow keys on the playhead for one frame and S to split. Reorder the ranges, choose **Play cut**, then **Create cut**. This keeps the source intact and opens the new movie in the editor. It works without speech recognition.
+
+### Cut by sentence
+
+In **Quick cut**, choose **Select by text** for a recording with sound. Start a local transcription or reuse the one on this Mac. The first transcription can download about 1.6 GB. You can close the picker and return while the app is running.
+
+1. Search for a phrase. Use Enter and Shift+Enter to step through matches in context. Play a sentence to hear it in the original recording. Check spellings marked as uncertain.
+2. Use **+** to keep each sentence in playback order. Shift-click the end of a range to include the intervening lines. On a phone, tap the selected count to reorder or remove lines.
+3. Choose **Play selection** to hear the joins. Adjacent lines keep the pause between them. **Use selection** brings the ranges into Quick cut. You can then trim by hand, toggle **Add captions and SRT**, or undo.
+4. Choose **Create cut** or **Copy for agent**. A copied selection carries the source path, version, transcript ID and sentence numbers. After a manual trim, the copy uses your updated times instead.
+
+To cut out a retake, switch **Keep** to **Remove** and mark its lines. **Play joins** auditions the edges. **Remove selection** replaces the current ranges with the rest of the original recording. Undo restores your previous ranges. To remove a single word, use [the chat workflow](agent-workflow.md#cut-out-a-take-or-a-word) or click the word in the saved clip’s script.
+
+### Work with an agent
+
+For chat, choose **Copy for agent** and paste the brief into a trusted conversation. The text includes any selected file paths. To start a run in the app, sign in to your agent’s CLI first.
 
 1. Open **New clip → Choose a file…**. For a talk, choose **What is said** and name one claim and the example that supports it. For a montage, choose **The pictures** and say where the pace should change.
 2. Set the length and shape. To get different cuts from one recording, set **How many clips** to a number from one to five.
@@ -32,6 +51,14 @@ Planning and private review turns restrict framx tools and omit automatic full-a
 
 Keep a previous delivery as a separate file if you want to [compare two versions](tools.md#compare-two-deliveries). The comparison runs locally.
 
+### Make a motion title
+
+For a title without footage, choose **New clip → Start from a description → Motion title**. Enter a headline and supporting text. Try **Orbit**, **Wave**, **Stack**, **Marquee** or **Ripple**. **Create clip** makes a movie locally. The preview plays up to three seconds.
+
+To animate a recording, choose **Wave → Add audio…** and select a sound file. The title starts at the beginning of the recording and takes its duration, up to 60 seconds. Shorten it with **Duration (s)**. **Play with sound** previews the animation against the music. Turn off **Move with the soundtrack** to use the regular wave while the audio continues. A title without a soundtrack stays silent.
+
+In an existing edit, choose **Inspector → Text and pictures → Add motion title**. In **Shots**, select the new title to edit it or move it to the opening. The title stays editable when you save. See [motion titles](timelines.md#motion-titles) to create one from chat.
+
 ### Appearance
 
 Open **Settings → Appearance** and choose **System**, **Light** or **Dark**. System follows your Mac by default. framx keeps your choice on this Mac. Local reviews follow the app and chat cards follow their host. Changing the theme leaves the picture and your draft untouched.
@@ -52,7 +79,11 @@ Agents can also [read or change app settings](tools.md#app-settings-and-navigati
 
 The app runs Claude Code, Codex, OpenCode or DeepSeek Harness through its installed CLI and sign-in. By default, an unattended run can use the agent’s shell, downloads and connected accounts. To restrict access, open **Settings → Agents** and set **Tool access** to **Agent permissions**. Actions that need approval are blocked. The agent can save additional material beside the clip and record its source and license.
 
-The app serves the review page on the Mac’s loopback address. With no agent connected you can still open existing renders for review. To edit from a chat or terminal, see the [setup guide](setup.md) and [command reference](tools.md).
+The app serves the review page on the Mac’s loopback address. With no agent connected you can still create local cuts, revise saved edits and export versions. To edit from a chat or terminal, see the [setup guide](setup.md) and [command reference](tools.md).
+
+### Find a previous cut
+
+In **Library**, search by clip or source name, purpose, title, text overlay or a phrase you remember. framx searches saved captions and available timed dialogue. A movie made without an index may have no recorded speech to search. Results show up to three moments in each movie. Select a time to open the matching frame. Use Back to return to the results. You can also [find the edit in a new chat](agent-workflow.md#find-an-earlier-edit).
 
 ### Review from a chat
 
@@ -80,10 +111,35 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 | --- | --- |
 | Spoken words | Click a word to trim, omit or correct it. In **Source transcript**, click a sentence’s time to hear it, then **+** to add it. **Edit here** opens the controls for the word at the playhead. |
 | Shots and timing | Add, trim, reorder or drop clips. Change speed, transitions, crop focus and framing, or hold the frame at the playhead. |
+| Subtitles | Click a line on the **ST** track to edit its text and times. **Preview subtitle** plays the draft with half a second of context on each side when available. To start a track, open **Inspector → Text and pictures → Add subtitle at playhead**. |
 | Graphics and audio | Add text or a picture at the playhead. Adjust its position and timing. Add music and set its fade, level under speech and ducking. Use a timeline for custom overlay placement, video overlays and fades. |
 | A larger revision | Describe the change in the assistant panel. Inspect the proposal and accept or discard it. |
 
 **Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
+
+### Review the shot order
+
+Switch **Timeline** to **Shots**. The tiles use frames from the saved movie. Click one to inspect it or play the shot. Drag it, use its arrow buttons or press Option with Left or Right to move it. Remove a shot and **Restore** it to compare orders. **Preview changes** renders the current draft with its graphics and audio.
+
+Choose **Ask** on a shot to give **Assistant** its position and timing. You can send the request to a connected agent or save the edit and use **Copy for agent** to continue in chat. If you split or remove that shot, check the selection again.
+
+### Mark a detail
+
+Pause on a saved cut and press **M** or choose **Note**. Step by one frame or scrub. Click the logo, caption or face you mean, or leave the whole frame selected. With the picture focused, arrow keys move the point by 1% and Shift moves it by 5%. Type your request and choose **Attach note**.
+
+Review up to eight notes in **Assistant**. Select a note to change its time, point or text. Add any overall direction and choose **Protect** to specify what to keep. **Send** shares the request with the connected agent, which can inspect those frames. **Copy for agent** puts the instructions and path on the clipboard. Unsent notes stay in this tab until you leave the editor. If the edit changes, undo the draft or mark the new saved version.
+
+### Compare saved versions
+
+When a chat revision has its own file or a cut came from **Video versions**, open the new file and choose **Compare** in the top bar. The original file name opens the previous edit. Expand the change list to see the actual timeline changes, measured intervals and protection results. The player includes extra context for previewing a change. Use **Before** and **After** for playback, or **Play A/B** when highlights are available.
+
+Choose **Compare frames** to play both videos together or step through the shared section one frame at a time. Choose **After audio**, **Before audio** or **Muted** as you watch. For two videos with the same shape, **Split view** lets you drag across them. Press Space on either slider to play or pause. Use the arrow keys on the time slider to step, then choose **Back to player** to stay at that point. The comparison never replaces either movie. If either file moved or changed, the earlier verdict is unavailable. Use [a new comparison](tools.md#compare-two-deliveries) on the files you now have.
+
+### Export video versions
+
+Save your changes, then choose **Inspector → Export → Video versions**. Pick the sizes and a default fit. Open **Check framing** and scrub to a face, title or logo. Choose a size and shot. **Choose crop centre** lets you drag the frame over the source or set the horizontal and vertical position. For a picture overlay, choose how much to include and where to place it. Check the other sizes, apply the changes, then choose **Create versions**. A link in **Library** returns to an active export while this local app is running. Cancellation leaves completed versions available. Open each one to check titles, faces and captions. The mix verdict compares audio with the saved movie. For full editorial checks, use [the CLI](agent-workflow.md#deliver-several-sizes).
+
+For a file size limit, enter **Limit per video (MB)** before creating versions. Each movie is measured separately. Subtitle files are extra. Leave the field empty for normal encoding. Review any small text or busy movement when the limit is tight. See [how file limits work](agent-workflow.md#fit-a-file-limit).
 
 ## Review a creative goal
 

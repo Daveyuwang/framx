@@ -1,0 +1,158 @@
+// Real local movie, draft, preview, save and agent readback. No external agent runs.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+
+const app = spawn("python", ["-u", "-c", `
+import os, sys, json, tempfile
+from pathlib import Path
+from framx import app, runs, headless, local_cut
+with tempfile.TemporaryDirectory() as root:
+    os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
+    runs.statuses = lambda: [dict(id="codex", name="Codex", ready=True)]
+    output = local_cut.sample(Path(root) / "edits")
+    server = app.App()
+    print(server.url() + "#/clip/" + app.uid(str(output)))
+    for line in sys.stdin:
+        result = headless.prepare_edit(output)
+        print(json.dumps([result["version"], [v["story"] for v in result["timeline"]["video"]]]))
+    server.server.shutdown()
+`], {stdio:["pipe", "pipe", "inherit"]});
+
+(async () => {
+  const [raw] = await Promise.race([once(app.stdout, "data"), once(app, "exit").then(() => {throw Error("App exited");})]);
+  const url = raw.toString().trim();
+  const browser = await chromium.launch({channel:"chrome"});
+  const errors = [];
+  const pageFor = async (width, hasTouch = false) => {
+    const page = await browser.newPage({viewport:{width,height:900}, reducedMotion:"reduce", hasTouch, colorScheme: hasTouch ? "light" : "dark"});
+    page.setDefaultTimeout(9000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {value:{writeText: async value => {window.copied = value;}}});
+    });
+    await page.goto(url);
+    await page.locator(".clip.v").first().waitFor();
+    return page;
+  };
+  const capture = async (page, name) => {
+    await page.evaluate(()=>document.fonts.ready);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
+    if (process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE + "/" + name + ".png", fullPage:true});
+  };
+  const labels = async p => p.locator(".shot-caption span:first-child").allTextContents();
+  try {
+    const original = ["Turn the dial", "Show the grille", "Reveal the speaker", "Name the product"];
+    const moved = [original[1], original[2], original[0], original[3]];
+    const page = await pageFor(1440);
+    const button = name => page.getByRole("button", {name, exact:true});
+    const shot = i => page.locator(".shot-select").nth(i - 1);
+    const tab = name => page.getByRole("tab", {name, exact:true});
+    await button("Shots").press("Enter");
+    await page.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll(".shot-frame img"));
+      return imgs.length === 4 && imgs.every(i => i.naturalWidth > 0);
+    });
+    assert.deepEqual(await labels(page),original);
+    await capture(page,"shots");
+    await shot(1).press("ArrowRight");
+    await page.waitForFunction(() => Math.abs(document.querySelector(".stage video").currentTime - 2.5) < .01);
+    assert.equal(await shot(2).getAttribute("aria-pressed"),"true");
+    assert.equal(await page.locator(".clip-name h2").textContent(),"Clip 2");
+    await shot(2).press("Alt+ArrowLeft");
+    assert.equal((await labels(page))[0],original[1]);
+    assert.ok(await shot(1).evaluate(e => document.activeElement === e));
+    await button("Undo").click();
+    await shot(1).dragTo(shot(3));
+    assert.deepEqual(await labels(page),moved);
+    await button("Timeline").click();
+    assert.match(await page.locator(".clip.v").first().getAttribute("aria-label"), /Show the grille/);
+    await button("Undo").click();
+    await button("Shots").click();
+    assert.deepEqual(await labels(page),original);
+    await button("Redo").click();
+    assert.deepEqual(await labels(page),moved);
+    await button("Remove shot 3").click();
+    await button("Restore shot 3").click();
+    assert.deepEqual(await labels(page),moved);
+    await button("Play from shot 3").click();
+    await page.locator(".draft-preview[open] video").first().waitFor({timeout:30000});
+    await page.keyboard.press("Escape");
+    await button("Undo").click();
+    await button("Undo").click();
+    await button("Undo").click();
+    assert.deepEqual(await labels(page),original);
+    await button("Ask about shot 1").click();
+    const field = page.getByLabel("Ask the assistant");
+    await page.waitForFunction(() => document.querySelector(".stage video").currentTime === 0);
+    await page.locator(".composer-agent:enabled").waitFor();
+    assert.equal(await page.getByRole("combobox", { name: "Agent", exact: true }).inputValue(), "codex");
+    assert.ok(await field.evaluate(e=>e===document.activeElement));
+    const req = "Push in gently on the dial.";
+    await field.fill(req);
+    await button("Protect parts of the edit").click();
+    await page.getByLabel("Keep the audio mix").check();
+    await page.keyboard.press("Escape");
+    const copy = button("Copy for agent");
+    await copy.click();
+    const prompt = await page.evaluate(()=>window.copied);
+    assert.ok(prompt.startsWith("$framx"));
+    assert.match(prompt,/Focus on video\[0\]/);
+    assert.ok(prompt.includes(req) && prompt.includes('"track":"mix"'));
+    assert.ok(prompt.includes("Mono M01.mp4") && !prompt.includes(new URL(url).searchParams.get("k")));
+    assert.match(prompt,/Version \d{16,}/);
+    await capture(page,"ask-shot");
+    await shot(1).dragTo(shot(3));
+    assert.match(await button("Remove shot context").textContent(),/Shot 3/);
+    assert.ok(await copy.isDisabled());
+    let draft;
+    await page.route("**/api/clips/*/ask", async r => {
+      draft = r.request().postDataJSON();
+      await r.fulfill({status:400, json:{error:"Stopped in test before calling the agent."}});
+    });
+    await button("Send").click();
+    await page.getByText("Stopped in test before calling the agent.", {exact:false}).waitFor();
+    assert.ok(draft.draft.version && !draft.saved_version);
+    assert.match(draft.text,/Focus on video\[2\]/);
+    assert.deepEqual(draft.rules.preserve,[{track:"mix",scope:"absolute"}]);
+    await page.keyboard.press("Escape");
+    await button("Remove shot 3").click();
+    assert.ok(await button("Send").isDisabled());
+    await button("Restore shot 3").click();
+    assert.ok(await button("Send").isEnabled());
+    const save = page.waitForResponse(r=>r.url().endsWith("/save"), {timeout:30000});
+    await button("Save and render").click();
+    const saved = await (await save).json();
+    assert.ok(saved.state);
+    assert.deepEqual(saved.state.clips.map(c=>c.story),moved);
+    const read = once(app.stdout,"data");
+    app.stdin.write("read\n");
+    assert.deepEqual(JSON.parse((await read)[0].toString()),[saved.state.version,moved]);
+    await tab("Assistant").click();
+    assert.ok(await button("Send").isDisabled());
+    await button("Remove shot context").click();
+    assert.equal(await field.inputValue(),req);
+    assert.ok(await copy.isEnabled());
+    await copy.click();
+    assert.ok((await page.evaluate(()=>window.copied)).includes(saved.state.version));
+    await page.keyboard.press("f");
+    await page.locator(".focus-view .tl-scroll").waitFor();
+    await page.keyboard.press("Escape");
+    await shot(1).waitFor();
+    const phone = await pageFor(390,true);
+    const tap = name => phone.getByRole("button", {name, exact:true}).tap();
+    await tap("Shots");
+    await phone.waitForLoadState("networkidle");
+    await capture(phone, "shots-mobile");
+    await tap("Move shot 1 later");
+    assert.deepEqual(await labels(phone),[moved[1], moved[0], moved[2], moved[3]]);
+    await tap("Ask about shot 2");
+    await phone.setViewportSize({width:320,height:720});
+    await capture(phone,"ask-shot-small");
+    await tap("Undo");
+    await tap("Timeline");
+    assert.deepEqual(errors, []);
+    console.log("Shots, reordering, undo, draft playback, scoped handoff and saved timeline readback passed.");
+  } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>app.stdin.end());

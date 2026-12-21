@@ -2,6 +2,58 @@
 
 自己在终端运行时用 framx 命令。让智能体操作时，用表里对应的 MCP 工具。时间统一用秒，MCP 调用里的文件路径要写成绝对路径。
 
+## 不开界面直接剪 {#direct}
+
+把示例中的时间换成自己素材的起止点。知道时间就可以跳过搜索。每次导出请换一个新文件名。
+
+```bash
+framx prepare-edit talk.mp4 --query 开会 --json
+framx edit-video rule.mp4 --video talk.mp4 --cuts '[[6.84,19.11]]' \
+  --max-duration 15 --captions --check full --sheet rule.jpg --json
+framx prepare-edit rule.mp4 --json
+```
+
+继续改片时，把上次成片的路径传给 `--video`，时间按这条成片来算。请保留原始素材和本地编辑记录。要精确改时间线里的某个字段，再用 `--base` 和对应的 `--version` 字符串。
+
+```bash
+framx edit-video titled.mp4 --video rule.mp4 \
+  --add-text '{"text":"一条规则","position":"top-left","end":2}' --sidecars none
+framx edit-video revised.mp4 --video titled.mp4 \
+  --replace-text '一条规则' '会议笔记' --sidecars none --json
+```
+
+最后一条命令要求可编辑文字中恰好有一处匹配。看 `text_change.path` 确认改动位置，再播放成片。`--max-duration` 限制时长，不会强行变速。`decoded` 表示解码和帧数检查通过。`ready` 表示完整检查没有待解决的问题。看到 `needs_review` 时，请先处理提示，再交付。[更多示例](https://github.com/Daveyuwang/framx/blob/main/docs/agent-workflow.md)
+
+录音搜索优先找整句，找不到时才按关键词匹配。看 `best_match` 和 `match_type`，连同上下文一起判断。加 `--listen hit.wav` 能从最佳匹配前一秒开始试听。MCP 对应 `listen_from="match"`。转写漏了标点时，framx 会尝试按原声停顿拆开长段。
+
+知道首尾两句原话时，可以用 `--quote-range "我们到达时" "收拾好行李"`，两句和中间内容都会保留。MCP 写成 `quotes={"from":"我们到达时","through":"收拾好行李"}`。保留开头、只改结尾时，省略 `from` 或使用 `--quote-range "" "收拾好行李"`。如果上一版用的是镜头原声，工具会按那一版的播放顺序查找。
+
+同一句说了几遍时，从 `prepare_edit` 的结果里选对应的句子编号，从 1 开始。在 `edit_video` 里传入原片、版本号以及 `selection`，其中包含 `transcript` 标识和按播放顺序排列的 `sentences` 数组。命令行用 `--selection pick.json`。相邻句之间保留原来的停顿。长录音可以先省略查询词，按各段原文样例和偏移量找内容。改过转写后重新读取。
+
+只删某一次口误时，先用 `framx prepare-edit INPUT --words --json` 找到原片里那一句或那个词的编号。把原片和版本号传给 `edit-video`，加上 `--remove '{"transcript":"<ID>","sentences":[2],"words":[32]}'`，把示例里的 ID 和编号换成刚才查到的值。已知时间段也可直接用 `--remove '[[2,4]]'`。按 `removed` 里的 `at` 在成片里试听剪口。需要字幕时加 `--captions`。
+
+想改上一版，忘了放在哪？用 `framx app --inspect --query "Turn it up"` 或 `app(action="inspect", query="Turn it up")` 按片名、标题或原话找成片。先对照日期、画幅和版本号再改。也可以直接在 **Library** 里搜索，点击结果下的时间跳到对应画面。
+
+要查看编辑器标注，把复制内容中的 `marks` 对象存成 `marks.json`。运行 `framx prepare-edit MOVIE --marks marks.json --sheet details.jpg --json`，核对指定帧、标记点和当时画面里的镜头、图层。版本有变化时请重新标注。
+
+每份成片限制在 5 MB 以内时，给 `edit-video` 或 `deliver-versions` 加上 `--max-bytes 5000000`。保留分辨率和时长，按成片的实际字节数验收。查看 `media.bytes` 或 `versions[].bytes`，压缩后检查小字和运动细节。在编辑器里用 **Inspector → Export → Limit per video (MB)**。
+
+## 双机位分屏，保留一路原声 {#panels}
+
+先选两段一样长的画面，保留第二路原声。再让两边画面互换位置，给每边加两秒标签。声音编号从 0 开始，传 `null` 可以做成静音版。
+
+```bash
+framx edit-video Pair.mp4 --panels \
+  '{"clips":[{"source":"Day.mp4","in":2,"out":8},{"source":"Night.mp4","in":12,"out":18}],"sound":1}' \
+  --size 1920x540 --fps 30 --sidecars none
+framx edit-video Swap.mp4 --video Pair.mp4 --panels '{"order":[1,0]}' --sidecars none
+framx edit-video Labels.mp4 --video Swap.mp4 --add-text \
+  '[{"panel":0,"position":"top-left","text":"NIGHT","end":2},{"panel":1,"position":"top-left","text":"DAY","end":2}]' \
+  --sidecars none --sheet auto
+```
+
+`panel` 按当前画面位置编号，从左到右、从上到下，由 0 开始。以后再换位，标签会跟着画面走。分屏标签默认白字配半透明深色底，加上 `"background":"none"` 可去掉底色。查看返回的预览图，用 `same_audio_packets` 核实声音是否原样保留。调用 MCP 时给 `panels` 里的素材填绝对路径。
+
 ## 先从长视频里找原话 {#find}
 
 把 `talk.mp4` 换成你的文件名。遇到容易听错的人名，可以在建索引时给出正确写法。找到对应段落后，按搜索结果调整起止时间，查看每个词落在哪一秒。
@@ -48,6 +100,9 @@ framx self-review clip.mp4 --agent codex --out option.mp4 \
 
 | 命令 | MCP 工具 | 用途 |
 | --- | --- | --- |
+| `prepare-edit` | `prepare_edit` | 查带时间的原话、镜头或已保存的时间线和版本号。 |
+| `edit-video` | `edit_video` | 剪辑或修改后另存为新片，检查成片。 |
+| `deliver-versions` | `deliver_versions` | 从同一版重做多个画幅，逐个对比声音。 |
 | `media` | `media` | 查文件信息或浏览素材目录。 |
 | `index` | `index_video` | 为对白和镜头建索引。 |
 | `transcript` | `transcript` | 按句或按词查看带时间的文稿。 |

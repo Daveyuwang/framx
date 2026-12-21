@@ -2,6 +2,16 @@
 
 [Editing guide](README.md) · [Connect an MCP client](setup.md#connect-an-agent) · [Timeline reference](timelines.md)
 
+## Finish an edit from chat or the terminal
+
+[Select a passage, protect the sound on a revision and export several sizes](agent-workflow.md). For a timed cut the source and requested times are enough.
+
+```bash
+framx edit-video cut.mp4 --video talk.mp4 --cuts '[[0,3.36]]' --json
+```
+
+Add `--captions` to transcribe and caption the selection. Use `--max-duration` for seconds or [`--max-bytes`](agent-workflow.md#fit-a-file-limit) for the size of the movie. Use `--check full` for local editorial checks. With `--dry-run`, framx only plans the edit. Use [sentence numbers](agent-workflow.md#choose-a-specific-take) for repeated lines, [word numbers](agent-workflow.md#cut-out-a-take-or-a-word) with `--remove` to cut out one occurrence, [motion titles](timelines.md#motion-titles) for an original opening, or [draft frames](agent-workflow.md#deliver-several-sizes) to choose framing before export. For more control over selection, use the individual steps below.
+
 ## Cut a recording from the terminal
 
 Use a local recording in place of `talk.mp4`. First find the passage and read its source times.
@@ -127,6 +137,7 @@ Keep the approved movie and the new render at separate paths. These commands wor
 framx inspect original.mp4 --json
 framx diff original.mp4 revised.mp4
 framx diff original.mp4 revised.mp4 --rules request.yaml --json
+framx diff original.mp4 revised.mp4 --rules '{"version":1,"preserve":[{"track":"mix"}]}' --json
 framx diff original.mp4 revised.mp4 --focus topics.json --ab review.mp4
 ```
 
@@ -155,7 +166,18 @@ The same object works as inline `rules` for MCP `diff_video`. Rule IDs are optio
 | `preserve` with `track: picture` | The composite. A visible change fails. Unmatched decoded checksums without a localised change give `unknown`. |
 | `scope: retained` on a preservation rule | Exclude a detected head or tail cut from the comparison. The default `absolute` also protects placement. |
 | `require` with `op: change_within` | Detect at least one change on `picture` or `mix`. Every detected change on that track must fit in `window_s: [start, end]` on both clocks. Include the full frames or 20 ms audio blocks that may change. |
+| `require` with `op: move_region` | Measure a distinctive patch at one zero-based output `frame`. Supply the original `region` and the requested displacement `by` in frame fractions. |
 | `require` with `op: duration_under` or `op: trim_head` | Supply positive `seconds`. The duration limit is strict. A head trim needs a distinctive retained picture sequence and allows one frame of rounding. |
+
+For example, this rule asks for a logo to move up by 4% of the picture height in frame 324. Choose the rectangle in the **original** picture, around the logo with little background. Use `[left, top, width, height]` and `[dx, dy]`, with positive values to the right and down.
+
+```json
+{"version":1,"require":[{"op":"move_region","frame":324,"region":[0.07,0.30,0.26,0.32],"by":[0,-0.04]}]}
+```
+
+The result reports the expected and observed shifts in pixels in `rules[].measurement`. Integer `tolerance_px` can be 0 to 8 and defaults to 1 per axis. A requested move of at least one rounded pixel cannot pass with zero shift. Select up to eight checks on movies with identical frame size and constant timing.
+
+framx uses [OpenCV template matching](https://docs.opencv.org/4.x/df/dfb/group__imgproc__object.html) on decoded grayscale frames. It needs at least 12 pixels per edge and a grayscale standard deviation of 6. A normalized correlation below 0.96 or an alternative peak within 0.05 outside the two-pixel neighbourhood gives `unknown`. Flat, repeated, rescaled or obscured features can be inconclusive. Check the images for colour and composition. Each rule measures only that frame. Use a separate rule for timing.
 
 Use one change window per track. Protect the other track separately. The window rule needs a common clock and gives `unknown` for a head or tail trim. A missing edit fails the rule. A passing result cannot tell you whether the wording is correct or whether a subtle change fell below the detector's thresholds.
 
@@ -175,6 +197,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 
 | MCP tool | CLI | Returns |
 | --- | --- | --- |
+| `prepare_edit` | `prepare-edit` | Numbered lines, transcript ID, context and samples with offsets, sampled shots or the saved timeline. Speech queries rank phrases before keywords. Use `listen_from="match"` or `--listen hit.wav` for audio near the best hit. For [pinned frames](agent-workflow.md#mark-the-exact-frame), pass `marks` or `--marks`. |
 | `video_prompts` (opt-in) | `video-prompts` | [Look up a shot idea, source and check](#video-prompts). |
 | `creative_tools` | `creative-tools` | Local creation tools and optional reference leads for a brief. |
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
@@ -189,6 +212,8 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 
 | MCP tool | CLI | Use |
 | --- | --- | --- |
+| `edit_video` | `edit-video` | A new movie from times, exact words, sentence numbers with a transcript ID, a timeline, a [split screen](agent-workflow.md#show-two-cameras-at-once) or a versioned edit. Includes decoding, optional full checks, protected-track comparisons and links to the result. |
+| `deliver_versions` | `deliver-versions` | Per-size framing and draft frames. Separate editable exports with mix comparisons, a contact sheet and delivery list. |
 | `plan_cuts` | `plan` | Move speech cuts clear of spoken words, fit the target length, and report an opening that points back to something said before the clip (English and Chinese). |
 | `snap` | `snap` | Move times to a beat, bar, shot change or pause. |
 | `fix_words` | `fix-words` | Correct the transcript used by captions and search. |
@@ -259,9 +284,12 @@ framx settings --agent claude --model claude-opus-5-5 --effort xhigh
 framx settings --agent codex --model auto --effort auto
 framx app --page settings/agents/claude
 framx app --page library --inspect
+framx app --inspect --query "Turn it up" --json
 ```
 
 For MCP use `settings(agent="claude", choices=true)`. Set `model` to a preset or a new ID, `effort` to a listed level or `auto`, and `remove` to a saved custom ID to forget it. Use `appearance` (system/light/dark), `access` (own/full) or `clips` (absolute output folder) for other settings. Cloud services report configuration only. Keep keys in the local environment.
+
+The CLI already prints JSON for `app --inspect`. Add `--json` to get structured errors too. Add `query` to search the library by a clip name, purpose, source name or phrase in the saved movie. The result gives matching file paths, sizes, dates and up to three short excerpts per movie in output seconds. `at` is the start time of the matching line. A visual match can also include a zero-based `frame` for the editor and `prepare_edit` marks. This can be later than `at` when the text fades in or starts between frames. Check `current` and the version before using those times. See [how to find an edit](agent-workflow.md#find-an-earlier-edit).
 
 Use `app(page="library", action="inspect")` for saved state without opening a browser. Pass the returned `next` as `offset` to continue. Omit `action` to open that page. Unsaved browser edits stay private.
 

@@ -181,7 +181,9 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     assert.equal(await page.locator(".tl-info button").count(), 0);
     await tab("Assistant").click();
     const editRequest = page.getByLabel("Ask the assistant");
-    assert.ok(await button("Send").isDisabled());
+    await button("Copy for agent").waitFor();
+    await page.getByText(/Copy these instructions to your chat/).waitFor();
+    assert.ok(await button("Send").isHidden());
     await editRequest.fill("End on the strongest shot.");
     const secondClip = page.locator("button.clip.v").nth(1);
     await secondClip.press("Enter");

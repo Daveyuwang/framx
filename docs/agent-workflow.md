@@ -1,0 +1,339 @@
+# Make an edit in chat
+
+[Set up framx](setup.md#connect-an-agent) | [App tour](README.md) | [CLI and MCP tools](tools.md) | [Timeline format](timelines.md)
+
+Stay in the conversation where the brief and files already live. Your agent chooses the material. framx can return timed evidence, an editable movie, subtitles and checks without opening a browser or launching a second agent. You can then ask for a revision, even in a fresh chat, by giving it the last saved movie.
+
+> Pull out the speaker’s rule about meetings and the result. Keep the original pace, stay under 15 seconds and add captions. Give me the file and tell me what you checked.
+
+> 把第一版改成竖屏和方形各一份，保持声音不变，给我看关键画面的对比。
+
+Attach an accessible local path. After [connecting](setup.md#connect-an-agent), open a new session. A host can choose the task skill by name. Use `$framx` in Codex to specify it explicitly. The examples below use `framx` on PATH. In a source checkout prefix each command with `uv run`. Use a fresh output name each time.
+
+The CLI accepts both spellings for `edit-video`, `prepare-edit` and `deliver-versions`. You can use the underscores from the chat tools in those command names.
+
+In chat, `edit_video` returns the movie and a matching SRT when it has subtitles. For the movie alone pass `sidecars="none"`. Use `sidecars="all"` to include word timings. The Python and command-line defaults still include word timings.
+
+## Pick the shortest route
+
+| Request | First action | What to look for |
+| --- | --- | --- |
+| Keep the introduction | `edit_video` with `video` and `cuts` | Source time in seconds, in playback order |
+| Shorten both ends | `trim=[1.5,0.5]` or `--trim 1.5 0.5` | Seconds removed from the start and end of this movie, before speed changes |
+| Play backward or make a loop | `direction="reverse"` or `direction="pingpong"` with `video` | Watch the turn and the seam. `mute=true` removes the entire audio stream. |
+| Remove a retake or filler word | `prepare_edit` with `words=true`, then `edit_video` with `remove` | The exact occurrence, both sides of each join |
+| Keep a spoken line | `edit_video` with `quotes` | Exact transcript, unique match, captions on by default |
+| Find the strongest argument | `prepare_edit` with `query` | Timed passages including context, uncertainty and earlier preferences |
+| Remove black bars | `region="active"` or `--region active` | Inspect the selected frame edges. Check the position of any retained credit |
+| Choose shots without speech | `prepare_edit` with `mode="shots"` | Scene labels, visible text and sampled picture |
+| [Show two cameras](#show-two-cameras-at-once) | `edit_video` with `panels` | Parallel views and one independent sound track |
+| Build a film | `creative_tools`, then `edit_video` with `timeline` | A separate source and purpose for each shot, text and sound on editable tracks |
+| Find a previous export by a line | `app` with `action="inspect"` and `query` | Matching movies, dates, sizes and output times |
+| Fix a detail marked in the editor | Pass the copied `marks` to `prepare_edit` | Pinned output frames, active shots and overlays |
+| Change one phrase | `replace_text` on the export | One editable match and the path that changed |
+| Meet a file limit | `max_bytes` on `edit_video` or `deliver_versions` | Actual byte count, retained dimensions and mix, fine detail in motion |
+| Deliver several formats | `deliver_versions` on the export | Rebuilt layouts, decoded mixes and comparison sheet |
+
+## Make a silent loop
+
+```sh
+framx edit-video /work/loop.mp4 --video /work/original.mp4 --direction pingpong --mute --retime-to 6
+```
+
+Use `edit_video(video="/work/original.mp4", output="/work/loop.mp4", direction="pingpong", mute=true, retime_to=6)` in chat. The two passes together take six seconds. Omit `retime_to` to keep the source speed. Use `cuts` to choose the material before reversing it. Both halves point to the original footage. For a short loop at a fractional rate such as 30000/1001, framx may use 30 fps if the same frames fit the exact requested time. Choose `fps="source"` to keep the original rate. Keep existing credits visible. Review at least two repetitions in a player. To require a file with no audio stream, include `{"op":"no_audio"}` in your verification rules.
+
+Pass the exported MP4 back as `video` to resize it or change a label. Direction applies to plain source shots. On a layered movie, edit the individual source shots or deliberately use `flatten=true` to reverse the finished picture and sound together.
+
+For animated lettering, use `\n` inside a title string to force a line break within the same style. With `dry_run=true`, inspect `motion_layout` for row text and font sizes before writing a file.
+
+## Cut a recording
+
+A timed trim needs no transcript or model. For a shot with muted cutaways, a split screen or an edit with one continuous soundtrack and muted picture sources, the automatic check can match the delivered stereo sound to the expected source times in half-second windows. It reports the weakest correlation and the median level change, and checks clipping and long silences. Uncertain matches fall back to the full review. Check the pictures separately. For an insert, `inserts` lists the source in-point, mute state and output frame interval, and the sheet samples both sides of the cut. If an index already exists, framx can still warn when an exact time cuts through a word. To get an idea of the edit before encoding, add `--dry-run`. Indexes can be cached, but the plan writes no movie, captions, word map or render history.
+
+```sh
+framx edit-video trim.mp4 --video talk.mp4 --cuts '[[0,3.36]]' --json
+```
+
+A direct cut from one recording keeps its level. It skips loudness normalization. When mixing a cut, framx applies short ramps at the edges and lowers peaks if needed. Read `audio.change` for the gain in dB. A whole, unchanged AAC track in a compatible container can be copied, even when adding a title or reframing the picture. Check `same_audio_packets` for a confirmed match. For a loudness target or music mix use a timeline. A new timeline normalizes by default. Set `"loudness":false` to preserve original levels under a picture insert or motion graphic.
+
+For speech, find the setup and the consequence together. These times are from the [sample talk](../.claude/skills/verify-framx/features/headless.md). Read the times from your own recording.
+
+```sh
+framx prepare-edit talk.mp4 --query meetings --json
+framx edit-video rule.mp4 --video talk.mp4 --cuts '[[6.84,19.11]]' \
+  --max-duration 15 --captions --sheet rule.jpg --listen rule.wav --check full --json
+```
+
+- Use `--quote 'the exact words'` in place of `--cuts`. Repeat the flag in playback order. If a line repeats, choose the sentence numbers below or give explicit times. Check any uncertain words against the audio. Correct spellings at the source with `fix-words`.
+- For a single recording without other tracks or a file limit, `--speed` can raise the frame rate up to 60 fps. This keeps more motion at fast playback. For instance 29.97 fps at double speed becomes 59.94 fps. Use `--fps source` to keep the original rate or `--fps 24` for a fixed delivery rate. MCP accepts `fps="source"`, a number or a fraction such as `"30000/1001"`. Set `fps` inside a complete timeline.
+- `--max-duration 15` rejects a cut over 15 seconds. It leaves natural speed alone. Trim or shorten pauses with `--max-pause` when appropriate. Only use `--speed` or `--retime-to` for a requested speed change. A complete timeline sets speed per moving clip.
+- For long recordings pass the response’s `next_offset` as `--offset`. When the file already has an edit, the default is its timeline. Choose `--mode speech` or `--mode shots` to use the flattened output as a source.
+- MCP takes absolute paths. It returns pictures unless disabled. An optional `listen_from` adds up to 20 seconds of mono audio at 16 kHz. These samples go to the calling agent. For local review use `--sheet` and `--listen`, with `--listen-from` for later joins. A mono excerpt cannot establish stereo quality.
+
+## Keep everything between two spoken phrases
+
+```sh
+framx edit-video Section.mp4 --video Talk.mp4 --quote-range "When we arrived" "we packed up" --sidecars srt
+framx edit-video Short.mp4 --video Section.mp4 --quote-range "" "the first night" --sidecars srt
+```
+
+In MCP use `quotes={"from":"When we arrived","through":"we packed up"}`. This selects the first phrase, everything between and the closing phrase. Omit one key or pass an empty string for one CLI endpoint to keep that edge. A list of quotes selects separate excerpts. Matching ignores case and punctuation, respects word boundaries and accepts only one ordered match. If a take repeats, use a longer phrase or choose from the returned intervals.
+
+On a saved edit with direct clip sound this searches the original words in playback order. Captions and overlays travel with the cut. Check if an authored or translated line needs new wording near a boundary. For a layered soundtrack use precise cuts. To work from a mixed recording as a single clip, choose `flatten=true` explicitly and check the burned text.
+
+## Choose a specific take
+
+Ask for “the second time she says it, including what happened next.” Each passage has a 1-based `number` in the original recording, even when you search or turn the page. Results include two lines on either side of each hit when available. Only matching lines carry `match: true`. Search looks for the full phrase first. If it finds no full phrase, it returns keyword matches. Read `best_match` and `match_type` before quoting anything. To explore a longer talk, omit the query and start at offset zero. The first page can include an `outline` with sample lines and offsets. Use the offsets without a query to read each section.
+
+A speech search can also return `graphics`, up to eight time ranges with likely slides, charts or text across the bottom of the screen. For a simple captioned cut, pass the original `video` and `cuts` with automatic or written subtitles. The editor uses its shot index to reserve subtitle space on those diagrams. Inspect the frames, particularly when a chart occupies only part of a shot. To move the captions yourself, set `caption_style={"position":0.73,"size":0.9}` or pass that JSON to `--caption-style`. The bottom edge is a fraction of frame height. Keep it at 0.73 or less for phone controls. Preview with `dry_run=true` or `--dry-run` to check the estimated caption area and font size before encoding. Type size is a scale. When fitting a wide shot onto a square with `pad` or `blur`, written captions you positioned by hand stay anchored to the fitted image. An explicit new placement takes precedence.
+
+For tall phone exports, `fit="auto"` may trim the blank edges of a dark slide. A short two-column slide can place its notes below the chart if the plot grows and no note block shrinks. The divider must stay clear of text and marks. A broad, smooth change of lighting can cross it. Each view retains its share of the divider. Inspect the credit, labels and any highlights in motion. Use `fit="pad"` on that shot to keep the original columns and margins.
+
+For a local audio excerpt, add `--listen hit.wav` to a speech query. The excerpt starts one second before the best hit on that page. An explicit `--listen-from 0` starts at the beginning. In MCP, `listen_from="match"` sends the excerpt to the agent. On a page without a match, specify a time instead.
+
+When a transcript lacks punctuation, framx checks long passages for pauses in the recording. These breaks help you navigate. Listen to the surrounding words to check that a thought is complete. In **Quick cut → Select by text**, use Enter and Shift+Enter to move between results in context. Press the plus beside the first line, then Shift-click the last one to keep a range.
+
+After reading the passages, send the original `video` and `version` with `selection` containing the returned `transcript` ID and an ordered list of `sentences`. For this sample the argument, rule and result span sentences 4 to 8. Check your transcript first. Adjacent numbers keep their original pause. This route also burns in captions and writes an SRT by default.
+
+```sh
+framx prepare-edit talk.mp4 --query meetings --json > passages.json
+VERSION=$(python3 -c 'import json; print(json.load(open("passages.json"))["version"])')
+python3 -c 'import json; print(json.dumps({"transcript": json.load(open("passages.json"))["transcript"], "sentences": [4,5,6,7,8]}))' > pick.json
+framx edit-video take.mp4 --video talk.mp4 --version "$VERSION" \
+  --selection pick.json --max-duration 15 --check full --json
+```
+
+If a word correction, re-index or changed file invalidates a selection, read the recording again. In the editor, **Quick cut → Select by text** lets you hear the order and **Copy for agent** carries the same selection into chat.
+
+## Cut out a take or a word
+
+> 删掉前两句自我介绍，还有 “So we tried one rule” 开头那个 “So”。别的都留着，加字幕。
+
+`remove` keeps the rest of the original recording in order. Give source times in seconds, for example `--remove '[[0,3.36]]'`. For a particular occurrence, ask for `--words` and use the 1-based word or sentence numbers you find. The sample talk starts sentence 5 with word 32. Inspect the words before using these numbers.
+
+```sh
+framx prepare-edit talk.mp4 --words --json > dialogue.json
+VERSION=$(python3 -c 'import json; print(json.load(open("dialogue.json"))["version"])')
+python3 -c 'import json; print(json.dumps({"transcript": json.load(open("dialogue.json"))["transcript"], "sentences": [1,2], "words": [32]}))' > omit.json
+framx edit-video shorter.mp4 --video talk.mp4 --version "$VERSION" \
+  --remove omit.json --captions --check full --json
+```
+
+Drop either list if you only need one. Captions default off for removals. Each `removed` entry includes the omitted source range and `at` in output seconds. Listen across those joins. If a word overlaps another, listen to the original and supply explicit times. Use one of `--remove`, `--selection`, `--cuts` or `--quote` at a time.
+
+## Find an earlier edit
+
+> 找到上次那条讲 “no meeting without a decision” 的横版，我想再加个片尾。
+
+Use `app(action="inspect", page="library", query="no meeting without a decision")` or `framx app --inspect --query "no meeting without a decision"`. This searches saved movies without opening a browser. Search for actual words, the clip name, a source name or its purpose. No semantic search or transcription runs here.
+
+Check `size` and `saved`, then read the matching `output` with `prepare_edit`. Multiple formats can have the same title. If you cannot identify one, show the candidates and ask. The latest match may be a delivery cut. Only use matches with `current: true` and a matching version. In the app, click the time below the matching clip. Search keeps the original cue time and opens a frame containing the text when it can. In chat, if the match includes `frame`, pass it to `prepare_edit` in a [frame note](#mark-the-exact-frame) with the returned version.
+
+## Make a sequence
+
+Save this as `cut.json` and substitute the real source path. Each moving shot uses `source`, `in` and `out`. A title card or still uses `duration`. For an animated opening, try a [local motion title](timelines.md#motion-titles). For new artwork, retain the [original material and creation records](../src/framx/skills/framx/references/graphics.md).
+
+```json
+{
+  "size": "1280x720",
+  "story": ["Rule", "Result"],
+  "video": [
+    {"source": "/work/talk.mp4", "in": 6.84, "out": 13.0, "story": "Rule"},
+    {"source": "/work/talk.mp4", "in": 13.0, "out": 19.11, "story": "Result"}
+  ],
+  "overlays": [{"text": "Small teams", "start": 0, "end": 3}]
+}
+```
+
+```sh
+framx edit-video v1.mp4 --timeline cut.json --check full --json
+```
+
+### Show two cameras at once
+
+> Put the two angles side by side. Keep the second camera's sound. Now switch sides and label each view for the first two seconds.
+
+Use equal-length source ranges. Here each view is 960 × 540. The chosen recording plays continuously, even when its picture changes sides.
+
+```sh
+framx edit-video Pair.mp4 --panels \
+  '{"clips":[{"source":"Day.mp4","in":2,"out":8},{"source":"Night.mp4","in":12,"out":18}],"sound":1}' \
+  --size 1920x540 --fps 30 --sidecars none
+framx edit-video Swap.mp4 --video Pair.mp4 --panels '{"order":[1,0]}' --sidecars none
+framx edit-video Labels.mp4 --video Swap.mp4 --add-text \
+  '[{"panel":0,"position":"top-left","text":"NIGHT","end":2},{"panel":1,"position":"top-left","text":"DAY","end":2}]' \
+  --sidecars none --sheet auto
+```
+
+Use `panels` in MCP with absolute paths. Choose two to four source clips and `sound`, the zero-based audio source or `null` for silence. Layout options are `columns`, `rows` and `grid` for four views. Each source fits completely inside its cell. Use a canvas matching the combined aspect ratio to avoid borders.
+
+In subsequent calls, the panel number means the current screen position, left to right then top to bottom. A label linked with `panel` moves and scales with that view. If you omit both colors in `add_text`, panel labels use white on a translucent dark background. Set `"background":"none"` to remove it. Omit it for a canvas title. To stack the two views, use `--video Labels.mp4 --panels '{"layout":"rows"}' --size 960x1080`. Compare `same_audio_packets` and inspect both label positions. Use `order` outside `panels` to reorder shots that play in sequence.
+
+### Remove the black frame
+
+Use `--region active` on a single source or set `region="active"` in `edit_video`. It samples the chosen footage and measures the picture inside matching black borders. Without an explicit size, the new picture takes the dimensions of the detected area. Set a specific size for delivery.
+
+A small, stable mark in a corner of the black frame can be a credit. The automatic crop keeps that patch of the **original video** as a muted overlay. A direct `video` edit with a manual crop matching all four borders does this too if the mark lies entirely outside the crop. A tighter close-up keeps the requested framing. The mark follows a trim. It normally appears at the upper right and can move left to avoid a corner title. Inspect both corners. To place it yourself, adjust the overlay's `box` on the saved timeline. For moving marks or changing margins, check the footage by hand.
+
+### Write a translation or instructions
+
+> 给教程加一句“按下 M，点一下画面上的标志。”，从 3.54 秒显示到 6.548 秒。保留原声。
+
+Add `"subtitles": [{"start": 3.54, "end": 6.548, "text": "按下 M，点一下画面上的标志。"}]` to the timeline. The times belong to the finished video. Use `\n` inside a cue to keep a deliberate line break in the picture and the SRT. Blank lines are removed. When a Chinese or Japanese line is too wide, framx can add a display break near punctuation. These extra breaks leave the SRT and editable text unchanged. Check the first frame and both sides of any cut, especially in screen recordings that hold a slide for a long time. In the editor, click the line on **ST**, change the wording and play just that interval with context.
+
+In a result, `captions` counts the supplied lines and speech captions together. `speech_captions` counts speech captions alone. `captions: true` in the request asks for speech captions. Keep it off for a silent walkthrough. The SRT is separate from the word timings in `.words.json`. If you changed the SRT outside framx, keep it and render to a fresh movie name.
+
+A full check reports how many supplied lines it could read on sampled frames. Check any missed lines at the reported times. Compare the translation against the original yourself. The speech check still listens for errors in simultaneous spoken captions.
+
+## Revise one thing
+
+For a cut, speed change, new title or resize, give the previous MP4 as `video`. Times now refer to the delivered movie. framx reopens the original media and tracks when the saved edit is available. For a title confined to one shot, use `shot` with its zero-based index or `"last"`. The title follows the cut when you reorder the shots.
+
+```sh
+framx edit-video titled.mp4 --video v1.mp4 \
+  --add-text '{"text":"Dawn","position":"top-left","shot":"last"}' --sidecars none --json
+```
+
+When the words are unique, you can revise the title directly, even from another chat.
+
+```sh
+framx edit-video morning.mp4 --video titled.mp4 --replace-text Dawn 'First light' --sidecars none
+```
+
+The MCP equivalent is `replace_text=["Dawn","First light"]`. The match is literal and case sensitive. It can be part of a title line, motion label, text overlay or written subtitle. Check `text_change.path` and the new picture. For subtitles, request `--sidecars srt` to get the revised lines. Speech captions come from the transcript. Words baked into a picture have no editable field. Missing, stale or ambiguous matches stop before export.
+
+The result of an edit includes `editable`. It lists video slots and the number of written text fields. `can_recut` indicates whether a simple recut can carry the separate tracks. A muted insert in a fixed box follows a trim or reorder with the correct source in-point. For muted shots with one continuous soundtrack, `can_trim_track` allows a single trim of both picture and sound. For example, `--trim 1 1` advances the music source by one second and shortens the end by one second. Check the transitions by ear, especially if a precise cut falls between bars. For a moving box, loop, fade or a rearrangement with separate music, revise the full timeline. `title_edit_points` lists candidate join frames for short title changes. Look for `copied_frames` on the next delivery to see which frames actually matched.
+
+To change a field in place on the new timeline, inspect the saved version first. Preserve the version as a string because it can exceed JavaScript’s exact integer range. If a movie or input changed, inspect the current edit again. Use a full replacement timeline to introduce new fields. A `timeline_page` is only part of the edit. Add its offset to indices in replacement paths.
+
+```sh
+framx prepare-edit v1.mp4 --json > saved.json
+VERSION=$(python3 -c 'import json; print(json.load(open("saved.json"))["version"])')
+framx edit-video v2.mp4 --base v1.mp4 --version "$VERSION" \
+  --replace '{"/overlays/0/text":"One rule for meetings"}' \
+  --rules '{"version":1,"preserve":[{"track":"mix"}]}' --check full --json
+```
+
+Both `edit-video` and `diff` accept inline rules or a JSON or YAML file. `replace` addresses existing values with zero-based JSON Pointer paths. Check the [comparison verdict](tools.md#compare-two-deliveries) separately from the media checks. Keep original source files and the local framx records on this Mac to revise later.
+
+## Mark the exact frame
+
+> 把我圈出的标志往上移一点，别动音轨。
+
+In a saved movie, [attach a note](README.md#mark-a-detail) with **M** and choose **Copy for agent**. Pass the copied `marks` object to `prepare_edit`. To try the same handoff in the shell, use the saved first cut from above.
+
+```sh
+VERSION=$(python3 -c 'import json; print(json.load(open("saved.json"))["version"])')
+printf '{"version":"%s","frames":[{"frame":15,"point":[0.5,0.2]},{"frame":30}]}\n' "$VERSION" > marks.json
+framx prepare-edit v1.mp4 --marks marks.json --sheet details.jpg --json
+```
+
+Use 1 to 8 output frames, numbered from 0. Points are optional fractions of width and height measured from the top left. The ring leaves the center visible. Each returned frame includes active `video` and `overlays` indices. Both shots can be active in a transition. Inspect the picture to identify the right element. Preserve the supplied version and any protection rules. If the saved edit changed, ask for a fresh mark.
+
+For “把圈里的这句改短”, look in the frame's `editable_text`. It lists current title lines, labels and supplied subtitles by their exact paths in the original request, even on a paged timeline. If the marked sentence is `{"/subtitles/1/text":"按下 M，点一下画面上的标志。"}`, send only `replace={"/subtitles/1/text":"按 M，点选画面上的标志。"}` with the movie, version and new output. These paths already include the full index. A mark can have several active layers. Inspect the frame first. Each frame lists up to 16 values of at most 512 characters. For longer text, read the timeline. For spoken captions, check the transcript or the supplied caption file.
+
+For a transparent logo on a full-size canvas, cropping the blank space at the top and placing the remaining area at the same scale can move the whole graphic. For matching source and output dimensions, `"region":[0,0.04,1,0.96]` and `"box":[0,0,1,0.96]` lift it by 4% of the height. Check for content at the edges before cropping. If the overlay is already tightly cropped, change its box position alone. Compare the result at the marked frame. A passing mix or time-window rule alone cannot verify the position.
+
+For a specific move, add a [`move_region` requirement](tools.md#compare-two-deliveries) to `edit_video` or `diff_video`. In a 1280 × 720 project, `{"op":"move_region","frame":324,"region":[0.07,0.30,0.26,0.32],"by":[0,-0.04]}` expects a nearby match 29 pixels higher. Select a distinctive patch from the original, then check the returned shift and both frames. Choose new examples for a different picture. If the detail repeats or is too faint, report the uncertainty.
+
+## Ask what changed
+
+Give a new chat the saved second movie. Ask which title changed, whether the audio moved and where to look. The first page of `prepare_edit` includes `revision` for a file made from a base movie or a delivery set. It checks that both files match before showing the earlier verdict.
+
+- `revision.base` and `revision.version` identify the previous file. The top-level `version` identifies the current movie.
+- `edits` compares the saved timeline fields. `changes` lists measured differences in the exported picture, timing and mix. Both lists show up to 12 entries. Check their totals. For a full report or a different pair, use [diff-video](tools.md#compare-two-deliveries).
+- `first_review` includes context around the change. `coverage` describes what the measurements can miss. If `available` is false, inspect the current files again. A missing previous movie does not by itself block continuing the new edit.
+- In the editor open [Compare versions](README.md#compare-saved-versions) to view paired frames. The comparison belongs to that pair of delivered files. Saving over a movie creates a different version.
+
+## Deliver several sizes
+
+Supply a video and a new directory. A saved framx export reopens its original tracks (`source_mode="timeline"`). A source file or a movie with a recorded external edit becomes a single clip (`source_mode="movie"`). Burned-in text stays in that picture. Use `--fit pad` to keep the edges, then inspect the text and audio comparison. If a saved master or its assets have changed unexpectedly, restore them before continuing.
+
+By default `auto` adapts the framing for each size and pins the current saved version before rendering. Over MCP use `deliver_versions` with `video`, `directory` and `sizes`.
+
+```sh
+framx deliver-versions v2.mp4 Social --size 9:16 --size 1:1 --sidecars none --json
+```
+
+For layout overrides, read the version first and pass it back explicitly. Use a fresh folder if you already exported the defaults. Choose one to six times inside the saved movie, up to 20 pictures across the whole set. In the vertical cut below, the first shot crops around a specific point and the first text overlay moves to the top. The other sizes use the default framing. Use the saved request’s zero-based indices. Adjust the values after looking at `framing.jpg`.
+
+```sh
+framx prepare-edit v2.mp4 --json > v2.json
+VERSION=$(python3 -c 'import json; print(json.load(open("v2.json"))["version"])')
+printf '%s\n' '{"9:16":{"video":{"0":{"focus":[0.62,0.5]}},"overlays":{"0":{"position":"top"}}}}' > layouts.json
+framx deliver-versions v2.mp4 Social --version "$VERSION" \
+  --size 9:16 --size 1:1 --size 4:5 --fit blur --layouts layouts.json \
+  --dry-run --preview framing.jpg --at 1 --at 7 --at 11 --json
+```
+
+For the full set, reuse the same version and layout. Over MCP set `dry_run=true` with `preview_times` for a draft. Keep `preview_times` on delivery to compare those moments in the final MP4s, or omit the times for three automatic samples. With `pictures=false` and explicit times, read the JPEG at `sheet`. When delivery excludes the sheet, framx returns a unique temporary path. This also works with `--at` on the command line.
+
+```sh
+VERSION=$(python3 -c 'import json; print(json.load(open("v2.json"))["version"])')
+framx deliver-versions v2.mp4 Social --version "$VERSION" \
+  --size 9:16 --size 1:1 --size 4:5 --fit blur --layouts layouts.json --check full --json
+```
+
+Choose one to six unique sizes. The presets are 1080×1920, 1080×1080, 1080×1350 and 1920×1080 (`16:9`). Custom sizes like `720x1280` take even dimensions. Use `blur` for a soft background, `pad` for bars or `crop` to fill. Camera moves and split views retain their own framing.
+
+- A shot can set `fit`, `focus`, `background` and an input `region`. A focus point uses crop. A region selects part of the source after any existing filters.
+- For a picture overlay, use `region` for the input crop and `box` for its output placement. Both take [left, top, width, height] in fractions from 0 to 1. Waveforms take a box. Text accepts `position` and `size`. To edit a moving box, revise the original path on the timeline.
+
+framx plans the entire set before creating the new directory. It builds each size from the original edit, compares its audio with the master, and saves a separate editable movie. Check faces, graphic positions, camera endpoints and captions in each cut. `Comparison.jpg` shows three instants per size. `Delivery.json` lists the completed movies and subtitles with relative paths. A partial delivery lists pending sizes in the command result. Keep completed files and retry pending sizes in a new folder.
+
+## Fit a file limit
+
+Use `--max-bytes` for a hard limit on each movie. 1 MB means 1,000,000 bytes. 1 MiB means 1,048,576 bytes. Sidecars and the comparison sheet are separate. Check `media.bytes` first. If an existing file is small enough and the user wants no other changes, keep it.
+
+To export the same layout from the original timeline, use the saved dimensions. Here the sample is 1280×720.
+
+```sh
+VERSION=$(python3 -c 'import json; print(json.load(open("v2.json"))["version"])')
+framx deliver-versions v2.mp4 Share --version "$VERSION" --size 1280x720 \
+  --max-bytes 1000000 --check full --json
+```
+
+For a fresh cut, pass the same flag to `edit-video`. A dry run records the limit. The final render tests the normal output first. When needed, framx measures the audio and container overhead and runs [two-pass encoding](https://ffmpeg.org/ffmpeg.html#Video-Options) from the original picture sources. It keeps the dimensions, edit timing and audio settings. Each completed movie is measured and decoded. No oversized movie is published. If it cannot fit, allow more space or choose a shorter cut or smaller frame yourself.
+
+For a title change, leave `flatten=false` to reopen the tracks. Check `same_audio_packets`, `same_srt` and `copied_frames` in the result when present. A missing field means that specific match has not been confirmed.
+
+The default MP4 uses H.264 at CRF 18 for normal exports. Text revisions can keep the original video packets outside the affected interval. A byte limit takes priority over the default quality setting. A size-only revision that already fits keeps the verified original streams.
+
+Check `media.bytes` for a single movie or `versions[].bytes` for a delivery set. `file_limit` includes the limit, normal export size and target video rate when compression was needed. Review motion, texture and small type at playback size.
+
+Use `--sheet auto` to see the finished cut outside the delivery folder. `edit-video` and `prepare-edit` also accept `--listen auto`. Each sample gets a unique private temporary path. Supply an unused filename to keep a sample permanently.
+
+```sh
+framx deliver-versions v2.mp4 Posts --size 9:16 --size 1:1 \
+  --sidecars none --sheet auto --at 1 --at 3
+```
+
+In the default check, framx reads each written subtitle from the encoded picture in each size. A miss calls for a full check of that version. Check the reported scope before relying on the result. A plain MP4 or an explicitly adopted external edit can also supply several sizes. Its picture stays a single clip, including any burned-in words. A changed native source still stops the export.
+
+## Read the result
+
+| Result | Meaning |
+| --- | --- |
+| `planned` | Only the plan ran. |
+| `decoded` | Streams decoded and frame count matched. Speech and visual composition still need review. |
+| `ready` | Full local checks found no open issues. Inspect the film against the brief and review any accepted findings. |
+| `needs_review` | Inspect findings, check errors, clipping or comparison rules. An output may already exist. |
+| `partial` or `error` | See `error`, completed files and pending sizes. Check `preview_errors` if requesting samples. |
+
+With `check=auto`, simple trims, text, titles and resizes get media checks. Supplied subtitle cues get a reading check at their midpoints in the exported frames and a sound check. This cannot establish that a translation is correct. Automatic speech captions, selections by quote or sentence, transcript removals, pause edits and complex mixes or effects get full checks. Use `--check full` to request them for other cuts. Multiple sizes default to media checks with separate mix comparisons. Full checks here run locally. A host agent may still receive the tool responses and requested samples.
+
+For short cuts at original speed, `clip_audio` can show how each continuous run of source audio matches the export. The check compares both channels on the expected clock, omitting 40 ms at each end of a run for ramps and rounding. Every run needs audible evidence. A missing result leaves timing unverified. For byte identity look for `same_audio_packets`. In a full review, if every written cue was read on screen and the entire script matches the independent transcription, the timing report uses those cues and lists the median and worst start offsets. Check other on-screen text separately.
+
+Progress updates go to stderr in a terminal. They stay out of captured logs by default. Use `--progress` to stream them in a job. With `--json`, read the result from stdout. `edit-video` uses exit 2 for open issues, 3 for failed rules and 4 for unknown protections. `deliver-versions` uses 2 for partial delivery or review. Runtime errors exit 1. To check again without rendering, use `framx check v2.mp4 --no-cloud --strict --json`.
+
+## Continue in another session
+
+**Copy for agent** includes a local file path, the saved version and the current request or selection. For a custom library the copied text also includes the selected `FRAMX_CACHE` or `FRAMX_DATA` paths. Set these only for the local CLI commands that handle this request. Use the same library for the next edit. The `open` command in an export result carries these paths too.
+
+The headless tools can recover a local rename of a newly rendered MP4 on the same volume when the original path is gone and the file, digest and edit record still match. The result reports `renamed`. Save revisions to a fresh path. Old history stays at its original location. A copy, a move between drives or altered bytes cannot use this recovery.
+
+If you expected a saved timeline, use `framx prepare-edit "/path/to/movie.mp4" --mode timeline --json`. A missing record can mean the other session uses a different library. Check the library and original assets before deciding to edit the finished movie as a single clip.
+
+## Open only when it helps
+
+Use `framx review v2.mp4` to compare frames, adjust timing by hand or correct captions. In **Shots**, select **Ask** to attach one shot to a request. Save any draft changes before using **Copy for agent**. The copy includes the local path, version and any protection rules. Only paste it into a chat you trust.

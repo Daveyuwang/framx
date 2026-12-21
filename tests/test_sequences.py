@@ -29,6 +29,30 @@ class TestSequences(IsolatedTestCase):
             Image.fromarray(pixels).save(seq["pattern"] % (10 + i), lossless=True)
         return seq
 
+    def test_graphics_without_sound_keep_the_editable_record_without_a_remux(self):
+        from framx import headless
+        seq = self.sequence("png", 24, fps=12)
+        req = {"size": "320x180", "fps": 12, "video": [{"sequence": seq}]}
+        out = self.root / "Ink.mp4"
+        first = headless.edit_video(out, timeline=req, check="media", sidecars="none")
+        second = headless.edit_video(self.root / "Label.mp4", video=out, check="media", sidecars="none",
+                                     add_text={"text":"Ink", "end":1})
+        for r in (first, second):
+            self.assertFalse(r["media"]["audio"])
+            self.assertEqual(r["media"]["frames"], 24)
+            self.assertEqual(headless.prepare_edit(r["output"])["timeline"]["video"][0]["sequence"], seq)
+        self.assertIn("resumed", second)
+        still = {**req, "video":[{"color":"#112233", "duration":2}],
+                 "overlays":[{"sequence":seq,"box":[0,0,1,1]}]}
+        layered = headless.edit_video(self.root / "Composite.mp4", timeline=still, check="media")
+        self.assertFalse(layered["media"]["audio"])
+        music = make_music(self.media_dir / "song.wav", duration=2)
+        for layout in (req, still):
+            path = self.root / ("Song.mp4" if layout is req else "Over.mp4")
+            with_music = headless.edit_video(path, timeline={**layout, "audio":[{"source":str(music)}]}, check="media")
+            self.assertTrue(with_music["media"]["audio"])
+            self.assertFalse(sound.silent_track(path))
+
     def test_a_proposal_binds_every_numbered_source_frame(self):
         from framx import proposals, review
         import json

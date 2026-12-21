@@ -82,6 +82,7 @@ class TestInit(IsolatedTestCase):
         dsh = next(x for x in r["harnesses"] if x["harness"] == "dsh")
         self.assertIn("FRAMX_CLOUD_API_KEY will not reach framx under dsh", " ".join(dsh["notes"]))
         self.assertEqual((h / ".agents" / "skills" / "framx" / "SKILL.md").read_text(), skill.text())
+        self.assertEqual((h / ".agents" / "skills" / skill.TASK / "SKILL.md").read_text(), skill.TASK_FILE.read_text())
         self.assertTrue((h / ".agents" / "skills" / "framx" / "references" / "captions.md").is_file())
         self.assertEqual((h / ".claude" / "skills" / "framx" / "SKILL.md").read_text(), skill.text("claude", plugin=False))
         self.assertIn("argument-hint:", (h / ".claude" / "skills" / "framx" / "SKILL.md").read_text())
@@ -94,6 +95,61 @@ class TestInit(IsolatedTestCase):
         self.assertEqual({x["harness"]: (x["status"], x["changed"]) for x in r["harnesses"]},
                          {n: ("already", []) for n in ("codex", "opencode", "antigravity", "dsh", "generic")})
         self.assertEqual(self.files(), before)
+
+    def test_codex_can_refresh_discovery_without_replacing_a_plugin_or_custom_launcher(self):
+        config = self.home / ".codex" / "config.toml"
+        config.parent.mkdir(exist_ok=True)
+        text = '[plugins."framx@framx"]\nenabled = true\n'
+        config.write_text(text)
+        cache = config.parent / "plugins/cache/framx/framx/old/skills"
+        legacy = cache / "framx/SKILL.md"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text("legacy guide")
+        shared = self.home / ".agents" / "skills" / skill.TASK / "SKILL.md"
+        check = next(c for c in doctor.harnesses() if c["name"] == "harness codex")
+        self.assertIsNone(check["ok"])
+        self.assertIn(skill.TASK, check["detail"])
+        self.assertFalse(shared.exists())
+        first = init.run(["codex"])["harnesses"][0]
+        self.assertEqual(first["status"], "updated")
+        self.assertEqual(shared.read_bytes(), skill.TASK_FILE.read_bytes())
+        self.assertEqual(config.read_text(), text)
+        self.assertEqual(legacy.read_text(), "legacy guide")
+        again = init.run(["codex"])["harnesses"][0]
+        self.assertEqual(again["status"], "already")
+        self.assertFalse(again["changed"])
+
+    def test_shell_drift_never_runs_an_unrelated_binary_or_suggests_it_for_setup(self):
+        other = self.home / "bin" / "framx"
+        other.write_text(f'#!/bin/sh\ntouch "{self.home / "ran"}"\n')
+        other.chmod(0o755)
+        local = self.home / "Install with spaces" / "bin"
+        local.mkdir(parents=True)
+        target = local / "framx"
+        target.write_text("#!/bin/sh\nexit 0\n")
+        target.chmod(0o755)
+        (self.home / ".codex").mkdir()
+        with mock.patch.object(init.sys, "executable", str(local / "python")):
+            report = {c["name"]: c for c in doctor.harnesses()}
+            self.assertIsNone(report["shell CLI"]["ok"])
+            self.assertIn(str(other), report["shell CLI"]["detail"])
+            self.assertIn(f"'{target}' init --harness codex", report["harness codex"]["fix"])
+            self.assertIn(f"'{target}' doctor", init.run(["codex"], dry_run=True)["next"])
+            self.assertFalse((self.home / "ran").exists())
+            other.unlink()
+            self.assertIn("No framx", init.shell_cli()[1])
+            other.symlink_to(target)
+            self.assertEqual(init.shell_cli(), ("framx", ""))
+
+    def test_current_codex_plugin_already_has_both_skills(self):
+        config = self.home / ".codex" / "config.toml"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text('[plugins."framx@local"]\nenabled = true\n')
+        skill.install(config.parent / "plugins/cache/local/framx/current/skills", "codex")
+        p = init.run(["codex"])["harnesses"][0]
+        self.assertEqual(p["status"], "already")
+        self.assertFalse(p["changed"])
+        self.assertFalse((self.home / ".agents").exists())
 
     def test_a_registration_already_there_and_the_users_launch_script_are_kept(self):
         h = self.home
@@ -564,6 +620,14 @@ class TestInit(IsolatedTestCase):
         self.assertIsNone(checks["opencode timeout"]["ok"])
         self.assertIsNone(checks["antigravity timeout"]["ok"])
 
+    def test_sound_graphics_discovery_includes_the_editable_audio_timeline(self):
+        for brief in ("audio-reactive graphic", "做一条音乐律动短片", "生成声波", "music visualizer"):
+            items = creative.discover(brief, examples=False)["tools"]
+            tool = next(item for item in items if item["name"] == "edit_video")
+            self.assertIn('sync="mix"', tool["check"])
+            self.assertIn("timeline.audio", tool["check"])
+            self.assertIn("replace_text", tool["check"])
+
     def test_optional_shot_example_is_local_relevant_and_can_be_skipped(self):
         for brief, expected in (("巴黎街景", "paris/README.md"), ("product commercial", "mono.py"),
                                 ("录屏操作演示", "cuts.py")):
@@ -599,7 +663,11 @@ class TestInit(IsolatedTestCase):
         r = doctor.run()
         by = {c["name"]: c for c in r["checks"]}
         self.assertTrue(by["MCP server"]["ok"], by["MCP server"])
-        self.assertRegex(by["MCP server"]["detail"], r"answered with 2[78] tools")
+        self.assertRegex(by["MCP server"]["detail"], r"answered with (30|31) tools")
+        self.assertIn("prepare_edit and edit_video", by["MCP server"]["detail"])
+        self.assertEqual(r["chat_editing"]["available"], ["prepare_edit", "edit_video", "deliver_versions"])
+        self.assertEqual(r["chat_editing"]["missing"], [])
+        self.assertIn("new chat", doctor.report(r))
         self.assertIn("2025-11-25", by["MCP server"]["detail"])
         self.assertIn("2026-07-28", by["MCP server"]["detail"])
         self.assertTrue(by["ffmpeg"]["ok"] and by["data folder"]["ok"] and by["cache folder"]["ok"])
@@ -617,8 +685,8 @@ class TestSkill(IsolatedTestCase):
         for harness, folder in (("claude", "plugins/claude-code/skills/framx"),
                                 ("codex", "plugins/codex/skills/framx"),
                                 ("generic", "plugins/antigravity/skills/framx")):
-            for rel, expected in skill.bundle(harness, plugin=True).items():
-                path = REPO / folder / rel
+            for rel, expected in skill.installation(harness, plugin=True).items():
+                path = (REPO / folder).parent / rel
                 self.assertTrue(path.is_file(), f"missing {path}")
                 self.assertEqual(path.read_text(), expected,
                                  f"{path} differs: sync with skill.install")

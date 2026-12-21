@@ -73,7 +73,7 @@ def render_samples(n, frames, size, cancel):
     bounds = frames[0], frames[-1] + 1
     pic, origin = render.picture_window(n, *bounds)
     with tempfile.TemporaryDirectory() as tmp:
-        inputs, graph = render.picture_graph(n, pic, origin, ([], None), bounds, tmp)
+        inputs, graph = render.picture_graph(n, pic, origin, ([], None), bounds, tmp, cancel=cancel)
         samples = review_frames.samples(inputs, [f - bounds[0] for f in frames], size, cancel, graph=graph, cwd=tmp)
     return dict(zip(frames, samples, strict=True))
 
@@ -128,8 +128,7 @@ def _negative_space(n, frames, size, options, bounds, cancel):
             return None
         return np.array([g[y1-2:y2+2, x1-2:x2+2].mean() for g in gradients])
 
-    position = title["position"]
-    current = texture(.5 if isinstance(position, str) else position[0], render.text_y(title, n, None))
+    current = texture(render.text_anchor(title)[0], render.text_y(title, n, None))
     if current is None or np.median(current) < 8:
         return []
     choices = []

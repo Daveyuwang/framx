@@ -25,7 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .media import check_cancel, ffmpeg, rate as exact_rate, sdr
+from .media import check_cancel, ffmpeg, rate as exact_rate, sampled_pictures, sdr
 
 VERSION = 1
 WIDTH = 320        # analysis frames, pixels wide
@@ -356,14 +356,15 @@ def range_motion(src, info: dict, a: float, b: float, cancel=None) -> dict | Non
         return None
     rate = analysis_rate(info.get("fps"), RANGE_RATE)
     r, frame = float(rate), w * h * 3 // 2
-    graph = f"fps={rate},scale={w}:{h}:flags=area:out_range=tv{sdr(info.get('hdr'))},format=yuv420p"
+    args, sample = sampled_pictures(src, a, b - a, rate, info)
+    graph = f"{sample},scale={w}:{h}:flags=area:out_range=tv{sdr(info.get('hdr'))},format=yuv420p"
     dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
     grid = np.stack(np.meshgrid(np.arange(4, w, 8), np.arange(4, h, 8)), axis=-1).reshape(-1, 2)
     small = (THUMB, max(2, round(THUMB * h / w)))
     act, vx, vy, zoom, thumbs, steps = [], [], [], [], [], []
     ref, at, k = None, 0, 0
     with tempfile.TemporaryFile() as errors:
-        proc = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(src),
+        proc = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", *args,
                                  "-map", "0:v:0", "-vf", graph, "-f", "rawvideo", "pipe:1"],
                                 stdout=subprocess.PIPE, stderr=errors, start_new_session=True)
         try:

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -19,10 +20,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, edit, feedback, records, sequence, sound, timeline, usage
+from . import __version__, edit, feedback, file_size, kinetic, records, sequence, sound, timeline, usage
 from .checks import finding
 from .edit import cache_dir
-from .media import ffmpeg, filtered_size, first_video_pts, font as font_widths, probe, sdr, video_input
+from .media import ffmpeg, filtered_size, font as font_widths, held_frame, picture_input, probe, sdr, video_input
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 
@@ -94,6 +95,28 @@ def ass_time(t: float) -> str:
     return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 
 
+def _event_time(t: float, fps: Fraction) -> str:
+    """Represent a half-open boundary in the ASS clock without shifting the visible frame.
+
+    Libass accepts only centiseconds. Clamp the nearest one between the previous
+    frame and this frame, using the same millisecond truncation as the renderer.
+    The timeline and SRT may have rounded an exact frame boundary to milliseconds.
+    """
+    tick = float(t * fps)
+    k = round(tick)
+    if abs(tick - k) > .0005 * float(fps) + 1e-9:
+        # Preserve the centisecond convention for freehand cue times between frames.
+        return ass_time(t)
+    if k <= 0:
+        return ass_time(0.)
+    unit = fps.denominator / fps.numerator
+    first = int((k - 1) * unit * 1000) // 10 + 1
+    last = int(k * unit * 1000) // 10
+    if first > last:  # frame intervals shorter than the ASS clock
+        return ass_time(t)
+    return ass_time(max(first, min(last, round(t * 100))) / 100)
+
+
 def ass_colour(hex_: str) -> str:
     """#RRGGBB or #RRGGBBAA as ASS writes it: &HAABBGGRR, where AA 00 is opaque."""
     h = hex_.lstrip("#")
@@ -116,6 +139,13 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     w, h = n["size"]
     look = timeline.caption_style(n.get("caption_style"), (w, h)) or {}  # also reads a record made before scales
     phone = feed(w, h)
+    if any(c.get("caption_safe") for c in n["video"]):
+        # Keep the presenter and the diagram legible when a long line reflows in a narrower frame.
+        look = {"position": .73 if phone else .943, "size": .84 if w > h else .72, **look}
+    subtitles = n.get("subtitles") or []
+    if subtitles and n.get("captions") is False:
+        sample = "".join(t for _, _, t in subtitles[:8])[:200]
+        cjk = len(edit.TIGHT.findall(sample)) > len(sample) / 3
     font = look.get("font") or ("PingFang SC" if cjk else "Arial Black")
     # another font is measured on this Mac; one no longer installed draws as wide as Arial Black would
     face, latin, han = timeline.CAPTION_FONTS.get(font) or (font, *(font_widths(font) or timeline.CAPTION_FONTS["Arial Black"][1:]))
@@ -127,18 +157,38 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     highlight = look.get("highlight")
     if highlight is None:
         highlight = timeline.HIGHLIGHT if look.get("keywords") or not cjk else False
+    # A written cue can reserve its own lines. Adapt long, unbroken cues on a narrow
+    # canvas without changing the sidecar, authored breaks or an explicit type size.
+    if w <= h and subtitles and "size" not in look:
+        widest = max((edit.width(t) for _, _, t in subtitles if "\n" not in t), default=0)
+        line_width = w - left - right
+        # A deliberate break in a wide subtitle can otherwise create a third
+        # line across the subject. Keep its two rows if they still read well.
+        authored = max((edit.width(line) for _, _, t in subtitles if "\n" in t for line in t.splitlines()), default=0)
+        lower = .74 * size
+        if widest * per * size > 3 * line_width:
+            size = max(lower, 2.75 * line_width / (widest * per))
+        if authored * per * size > line_width:
+            size = max(lower, .95 * line_width / (authored * per))
     outline = size * 0.09
-    # captions take two rows at most; the agent's own subtitles, which libass wraps, as many as their width needs
-    rows = max([2] + [math.ceil(edit.width(t) * size * per / (w - left - right)) for _, _, t in n.get("subtitles") or []])
+    rows = 1 if subtitles and n.get("captions") is False else 2
+    max_chars = max(4, int((w - left - right) / (size * per)))
+    for _, _, text in subtitles:
+        lines = edit.written_lines(text, max_chars, look.get("keywords") or [])
+        rows = max(rows, sum(math.ceil(edit.width(line) * size * per / (w - left - right)) for line in lines))
     block = (1.1 * size * rows + 2 * outline) / h
+    if (n["video"] and all(c.get("caption_safe") == "lower_third" for c in n["video"])
+            and not (n.get("caption_style") or {}).get("position") and block <= .24):
+        look["position"] = .70
     seam = round(0.5 + block / 2, 3)
     pictures = [c for c in n["video"] if c["kind"] in ("clip", "sequence", "freeze", "image")]
     on_seam = h >= w and pictures and all(timeline.split(c) for c in pictures)
+    framed = w == h and subtitles and pictures and all(c.get("fit") in ("blur", "pad") for c in pictures)
     return {"face": face, "size": size, "colour": look.get("color") or "#FFFFFF", "highlight": highlight,
             "keywords": look.get("keywords") or [], "box": look.get("background"), "rows": rows, "seam": seam,
             # placed higher than `block + 0.02`, the first row would leave the frame
-            "bottom": max(block + 0.02, look.get("position") or (seam if on_seam else 0.73 if phone else 0.85 if h > w else 0.88)),
-            "left": left, "right": right, "per": per, "max_chars": max(4, int((w - left - right) / (size * per))),
+            "bottom": max(block + 0.02, look.get("position") or (seam if on_seam else 0.73 if phone else 0.85 if h > w else 0.935 if framed else 0.88)),
+            "left": left, "right": right, "per": per, "max_chars": max_chars,
             "outline": outline, "shadow": size * 0.04}
 
 
@@ -206,6 +256,8 @@ def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
 def keyed_text(text: str, look: dict) -> str:
     """A line the agent wrote, as ASS text with its key words coloured: whole words in spaced writing, anywhere in
     Chinese or Japanese."""
+    if "\n" in text:
+        return "\\N".join(keyed_text(line, look) for line in text.split("\n"))
     keys = [k for k in look["keywords"] if k.strip()] if look["highlight"] else []
     if not keys:
         return ass_text(text)
@@ -219,14 +271,48 @@ def keyed_text(text: str, look: dict) -> str:
     return out + esc(text[at:])
 
 
+def text_anchor(o):
+    """Horizontal anchor as a share of width, and the matching ASS alignment."""
+    pos = o["position"]
+    left, _, width, _ = o.get("panel_box", (0, 0, 1, 1))
+    if not isinstance(pos, str):
+        return left + width * pos[0], 5
+    if pos.endswith("-left"):
+        return left + .06 * width, 4
+    if pos.endswith("-right"):
+        return left + .94 * width, 6
+    return left + .5 * width, 5
+
+
+def _text_pixels(o, n):
+    w, h = n["size"]
+    size = min(w, h) * o["size"]
+    if "panel_box" in o:
+        w *= o["panel_box"][2]
+        h *= o["panel_box"][3]
+    elif text_anchor(o)[1] == 5:
+        return size
+    # Reserve both margins even on a phone. Allow for capitals, CJK and a backing box.
+    lines = o["text"].splitlines() or [""]
+    widest = max(edit.width(t) + .4 * sum(c in "MW@" for c in t) for t in lines)
+    return min(size, .84 * w / (1 + .67 * widest), .18 * h / len(lines))
+
+
 def text_y(o: dict, n: dict, box: list | None) -> float:
     """Where a text overlay's centre sits, as a share of the frame's height. "bottom" (0.8) moves up above the
     captions when they would cover it, as they do in square and wide frames."""
     pos = o["position"]
+    _, top, _, height = o.get("panel_box", (0, 0, 1, 1))
     if not isinstance(pos, str):
-        return pos[1]
-    y = {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]
-    half = min(n["size"]) * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / n["size"][1]
+        return top + height * pos[1]
+    side = "-" in pos
+    pos = pos.split("-")[0]
+    half = _text_pixels(o, n) * 0.6 * len(o["text"].splitlines() or [""]) / n["size"][1]
+    y = top + height * {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]
+    # A corner credit on a wide frame sits near the edge, with clearance
+    # for descenders and a backing. Keep the safe area for mobile and panels.
+    if (side and pos == "bottom" and not box and "panel_box" not in o and n["size"][0] >= n["size"][1]):
+        y = min(.94, .96 - half)
     if pos == "bottom" and box and y - half < box[1] and y + half > box[0]:
         y = box[0] - half - 0.02
     return y
@@ -249,6 +335,8 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
     caption = caption.replace(",100,100,0,0,", f",100,100,{look['size'] * SPACING:.1f},0,", 1)
     styles = [caption, style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
               style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
+    fps = timeline.rate(n)
+    stamp = lambda t: _event_time(t, fps)
     events = []
     room = w - look["left"] - look["right"]
     for s, e, rows in cues:
@@ -257,26 +345,32 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         wide = max(edit.width(edit.join(x[2] for x in row)) for row in rows) * look["size"] * look["per"]
         fit = f"\\fscx{int(100 * room / wide)}\\fscy{int(100 * room / wide)}" if wide > room else ""  # one long word
         flat = "\\fsp0" if shaped("".join(x[2] for row in rows for x in row)) else ""
-        events.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{{\\q2{fit}{flat}}}{marked(rows, s, look)}")
-    for s, e, t in n["subtitles"]:  # the agent's own lines, as written: libass wraps them, and key words are coloured
+        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\\q2{fit}{flat}}}{marked(rows, s, look)}")
+    for s, e, t in n["subtitles"]:
+        t = "\n".join(edit.written_lines(t, look["max_chars"], look["keywords"]))
         flat = "{\\fsp0}" if shaped(t) else ""
-        events.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Caption,,0,0,0,,{flat}{keyed_text(t, look)}")
+        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{flat}{keyed_text(t, look)}")
     for c, (s, e) in zip(n["video"], timeline.times(n)):
-        if c["kind"] == "title":
+        if c["kind"] == "title" and not c.get("motion"):
             text = "{\\fad(250,0)}" + ass_text(c["title"][0]) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, c["title"][1:])) if c["title"][1:] else "")
-            events.append(f"Dialogue: 1,{ass_time(s)},{ass_time(e)},Title,,0,0,0,,{text}")
+            events.append(f"Dialogue: 1,{stamp(s)},{stamp(e)},Title,,0,0,0,,{text}")
     box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     for k, o in enumerate(n["overlays"]):
         if o["kind"] != "text":
             continue
-        size, boxed = unit * o["size"], bool(o["background"])
-        styles.append(style(f"T{k}", size, ass_colour(o["color"]), o["bold"], size * 0.35 if boxed else size * 0.06,
-                            ass_colour(o["background"]) if boxed else "&H00000000", 3 if boxed else 1, 5, 0))
-        x, y = (0.5 if isinstance(o["position"], str) else o["position"][0]), text_y(o, n, box)
+        size, boxed = _text_pixels(o, n), bool(o["background"])
+        # Keep small counters open on a phone. A soft offset shadow carries the
+        # contrast beyond the thin, opaque edge without swallowing the strokes.
+        back = ass_colour(o["background"]) if boxed else "&H75000000"
+        styles.append(style(f"T{k}", size, ass_colour(o["color"]), o["bold"], size * .35 if boxed else max(1, size * .029),
+                            back, 3 if boxed else 1, 5, 0, shadow=0 if boxed else size * .038,
+                            line=back if boxed else "&H00000000"))
+        x, align = text_anchor(o)
+        y = text_y(o, n, box)
         fade = round(o["fade"] * 1000)
-        tags = f"\\an5\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({fade},{fade})" if fade else "") \
+        tags = f"\\an{align}\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({fade},{fade})" if fade else "") \
             + (f"\\alpha&H{round(255 * (1 - o['opacity'])):02X}&" if o["opacity"] < 1 else "")
-        events.append(f"Dialogue: 2,{ass_time(o['start'])},{ass_time(o['end'])},T{k},,0,0,0,,{{{tags}}}{ass_text(o['text'])}")
+        events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}{ass_text(o['text'])}")
     if not events:
         return None
     return "\n".join(["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",
@@ -369,6 +463,13 @@ def widened(n: dict) -> list[str]:
     notes = []
     w, h = n["size"]
     for k, c in enumerate(n["video"], 1):
+        if c.get("slide_panels"):
+            notes.append(f"Shot {k} can put notes below the plot on a phone. Use fit=pad to keep the columns side by side.")
+        if slide := c.get("slide_window"):
+            notes.append(f"Shot {k} trims dark slide margins to {slide[2]}x{slide[3]}. Check labels on both sides.")
+        if window := c.get("auto_window"):
+            notes.append(f"Shot {k} uses a fixed {window[2]}x{window[3]} window at {window[0]}, {window[1]} "
+                         "with extended edges. Check the subject at both ends.")
         if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
             _, native, window, share = planned(c, n["size"])
             if window > min(1.0, native / (1 - BARS)) + 0.01:
@@ -584,25 +685,16 @@ def picture_window(n, first, end):
     still = head["kind"] in ("color", "title", "image")
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
     plain = not animated and not head["filters"] and not head["zoom"] and head["focus"] != "follow" and not head.get("camera")
-    seekable = False
-    if plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1:
-        # fps rounds source timestamps onto the original grid. Retain preroll and measure the actual first
-        # timestamps at both seeks, including for variable frame rate footage and a trim between frames.
-        path = head["source"]
-        seek = f"{head['in'] + float(skip / fps) - 1:.6f}"
-        args = (head.get("alpha_decoder"), Path(path).stat().st_ctime_ns)
-        initial = first_video_pts(path, f"{head['in']:.3f}", *args)
-        near = first_video_pts(path, seek, *args)
-        if initial and near and initial[1] == near[1]:
-            offset = near[0] - initial[0]
-            if 0 <= offset * Fraction(near[1]) < (skip - 1) / fps:
-                head.update(seek=seek, offset_pts=offset, skip_frames=skip)
-                seekable = True
+    seekable = plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1
+    if seekable:
+        head.update(seek=head["in"] + float(skip / fps) - 1, skip_frames=skip)
     if skip and (still or numbered or seekable) and plain:
         if numbered:
             start, stop = sequence.source_range(head)
             # Cumulative timeline rounding can leave one more output frame holding the last source frame.
             head["in"] = float(min(start + skip, stop - 1) / fps)
+        if head.get("motion"):
+            head["motion_offset"] = skip
         origin += skip
         head["frames"] -= skip
     head["transition"] = None
@@ -618,6 +710,59 @@ def picture_window(n, first, end):
 # Spatial filters must carry associated RGB and coverage together until the source is fitted.
 PREMULTIPLY = "format=gbrap16le,premultiply=inplace=1:planes=7"
 UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
+
+
+def _defocus(tag, w, h, edges):
+    """Blend a soft edge field into the cover blur without repeating a second sharp subject."""
+    bw, bh = fitted_size((w, h), (30, 30), cover=True, div=2)
+    cover = (f"scale={bw}:{bh}:force_original_aspect_ratio=increase:flags=area,"
+             f"crop={bw}:{bh},boxblur=lr=5:lp=2:cr=2:cp=2")
+    if edges:
+        # Average the outer strips, soften across the centre behind the
+        # subject, and work at thumbnail size until the last scale.
+        if edges == "vertical":
+            small, first, last, stack = f"{bw}:72", "iw:2:0:0", "iw:2:0:ih-2", "vstack"
+        else:
+            small, first, last, stack = f"72:{bh}", "2:ih:0:0", "2:ih:iw-2:0", "hstack"
+        cover = (f"split[{tag}all][{tag}edge];[{tag}all]{cover}[{tag}soft];"
+                 f"[{tag}edge]scale={small}:flags=area,split[{tag}l][{tag}r];"
+                 f"[{tag}l]crop={first}[{tag}lo];[{tag}r]crop={last}[{tag}hi];"
+                 f"[{tag}lo][{tag}hi]{stack},scale={bw}:{bh}:flags=neighbor,"
+                 f"boxblur=lr=4:lp=2:cr=2:cp=2[{tag}colors];"
+                 f"[{tag}soft][{tag}colors]blend=all_opacity=.35")
+    # Dim bright regions while retaining colour in dark canvases.
+    return (cover + ",lutyuv=y='val-clip((val-44)*.5,0,29)',eq=saturation=.92,"
+            f"scale={w}:{h}:flags=bilinear,setsar=1")
+
+
+def panel_layout(clip, size, top):
+    """Stack a chart above its notes only when both can grow on a phone."""
+    chart, *notes = clip["slide_panels"]
+    w, h = size
+    width = clip["slide_window"][2]
+    base = w / width
+    # Reserve the minimum legible sizes before allocating whitespace. Space
+    # for the captions counts twice, with single gaps above and between tiles.
+    minimum = 2 * math.ceil(chart[3]*1.1*base/2)
+    note_height = max(p[3] for p in notes)
+    required = minimum + 2 * math.ceil(note_height*base/2)
+    gap = int(min(.013*h, (top*h-required)/4))//2*2
+    if gap < .006*h:
+        return None
+    room = int(top*h)//2*2 - 2*gap
+    available = room-2*gap
+    shared = available/(chart[3]+note_height)
+    ratio = min((.98*w-gap*(len(notes)-1)) / sum(p[2] for p in notes),
+                1.32*base, shared, (available-minimum)/note_height)
+    def dims(box, scale):
+        return tuple(int(side * scale) // 2 * 2 for side in box[2:])
+    sizes = [dims(item, ratio) for item in notes]
+    foot = max(sh for sw, sh in sizes)
+    large = min(.96*w/chart[2], (available-foot)/chart[3])
+    if (large < 1.1*base or any(min(sw, sh) < 8 or sw < box[2]*base or sh < box[3]*base
+                               for (sw, sh), box in zip(sizes, notes))):
+        return None
+    return [dims(chart, large), *sizes], foot, gap, (room+gap)//2
 
 
 def fitted_size(src: tuple, box: tuple, cover: bool = False, div: int = 1) -> tuple[int, int]:
@@ -668,7 +813,7 @@ def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tupl
     return f"b{k}"
 
 
-def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) -> tuple[list[str], str]:
+def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, cancel=None, pcm=None) -> tuple[list[str], str]:
     """ffmpeg inputs and the filter graph that draws the timeline's picture into [vout], before text. A picture that
     leaves part of the frame is placed clear of the caption block `block` (lifted). The `text` filters draw the
     words between the overlays below them and those above_captions. A looped sequence links its frames in `tmp`."""
@@ -681,15 +826,25 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
     def source(c: dict) -> str:
         k = count[0]
         count[0] += 1
-        if c["kind"] == "sequence":
+        if c["kind"] == "title" and c.get("motion"):
+            target = Path(tmp) / f"motion{k}.mp4"
+            # Stop at the last requested frame unless a filter needs later input.
+            visible = n["frames"] + origin - c["start"] - c.get("motion_offset", 0)
+            length = c["frames"] if c["filters"] or c["zoom"] else min(c["frames"], visible)
+            levels = kinetic.spectrum(pcm, c, fps, length, cancel) if kinetic.reactive(c) else None
+            kinetic.draw_clip(c, (w, h), fps, target, length, cancel, levels=levels)
+            ins.extend(["-i", str(target)])
+        elif c["kind"] == "sequence":
             first, stop = sequence.source_range(c)
             ins.extend(sequence.inputs(c["sequence"], first, stop - first, c["speed"]))
         elif c["kind"] == "clip":
-            seek = c.get("seek") or f"{c['in']:.3f}"
-            ins.extend(["-ss", seek, "-t", f"{c['out'] - float(seek) + 0.5:.6f}", *video_input(c["source"], c)])
-        elif c["kind"] == "freeze":  # the half second up to the frame, whose last frame is the one on screen then
-            lead = min(c["at"], 0.5)
-            ins.extend(["-ss", f"{c['at'] - lead:.6f}", "-t", f"{lead + 0.001:.6f}", *video_input(c["source"], c)])
+            args, clock_filter = picture_input(c["source"], c["in"], c, near=c.get("seek"), speed=c["speed"])
+            ins.extend(args)
+            return f"[{k}:v:0]{clock_filter},"
+        elif c["kind"] == "freeze":
+            args, hold = held_frame(c["source"], c["at"], c)
+            ins.extend(args)
+            return f"[{k}:v:0]{hold},"
         elif c["kind"] == "image":
             if c["image"].lower().endswith(".gif"):
                 ins.extend(["-stream_loop", "-1", "-t", sec(c["frames"] + 2), "-i", c["image"]])
@@ -726,9 +881,15 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
         if bg.startswith("#"):  # a colour source rather than pad, so the colour shows through a transparent picture too
             pic = source({"kind": "color", "color": bg, "frames": c["frames"]})
             parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},setsar=1[{tag}bg];{label}{f}[{tag}fg]")
+        elif bg == "blur" and c.get("auto_surround"):
+            # A soft field of colours from the whole shot, without duplicating
+            # faces or titles. Downsample before blurring even on a 4K canvas.
+            parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale=12:12:flags=area,"
+                         f"boxblur=lr=2:lp=2:cr=1:cp=2,eq=brightness=-0.16:saturation=0.76,"
+                         f"scale={w}:{h}:flags=bilinear,setsar=1[{tag}bg];[{tag}b]{f}[{tag}fg]")
         elif bg == "blur":
-            parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
-                         f"boxblur=lr={max(2, min(w, h) // 30)}:lp=2,eq=brightness=-0.12[{tag}bg];[{tag}b]{f}[{tag}fg]")
+            field = _defocus(tag, w, h, c.get("blur_edges"))
+            parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]{field}[{tag}bg];[{tag}b]{f}[{tag}fg]")
         else:
             pic = source({"kind": "image", "image": bg, "frames": c["frames"]})
             parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},scale={w}:{h}:force_original_aspect_ratio=increase,"
@@ -764,6 +925,45 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
             if window > native + 0.01:  # the subject needs more than the frame holds: show the picture a little
                 fw = round(w * 1 / window / 2) * 2  # smaller, on the background, and follow inside it
                 return placed(label, f"scale={fw}:-2,crop={w}:'min(ih,{h})':'max(0,min(iw-ow,{fx}*iw-ow/2))':'(ih-oh)/2'", c, tag)
+        if c.get("slide_panels") and block and (plan := panel_layout(c, (w, h), block[0])):
+            sizes, foot, gap, center = plan
+            count = len(sizes)
+            inputs = [f"[{tag}panel{i}]" for i in range(count)]
+            parts.append(f"{label}split={count}" + "".join(inputs))
+            rows = []
+            for i, (tile, crop, size) in enumerate(zip(inputs, c["slide_panels"], sizes)):
+                x, y, cw, ch = crop
+                tw, th = size
+                name = f"[{tag}piece{i}]"
+                if i:
+                    align = "oh-ih" if th < foot*.45 else "0"
+                    extra = f"pad={tw+(gap if i>1 else 0)}:{foot}:ow-iw:{align}"
+                else:
+                    extra = f"pad={w}:{th+gap}:(ow-iw)/2:0"
+                parts.append(f"{tile}crop={cw}:{ch}:{x}:{y},scale={tw}:{th},setsar=1,{extra}{name}")
+                rows.append(name)
+            stack = f"hstack=inputs={count-1}," if count > 2 else ""
+            parts.append("".join(rows[1:])+f"{stack}pad={w}:{foot}:(ow-iw)/2:0[{tag}notes]")
+            parts.append(f"{rows[0]}[{tag}notes]vstack,pad={w}:{h}:0:{center}-ih/2[{tag}f]")
+            return f"[{tag}f]"
+        if c.get("caption_safe") == "lower_third" and block and .45 <= block[0] < block[1] <= .70:
+            parts.append(f"{label}scale={w}:{h},setsar=1[{tag}f]")
+            return f"[{tag}f]"
+        if c.get("caption_safe") and block and block[0] > .32:
+            # Fit above the first line. Keep the surround quiet on data-heavy shots.
+            room = int((block[0] - .025) * h) // 2 * 2
+            y = f"'min({room}-ih,(oh-ih)/2)'" if h >= w else f"({room}-ih)/2"
+            parts.append(f"{label}scale={w}:{room}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                         f"pad={w}:{h}:(ow-iw)/2:{y}:color=black,setsar=1[{tag}f]")
+            return f"[{tag}f]"
+        if window := c.get("auto_window"):
+            fw, fh = fitted_size(window[2:], (w, h), div=2)
+            _, y, _, _ = placed_region(window[2:], (w, h), block)
+            x = (w - fw) // 4 * 2
+            top = min(h - fh, max(0, round(y * h)))
+            fill = f"fillborders=left={x}:right={w-fw-x}:top={top}:bottom={h-fh-top}:mode=smear"
+            parts.append(f"{label}scale={fw}:{fh},pad={w}:{h}:{x}:{top},{fill},setsar=1[{tag}f]")
+            return f"[{tag}f]"
         if c["fit"] in ("pad", "blur"):
             return placed(label, f"scale={w}:{h}:force_original_aspect_ratio=decrease", c, tag, associated)
         if "sequence" in c:
@@ -796,21 +996,21 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
         tag, frames = f"c{k}", c["frames"]
         base = {**(c.get("title_base") or _title_base(n["video"], k, fps)), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
             else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
-        label = source(base)
+        label = source(c if c.get("motion") else base)
         if base["kind"] == "sequence":
             # The selected source frames already have their playback rate. Extend the last one before fps
             # so even a selection shorter than half an output frame has a picture to show.
             head = f"tpad=stop_mode=clone:stop=-1,fps={rate},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "clip":
+            # One extra source frame lets fps emit a picture even for a cut in the held tail.
+            timing = f"tpad=stop_mode=clone:stop=1,fps={rate}"
             if "seek" in base:
-                # Retain the last decoded picture even if the entire window lies in the held tail.
-                timing = (f"setpts=PTS-STARTPTS+{base['offset_pts']},fps={rate},tpad=stop_mode=clone:stop=-1,"
-                          f"trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS")
+                timing += f",tpad=stop_mode=clone:stop=-1,trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS"
             else:
-                timing = f"setpts=(PTS-STARTPTS)/{base['speed']:g},fps={rate},tpad=stop_mode=clone:stop=-1"
+                timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
             head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
-        elif base["kind"] == "freeze":  # even at the very end of the file, where a seek to the time finds nothing
-            head = f"reverse,trim=end_frame=1,setpts=PTS-STARTPTS,fps={rate},trim=end_frame=1,tpad=stop_mode=clone:stop={frames - 1}"
+        elif base["kind"] == "freeze":
+            head = f"tpad=stop_mode=clone:stop=-1,fps={rate},trim=end_frame={frames}"
         elif base["kind"] == "image":
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:
@@ -953,16 +1153,25 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
             ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
-        else:  # a loop from a later in point: the loop filter below holds one pass, which normalize keeps small
-            ins.extend(["-ss", f"{o['in']:.3f}", *([] if loop else ["-t", f"{played + 0.5:.3f}"]), *video_input(o["path"], o)])
+        else:
+            args, relative = picture_input(o["path"], o["in"], o, speed=1 if loop else speed)
+            ins.extend(args)
         bx, by, bw, bh = pixels(o["box"])
         f = [f"fps={rate}"]
         if seq:
             f = ["tpad=stop_mode=clone:stop=-1", *f, f"trim=end_frame={max(1, math.ceil(dur * fps) - skip)}"]
-        elif not o["still"]:  # a loop from a later in point keeps one pass of the video and plays it again
-            f = [*(["loop=loop=-1:size=32767"] if loop and o["in"] else []),
-                 *([f"setpts=(PTS-STARTPTS)/{speed:g}"] if speed != 1 else []), *f,
-                 *([f"trim=end_frame={math.ceil(dur * fps)}"] if loop else [])]
+        elif loop:
+            # Buffer only the visible pass. Repeating preroll would bring pictures before the in point back
+            # into later passes. Fit whole frames to the pass duration before applying playback speed.
+            one_pass = []
+            if o["in"]:
+                length, pace = timeline.loop_pass(probe(o["path"], cancel=cancel), o["in"])
+                one_pass = [relative, f"fps={pace}:start_time=0", "tpad=stop_mode=clone:stop=-1",
+                            f"trim=end_frame={length}", f"loop=loop=-1:size={length}", "settb=AVTB"]
+            f = [*one_pass, *([f"setpts=(PTS-STARTPTS)/{speed:g}"] if speed != 1 else []),
+                 *f, f"trim=end_frame={math.ceil(dur * fps)}"]
+        elif not o["still"]:
+            f = [relative, f"fps={rate}:start_time=0", f"trim=duration={dur + 0.5:.6f}"]
         if o["still"] and o["path"].lower().endswith(".gif"):
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
         input_label = f"[{i}:v:0]"
@@ -1062,8 +1271,12 @@ def card_still(n: dict, index: int, dest: Path):
     card = {**n, "video": [clip], "frames": clip["frames"], "overlays": [], "subtitles": [], "filters": None}
     middle = clip["frames"] // 2
     pic, origin = picture_window(card, middle, middle + 1)
-    inputs, filters = graph(pic, origin=origin)
     with tempfile.TemporaryDirectory() as tmp:
+        pcm = None
+        if kinetic.reactive(clip):
+            first = round(n["video"][index]["start"] / timeline.rate(n) * sound.RATE)
+            pcm = sound.mix(n)[0][first:]
+        inputs, filters = graph(pic, origin=origin, tmp=tmp, pcm=pcm)
         text = script(card, []) if clip["kind"] == "title" else None
         draw = ""
         if text:
@@ -1508,7 +1721,15 @@ def _caption_cues(n, speech, grouped=False, cancel=None) -> tuple[list, dict]:
         return [], look
     segments = [(_caption_words(idx, a, b, speed, cancel), a, b, at, speed)
                 for _, _, idx, a, b, at, speed in played_through(speech, n)]
-    return edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"]), look
+    cues = edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"])
+    # The last requested out-point can round down to a whole video frame. A sidecar must
+    # finish inside the delivered movie, including at fractional frame rates.
+    end = _last_ms(n)
+    return [(s, min(e, end), rows) for s, e, rows in cues if s < end], look
+
+
+def _last_ms(n):
+    return math.floor(n["frames"] * 1000 / timeline.rate(n)) / 1000
 
 
 def words_of(out: Path, n: dict, played: list, grouped: list) -> dict:
@@ -1517,9 +1738,10 @@ def words_of(out: Path, n: dict, played: list, grouped: list) -> dict:
     language; and how framx groups the words into captions at the timeline's caption_style, each row's words timed
     as in "words". Times in seconds, to the millisecond."""
     sources = list(dict.fromkeys(idx.source for *_, idx in played))
-    r = lambda t: round(t, 3)
+    end = _last_ms(n)
+    r = lambda t: min(end, round(t, 3))
     return {"output": str(out), "size": n["size"], "duration": n["duration"], "sources": sources,
-            "words": [{"w": w["w"], "s": r(s), "e": r(e), "src": sources.index(idx.source), "at": r(w["s"]),
+            "words": [{"w": w["w"], "s": r(s), "e": r(e), "src": sources.index(idx.source), "at": round(w["s"], 3),
                        **({"lang": w["lang"]} if w.get("lang") else {})} for s, e, w, idx in played],
             "cues": [{"s": s, "e": e, "rows": [[{"w": x[2], "s": r(x[0]), "e": r(x[1])} for x in row] for row in rows]}
                      for s, e, rows in grouped]}
@@ -1530,12 +1752,38 @@ def plain(cues: list) -> list:
     return [(s, e, "\n".join(edit.join(w[2] for w in row) for row in rows)) for s, e, rows in cues]
 
 
+def subtitle_lines(n, spoken):
+    """The same SRT for the movie and project. Only spoken cues belong in the speech check."""
+    end = _last_ms(n)
+    return sorted((s, min(e, end), text) for s, e, text in [*spoken, *n["subtitles"]] if s < min(e, end))
+
+
+def previous_srt(movie, record, writing):
+    """Only replace or remove an SRT that still matches what framx wrote."""
+    path = movie.with_suffix(".srt")
+    if not os.path.lexists(path):
+        return False
+    expected = (record or {}).get("srt_hash")
+    if not expected and record and record.get("cues"):  # older renders wrote only recorded speech
+        expected = _digest(edit.srt(record["cues"]))
+    if not expected and not writing:
+        return False
+    if expected and not path.is_symlink() and path.is_file():
+        try:
+            if expected == _digest(path.read_text()):
+                return True
+        except (OSError, UnicodeError):
+            pass
+    raise ValueError(f"{path.name} was edited elsewhere or belongs to another file. "
+                     "Choose a new movie name or move the subtitle file before saving.")
+
+
 def feed(w: int, h: int) -> bool:
     """A full-screen phone frame (9:16 and near it), where TikTok, Reels and Shorts draw their own text and buttons."""
     return h >= 1.6 * w
 
 
-def picture_graph(n, pic, origin, captioned, preview_frames, tmp):
+def picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=None, pcm=None):
     """Shared output clock, compositing and lettering for exports and sampled previews."""
     first, end = preview_frames or (0, n["frames"])
     cues, look = captioned
@@ -1544,7 +1792,7 @@ def picture_graph(n, pic, origin, captioned, preview_frames, tmp):
         + (["subtitles=filename=own.ass"] if n.get("caption_file") else [])  # the agent's own script, over framx's text
     above = any(o.get("above_captions") for o in pic["overlays"])  # then graph draws the words under those overlays
     ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
-                         text=words if above else (), tmp=tmp)
+                         text=words if above else (), tmp=tmp, cancel=cancel, pcm=pcm)
     if text:
         (Path(tmp) / "text.ass").write_text(text)
     if n.get("caption_file"):
@@ -1584,9 +1832,57 @@ def _patch_titles(filters, source, n, regions):
     return ";".join(graph)
 
 
+def _no_soundtrack(n):
+    """Don't synthesize an AAC stream when no source contributes sound."""
+    return not (n["audio"]
+                or any(c["kind"] == "clip" and not c["mute"] for c in n["video"])
+                or any(o["kind"] == "media" and not o["still"] and not o["mute"] for o in n["overlays"]))
+
+
+def _encode_default(args, tmp, err_path, dur_us, report, cancel, file_limit):
+    report(0.2, "encoding video")
+    delivered = 0
+    last_report = time.monotonic()
+    with err_path.open("w") as err_file, subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=err_file, text=True, cwd=tmp
+    ) as proc:
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if cancel and cancel.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    raise RuntimeError("render cancelled")
+                if line.startswith("frame="):
+                    delivered = int(line.split("=", 1)[1])
+                if line.startswith("out_time_us="):
+                    raw_us = line.split("=", 1)[1].strip()
+                    if raw_us.lstrip("-").isdigit():
+                        now = time.monotonic()
+                        if now - last_report >= 1.0:
+                            span = .55 if file_limit else .75
+                            frac = min(.2 + span, .2 + span * max(0, int(raw_us)) / dur_us)
+                            report(frac, "encoding video")
+                            last_report = now
+            code = proc.wait()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=2)
+    if code:
+        err_txt = err_path.read_text(errors="replace") if err_path.exists() else ""
+        raise RuntimeError(f"ffmpeg failed: {err_txt[-800:]}")
+    return delivered
+
+
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
             cancel: threading.Event | None = None, preview_frames=None, *,
-            copy_picture=None, copy_mix=None, title_regions=()) -> dict:
+            copy_picture=None, copy_mix=None, title_regions=(), file_limit=None, edit_points=False,
+            size_reference=None) -> dict:
     out = Path(out).expanduser().resolve()
     report(0.05, "building timeline graph")
     if cancel and cancel.is_set():
@@ -1594,14 +1890,24 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
     first, end = preview_frames or (0, n["frames"])
     pic, origin = picture_window(n, first, end) if preview_frames else (n, 0)
     with tempfile.TemporaryDirectory() as tmp:
+        # Reactive art needs the same full-clock PCM that goes to the encoder.
+        # A text-only revision may still copy the known-good encoded sound.
+        waves = [o["waveform"] for o in pic["overlays"] if o["kind"] == "waveform"]
+        pcm, tracks, preview = None, None, None
+        if not copy_picture and any(kinetic.reactive(c) for c in pic["video"]):
+            if preview_frames or copy_mix:
+                preview = sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
+                pcm = np.memmap(preview[0], dtype="<f4", mode="r").reshape(-1, 2)
+            else:
+                tracks = sound.mix(n, voices="voices" in waves, cancel=cancel)
+                pcm = tracks[0]
         if copy_picture:
             ins = ["-i", str(copy_picture)]
         else:
-            ins, filters = picture_graph(n, pic, origin, captioned, preview_frames, tmp)
+            ins, filters = picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=cancel, pcm=pcm)
         report(0.12, "mixing sound")
         if cancel and cancel.is_set():
             raise RuntimeError("render cancelled")
-        waves = [o["waveform"] for o in pic["overlays"] if o["kind"] == "waveform"]
         raw = ["-f", "f32le", "-ar", str(sound.RATE), "-ac", "2"]
         k = sum(1 for a in ins if a == "-i")
         audio_filters = []
@@ -1611,7 +1917,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             if title_regions:
                 filters = _patch_titles(filters, k, n, title_regions)
         elif preview_frames:
-            mixfile, voicefile, method = sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
+            mixfile, voicefile, method = preview or sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
             stats = {"mix": method}
             sounds = raw + ["-i", str(mixfile)] if waves else []
             if "voices" in waves:
@@ -1622,7 +1928,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             sounds += raw + ["-skip_initial_bytes", str(a * 8), "-i", str(mixfile)]
             audio_filters = ["-af", f"atrim=end_sample={b - a}"]
         else:
-            mixed, stats, *voices = sound.mix(n, voices="voices" in waves, cancel=cancel)
+            mixed, stats, *voices = tracks or sound.mix(n, voices="voices" in waves, cancel=cancel)
             mixed.tofile(Path(tmp) / "mix.f32")
             sounds = raw + ["-i", "mix.f32"]
             if voices:
@@ -1634,61 +1940,41 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         try:
             sequences = [item["sequence"] for item in (*n["video"], *n["overlays"]) if "sequence" in item]
             lossless = preview_frames and out.suffix.lower() == ".mov"
-            crf = "28" if draft else "20"
+            # Keep fine texture in a master that may be resized or edited again.
+            # An explicit byte limit still takes precedence in file_size.fit.
+            crf = "28" if draft else "18"
             if title_regions:
                 # High-detail first cuts need more bits to preserve their texture across a second encode.
                 pixels = n["frames"] * math.prod(n["size"])
                 density = Path(prior).stat().st_size * 8 / pixels
                 crf = "13" if density >= .25 else "14" if density >= .16 else "15"
             video_quality = ["-qp", "0"] if lossless else ["-crf", crf]
+            if edit_points and not (lossless or copy_picture or draft):
+                from . import smart_copy
+                video_quality += smart_copy.encoder_options(n)
             audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
             picture = ["-map", "0:v:0", "-c:v", "copy"] if copy_picture else [
                 "-filter_complex", filters, "-map", "[base2]" if title_regions else "[outv]", "-c:v", "libx264",
-                "-preset", "ultrafast" if draft else "fast", *video_quality, "-pix_fmt", "yuv420p"]
+                "-preset", "ultrafast" if draft else "fast", "-pix_fmt", "yuv420p"]
             audio = ["-c:a", "copy"] if copy_mix else [*audio_codec, "-ar", "48000"]
-            args = [ffmpeg(), "-v", "error", *(["-xerror"] if sequences else []), "-y", *ins, *sounds,
-                    *picture, "-map", f"{k}:a:0", *audio, "-movflags", "+faststart",
-                    *audio_filters, "-progress", "pipe:1", "-nostats", str(part)]
-            report(0.2, "encoding video")
+            graph_args = [ffmpeg(), "-nostdin", "-v", "error", *(["-xerror"] if sequences else []),
+                          "-y", *ins, *sounds, *picture]
+            if not preview_frames and _no_soundtrack(n):
+                mux = ["-an", "-movflags", "+faststart"]
+                stats = {**stats, "omitted": True}
+            else:
+                mux = ["-map", f"{k}:a:0", *audio, "-movflags", "+faststart", *audio_filters]
+            args = [*graph_args, *([] if copy_picture else video_quality), *mux, "-progress", "pipe:1", "-nostats", str(part)]
             dur_us = max(1.0, float((end - first) / timeline.rate(n)) * 1_000_000.0)
-            delivered = 0
-            last_report = time.monotonic()
-            with err_path.open("w") as err_file, subprocess.Popen(
-                args, stdout=subprocess.PIPE, stderr=err_file, text=True, cwd=tmp
-            ) as proc:
-                try:
-                    assert proc.stdout is not None
-                    for line in proc.stdout:
-                        if cancel and cancel.is_set():
-                            proc.terminate()
-                            try:
-                                proc.wait(timeout=5)
-                            except subprocess.TimeoutExpired:
-                                proc.kill()
-                                proc.wait(timeout=2)
-                            raise RuntimeError("render cancelled")
-                        if line.startswith("frame="):
-                            delivered = int(line.split("=", 1)[1])
-                        if line.startswith("out_time_us="):
-                            raw_us = line.split("=", 1)[1].strip()
-                            if raw_us.lstrip("-").isdigit():
-                                now = time.monotonic()
-                                if now - last_report >= 1.0:
-                                    frac = min(0.95, 0.2 + 0.75 * max(0.0, int(raw_us)) / dur_us)
-                                    report(frac, "encoding video")
-                                    last_report = now
-                    code = proc.wait()
-                finally:
-                    if proc.poll() is None:
-                        proc.kill()
-                        proc.wait(timeout=2)
-            if code:
-                err_txt = err_path.read_text(errors="replace") if err_path.exists() else ""
-                raise RuntimeError(f"ffmpeg failed: {err_txt[-800:]}")
+            if size_reference is None:
+                delivered = _encode_default(args, tmp, err_path, dur_us, report, cancel, file_limit)
+                if delivered != end - first and (preview_frames or sequences):
+                    raise RuntimeError(f"ffmpeg delivered {delivered} of {end - first} requested frames")
+            if file_limit:
+                file_size.fit(part, file_limit, graph_args, mux, dur_us / 1_000_000, tmp, report, cancel,
+                              reference=size_reference)
             for seq in sequences:
                 sequence.check_current(seq)
-            if delivered != end - first and (preview_frames or sequences):
-                raise RuntimeError(f"ffmpeg delivered {delivered} of {end - first} requested frames")
             if preview_frames:
                 try:
                     os.link(part, out)
@@ -1718,14 +2004,14 @@ def frame_range(n, bounds):
     return tuple(bounds)
 
 
-def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, prev=None) -> dict:
+def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, prev=None, cancel=None) -> dict:
     """Encode the draft and map its playback times to the edited source recordings."""
     tl, _ = _defaults(tl, False)
     n = timeline.normalize(tl)
     bounds = frame_range(n, preview_frames) if preview_frames is not None else None
     speech = speech_of(n, require_word_times=n["captions"] is not False)
     _preview_spellings(speech, fixes)
-    _encode(n, out, _caption_cues(n, speech), draft=True, preview_frames=bounds)
+    _encode(n, out, _caption_cues(n, speech, cancel=cancel), draft=True, preview_frames=bounds, cancel=cancel)
     res = {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
            "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
                             for c in n["video"]]}
@@ -1741,7 +2027,7 @@ def review_settings(tl, n, captions, music):
     own = n.get("caption_file")
     return {"cuts": simple[1] if simple else None, "captions": captions, "caption_file": own and Path(own["path"]).name,
             "size": f"{w}x{h}",
-            "fit": n["video"][0]["fit"], "focus": tl.get("focus"), "end_card": card["title"] if card else [],
+            "fit": "auto" if tl.get("fit") == "auto" else n["video"][0]["fit"], "focus": tl.get("focus"), "end_card": card["title"] if card else [],
             "length": tl.get("length"), "purpose": n["purpose"], "music": music,
             "clips": [timeline.name_of(c) for c in n["video"]],
             "transitions": [f"{c['transition']['type']} {c['transition']['frames'] / float(timeline.rate(n)):.2f} s into "
@@ -1749,6 +2035,59 @@ def review_settings(tl, n, captions, music):
             "sound": [Path(a["source"]).name for a in n["audio"]],
             "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"],  # what review compares against
             **taste(n)}
+
+
+def _identity_link(stat):
+    return cache_dir() / "movie-links" / f"{stat.st_dev:x}-{stat.st_ino:x}.json"
+
+
+def _remember_movie(rec, data):
+    """Index a published movie locally. A link is a lookup hint, never permission to replace."""
+    if not data.get("movie_hash") or not data.get("output") or rec.name == "render.json":
+        return
+    try:
+        stat = Path(data["output"]).stat()
+        if stat.st_mtime_ns == data.get("mtime") and rec == record_path(data["output"]):
+            feedback._write(_identity_link(stat), {"record": rec.name, "length": stat.st_size,
+                                                  "mtime": stat.st_mtime_ns, "hash": data["movie_hash"]})
+    except OSError:
+        pass  # Auxiliary cache failure must not roll back the movie or its history.
+
+
+def _rename_candidate(path):
+    """Look up a same-volume rename. This is an unverified hint until the digest matches."""
+    try:
+        stat = path.stat()
+        link = json.loads(_identity_link(stat).read_text())
+        if (not isinstance(link, dict) or link.get("mtime") != stat.st_mtime_ns or link.get("length") != stat.st_size
+                or not isinstance(link.get("record"), str) or not re.fullmatch(r"[a-f0-9]{12}\.json", link["record"])):
+            return None
+        rec = cache_dir() / "renders" / link["record"]
+        if rec == record_path(path):
+            return None
+        data = json.loads(rec.read_text())
+        if (not isinstance(data, dict) or not data.get("timeline") or not data.get("request")
+                or data.get("outside") or data.get("mtime") != stat.st_mtime_ns or not data.get("movie_hash")
+                or data["movie_hash"] != link.get("hash") or not isinstance(data.get("output"), str)):
+            return None
+        original = Path(data["output"])
+        if (not original.is_absolute() or original.exists() or original.is_symlink()
+                or record_path(original) != rec):
+            return None
+        return {**data, "output": str(path), "renamed": original.name}
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def moved_record(path):
+    """Return only verified edits. Never grant write access to the old record."""
+    record = _rename_candidate(path)
+    if record and _movie_hash(path) == record["movie_hash"]:
+        return record
+
+
+def has_edit(path):
+    return record_path(path).is_file() or _rename_candidate(path) is not None
 
 
 def save_record(rec: Path, data: dict) -> list | None:
@@ -1769,6 +2108,7 @@ def save_record(rec: Path, data: dict) -> list | None:
             except (OSError, ValueError, KeyError):
                 history, next_ver = [], 1
         feedback._write(rec, {**data, "next_version": next_ver, "history": history})
+        _remember_movie(rec, data)
     return prev.get("outside") if isinstance(prev, dict) else None
 
 
@@ -1777,12 +2117,12 @@ def _blocks_captions(o: dict) -> bool:
     if o["kind"] != "text":
         return False
     pos = o["position"]
-    return pos != "top" if isinstance(pos, str) else pos[1] >= 0.40
+    return not pos.startswith("top") if isinstance(pos, str) else pos[1] >= 0.40
 
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "focus", "zoom", "camera", "look", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:
@@ -1808,6 +2148,42 @@ def _shown(s: str, e: str, fps: Fraction) -> tuple[int, int]:
     return a + (ms(a) < start), b + (ms(b) < end)
 
 
+def text_frames(start: float, end: float, fps: Fraction) -> tuple[int, int]:
+    """Frame interval of a line written to framx's subtitle script, including titles and labels."""
+    return _shown(_event_time(start, fps), _event_time(end, fps), fps)
+
+
+def subtitle_frames(start: float, end: float, fps: Fraction) -> tuple[int, int]:
+    """Written subtitles are normalized to milliseconds before the script is built."""
+    return text_frames(round(start, 3), round(end, 3), fps)
+
+
+def _subtitle_range(lines, n, required):
+    """Validate a new script against the frames libass can actually display.
+
+    A longer timeline may intentionally contain unused lines for a later edit.
+    Keep those lines in the record, and disclose how many are outside the cut.
+    """
+    if not lines:
+        return None
+    rate = timeline.rate(n)
+    hidden = len(lines) - len(n["subtitles"])
+    for start, end, _ in n["subtitles"]:
+        a, b = subtitle_frames(start, end, rate)
+        if a >= min(b, n["frames"]):
+            hidden += 1
+    duration = n["duration"]
+    if hidden:
+        note = f"{hidden} of {len(lines)} subtitles have no visible frame in the {duration:.3f} s edit."
+        if required:
+            raise ValueError(note + " Use output seconds for subtitles. Use cuts to keep ranges and remove "
+                             "to drop them. No movie was written.")
+        return note
+    if any(float(c["end"]) > duration + 1/float(rate) + 1e-6 for c in lines):
+        return f"Subtitle timing extends past the {duration:.3f} s edit. The exported track stops at the last frame."
+    return None
+
+
 def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     """What decides a render's frames, kept in its record so the next render to that output can say which frames
     differ: a digest of what reaches every frame ("whole"), and each clip, overlay, fade and line of text as the output
@@ -1827,15 +2203,30 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     styles = dict(line[7:].split(",", 1) for line in head.splitlines() if line.startswith("Style: "))
     own = n["caption_file"]
     box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
-    whole = [__version__, n["size"], n["fps"], n["filters"], n["caption_style"], mixed,
+    # An overlay-only script adds a header but draws nothing beyond the
+    # timed events. Their individual digests already include their styles.
+    shared_styles = bool(cues or n["subtitles"] or any(c["kind"] == "title" and not c.get("motion") for c in n["video"]))
+    whole = [__version__, "held-pictures", n["size"], n["fps"], n["filters"], n["caption_style"], mixed,
              any(c["transition"] for c in n["video"]),  # any transition sends every frame through 4:4:4
              box,  # pictures are placed clear of it
-             [line for line in head.splitlines() if not line.startswith("Style: T")], own and [own, _stamp(own["path"])]]
+             [line for line in head.splitlines() if not line.startswith("Style: T")] if shared_styles else [], own and [own, _stamp(own["path"])]]
+    # The surround used to keep sharper shapes. Include the change in both
+    # partial-frame reuse and full picture reuse across renderer updates.
+    def explicit_blur(c):
+        return not c.get("auto_surround") and (c.get("fit") == "blur" or c.get("background") == "blur")
+
     parts = []
     for k, c in enumerate(n["video"]):
         base = _title_base(n["video"], k, fps) if c["kind"] == "title" and c["background"] == "blur" else {}
         files = [_stamp(p) for p in (c.get("source"), c.get("image"), c.get("background"), base.get("source"), base.get("image"))]
-        parts.append([c["start"], c["start"] + c["frames"], _digest([c, base, files])])
+        picture = [c, base, files]
+        if c.get("slide_panels"):
+            picture.append("stack-v2")
+        if version := kinetic.art_version(c):
+            picture.append(version)
+        if explicit_blur(c):
+            picture.append("defocus-v2")
+        parts.append([c["start"], c["start"] + c["frames"], _digest(picture)])
     drawn = []
     for o in n["overlays"]:
         if o["kind"] != "text":  # text overlays are lines of the script
@@ -1871,10 +2262,14 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     if not waves and not any(a.get("filters") for a in n["audio"]):
         streams["mix"] = _digest([common, mixed])
     visual = n["video"] + n["overlays"]
-    if not (waves or own or n["filters"] or
+    if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"]) or
             any(c.get("filters") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
         files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
         picture = [{k: v for k, v in c.items() if k not in ("mute", "gain", "j_cut", "l_cut")} for c in visual]
+        if revisions := [v for c in n["video"] if (v := kinetic.art_version(c))]:
+            picture.append(revisions)
+        if any(map(explicit_blur, n["video"])):
+            picture.append("defocus-v2")
         streams["picture"] = _digest([common, files, picture, n["size"], n["fade_in"], n["fade_out"],
                                       head, events, box])
     return {"whole": _digest(whole), "parts": parts, "streams": streams}
@@ -1885,12 +2280,14 @@ def _movie_hash(path):
         return hashlib.file_digest(movie, "sha256").hexdigest()
 
 
-def reusable_stream(previous, path, layout):
+def reusable_stream(previous, path, layout, *, whole=False):
     """Only copy from a verified, full-quality delivery. Never chain from adopted or legacy renders."""
     if not previous or previous.get("outside") or not previous.get("movie_hash"):
         return None
     keys = previous.get("layout", {}).get("streams", {})
     same = [k for k, v in layout["streams"].items() if keys.get(k) == v]
+    if whole and set(same) == {"picture", "mix"} and previous.get("sound"):
+        same = ["movie"]
     if len(same) != 1 or (same[0] == "mix" and not previous.get("sound")):
         return None
     try:
@@ -2324,7 +2721,8 @@ def story_notes(req: dict | None, n: dict, *, audition_clip: int | None = None) 
 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
-                    cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=()) -> dict:
+                    cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=(), source_mix=None,
+                    max_duration=None, file_limit=None, require_subtitles=False) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
@@ -2356,6 +2754,13 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         }
     else:
         n = timeline.normalize(tl)
+    caption_note = _subtitle_range(tl.get("subtitles"), n, require_subtitles)
+    tl = timeline.saved_text(tl, n)
+    if max_duration is not None:
+        planned = float(n["frames"] / timeline.rate(n))
+        if planned > max_duration + 1e-9:
+            raise ValueError(f"The cut runs {planned:.3f} s, over the {max_duration:g} s limit. "
+                             "Shorten a range or choose fewer passages. No movie was written.")
     timeline.check_fonts(n)
     out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
@@ -2401,10 +2806,14 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                          "of the speech would be drawn at once; set captions to false, or give the file's other lines "
                          "another style than Caption")
     drawn = sorted(cues + [tuple(x) for x in own.get("captions") or []])  # framx's captions and the agent's
-    clipped = problems(n, speech, captioned)
+    lines = subtitle_lines(n, drawn)
+    issues = timeline_findings(n, speech, captioned)
+    clipped = [issue["detail"] for issue in issues]
     played = played_words(n, speech)
     notes = ["caption_file: none of its lines use the style Caption, so check_video compares none of them with the "
              "speech; give the lines that caption the speech the style Caption"] if own and not drawn and played else []
+    if caption_note:
+        notes.append(caption_note)
     stacked = [k for k, c in enumerate(n["video"], 1) if timeline.split(c)] if h >= w else []
     if stacked and (cues or n["subtitles"]) and look["bottom"] != look["seam"] and not (n["caption_style"] or {}).get("position"):
         notes.append(f"video clip {stacked[0]} stacks two crops and other clips show one picture, so the captions keep their "
@@ -2413,25 +2822,33 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     from .capcheck import flat_grounds  # capcheck imports this module
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
-    result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(drawn),
+    result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(lines),
+              "speech_captions": len(drawn), "timeline_findings": issues,
               "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
               "described": timeline.describe(n),
               "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
+    if dry_run and (cues or n["subtitles"]):
+        # Report the computed geometry, including changes made by a resize.
+        top, bottom = caption_box(n, look, look["rows"])
+        result["caption_layout"] = {"top": top, "bottom": bottom, "font_px": round(look["size"]),
+                                    "rows": look["rows"], "phone": feed(w, h)}
     if story := story_notes(tl, n, audition_clip=(audition_info["clip"] - 1 if audition_info else None)):
         result["story"] = story
     if audition_info is not None:
         result["audition"] = audition_info
+    prev = None
+    if not private_record and out.is_file():
+        try:
+            prev = json.loads(record_path(out).read_text())
+        except (OSError, ValueError):
+            pass
+    had_srt = not private_record and previous_srt(out, prev, bool(lines))
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
     grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True, cancel=cancel)[0]
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
     feedback._write(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
-    layout, prev = frame_layout(n, captioned), None
-    if not private_record:
-        try:
-            prev = json.loads(record_path(out).read_text())
-        except (OSError, ValueError):
-            prev = None
+    layout = frame_layout(n, captioned)
     if shots := records.status(n, prev=prev, check_prev_identity=dry_run):
         result["shots"] = shots
     if prev and prev.get("layout"):  # the last render to this file, by a framx that keeps its layout
@@ -2445,24 +2862,67 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         usage.note("render", mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
         return result
     rec = private_record or record_path(out)
-    had_srt = bool(prev and prev.get("cues"))
     source, baseline = reuse_from if reuse_from else (out, prev)
-    reused = None if draft or out.suffix.lower() != ".mp4" else reusable_stream(baseline, source, layout)
+    # A new, private file that is subject only to a byte cap can keep both
+    # verified streams. Other renders retain the normal single-stream rules.
+    whole = bool(file_limit and reuse_from and private_record and not preview_frames and not out.exists())
+    reused = None if draft or out.suffix.lower() != ".mp4" else reusable_stream(baseline, source, layout, whole=whole)
+    # A legacy silent edit may have a dummy AAC track. Preserve the requested
+    # stream layout even when a previous timeline has the same mix signature.
+    if reused in ("mix", "movie") and bool(baseline["sound"].get("omitted")) != _no_soundtrack(n):
+        reused = None
     # Never patch an earlier patch. Re-render from clean sources and run the same delivery checks.
     if title_regions and (not private_record or not reuse_from or reused != "mix" or baseline.get("patched_title")
                           or _digest({**baseline["timeline"], "overlays": []}) != _digest({**n, "overlays": []})):
         title_regions = ()
+    size_reference = None
+    if file_limit:
+        if reused == "movie" and Path(source).stat().st_size > file_limit["max_bytes"]:
+            # Both streams match. Size the container and audio directly from
+            # the verified previous export, then run two passes on the sources.
+            size_reference = Path(source)
+            reused = "mix"
+        title_regions = ()
+        if reused == "picture":
+            reused = None
+    # The prior file also supplies verified picture regions. Silent versions
+    # can use those pixels without claiming to have copied an audio stream.
+    same_mix = reused == "mix"
+    if same_mix and _no_soundtrack(n):
+        reused = None
     result["reused"] = reused
     if reused:
         report(0.03, f"Reusing the unchanged {reused}")
-    stats = _encode(n, out, captioned, draft, report=report, cancel=cancel,
-                    copy_picture=source if reused == "picture" else None,
-                    copy_mix=(source, baseline["sound"]) if reused == "mix" else None,
-                    title_regions=title_regions)
-    if drawn:
+    edit_points = bool(private_record and by == "agent" and not file_limit and not draft
+                       and out.suffix.lower() == ".mp4" and n["duration"] <= 90
+                       and not title_regions and not preview_frames)
+    if reused == "movie":
+        shutil.copyfile(source, out)
+        if _movie_hash(out) != baseline["movie_hash"]:
+            raise ValueError("The earlier export changed during copying. Reopen it before editing.")
+        file_limit["original_bytes"] = out.stat().st_size
+        stats = baseline["sound"]
+    else:
+        stats = _encode(n, out, captioned, draft, report=report, cancel=cancel,
+                        copy_picture=source if reused == "picture" else None,
+                        copy_mix=(source, baseline["sound"]) if same_mix else source_mix,
+                        title_regions=title_regions, file_limit=file_limit, edit_points=edit_points,
+                        size_reference=size_reference)
+    if edit_points and reused != "picture":
+        from . import smart_copy
+        result["title_edit_points"] = smart_copy.boundaries(n)
+    if (edit_points and reuse_from and same_mix and baseline.get("layout")
+            and baseline["timeline"]["frames"] == n["frames"] and baseline["timeline"]["fps"] == n["fps"]
+            and baseline["timeline"]["size"] == n["size"] and baseline["timeline"]["overlays"] != n["overlays"]):
+        from . import smart_copy
+        ranges = changed_ranges(baseline, layout, n["frames"], timeline_now=n)
+        if retained := smart_copy.retain(source, out, n, ranges, cancel):
+            result["copied_frames"] = retained
+    srt = edit.srt(lines)
+    if lines:
         result["srt"] = str(out.with_suffix(".srt"))
-        out.with_suffix(".srt").write_text(edit.srt(drawn))
-    elif had_srt and not private_record:
+        out.with_suffix(".srt").write_text(srt)
+    elif had_srt:
         out.with_suffix(".srt").unlink(missing_ok=True)
     info = probe(out)
     cards = [[round(s, 3), round(e, 3)] for c, (s, e) in zip(n["video"], spans) if c["kind"] == "title"]
@@ -2473,6 +2933,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
+        **({"srt_hash": _digest(srt)} if lines else {}),
+        **({"title_edit_points": result["title_edit_points"]} if result.get("title_edit_points") else {}),
+        **({"dialogue": plain(grouped)} if grouped and not cues else {}),
         "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
         "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
@@ -2481,7 +2944,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "caption_box": [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
         caption_box(n, look, max([len(rows) for _, _, rows in captioned[0]] + [look["rows"] if n["subtitles"] else 1]))
         if cues or n["subtitles"] else None,
-        **({"patched_title": True} if title_regions or (reused == "picture" and baseline.get("patched_title")) else {}),
+        **({"patched_title": True} if title_regions or (reused in ("picture", "movie") and baseline.get("patched_title")) else {}),
         "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": reused,
         "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
