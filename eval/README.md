@@ -4,6 +4,8 @@
 
 ## Real three-turn comparisons
 
+[Codex with framx, ffmpeg-skill and no video skill](results/0.9.3/agents/README.md) reports delivery and blind preferences separately, including the pairs that still need human playback. It also covers installation, first calls and three creation tasks with video-shotcraft. Run `python -m eval.replay_agents` offline to check the counts and recompute the results.
+
 [Codex alone and with framx](codex_rounds/README.md) compares delivery quality, elapsed time and reported token use across an initial request, a revision and a new conversation. The user prompts never name the editor. Replay the published measurements locally or inspect the [evaluation rules](codex_rounds/protocol.md).
 
 ## Check the chat workflow

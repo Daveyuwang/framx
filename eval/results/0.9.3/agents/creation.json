@@ -1,0 +1,411 @@
+{
+  "wheel": "2b414dd0974160c99cea8f3b230c28c2716ec8aa4ce5b0e1e3d0dcd96e548ae9",
+  "competitor": "ea1eaab4ede71761e7c12ae0ddfb00d364e845b0",
+  "judge": "claude-fable-5-2",
+  "effort": "high",
+  "judging": {
+    "calls": 12,
+    "seconds": 291.6,
+    "tokens": {
+      "claude-fable-5-2": {
+        "inputTokens": 48,
+        "outputTokens": 24608,
+        "cacheReadInputTokens": 125588,
+        "cacheCreationInputTokens": 95544,
+        "webSearchRequests": 0
+      }
+    }
+  },
+  "request_model": "gpt-6.3-astra",
+  "cases": [
+    {
+      "case": "focus-product",
+      "summary": "A short homepage launch using three supplied screenshots.",
+      "judged_from_stills": true,
+      "order": [
+        "alone",
+        "skill",
+        "framx"
+      ],
+      "runs": {
+        "framx": {
+          "seconds": 88.991,
+          "input": 186516,
+          "cached": 173679,
+          "uncached": 12837,
+          "output": 1652,
+          "tool_seconds": 26.046,
+          "failed_mcp": 1,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": true,
+          "editor_calls": 3,
+          "editor_match": [
+            "renamed"
+          ],
+          "template_render": false,
+          "method": "camera paths and a custom end card",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1440,
+              810
+            ],
+            "seconds": 12.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 360,
+            "sha256": "735c46f74bfb9cda3e90afb206c429d6a7649244db801d2ec860925d1a770cca"
+          }
+        },
+        "skill": {
+          "seconds": 149.253,
+          "input": 556536,
+          "cached": 532129,
+          "uncached": 24407,
+          "output": 3895,
+          "tool_seconds": 12.12,
+          "failed_mcp": 0,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": true,
+          "editor_calls": 0,
+          "editor_match": [],
+          "template_render": true,
+          "method": "Remotion, template dependencies and workbench",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 12.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 360,
+            "sha256": "1cdba89341c04cf84d38a628b87ee3c65759a98e0db7e4becc4547b95332a038"
+          }
+        },
+        "alone": {
+          "seconds": 95.729,
+          "input": 102916,
+          "cached": 94827,
+          "uncached": 8089,
+          "output": 2945,
+          "tool_seconds": 9.779,
+          "failed_mcp": 0,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": false,
+          "editor_calls": 0,
+          "editor_match": [],
+          "template_render": false,
+          "method": "custom Python with OpenCV",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 12.0,
+            "fps": 60.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 720,
+            "sha256": "869cc7dfda5685bc413c47972a879041c4cb82bfbdd938b83a00896c4882b100"
+          }
+        }
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "human": {
+        "skill": null,
+        "alone": null
+      },
+      "input_sha256": [
+        "6a3c3408b7ce204e6c78d4bf3a38e340eca08269a202c20f3b51ffe40ba2a154",
+        "b2a100b8ed20718580349f41ebaf2f5c4e43af9aedcc8bc49431d110de17a277",
+        "bdfb91bc99825a30c992c7588d5b3c6c6ed9de7b6bb796d13b20df00869f00b3"
+      ],
+      "request_sha256": "d5a7a9e3cbf33aa48535abad6546e2d56a961d63f39b51ee7db7c0013dfb4b95"
+    },
+    {
+      "case": "print-festival",
+      "summary": "An animated festival opener with a two-second final hold.",
+      "judged_from_stills": true,
+      "order": [
+        "framx",
+        "alone",
+        "skill"
+      ],
+      "runs": {
+        "framx": {
+          "seconds": 74.243,
+          "input": 142257,
+          "cached": 134500,
+          "uncached": 7757,
+          "output": 2185,
+          "tool_seconds": 4.965,
+          "failed_mcp": 0,
+          "nonzero_commands": 1,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": true,
+          "editor_calls": 0,
+          "editor_match": [],
+          "template_render": false,
+          "method": "custom lettering in Python",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 7.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 210,
+            "sha256": "5c87ee1f9e9f34a3b0e2cabdc90c833e66c030f634f626444b6fdf82aa08f4dd"
+          }
+        },
+        "skill": {
+          "seconds": 112.596,
+          "input": 306767,
+          "cached": 289603,
+          "uncached": 17164,
+          "output": 2547,
+          "tool_seconds": 26.524,
+          "failed_mcp": 0,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": true,
+          "editor_calls": 0,
+          "editor_match": [],
+          "template_render": false,
+          "method": "motion example inspected then custom lettering in Python",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 7.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 210,
+            "sha256": "1c3f087995c2d8aa235cf752c7f611a51587e5015b5bb6087517b0e244d4787a"
+          }
+        },
+        "alone": {
+          "seconds": 61.514,
+          "input": 57908,
+          "cached": 51763,
+          "uncached": 6145,
+          "output": 1786,
+          "tool_seconds": 12.621,
+          "failed_mcp": 0,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": false,
+          "editor_calls": 0,
+          "editor_match": [],
+          "template_render": false,
+          "method": "custom lettering in Python",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 7.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 210,
+            "sha256": "46cccffa31f81df008719eee4f6b0c8aaccbaf0f017553855c8a428fc8c01949"
+          }
+        }
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "tie",
+          "tie"
+        ]
+      },
+      "human": {
+        "skill": null,
+        "alone": null
+      },
+      "input_sha256": [],
+      "request_sha256": "40cf3c87edb58f5c799c2fbe2c132b6bff1059b87051e6a9ae0bbeb17a9d369a"
+    },
+    {
+      "case": "repair-waits",
+      "summary": "A ten-second explanation of a trend with an animated chart.",
+      "judged_from_stills": true,
+      "order": [
+        "skill",
+        "framx",
+        "alone"
+      ],
+      "runs": {
+        "framx": {
+          "seconds": 41.817,
+          "input": 106415,
+          "cached": 98897,
+          "uncached": 7518,
+          "output": 1102,
+          "tool_seconds": 2.708,
+          "failed_mcp": 0,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 1,
+          "original": 0,
+          "delivered": true,
+          "skill_read": true,
+          "editor_calls": 1,
+          "editor_match": [
+            "same path"
+          ],
+          "template_render": false,
+          "method": "custom chart frames, timeline export",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 10.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 300,
+            "sha256": "1029323e62f02adc1d7458fe6e40a1726ab1cad0c1e20259f4239e11a6f90114"
+          }
+        },
+        "skill": {
+          "seconds": 53.22,
+          "input": 112843,
+          "cached": 102770,
+          "uncached": 10073,
+          "output": 1164,
+          "tool_seconds": 14.374,
+          "failed_mcp": 0,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": true,
+          "editor_calls": 0,
+          "editor_match": [],
+          "template_render": false,
+          "method": "custom chart in Python",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 10.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 300,
+            "sha256": "3d920b35c356e168c8064b0f156c67b811406c0577358921cd0031cb0f858241"
+          }
+        },
+        "alone": {
+          "seconds": 40.625,
+          "input": 63587,
+          "cached": 59711,
+          "uncached": 3876,
+          "output": 1285,
+          "tool_seconds": 1.864,
+          "failed_mcp": 0,
+          "nonzero_commands": 0,
+          "exports": 1,
+          "records": 0,
+          "original": 0,
+          "delivered": true,
+          "skill_read": false,
+          "editor_calls": 0,
+          "editor_match": [],
+          "template_render": false,
+          "method": "custom chart in Python",
+          "embedded_motion_styles": [],
+          "cut": {
+            "size": [
+              1920,
+              1080
+            ],
+            "seconds": 10.0,
+            "fps": 30.0,
+            "video": "h264",
+            "audio": null,
+            "channels": 0,
+            "decoded_frames": 300,
+            "sha256": "af9001d937aaaf801c8252528293072a1f865a846e5e067390f126d3d6ef02d1"
+          }
+        }
+      },
+      "votes": {
+        "skill": [
+          "tie",
+          "tie"
+        ],
+        "alone": [
+          "tie",
+          "tie"
+        ]
+      },
+      "human": {
+        "skill": null,
+        "alone": null
+      },
+      "input_sha256": [],
+      "request_sha256": "3909d851f83cb373c393c73bfcda49750e08a9ed4958acf4aac949595baf96f9"
+    }
+  ]
+}

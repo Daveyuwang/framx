@@ -1,0 +1,151 @@
+{
+  "candidate": {
+    "commit": "28b5f0c1a7e306cb7e428f76769e73bdaf7a5a1c",
+    "sha256": "2b414dd0974160c99cea8f3b230c28c2716ec8aa4ce5b0e1e3d0dcd96e548ae9",
+    "source_sha256": "338dd4145432e25c858578bb20b64f6a34190eabcf7a650344076009e3a585d4",
+    "time": "2026-12-21T12:25:21.309364+00:00",
+    "owner_requests_opened": "2026-12-21T12:25:26.963726+00:00",
+    "owner_request_file_sha256": "3ed91a1713a3f464e7d3b0b0303a3c518d30d2bbece4f56109f83fcbd9b12a72"
+  },
+  "selection_seed": 20261221,
+  "agent": "gpt-6.3-astra",
+  "effort": "medium",
+  "skill": "69925be3fd4041630b760909738442b5b3cdc516",
+  "tool_checks": {
+    "framx": {
+      "completed": "2026-12-21T12:25:48.118046+00:00",
+      "probe": true,
+      "frame": true,
+      "offline": true,
+      "network": "denied by sandbox",
+      "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+      "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+      "ffmpeg_version": "9.0",
+      "ffprobe_version": "9.0.2"
+    },
+    "skill": {
+      "completed": "2026-12-21T12:25:50.363543+00:00",
+      "probe": true,
+      "frame": true,
+      "offline": true,
+      "network": "denied by sandbox",
+      "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+      "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+      "ffmpeg_version": "9.0",
+      "ffprobe_version": "9.0.2"
+    },
+    "alone": {
+      "completed": "2026-12-21T12:25:51.065700+00:00",
+      "probe": true,
+      "frame": true,
+      "offline": true,
+      "network": "denied by sandbox",
+      "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+      "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+      "ffmpeg_version": "9.0",
+      "ffprobe_version": "9.0.2"
+    }
+  },
+  "baseline": {
+    "first_run": "2026-12-21T05:43:32.061000+00:00",
+    "last_completion": "2026-12-21T07:07:20.055000+00:00",
+    "turns": 108,
+    "wheel": "51ac55d206755206032db187f3caf5e5eb03ae12f3310014e95933fa4b769ab1",
+    "seal": "2026-12-21T05:41:54.173714+00:00",
+    "seal_sha256": "aee3caab8a5aab7b060786dbe753f8c27b69cf2e19eb73886495eec324e4ccbd",
+    "seed": 811371,
+    "delivery_rule": "6366902a986d7ecc06eaa388c3e7d124296e8270e848e178876703279440a0c6",
+    "goals": "b89dd3dc63f91fd5ba02ea5f6ac2c23870c0abadc0f6dbe9b2f2f6386e0e5c02",
+    "first_decision": "2026-12-21T07:43:55.302500+00:00",
+    "last_decision": "2026-12-21T07:48:28.878506+00:00",
+    "verified_reviews": 49,
+    "distinct_sheets_per_session_sum": 98,
+    "hashes_logged": "2026-12-21T06:36:10.292043+00:00",
+    "erratum_sha256": "8f0158d5f79c96aa5e7a80701d0fccf7e7caa851263c5a63cdfc9a172aafd662",
+    "delivery_rule_saved": "2026-12-21T06:02:10.066771+00:00",
+    "goals_saved": "2026-12-21T05:48:41.989985+00:00"
+  },
+  "supplement": {
+    "first_run": "2026-12-21T07:07:39.536000+00:00",
+    "last_completion": "2026-12-21T07:35:19.533000+00:00",
+    "turns": 36,
+    "binaries": {
+      "skill": {
+        "completed": "2026-12-21T07:07:34.806062+00:00",
+        "probe": true,
+        "frame": true,
+        "offline": true,
+        "network": "denied by sandbox",
+        "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+        "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+        "ffmpeg_version": "9.0",
+        "ffprobe_version": "9.0.2"
+      }
+    },
+    "prior_skill_files_checked": 315,
+    "prior_file_manifest": "d12dbeaf193205673259b3b6dd047bd69361d0caa5eb8fbe64818436eff6f74e"
+  },
+  "regression": {
+    "first_run": "2026-12-21T12:40:39.021000+00:00",
+    "last_completion": "2026-12-21T12:48:53.670000+00:00",
+    "turns": 18,
+    "wheel": "2b414dd0974160c99cea8f3b230c28c2716ec8aa4ce5b0e1e3d0dcd96e548ae9",
+    "seal": "2026-12-21T12:40:35.993367+00:00",
+    "seal_sha256": "d0524b0f47eb56eb52384acf01ddcde1dab524b0b6d17d7da82372a38946e712"
+  },
+  "creation": {
+    "first_run": "2026-12-21T12:54:36.307000+00:00",
+    "last_completion": "2026-12-21T13:06:38.786000+00:00",
+    "turns": 9,
+    "wheel": "2b414dd0974160c99cea8f3b230c28c2716ec8aa4ce5b0e1e3d0dcd96e548ae9",
+    "seal": "2026-12-21T12:54:31.535368+00:00",
+    "seal_sha256": "fabf2a3dad3b43846d60a96da47ebc9b7703875ff52703c1c6b53fedd6bdfc2a",
+    "seed": 420108,
+    "delivery_rule": "6366902a986d7ecc06eaa388c3e7d124296e8270e848e178876703279440a0c6",
+    "goals": "a2c4478fb6f5c014430dc51cdc7d36b5af0ef2639e1f9597c64ace7d0ff5bc66",
+    "first_decision": "2026-12-21T13:07:45.036755+00:00",
+    "last_decision": "2026-12-21T13:08:04.399178+00:00",
+    "verified_reviews": 12,
+    "distinct_sheets_per_session_sum": 24,
+    "judge_template": "1fc36c1d03c91d57b78dcb87a30d62447c4aefad35f043dc23e0e68c9a38b6c2",
+    "reviewer": "claude-fable-5-2",
+    "effort": "high",
+    "review_rules": "ba6d6687849ae57f88bf4fb2f49d663aa935cd47b8c39916cc94c946ddeb9710",
+    "binaries": {
+      "framx": {
+        "completed": "2026-12-21T12:25:48.118046+00:00",
+        "probe": true,
+        "frame": true,
+        "offline": true,
+        "network": "denied by sandbox",
+        "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+        "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+        "ffmpeg_version": "9.0",
+        "ffprobe_version": "9.0.2"
+      },
+      "skill": {
+        "completed": "2026-12-21T12:52:25.929488+00:00",
+        "probe": true,
+        "frame": true,
+        "offline": true,
+        "network": "only local loopback connections",
+        "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+        "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+        "ffmpeg_version": "9.0",
+        "ffprobe_version": "9.0.2"
+      },
+      "alone": {
+        "completed": "2026-12-21T12:25:51.065700+00:00",
+        "probe": true,
+        "frame": true,
+        "offline": true,
+        "network": "denied by sandbox",
+        "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+        "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+        "ffmpeg_version": "9.0",
+        "ffprobe_version": "9.0.2"
+      }
+    }
+  },
+  "summary_storage": "Counts and checksums only. The original media, sessions, order keys and verbatim requests remain private."
+}
