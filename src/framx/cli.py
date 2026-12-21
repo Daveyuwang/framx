@@ -89,6 +89,11 @@ def main():
     s.add_argument("query", help="keywords or an exact phrase, or what a shot shows")
     s.add_argument("--top", type=int, default=8, help="how many sentences, and how many shots that look like the query")
     s.add_argument("--context", type=int, default=0)
+    s.add_argument("--ranges", type=int, default=0, metavar="N",
+                   help="1 to 3: instead, up to N distinct source ranges worth cutting, with a contact sheet")
+    s.add_argument("--hold", action="store_true", help="with --ranges: the steadiest 3 to 6 s stretches, for a quiet hold")
+    s.add_argument("--json", action="store_true", help="with --ranges: the candidates as JSON")
+    s.add_argument("--out", help="with --ranges: folder for the contact sheet (default: here)")
     f = sub.add_parser("frames", help="save pictures of a video at given times as JPEG files")
     f.add_argument("video")
     f.add_argument("times", nargs="+", type=edit.secs)
@@ -248,7 +253,8 @@ def main():
     sk = sub.add_parser("skill", help="print the framx skill (how an agent edits with framx), or install it")
     sk.add_argument("--harness", choices=["generic", "claude", "codex"], default="generic")
     sk.add_argument("--install", metavar="DIR", help="write it as DIR/framx/SKILL.md (and references/), such as ~/.agents/skills")
-    sk.add_argument("--ref", help="print one bundled reference file (timelines, graphics, captions, material, review-memory)")
+    sk.add_argument("--ref", help="print one bundled reference file (timelines, graphics, captions, material, moments, "
+                                  "review-memory)")
     sk.add_argument("--list", action="store_true", help="list bundled skill files")
     mc = sub.add_parser("mcp", help="serve the tools over MCP on stdio (default) or localhost Streamable HTTP")
     mc.add_argument("--video-prompts", action="store_true", help="also expose the read-only video_prompts tool")
@@ -289,6 +295,20 @@ def main():
                     print(path)
         elif a.cmd == "transcript":
             print(edit.transcript(edit.Index(a.video), a.start, a.end, a.words, limit=10 ** 9))
+        elif a.cmd == "search" and (a.ranges or a.hold or a.json or a.out is not None):
+            from . import server  # the same code the agent's tool runs
+            if not a.ranges and (a.json or a.out is not None):
+                raise ValueError("--json and --out go with --ranges N (1 to 3); ordinary search prints text")
+            found = server.ranged(a.video, a.query, a.ranges, a.hold, progress)
+            data = found.data()
+            if found.sheet:
+                target, out = Path(a.video).expanduser().resolve(), Path(a.out or ".")
+                out.mkdir(parents=True, exist_ok=True)
+                path = out / f"{target.name if target.is_dir() else target.stem}-ranges.jpg"
+                path.write_bytes(found.sheet)
+                data["sheet"] = str(path.resolve())
+            print(json.dumps(data, indent=1, ensure_ascii=False) if a.json else
+                  found.text() + (f"\n{data['sheet']}" if found.sheet else ""))
         elif a.cmd == "search":
             from . import server  # the same code the agent's tool runs
             print(server.search(a.video, a.query, a.top, a.context, progress))

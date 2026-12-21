@@ -1,6 +1,7 @@
 """Render a timeline into a video file: every clip a whole number of frames, the sound mixed to the sample,
 text drawn from one subtitle script. The simple case, parts of one video with captions, goes through the
 same path."""
+import filecmp
 import functools
 import hashlib
 import json
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, edit, feedback, sequence, sound, timeline, usage
+from . import __version__, edit, feedback, records, sequence, sound, timeline, usage
 from .checks import finding
 from .edit import cache_dir
 from .media import ffmpeg, filtered_size, first_video_pts, font as font_widths, probe, sdr, video_input
@@ -289,7 +290,9 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
 # --- the picture ---
 
 def last_frame(c: dict, fps: Fraction) -> dict:
-    """A clip that holds the last frame another clip shows: what a blurred title background starts from."""
+    """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
+    with a camera holds the window it ends on."""
+    held = {"camera": {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}} if c.get("camera") else {}
     if c["kind"] == "sequence":
         seq = c["sequence"]
         first, stop = sequence.source_range(c)
@@ -297,10 +300,11 @@ def last_frame(c: dict, fps: Fraction) -> dict:
         # fps keeps the last input whose timestamp rounds to this output tick or earlier.
         boundary = (output + Fraction(1, 2)) * sequence.playback_rate(seq, c["speed"]) / fps
         frame = min(stop - 1, first + math.ceil(boundary) - 1)
-        return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "zoom": None}
+        return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "zoom": None, **held}
     if c["kind"] == "clip":
-        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(1 / fps)), "zoom": None}
-    return {**c, "zoom": None}
+        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(1 / fps)), "zoom": None,
+                **held}
+    return {**c, "zoom": None, **held}
 
 
 def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
@@ -400,7 +404,9 @@ def crop_window(c: dict, size, src_size, k: int, fps: float) -> tuple[float, flo
     frame, as graph draws it: the picture scaled to cover the frame, a window the frame's size centred on the focus
     (on the subject's path, in a clip that follows it) and kept inside the picture, then the zoom toward the focus.
     A follow crop that widened shows every row, smaller on its background, and its zoom over the whole frame is left
-    out."""
+    out. A clip with a camera shows its camera's window (timeline.camera_at)."""
+    if c.get("camera"):
+        return timeline.camera_at(c, k)
     (w, h), (sw, sh) = size, src_size
     s = max(w / sw, h / sh)
     wide, tall = sw * s, sh * s
@@ -421,6 +427,114 @@ def crop_window(c: dict, size, src_size, k: int, fps: float) -> tuple[float, flo
         left, top, cw, ch = left + cw * (1 - 1 / z) * fx, top + ch * (1 - 1 / z) * fy, cw / z, ch / z
     return left, top, left + cw, top + ch
 
+
+EASED = {"linear": "{p}", "ease_in": "pow({p},3)", "ease_out": "1-pow(1-{p},3)",
+         "ease_in_out": "if(lt({p},0.5),4*pow({p},3),1-pow(2-2*{p},3)/2)"}  # timeline.eased, as ffmpeg expressions
+
+
+def camera_filter(c: dict, size, associated: bool = False) -> str:
+    """Filters that bring a camera clip's picture (after its own filters) to the frame: at each of the clip's frames
+    the window timeline.camera_at gives, resampled from the picture's own pixels at sub-pixel precision. perspective
+    stretches the window over the whole picture (it keeps its input's size) and a scale brings that to the frame. The
+    picture is first made smaller when the tightest window needs fewer of its pixels than it has."""
+    (w, h), cam = size, c["camera"]
+    (pw, ph), (first, last), (a, b) = cam["picture"], cam["windows"], cam["frames"]
+    share = w / (min(first[2] - first[0], last[2] - last[0]) * pw)  # of the picture's pixels the frame needs
+    smaller = f"scale={max(2, round(pw * share))}:{max(2, round(ph * share))}," if share < 0.8 else ""
+    moving = first != last
+    p = "1" if b - 1 <= a else f"clip((in-1-{a})/{b - 1 - a},0,1)"  # perspective counts the frames it reads from 1
+    e = f"st(0,{p});st(0,{EASED[cam['ease']].format(p='ld(0)')});" if moving else ""
+    edge = lambda i: f"({first[i]!r}*(1-ld(0))+{last[i]!r}*ld(0))" if moving else repr(first[i])
+    # perspective reads output pixel x of a window [left, right) at left + x * (right - left) / W (in pixels of its
+    # input W wide); moved by half a pixel of each, pixel centres line up: left + (x + 1/2) * (right - left) / W - 1/2
+    corner = lambda i, lo, hi, side: f"'{e}{edge(i)}*{side}+0.5*({edge(hi)}-{edge(lo)})-0.5'"
+    x0, x1, y0, y2 = corner(0, 0, 2, "W"), corner(2, 0, 2, "W"), corner(1, 1, 3, "H"), corner(3, 1, 3, "H")
+    return (f"{smaller}format={'gbrap' if associated else 'yuv444p'},perspective=x0={x0}:y0={y0}:x1={x1}:y1={y0}:x2={x0}"
+            f":y2={y2}:x3={x1}:y3={y2}:interpolation=cubic:sense=source:eval={'frame' if moving else 'init'},"
+            f"scale={w}:{h}" + ("" if associated else ":flags=lanczos"))
+
+
+SOFT = 1.5   # frame pixels per pixel of a clip's picture above which a camera window may look soft
+FAST = 0.12  # frame widths a second the picture crosses, on average over a camera move, from which the move reads as
+# fast: three times the 2 to 4% a second that read as calm in the camera review pilot (eval/results/0.9.3/camera)
+
+
+def camera_speed(c: dict, size, fps: Fraction) -> tuple[float, float]:
+    """How fast a camera clip's picture crosses the frame during its move, on average and at its fastest, in frame
+    widths a second, as motion measures a pan: at the corner of the frame that moves most, frame by frame."""
+    (w, h), (a, b) = size, c["camera"]["frames"]
+    steps, prev = [], timeline.camera_at(c, a)
+    for k in range(a + 1, b):
+        win = timeline.camera_at(c, k)
+        xs = [(win[i] - prev[i]) / (win[2] - win[0]) for i in (0, 2)]
+        ys = [(win[i] - prev[i]) / (win[3] - win[1]) * h / w for i in (1, 3)]
+        steps.append(max(math.hypot(x, y) for x in xs for y in ys) * float(fps))
+        prev = win
+    return (sum(steps) / len(steps), max(steps)) if steps else (0.0, 0.0)
+
+
+def camera_notes(n: dict, cancel=None) -> list[str]:
+    """What a dry run and a render say about each clip with a camera: its two windows in the units frames takes for a
+    region, when it moves in the output and how, and how far it enlarges the picture's pixels; then notes on a window
+    moved inside the picture, a person the start or landing window cuts (capcheck.camera_cuts), a fast move, and where
+    the landing falls against the beats and bars of the music playing there."""
+    from . import capcheck  # capcheck imports this module
+    fps, (w, h), lines = timeline.rate(n), n["size"], []
+    box = lambda win: "[" + ", ".join(f"{round(v, 3):g}" for v in (win[0], win[1], win[2] - win[0], win[3] - win[1])) + "]"
+    for k, c in enumerate(n["video"], 1):
+        cam = c.get("camera")
+        if not cam:
+            continue
+        what = f"video clip {k}: camera"
+        (a, b), (pw, _), (first, last) = cam["frames"], cam["picture"], cam["windows"]
+        held = first == last
+        mags = [w / ((win[2] - win[0]) * pw) for win in ((first,) if held else (first, last))]
+        landing = float((c["start"] + b) / fps)  # the window holds "to" from here on, as "land" asks
+        lines.append(f"{what} holds region {box(first)}, source pixels {mags[0]:.1f}x" if held else
+                     f"{what} region {box(first)} to {box(last)}, {float((c['start'] + a) / fps):.2f}-{landing:.2f} s, "
+                     f"{cam['ease']}, source pixels {mags[0]:.1f}x to {mags[1]:.1f}x")
+        soft = [m for m in mags if m > SOFT]
+        if soft:
+            which = "its window enlarges" if held else "both windows enlarge" if len(soft) == 2 else \
+                "its start window enlarges" if mags[0] > SOFT else "its landing window enlarges"
+            lines.append(f"{what}: {which} the source {' and '.join(f'{m:.1f}x' for m in soft)} and may look soft "
+                         f"(above {SOFT:g}x): zoom out or use a larger source")
+        for key, win in (("from", first),) if held else (("from", first), ("to", last)):
+            centre = ((win[0] + win[2]) / 2, (win[1] + win[3]) / 2)
+            if max(abs(p - q) for p, q in zip(cam[key], centre)) > 5e-4:
+                lines.append(f'{what}: "{key}" [{cam[key][0]:g}, {cam[key][1]:g}] would leave the picture, so its window '
+                             f"is centred at [{centre[0]:.3f}, {centre[1]:.3f}]")
+        try:
+            cuts = capcheck.camera_cuts(c, capcheck.camera_looks(c, fps, cancel), fps)
+        except (OSError, RuntimeError, ValueError):
+            cuts = []  # Apple Vision could not look: check_video looks again
+        for cut in cuts:
+            when, which = ", ".join(f"{t:.2f}" for _, t in cut["moments"]), cut["window"]
+            window = {"from": "the window it starts on", "to": "the window it lands on", "both": "its window"}[which]
+            point = '"from" and "to"' if which == "both" else f'"{which}"'
+            lines.append(f"{what}: {window} cuts a person at the {cut['side']} edge ({when} s): move {point} toward the "
+                         f"{cut['side']} or zoom out")
+        if held:
+            continue
+        mean, peak = camera_speed(c, (w, h), fps)
+        if mean >= FAST:
+            lines.append(f"{what}: a fast move, the picture moves {mean:.0%} of the frame's width a second ({peak:.0%} at "
+                         "its peak); 2-4% reads as calm: give it more time or less distance")
+        music = next((t for t in n["audio"] if t["role"] == "music" and t["start"] <= landing <= t["end"]
+                      and timeline.keeps_audio_timing(t.get("filters"))), None)
+        try:
+            m = sound.music(music["source"], cancel=cancel) if music else None
+        except (OSError, RuntimeError, ValueError):
+            m = None
+        if m and m.get("beats"):
+            near = lambda marks: min(marks, key=lambda t: abs(t - landing), default=None)
+            say = lambda t: "on" if abs(landing - t) < 0.5 / fps else f"{abs(landing - t):.2f} s {'after' if landing > t else 'before'}"
+            beat = near(capcheck._track_beats(music, m))
+            bar = near(capcheck._track_beats(music, {**m, "beats": m["bars"]}) if m.get("bars") else [])
+            if beat is not None:
+                lines.append(f"{what} lands at {landing:.2f} s: {say(beat)} a beat of {Path(music['source']).name} "
+                             f"({beat:.2f} s)" + (f", {say(bar)} a bar ({bar:.2f} s)" if bar is not None else ""))
+    return lines
 
 
 def lifted(block: list | None, H: str, h: str) -> str:
@@ -469,7 +583,7 @@ def picture_window(n, first, end):
     animated = any(str(base.get(key, "")).lower().endswith(".gif") for key in ("image", "background"))
     still = head["kind"] in ("color", "title", "image")
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
-    plain = not animated and not head["filters"] and not head["zoom"] and head["focus"] != "follow"
+    plain = not animated and not head["filters"] and not head["zoom"] and head["focus"] != "follow" and not head.get("camera")
     seekable = False
     if plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1:
         # fps rounds source timestamps onto the original grid. Retain preroll and measure the actual first
@@ -627,6 +741,11 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
         if associated:
             parts.append(f"{label}{PREMULTIPLY}[{tag}associated]")
             label = f"[{tag}associated]"
+        if c.get("camera"):  # the window moving in the picture's own pixels; a sequence over its background
+            if "sequence" in c:
+                return placed(label, camera_filter(c, (w, h), associated), c, tag, associated)
+            parts.append(f"{label}{camera_filter(c, (w, h))}[{tag}f]")
+            return f"[{tag}f]"
         if timeline.split(c):  # two crops, each around its point and zoomed on its own, stacked or side by side
             stacked = timeline.halves((w, h))[0] == "top"
             a = (h if stacked else w) // 4 * 2  # even sizes, as the encoder needs
@@ -705,8 +824,12 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None) ->
         over = pic and shows and base.get("background") != "blur"
         own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
         to_sdr = sdr(base.get("hdr"), alpha=bool(base.get("alpha_decoder")))  # at the output size, unless the clip's own filters
-        early = to_sdr if own or over else ""  # need the SDR picture, or a background would be read as HDR with it
-        parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}[{tag}h]")
+        # need the SDR picture, or a background would be read as HDR with it, or a camera reads 8-bit pictures
+        early = to_sdr if own or over or base.get("camera") else ""
+        # a camera counts the clip's frames as they reach it: after filters of the clip's own, one picture per frame
+        steady = f",fps={rate},tpad=stop_mode=clone:stop=-1,tpad=stop={frames},trim=end_frame={frames},setpts=N" \
+            if base.get("camera") and pic and c["filters"] else ""
+        parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
         associated = "sequence" in base and (bool(c["filters"]) or base["sequence"].get("alpha", True))
         label = fitted(f"[{tag}h]", base, tag, associated) if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
@@ -959,16 +1082,30 @@ def speech_of(n: dict, *, require_word_times: bool = False) -> list:
     """The speech a timeline plays, in output order: clips with their sound on and voice tracks, each as
     (name, index, in, out, output start, speed). Both are captioned and checked."""
     spans, indexes = timeline.times(n), {}
+    video = n["video"]
 
     def index(src):
         if src not in indexes:
             indexes[src] = index_of(src)
         return indexes[src]
-    speech = [(f"video clip {k}", index(c["source"]), c["in"], c["out"], s, c["speed"])
-              for k, (c, (s, _)) in enumerate(zip(n["video"], spans), 1)
-              if c["kind"] == "clip" and not c["mute"] and not c["reverse"] and index(c["source"])]
+    speech = []
+    for i, (c, (s, _)) in enumerate(zip(video, spans)):
+        if c["kind"] != "clip" or c["mute"] or c["reverse"] or not (idx := index(c["source"])):
+            continue
+        prev = video[i - 1] if i > 0 else None
+        nxt = video[i + 1] if i + 1 < len(video) else None
+        a, b, at = c["in"], c["out"], s
+        if j := c.get("j_cut"):
+            a, at = round(max(0.0, a - j), 6), s - j
+        elif prev and (lp := prev.get("l_cut")):
+            a, at = round(a + lp, 6), s + lp
+        if l := c.get("l_cut"):
+            b = round(b + l, 6)
+        elif nxt and (jn := nxt.get("j_cut")):
+            b = round(b - jn, 6)
+        speech.append((f"video clip {i + 1}", idx, a, b, at, c["speed"]))
     for k, a in enumerate(n["audio"], 1):
-        if a["role"] != "voice" or a["loop"] or not (idx := index(a["source"])):
+        if a.get("lost") or a["role"] != "voice" or a["loop"] or not (idx := index(a["source"])):
             continue
         if idx.words and not timeline.keeps_audio_timing(a.get("filters")):
             if require_word_times:
@@ -976,22 +1113,38 @@ def speech_of(n: dict, *, require_word_times: bool = False) -> list:
                                  "to place speech, or apply the filters to a new audio file and index it.")
             continue  # inspecting an earlier render, possibly indexed only after encoding
         end = a["in"] + (a["end"] - a["start"]) * a["speed"]
-        speech.append((f"audio {k}", idx, a["in"], round(end, 3), a["start"], a["speed"]))
+        speech.append((f"audio {k}", idx, a["in"], round(end, 6) if a.get("anchor") else round(end, 3), a["start"], a["speed"]))
     return sorted(speech, key=lambda x: x[4])
+
+
+def lost_cues(n: dict) -> list[dict]:
+    """Pinned audio cues whose source moment is no longer in the cut or could not be placed."""
+    out = []
+    for k, a in enumerate(n["audio"], 1):
+        if not a.get("lost"):
+            continue
+        anchor = a.get("anchor") or {}
+        src = Path(anchor.get("source") or a["source"]).name
+        at_src = anchor.get("at")
+        why = anchor.get("reason") or f"{src} at {at_src:g} s does not play in any clip"
+        detail = (f"{Path(a['source']).name} is muted because {why}: re-pin it to a moment that stays in the cut, "
+                  'remove the track, or replace "pin" with "start"')
+        out.append(finding("Sound cue lost its moment", detail, kind="cue_lost", track=f"audio {k}"))
+    return out
 
 
 def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | None = None, placed: bool = True) -> list[dict]:
     """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, a few frames of
     another shot at a clip's edge, lines in another language without subtitles, music joined between bar lines or
-    inside a sung line, and, unless `placed` is False (a file rendered before framx placed captions this way), captions
-    placed where a phone app draws its own text and buttons and text that covers the captions."""
+    inside a sung line, lost pinned cues, and, unless `placed` is False (a file rendered before framx placed captions
+    this way), captions placed where a phone app draws its own text and buttons and text that covers the captions."""
     speech = speech_of(n) if speech is None else speech
     edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=first if t == a else last)
              for first, last, idx, a, b, at, speed in played_through(speech, n)
              for t, word, detail in edit.clipped_edges(idx, a, b)]
     own = n.get("caption_file") or {}
     found = edges + flashes(n) + unsubtitled(speech, n["subtitles"] + (own.get("captions") or []) + (own.get("other") or [])) \
-        + unspoken(n, speech) + off_the_bar(n)
+        + unspoken(n, speech) + off_the_bar(n) + lost_cues(n)
     if placed:
         found += caption_place(n, *(captioned or _caption_cues(n, speech)))
     return found
@@ -1130,10 +1283,11 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
 
 
 def played_through(speech: list, n: dict) -> list:
-    """Speech spans joined where clips play their sound straight on (timeline.sound_runs), as when a passage is
-    split to frame each part: the mix plays them as one stretch, so the seam is no cut and no caption break. Each
-    span as (first clip, last clip, index, in, out, output start, speed); voice tracks stay as they are."""
+    """Speech spans joined where clips play their sound straight on (timeline.sound_runs), or where a voice track
+    carries a clip's speech across a cutaway: the mix plays them as one stretch, so the seam is no cut and no caption
+    break. Each span as (first clip, last clip, index, in, out, output start, speed)."""
     run_of = {k: r[0] for r in timeline.sound_runs(n) for k in r}
+    tol = 1 / float(timeline.rate(n)) + 0.001
     out, open_run = [], {}
     for what, idx, a, b, at, speed in speech:
         k = int(what.rsplit(" ", 1)[1]) - 1 if what.startswith("video clip ") else None
@@ -1143,6 +1297,15 @@ def played_through(speech: list, n: dict) -> list:
             first, _, pidx, pa, _, pat, psp = out[j]
             out[j] = (first, what, pidx, pa, b, pat, psp)
             continue
+        if k is None:  # an L-cut continuation voice track joins the clip span it picks up from
+            match = next((j for j in range(len(out) - 1, -1, -1)
+                          if out[j][1].startswith("video clip ") and out[j][2].source == idx.source
+                          and abs(out[j][6] - speed) < 1e-6 and abs(a - out[j][4]) <= 0.002 + 1e-9
+                          and abs(at - (out[j][5] + (out[j][4] - out[j][3]) / out[j][6])) <= tol), None)
+            if match is not None:
+                first, _, pidx, pa, _, pat, psp = out[match]
+                out[match] = (first, what, pidx, pa, b, pat, psp)
+                continue
         if r is not None:
             open_run[r] = len(out)
         out.append((what, what, idx, a, b, at, speed))
@@ -1156,7 +1319,7 @@ def problems(n: dict, speech: list | None = None, captioned: tuple | None = None
 def taste(n: dict) -> dict:
     """The choices of a timeline that carry over to the next video: how captions look, whether crops follow
     their subject, how the music sits (comes up between the voices, fades out), and beat snapping."""
-    crops = [c for c in n["video"] if c["kind"] == "clip" and c["fit"] == "crop"]
+    crops = [c for c in n["video"] if c["kind"] == "clip" and c["fit"] == "crop" and not c.get("camera")]
     music = [a for a in n["audio"] if a["role"] == "music"]
     return {"caption_style": n.get("caption_style"),
             "reframe": ("follow" if any(c["focus"] == "follow" for c in crops) else "still") if crops else None,
@@ -1241,10 +1404,29 @@ HISTORY_LIMIT = 20  # previous timeline snapshots kept per rendered output for R
 def _snapshot(rec: dict, seq: int) -> dict:
     tl = rec["timeline"]
     st = rec.get("settings") or {}
-    return {"id": f"v{seq}", "time": rec.get("rendered_at") or time.time(), "by": rec.get("by") or "agent",
+    snap = {"id": f"v{seq}", "time": rec.get("rendered_at") or time.time(), "by": rec.get("by") or "agent",
             "duration": round(float(tl["duration"]), 2),
             "size": st.get("size") or f"{tl['size'][0]}x{tl['size'][1]}",
             "clips": len(tl.get("video") or []), "request": rec["request"], "outside": rec.get("outside")}
+    sequences = []
+    for track, layer, item in (
+        *((f"video clip {i + 1}", "video", c) for i, c in enumerate(tl.get("video") or ())),
+        *((f"overlay {i + 1}", "overlay", o) for i, o in enumerate(tl.get("overlays") or ())),
+    ):
+        if s := item.get("sequence"):
+            entry = {
+                "track": track, "layer": layer,
+                "pattern": s["pattern"], "start_number": s["start_number"],
+                "count": s["count"], "fps": s["fps"], "identity": s["identity"],
+            }
+            if lk := item.get("link"):
+                entry.update(id=lk["id"], take=lk["take"], stage=lk["stage"])
+            sequences.append(entry)
+    if sequences:
+        snap["sequences"] = sequences
+    if shots := records.snapshot_shots(tl):
+        snap["shots"] = shots
+    return snap
 
 
 def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
@@ -1262,17 +1444,20 @@ def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
         extra = {k: v for k, v in style.items() if k not in own and k not in timeline.PER_VIDEO and v is not None}
         if extra:
             tl["caption_style"], applied["caption_style"] = {**extra, **own}, extra
-    if kept.get("reframe") and tl.get("focus") is None and not any(isinstance(c, dict) and c.get("focus") for c in tl.get("video") or []):
+    clips = [c for c in tl.get("video") or [] if isinstance(c, dict)]
+    if kept.get("reframe") and tl.get("focus") is None and not any(c.get("focus") for c in clips) \
+            and not (clips and all(c.get("camera") for c in clips)):  # a camera clip frames itself
         tl["focus"] = "follow" if kept["reframe"] == "follow" else [0.5, 0.5]
         applied["reframe"] = kept["reframe"]
+    is_music = lambda a: isinstance(a, dict) and a.get("pin") is None and a.get("role", "music") == "music"
     for field, key in (("duck", "duck"), ("music_fade", "fade_out")):
-        if field in kept and any(isinstance(a, dict) and a.get("role", "music") == "music" and key not in a for a in tl.get("audio") or []):
-            tl["audio"] = [{**a, key: kept[field]} if isinstance(a, dict) and a.get("role", "music") == "music" and key not in a else a
+        if field in kept and any(is_music(a) and key not in a for a in tl.get("audio") or []):
+            tl["audio"] = [{**a, key: kept[field]} if is_music(a) and key not in a else a
                            for a in tl["audio"]]
             applied[field] = kept[field]
-    if "music" in kept and any(a.get("role", "music") == "music" and "gain" not in a and a.get("under") is None
-                               for a in tl.get("audio") or [] if isinstance(a, dict)):
-        tl["audio"] = [{**a, "under": kept["music"]} if a.get("role", "music") == "music" and "gain" not in a
+    if "music" in kept and any(is_music(a) and "gain" not in a and a.get("under") is None
+                               for a in tl.get("audio") or []):
+        tl["audio"] = [{**a, "under": kept["music"]} if is_music(a) and "gain" not in a
                        and a.get("under") is None else a for a in tl["audio"]]
         applied["music"] = kept["music"]
     return tl, applied
@@ -1533,7 +1718,7 @@ def frame_range(n, bounds):
     return tuple(bounds)
 
 
-def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None) -> dict:
+def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, prev=None) -> dict:
     """Encode the draft and map its playback times to the edited source recordings."""
     tl, _ = _defaults(tl, False)
     n = timeline.normalize(tl)
@@ -1541,9 +1726,12 @@ def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None) -> dic
     speech = speech_of(n, require_word_times=n["captions"] is not False)
     _preview_spellings(speech, fixes)
     _encode(n, out, _caption_cues(n, speech), draft=True, preview_frames=bounds)
-    return {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
-            "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
-                             for c in n["video"]]}
+    res = {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
+           "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
+                            for c in n["video"]]}
+    if shots := records.status(n, prev=prev, check_prev_identity=False):
+        res["shots"] = shots
+    return res
 
 
 def review_settings(tl, n, captions, music):
@@ -1594,7 +1782,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "focus", "zoom", "look", "filters", "background", "hdr", "alpha_decoder")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "focus", "zoom", "camera", "look", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:
@@ -1686,7 +1874,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     if not (waves or own or n["filters"] or
             any(c.get("filters") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
         files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
-        picture = [{k: v for k, v in c.items() if k not in ("mute", "gain")} for c in visual]
+        picture = [{k: v for k, v in c.items() if k not in ("mute", "gain", "j_cut", "l_cut")} for c in visual]
         streams["picture"] = _digest([common, files, picture, n["size"], n["fade_in"], n["fade_out"],
                                       head, events, box])
     return {"whole": _digest(whole), "parts": parts, "streams": streams}
@@ -1712,13 +1900,113 @@ def reusable_stream(previous, path, layout):
         return None
 
 
-def changed_ranges(rec: dict, layout: dict, total: int) -> list[list[int]]:
+def _same_frame_file(a: Path, b: Path) -> bool:
+    try:
+        sa, sb = a.stat(), b.stat()
+    except OSError:
+        return False
+    if sa.st_dev == sb.st_dev and sa.st_ino == sb.st_ino:
+        return True
+    if sa.st_size != sb.st_size:
+        return False
+    try:
+        return filecmp.cmp(a, b, shallow=False)
+    except OSError:
+        return False
+
+
+def _narrow_linked_clip(old_c: dict, new_c: dict, fps: Fraction) -> list[list[int]] | None:
+    """When `new_c` is a partial re-render take based on `old_c`, verify every played frame outside
+    `base.rendered` matches the base take on disk (with unchanged identity) and return exact changed
+    output intervals, or None when narrowing cannot be proven exact."""
+    if old_c.get("kind") != "sequence" or new_c.get("kind") != "sequence":
+        return None
+    old_seq, new_seq = old_c.get("sequence"), new_c.get("sequence")
+    old_link, new_link = old_c.get("link"), new_c.get("link")
+    if not (old_seq and new_seq and old_link and new_link):
+        return None
+    base = new_link.get("base")
+    if not isinstance(base, dict) or base.get("rendered") is None or not base.get("pattern"):
+        return None
+    if new_link["id"] != old_link["id"] or base.get("take") != old_link["take"]:
+        return None
+    if str(Path(base["pattern"]).resolve()) != str(Path(old_seq["pattern"]).resolve()):
+        return None
+    if new_c.get("reverse") or new_c.get("filters"):
+        return None
+    skip = ("sequence", "link", "source")
+    if {k: v for k, v in old_c.items() if k not in skip} != {k: v for k, v in new_c.items() if k not in skip}:
+        return None
+    if any(old_seq[k] != new_seq[k] for k in ("start_number", "count", "fps", "width", "height", "alpha")):
+        return None
+    if sequence.playback_rate(new_seq, new_c.get("speed", 1)) != fps:
+        return None
+    try:
+        if sequence.inspect(old_seq, headers=False)["identity"] != old_seq["identity"]:
+            return None
+    except ValueError:
+        return None
+    first_idx, stop_idx = sequence.source_range(new_c)
+    start_num = new_seq["start_number"]
+    out_start = new_c["start"]
+    out_frames = new_c["frames"]
+    rendered = base["rendered"]
+    for o in range(out_frames):
+        idx = min(stop_idx - 1, first_idx + o)
+        proj_f = start_num + idx
+        if any(a <= proj_f < b for a, b in rendered):
+            continue
+        if not _same_frame_file(sequence.frame_path(new_seq, idx), sequence.frame_path(old_seq, idx)):
+            return None
+    narrowed: list[list[int]] = []
+    for o in range(out_frames):
+        idx = min(stop_idx - 1, first_idx + o)
+        proj_f = start_num + idx
+        if any(a <= proj_f < b for a, b in rendered):
+            f_out = out_start + o
+            if narrowed and narrowed[-1][1] == f_out:
+                narrowed[-1][1] = f_out + 1
+            else:
+                narrowed.append([f_out, f_out + 1])
+    return narrowed
+
+
+def changed_ranges(rec: dict, layout: dict, total: int, *, timeline_now: dict | None = None) -> list[list[int]]:
     """Disjoint half-open intervals where the new layout can affect the output."""
     if rec["layout"]["whole"] != layout["whole"] or rec.get("outside"):
         return [[0, total]]
-    old, new = (Counter(tuple(p) for p in parts) for parts in (rec["layout"]["parts"], layout["parts"]))
+    old_parts = [tuple(p) for p in rec["layout"]["parts"]]
+    new_parts = [tuple(p) for p in layout["parts"]]
+    old, new = Counter(old_parts), Counter(new_parts)
+    old_only, new_only = old - new, new - old
+    extra: list[list[int]] = []
+    prev_n = rec.get("timeline")
+    if (timeline_now is not None and isinstance(prev_n, dict)
+            and prev_n.get("fps") == timeline_now.get("fps")
+            and prev_n.get("size") == timeline_now.get("size")
+            and len(old_parts) >= len(prev_n.get("video") or ())
+            and len(new_parts) >= len(timeline_now.get("video") or ())):
+        fps = timeline.rate(timeline_now)
+        old_by_span: dict[tuple[int, int], list[tuple[int, dict]]] = {}
+        for ko, oc in enumerate(prev_n["video"]):
+            old_by_span.setdefault((oc["start"], oc["start"] + oc["frames"]), []).append((ko, oc))
+        for kn, nc in enumerate(timeline_now["video"]):
+            new_p = new_parts[kn]
+            if new_only[new_p] <= 0:
+                continue
+            for ko, oc in old_by_span.get((nc["start"], nc["start"] + nc["frames"]), ()):
+                old_p = old_parts[ko]
+                if old_only[old_p] <= 0:
+                    continue
+                narrowed = _narrow_linked_clip(oc, nc, fps)
+                if narrowed is not None:
+                    old_only[old_p] -= 1
+                    new_only[new_p] -= 1
+                    extra.extend(narrowed)
+                    break
+    spans = [(s, e) for s, e, _ in (old_only + new_only)] + [(s, e) for s, e in extra]
     ranges = []
-    for start, end, _ in sorted((old - new) + (new - old)):
+    for start, end in sorted(spans):
         a = min(max(0, start), total - 1)
         b = max(a + 1, min(total, end))
         if ranges and a <= ranges[-1][1]:
@@ -1737,6 +2025,303 @@ def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
     return _bounds(changed_ranges(rec, layout, total))
 
 
+def _audition_speech_warning(before: dict, k: int) -> str | None:
+    """Warn when auditioning an unmuted clip that plays indexed speech, since the alternative's sound replaces it."""
+    c = before["video"][k]
+    if c["kind"] != "clip" or c["mute"] or c["reverse"]:
+        return None
+    idx = index_of(c["source"])
+    if not idx or not idx.words:
+        return None
+    s, e = timeline.times(before)[k]
+    a, b = c["in"], c["out"]
+    prev = before["video"][k - 1] if k > 0 else None
+    nxt = before["video"][k + 1] if k + 1 < len(before["video"]) else None
+    if j := c.get("j_cut"):
+        a, s = round(max(0.0, a - j), 6), s - j
+    elif prev and (lp := prev.get("l_cut")):
+        a, s = round(a + lp, 6), s + lp
+    if l := c.get("l_cut"):
+        b, e = round(b + l, 6), e + l
+    elif nxt and (jn := nxt.get("j_cut")):
+        b, e = round(b - jn, 6), e - jn
+    words = [w for w in idx.words if w["s"] < b and w["e"] > a]
+    if not words:
+        return None
+    spoken = edit.join(w["w"] for w in words)
+    snippet = spoken[:60] + ("..." if len(spoken) > 60 else "")
+    speed_part = f', "speed": {c["speed"]:g}' if c["speed"] != 1 else ""
+    return (
+        f'video clip {k + 1} plays speech ("{snippet}") and is not muted, so the alternative\'s sound replaces the '
+        f"spoken line in this audition. To keep the spoken line under the alternative picture, add an audio track with "
+        f'"source": {json.dumps(c["source"])}, "start": {round(s, 3):g}, "in": {round(a, 3):g}, '
+        f'"end": {round(e, 3):g}{speed_part}, "role": "voice" and set "mute": true on video clip {k + 1}.'
+    )
+
+
+def _audition_lines(aud: dict) -> list[str]:
+    k1 = aud["clip"]
+    nw = aud["neighbour_window"]
+    fps = Fraction(aud["fps"])
+    pinned_top = aud.get("pinned_top") or {}
+    pin_note = ""
+    if pinned_top:
+        kv = ", ".join(f'{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}' for k, v in pinned_top.items())
+        pin_note = f" and set {kv} on the timeline"
+    lines = [
+        f"Auditioning video clip {k1}: playing its alternative ({aud['alternative']}) in place of {aud['original']}. "
+        f"Neighbour preview window: preview_frames [{nw[0]}, {nw[1]}] ({float(nw[0] / fps):.2f}-{float(nw[1] / fps):.2f} s).",
+        f'To keep this take, replace video clip {k1} (and remove "audition"{pin_note}) with: '
+        f"{json.dumps(aud['keep_clip'], ensure_ascii=False)}",
+    ]
+    if aud.get("speech_warning"):
+        lines.append(aud["speech_warning"])
+    for note in aud.get("dropped_splits") or []:
+        lines.append(note)
+    if aud.get("moved_cuts"):
+        lines.append(
+            f"snap moved {len(aud['moved_cuts'])} cut{'s' if len(aud['moved_cuts']) != 1 else ''} "
+            f"for this audition: {'; '.join(aud['moved_cuts'])}"
+        )
+    if aud.get("audio_changes"):
+        lines.append(f"audio placement changed with snap: {'; '.join(aud['audio_changes'])}")
+    return lines
+
+
+# Conservative SigLIP2 cosine threshold for flagging repeated timeline footage from cached keyframes:
+# moments.SAME_PICTURE is 0.92 for grouping similar search candidates; 0.94 avoids false flags across
+# distinct angles of the same scene while catching near-duplicate takes and repeated framing.
+REPEAT_VISUAL_COSINE = 0.94
+
+
+def _shots_in_range(idx, start: float, end: float) -> list[dict]:
+    if not idx or not idx.shots:
+        return []
+    return [sh for sh in idx.shots if sh["s"] < end - 1e-3 and sh["e"] > start + 1e-3]
+
+
+def story_notes(req: dict | None, n: dict, *, audition_clip: int | None = None) -> list[str]:
+    """Story outline coverage, advancing beat cuts, repeated footage and alternative summaries.
+    Returns nothing unless the timeline uses story, alternative or audition (strictly additive)."""
+    if not timeline.uses_story(req):
+        return []
+    raw_video = req.get("video") or []
+    video = n["video"]
+    if len(raw_video) != len(video):
+        return []
+
+    fps = timeline.rate(n)
+    lines: list[str] = []
+    indexes: dict[str, edit.Index | None] = {}
+    motions: dict[str, dict | None] = {}
+    visuals: dict[str, tuple[np.ndarray, dict] | None] = {}
+
+    def get_index(src: str):
+        if src not in indexes:
+            indexes[src] = index_of(src)
+        return indexes[src]
+
+    def get_motion(src: str):
+        if src not in motions:
+            idx = get_index(src)
+            if idx is None:
+                motions[src] = None
+            else:
+                from . import motion
+                motions[src] = motion._load(idx.dir / "motion.json")
+        return motions[src]
+
+    def get_visual(src: str):
+        if src not in visuals:
+            idx = get_index(src)
+            if idx is None:
+                visuals[src] = None
+            else:
+                from . import visual
+                visuals[src] = visual._load(idx.dir)
+        return visuals[src]
+
+    # 1. Story outline, beat coverage, outside-outline labels and advancing beat cuts.
+    raw_outline = [b.strip() for b in req["story"] if isinstance(b, str) and b.strip()] if isinstance(req.get("story"), list) else []
+    clip_stories = [
+        c["story"].strip() if isinstance(c, dict) and isinstance(c.get("story"), str) and c["story"].strip() else None
+        for c in raw_video
+    ]
+    if raw_outline:
+        positions: dict[str, list[int]] = {}
+        for idx_b, beat in enumerate(raw_outline):
+            positions.setdefault(beat.casefold(), []).append(idx_b)
+        beat_parts = []
+        missing_beats = []
+        for beat in raw_outline:
+            key = beat.casefold()
+            covered = [k + 1 for k, s in enumerate(clip_stories) if s and s.casefold() == key]
+            if not covered:
+                beat_parts.append(f'"{beat}" (no clip)')
+                missing_beats.append(beat)
+            elif len(covered) == 1:
+                beat_parts.append(f'"{beat}" (clip {covered[0]})')
+            else:
+                beat_parts.append(f'"{beat}" (clips {", ".join(map(str, covered))})')
+        lines.append("story outline: " + "; ".join(beat_parts))
+        if missing_beats:
+            shown = ", ".join(f'"{b}"' for b in missing_beats)
+            verb = "no clip covers this beat" if len(missing_beats) == 1 else "no clips cover these beats"
+            lines.append(f"story missing beats: {shown} ({verb})")
+        outside = [(k + 1, s) for k, s in enumerate(clip_stories) if s and s.casefold() not in positions]
+        if outside:
+            lines.append("story labels outside outline: " + "; ".join(f'clip {k} ("{s}")' for k, s in outside))
+
+        def motion_clue(clip_idx: int, cut_t: float) -> str | None:
+            c = video[clip_idx]
+            if c["kind"] != "clip":
+                return None
+            m = get_motion(c["source"])
+            if not m or not m.get("peaks"):
+                return None
+            c_start = float(c["start"] / fps)
+            hits = []
+            for p in m["peaks"]:
+                pt = p.get("t")
+                if pt is not None and c["in"] - 1e-6 <= pt <= c["out"] + 1e-6:
+                    out_t = c_start + ((c["out"] - pt) if c["reverse"] else (pt - c["in"])) / c["speed"]
+                    delta = out_t - cut_t
+                    hits.append((abs(delta), float(p.get("a", 0.0)), out_t, delta))
+            if not hits:
+                return None
+            near = [h for h in hits if h[0] <= 2.0]
+            _, _, out_t, delta = max(near or hits, key=lambda h: h[1])
+            if delta < -0.005:
+                when = f"{abs(delta):.2f} s before cut"
+            elif delta > 0.005:
+                when = f"{abs(delta):.2f} s after cut"
+            else:
+                when = "at cut"
+            return f"clip {clip_idx + 1} action peak at {out_t:.2f} s, {when}"
+
+        for k in range(len(video) - 1):
+            sa, sb = clip_stories[k], clip_stories[k + 1]
+            if not (sa and sb) or sa.casefold() == sb.casefold():
+                continue
+            pa_list, pb_list = positions.get(sa.casefold()), positions.get(sb.casefold())
+            if not (pa_list and pb_list) or not any(pb > pa for pa in pa_list for pb in pb_list):
+                continue
+            nxt = video[k + 1]
+            cut_f = nxt["start"] + (nxt["transition"]["frames"] / 2 if nxt["transition"] else 0)
+            cut_t = float(cut_f / fps)
+            clues = [c for c in (motion_clue(k, cut_t), motion_clue(k + 1, cut_t)) if c]
+            clue_part = f" ({'; '.join(clues)})" if clues else ""
+            lines.append(
+                f'story beat cut: clips {k + 1}->{k + 2} ("{sa}" -> "{sb}") at {cut_t:.2f} s{clue_part}; '
+                "check action and consequence with frames"
+            )
+    elif any(clip_stories):
+        labelled = [f'clip {k + 1} ("{s}")' for k, s in enumerate(clip_stories) if s]
+        lines.append("story labels: " + "; ".join(labelled))
+
+    # 2. Repeated footage: (a) overlapping source ranges, (b) same index shot (non-adjacent), (c) cached SigLIP keyframes.
+    clip_shots: list[list[dict]] = []
+    clip_vis: list[tuple[np.ndarray, list[float]] | None] = []
+    for c in video:
+        if c["kind"] != "clip":
+            clip_shots.append([])
+            clip_vis.append(None)
+            continue
+        idx = get_index(c["source"])
+        clip_shots.append(_shots_in_range(idx, c["in"], c["out"]))
+        vis = get_visual(c["source"])
+        if vis is not None:
+            vecs, rec = vis
+            rows, times = [], []
+            for row_i, (_, t) in enumerate(rec.get("keyframes") or ()):
+                if c["in"] - 1e-6 <= t <= c["out"] + 1e-6:
+                    rows.append(row_i)
+                    times.append(float(t))
+            if rows:
+                sub = vecs[rows].astype(np.float32)
+                norms = np.linalg.norm(sub, axis=1, keepdims=True)
+                ok = (norms[:, 0] > 1e-6)
+                if np.any(ok):
+                    sub = sub[ok] / norms[ok]
+                    times = [t for t, keep in zip(times, ok) if keep]
+                    clip_vis.append((sub, times))
+                else:
+                    clip_vis.append(None)
+            else:
+                clip_vis.append(None)
+        else:
+            clip_vis.append(None)
+
+    seamless_set = timeline.seamless(n)
+    for i in range(len(video)):
+        ci = video[i]
+        for j in range(i + 1, len(video)):
+            cj = video[j]
+            if ci["kind"] == cj["kind"] and ci["kind"] in ("clip", "sequence") and ci["source"] == cj["source"]:
+                ov_a, ov_b = max(ci["in"], cj["in"]), min(ci["out"], cj["out"])
+                if ov_b - ov_a > 1e-3:
+                    lines.append(
+                        f"repeated footage: clips {i + 1} and {j + 1} overlap in {Path(ci['source']).name} "
+                        f"({ov_a:.2f}-{ov_b:.2f} s)"
+                    )
+                    continue
+            if j > i + 1 and ci["kind"] == cj["kind"] == "clip" and ci["source"] == cj["source"]:
+                j_ids = {sh["i"] for sh in clip_shots[j]}
+                shared = next((sh for sh in clip_shots[i] if sh["i"] in j_ids), None)
+                if shared is not None:
+                    lines.append(
+                        f"repeated footage: clips {i + 1} and {j + 1} both come from shot {shared['i']} of "
+                        f"{Path(ci['source']).name} ({shared['s']:.2f}-{shared['e']:.2f} s)"
+                    )
+                    continue
+            if ci["kind"] == cj["kind"] == "clip" and clip_vis[i] is not None and clip_vis[j] is not None:
+                j_ids = {sh["i"] for sh in clip_shots[j]}
+                same_adj_shot = (
+                    j == i + 1 and ci["source"] == cj["source"]
+                    and (j in seamless_set or any(sh["i"] in j_ids for sh in clip_shots[i]))
+                )
+                if not same_adj_shot:
+                    vi, ti = clip_vis[i]
+                    vj, tj = clip_vis[j]
+                    sims = vi @ vj.T
+                    best = int(np.argmax(sims))
+                    bi, bj = divmod(best, sims.shape[1])
+                    score = float(sims[bi, bj])
+                    if score >= REPEAT_VISUAL_COSINE:
+                        lines.append(
+                            f"repeated footage: clips {i + 1} and {j + 1} have very similar keyframes "
+                            f"(SigLIP cosine {score:.2f}, {Path(ci['source']).name} at {ti[bi]:.2f} s and "
+                            f"{Path(cj['source']).name} at {tj[bj]:.2f} s)"
+                        )
+
+    # 3. Alternatives: fit/shortfall/handles and neighbour preview window.
+    probed: dict = {}
+    for k, raw_c in enumerate(raw_video):
+        if k == audition_clip or not isinstance(raw_c, dict) or raw_c.get("alternative") is None:
+            continue
+        info = timeline.alternative_info(raw_c, n, k, probed=probed)
+        nw, ns = info["neighbour_frames"], info["neighbour_s"]
+        blur_note = ", includes following blurred title" if info["blur_after"] else ""
+        preview_part = f"neighbour preview preview_frames: [{nw[0]}, {nw[1]}] ({ns[0]:.2f}-{ns[1]:.2f} s{blur_note})"
+        if info["missing"]:
+            status = "source file missing"
+        elif info["fits"]:
+            status = f"fits {info['slot_duration']:.2f} s slot"
+        elif info.get("reason"):
+            status = info["reason"]
+        elif info["shortfall"] and info["shortfall"] > 0:
+            h = info["handles"]
+            speed = info.get("speed") or 1.0
+            need_part = f"; needs {info['shortfall'] * speed:.2f} s more source at {speed:g}x" if speed != 1.0 else ""
+            handle_part = f"; source handles: {h[0]:.2f} s before in, {h[1]:.2f} s after out" if h is not None else ""
+            dur_part = f"{info['duration']:.2f} s" if info["duration"] is not None else "unknown length"
+            status = f"short by {info['shortfall']:.2f} s for {info['slot_duration']:.2f} s slot ({dur_part}{need_part}{handle_part})"
+        else:
+            status = f"out of range for {info['slot_duration']:.2f} s slot"
+        lines.append(f"video clip {k + 1} alternative ({info['label']}): {status}; {preview_part}")
+    return lines
+
+
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=()) -> dict:
@@ -1747,7 +2332,30 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     rendered says how to look at part of it first."""
     began = time.monotonic()
     tl, applied = _defaults(tl, use_defaults)
-    n = timeline.normalize(tl)
+    audition_info = None
+    if isinstance(tl, dict) and tl.get("audition") is not None:
+        if not isinstance(tl.get("video"), list) or not tl.get("video"):
+            raise ValueError('the timeline needs "video": a list with at least one clip')
+        clip_num = timeline._validate_audition(tl["audition"], tl["video"])
+        plan = timeline.audition_plan(tl, clip_num - 1, strict_snap=False, allow_slot_sound_change=True)
+        tl = plan["request"]
+        n = plan["after"]
+        audition_info = {
+            "clip": clip_num,
+            "fps": n["fps"],
+            "original": timeline.name_of(plan["before"]["video"][clip_num - 1]),
+            "alternative": timeline.name_of(n["video"][clip_num - 1]),
+            "keep_clip": tl["video"][clip_num - 1],
+            "pinned_top": plan["pinned_top"],
+            "neighbour_window": plan["neighbour_window"],
+            "change_window": plan["change_window"],
+            "moved_cuts": plan["moved_cuts"],
+            "audio_changes": plan["audio_changes"],
+            "dropped_splits": plan["dropped_splits"],
+            "speech_warning": _audition_speech_warning(plan["before"], clip_num - 1),
+        }
+    else:
+        n = timeline.normalize(tl)
     timeline.check_fonts(n)
     out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
@@ -1763,6 +2371,10 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             raise ValueError("a range preview needs a new output file")
         result = {"output": str(out), "preview_frames": [first, end], "fps": n["fps"], "dry_run": dry_run,
                   "duration": float((end - first) / timeline.rate(n))}
+        if audition_info is not None:
+            result["audition"] = audition_info
+        if shots := records.status(n):
+            result["shots"] = shots
         if not dry_run:
             speech = speech_of(n, require_word_times=n["captions"] is not False)
             _preview_spellings(speech, fixes)
@@ -1802,8 +2414,13 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(drawn),
-              "clipped": clipped, "widened": widened(n), "notes": notes, "applied": applied, "described": timeline.describe(n),
+              "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
+              "described": timeline.describe(n),
               "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
+    if story := story_notes(tl, n, audition_clip=(audition_info["clip"] - 1 if audition_info else None)):
+        result["story"] = story
+    if audition_info is not None:
+        result["audition"] = audition_info
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
     grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True, cancel=cancel)[0]
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
@@ -1815,8 +2432,10 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             prev = json.loads(record_path(out).read_text())
         except (OSError, ValueError):
             prev = None
+    if shots := records.status(n, prev=prev, check_prev_identity=dry_run):
+        result["shots"] = shots
     if prev and prev.get("layout"):  # the last render to this file, by a framx that keeps its layout
-        ranges = changed_ranges(prev, layout, n["frames"])
+        ranges = changed_ranges(prev, layout, n["frames"], timeline_now=n)
         result["changed"] = {"frames": _bounds(ranges), "ranges": ranges, "of": n["frames"], "fps": n["fps"],
                              "took": prev["took"]}
     elif dry_run and not prev and n["duration"] >= LONG:  # its first full render is still to come
@@ -1916,7 +2535,11 @@ def report(r: dict) -> str:
     if "preview_frames" in r:
         first, end = r["preview_frames"]
         where = "dry run" if r["dry_run"] else f"{r['output']} ({r['mix']})"
-        return f"Range preview [{first}, {end}) at {r['fps']} fps, {r['duration']:.3f} s: {where}"
+        lines = [f"Range preview [{first}, {end}) at {r['fps']} fps, {r['duration']:.3f} s: {where}"]
+        if r.get("audition"):
+            lines += _audition_lines(r["audition"])
+        lines += records.shot_lines(r.get("shots"))
+        return "\n".join(lines)
     n = r["timeline"]
     if r["dry_run"]:
         lines = ["not rendered (dry run). It would play:", r["described"]]
@@ -1939,12 +2562,15 @@ def report(r: dict) -> str:
                          + (f", {s['held_back']:.1f} dB short of the target so the peaks do not distort" if s["held_back"] > 0.5 else "")
                          + (f", music ducked for {s['ducked']:.1f} s" if s["ducked"] else ""))
             for a, t in zip(n["audio"], s["tracks"]):
-                if a["under"] is not None and t["under"] is None and a["role"] != "voice":
+                if a["under"] is not None and t["under"] is None and a["role"] != "voice" and not a.get("lost"):
                     lines.append(f"{Path(a['source']).name}: the clips are silent, so there are no voices to sit under "
                                  "and it keeps its own level")
     if r.get("changed"):
         lines.insert(2, changed_line(r["changed"]))
-    lines += (r.get("widened") or []) + (r.get("notes") or [])
+    lines += ((r.get("widened") or []) + (r.get("camera") or []) + (r.get("story") or [])
+              + records.shot_lines(r.get("shots")) + (r.get("notes") or []))
+    if r.get("audition"):
+        lines += _audition_lines(r["audition"])
     if r.get("replaced"):
         lines.append(f"this replaced a version with changes made outside framx ({'; '.join(r['replaced'])}), which are not "
                      "in this render: make them again and adopt it, or put them in the timeline")

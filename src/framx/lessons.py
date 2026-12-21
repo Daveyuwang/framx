@@ -33,7 +33,12 @@ KINDS = (  # (kind, how it reads, what a problem's text says)
 READS = {k: r for k, r, _ in KINDS} | {  # kinds only a finding carries, which no regex reads from its text
     "caption_listen": "caption words nobody has listened to again", "changed_after": "a render changed without adopt",
     "flash": "a few frames of another shot at a cut", "caption_under_buttons": "captions under a phone app's buttons",
-    "covers_captions": "a waveform or text over the captions"}
+    "covers_captions": "a waveform or text over the captions",
+    "cue_lost": "a pinned sound cue whose moment was cut out",
+    "shot_preview": "preview-stage shot frames in a delivery",
+    "shot_stale": "shot frames that changed on disk after the render",
+    "shot_source_changed": "shot project files changed after the take was rendered",
+    "shot_timing": "a linked shot whose approved timing moved or protected range was trimmed"}
 
 
 OLD = {k for k, _, _ in KINDS} | {"other"}  # the kinds framx 0.4 knows

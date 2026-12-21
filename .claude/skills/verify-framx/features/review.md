@@ -55,12 +55,22 @@ In a host that supports MCP Apps, `review` also returns a card ([`review-card.ht
 - `feedback` shows a review once. A second call says `no new review`, so capture the first.
 - Removing the only passage fails with "keep at least one clip".
 
+## Edit a visual cut
+
+1. Open a four-shot cut without speech or a conversation. Select shot two on V1. Check the thumbnail, filename, source range and speed in **Inspector**. Press **Play from here** on the thumbnail.
+2. Open **Clip actions** with Enter. Move the clip earlier, then later. Reopen the menu and choose **Remove clip**. Focus should land on **Restore**. Select another shot, check its number against V1 and restore the removed shot. Check Undo and Redo.
+3. Select the music track and verify **Sound** opens and the track is in view. Change volume and fade, save and reopen. Check both themes at 1440, 900 and 390px, including a long transition name.
+
 ## Review a proposed edit
 
-1. In Assistant open **Protect parts of the edit**, select **Keep the audio mix** and request two separated title changes. Test a saved clip and then a draft with an unsaved closing title.
+1. In **Assistant**, open **Protect**, select **Keep the audio mix** and request two separated title changes. Test a saved clip and then a draft with an unsaved closing title.
 2. With a planted level change, the first excerpt should contain the sustained audio violation. Check **Before** and **After**, **Next**, **Previous**, **Full video** and **Back to changes** by keyboard. On a comparable edit choose **Play A/B**. Confirm the same segment plays on both sides before advancing. Pick a topic and return to **All changes**. A deletion opens on **Before**. A missing common clock opens a full review.
 3. **Use this cut** stays disabled when protections fail or are uncertain. Open **Request a repair** and try a failed reply, then a repair that restores the original audio. The earlier attempt survives a failed reply. Successful repair starts again from the original.
 4. Choose **Keep my draft** and check Undo. Then accept a clean proposal, reopen the clip and check the movie, captions, words and history. A question needs only its answer. A suggested preference requires **Keep preference**.
+
+## Review a visual goal
+
+Type a question in **Assistant**, switch panels and return. The draft should survive and nothing should be sent. Lock the picture under **Protect**, ask whether the title spoils the reveal and check that the reply cites a timestamp with no save action. Unlock the picture. Use the same input for a direct edit and for a request to review the reveal and suggest a fix. Compare each proposal. Run `node tests/self_review_browser.cjs` and `node tests/brief_review_browser.cjs` for both entry points.
 
 ## Appearance and settings
 

@@ -436,7 +436,7 @@ async function brief(vid, isCurrent = () => true) {
   const reviewHint = h("span", { id: "first-review-hint", class: "hint" });
   const firstReview = h("input", { type: "checkbox", "aria-describedby": reviewHint.id, onchange: () => check() });
   const reviewOption = h("div", { class: "field first-review" },
-    h("label", { class: "inline" }, firstReview, "Self-review the first cut"), reviewHint);
+    h("label", { class: "inline" }, firstReview, "Review the first cut against my brief"), reviewHint);
   const start = h("button", { class: "primary", type: "submit" }, "Make the clip");
   const count = h("div", { class: "seg", role: "group", "aria-label": "How many clips" });
   const drawCount = () => {

@@ -9,13 +9,16 @@ from ..self_review.score import require
 from .ballots import outcomes
 from .delivery import audit
 from .films import HERE, setup
+from .run import review_mode
 from .score import RESULTS, group, recount
 
 STUDY = RESULTS / "canyon"
 CASES = read(HERE / "canyon.json")
 
 
+@review_mode("canyon", "brief")
 def check(root, data):
+    """Recheck the 0.9.2 title safeguard without later alternatives."""
     setup(root)
     # Re-audit both methods that use local proposals. Neither may introduce a new inference or export.
     trials = {}

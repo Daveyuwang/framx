@@ -24,6 +24,23 @@ framx review clip.mp4
 
 Read the check’s findings, correct the source words or edit, and render again if needed. For several files, music, transitions or graphics, use `framx timeline`. [Build a timeline](timelines.md)
 
+## Find the part worth cutting
+
+Ordinary `search` lists the sentences and shots that match a query. With `ranges` 1 to 3 (`--ranges N`), it returns instead up to that many distinct source ranges worth cutting, best first, and one contact sheet. Use ranges when you know what you want to show, such as an action, a reaction or a short line, and need its in and out points. Use ordinary search to read the matching passages with their context, as when you plan a longer cut of speech.
+
+```bash
+framx search trip.mp4 "the raft drops into the rapid" --ranges 3 --out sheets
+framx search footage/ "a quiet harbour" --ranges 2 --hold --json
+```
+
+Each candidate gives its source range and what found it, its decisive time (the moment that best shows the query) and what chose it, and the footage left before and after it in its shot. It also describes the camera, the action and the speech inside the range, and ends with up to two similar takes and a clip to paste into a timeline. The sheet has one row per candidate with its opening, decisive and ending pictures. The CLI saves the sheet as `<video>-ranges.jpg`, or `<folder>-ranges.jpg` for a folder, in the current folder or in `--out`, and `--json` prints the candidates as data. Both options go with `--ranges`.
+
+A sentence that matches sets its own range: the whole sentence when it fits in 10 s, otherwise the words that matched, opening and ending in the pauses around them. For other matches, the range follows the action in the shot from where it rises to where it settles, with 0.7 s on each side, 2 to 10 s long. An edge that would cut into a word moves into a pause, and ranges in one file never overlap. `hold` (`--hold`) instead takes the steadiest 3 to 6 s of each shot that matches, for a quiet picture under narration or a title.
+
+The optional `visual` extra adds a picture model, which finds the shots that look like the query. For a match that no sentence found, it also scores two pictures a second around the match, so the decisive time becomes the picture that looks most like the query during the strongest action. A candidate that only the picture model found is marked a weak match when it scores under 0.10 or under half of the best candidate's score. Without the extra, a query that matches no word, label or text on screen finds nothing in a folder, and one video offers its strongest action instead.
+
+The decisive time is a clue: check its picture on the sheet, or larger with `frames`, before you cut. The times are good to about 0.1 s. A range stays clear of hard cuts the index missed but can cross a dissolve or a fade. A camera moving forward or back reads as a zoom, and labels belong to a whole shot. `framx skill --ref moments` shows how to check, choose and trim a candidate.
+
 ## Create material from a description
 
 Run `framx creative-tools "a photorealistic Paris street"` for a short list of tools and references. `framx doctor --creative --json` includes the full optional inventory. Missing creative tools do not affect the ordinary doctor verdict. Set `FRAMX_BLENDER` or `FRAMX_HYTHON` to a specific executable to override discovery. The report distinguishes a missing or blocked executable, an available path and an unverified module or resource. Verify the selected interpreter, licence and cost before use. Discovery does not launch Blender or Houdini or fetch remote material.
@@ -79,6 +96,15 @@ Both modes use your selected `codex` or `claude` model and effort. Supply up to 
 - **`--goal`** sends a specific direction, shot and title details and up to 12 frames. A second session can compare up to six pairs of frames in random order. Both calls share a 90-second inference budget.
 
 A named title can change size, position, fade or hold time. The reviewer leaves an unboxed title with deliberate timing alone when the only gain would be larger type. A narrow crop can shift to keep the action in view. Review copies with titles may be larger because framx reserves more bits for picture detail. Compare the whole movie before adopting a change.
+
+An [experiment on one or two shots](../eval/results/0.9.3/README.md) adds title trims, wider framing and earlier cuts when the usual search finds nothing. It increased review time and produced the same final cuts in the pilot. It stays off unless you set `FRAMX_REVIEW_ALTERNATIVES=1` for that command.
+
+The separate [camera experiment](../eval/results/0.9.3/camera/README.md) can start a pan or tilt from a tighter crop while keeping the ending fixed. It runs on a single 3 to 10 second shot without text when the original brief names the direction and the footage moves that way. It stays off by default. To try it, use the original brief for your own clip.
+
+```bash
+FRAMX_REVIEW_ALTERNATIVES=camera framx self-review clip.mp4 --agent codex \
+  --brief "Pan right from the ravine to the bright ridge." --out option.mp4 --json
+```
 
 | Result | What to do |
 | --- | --- |
@@ -154,7 +180,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `media` | `media` | File type, duration, dimensions, frame rate and index status, or a folder’s media files. |
 | `index_video` | `index` | Cached word times, quiet cut points, tagged shots, each shot's measurements and, with the optional `visual` extra, the shots' picture vectors for `search`. `index_video` returns once the words and tagged shots are ready. The measurements and vectors follow; `shots` and `search` wait for them, and `framx index` exits once they are done. Use `--no-speech` for B-roll or `--language` to override detection. |
 | `transcript` | `transcript` | Sentences or words with source times, pauses and shot changes. Uncertain words are marked `(?)`. |
-| `search` | `search` | Matching passages, shot labels and text visible on screen. With the optional `visual` extra, also the shots that look like a description in English or Chinese, each at its closest frame. Given a folder, it searches every indexed video in it and ranks those shots across them in one list. |
+| `search` | `search` | Matching passages, shot labels and text visible on screen. With the optional `visual` extra, also the shots that look like a description in English or Chinese, each at its closest frame. Given a folder, it searches every indexed video in it and ranks those shots across them in one list. With `ranges` 1 to 3 (`--ranges N`), it returns instead up to that many [source ranges worth cutting](#find-the-part-worth-cutting) and one contact sheet, and with `hold` (`--hold`) the steadiest stretch of each shot that matches. |
 | `shots` | `shots` | Labeled contact sheets, by shot or at regular intervals. For an indexed video, the shot list gives each shot's camera shake and pan, and sharpness or exposure that stands out among its shots. |
 | `frames` | `frames` | Pictures at selected times, including from a rendered clip. `region` (`--region X Y W H`) shows only that part of the picture, given in the fractions of an overlay `box` and never wider than its own pixels, so small text reads at up to full resolution without a large picture. `grid` (`--grid`) labels a line every 0.1 of the width and height, in the fractions `box`, `position` and `focus` use, and on a region keeps the whole picture's fractions. `instagram-reels` also outlines Meta's safe zone for Reels ads; on a region, the result says whether the region lies inside, outside or across the edge of the zone, with its bounds. `framx frames --region` adds the region to each file name, such as `clip-12.00-region-0.25-0.1-0.5-0.5.jpg`. In place of a picture identical to an earlier one in the same call, the MCP tool returns a line that names the earlier time. |
 | `music` | `music` | Tempo, beats, bars, repeated sections and ending. Supply a target length for a phrase-aligned arrangement. |

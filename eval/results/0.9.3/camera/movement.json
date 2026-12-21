@@ -1,0 +1,20 @@
+{
+  "m07": {
+    "previous": {
+      "movie": "fc29d8a58bf8e8593600f49fe06428552764356fab6e3e0c0940dfb497478e70",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0198,
+      "shake": 0.00046,
+      "sharpness": 150.2
+    },
+    "brief": {
+      "movie": "95c5885c0e9c7b20a64aa624afe041577c4e20a29a9b859f2fdec755643e91f7",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0365,
+      "shake": 0.00033,
+      "sharpness": 148.9
+    }
+  }
+}

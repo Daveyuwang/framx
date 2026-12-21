@@ -45,8 +45,8 @@ Choose **Review** in the library or open a [review card in chat][card]. Click th
 <img src="https://raw.githubusercontent.com/Daveyuwang/framx/main/docs/review-card.png" width="638" alt="Paris after rain in the local review card, paused at 3.3 seconds with checks passed.">
 
 - **Check the render.** Play a flagged moment in **Checks**. Click a word in the transcript to correct a caption or adjust the cut.
-- **Review a first cut.** For a short visual edit, select [Self-review the first cut][self-review]. Your chosen agent can compare sampled frames against the original brief. Watch both versions before deciding what to keep.
-- **Protect the mix.** To reframe a shot without changing the sound, select **Assistant → Protect parts of the edit → Keep the audio mix**. Compare [Before and After][revisions]. If framx can’t verify the mix, it blocks acceptance.
+- **Review a first cut.** For a short visual edit, select [Review the first cut against my brief][self-review]. Your chosen agent can compare sampled frames against the original brief. Watch both versions before deciding what to keep.
+- **Protect the mix.** To reframe a shot without changing the sound, select **Assistant → Protect → Keep the audio mix**. Compare [Before and After][revisions]. If framx can’t verify the mix, it blocks acceptance.
 - **Reuse an edit.** Your agent can learn from repeated changes. In [Memory][memory], see which reviews support a rule, pause it or edit its wording.
 
 ## What framx adds

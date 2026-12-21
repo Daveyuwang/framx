@@ -16,7 +16,9 @@ Tool usage logs can include paths, durations and result sizes. To disable new en
 
 Your agent’s provider can receive transcripts, frames or other tool results. Review [tool access](../agents/#access) and your provider’s data terms before working with private footage. Keep local editor links private because they can contain a session key.
 
-[Self-review](../review/#self-review) is off by default. The first-cut option can send your brief and one sheet of up to five moments from the original and up to two alternatives to the chosen agent. A new direction can send shot and title details and up to 12 frames, then up to six pairs for comparison. Neither mode attaches source files or audio. The app can reuse the first-cut decision for ten minutes in the same process.
+**Assistant** sends your request, timeline and available transcript to the selected agent. For [visual feedback or a suggested fix](../review/#self-review), Codex or Claude Code can receive up to 12 sampled frames. A proposed fix can also send shot and title details and up to six frame pairs for comparison. These checks take up to two extra calls. The frame checks attach no source files or audio.
+
+Automatic first-cut review is off by default. A check against your original brief can send the brief and one sheet of up to five moments from the original and up to two alternatives. The app can reuse that decision for ten minutes in the same process.
 
 [Video Prompts](../create/#prompts) searches on this Mac. Opening a source link takes you to GitHub. **Copy prompt** writes a draft to your clipboard. Starting a run sends the description you entered to the agent and saves it in local history. Previewed ideas stay out of that request unless you put them in the description. A search requested through a chat client is visible to that client.
 

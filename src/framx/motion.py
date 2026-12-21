@@ -64,11 +64,11 @@ class HardwareFailed(Exception):
     """The hardware decode stopped or logged a decoding error, so none of its frames are used."""
 
 
-def analysis_rate(fps: float | None) -> Fraction:
+def analysis_rate(fps: float | None, top: int = MAX_RATE) -> Fraction:
     """The rate frames are analysed at: the source's own, divided by the smallest whole number that brings it to
-    MAX_RATE or under."""
-    full = Fraction(exact_rate(fps or MAX_RATE))
-    return full / math.ceil(full / MAX_RATE - Fraction(1, 100))
+    top (MAX_RATE) or under."""
+    full = Fraction(exact_rate(fps or top))
+    return full / max(1, math.ceil(full / top - Fraction(1, 100)))
 
 
 def _size(info: dict, width: int) -> tuple[int, int]:
@@ -99,6 +99,17 @@ def _flow(f: np.ndarray) -> tuple[float, float, float]:
     m = cv2.magnitude(fx - gx, fy - gy).ravel()
     top = int(0.9 * (m.size - 1))
     return gx, gy, float(np.partition(m, top)[top])
+
+
+def _step(dis, ref: np.ndarray, y: np.ndarray, span: int, r: float, w: int):
+    """The motion from the last distinct frame ref to frame y, span frames later, spread evenly over the frame
+    intervals between them: (action in frame widths per second, vx and vy in frame widths per frame, the flow field),
+    or None when y repeats ref."""
+    if cv2.norm(y, ref, cv2.NORM_L1) / y.size < REPEAT:
+        return None
+    f = dis.calc(ref, y, None)
+    gx, gy, a = _flow(f)
+    return a / span * r / w, gx / span / w, gy / span / w, f
 
 
 def peaks(values) -> list[tuple[float, float]]:
@@ -137,10 +148,15 @@ def _lowpass(x: np.ndarray, sigma: float) -> np.ndarray:
 def camera(vx, vy, rate: float) -> tuple[float, float]:
     """A shot's pan speed (frame widths per second) and shake (frame widths, RMS) from its frame-to-frame global
     motion in frame widths: the path they add up to, split at SLOW."""
+    return _camera(vx, vy, rate)[:2]
+
+
+def _camera(vx, vy, rate: float) -> tuple[float, float, np.ndarray]:
+    """camera's pan speed and shake, and the smoothed path they come from."""
     path = np.cumsum(np.array([[0.0, *vx], [0.0, *vy]]), axis=1)
     smooth = _lowpass(path, SIGMA * rate)
     shake = float(np.sqrt(np.mean(np.sum((path - smooth) ** 2, axis=0))))
-    return float(np.median(np.hypot(*np.diff(smooth, axis=1)))) * rate, shake
+    return float(np.median(np.hypot(*np.diff(smooth, axis=1)))) * rate, shake, smooth
 
 
 def _decode(src, info: dict, rate: Fraction, size, sharp_size, accel: list[str], cancel):
@@ -235,11 +251,10 @@ def _measure(src, info: dict, shots: list[dict], accel: list[str], cancel, repor
                 if k:
                     act[-1] = vx[-1] = vy[-1] = math.nan
                 ref, at = y, k
-            elif cv2.norm(y, ref, cv2.NORM_L1) / y.size >= REPEAT:
-                gx, gy, a = _flow(dis.calc(ref, y, None))
+            elif (got := _step(dis, ref, y, k - at, r, w)) is not None:
                 span = k - at
-                act[at:k] = [a / span * r / w] * span  # frame widths per second
-                vx[at:k], vy[at:k] = [gx / span / w] * span, [gy / span / w] * span  # frame widths per frame
+                act[at:k] = [got[0]] * span  # frame widths per second
+                vx[at:k], vy[at:k] = [got[1]] * span, [got[2]] * span  # frame widths per frame
                 ref, at = y, k
             k += 1
             if report and k % every == 0:
@@ -315,6 +330,137 @@ def ensure(src, info: dict, folder: Path, shots: list[dict], cancel=None, report
 def of(idx, cancel=None, report=None) -> dict | None:
     """The measurements of an indexed video (an edit.Index)."""
     return ensure(idx.source, idx.meta, idx.dir, idx.shots, cancel, report)
+
+
+RANGE_RATE = 15  # analysis frames per second at most for a range measured when search asks for one
+DIRECTED = 0.7   # share of a range the camera must move one way along an axis, or zoom one way, for that to be its move
+ZOOM = 0.03      # how much the picture must grow or shrink over a range for the camera to zoom
+# A hard cut between two frames of a range, which the index can miss: their thumbnails, THUMB pixels wide so that the
+# motion inside a shot evens out, differ by CUT grey levels (0 to 255) on average or more, CUT_RATIO times the median
+# difference of the frame pairs within a second around them, and ALONE times the pairs just before and after; and the
+# picture does not come back within three frames, as after a flash.
+THUMB, CUT, CUT_RATIO, ALONE = 32, 10.0, 5.0, 3.0
+
+
+def range_motion(src, info: dict, a: float, b: float, cancel=None) -> dict | None:
+    """Motion inside [a, b] of a video, from a decode of that range alone, at the source's rate divided by a whole
+    number to reach RANGE_RATE or less (motion.json stays as it is): for each frame interval its action (frame widths
+    per second) and global motion vx, vy (frame widths per frame) as measure finds them, and its zoom (the log of how
+    much the picture grows, from the similarity most of the flow follows); and the hard cuts in the range, each as the
+    time of the first frame after it. An interval across a cut has no motion. Frame k shows start + k / rate; interval
+    k runs from frame k to k + 1. None for a file without a picture, or one too small for optical flow."""
+    if not info.get("width") or b <= a:
+        return None
+    w, h = _size(info, WIDTH)
+    if min(w, h) < 16:
+        return None
+    rate = analysis_rate(info.get("fps"), RANGE_RATE)
+    r, frame = float(rate), w * h * 3 // 2
+    graph = f"fps={rate},scale={w}:{h}:flags=area:out_range=tv{sdr(info.get('hdr'))},format=yuv420p"
+    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+    grid = np.stack(np.meshgrid(np.arange(4, w, 8), np.arange(4, h, 8)), axis=-1).reshape(-1, 2)
+    small = (THUMB, max(2, round(THUMB * h / w)))
+    act, vx, vy, zoom, thumbs, steps = [], [], [], [], [], []
+    ref, at, k = None, 0, 0
+    with tempfile.TemporaryFile() as errors:
+        proc = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(src),
+                                 "-map", "0:v:0", "-vf", graph, "-f", "rawvideo", "pipe:1"],
+                                stdout=subprocess.PIPE, stderr=errors, start_new_session=True)
+        try:
+            while len(buf := proc.stdout.read(frame)) == frame:
+                check_cancel(cancel)
+                y = np.frombuffer(buf, np.uint8, w * h).reshape(h, w)
+                thumbs.append(cv2.resize(y, small, interpolation=cv2.INTER_AREA).astype(np.float32))
+                if k:  # until a distinct frame shows how far things moved
+                    act.append(0.0), vx.append(0.0), vy.append(0.0), zoom.append(0.0)
+                if not k:
+                    ref, at = y, k
+                elif (got := _step(dis, ref, y, k - at, r, w)) is not None:
+                    span = k - at
+                    act[at:k], vx[at:k], vy[at:k] = [got[0]] * span, [got[1]] * span, [got[2]] * span
+                    zoom[at:k] = [_zoom(got[3], grid) / span] * span
+                    steps.append((at, k))
+                    ref, at = y, k
+                k += 1
+        except BaseException:
+            proc.kill()
+            raise
+        finally:
+            proc.stdout.close()
+            proc.wait()
+        if not k:
+            errors.seek(0)
+            log = errors.read().decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"ffmpeg could not decode the picture of {Path(src).name} from {a:.2f} to {b:.2f} s"
+                               + (f": {log[-300:]}" if log else ""))
+    cuts = _cuts(thumbs, r)
+    for s, e in steps:  # the motion measured across a cut is the cut's
+        if any(s <= j < e for j in cuts):
+            act[s:e] = vx[s:e] = vy[s:e] = zoom[s:e] = [0.0] * (e - s)
+    return {"start": a, "rate": r, "frames": k, "size": [w, h], "action": act, "vx": vx, "vy": vy, "zoom": zoom,
+            "cuts": [round(a + (j + 1) / r, 3) for j in cuts]}
+
+
+def _zoom(f: np.ndarray, grid: np.ndarray) -> float:
+    """How much the picture grows between the two frames of a flow field, as a log: the scale of the similarity (a
+    shift, turn and scale) that most of the field follows, fitted by RANSAC to one point every 8 pixels; 0 when under
+    half of the field follows one, as on water or in a crowd."""
+    moved = grid + f[grid[:, 1], grid[:, 0]]
+    m, inliers = cv2.estimateAffinePartial2D(grid.astype(np.float32), moved.astype(np.float32), method=cv2.RANSAC,
+                                             ransacReprojThreshold=1.0, maxIters=100, confidence=0.95)
+    if m is None or inliers.mean() < 0.5:
+        return 0.0
+    return math.log(math.hypot(m[0, 0], m[1, 0]))
+
+
+def _cuts(thumbs: list[np.ndarray], r: float) -> list[int]:
+    """The frame intervals of a range that are hard cuts (k for the one from frame k to k + 1), from its thumbnails."""
+    if len(thumbs) < 2:
+        return []
+    t = np.stack(thumbs)
+    d = np.abs(np.diff(t, axis=0)).mean(axis=(1, 2))
+    around, found = max(1, round(r)), []
+    for k, x in enumerate(d):
+        near = np.concatenate([d[max(0, k - around):k], d[k + 1:k + 1 + around]])
+        side = max((d[j] for j in (k - 1, k + 1) if 0 <= j < len(d)), default=0.0)
+        if x < CUT or x < CUT_RATIO * max(float(np.median(near)) if len(near) else 0.0, 0.5) or x < ALONE * side:
+            continue
+        back = [np.abs(t[k] - t[j]).mean() for j in (k + 2, k + 3) if j < len(t)]
+        back += [np.abs(t[k + 1] - t[j]).mean() for j in (k - 1, k - 2) if j >= 0]
+        if min(back, default=x) >= x / 2:
+            found.append(k)
+    return found
+
+
+def range_camera(m: dict, a: float, b: float) -> dict:
+    """The camera over [a, b] of a range_motion: pan speed (frame widths per second) and shake (frame widths, RMS) as
+    camera finds them; its moves: for each axis it moves along at PAN or faster, one way for DIRECTED of the time or
+    more, (direction, speed), the direction "left", "right", "up" or "down" and the speed in frame widths (left and
+    right) or heights (up and down) per second; [] for a camera that does not pan or tilt, and None where it moves
+    without a steady direction or [a, b] is too short to tell (under STEADY); and its zoom: how many times larger the
+    picture ends than it starts (0.83 when it shrinks), when that is ZOOM or more and DIRECTED of the change goes that
+    way, else None."""
+    r, t0 = m["rate"], m["start"]
+    lo, hi = max(0, math.ceil((a - t0) * r - 1e-6)), min(m["frames"] - 1, math.floor((b - t0) * r + 1e-6))
+    vx, vy = m["vx"][lo:hi], m["vy"][lo:hi]  # the intervals between the frames inside [a, b]
+    if len(vx) < max(3, STEADY * r):
+        return {"pan": None, "shake": None, "moves": None, "zoom": None}
+    pan, shake, smooth = _camera(vx, vy, r)
+    w, h = m["size"]
+    step = -np.diff(smooth, axis=1) * r  # the camera moves against the picture: frame widths per second
+    step[1] *= w / h  # up and down in frame heights per second
+    moves, moving = [], False
+    for along, words in zip(step, (("left", "right"), ("up", "down"))):
+        moving |= float(np.median(np.abs(along))) >= PAN
+        net = float(np.mean(along))
+        if abs(net) >= PAN and np.mean(np.sign(along) == np.sign(net)) >= DIRECTED:
+            moves.append((words[net > 0], round(abs(net), 4)))
+    z = m["zoom"][lo:hi]
+    grows = float(np.sum(z))
+    way = np.diff(_lowpass(np.cumsum([[0.0, *z]], axis=1), SIGMA * r)[0]) * math.copysign(1.0, grows)  # > 0: the net way
+    zooms = abs(grows) >= math.log(1 + ZOOM) and float(way[way > 0].sum()) >= DIRECTED * float(np.abs(way).sum())
+    return {"pan": round(pan, 4), "shake": round(shake, 5), "moves": moves if moves or not moving else None,
+            "zoom": round(math.exp(grows), 3) if zooms else None}
 
 
 def phrase(shot: dict, ranked: int) -> str:

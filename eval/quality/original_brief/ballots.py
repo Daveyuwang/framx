@@ -92,7 +92,7 @@ def judge(root, cases):
     records = collect(root, cases)
     paths = files(root, records, cases)
     queue = sorted({(name, key, a, b) for name, key, a, b, *_ in pairs(records, cases)})
-    attempts = 4 + sum("stats" in r for r in records["authors"].values())  # Calibration plus first edits.
+    attempts = 4 + sum(("stats" in r) + len(r.get("timeouts", [])) for r in records["authors"].values())
     attempts += sum("reused_from" not in c for r in records["trials"].values() for c in r.get("calls", []))
     ceiling = budget(records["inputs"]["split"])
     require(attempts + 2 * len(queue) <= ceiling, "Ballots would exceed the study budget")

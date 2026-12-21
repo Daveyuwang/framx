@@ -1,7 +1,9 @@
 import io
+import subprocess
 import threading
 from unittest import mock
 
+import numpy as np
 from PIL import Image
 
 from framx import media, render, review_frames, review_intent, review_preview, self_review, timeline
@@ -124,6 +126,42 @@ class Preview(IsolatedTestCase):
         self.assertGreater(adjusted.values[0], .5)
         self.assertEqual(adjusted.values[1:], (.5, 1, 1.08))
 
+    @mock.patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="camera")
+    def test_camera_pan_starts_farther_left_and_keeps_the_last_frame(self):
+        # Pan across a stationary, irregular field of landmarks.
+        texture = self.media_dir / "landmarks.png"
+        img = Image.fromarray(np.random.default_rng(35).integers(0, 256, (60, 160), dtype=np.uint8))
+        img.resize((960, 360)).save(texture)
+        path = self.media_dir / "pan.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-loop", "1", "-framerate", "30", "-i", str(texture),
+                        "-vf", "crop=640:360:2*n:0", "-frames:v", "150", "-pix_fmt", "yuv420p", str(path)], check=True)
+        self.tl.update(overlays=[])
+        self.tl["video"][0].update(source=str(path), zoom=[1.04, 1])
+        original, moved = self.preview("Pan slowly to the right across the field.")
+        frames = list(moved.pictures)
+        self.assertEqual((frames[0], frames[-1], len(frames)), (0, self.n["frames"] - 1, 5))
+        self.assertEqual(moved.option.values, (0, .5, 1.16, 1))
+        self.assertIn(0, moved.evidence)
+        self.assertLessEqual(max(moved.evidence), frames[2])
+        self.assertLess(np.abs(np.asarray(original.pictures[frames[-1]], float)
+                               - np.asarray(moved.pictures[frames[-1]])).mean(), 4)
+        self.check_export(moved)
+        self.assertEqual(len(self.preview("Pan left across the field.")), 1)
+        # On a narrow export the same focus change would move the ending.
+        self.tl.update(size="360x640")
+        self.assertEqual(len(self.preview("向右看。")), 1)
+
+    def test_camera_rejects_still_subject_motion_reversals_and_wrong_axis(self):
+        scene = Image.fromarray(np.random.default_rng(1).integers(0, 256, (256, 144), dtype=np.uint8))
+        up = [scene.crop((0, 4 * i, 144, 180 + 4 * i)) for i in reversed(range(17))]
+        self.assertTrue(review_preview._moving(up, 1, -1, self.cancel))
+        for pictures in (up[::-1], [up[0]] * 17, up[:9] + up[7::-1]):
+            self.assertFalse(review_preview._moving(pictures, 1, -1, self.cancel))
+        self.assertFalse(review_preview._moving(up, 0, 1, self.cancel))
+        self.tl.update(overlays=[])
+        with mock.patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="camera"):
+            self.assertEqual(len(self.preview("Pan right with the moving square.")), 1)
+
     def test_a_lower_title_only_moves_sideways_to_consistent_negative_space(self):
         from PIL import ImageDraw
 
@@ -156,6 +194,56 @@ class Preview(IsolatedTestCase):
         self.assertEqual(len(takes), 2)
         self.assertEqual(takes[1].option.target, "v2")
         self.check_export(takes[1])
+
+    @mock.patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="1")
+    def test_wider_alternatives_match_the_fractional_rate_export(self):
+        self.tl.update(overlays=[], size="360x640")
+        self.tl["video"][0].update(zoom=[1.16, 1])
+        for goal, move in (("Leave room around the action", "frame"), ("Show how tiny the square is", "fit")):
+            with self.subTest(goal=goal):
+                takes = self.preview(goal)
+                self.assertEqual(takes[1].option.move, move)
+                self.assertLessEqual(len(takes), 3)
+                self.assertLessEqual(len(takes[0].pictures), 5)
+                self.check_export(takes[1])
+
+    @mock.patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="1")
+    def test_a_shift_can_compete_with_widening_on_the_same_frames(self):
+        self.tl.update(overlays=[], size="360x640")
+        self.tl["video"][0].update(zoom=[1.16, 1])
+        shift = review_intent.Option("frame", "v1", (.47, .5, 1.16, 1))
+        with mock.patch.object(review_preview, "_recenter", return_value=[shift]) as recenter:
+            original, wide, moved = self.preview("Follow the action.")
+            recenter.assert_called_once()
+            self.assertEqual(wide.option.values, (.5, .5, 1, 1))
+            self.assertEqual(moved.option, shift)
+            for take in (wide, moved):
+                self.assertEqual(list(take.pictures), list(original.pictures))
+                self.check_export(take)
+            recenter.reset_mock()
+            self.assertEqual(len(self.preview("Keep the subject centered.")), 2)
+            recenter.assert_not_called()
+
+    @mock.patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="1")
+    def test_earlier_cut_shows_the_reveal_and_keeps_both_source_ranges(self):
+        shot = dict(self.tl["video"][0], zoom=[1.08, 1])
+        self.tl.update(overlays=[], video=[dict(shot, out=2.07), dict(shot, **{"in": 2.07})])
+        original, alternate = self.preview("Finish with the white square.")
+        self.assertEqual(alternate.option.move, "pace")
+        old_cut = self.n["video"][1]["start"]
+        new_cut = round(alternate.option.values[0] * timeline.rate(self.n))
+        self.assertLess(new_cut, old_cut)
+        self.assertTrue(any(new_cut <= f < old_cut for f in alternate.evidence))
+        self.assertEqual(list(original.pictures), list(alternate.pictures))
+        frames = list(original.pictures)
+        delta, _ = review_intent.apply(alternate.option, alternate.evidence[0], self_review.choices(self.n, frames),
+                                       frames, self.tl, self.n)
+        result = timeline.normalize({**self.tl, **delta})
+        self.assertEqual(result["frames"], self.n["frames"])
+        self.assertEqual(result["video"][1]["start"], new_cut)
+        for a, b in zip(self.n["video"], result["video"], strict=True):
+            self.assertEqual((a["in"], a["out"]), (b["in"], b["out"]))
+        self.check_export(alternate)
 
     def test_an_edge_crossing_vetoes_a_push_before_the_agent_or_renderer(self):
         # The same source as the zoom test, this time crossing the output edges.

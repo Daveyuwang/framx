@@ -898,7 +898,8 @@ def handler(app: App):
                     raise ValueError("Include the current draft's clips.")
                 agent = b.get("agent") or settings()["agent"]
                 proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent),
-                                              saved=saved, rules=b.get("rules"), visual=visual, original_brief=original)
+                                              saved=saved, rules=b.get("rules"), visual=visual, original_brief=original,
+                                              allow_visual_review=b.get("allow_visual_review") is True)
                 with app.lock:
                     app.proposals[proposal.run.id] = proposal
                     proposal.worker.start()

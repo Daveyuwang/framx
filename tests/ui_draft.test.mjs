@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  buildSaveBody, createDraft, createHistory, deriveTimeline, fieldHistory, findingTargets, highlighted,
-  isDirty, playbackTarget, pushHistory, redoHistory, restyle, setHighlight, undoHistory,
+  alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow,
+  clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
+  eased, fieldHistory, findingTargets, highlighted, isDirty, parseFps, playbackTarget, previewRangeOffset,
+  previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, undoHistory,
 } from "../src/framx/ui/draft.js";
 
 function sampleClip() {
@@ -139,6 +141,8 @@ test("deriveTimeline reflects removed clips, added overlays, and transitions liv
   const live = deriveTimeline(st, d);
   assert.equal(live.dirty, true);
   assert.equal(live.segs.length, 1);
+  assert.equal(live.segs[0].num, 2); // Removed rows keep their number until save, just as in Inspector.
+  assert.match(live.segs[0].label, /^2 /);
   assert.equal(live.segs[0].t, 0);
   assert.equal(live.segs[0].rough, true);
   assert.equal(live.overlays.length, 2);
@@ -363,4 +367,662 @@ test("the agent's own captions show on the timeline while framx's are off, until
   const d = createDraft(st);
   d.clips[0].removed = true;
   assert.equal(deriveTimeline(st, d).cues.length, 0); // its lines stay at their output times, so a re-cut hides them
+});
+
+test("pinned audio cues follow clip moves and trims, turn lost when cut out, and keep pin/j_cut/l_cut on save", () => {
+  const st = sampleClip();
+  st.clips[0].l_cut = 0.4;
+  st.clips[1].j_cut = 0.25;
+  st.clips[1].first = null;
+  st.clips[1].last = null;
+  st.clips[1].words = [];
+  st.clips[1].source = "/tmp/action.mov";
+  st.audio.push({
+    i: 1, name: "click.wav", source: "/tmp/click.wav", role: "effect",
+    start: 2.95, end: 3.35, in: 0, gain: 0, under: null, duck: 0, fade_out: 0,
+    pin: { source: "/tmp/action.mov", at: 6.0, sync: 0.05 },
+    anchor: { clip: 1, source: "/tmp/action.mov", at: 6.0, sync: 0.05, until: null, resolved_at: 3.0, lost: false, reason: null, note: null },
+    lost: false, wave: [0, 200], beats: [], bars: [], parts: [],
+  });
+
+  // Clean draft is not dirty and preserves j_cut, l_cut and pin in buildSaveBody without start/end.
+  const d = createDraft(st);
+  assert.equal(isDirty(st, d), false);
+  const cleanBody = buildSaveBody(st, d);
+  assert.equal(cleanBody.clips[0].l_cut, 0.4);
+  assert.equal(cleanBody.clips[1].j_cut, 0.25);
+  assert.deepEqual(cleanBody.audio[1].pin, { source: "/tmp/action.mov", at: 6.0, sync: 0.05 });
+  assert.equal(cleanBody.audio[1].start, undefined);
+  assert.equal(cleanBody.audio[1].end, undefined);
+  const cleanTl = deriveTimeline(st, d);
+  assert.equal(cleanTl.audio[1].start, 2.95);
+  assert.equal(cleanTl.audio[1].end, 3.35);
+  assert.equal(cleanTl.audio[1].lost, false);
+  assert.equal(cleanTl.audio[1].rough, false);
+
+  // Moving clip 1 ahead of clip 0 moves the pinned cue from 2.95-3.35 to 0.95-1.35.
+  d.clips.reverse();
+  const movedTl = deriveTimeline(st, d);
+  assert.equal(movedTl.audio[1].start, 0.95);
+  assert.equal(movedTl.audio[1].end, 1.35);
+  assert.equal(movedTl.audio[1].lost, false);
+  assert.equal(movedTl.audio[1].rough, true);
+
+  // Trimming clip 1's in from 5.0 to 5.5 shifts the cue earlier by 0.5 s (0.45-0.85).
+  d.clips[0].in = 5.5;
+  const trimmedTl = deriveTimeline(st, d);
+  assert.equal(trimmedTl.audio[1].start, 0.45);
+  assert.equal(trimmedTl.audio[1].end, 0.85);
+  assert.equal(trimmedTl.audio[1].lost, false);
+
+  // Trimming past the pinned moment (in = 6.5 > at = 6.0) marks the cue lost.
+  d.clips[0].in = 6.5;
+  const lostTrim = deriveTimeline(st, d);
+  assert.equal(lostTrim.audio[1].lost, true);
+  assert.equal(lostTrim.audio[1].start, 0);
+  assert.equal(lostTrim.audio[1].end, 0);
+
+  // Removing the anchored clip also marks the cue lost.
+  d.clips[0].in = 5.0;
+  d.clips[0].removed = true;
+  assert.equal(deriveTimeline(st, d).audio[1].lost, true);
+
+  // Unpinning explicitly sends pin: null with start/end and marks the draft dirty.
+  const u = createDraft(st);
+  u.audio[1].pin = null;
+  assert.equal(isDirty(st, u), true);
+  assert.equal(buildSaveBody(st, u).audio[1].pin, null);
+  assert.equal(buildSaveBody(st, u).audio[1].start, 2.95);
+  assert.equal(buildSaveBody(st, u).audio[1].end, 3.35);
+});
+
+test("pinned cue with until follows trims and clamps to clip end in deriveTimeline", () => {
+  const st = sampleClip();
+  st.clips[0].first = null;
+  st.clips[0].last = null;
+  st.clips[0].words = [];
+  st.audio.push({
+    i: 1, name: "riser.wav", source: "/tmp/riser.wav", role: "effect",
+    start: 0.5, end: 1.5, in: 0, gain: 0, under: null, duck: 0, fade_out: 0,
+    pin: { source: "/tmp/talk.mp4", at: 1.5, until: 2.5 },
+    anchor: { clip: 0, source: "/tmp/talk.mp4", at: 1.5, sync: 0, until: 2.5, resolved_at: 0.5, lost: false, reason: null, note: null },
+    lost: false, wave: [10, 20], beats: [], bars: [], parts: [],
+  });
+  const d = createDraft(st);
+  d.clips[0].out = 2.2; // trims clip 0 from [1, 3] to [1, 2.2] (length 1.2 s), clamping until 2.5 to clip end 1.2 s
+  const tl = deriveTimeline(st, d);
+  assert.equal(tl.audio[1].start, 0.5);
+  assert.equal(tl.audio[1].end, 1.2);
+  assert.equal(tl.audio[1].lost, false);
+});
+
+test("findingTargets matches cue_lost without at and clipped_word findings on J/L overhangs", () => {
+  const st = sampleClip();
+  st.clips[0].l_cut = 0.5;
+  st.clips[1].j_cut = 0.4;
+  const d = createDraft(st);
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "cue_lost", at: null, end: null, track: { kind: "audio", index: 0 } }),
+    [{ audioIndex: 0, t: null }],
+  );
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "clipped_word", at: 2.5, end: null, track: { kind: "video", index: 0 } }),
+    [{ index: 0, t: 2.5 }],
+  );
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "clipped_word", at: 1.6, end: null, track: { kind: "video", index: 1 } }),
+    [{ index: 1, t: 1.6 }],
+  );
+});
+
+test("deriveTimeline preserves head-trimmed lead time, keeps lost cues lost on note edits, and clears lost on unpin", () => {
+  const st = sampleClip();
+  st.clips[0].first = null;
+  st.clips[0].last = null;
+  st.clips[0].words = [];
+  st.audio = [
+    {
+      i: 0, name: "click25.wav", source: "/tmp/click25.wav", role: "effect",
+      start: 0.0, end: 0.35, in: 0.15, request_in: 0.0, speed: 1, source_duration: 0.5,
+      gain: 0, under: null, duck: 0, fade_out: 0,
+      pin: { source: "/tmp/talk.mp4", at: 1.1, sync: 0.25 },
+      anchor: { clip: 0, source: "/tmp/talk.mp4", at: 1.1, sync: 0.25, in: 0.0, duration: 0.5, until: null, resolved_at: 0.10, lost: false, reason: null, note: null },
+      lost: false, wave: [0, 200], beats: [], bars: [], parts: [],
+    },
+    {
+      i: 1, name: "short.wav", source: "/tmp/short.wav", role: "effect",
+      start: 0.0, end: 0.0, in: 0.0, request_in: 0.0, speed: 1, source_duration: 0.2,
+      gain: 0, under: null, duck: 0, fade_out: 0,
+      pin: { source: "/tmp/talk.mp4", at: 1.0, sync: 0.2 },
+      anchor: { clip: 0, source: "/tmp/talk.mp4", at: 1.0, sync: 0.2, in: 0.0, duration: 0.2, until: null, resolved_at: 0.0, lost: true, reason: "cue finishes before 0.00 s of the timeline", note: null },
+      lost: true, wave: [], beats: [], bars: [], parts: [],
+    },
+  ];
+
+  // Unrelated note edit must not resurrect a cue lost before 0.00 s.
+  const dNote = createDraft(st);
+  dNote.note = "just a note";
+  const tlNote = deriveTimeline(st, dNote);
+  assert.equal(tlNote.audio[1].lost, true);
+  assert.equal(tlNote.audio[1].start, 0);
+  assert.equal(tlNote.audio[1].end, 0);
+  assert.equal(tlNote.audio[1].rough, false);
+
+  // Inserting a 2.0 s clip before clip 0 shifts head-trimmed cue to full 1.85-2.35 s (0.25 s lead, 0.50 s length).
+  const dShift = createDraft(st);
+  dShift.clips.unshift({ i: null, kind: "color", d: 2.0, newD: 2.0, words: [], first: null, last: null, transition: null, removed: false });
+  const tlShift = deriveTimeline(st, dShift);
+  assert.equal(tlShift.audio[0].start, 1.85);
+  assert.equal(tlShift.audio[0].end, 2.35);
+  assert.equal(tlShift.audio[0].lost, false);
+  // Previously lost-before-0 cue now lands at 1.80-2.00 s and revives accurately.
+  assert.equal(tlShift.audio[1].start, 1.8);
+  assert.equal(tlShift.audio[1].end, 2.0);
+  assert.equal(tlShift.audio[1].lost, false);
+
+  // Speed != 1 divides both pre-sync lead time and remaining source duration by speed.
+  const dSpeed = createDraft(st);
+  dSpeed.audio[0].speed = 2;
+  dSpeed.clips.unshift({ i: null, kind: "color", d: 2.0, newD: 2.0, words: [], first: null, last: null, transition: null, removed: false });
+  const tlSpeed = deriveTimeline(st, dSpeed);
+  assert.equal(tlSpeed.audio[0].start, 1.975); // tAt=2.10, lead=0.25/2=0.125
+  assert.equal(tlSpeed.audio[0].end, 2.225);   // avail=0.50/2=0.250
+
+  // Unpinning a lost cue clears lost, marks rough, and omits start/end from buildSaveBody.
+  const dUnpinLost = createDraft(st);
+  dUnpinLost.audio[1].pin = null;
+  const tlUnpinLost = deriveTimeline(st, dUnpinLost);
+  assert.equal(tlUnpinLost.audio[1].lost, false);
+  assert.equal(tlUnpinLost.audio[1].rough, true);
+  assert.equal(tlUnpinLost.audio[1].start, 0);
+  assert.equal(tlUnpinLost.audio[1].end, 0.2);
+  const bodyUnpinLost = buildSaveBody(st, dUnpinLost);
+  assert.equal(bodyUnpinLost.audio[1].pin, null);
+  assert.equal(bodyUnpinLost.audio[1].start, undefined);
+  assert.equal(bodyUnpinLost.audio[1].end, undefined);
+});
+
+test("story outline, clip story, alternative and take round-trip cleanly through draft, undo and buildSaveBody", () => {
+  const st = sampleClip();
+  st.story = ["setup", "payoff"];
+  st.clips[0].story = "setup";
+  st.clips[0].alternative = {
+    label: "alt.mov [0-3]", kind: "clip", source: "/tmp/alt.mov", duration: 3.0,
+    fits: true, shortfall: 0, neighbour_frames: [0, 150], neighbour_s: [0, 5], story: "wide setup",
+  };
+  st.clips[1].story = "payoff";
+
+  const d0 = createDraft(st);
+  assert.deepEqual(d0.story, ["setup", "payoff"]);
+  assert.equal(d0.clips[0].story, "setup");
+  assert.equal(d0.clips[0].take, "original");
+  assert.deepEqual(d0.clips[0].alternative, st.clips[0].alternative);
+  assert.equal(clipChanged(st, d0.clips[0]), false);
+  assert.equal(isDirty(st, d0), false);
+
+  // Clean save body keeps story labels and outline without emitting take="original".
+  const cleanBody = buildSaveBody(st, d0);
+  assert.deepEqual(cleanBody.story, ["setup", "payoff"]);
+  assert.equal(cleanBody.clips[0].story, "setup");
+  assert.equal(cleanBody.clips[0].take, undefined);
+  assert.equal(cleanBody.clips[1].story, "payoff");
+
+  // Mutating draft story or alternative does not mutate st.
+  d0.story.push("epilogue");
+  d0.clips[0].alternative.label = "changed";
+  assert.deepEqual(st.story, ["setup", "payoff"]);
+  assert.equal(st.clips[0].alternative.label, "alt.mov [0-3]");
+
+  // Swapping take to "alternative" and editing clip story mark dirty, emit take/story, and undo cleanly.
+  let hist = createHistory(createDraft(st));
+  const swapped = structuredClone(hist.present);
+  swapped.clips[0].take = "alternative";
+  swapped.clips[0].story = "arrival";
+  swapped.story = ["arrival", "payoff"];
+  hist = pushHistory(hist, swapped);
+  assert.equal(clipChanged(st, hist.present.clips[0]), true);
+  assert.equal(isDirty(st, hist.present), true);
+  const swapBody = buildSaveBody(st, hist.present);
+  assert.deepEqual(swapBody.story, ["arrival", "payoff"]);
+  assert.equal(swapBody.clips[0].take, "alternative");
+  assert.equal(swapBody.clips[0].story, "arrival");
+
+  // Undo restores clean state and preserves alternative metadata.
+  hist = undoHistory(hist);
+  assert.equal(clipChanged(st, hist.present.clips[0]), false);
+  assert.equal(isDirty(st, hist.present), false);
+  assert.equal(hist.present.clips[0].take, "original");
+  assert.equal(hist.present.clips[0].alternative.label, "alt.mov [0-3]");
+
+  // Clearing clip story and timeline outline emits explicit null so the server clears them.
+  const cleared = createDraft(st);
+  cleared.clips[1].story = "  ";
+  cleared.story = [];
+  assert.equal(clipChanged(st, cleared.clips[1]), true);
+  assert.equal(isDirty(st, cleared), true);
+  const clearBody = buildSaveBody(st, cleared);
+  assert.equal(clearBody.clips[1].story, null);
+  assert.equal(clearBody.story, null);
+
+  // Plain state without story/alternative omits story and take from buildSaveBody.
+  const plain = sampleClip();
+  const plainBody = buildSaveBody(plain, createDraft(plain));
+  assert.equal("story" in plainBody, false);
+  assert.equal("story" in plainBody.clips[0], false);
+  assert.equal("take" in plainBody.clips[0], false);
+});
+
+test("deriveTimeline keeps timing and cues on story edits, updates pinned audio on take swap, and splits take once", () => {
+  const st = sampleClip();
+  st.story = ["setup", "payoff"];
+  st.clips[0].story = "setup";
+  st.clips[0].alternative = {
+    label: "alt.mov [0-3]", kind: "clip", source: "/tmp/alt.mov", duration: 3.0,
+    fits: true, shortfall: 0, neighbour_frames: [0, 150], neighbour_s: [0, 5],
+  };
+  st.audio.push({
+    i: 1, name: "hit.wav", source: "/tmp/hit.wav", role: "effect",
+    start: 0.5, end: 1.0, in: 0, gain: 0, under: null, duck: 0, fade_out: 0,
+    pin: { source: "/tmp/talk.mp4", at: 1.5 },
+    anchor: { clip: 0, source: "/tmp/talk.mp4", at: 1.5, sync: 0, until: null, resolved_at: 0.5, lost: false, reason: null, note: null },
+    lost: false, wave: [10, 20], beats: [], bars: [], parts: [],
+  });
+
+  // Editing only clip story keeps timingIntact, cues, exact clip durations, and pinned audio intact.
+  const dStory = createDraft(st);
+  dStory.clips[0].story = "arrival";
+  const tlStory = deriveTimeline(st, dStory);
+  assert.equal(tlStory.dirty, true);
+  assert.equal(tlStory.timingIntact, true);
+  assert.equal(tlStory.cues.length, 2);
+  assert.equal(tlStory.total, 5.0);
+  assert.deepEqual(tlStory.segs.map((s) => [s.t, s.d, s.rough]), [[0, 2, false], [2, 3, false]]);
+  assert.equal(tlStory.audio[1].lost, false);
+  assert.equal(tlStory.audio[1].start, 0.5);
+
+  // Toggling take="alternative" preserves fixed slot duration, marks segment rough, and marks pinned audio lost.
+  const dTake = createDraft(st);
+  dTake.clips[0].take = "alternative";
+  const tlTake = deriveTimeline(st, dTake);
+  assert.equal(tlTake.dirty, true);
+  assert.equal(tlTake.timingIntact, false);
+  assert.equal(tlTake.cues.length, 0);
+  assert.equal(tlTake.total, 5.0);
+  assert.deepEqual(tlTake.segs.map((s) => [s.t, s.d, s.rough]), [[0, 2, true], [2, 3, false]]);
+  assert.equal(tlTake.audio[1].lost, true);
+
+  // Splitting a clip that has take="alternative" emits take="alternative" only on the first half.
+  const dSplit = createDraft(st);
+  dSplit.clips[0].take = "alternative";
+  const part1 = { ...dSplit.clips[0], last: 0 };
+  const part2 = { ...structuredClone(dSplit.clips[0]), first: 1, t: undefined, transition: null };
+  dSplit.clips.splice(0, 1, part1, part2);
+  const splitBody = buildSaveBody(st, dSplit);
+  assert.equal(splitBody.clips[0].take, "alternative");
+  assert.equal(splitBody.clips[1].take, undefined);
+});
+
+test("camera moves round-trip through draft, dirty, undo, buildSaveBody, and deriveTimeline without breaking timingIntact", () => {
+  const st = sampleClip();
+  st.fps = 30;
+  st.frames = 150;
+  st.clips[0].camera = {
+    from: [0.5, 0.5, 1.0],
+    to: [0.5, 0.5, 1.3],
+    start: 0,
+    land: 1.5,
+    ease: "ease_in_out",
+    windows: [[0.34, 0, 0.32, 1], [0.38, 0.12, 0.24, 0.77]],
+  };
+  const d0 = createDraft(st);
+  assert.equal(isDirty(st, d0), false);
+  assert.equal(clipChanged(st, d0.clips[0]), false);
+  assert.equal("camera" in buildSaveBody(st, d0).clips[0], false);
+
+  // Mutating draft camera does not mutate st.
+  d0.clips[0].camera.to[2] = 1.6;
+  assert.equal(st.clips[0].camera.to[2], 1.3);
+
+  // Editing camera marks dirty and segment rough while keeping timingIntact and speech cues intact.
+  let hist = createHistory(createDraft(st));
+  const edited = structuredClone(hist.present);
+  edited.clips[0].camera.to = [0.6, 0.5, 1.4];
+  edited.clips[0].camera.ease = "ease_out";
+  edited.clips[0].camera.start = 0.2;
+  hist = pushHistory(hist, edited);
+  assert.equal(clipChanged(st, hist.present.clips[0]), true);
+  assert.equal(isDirty(st, hist.present), true);
+  const tl = deriveTimeline(st, hist.present);
+  assert.equal(tl.timingIntact, true);
+  assert.equal(tl.cues.length, 2);
+  assert.equal(tl.segs[0].rough, true);
+  assert.equal(tl.segs[1].rough, false);
+  assert.equal(tl.audioSpans[0].rough, false);
+  assert.equal(tl.audioSpans[1].rough, false);
+  const body = buildSaveBody(st, hist.present);
+  assert.deepEqual(body.clips[0].camera, {
+    from: [0.5, 0.5, 1],
+    to: [0.6, 0.5, 1.4],
+    ease: "ease_out",
+    start: 0.2,
+    land: 1.5,
+  });
+  assert.equal("windows" in body.clips[0].camera, false);
+
+  // Undo restores clean state.
+  hist = undoHistory(hist);
+  assert.equal(isDirty(st, hist.present), false);
+  assert.equal(sameCamera(hist.present.clips[0].camera, st.clips[0].camera), true);
+
+  // Removing camera emits explicit camera: null.
+  const removed = createDraft(st);
+  removed.clips[0].camera = null;
+  assert.equal(isDirty(st, removed), true);
+  assert.equal(buildSaveBody(st, removed).clips[0].camera, null);
+
+  // Adding a camera to a clip without one emits camera payload.
+  const added = createDraft(st);
+  added.clips[1].camera = { from: [0.5, 0.5, 1], to: [0.5, 0.5, 1.15], start: 0, land: null, ease: "ease_in_out" };
+  assert.deepEqual(buildSaveBody(st, added).clips[1].camera, {
+    from: [0.5, 0.5, 1],
+    to: [0.5, 0.5, 1.15],
+    ease: "ease_in_out",
+  });
+});
+
+test("describeCameraMove, cameraWindow, eased, enlargement, and speed match camera math", () => {
+  assert.equal(describeCameraMove({ from: [0.5, 0.5, 1.0], to: [0.5, 0.5, 1.0] }), "Fixed frame");
+  assert.equal(describeCameraMove({ from: [0.5, 0.5, 1.3], to: [0.5, 0.5, 1.3] }), "Hold 1.3x");
+  assert.equal(describeCameraMove({ from: [0.5, 0.5, 1.0], to: [0.5, 0.5, 1.3] }), "Push in 1.3x");
+  assert.equal(describeCameraMove({ from: [0.5, 0.5, 1.4], to: [0.5, 0.5, 1.0] }), "Pull out");
+  assert.equal(describeCameraMove({ from: [0.5, 0.5, 1.6], to: [0.5, 0.5, 1.2] }), "Pull out to 1.2x");
+  assert.equal(describeCameraMove({ from: [0.3, 0.5, 1.2], to: [0.7, 0.5, 1.2] }), "Pan right");
+  assert.equal(describeCameraMove({ from: [0.7, 0.5, 1.2], to: [0.3, 0.5, 1.2] }), "Pan left");
+  assert.equal(describeCameraMove({ from: [0.5, 0.7, 1.2], to: [0.5, 0.3, 1.2] }), "Tilt up");
+  assert.equal(describeCameraMove({ from: [0.5, 0.3, 1.2], to: [0.5, 0.7, 1.2] }), "Tilt down");
+  assert.equal(describeCameraMove({ from: [0.3, 0.5, 1.0], to: [0.7, 0.5, 1.3] }), "Pan right, push in 1.3x");
+
+  // Window clamping inside 16:9 picture into 9:16 frame at zoom 1.
+  const w = cameraWindow([1920, 1080], [1080, 1920], [0.0, 0.5, 1.0]);
+  assert.equal(w[0], 0);
+  assert.ok(Math.abs((w[2] - w[0]) - (9 / 16) / (16 / 9)) < 1e-6);
+  assert.equal(eased(0.5, "linear"), 0.5);
+  assert.equal(eased(0.5, "ease_in"), 0.125);
+  assert.equal(eased(0.5, "ease_out"), 0.875);
+  assert.equal(eased(0.5, "ease_in_out"), 0.5);
+
+  // Enlargement and speed warnings.
+  const softCam = { from: [0.5, 0.5, 1.0], to: [0.5, 0.5, 2.0], start: 0, land: 1.0, ease: "linear" };
+  assert.ok(cameraEnlargement(softCam, [1280, 720], [1920, 1080]) > 1.5);
+  const fastCam = { from: [0.1, 0.5, 1.5], to: [0.9, 0.5, 1.5], start: 0, land: 1.0, ease: "linear" };
+  assert.ok(cameraSpeed(fastCam, [1920, 1080], [1920, 1080], 1.0, 30).mean >= 0.12);
+});
+
+test("deriveTimeline exposes V1 metadata, A1 J/L audioSpans, and pinned ownerDraftIndex and pinAtOut", () => {
+  const st = sampleClip();
+  st.clips[0].story = "Hook";
+  st.clips[0].l_cut = 0.5;
+  st.clips[0].shot = { id: "s1", take: "v1", stage: "preview", status: "preview", reasons: [], marks: {} };
+  st.clips[1].alternative = { label: "alt.mov", kind: "clip", source: "/tmp/alt.mov", duration: 3, fits: true, shortfall: 0 };
+  st.audio.push({
+    i: 1, name: "whoosh.wav", source: "/tmp/whoosh.wav", role: "effect",
+    start: 2.5, end: 3.1, in: 0, gain: 0, under: null, duck: 0, fade_out: 0,
+    pin: { source: "/tmp/talk.mp4", at: 5.5 },
+    anchor: { clip: 1, source: "/tmp/talk.mp4", at: 5.5, sync: 0, until: null, resolved_at: 2.5, lost: false, reason: null },
+    lost: false, wave: [0, 100], beats: [], bars: [], parts: [],
+  });
+  const d = createDraft(st);
+  const tl = deriveTimeline(st, d);
+  assert.equal(tl.segs[0].story, "Hook");
+  assert.equal(tl.segs[0].shotStatus, "preview");
+  assert.equal(tl.segs[0].l_cut, 0.5);
+  assert.equal(tl.segs[1].hasAlternative, true);
+  assert.equal(tl.segs[1].take, "original");
+  assert.equal(tl.audio[1].ownerDraftIndex, 1);
+  assert.equal(tl.audio[1].pinAtOut, 2.5);
+  assert.equal(tl.audio[1].draftAudioIndex, 1);
+  assert.deepEqual(tl.audioSpans.map((s) => [s.draftIndex, s.start, s.end]), [[0, 0, 2.5], [1, 2.5, 5]]);
+
+  // Trimming clip 1 past pin.at marks sound lost while retaining ownerDraftIndex on clip 1.
+  d.clips[1].first = 3; // word 3 starts at 6.0 > 5.5
+  const tlLost = deriveTimeline(st, d);
+  assert.equal(tlLost.audio[1].lost, true);
+  assert.equal(tlLost.audio[1].ownerDraftIndex, 1);
+  assert.equal(tlLost.audio[1].pinAtOut, null);
+
+  // Moving clip 0 with l_cut to the end or adding a transition suppresses the A1 overhang.
+  const dBlocked = createDraft(st);
+  dBlocked.clips[1].transition = { type: "fade", d: 0.5 };
+  const tlBlocked = deriveTimeline(st, dBlocked);
+  assert.equal(tlBlocked.audioSpans[0].l_cut, 0);
+  assert.equal(tlBlocked.audioSpans[0].end, 2);
+});
+
+test("findingTargets routes linked shots, subject_cut after trims, and overlay targets", () => {
+  const st = sampleClip();
+  st.overlays.push({ i: 1, kind: "media", name: "hud.png", path: "/tmp/hud.png", start: 0.5, end: 2.0, box: [0, 0, 1, 1], still: true });
+  const d = createDraft(st);
+
+  // Structured overlay track and detail-prefix fallback both resolve to overlayIndex 1.
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "shot_preview", at: 0.5, end: 2.0, track: { kind: "overlay", index: 1 }, detail: "overlay 2: preview" }),
+    [{ overlayIndex: 1, t: 0.5 }],
+  );
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "shot_stale", at: 0.5, end: 2.0, track: null, detail: "overlay 2: frames changed" }),
+    [{ overlayIndex: 1, t: 0.5 }],
+  );
+  d.overlays[1].removed = true;
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "shot_preview", at: 0.5, end: 2.0, track: { kind: "overlay", index: 1 }, detail: "overlay 2: preview" }),
+    [],
+  );
+
+  // Clip-level video findings route even when at is null or outside a word-trimmed draft sub-range.
+  d.clips[0].first = 1; // trims away word 0 (0.1-0.5 s)
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "subject_cut", at: 0.2, end: 0.4, track: { kind: "video", index: 0 } }),
+    [{ index: 0, t: 0.2 }],
+  );
+  assert.deepEqual(
+    findingTargets(st, d, { kind: "shot_stale", at: null, end: null, track: { kind: "video", index: 0 } }),
+    [{ index: 0, t: 0 }],
+  );
+});
+
+test("range preview helpers handle rational fps, offsets, seek times, and dirty draft bounds", () => {
+  assert.equal(parseFps(24), 24);
+  assert.equal(parseFps("24/1"), 24);
+  assert.ok(Math.abs(parseFps("30000/1001") - 30000 / 1001) < 1e-9);
+  assert.equal(parseFps(null), 30);
+
+  // Offset and window on rational NTSC fps.
+  const offset = previewRangeOffset([120, 270], "30000/1001");
+  assert.ok(Math.abs(offset - 120 / (30000 / 1001)) < 1e-6);
+  const win = previewRangeWindow([60, 180], 30);
+  assert.deepEqual(win, [2, 6]);
+  assert.equal(previewRangeWindow(null, 30), null);
+
+  // Seeking maps full-timeline span + fraction into the range-offset video time.
+  const spans = [[0, 2], [2, 5], [5, 8]];
+  assert.equal(previewSeekTime(spans, 1, 0, 2), 0);
+  assert.equal(previewSeekTime(spans, 1, 0.5, 2), 1.5);
+  assert.equal(previewSeekTime(spans, 0, 0, 2), 0);
+  assert.equal(previewSeekTime(spans, null, 0, 2), 0);
+
+  // Exact clipPreviewFrames when slot timing is intact vs derived bounds after trim/reorder.
+  const st = sampleClip();
+  st.fps = 30;
+  st.frames = 150;
+  st.clips[0].start_frame = 0;
+  st.clips[0].frames = 60;
+  st.clips[1].start_frame = 60;
+  st.clips[1].frames = 90;
+  const d = createDraft(st);
+  assert.deepEqual(clipPreviewFrames(st, d, 1, 0), [60, 150]);
+  assert.deepEqual(clipPreviewFrames(st, d, 1, 1), [30, 150]);
+
+  // Reordering shifts clip 1 to the start and derives its new frame range.
+  d.clips.reverse();
+  assert.deepEqual(clipPreviewFrames(st, d, 0, 0), [0, 90]);
+  assert.deepEqual(clipPreviewFrames(st, d, 1, 0), [90, 150]);
+  // Padding past both ends covers the full rough draft, returning null so full preview runs safely.
+  assert.equal(clipPreviewFrames(st, d, 0, 5), null);
+});
+
+test("pinned sounds track ownerDraftIndex, pinAtOut, and overlay draftOverlayIndex across moves and removals", () => {
+  const st = sampleClip();
+  st.clips[0].first = null;
+  st.clips[0].last = null;
+  st.clips[0].words = [];
+  st.clips[1].first = null;
+  st.clips[1].last = null;
+  st.clips[1].words = [];
+  st.clips[1].source = "/tmp/action.mov";
+  st.overlays.push({ i: 1, kind: "media", name: "badge.png", path: "/tmp/badge.png", start: 1, end: 3, box: [0, 0, 1, 1], still: true });
+  st.audio.push({
+    i: 1, name: "snap.wav", source: "/tmp/snap.wav", role: "effect",
+    start: 2.95, end: 3.35, in: 0, gain: 0, under: null, duck: 0, fade_out: 0,
+    pin: { source: "/tmp/action.mov", at: 6.0, sync: 0.05 },
+    anchor: { clip: 1, source: "/tmp/action.mov", at: 6.0, sync: 0.05, until: null, resolved_at: 3.0, lost: false, reason: null },
+    lost: false, wave: [0, 120], beats: [], bars: [], parts: [],
+  });
+  const d = createDraft(st);
+  // Removing overlay 0 still preserves draftOverlayIndex = 1 on the remaining overlay.
+  d.overlays[0].removed = true;
+  // Reversing clips moves action.mov to draftIndex 0; pinned sound tracks ownerDraftIndex = 0 and pinAtOut = 1.0.
+  d.clips.reverse();
+  const tl = deriveTimeline(st, d);
+  assert.equal(tl.overlays.length, 1);
+  assert.equal(tl.overlays[0].draftOverlayIndex, 1);
+  assert.equal(tl.audio[1].ownerDraftIndex, 0);
+  assert.equal(tl.audio[1].pinAtOut, 1.0);
+  assert.equal(tl.audio[1].draftAudioIndex, 1);
+  assert.equal(tl.audio[1].lost, false);
+
+  // Removing clip 0 loses the pinned sound and clears pinAtOut.
+  d.clips[0].removed = true;
+  const tlRemoved = deriveTimeline(st, d);
+  assert.equal(tlRemoved.audio[1].lost, true);
+  assert.equal(tlRemoved.audio[1].pinAtOut, null);
+});
+
+test("alternative comparison uses neighbour_frames even when alternative take is active, and builds clean take payloads", () => {
+  const st = sampleClip();
+  st.version = "v7";
+  st.fps = 30;
+  st.frames = 150;
+  st.clips[0].start_frame = 0;
+  st.clips[0].frames = 60;
+  st.clips[1].start_frame = 60;
+  st.clips[1].frames = 90;
+  st.clips[1].alternative = {
+    label: "wide.mov [0-3]", kind: "clip", source: "/tmp/wide.mov", duration: 3.0,
+    fits: true, shortfall: 0, neighbour_frames: [30, 150], neighbour_s: [1, 5],
+  };
+
+  const d = createDraft(st);
+  assert.deepEqual(alternativePreviewFrames(st, d, 1), [30, 150]);
+
+  // Toggling take alone preserves slot timing, so neighbour_frames stays exact.
+  d.clips[1].take = "alternative";
+  assert.deepEqual(alternativePreviewFrames(st, d, 1), [30, 150]);
+
+  // Building preview payloads for both takes does not mutate the live draft.
+  const bounds = alternativePreviewFrames(st, d, 1);
+  const origBody = buildTakePreviewBody(st, d, 1, "original", bounds);
+  const altBody = buildTakePreviewBody(st, d, 1, "alternative", bounds);
+  assert.equal(d.clips[1].take, "alternative");
+  assert.equal(origBody.version, "v7");
+  assert.deepEqual(origBody.preview_frames, [30, 150]);
+  assert.equal(origBody.clips[1].take, undefined);
+  assert.equal(altBody.clips[1].take, "alternative");
+  assert.deepEqual(altBody.preview_frames, [30, 150]);
+
+  // Reordering shifts the clip to the start, falling back to derived +/- 1 s range.
+  d.clips.reverse();
+  assert.deepEqual(alternativePreviewFrames(st, d, 0), [0, 120]);
+});
+
+test("describeFrameMove names self-review camera and frame moves by direction", () => {
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.5, 1.0, 1.25] }), "Push in 1.3x");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.5, 1.3, 1.0] }), "Pull out");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.5, 1.5, 1.2] }), "Pull out to 1.2x");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.5, 1.0, 1.0], before: { focus: [0.5, 0.5], zoom: [1.0, 1.2] } }), "Widen framing");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.7, 0.5, 1.0, 1.0], before: { focus: [0.5, 0.5], zoom: null } }), "Pan right");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.3, 0.5, 1.0, 1.0], before: { focus: [0.5, 0.5], zoom: null } }), "Pan left");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.7, 1.0, 1.0], before: { focus: [0.5, 0.5], zoom: null } }), "Tilt down");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.3, 1.0, 1.0], before: { focus: [0.5, 0.5], zoom: null } }), "Tilt up");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.5, 1.25, 1.25] }), "Zoom 1.3x");
+  assert.equal(describeFrameMove({ move: "frame", values: [0.5, 0.5, 1.0, 1.0] }), "Framing");
+  assert.equal(describeFrameMove({ move: "camera", camera: { from: [0.7, 0.5, 1.2], to: [0.3, 0.5, 1.2] } }), "Pan left");
+  assert.equal(describeFrameMove({ move: "camera", values: [1, -1] }), "Tilt up");
+  assert.equal(describeFrameMove(null), "Framing");
+});
+
+test("spoken clipDuration matches word-midpoint padding and unpinning handles newly-lost and revived cues", () => {
+  const st = sampleClip();
+  st.clips[0].words = [
+    { k: 0, w: "One", s: 1.0, e: 1.4 },
+    { k: 1, w: "two", s: 1.44, e: 1.8 },
+    { k: 2, w: "three", s: 1.84, e: 2.2 },
+  ];
+  st.clips[0].first = 0;
+  st.clips[0].last = 2;
+  st.clips[0].in = 0.85;
+  st.clips[0].out = 2.35;
+  st.clips[0].d = 1.5;
+
+  // Trimming word 2 cuts at the tight midpoint (1.82 s) instead of adding +0.15 s past word 2.
+  const trimmed = { ...st.clips[0], last: 1 };
+  assert.ok(Math.abs(clipDuration(trimmed, st.clips[0]) - (1.82 - 0.85)) < 1e-6);
+
+  // Unpinning a cue that became lost after removing its owner clip emits start: 0 and never inverts end < start.
+  st.clips[1].first = null;
+  st.clips[1].last = null;
+  st.clips[1].words = [];
+  st.clips[1].source = "/tmp/action.mov";
+  st.audio = [
+    {
+      i: 0, name: "click.wav", source: "/tmp/click.wav", role: "effect",
+      start: 2.95, end: 3.35, in: 0, request_in: 0, speed: 1, source_duration: 0.4,
+      gain: 0, under: null, duck: 0, fade_out: 0,
+      pin: { source: "/tmp/action.mov", at: 6.0, sync: 0.05 },
+      anchor: { clip: 1, source: "/tmp/action.mov", at: 6.0, sync: 0.05, until: null, resolved_at: 3.0, lost: false },
+      lost: false, wave: [0, 200], beats: [], bars: [], parts: [],
+    },
+    {
+      i: 1, name: "short.wav", source: "/tmp/short.wav", role: "effect",
+      start: 0.0, end: 0.0, in: 0.0, request_in: 0.0, speed: 1, source_duration: 0.2,
+      gain: 0, under: null, duck: 0, fade_out: 0,
+      pin: { source: "/tmp/talk.mp4", at: 1.0, sync: 0.2 },
+      anchor: { clip: 0, source: "/tmp/talk.mp4", at: 1.0, sync: 0.2, in: 0.0, duration: 0.2, until: null, resolved_at: 0.0, lost: true },
+      lost: true, wave: [], beats: [], bars: [], parts: [],
+    },
+  ];
+
+  // Newly lost cue unpinned (start/end cleared) previews at 0..0.4 and emits start: 0.
+  const dLost = createDraft(st);
+  dLost.clips[1].removed = true;
+  dLost.audio[0].pin = null;
+  dLost.audio[0].start = null;
+  dLost.audio[0].end = null;
+  const tlLost = deriveTimeline(st, dLost);
+  assert.equal(tlLost.audio[0].start, 0);
+  assert.equal(tlLost.audio[0].end, 0.4);
+  assert.deepEqual(buildSaveBody(st, dLost).audio[0], { i: 0, fade_out: 0, gain: 0, pin: null, start: 0 });
+
+  // Revived cue (orig.lost === true) unpinned with resolved start/end emits start and end on save.
+  const dRevive = createDraft(st);
+  dRevive.clips.unshift({ i: null, kind: "color", d: 2.0, newD: 2.0, words: [], first: null, last: null, transition: null, removed: false });
+  const beforeUnpin = deriveTimeline(st, dRevive).audio[1];
+  assert.equal(beforeUnpin.lost, false);
+  dRevive.audio[1].pin = null;
+  dRevive.audio[1].start = beforeUnpin.start;
+  dRevive.audio[1].end = beforeUnpin.end;
+  dRevive.audio[1].in = beforeUnpin.in;
+  const reviveBody = buildSaveBody(st, dRevive).audio[1];
+  assert.equal(reviveBody.pin, null);
+  assert.equal(reviveBody.start, beforeUnpin.start);
+  assert.equal(reviveBody.end, beforeUnpin.end);
 });

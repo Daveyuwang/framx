@@ -1,6 +1,7 @@
 """Tests for the caption check: where it reads, two-line captions, other text on screen, captions it cannot read,
 captions the agent drew itself, and framing hints; and for sound that a cut stops while it is still loud."""
 import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -781,6 +782,36 @@ class TestPictureChecks(IsolatedTestCase):
         review.adopt(out, "composited the badge again")
         problems, _ = self.picture_checks(out)
         self.assertEqual([lessons.kind(p["detail"]) for p in problems], ["transparency_lost"])
+
+    def test_a_sequence_changed_after_the_render_is_named_by_its_pattern(self):
+        # a numbered sequence has no file of its own: it counts as changed when one of its frames is newer or gone
+        from PIL import Image
+
+        from framx import review
+
+        def frames(name, mode):
+            seq = {"pattern": str(self.media_dir / name), "start_number": 1, "count": 6, "fps": 12}
+            for i in range(1, 7):
+                Image.new(mode, (64, 48), (40 * i, 120, 60, 160)[:len(mode)]).save(seq["pattern"] % i)
+            return seq
+
+        clip, badge = frames("frame-%04d.png", "RGB"), frames("badge-%02d.png", "RGBA")
+        out = self.root / "clip.mp4"
+        render.render_timeline({"size": "64x48", "fps": 12, "captions": False, "video": [{"sequence": clip}],
+                                "overlays": [{"sequence": badge, "box": [0.5, 0.5, 0.4, 0.4]}]}, out)
+        rec = review.record(out)
+        changed = lambda: capcheck.changed_since(rec["timeline"], rec["rendered_at"])
+        self.assertIsNone(changed())
+        for seq, k in ((clip, 3), (badge, 6)):
+            path, name = Path(seq["pattern"] % k), Path(seq["pattern"]).name
+            data, st = path.read_bytes(), path.stat()
+            os.utime(path, (rec["rendered_at"] + 1, rec["rendered_at"] + 1))  # rewritten after the render
+            self.assertEqual(changed(), name)
+            path.unlink()
+            self.assertEqual(changed(), name)
+            path.write_bytes(data)
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+            self.assertIsNone(changed())
 
     def test_measurements_say_where(self):
         video = self.footage("bad.mp4", 4, "drawbox=c=black:t=fill:enable='gte(t,1)*lt(t,2)',"

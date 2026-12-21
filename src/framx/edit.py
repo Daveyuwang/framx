@@ -383,6 +383,11 @@ def fit(idx: Index, cuts: list, target: float) -> list:
     return [[round(s - sign * use * r[0][side], 3), round(e + sign * use * r[1][side], 3)] for (s, e), r in zip(cuts, room)]
 
 
+def clips(w: dict, t: float) -> bool:
+    """Whether an edge at t falls inside the word's sound, and so clips it."""
+    return w["on"] + 0.02 < t < w["off"] - 0.02
+
+
 def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]]:
     """The edges of one cut that fall inside a word's sound, which would clip the word."""
     if e <= s:
@@ -391,7 +396,7 @@ def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]
     near = idx.words[max(0, k[0] - 2):k[1] + 3] if k else [w for w in idx.words if w["on"] < e and w["off"] > s]
     out = []
     for t in (s, e):
-        w = next((w for w in near if w["on"] + 0.02 < t < w["off"] - 0.02), None)
+        w = next((w for w in near if clips(w, t)), None)
         if w:
             detail = f"the edge at {fmt(t)} cuts into {w['w']!r}, which sounds from {fmt(w['on'])} to {fmt(w['off'])}"
             out.append((t, w["w"], detail))
@@ -404,6 +409,21 @@ def cuts_into(idx: Index, s: float, e: float) -> list[str]:
 
 def clipped(idx: Index, cuts: list) -> list[str]:
     return [f"cut {n}: {m}" for n, (s, e) in enumerate(cuts, 1) for m in cuts_into(idx, s, e)]
+
+
+def speech_in(idx: Index, s: float, e: float) -> dict:
+    """The speech inside [s, e] of a source: the seconds its words sound there, the sentences whose sound it holds
+    (partial where some of it is outside), and the edges that cut into a word's sound, each with the word and where
+    it sounds."""
+    seconds = sum(max(0.0, min(e, w["off"]) - max(s, w["on"])) for w in idx.words if w["w"])
+    sound = [(x, idx.words[x["w0"]]["on"], idx.words[x["w1"]]["off"]) for x in idx.sentences]
+    touched = [{"i": x["i"], "s": x["s"], "e": x["e"], "text": x["text"], "partial": on < s or off > e}
+               for x, on, off in sound if on < e and off > s]
+    cut = []
+    for t in (s, e) if e > s else ():
+        if (w := next((w for w in idx.words if clips(w, t)), None)) is not None:
+            cut.append({"t": t, "w": w["w"], "on": w["on"], "off": w["off"]})
+    return {"seconds": round(seconds, 2), "sentences": touched, "cut": cut}
 
 
 # Words that lean on what was said before them. A clip that opens on one leaves its viewer to guess what it means.

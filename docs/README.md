@@ -70,11 +70,11 @@ Choose **Review** on a clip in **Library**. Chats that support MCP Apps can also
 
 ![At 7.7 seconds in Paris after rain, the third shot plays at 1.4× above the score. Keep audio mix is selected in Assistant.](editor.png)
 
-In *Paris after rain*, vertical lines mark the beats of the 132 BPM score. The orange playhead crosses the third of four shots. To zoom in on the final reflection without changing the soundtrack, open **Assistant → Protect parts of the edit**, select **Keep the audio mix** and send the request.
+In *Paris after rain*, vertical lines mark the beats of the 132 BPM score. The orange playhead crosses the third of four shots. To zoom in on the final reflection without changing the soundtrack, open **Assistant → Protect**, select **Keep the audio mix** and send the request.
 
 [Compare revisions](#review-a-proposed-edit) | [View the editor in light mode](editor-light.png)
 
-Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to focus on the picture and timeline, then Escape to bring the panels back. Select a clip to reveal its timing controls.
+Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to focus on the picture and timeline, then Escape to bring the panels back. For cuts without speech, select a video clip to open **Inspector**. Adjust **Timing** or **Framing**, or use the **…** menu beside the filename to move or remove it. **Whole video** groups settings such as format and sound.
 
 | To change | In the editor |
 | --- | --- |
@@ -87,15 +87,17 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 
 ## Review a creative goal
 
-For a single visual clip up to 20 seconds, select **Self-review the first cut** in **New clip**. Choose Codex or Claude Code. Your original request is enough. Play the first cut while framx checks possible changes to framing, timing or a title. If there’s a useful comparison, one call sends the brief and sampled pictures to your agent. Open **Assistant → Compare cuts** to see the result. Audio stays local.
+For a single visual clip up to 20 seconds, select **Review the first cut against my brief** in **New clip**. Choose Codex or Claude Code. Your original request is enough. Play the first cut while framx checks possible changes to framing, timing or a title. If there’s a useful comparison, one call sends the brief and sampled pictures to your agent. Open **Assistant → Compare cuts** to see the result. Audio stays local.
 
-To review an existing cut, open **Assistant → Self-review**. Keep the original brief for the same quick check. To give a new direction, edit the goal, for example “Keep the product name a surprise until the last second.” This allows up to two calls with shot and title details and sampled frames. Click **Review**.
+Use the same **Assistant** field for feedback and edits. “Does the title spoil the reveal?” asks for an observation with a timestamp. “Move the title to the last second” requests an edit. You can also ask the agent to compare the cut with the original brief and suggest a change if needed.
 
-Click the **Original** and **Result** timestamps to inspect the two frames. Use **Play A/B** for the change and **Full video** for context. Choose **Use this cut** to save the result or keep your original. For a specific fix, switch to **Edit**. [Run the same review from an agent or terminal](tools.md#self-review).
+The selected agent reads your request and timeline. For a visual review, Codex or Claude Code can receive sampled frames in up to two additional calls. A feedback-only review leaves the cut unchanged.
+
+Click the **Original** and **Result** timestamps to inspect the two frames. Use **Play A/B** for the change and **Full video** for context. Choose **Use this cut** to save the result or keep your original. [Request a visual comparison from an agent or terminal](tools.md#self-review).
 
 ## Review a proposed edit
 
-When you send a request in **Assistant**, framx compares the proposal with the saved movie. If you have unsaved edits, it renders your draft privately and uses that as the starting point. **Allow trims at either end** limits the comparison to the retained portion.
+For an edit request in **Assistant**, framx compares the proposal with the saved movie. If you have unsaved edits, it renders your draft privately and uses that as the starting point. **Allow trims at either end** limits the comparison to the retained portion.
 
 1. Switch between **Before** and **After** at the same timecode. A deletion starts on the old side.
 2. If there are highlights, choose **Play A/B** to watch both versions in sequence. **All changes** lists the excerpts. **Full video** lets you check the rest of the movie.
@@ -170,7 +172,7 @@ The resulting `clip project/` folder points back to the original source files. K
 | `clip.srt` | Import the captions and subtitles as a separate track when present. |
 | `stills/` and `sequences/` | Created as needed for cards, held frames and ProRes 4444 renders of numbered image sequences. |
 
-Read the export notes and compare the imported timeline with the movie. Check framing, blends and retiming. Transitions become cross dissolves, text overlays become markers and subject-following crops become centered crops. The final loudness pass and waveform overlays stay in the rendered video.
+Read the export notes and compare the imported timeline with the movie. Check framing, blends and retiming. Transitions become cross dissolves, text overlays become markers, subject-following crops become centered crops and a clip's camera becomes position and scale keyframes. In FCPXML, J and L cuts export as split clip audio without their 5 ms crossfades, and pinned cues connect to their clip (or to the clip playing at their start when a lead-in begins earlier). OTIO keeps both in `framx` metadata, and both formats omit lost cues. The final loudness pass and waveform overlays stay in the rendered video.
 
 <details>
 <summary>Which imports have been tested?</summary>

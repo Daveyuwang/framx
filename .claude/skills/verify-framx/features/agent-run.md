@@ -11,7 +11,7 @@ The user picks a video or starts from a description. The app runs the selected a
 ## How to get to it (user POV)
 
 - Open the app, then `New clip` on the home page (`#/new`).
-- Ask for a change on a finished clip, in the `Ask for changes…` box of its Assistant tab.
+- In **Assistant**, use the same field to ask for feedback or describe a change. Check the selected agent and frame disclosure before sending.
 
 ## Driving it with a browser tool and vv
 

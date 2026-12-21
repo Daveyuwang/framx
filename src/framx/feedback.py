@@ -1064,11 +1064,17 @@ def describe(item: dict) -> str:
         what = lessons.READS.get(item["kind"], item["kind"])
         if item["scope"] == "purpose":
             return f'{what}: accepted for clips like "{item["purpose"]}"'
-        at, end = item["key"][2:4]
-        span = f"{at:.1f}-{end:.1f} s" if end is not None else f"{at:.2f} s"
+        track, at, end = item["key"][1:4]
+        if at is not None:
+            where = f" at {at:.1f}-{end:.1f} s" if end is not None else f" at {at:.2f} s"
+        elif isinstance(track, dict) and track.get("kind") and track.get("index") is not None:
+            label = "audio" if track["kind"] == "audio" else "video clip"
+            where = f" on {label} {track['index'] + 1}"
+        else:
+            where = ""
         state = {"asked": "the agent asked to leave it", "accepted": "accepted for that render",
                  "declined": "the user declined to accept it"}[item["state"]]
-        return f"{what} at {span} in {Path(item['output']).name}: {state}"
+        return f"{what}{where} in {Path(item['output']).name}: {state}"
     if "field" in item:
         text = f"{LABEL[item['field']]} {show(item['field'], item['value'])}" + ("" if item["field"] == "length" else " by default")
     elif "term" in item:

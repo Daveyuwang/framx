@@ -14,10 +14,10 @@ from ..models import digest, fields, read, save
 from ..self_review.films import AUTHOR, NUMBER, SHOT, bed, setup
 
 HERE = Path(__file__).parent
-SPLITS = ("dev", "test", "canyon")
+SPLITS = ("dev", "test", "canyon", "ridge", "camera", "neutral")
 SOURCES = read(HERE / "sources.json")
 CANYON = read(HERE / "canyon-sources.json")
-CATALOG = SOURCES | CANYON
+CATALOG = SOURCES | CANYON | read(HERE / "ridge-sources.json") | read(HERE / "camera-sources.json")
 TITLE = fields(start=NUMBER, end=NUMBER, x=NUMBER, y=NUMBER)
 
 
@@ -90,9 +90,12 @@ def assignment(case):
 
 def timeline(case, paths, data, sound):
     if case["kind"] == "default":
+        start = case.get("start", 1)
         return dict(size=case["size"], fps=24, captions=False, loudness=False,
-                    video=[{"source": str(paths[0]), "in": 1, "out": 7, "focus": [.5, .5], "mute": True}],
-                    overlays=[dict(text=case["title"], start=0, end=6)], audio=[dict(role="music", source=str(sound))])
+                    video=[{"source": str(paths[0]), "in": start, "out": round(start + 6, 6),
+                            "focus": [.5, .5], "mute": True}],
+                    overlays=[dict(text=case["title"], start=0, end=6)] if case["title"] else [],
+                    audio=[dict(role="music", source=str(sound))])
     shots = data["shots"]
     if (sorted(s["source"] for s in shots) != list(range(1, len(paths) + 1))
             or abs(sum(s["seconds"] for s in shots) - 6) > .001):
@@ -142,11 +145,20 @@ def prepare(root, cases, directory, *, download=False, archive=None):
             sheet = board(paths)
             identity.update(prompt=digest(prompt), sheet=digest(sheet), schema=schema, **AUTHOR)
             if not target.exists():
-                ans, stats = review_agent.ask(AUTHOR, prompt, schema, sheet, threading.Event(), 90)
-                save(target, dict(identity, answer=ans, stats=stats))
+                try:
+                    ans, stats = review_agent.ask(AUTHOR, prompt, schema, sheet, threading.Event(), 90)
+                except ValueError as exc:
+                    if not str(exc).startswith("Review timed out"):
+                        raise
+                    save(target, dict(identity, timeouts=[90]))
+                else:
+                    save(target, dict(identity, answer=ans, stats=stats))
         result = read(target) if target.exists() else identity
         if any(result[k] != v for k, v in identity.items()):
             raise ValueError("First-cut inputs changed")
+        if result.get("timeouts"):
+            print(key, "missing first cut", flush=True)
+            continue
         if movie.exists() and result.get("movie") == digest(movie.read_bytes()):
             continue
         try:

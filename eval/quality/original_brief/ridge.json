@@ -1,0 +1,14 @@
+{
+  "r01": {"kind": "solo", "size": "960x540", "sources": ["g021"], "title": "晨光", "brief": "剪个冬季旅行短片《晨光》，我想看见第一束光照到积雪上。", "design": true},
+  "r02": {"kind": "solo", "size": "540x960", "sources": ["g027"], "title": "", "brief": "Take me along in the blue raft as it hits the fast water. Keep the crew easy to follow."},
+  "r03": {"kind": "solo", "size": "720x720", "sources": ["g039"], "title": "山路", "brief": "用骡队走山路这段做《山路》的开头，让人看到山道有多窄。", "design": true},
+  "r04": {"kind": "solo", "size": "960x540", "sources": ["g113"], "title": "", "brief": "End the day with the two silhouettes watching the sunset together. Give it a quiet, unhurried feel."},
+  "r05": {"kind": "solo", "size": "540x960", "sources": ["g166"], "title": "", "brief": "从峡谷里慢慢看向塔顶，让人感到石塔有多高。"},
+  "r06": {"kind": "solo", "size": "720x720", "sources": ["g037"], "title": "Surface", "brief": "Make a short film called Surface. I want the moment the red kayak comes up out of the foam to land.", "design": true},
+  "r07": {"kind": "pair", "size": "960x540", "sources": ["g010", "g003"], "title": "", "brief": "把天上的云和山谷里的日落剪在一起，最后留一点暮色。"},
+  "r08": {"kind": "pair", "size": "540x960", "sources": ["g118", "g132"], "title": "Into It", "brief": "Open a river film called Into It. Start with a tiny boat against all that rock, then put us in the boat.", "design": true},
+  "r09": {"kind": "pair", "size": "720x720", "sources": ["g088", "g083"], "title": "", "brief": "从远处看瀑布，再靠近到能感觉水汽扑过来。"},
+  "r10": {"kind": "pair", "size": "960x540", "sources": ["g058", "g055"], "title": "Contour", "brief": "Cut an aerial teaser titled Contour. Connect the line of the ridge to the curve in the river below.", "design": true},
+  "r11": {"kind": "pair", "size": "540x960", "sources": ["g077", "g080"], "title": "遗迹", "brief": "把河谷和崖壁上的遗迹剪成一个叫《遗迹》的片头，想有种突然发现有人在这里生活过的感觉。", "design": true},
+  "r12": {"kind": "pair", "size": "720x720", "sources": ["g029", "g072"], "title": "", "brief": "Turn a smooth raft ride into a study of churning water. Finish on the turbulence."}
+}

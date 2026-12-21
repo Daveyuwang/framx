@@ -13,12 +13,49 @@ from mathutils import Vector
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("folder", type=Path)
 parser.add_argument("--start", type=int, default=72)
+parser.add_argument("--end", type=int, default=216)
 parser.add_argument("--width", type=int, default=640)
 parser.add_argument("--samples", type=int, default=6)
 parser.add_argument("--frames", nargs="+", type=int)
+parser.add_argument("--base", type=Path)
 parser.add_argument("--metal", action="store_true")
 parser.add_argument("--clay", action="store_true")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else None)
+if not 0 <= args.start < args.end < 288:
+    raise ValueError(f"Expected 0 <= start < end < 288, got start={args.start}, end={args.end}")
+
+
+def base_timing(base_path: Path) -> tuple[int, int]:
+    """Read (fold_start, open) from a base take folder or .made.json record."""
+    p = base_path.resolve()
+    if p.is_file():
+        rec = json.loads(p.read_text())
+    elif (p / "material" / "street-%04d.png.made.json").is_file():
+        rec = json.loads((p / "material" / "street-%04d.png.made.json").read_text())
+    elif (p / "settings.json").is_file():
+        rec = {"settings": json.loads((p / "settings.json").read_text())}
+    else:
+        raise FileNotFoundError(f"No shot record or settings.json under {p}")
+    shot = rec.get("shot") if isinstance(rec.get("shot"), dict) else {}
+    timing = shot.get("timing") if isinstance(shot.get("timing"), dict) else {}
+    params = shot.get("params") if isinstance(shot.get("params"), dict) else {}
+    settings = rec.get("settings") if isinstance(rec.get("settings"), dict) else {}
+    old_start = timing.get("fold_start", params.get("start", settings.get("start")))
+    old_end = timing.get("open", params.get("end", settings.get("end")))
+    if old_start is None or old_end is None:
+        raise ValueError(f"Base record at {p} has no fold timing")
+    return int(old_start), int(old_end)
+
+
+def render_window(start: int, end: int, base: Path | None) -> tuple[int, int]:
+    """Half-open [first, last) frame window to render for this take."""
+    if base is not None:
+        old_start, old_end = base_timing(base)
+        return min(old_start, start), max(old_end, end)
+    return 0, 288
+
+
+render_start, render_end = (0, 288) if args.frames else render_window(args.start, args.end, args.base)
 out = args.folder.resolve()
 out.mkdir(exist_ok=True, parents=True)
 rng = random.Random(147)
@@ -470,7 +507,7 @@ for frame in range(288):
         0,
         -0.014 + 0.034 * glide,
     )
-    angle = radians(68) * ease((frame - args.start) / (216 - args.start))
+    angle = radians(68) * ease((frame - args.start) / (args.end - args.start))
     for k, obj in enumerate(wings):
         side = -1 if k < 2 else 1
         inner = k in (1, 2)
@@ -497,21 +534,19 @@ for f in range(231, 289, 3):
 scene.frame_set(0)
 scene.render.filepath = "//street-####"
 (out / "poses.json").write_text(json.dumps(poses))
-(out / "settings.json").write_text(
-    json.dumps(
-        dict(
-            blender=bpy.app.version_string,
-            start=args.start,
-            end=216,
-            samples=args.samples,
-            seed=23,
-            width=args.width,
-            device=scene.cycles.device,
-            clay=args.clay,
-        ),
-        indent=2,
-    )
+settings = dict(
+    blender=bpy.app.version_string,
+    start=args.start,
+    end=args.end,
+    samples=args.samples,
+    seed=23,
+    width=args.width,
+    device=scene.cycles.device,
+    clay=args.clay,
 )
+if not args.frames:
+    settings["rendered"] = [[render_start, render_end]]
+(out / "settings.json").write_text(json.dumps(settings, indent=2))
 bpy.ops.wm.save_as_mainfile(filepath=str(out / "street.blend"), compress=True)
 scene.render.filepath = str(out / "street-####")
 if args.frames:
@@ -520,5 +555,5 @@ if args.frames:
         scene.render.filepath = str(out / f"street-{f:04d}.png")
         bpy.ops.render.render(write_still=True)
 else:
-    scene.frame_start, scene.frame_end = (72, 215) if args.start != 72 else (0, 287)
+    scene.frame_start, scene.frame_end = render_start, render_end - 1
     bpy.ops.render.render(animation=True)

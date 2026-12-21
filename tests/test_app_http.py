@@ -472,6 +472,8 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(json.loads(short["spans"].get_content()), [[0, 1], [1, 2]])
         preview.write_bytes(short["video"].get_content())
         self.assertAlmostEqual(media.probe(preview)["duration"], float(8 / Fraction(json.loads(short["fps"].get_content()))), delta=0.05)
+        clamped = preview_parts({**body, "preview_frames": [28, 999]})
+        self.assertEqual(json.loads(clamped["preview_frames"].get_content()), [28, 60])
         for invalid in ({"clips": []}, {"version": "stale"}, {"preview_frames": [36, 28]}):
             with self.assertRaises(urllib.error.HTTPError) as err:
                 self.post_json(path + "/preview", {**body, **invalid})

@@ -25,6 +25,8 @@ TIMELINE_TERMS = [
     'slideleft/right/up/down', 'smoothleft/right', 'circleopen', 'circleclose', 'radial', 'grain', 'zoomin', 'pixelize',
     '"fit"', '"pad"', '"focus"', '"follow"', '[[x, y], [x, y]]', '"zoom"', '"#RRGGBB"', '"look"', '"brightness"',
     '"contrast"', '"saturation"', '"gamma"',
+    '"camera"', '[x, y, zoom]', '"land"', '"ease_in"', 'references/timelines.md',
+    '"story"', '"alternative"', '"audition"',
     '"sequence"', '"pattern"', '"start_number"', '"count"', '"30000/1001"', 'frame-%04d.png', '.webp',
     # overlays
     '"text"', '"start"', '"end"', '"position"', '"top"', '"center"', '"bottom"', '"box"', '"contain"', '"cover"',
@@ -33,6 +35,7 @@ TIMELINE_TERMS = [
     '"voices"', '"mix"', 'fractions of output width', 'fractions of output height',
     # audio
     '"under"', '"duck"', '"by"', '"attack"', '"release"', '"role"', '"music"', '"voice"', '"effect"', 'LUFS',
+    '"j_cut"', '"l_cut"', '"pin"', '"sync"', '"until"',
     # captions
     '"keywords"', '"highlight"', '"font"', '"area"', 'Arial Black', 'Helvetica Neue', 'Avenir Next', 'Futura',
     'Georgia', 'PingFang SC', 'Hiragino Sans GB', '9:16', 'null', 'fix_words', 'PlayResX', 'PlayResY',
@@ -71,6 +74,22 @@ class TestFootprint(IsolatedTestCase):
         text = render.description + " " + " ".join(p.get("description", "") for p in render.input_schema["properties"].values())
         text = " ".join(text.split())  # a term may wrap onto the next line
         self.assertEqual([term for term in TIMELINE_TERMS if term not in text], [])
+
+    def test_listed_schemas_carry_no_titles(self):
+        # pydantic repeats each parameter's name as a title; framx sends its schemas without them
+        def titles(node, schema=True):
+            if isinstance(node, list):
+                return sum((titles(x) for x in node), [])
+            if not isinstance(node, dict):
+                return []
+            found = ["title"] if schema and isinstance(node.get("title"), str) else []
+            for key, value in node.items():
+                if key in ("properties", "patternProperties", "$defs"):
+                    found += sum((titles(v) for v in value.values()), [])
+                elif key in ("items", "prefixItems", "additionalProperties", "propertyNames", "anyOf", "oneOf", "allOf", "not"):
+                    found += titles(value)
+            return found
+        self.assertEqual({t.name: n for t in self.listed() if (n := len(titles(t.input_schema)))}, {})
 
     def test_render_definition_grows_little(self):
         # render may add 2% of what all tool definitions came to in 0.4.4; other tools grow with the features they add

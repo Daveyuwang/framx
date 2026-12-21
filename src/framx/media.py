@@ -343,27 +343,41 @@ def frames(path, times: list[float], width: int = 640, grid: bool | str = False,
 def sheet(path, marks: list[tuple[float, str]], cols=5) -> bytes:
     """One JPEG of several moments of a video in reading order, each with its label: how an agent looks over
     many shots at once. At most 20 marks."""
-    p = str(Path(path).expanduser().resolve())
-    info = probe(p)
-    if not info["width"]:
-        raise ValueError(f"{path} has no picture")
     if not 1 <= len(marks) <= 20:
         raise ValueError("give 1 to 20 marks")
-    w = 320 if info["width"] >= info["height"] else 180
-    h = round(w * info["height"] / info["width"] / 2) * 2
+    return grid([(path, t, label) for t, label in marks], cols)
+
+
+def grid(cells: list[tuple[str, float, str]], cols=3, cancel=None) -> bytes:
+    """One JPEG of moments of one or more videos, (path, time, label) each, in rows of `cols` in reading order, each
+    with its label. Tiles are 320 pixels wide for landscape and 180 for portrait, at the videos' shape when they
+    share one; otherwise each picture is letterboxed into 320x180 (180x320 when every video is portrait). At most 20
+    cells."""
+    if not 1 <= len(cells) <= 20:
+        raise ValueError("give 1 to 20 cells")
+    infos = {path: probe(path, cancel=cancel) for path in dict.fromkeys(path for path, _, _ in cells)}
+    if not all(i["width"] for i in infos.values()):
+        raise ValueError(f"{next(p for p, i in infos.items() if not i['width'])} has no picture")
+    tall = all(i["width"] < i["height"] for i in infos.values())
+    w, one = 180 if tall else 320, len({round(i["width"] / i["height"], 2) for i in infos.values()}) == 1
+    first = next(iter(infos.values()))
+    h = round(w * first["height"] / first["width"] / 2) * 2 if one else (320 if tall else 180)
     for backoff in (0.05, 0.5, 2.0):
-        args, parts = [ffmpeg(), "-v", "error"], []
-        cap = max(0.0, info["duration"] - backoff)
-        for i, (t, label) in enumerate(marks):
-            args += ["-ss", f"{max(0.0, min(t, cap)):.3f}", "-i", p]
+        args, parts = [ffmpeg(), "-v", "error", "-nostdin"], []
+        for i, (path, t, label) in enumerate(cells):
+            info = infos[path]
+            args += ["-ss", f"{max(0.0, min(t, info['duration'] - backoff)):.3f}", "-i", str(Path(path).expanduser().resolve())]
             text = label.replace("\\", "").replace("'", "").replace(":", "\\:").replace("%", "")
-            parts.append(f"[{i}:v:0]setpts=PTS-STARTPTS,scale={w}:{h}{sdr(info['hdr'])},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
+            fit = f"scale={w}:{h}{sdr(info['hdr'])}" if one else (
+                f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2{sdr(info['hdr'])},"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
+            parts.append(f"[{i}:v:0]setpts=PTS-STARTPTS,{fit},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
                          f"fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4:x=5:y=5[t{i}]")
-        if len(marks) > 1:
-            layout = "|".join(f"{(i % cols) * w}_{(i // cols) * h}" for i in range(len(marks)))
-            parts.append("".join(f"[t{i}]" for i in range(len(marks))) + f"xstack=inputs={len(marks)}:layout={layout}:fill=black[o]")
-        r = subprocess.run(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(marks) > 1 else "[t0]", "-frames:v", "1",
-                                   "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], capture_output=True)
+        if len(cells) > 1:
+            layout = "|".join(f"{(i % cols) * w}_{(i // cols) * h}" for i in range(len(cells)))
+            parts.append("".join(f"[t{i}]" for i in range(len(cells))) + f"xstack=inputs={len(cells)}:layout={layout}:fill=black[o]")
+        r = capture(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(cells) > 1 else "[t0]", "-frames:v", "1",
+                            "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], cancel=cancel)
         if not r.returncode and r.stdout:
             return r.stdout
     raise RuntimeError(f"ffmpeg could not draw the sheet: {r.stderr.decode(errors='replace')[-300:]}")
@@ -384,3 +398,192 @@ def mp3(samples: np.ndarray) -> bytes:
     return subprocess.run([ffmpeg(), "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-",
                            "-b:a", "48k", "-f", "mp3", "-"],
                           input=samples.astype(np.float32).tobytes(), capture_output=True, check=True).stdout
+
+
+_SEQ_FILE_RE = re.compile(r"^([^%]*[^%\d]|)(\d+)(\.(?:png|webp))$", re.I)
+_SEQ_PATTERN_RE = re.compile(r"^([^%]*)(%(?:0[1-9][0-9]?)?d)([^%]*\.(?:png|webp))$", re.I)
+
+
+def is_sequence_pattern(path: Path) -> bool:
+    """Whether `path` looks like a numbered PNG or WebP printf pattern (e.g. street-%04d.png)."""
+    return "%" not in str(path.parent) and bool(_SEQ_PATTERN_RE.fullmatch(path.name))
+
+
+def inspect_sequence_pattern(path: Path) -> dict | None:
+    """Scan `path.parent` for frames matching a printf sequence pattern, returning a summary dict or None."""
+    m = _SEQ_PATTERN_RE.fullmatch(path.name)
+    if not m or "%" in str(path.parent) or not path.parent.is_dir():
+        return None
+    prefix, spec, suffix = m.groups()
+    hits: list[tuple[int, Path]] = []
+    for f in path.parent.iterdir():
+        if f.name.startswith(".") or not f.is_file():
+            continue
+        name = f.name
+        if not (name.startswith(prefix) and name.endswith(suffix)):
+            continue
+        mid = name[len(prefix):len(name) - len(suffix)]
+        if not mid or not mid.isdigit():
+            continue
+        num = int(mid)
+        if (spec % num) == mid:
+            hits.append((num, f))
+    if not hits:
+        return None
+    hits.sort(key=lambda x: x[0])
+    start, end = hits[0][0], hits[-1][0] + 1
+    count = len(hits)
+    return {
+        "kind": "sequence",
+        "pattern": str(path),
+        "start_number": start,
+        "count": count,
+        "end_number": end,
+        "missing": (end - start) - count,
+        "first": hits[0][1],
+    }
+
+
+def _infer_spec(run: list[tuple[int, str, Path]], parent: Path, prefix: str, suffix: str) -> str | None:
+    zp = [len(d) for _, d, _ in run if len(d) > 1 and d.startswith("0")]
+    if zp:
+        w = zp[0]
+        if len(set(zp)) == 1 and all((f"%0{w}d" % n) == d for n, d, _ in run):
+            return f"%0{w}d"
+        return None
+    lens = {len(d) for _, d, _ in run}
+    if len(lens) == 1:
+        w = next(iter(lens))
+        if w >= 2:
+            if ((parent / f"{prefix}%d{suffix}.made.json").exists()
+                    and not (parent / f"{prefix}%0{w}d{suffix}.made.json").exists()):
+                return "%d"
+            return f"%0{w}d"
+    min_w = min(lens)
+    if (min_w >= 2 and all((f"%0{min_w}d" % n) == d for n, d, _ in run)
+            and (parent / f"{prefix}%0{min_w}d{suffix}.made.json").exists()):
+        return f"%0{min_w}d"
+    if all(("%d" % n) == d for n, d, _ in run):
+        return "%d"
+    return None
+
+
+def _uniform_layout(run: list[tuple[int, str, Path]]) -> bool:
+    """Whether every frame in `run` is a readable single-frame image sharing one size and pixel layout."""
+    from . import sequence
+    expected = None
+    for _, _, f in run:
+        try:
+            st = f.stat()
+            rev = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            layout = sequence.frame_layout(f, rev)
+        except (OSError, ValueError):
+            return False
+        if expected is not None and layout != expected:
+            return False
+        expected = layout
+    return expected is not None
+
+
+def _has_unnumbered_sibling(parent: Path, prefix: str, suffix: str, plain_lower: set[tuple[Path, str]]) -> bool:
+    """Whether an unnumbered sibling such as card.png exists beside card-2.png..card-4.png."""
+    stem = prefix.rstrip("-_. ")
+    if not stem:
+        return False
+    sibling = parent / f"{stem}{suffix}"
+    return (parent, sibling.name.lower()) in plain_lower or sibling.is_file()
+
+
+def _can_group_unrecorded(run: list[tuple[int, str, Path]], parent: Path, prefix: str, suffix: str,
+                          plain_lower: set[tuple[Path, str]]) -> bool:
+    if len(run) < 3:
+        return False
+    if _has_unnumbered_sibling(parent, prefix, suffix, plain_lower):
+        return False
+    if any(f.with_name(f.name + ".made.json").exists() for _, _, f in run):
+        return False
+    return _uniform_layout(run)
+
+
+def _seq_entry(pat: Path, run: list[tuple[int, str, Path]]) -> dict:
+    start, end = run[0][0], run[-1][0] + 1
+    count = len(run)
+    return {
+        "kind": "sequence",
+        "pattern": str(pat),
+        "start_number": start,
+        "count": count,
+        "end_number": end,
+        "missing": (end - start) - count,
+        "first": run[0][2],
+    }
+
+
+def group_media(files: list[Path]) -> list[Path | dict]:
+    """Group numbered PNG/WebP frame sequences into one entry per pattern; leave other files untouched."""
+    plain: list[Path] = []
+    buckets: dict[tuple[Path, str, str], list[tuple[int, str, Path]]] = {}
+    for f in files:
+        m = _SEQ_FILE_RE.fullmatch(f.name)
+        if m:
+            prefix, digits, suffix = m.groups()
+            buckets.setdefault((f.parent, prefix, suffix), []).append((int(digits), digits, f))
+        else:
+            plain.append(f)
+
+    plain_lower = {(f.parent, f.name.lower()) for f in plain}
+    entries: list[Path | dict] = list(plain)
+    for (parent, prefix, suffix), items in buckets.items():
+        items.sort(key=lambda x: (x[0], len(x[1]), x[1]))
+        # Split into groups if duplicate frame numbers exist with different padding.
+        if len({n for n, _, _ in items}) != len(items):
+            sub_groups: dict[int, list[tuple[int, str, Path]]] = {}
+            for item in items:
+                sub_groups.setdefault(len(item[1]), []).append(item)
+            chunks = list(sub_groups.values())
+        else:
+            chunks = [items]
+
+        for chunk in chunks:
+            runs: list[list[tuple[int, str, Path]]] = []
+            for item in chunk:
+                if runs and item[0] == runs[-1][-1][0] + 1:
+                    runs[-1].append(item)
+                else:
+                    runs.append([item])
+
+            whole_spec = _infer_spec(chunk, parent, prefix, suffix)
+            if whole_spec is not None:
+                whole_pat = parent / f"{prefix}{whole_spec}{suffix}"
+                if whole_pat.with_name(whole_pat.name + ".made.json").exists():
+                    entries.append(_seq_entry(whole_pat, chunk))
+                    continue
+                if (len(runs) == 1 or (whole_spec != "%d" and any(len(r) >= 2 for r in runs))) \
+                        and _can_group_unrecorded(chunk, parent, prefix, suffix, plain_lower):
+                    entries.append(_seq_entry(whole_pat, chunk))
+                    continue
+
+            by_pat: dict[Path, list[tuple[list[tuple[int, str, Path]], bool]]] = {}
+            for run in runs:
+                spec = _infer_spec(run, parent, prefix, suffix)
+                if spec is None:
+                    entries.extend(f for _, _, f in run)
+                    continue
+                pat = parent / f"{prefix}{spec}{suffix}"
+                has_record = pat.with_name(pat.name + ".made.json").exists()
+                if has_record or _can_group_unrecorded(run, parent, prefix, suffix, plain_lower):
+                    by_pat.setdefault(pat, []).append((run, has_record))
+                else:
+                    entries.extend(f for _, _, f in run)
+            for pat, grouped in by_pat.items():
+                if len(grouped) == 1:
+                    entries.append(_seq_entry(pat, grouped[0][0]))
+                else:
+                    merged = sorted((item for run, _ in grouped for item in run), key=lambda x: x[0])
+                    if any(hr for _, hr in grouped) or _can_group_unrecorded(merged, parent, prefix, suffix, plain_lower):
+                        entries.append(_seq_entry(pat, merged))
+                    else:
+                        entries.extend(f for _, _, f in merged)
+
+    entries.sort(key=lambda x: x["pattern"] if isinstance(x, dict) else str(x))
+    return entries

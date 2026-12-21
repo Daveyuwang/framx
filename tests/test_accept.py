@@ -87,8 +87,11 @@ class TestAccept(IsolatedTestCase):
         self.assertEqual([c for c in calls if c[2] not in checks.TIERS], [])
         by_tier = {t: {k for k, x in checks.TIERS.items() if x == t} for t in ("never", "clip", "purpose")}
         self.assertEqual(by_tier["never"], {"frames_missing", "transparency_lost", "changed_after", "clipped_sound",
-                                            "caption_unread", "caption_words", "caption_carryover", "caption_timing"})
-        self.assertEqual(by_tier["clip"], {"caption_listen", "clipped_word", "flash", "subject_cut", "dead_air", "covers_captions"})
+                                            "caption_unread", "caption_words", "caption_carryover", "caption_timing",
+                                            "shot_stale"})
+        self.assertEqual(by_tier["clip"], {"caption_listen", "clipped_word", "flash", "subject_cut", "dead_air",
+                                           "covers_captions", "cue_lost",
+                                           "shot_preview", "shot_source_changed", "shot_timing"})
         self.assertEqual(by_tier["purpose"], {"still_picture", "missing_subtitle", "caption_under_buttons", "music_off_bar",
                                               "music_mid_phrase"})
         self.assertEqual(checks.tier("something_new"), "never")

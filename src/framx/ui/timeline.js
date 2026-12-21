@@ -1,6 +1,10 @@
 // Multi-track timeline renderer: draws either live agent picks/plans or the derived draft state.
-import { caption, h, secs } from "./api.js";
-import { deriveTimeline, lead } from "./draft.js";
+import { caption, clock, h, mins, secs } from "./api.js";
+import { deriveTimeline, lead, said } from "./draft.js";
+
+const TRACK_H = 40;
+const SLIM_H = 26;
+const TRACK_GAP = 6;
 
 function wave(env, from, to) {
   const a = Math.max(0, Math.floor(from * 20));
@@ -22,15 +26,33 @@ function wave(env, from, to) {
   return svg;
 }
 
+function shotStatusNote(status, reasons = []) {
+  if (status === "preview") return "preview render";
+  if (status !== "needs_refresh") return "";
+  if (reasons.includes("frames_changed")) return "stale frames";
+  if (reasons.includes("source_changed")) return "source changed";
+  if (reasons.some((r) => ["timing_moved", "protect_trimmed", "range_outside"].includes(r))) return "timing changed";
+  return "needs refresh";
+}
+
 export function renderTimeline({ container, clip, draft, live, plan, picks, shownPicks, stage, target, sentences, calm,
-  tlDrawn, onSelect, onSeek }) {
+  tlDrawn, selectedClip = null, selectedAudio = null, selectedOverlay = null,
+  onSelect, onSelectAudioClip, onSelectAudio, onSelectOverlay, onSeek }) {
   const rows = [];
-  const lane = (name, title, slim) => {
+  let yCursor = 0;
+  const lane = (name, title, slim, ariaLabel) => {
     const l = h("div", { class: "lane" });
-    rows.push(h("div", { class: `track${slim ? " slim" : ""}`, title }, h("b", {}, name), l));
-    return l;
+    const yTop = yCursor;
+    yCursor += (slim ? SLIM_H : TRACK_H) + TRACK_GAP;
+    rows.push(h("div", {
+      class: `track${slim ? " slim" : ""}`,
+      role: "group",
+      "aria-label": ariaLabel || title,
+      title,
+    }, h("b", { "aria-hidden": "true" }, name), l));
+    return { el: l, yTop };
   };
-  const V = lane("V1", "Video");
+  const V = lane("V1", "Video", false, "Video track V1");
   let segs = [];
   let total = 0;
   let allRough = false;
@@ -43,7 +65,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   } else if (live === "plan" && plan) {
     let t = 0;
     plan.clips.forEach((c, i) => {
-      segs.push({ k: i, draftIndex: i, t, d: c.d, card: c.card, rough: plan.stage === "rough", label: c.card ? c.name : `${i + 1} ${c.name}` });
+      segs.push({ k: i, draftIndex: i, num: i + 1, t, d: c.d, card: c.card, rough: plan.stage === "rough", label: c.card ? c.name : `${i + 1} ${c.name}` });
       t += c.d;
     });
     total = t;
@@ -52,7 +74,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     let t = 0;
     shownPicks.forEach(([s, e], i) => {
       const first = (sentences || []).find((x) => Math.min(e, x.e) - Math.max(s, x.s) > 0.5 * (x.e - x.s));
-      segs.push({ k: i, draftIndex: i, t, d: e - s, rough: stage === "rough", label: `${i + 1} ${first ? lead(first.text) : ""}` });
+      segs.push({ k: i, draftIndex: i, num: i + 1, t, d: e - s, rough: stage === "rough", label: `${i + 1} ${first ? lead(first.text) : ""}` });
       t += e - s;
     });
     total = t;
@@ -70,65 +92,160 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   for (const s of segs) {
     const style = box(s.t, s.d);
     const start = !s.card && (s.k ?? 0) >= grown && !calm ? { left: pct(s.t), width: "0px" } : style;
+    const row = draft?.clips[s.draftIndex];
+    let visibleText = s.label;
+    if (!s.card && s.story) visibleText = `${s.num} ${s.story}`;
+    else if (!s.card && row && !said(row)) {
+      visibleText = s.d * pxPerSec < 84 ? String(s.num) : s.label.replace(/ \[[\d.-]+\](?: at [\d.]+x)?/, "");
+    }
+    const descParts = [s.label];
+    if (!s.card && s.story) descParts.push(s.story);
+    if (s.hasAlternative) descParts.push(s.take === "alternative" ? "showing alternative" : "has alternative");
+    const shotNote = shotStatusNote(s.shotStatus, s.shotReasons);
+    if (shotNote) descParts.push(shotNote);
+    const fullDesc = descParts.join(", ");
+    const shotCls = s.shotStatus === "preview" ? " shot-preview" : s.shotStatus === "needs_refresh" ? " shot-stale" : "";
+    const altCls = s.hasAlternative ? ` has-alt${s.take === "alternative" ? " alt-active" : ""}` : "";
+    const selCls = selectedClip !== null && s.draftIndex === selectedClip ? " selected" : "";
     const v = h("button", {
-      class: `clip v${s.card ? " card" : ""}${s.rough || allRough ? " rough" : ""}`,
+      type: "button",
+      class: `clip v${s.card ? " card" : ""}${s.rough || allRough ? " rough" : ""}${altCls}${shotCls}${selCls}`,
       style: start,
       "data-k": s.k ?? -1,
-      title: s.label,
+      "data-draft": s.draftIndex ?? -1,
+      title: fullDesc,
+      "aria-label": fullDesc,
       onclick: (e) => { e.stopPropagation(); onSelect(s); },
-    }, h("span", { class: "clip-text" }, s.label.replace(/ \[.*?\]$/, "")));
+    }, h("span", { class: "clip-text" }, visibleText));
     // Reuse the clip-list thumbnail. Only show it while its saved source range still matches.
     const original = clip?.clips[s.k];
-    const row = draft?.clips[s.draftIndex];
     if (original && row && !s.card && original.t != null && s.d * pxPerSec > 100 &&
         original.in === row.in && original.out === row.out && !row.removed && !s.rough) {
       v.prepend(h("img", { alt: "", loading: "lazy", draggable: false,
         src: `/api/clips/${clip.id}/thumb?t=${(original.t + original.d / 2).toFixed(2)}&v=${clip.version}` }));
     }
-    V.append(v);
-    if (s.fade) V.append(h("span", { class: "xfade", title: `Fades in over ${secs(s.fade)}`, style: { left: pct(s.t), width: pct(s.fade) } }));
+    V.el.append(v);
+    if (s.fade) V.el.append(h("span", { class: "xfade", title: `Fades in over ${secs(s.fade)}`, style: { left: pct(s.t), width: pct(s.fade) } }));
     if (start !== style) growing.push([v, style]);
   }
 
   const over = h("div", { class: "tl-over" });
   if (clip && derived) {
     if (derived.overlays.length) {
-      const T = lane("T1", "Text and pictures over the video", true);
+      const T = lane("T1", "Text and pictures over the video", true, "Text and picture overlays track T1");
       for (const o of derived.overlays) {
-        T.append(h("span", {
-          class: `clip t${o.rough ? " rough" : ""}`,
-          title: o.text || o.name,
+        const label = o.text || o.name || "Overlay";
+        const kindWord = o.kind === "text" ? "Text overlay" : "Picture overlay";
+        const desc = `${kindWord}: ${label}, ${clock(o.start)} to ${clock(o.end)}`;
+        const selCls = selectedOverlay === o.draftOverlayIndex ? " selected" : "";
+        T.el.append(h("button", {
+          type: "button",
+          class: `clip t${o.rough ? " rough" : ""}${selCls}`,
+          "data-track-overlay": o.draftOverlayIndex,
+          title: desc,
+          "aria-label": desc,
           style: box(o.start, Math.max(0.1, o.end - o.start)),
-        }, o.text || o.name));
+          onclick: (e) => { e.stopPropagation(); onSelectOverlay?.(o); },
+        }, label));
       }
     }
     if (derived.cues.length) {
-      const C = lane("CC", "Captions", true);
+      const C = lane("CC", "Captions", true, "Captions track CC");
       for (const [s, e, text] of derived.cues) {
-        C.append(h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12)));
+        C.el.append(h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12)));
       }
     }
-    if (clip.wave.some((v) => v > 2)) {
-      const A = lane("A1", "The clips' own sound");
-      if (derived.timingIntact) {
-        A.append(h("span", { class: "clip a", style: box(0, clip.duration) }, wave(clip.wave, 0, clip.duration)));
-      } else {
-        for (const s of segs.filter((x) => !x.card)) {
-          A.append(h("span", { class: `clip a${s.rough ? " rough" : ""}`, style: box(s.t, s.d) }));
+    const hasClipSound = clip.wave.some((v) => v > 2) || derived.audioSpans.some((sp) => sp.j_cut > 0 || sp.l_cut > 0);
+    if (hasClipSound) {
+      const A = lane("A1", "The clips' own sound", false, "Clip sound track A1");
+      if (derived.audioSpans.length) {
+        for (const sp of derived.audioSpans) {
+          const dur = Math.max(0.05, sp.end - sp.start);
+          const hasJ = sp.j_cut > 0 && sp.cutStart > sp.start + 1e-4 && sp.cutStart < sp.end;
+          const hasL = sp.l_cut > 0 && sp.cutEnd < sp.end - 1e-4 && sp.cutEnd > sp.start;
+          const seg = segs.find((x) => x.draftIndex === sp.draftIndex);
+          const clipNum = seg?.num ?? (sp.draftIndex + 1);
+          const parts = [`Clip ${clipNum} sound`, `${clock(sp.start)} to ${clock(sp.end)}`];
+          if (sp.j_cut > 0) parts.push(`J-cut ${secs(sp.j_cut)}`);
+          if (sp.l_cut > 0) parts.push(`L-cut ${secs(sp.l_cut)}`);
+          const desc = parts.join(", ");
+          const showWave = derived.timingIntact && !sp.rough && clip.wave.length > 0;
+          A.el.append(h("button", {
+            type: "button",
+            class: `clip a${sp.rough ? " rough" : ""}${hasJ ? " overhang-j" : ""}${hasL ? " overhang-l" : ""}`,
+            "data-draft": sp.draftIndex,
+            title: desc,
+            "aria-label": desc,
+            style: box(sp.start, dur),
+            onclick: (e) => { e.stopPropagation(); onSelectAudioClip?.(sp); },
+          },
+          showWave ? wave(clip.wave, sp.start, sp.end) : null,
+          hasJ ? h("span", { class: "cut-tick cut-j", "aria-hidden": "true", style: { left: `${((sp.cutStart - sp.start) / dur) * 100}%` } }) : null,
+          hasL ? h("span", { class: "cut-tick cut-l", "aria-hidden": "true", style: { left: `${((sp.cutEnd - sp.start) / dur) * 100}%` } }) : null));
         }
+      } else if (derived.timingIntact) {
+        A.el.append(h("span", { class: "clip a", style: box(0, clip.duration) }, wave(clip.wave, 0, clip.duration)));
       }
     }
     let musics = 0;
     let others = 1;
     [...derived.audio].sort((a, b) => (a.role === "music") - (b.role === "music")).forEach((a) => {
-      const M = lane(a.role === "music" ? `M${++musics}` : `A${++others}`,
-        `${a.name}${a.under !== null && a.under !== undefined ? `, ${a.under} dB under the voices` : ""}`);
+      const code = a.role === "music" ? `M${++musics}` : `A${++others}`;
+      const laneAria = a.role === "music" ? `Music track ${code}, ${a.name}` : `Sound track ${code}, ${a.name}`;
+      const laneTitle = `${a.name}${a.under !== null && a.under !== undefined ? `, ${a.under} dB under the voices` : ""}`;
+      const M = lane(code, laneTitle, false, laneAria);
+      const isSelected = selectedAudio === a.draftAudioIndex;
+      if (a.lost) {
+        const reason = a.anchor?.reason ? `, ${a.anchor.reason}` : "";
+        const desc = `Lost sound: ${a.name}${reason}`;
+        M.el.append(h("button", {
+          type: "button",
+          class: `clip a pinned lost${isSelected ? " selected" : ""}`,
+          "data-track-audio": a.draftAudioIndex,
+          title: desc,
+          "aria-label": desc,
+          style: { left: "0%" },
+          onclick: (e) => { e.stopPropagation(); onSelectAudio?.(a); },
+        }, `Lost: ${a.name}`));
+        return;
+      }
       const dur = Math.max(0.1, a.end - a.start);
       const at = (t) => `${(100 * (t - a.start)) / dur}%`;
-      M.append(h("span", { class: `clip a${a.role === "music" ? " m" : ""}${a.rough ? " rough" : ""}`, style: box(a.start, dur) },
-        !a.rough && a.wave ? wave(a.wave, a.start, a.end) : null,
-        ...(!a.rough && a.parts?.length > 1 ? a.parts.map(([t, p]) => h("span", { class: "part", style: { left: at(t) } }, p)) : []),
-        h("span", { class: "name" }, a.name)));
+      const descParts = [a.name, `${clock(a.start)} to ${clock(a.end)}`];
+      if (a.pin) {
+        const ownerSeg = a.ownerDraftIndex != null ? segs.find((x) => x.draftIndex === a.ownerDraftIndex) : null;
+        const ownerNum = ownerSeg?.num ?? (a.ownerDraftIndex != null ? a.ownerDraftIndex + 1 : null);
+        descParts.push(ownerNum ? `pinned to clip ${ownerNum} at ${mins(a.pin.at)}` : `pinned at ${mins(a.pin.at)}`);
+      }
+      if (a.under !== null && a.under !== undefined) descParts.push(`${a.under} dB under the voices`);
+      const desc = descParts.join(", ");
+      M.el.append(h("button", {
+        type: "button",
+        class: `clip a${a.role === "music" ? " m" : ""}${a.pin ? " pinned" : ""}${a.rough ? " rough" : ""}${isSelected ? " selected" : ""}`,
+        "data-track-audio": a.draftAudioIndex,
+        title: desc,
+        "aria-label": desc,
+        style: box(a.start, dur),
+        onclick: (e) => { e.stopPropagation(); onSelectAudio?.(a); },
+      },
+      !a.rough && a.wave ? wave(a.wave, a.start, a.end) : null,
+      ...(!a.rough && a.parts?.length > 1 ? a.parts.map(([t, p]) => h("span", { class: "part", style: { left: at(t) } }, p)) : []),
+      dur * pxPerSec >= 36 ? h("span", { class: "name" }, a.name) : null));
+
+      if (a.pin && a.pinAtOut != null) {
+        const connTop = TRACK_H - 3;
+        const connHeight = Math.max(8, (M.yTop + 3) - connTop);
+        const showConn = (selectedClip !== null && selectedClip === a.ownerDraftIndex)
+          || (selectedAudio !== null && selectedAudio === a.draftAudioIndex);
+        over.append(h("span", {
+          class: "pin-connector",
+          "aria-hidden": "true",
+          "data-owner-draft": a.ownerDraftIndex ?? "",
+          "data-track-audio": a.draftAudioIndex,
+          hidden: !showConn,
+          style: { left: pct(a.pinAtOut), top: `${connTop}px`, height: `${connHeight}px` },
+        }));
+      }
     });
     const music = derived.audio.find((a) => !a.rough && a.bars?.length);
     if (music) {
@@ -140,12 +257,13 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     }
   } else if (live === "plan" && plan?.audio.length) {
     plan.audio.forEach((a, k) => {
-      lane(`M${k + 1}`, a.name).append(h("span", { class: `clip a m${allRough ? " rough" : ""}`, style: box(a.start, (a.end ?? total) - a.start) },
-        h("span", { class: "name" }, a.name)));
+      lane(`M${k + 1}`, a.name, false, `Music track M${k + 1}, ${a.name}`).el.append(
+        h("span", { class: `clip a m${allRough ? " rough" : ""}`, style: box(a.start, (a.end ?? total) - a.start) },
+          h("span", { class: "name" }, a.name)));
     });
   } else if (!clip && segs.length) {
-    const A = lane("A1", "Sound");
-    for (const s of segs) A.append(h("span", { class: `clip a${allRough ? " rough" : ""}`, style: box(s.t, s.d) }));
+    const A = lane("A1", "Sound", false, "Clip sound track A1");
+    for (const s of segs) A.el.append(h("span", { class: `clip a${allRough ? " rough" : ""}`, style: box(s.t, s.d) }));
   }
 
   over.append(h("span", { class: "playhead", id: "playhead", hidden: !clip }));
@@ -157,7 +275,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     const cursor = h("span", { class: "seek-marker", hidden: true, "aria-hidden": "true" });
     rulerEl.append(cursor);
     const position = e => {
-      const r = V.getBoundingClientRect();
+      const r = V.el.getBoundingClientRect();
       const t = Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span));
       cursor.style.left = pct(t);
       cursor.textContent = secs(t);
@@ -183,7 +301,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   }
   tracks.onclick = (e) => {
     if (!clip) return;
-    const r = V.getBoundingClientRect();
+    const r = V.el.getBoundingClientRect();
     onSeek(Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span)));
   };
 
@@ -198,11 +316,11 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   return { span, tlDrawn: clip ? 0 : segs.length, derived };
 }
 
-// What the bar above the tracks says beside the transport: the target, how far a live edit has come, and the music's grid.
-export function renderTimelineHead({ head, container, clip, live, plan, shownPicks, stage, target }) {
+// What the bar above the tracks says beside the transport: clip count, target, and live-edit progress.
+export function renderTimelineHead({ head, showCount, clip, live, plan, shownPicks, stage, target }) {
   const parts = [];
   if (clip) {
-    parts.push(h("b", { class: "num" }, `${clip.clips.length} ${clip.clips.length === 1 ? "clip" : "clips"}`));
+    if (showCount) parts.push(h("b", { class: "num" }, `${clip.clips.length} ${clip.clips.length === 1 ? "clip" : "clips"}`));
     if (target) parts.push(h("span", { class: "num" }, `Target ${secs(target)}`));
   } else {
     const planned = live === "plan" && plan
@@ -212,10 +330,6 @@ export function renderTimelineHead({ head, container, clip, live, plan, shownPic
     if (shownPicks?.length || plan) {
       parts.push(h("span", {}, (live === "plan" ? plan.stage : stage) === "rough" ? "rough, not rendered yet" : "planned, not rendered yet"));
     }
-  }
-  const music = clip?.audio.find((a) => a.tempo);
-  if (music) {
-    parts.push(h("span", { class: "num" }, `${Math.round(music.tempo)} BPM, lines mark the ${container.querySelector(".beat:not(.bar)") ? "beats" : "bars"}${music.parts.length > 1 ? ", letters its parts" : ""}`));
   }
   head.replaceChildren(...parts.filter(Boolean));
 }

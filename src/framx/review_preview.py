@@ -29,6 +29,8 @@ def sample_frames(n, option):
     def add(x):
         points.add(min(total - 1, max(0, round(x))))
 
+    if option.move == "camera":
+        return [round((total - 1) * i / 4) for i in range(5)]
     if option.move == "balance":
         return sorted({round((total - 1) * f) for f in (.05, .26, .5, .74, .95)})
     if option.move == "title":
@@ -203,6 +205,71 @@ def _recenter(n, pictures):
     return [review_intent.Option("frame", "v1", (round(x + shift, 4), y, *shot["zoom"]))]
 
 
+def _moving(pictures, axis, sign, cancel):
+    """Require a sustained camera move across the frame, not just a moving subject."""
+    import cv2
+    size = np.array(pictures[0].size)
+    if min(size) < 48:
+        return False
+    old = np.asarray(pictures[0].convert("L"))
+    steps = []
+    crossings = 0
+    for image in pictures[1:]:
+        media.check_cancel(cancel)
+        new = np.asarray(image.convert("L"))
+        points = cv2.goodFeaturesToTrack(old, 100, .015, 7)
+        if points is not None and len(points) >= 12:
+            end, found, error = cv2.calcOpticalFlowPyrLK(old, new, points, None)
+            good = (found[:, 0] > 0) & (error[:, 0] < 20)
+            if good.sum() >= max(10, len(points) * .5):
+                # The landscape travels opposite the camera. Require support across both axes.
+                start = points[good, 0]
+                motion = (start - end[good, 0]) / size
+                step = np.median(motion, axis=0)
+                residual = np.linalg.norm(motion - step, axis=1)
+                edge = ((start / size < .15) | (start / size > .85)).any(axis=1)
+                if (edge & (residual > .04)).sum() >= 4:
+                    crossings += 1
+                    if crossings >= 2:
+                        return False
+                agree = residual < .018
+                if agree.mean() >= .6 and np.all(np.ptp(start[agree], axis=0) > .45 * size):
+                    steps.append(step)
+        old = new
+    if len(steps) < 10:
+        return False
+    along = np.array(steps)[:, axis] * sign
+    across = np.array(steps)[:, 1 - axis]
+    return (along.sum() >= .065 and (along > .001).sum() >= 8 and along.min() > -.006
+            and along.sum() > 1.5 * np.abs(across).sum())
+
+
+def _opening(n, axis, sign):
+    """Start farther back along the measured path. Keep the last crop exactly in place."""
+    shot = n["video"][0]
+    info = media.probe(shot["source"])
+    size = info["width"], info["height"]
+    start, end = shot["zoom"] or (1., 1.)
+    zoom = min(1.30, max(1.16, round(start + .12, 3)))
+    if zoom <= start:
+        return []
+
+    def window(clip, frame):
+        return np.array(render.crop_window(clip, n["size"], size, frame, float(timeline.rate(n))))
+
+    first, last = window(shot, 0), window(shot, shot["frames"] - 1)
+    anchor = list(shot["focus"])
+    anchor[axis] = 0. if sign == 1 else 1.
+    for focus in (anchor, shot["focus"]):
+        candidate = dict(shot, focus=focus, zoom=[zoom, end])
+        if not np.allclose(last, window(candidate, shot["frames"] - 1), atol=1e-9, rtol=0):
+            continue
+        shift = (first - window(candidate, 0)).reshape(2, 2).mean(axis=0) / (first[2:] - first[:2])
+        if sign * shift[axis] >= .025 and abs(shift[1 - axis]) < abs(shift[axis]):
+            return [review_intent.Option("frame", "v1", (*focus, zoom, end))]
+    return []
+
+
 def previews(n, tl, original, options, intent, cancel):
     """Return the original and up to two meaningful alternatives for a single decision."""
     first = options[0]
@@ -210,17 +277,33 @@ def previews(n, tl, original, options, intent, cancel):
     w, h = n["size"]
     scale = min(256 / max(w, h), (40000 / (w * h)) ** .5)
     size = max(1, round(w * scale)), max(1, round(h * scale))
-    baseline = review_frames._sample(original, frames, size, cancel)
+    camera = first.move == "camera"
+    if camera:
+        # Measure locally at four times the cadence of the five matched moments sent to the voter.
+        dense = [round((n["frames"] - 1) * i / 16) for i in range(17)]
+        pictures = review_frames._sample(original, dense, size, cancel)
+        baseline = pictures[::4]
+    else:
+        baseline = review_frames._sample(original, frames, size, cancel)
     base = dict(zip(frames, baseline, strict=True))
     takes = [Take(base)]
     controls = self_review.choices(n, frames)
     if first.target not in controls:
         return takes
-    if first.move == "balance":
+    if camera:
+        options = _opening(n, *first.values)
+        if not options or not _moving(pictures, *first.values, cancel):
+            return takes
+        first = options[0]
+    elif first.move == "balance":
         options = _recenter(n, baseline)
         if not options:
             return takes
         first = options[0]
+    elif (first.move == "frame" and first.values[2:] == (1, 1) and not intent.wide
+          and "place" not in intent.locked and len(n["video"]) == 1 and w <= h):
+        # When the action stays on one side, also compare keeping the zoom and shifting the crop.
+        options = options + _recenter(n, baseline)
     if first.move == "title":
         options = _compose_title(n, frames, size, first, cancel)
     if first.move == "place":
@@ -238,7 +321,9 @@ def previews(n, tl, original, options, intent, cancel):
         if option.move == "title":
             start, end = option.values[:2]
             witness = min(frames, key=lambda k: abs(k - timeline.rate(n) * (start + end) / 2))
-        if option.move == "frame" and not intent.wide:
+        # Removing a zoom at its existing anchor restores the edges. Only screen tighter crops.
+        # During a pan the landscape naturally crosses the frame. _moving screens independent edge motion.
+        if option.move == "frame" and not camera and not intent.wide and option.values[2:] != (1, 1):
             shot = n["video"][int(option.target[1:]) - 1]
             content = [base[f] for f in frames if shot["start"] <= f < shot["start"] + shot["frames"]]
             if (tuple(shot["zoom"] or (1, 1)) != option.values[2:]
@@ -251,6 +336,11 @@ def previews(n, tl, original, options, intent, cancel):
         changed = [f for f in frames if window[0] <= f < window[1]]
         pictures = render_samples(candidate, changed, size, cancel)
         evidence = tuple(f for f in changed if _visible(base[f], pictures[f]))
+        if camera:
+            # An ending cannot justify changing the opening. Screen the rendered endpoint as well.
+            if np.abs(np.asarray(base[frames[-1]], dtype=np.int16) - np.asarray(pictures[frames[-1]])).mean() > 4:
+                continue
+            evidence = tuple(f for f in evidence if f <= frames[2])
         if evidence and not any(all(not _visible(t.pictures[f], pictures[f]) for f in changed) for t in takes[1:]):
             takes.append(Take(base | pictures, option, evidence))
     return takes

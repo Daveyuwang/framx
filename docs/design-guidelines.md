@@ -6,29 +6,29 @@ framx has two interfaces: the local app (`framx app`) and the review card an age
 
 ## Principles
 
-1. **The words lead.** A spoken clip is shown as the words it plays, and changing the words changes the cut. Clips without speech show their picture and their times.
+1. **The words lead.** A spoken clip is shown as the words it plays, and changing the words changes the cut. Visual edits without speech hide the empty script column, widen the stage and show the selected clip in **Inspector**.
 2. **Show the agent's work.** The user sees what the agent chose, in plain steps with the time each took, in the same script and timeline they edit afterwards.
-3. **Review is one step away, never in the way.** A finished clip plays first. Checks, settings and what framx learns wait in the side panel.
+3. **Review is one step away, never in the way.** A finished clip plays first. **Inspector** waits beside **Assistant**, and **Checks** sits as a compact status pill in the panel header.
 4. **Show what the agent learns.** Mark rules inferred from reviews and let the user inspect, pause or forget them. Only an explicit choice counts as user confirmation.
 5. **Local first.** The interface says exactly what leaves the Mac.
 6. **One job per surface.** Each screen and each card answers one question and has one primary action.
 
 ## Where things go
 
-The editor uses the layout that transcript editors share: script on the left, picture in the centre, a side panel on the right and a timeline along the bottom. Each region has one kind of content.
+The editor adapts to the cut. Spoken edits use the three-column layout that transcript editors share: script on the left, picture in the centre, a side panel on the right and a timeline along the bottom. Visual edits without speech omit the script column, giving the stage the left and centre space while keeping the selected clip’s controls in **Inspector**. Each region has one kind of content.
 
 | Region | Holds | Keep out |
 | --- | --- | --- |
 | Top bar | Where you are, undo and redo, the one action that commits | Settings and anything about the draft's timing |
-| Script | What plays, as words or pictures, in order | Settings for the whole clip |
+| Script (spoken edits) | What plays, as words and source transcript, in order | Settings for the whole clip, or a duplicate list on silent edits |
 | Stage | The picture, plus a notice when the picture is out of date | Controls |
-| Timeline bar | Transport, the state of the draft, actions at the playhead | Anything that is not about time |
+| Timeline bar | Transport, draft state, actions at the playhead and the target duration when set. Spoken edits also show the clip count. | Reorder and remove actions |
 | Tracks | One track per kind of thing in the edit, and only the tracks the edit has | Empty tracks |
-| Side panel | Assistant, Settings, Checks | A fourth tab without a job of its own |
+| Side panel | **Assistant** and **Inspector** tabs, plus a **Checks** status pill in the header | A third permanent tab without an everyday job |
 
-- **A control sits beside the thing it changes.** The transport is on the timeline bar, on the editor's column grid, so the play button stays centred under the picture.
+- **A control sits beside the thing it changes.** The transport sits centred on the timeline bar. Visual edits without a conversation open in **Inspector**. A conversation opens in **Assistant**. Respect direct panel links. Selecting a visual clip on V1 opens **Inspector**. Keep playback on the thumbnail and put **Move earlier**, **Move later**, **Remove clip** and source details in **Clip actions** beside the filename. Keep **Restore** visible after removal.
 - **One primary button per surface.** In the editor it is **Save and render**. While an agent waits and nothing is edited, it becomes **Done reviewing**. Every other button is a default or quiet button.
-- **New controls go into an existing region.** A new setting becomes a row in a Settings section, or a new section when none fits.
+- **New controls go into an existing region.** A new setting becomes a row in an **Inspector** section, or a new section when none fits.
 - **Centre each page around its task.** The library uses up to 1180px. New clip pairs the brief with output settings in 1120px, stacking them at 900px. Use 760px for lists and 640px of content for the review card. Give the page a single heading.
 
 ## Keep the resting state quiet
@@ -36,8 +36,8 @@ The editor uses the layout that transcript editors share: script on the left, pi
 At rest a screen shows its content and one primary action. Controls appear when the user points at the thing they act on.
 
 - **Row tools appear on hover, keyboard focus and selection.** Play from here, Move up, Move down and Remove keep their space while hidden, so nothing shifts when they fade in. Screens without hover show them always. A removed row keeps Restore visible.
-- **An item's options show only while it is selected.** A row whose transition or speed is not the default says so in its head line ("Fade 0.5 s, 1.5x"), so no setting is invisible.
-- **Settings is an inspector.** Each section is a native `details` element. Closed, it shows its current value in one line ("9:16, cropped", "2 tracks", "None"), and the line updates as the user types. The app remembers which sections are open. A link that needs a control ("Show audio track 1") opens its section and focuses the control.
+- **An item's options show only while it is selected.** On spoken edits, a row shows its story beat and any non-default settings or warnings in its head line ("Sound lost its moment, Has alternative, Push in 1.3x, Fade 0.5 s, 1.5x, L-cut 0.5 s, 1 sound"), so no setting is invisible. Amber warnings appear first in that line so truncation never hides them, whereas current final linked shots and default settings stay quiet at rest. On touch screens without hover, the head-line notes sit on a second line below the row tools so warnings remain readable at 390px. On visual edits, show **Timing** and **Framing** for the selected clip above **Whole video**. Pair source start and end times, label the transition and speed, and show duration in the timing summary. Keep story beats, J-cuts and L-cuts, alternative takes, attached sounds, linked-shot marks and removed clips with their clip. The timeline and Inspector use the same numbers until save.
+- **Inspector uses collapsible sections, and Checks sits as a header status pill.** Each **Inspector** section is a native `details` element. Closed, it shows its current value in one line ("9:16, cropped", "Push in 1.3x", "2 tracks", "None"), and the line updates as the user types. The app remembers which sections are open, keeps **End card** hidden on visual edits unless used, and names the project-export section **Export**. Per-clip camera moves live in **Framing** (labelled **Framing, clip N** when the script is visible). The controls include **Add camera move**, **Start** and **End** boxes with corner handles and ease-spaced path dots, `X`/`Y`/`Zoom`, **Swap**, **Move ease**, `Start`/`Land`, **Preview move**, **Remove move**. Keep the stage free of controls. In addition, **Format** pairs **Keep in frame** with keyboard nudging and numeric `X` and `Y` fields, and notes any clip whose own camera framing stays unchanged; **Sound** keeps **Show clip N** and **Keep at fixed time** on pinned tracks. A link that needs a control ("Show audio track 1", "Show clip 4", **Edit framing**) opens its section and focuses the control. **Checks** sits as a compact status pill in the side-panel header: quiet **Ready** with a green dot when passing, muted **Checks** when unchecked, or amber **N issues** when findings need attention; clicking toggles the Checks view and deep links (`#/clip/<id>/checks`) still open it directly. Use one **Assistant** field for questions, visual reviews and edits.
 - **Frequency decides visibility.** A control used in most sessions is visible. One used sometimes lives in a section or on the selected row. A rare one, or one that is hard to express as a control, is a request to the agent in the composer.
 - **A new visible control has to earn its place.** Before adding one to a resting state, name the control it outranks or replaces.
 - **Nothing moves under the pointer.** Selection happens on click or keyboard focus, never on mousedown. A menu opens beside the thing clicked, after the layout has settled.
@@ -48,7 +48,8 @@ At rest a screen shows its content and one primary action. Controls appear when 
 **New clip** offers a description alongside library videos under **Starting point**. A description requires a brief and hides speech and source-size controls. While a run waits for its first reply, show the conversation and composer without an empty timeline. Reopen it from **Waiting for your reply** on Home.
 
 - **Video Prompts** sits below the description. Keep the summary at **Preview only**. Load ideas on demand. Select a title to change the preview. Keep **Include suggested timing** off unless chosen, and hide it when the brief sets the timing. **Copy prompt** copies a draft without changing the form. A slow, failed or closed preview must never block submission or change the number of clips.
-- **The draft's state has one home.** Unsaved changes show on the timeline bar ("Unsaved changes, about 21.4 s") and as a "Saved video" chip on the player. They enable the primary button and add **Discard** to the top bar.
+- **The draft's state has one home.** Unsaved changes show on the timeline bar ("Unsaved changes, about 21.4 s") and as a "Saved video" chip on the player. They enable the primary button and add **Discard** to the top bar. **Preview move**, **Compare in context** (**Original** / **Alternative** and **Use this take**), and dirty **Play from here** on clips over 10 s reuse the draft preview dialog over the affected frame range, whereas **Preview changes** and **Save and render** cover the whole edit.
+- **Tracks show state without adding empty lanes.** V1 blocks display the clip's story beat, a stacked edge when an alternative exists, and a thin top stripe on non-final linked shots (dashed neutral for preview, solid amber for stale). A1 blocks draw J-cut and L-cut overhangs with a vertical cut tick, and visual-only framing edits keep A1 solid with its rendered waveform. Connected sound blocks and overlay blocks work from both pointer and keyboard; a dashed vertical pin connector appears only while the sound or its owner clip is selected, whereas a lost cue stays reachable as an amber marker.
 - **A button reports its own progress.** A button that starts work shows a spinner and the verb ("Rendering…") in place and stays disabled until the work ends. A toast then repeats the action in the past tense ("Rendered."). A failure says what went wrong and what to do next.
 - **Agent state is explicit.** "Your agent is waiting" shows in the top bar only while an agent waits for this review. A save tells the agent, and the toast says so.
 - **An empty state invites one action**, in a sentence ("Describe a change and an agent makes it, for example…").
@@ -74,7 +75,10 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 | `--green`, `--green-text`, `--green-soft` | Sound tracks, done and ready |
 | `--amber`, `--red` and their `-soft` fills | Unsure and warnings, errors |
 | `--stage`, `--on-stage`, `--stage-muted` | Picture backing and legible player overlays in both themes |
-| `--r-group` | 14px corners for grouped preferences |
+| `--stage-marker` | Warm orange outline and corner handles for the active Start or End framing box over dark source footage |
+| `--track-warn` | Solid amber top stripe on dark V1 blocks for stale or source-changed linked shots |
+| `--scrim` | Dark translucent backing for Start and End framing tags and media labels over footage |
+| `--r-group` | 14px corners for grouped preferences and the assistant composer |
 | `--sun`, `--far`, `--near`, `--lake`, `--ridge` | Original day and night landscape artwork, scoped to each illustration |
 | `--mini-accent`, `--mini-audio` | Track samples in the fixed appearance previews |
 
@@ -112,10 +116,10 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 ## Keyboard, touch and narrow screens
 
 - **Everything works from the keyboard**, word-level editing included. Tab order follows reading order, and `:focus-visible` draws a 2px `--accent-text` outline.
-- **Focus stays with the thing acted on.** A moved row keeps focus on its Move button, Remove leaves focus on Restore, and Escape closes a menu and returns focus to its word.
+- **Focus stays with the thing acted on.** After a move, focus returns to the row’s Move button or the clip’s **Clip actions** button. Removal puts focus on **Restore**. Escape closes a menu and returns focus to its trigger.
 - **Native elements come first**: `button`, `select`, `details`, `input type=range`. ARIA roles are for patterns without a native element, such as the tabs.
-- **Shortcuts mirror visible controls.** Space toggles playback. Arrows step one second (a thirtieth with Shift). Use `[` and `]` for adjacent cuts and F for focus view. Escape leaves focus view. Cmd+Z and Shift+Cmd+Z undo and redo. Cmd+Enter sends to the agent.
-- **Touch gets larger targets.** Coarse pointers get 32px row tools and 44px section headers.
+- **Shortcuts mirror visible controls.** Space toggles playback. Arrows step one second (a thirtieth with Shift). Use `[` and `]` for adjacent cuts and F for focus view. Escape leaves focus view. Cmd+Z and Shift+Cmd+Z undo and redo. Cmd+Enter sends to the agent. While a row with a fitting alternative is selected, Control+Left and Control+Right switch takes in place. Arrow keys (with Shift for fine steps) nudge the active framing box and **Keep in frame**, and `+` and `-` step framing zoom.
+- **Touch gets larger targets.** Coarse pointers get 32px row tools and 44px section headers, framing Start/End toggles, framing corner handles, and modal decision buttons. Keep vertical touch scrolling unblocked over a framing box that cannot pan, and apply scroll margins so sticky mobile tabs never clip a focused section header or control.
 - **Three widths matter.** At 1100px the side columns narrow. At 900px the editor becomes one column: picture, timeline, a tab bar, then the chosen pane. At 560px some buttons keep their icon and drop their text, with the name kept for assistive technology.
 
 ## The review card
@@ -180,6 +184,9 @@ The patterns follow shipped products and platform guidance.
 
 - Script, picture and side panel: [Descript's editor](https://help.descript.com/descript-tour/the-editor-interface). Tools on the selection: [Descript's selection toolbar](https://help.descript.com/descript-tour/selection-toolbar).
 - Inspector sections with a value in the header: [Final Cut Pro's inspector](https://support.apple.com/guide/final-cut-pro/work-with-built-in-effects-verfc8a4bdc/mac) and Apple's [disclosure controls](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls).
+- Camera framing moves: [Final Cut Pro's Ken Burns effect](https://support.apple.com/guide/final-cut-pro/verb8e5de9c/mac) (paired Start and End boxes with **Swap**) and [DaVinci Resolve's Dynamic Zoom](https://www.blackmagicdesign.com/products/davinciresolve/edit) (immediate default push-in).
+- Alternative takes and synced sound: [Final Cut Pro's auditions](https://support.apple.com/guide/final-cut-pro/review-clips-in-auditions-verbbd34df0/mac) (single-slot take cycling and preview in context), [connected clips](https://support.apple.com/guide/final-cut-pro/connect-clips-ver7a77ef9e/mac) (selection-only dashed connector) and [split edits](https://support.apple.com/guide/final-cut-pro/create-split-edits-ver1632d82c/mac) (J-cut and L-cut audio overhangs on the clip).
+- Linked shots: [Blender Studio's Expo Manager](https://projects.blender.org/studio/blender-studio-tools/raw/branch/main/docs/addons/expo-manager/edit.md) (thin top stripe for non-final strips, version and stage metadata in the inspector, and quiet final shots).
 - Showing less at rest: Nielsen Norman Group on [progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) and [accordions on desktop](https://www.nngroup.com/articles/accordions-on-desktop/).
 - One primary action: Apple's [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) and Carbon's [button usage](https://carbondesignsystem.com/components/button/usage/).
 - Paired playback of the same moment follows the [Frame.io comparison viewer](https://help.frame.io/en/articles/9952618-comparison-viewer).
@@ -189,8 +196,8 @@ The patterns follow shipped products and platform guidance.
 
 ## Proposed edit
 
-The [Carbon checkbox](https://carbondesignsystem.com/components/checkbox/usage/) informs the one-time choice in **New clip**. Keep **Self-review the first cut** off initially. Label the recipient, shared material and call limit when selected. In **Assistant**, keep the original playable while the check runs and let **Compare cuts** open the existing proposal. This follows [Final Cut Pro auditions](https://support.apple.com/en-ph/guide/final-cut-pro/verbbd3587d/mac).
+The [Carbon checkbox](https://carbondesignsystem.com/components/checkbox/usage/) informs the one-time choice in **New clip**. Keep **Review the first cut against my brief** off initially. Label the recipient, shared material and call limit when selected. In **Assistant**, keep the original playable while the check runs and let **Compare cuts** open the existing proposal. This follows [Final Cut Pro auditions](https://support.apple.com/en-ph/guide/final-cut-pro/verbbd3587d/mac).
 
-**Self-review** shares the Assistant composer with **Edit**. Keep the goal and edit request separate. Show the selected agent and what it receives. Allow one call for the original brief and up to two for a changed goal. Keep the observation next to the two frame timestamps. Provide A/B playback and the full video. A skipped, blocked or declined change has no save action. Run `node tests/brief_review_browser.cjs` and `node tests/self_review_browser.cjs` for desktop, touch, keyboard, cancellation, reload, failure and comparison in both themes.
+Keep one input and one **Send** action in **Assistant**. Preserve the request when switching panels. Before sending, show the selected agent and explain that a visual review can share sampled frames in up to two additional calls. The agent decides whether to answer, check the picture or propose an edit. A feedback-only review returns a timestamped observation. For a proposed visual change, show the observation and both frame timestamps. A skipped, blocked or declined change has no save action. Run `node tests/brief_review_browser.cjs` and `node tests/self_review_browser.cjs` for desktop, touch, keyboard, cancellation, reload, failure and comparison in both themes.
 
-Assistant keeps protections collapsed with the active choices in the summary. The proposal dialog owns the player and the single **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.
+Put **Protect** beside the agent selector. Show active choices in the composer. A picture lock still allows feedback and sound edits. It prevents the visual reviewer from proposing a change. The proposal dialog owns the player and the single **Use this cut** action. Keep **Before** and **After** together. **Play A/B** plays both versions of each highlight in sequence. Keep **All changes** and **Full video** available for context. Show measured findings next to the summary. Block acceptance when a protection fails or cannot be verified. Keep preference approval separate. Preserve the prior proposal on a failed repair and undo history on discard.

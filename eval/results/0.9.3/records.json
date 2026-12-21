@@ -1,0 +1,3898 @@
+{
+  "inputs": {
+    "files": {
+      "self_review.py": "cdb7b6949a407a71ab63686c9535f861685c46ba2cb2946866f1fe6dfb72086a",
+      "review_frames.py": "1fb217c64d5164bac7cf6e262482af5351b74191efafb0fdc56e403c98c2a74d",
+      "review_agent.py": "5d1f348b703994bac1d9fda8244732b08b1bc1ec4ca7fcf5048e48a5da56182c",
+      "proposals.py": "8e52a7e192958f46aa6f340de729548137274592dc3f12c5d240c63fa48e5897",
+      "review_intent.py": "4696895bfbf30ed66f7093599bd865a2efbea44a1d53860f4ee044b666f90ab1",
+      "review_preview.py": "bbd3c7dd5968e318de40a87334a5320f6aef165775f9b0397170282501c81b0f",
+      "revision.py": "790b2cfbac05b735c378df239ad113f6b7fb5c6781898473996f174ebc29e8e7",
+      "timeline.py": "be9246d4978b70d368390f2e508a4cac67a9a54e35c478beda062bc65f4d97a8",
+      "render.py": "0e3bae1b8e684bca2a1b45b964a309c8059a099447b4194aad5f38c52b07807f",
+      "original_brief/sources.json": "3255be7142bbd3b154d5842b9d8dc2178ab474a51a966ab19bb95b82918ab641",
+      "original_brief/dev.json": "41bd1be05c19ac440b6ebe5652ae09cd625dcce8ab34e3fc7d63b2afe7aae472",
+      "original_brief/test.json": "0b4163890697331a396d10e92a79eec8d1598713289cdc4b5b8ce6cf20128ad8",
+      "original_brief/protocol.md": "b734a6992bcea91c1c409651ab1a89551869957e1ce347fcbc7aaf6b3160ba50",
+      "original_brief/films.py": "590e3676bdfcfff5809f9fb71fbc50b83ec4dbe175ed8aabe89f2a47c8ffed84",
+      "original_brief/run.py": "fd2f6d402de9d88c7d9a569b84a548988ff81a32fcbe24a34091a6a5f614f713",
+      "original_brief/score.py": "a1473ca445e1172a33597f0db3878a4b33e44a538871323b2e8b13153704042e",
+      "original_brief/ballots.py": "d108d68feee2306328d9a5fa5b71cd47c23b5e348a420345e5eb0062af77a099",
+      "original_brief/delivery.py": "fe27d2a7a4af3ce99ee47ccb3d889e22025f6baaf24ae0e79d0022d8c55274c6",
+      "original_brief/canyon.md": "70e2bb86b923bfc4179fa8129fd413bf8f80a79bd4da7f3f7a8c91b58c7a8074",
+      "original_brief/canyon.json": "fef7403718629ae7c27a63d6941a485232d3c6cfacc281beb1554b5445a8967d",
+      "original_brief/canyon-sources.json": "f0c06aa0020bf3e637787f19851fba73afc5b90c658a77e2bee71f2f7c0a4e54",
+      "original_brief/ridge.md": "3aa999cf5e54a280adbbebbdec9673e08097046be8eb1ec0c4e303153f934b73",
+      "original_brief/ridge.json": "eb2dad51d953e38f0b24486b43e95e3a2e144ba0cf2bed7af1d91f3944fdc4aa",
+      "original_brief/ridge-sources.json": "38da752b6c0bb24b483e0b6e9ffe71fa8c88592688f1d53d25697017ab95c47c",
+      "self_review/ballots.py": "d3ecaa83a12fcecd6fd476897e77c3dbab9f7c2d085ab83b7e3ee28278073e48",
+      "self_review/run.py": "e0ac0a632663c3203cb08014f7c2cd9f959b66cff9ad1e99415293165aa834ed",
+      "self_review/films.py": "e31fc7135d4781cbd2e632067b8b2b79b69faf45699d1afeb242bba30c91ba37",
+      "self_review/score.py": "1fc257239bb3a0f1479c011f665b6982f805b8aaf7080a9d18a65b9b89ccf09a",
+      "models.py": "39be67eef4981b6117043bb08ec3d682bd932921b6c330696900a446151385cf",
+      "score.py": "2385436278adc434eada64ae0f732ec144dce2ea98f9b3294ef8aceb3979f1a1"
+    },
+    "author": {
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh"
+    },
+    "split": "ridge",
+    "base": "05e010ea9ef062697d43263be9e816ab81c850a2"
+  },
+  "authors": {
+    "r01": {
+      "files": [
+        "b4cc859ca575229c71826778ac8bb21d0ab6dad7add2ec23279099a97e75ff84"
+      ],
+      "brief": "bee5b07883f463c7c69acda416e0310f8c4852552074840686922dd5a3dbcc12",
+      "prompt": "08ad5008a53b8c06f7a0557f827d253653134f04fd318e2c0e07919a6cfe45e8",
+      "sheet": "39035471ed0c37388ba2918d5ef5c666c768b3175776cfe566376915989b47b5",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "backing": {
+                "type": "boolean"
+              },
+              "fade": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y",
+              "size",
+              "backing",
+              "fade"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.85,
+            "y": 0.7,
+            "zoom_in": 1,
+            "zoom_out": 1.18
+          }
+        ],
+        "title": {
+          "start": 0.35,
+          "end": 3.5,
+          "x": 0.2,
+          "y": 0.19,
+          "size": 0.108,
+          "backing": false,
+          "fade": 0.5
+        }
+      },
+      "stats": {
+        "seconds": 29.266,
+        "usage": {
+          "input_tokens": 6578,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 805,
+          "reasoning_output_tokens": 705
+        },
+        "served": []
+      },
+      "movie": "91c66d10b2a00dd4cc22184bfe9180f05b7a9d4aed3c7fe510f4a63adb42837c",
+      "findings": 0
+    },
+    "r02": {
+      "files": [
+        "58d580617607b79849e8dd7c8d9f90daca89adcff07b91816b118fbb612e5b3a"
+      ],
+      "brief": "19c8c284326a2bdf1cdeb255fdcfd457fbec87c55ae98cbaa860aa7a3587ebc6",
+      "prompt": "d2b1600600accbf67c906cd98552bcd96528f7f44b64bd218f79c9a62cdc911f",
+      "sheet": "e6e2d4b10f445df8832c7d4621c1db61af12933ca5a4d819372873aab7e6e62d",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.518,
+            "y": 0.51,
+            "zoom_in": 1,
+            "zoom_out": 1
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 19.271,
+        "usage": {
+          "input_tokens": 6445,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 517,
+          "reasoning_output_tokens": 462
+        },
+        "served": []
+      },
+      "movie": "d8369439f91004c3ba1e029a72571187db133af19a7109384775495fca49f5f2",
+      "findings": 0
+    },
+    "r03": {
+      "files": [
+        "3bdeaed04b13c88eec220ea2d94f681674f52311d8e86d5c5ce87396b29db5ef"
+      ],
+      "brief": "9dfdad8a50e09a1acaf14f61a65ba7ad2692cdc541d891127ca66014569e19ae",
+      "prompt": "39502fcba63dd017c2ebd2fc7a029a8d56e136b801fe4aba94bc1635e73a046d",
+      "sheet": "9e676a9a11fb28c8397c94d9cde43be4abe284bee259a30a2ad23c32cefff610",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "backing": {
+                "type": "boolean"
+              },
+              "fade": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y",
+              "size",
+              "backing",
+              "fade"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 0.5,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.405,
+            "y": 0.48,
+            "zoom_in": 1.04,
+            "zoom_out": 1
+          }
+        ],
+        "title": {
+          "start": 0.35,
+          "end": 3.85,
+          "x": 0.765,
+          "y": 0.215,
+          "size": 0.11,
+          "backing": false,
+          "fade": 0.45
+        }
+      },
+      "stats": {
+        "seconds": 51.322,
+        "usage": {
+          "input_tokens": 6577,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1266,
+          "reasoning_output_tokens": 1164
+        },
+        "served": []
+      },
+      "movie": "3b00ecf913b49f07d813b92ef9b85bade95a112bc162a9ad2db374585e5cb53a",
+      "findings": 0
+    },
+    "r04": {
+      "files": [
+        "0caeb7a88c534b3653b906a4fcff0942ff04ad7a85429929aba5dfa896baf7a0"
+      ],
+      "brief": "8e526f5161a656853c540d2f6d548f0146eddf17b6b6196933da015d97b1ee80",
+      "prompt": "01b76de7479962dfba3a679a794f58644a9085f51011e945ac63403c8bb34b1e",
+      "sheet": "3b5a10a9191eeba5da7ea6ddfa587ec208d28c02083ba34a42c3bd29ff6b17f6",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 0.65,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.405,
+            "y": 0.45,
+            "zoom_in": 1.3,
+            "zoom_out": 1.23
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 32.802,
+        "usage": {
+          "input_tokens": 6448,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 891,
+          "reasoning_output_tokens": 830
+        },
+        "served": []
+      },
+      "movie": "e18562566fdcaa2a1675f916e211d7264871253a995a23cd29a1e9ce9627dc23",
+      "findings": 0
+    },
+    "r05": {
+      "files": [
+        "f8848f63ac565e660465353425f666165518003aa46a6d900266d285548c9cef"
+      ],
+      "brief": "1f0bfa7eb321c758feebaa3210a0a478d81bc67898ee5691bed2d3f81ddc209c",
+      "prompt": "63b90db921e7f81abc149b01aeef70b538b275af5018cdcc81394ad630bea6a8",
+      "sheet": "6a862bd2a2ae8677976f86b3064141b4d590803b1e7bd1b467688fb210f74930",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.741,
+            "y": 0.65,
+            "zoom_in": 1.16,
+            "zoom_out": 1
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 44.53,
+        "usage": {
+          "input_tokens": 6446,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1136,
+          "reasoning_output_tokens": 1079
+        },
+        "served": []
+      },
+      "movie": "089d6e5e4f0f18bbc82b6c4c7657ccbeae3f4bb98bccdaf081633b182ac3a405",
+      "findings": 0
+    },
+    "r06": {
+      "files": [
+        "29c0e3f27d4dee5e2e3ae1598c800f0ee4a457125a640b380fd0cd6d434575ce"
+      ],
+      "brief": "29a01f9c8686e6e8dccac0d6c84bd0ea4ac2dd2b4c479dd891aba4c2166b3923",
+      "prompt": "1a9662c4c5c1e81e02754fd0a1a11863f6592443ea549a1e5905ec0f98eaaa39",
+      "sheet": "5128f6f6d637d4fb4a96f17747da31d31767db9eb2bae74ebc2f909b109dd97c",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "backing": {
+                "type": "boolean"
+              },
+              "fade": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y",
+              "size",
+              "backing",
+              "fade"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 1.8,
+            "seconds": 6,
+            "fit": "crop",
+            "x": 0.51,
+            "y": 0.5,
+            "zoom_in": 1,
+            "zoom_out": 1
+          }
+        ],
+        "title": {
+          "start": 0.08,
+          "end": 1.85,
+          "x": 0.29,
+          "y": 0.46,
+          "size": 0.105,
+          "backing": true,
+          "fade": 0.25
+        }
+      },
+      "stats": {
+        "seconds": 38.771,
+        "usage": {
+          "input_tokens": 6575,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1048,
+          "reasoning_output_tokens": 948
+        },
+        "served": []
+      },
+      "movie": "8597c1ac78565e8489e9cd8fb8978d9895f4143b0050c61bd3a6fd1c39880901",
+      "findings": 0
+    },
+    "r07": {
+      "files": [
+        "d75105866b7eb63981637c3490d34b7d4f836b6b7c045c2bb5e888f5d0921df8",
+        "8d01ed64f0ab1ad05a9df590f20be8437805d2dfb7403fa9e7698452b21374ab"
+      ],
+      "brief": "9d21e8a8d386c3f8f73ec6995edc781c86d695f63ba7d4c1533734e64dd5acf2",
+      "prompt": "690a7bfb0141e22e8927f8c358c63e178d36bb5369868be110f3546e0b732635",
+      "sheet": "4eeb0cc8392268dcb1a5938b3f8dab5ec0c1350bd95c207a1eae7a9f6e451687",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 2,
+            "start": 0.7,
+            "seconds": 2,
+            "fit": "crop",
+            "x": 0.52,
+            "y": 0.2,
+            "zoom_in": 1.13,
+            "zoom_out": 1.18
+          },
+          {
+            "source": 1,
+            "start": 0.4,
+            "seconds": 4,
+            "fit": "crop",
+            "x": 0.64,
+            "y": 0.42,
+            "zoom_in": 1.08,
+            "zoom_out": 1
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 35.82,
+        "usage": {
+          "input_tokens": 6836,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1028,
+          "reasoning_output_tokens": 925
+        },
+        "served": []
+      },
+      "movie": "854b721aa0c9eaea799de82d55e6fe801fd90e55f2e94d835e6504291cd41f65",
+      "findings": 0
+    },
+    "r08": {
+      "files": [
+        "e26564072ff06b8c82250051956b90238734a116d7507a4a7cfa7cb6d26627f6",
+        "650841b56a2fe32493592bd6c60ec9583bb7c5ef045fd534de4a52b39a087eae"
+      ],
+      "brief": "a2deae4fe240c99d5f546c72918ac07091756212ecaeeccae00447732805765b",
+      "prompt": "aaba0b30eabdd068403156974e2f427c9e17f25193dae9061c77a16a459ef7f6",
+      "sheet": "c5223790ca552645003033fd4af79ca60c0fd630e927698c69a715d9f18196ee",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "backing": {
+                "type": "boolean"
+              },
+              "fade": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y",
+              "size",
+              "backing",
+              "fade"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 5.25,
+            "seconds": 2.7,
+            "fit": "crop",
+            "x": 0.625,
+            "y": 0.5,
+            "zoom_in": 1.055,
+            "zoom_out": 1
+          },
+          {
+            "source": 2,
+            "start": 0.15,
+            "seconds": 3.3,
+            "fit": "crop",
+            "x": 0.49,
+            "y": 0.5,
+            "zoom_in": 1,
+            "zoom_out": 1.035
+          }
+        ],
+        "title": {
+          "start": 0.12,
+          "end": 2.53,
+          "x": 0.47,
+          "y": 0.29,
+          "size": 0.14,
+          "backing": false,
+          "fade": 0.24
+        }
+      },
+      "stats": {
+        "seconds": 32.134,
+        "usage": {
+          "input_tokens": 6968,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1176,
+          "reasoning_output_tokens": 1028
+        },
+        "served": []
+      },
+      "movie": "3da4d6278613625ebdafde68dbeaa0517e51dc0221d31303f4484740674e805f",
+      "findings": 0
+    },
+    "r09": {
+      "files": [
+        "1e41cc35bc38b7171ab1e507c36adddc4352a5d1230e1bcd3e721686bd5f9885",
+        "05696e16f41e3a4d71bc98a0c8030ad7944721edf948c0edded4d2f7664bc0b0"
+      ],
+      "brief": "f10e8e66fab63672af481e497c3ef974822b536dd16e2a502e8d28272ab34c1a",
+      "prompt": "0fe4af1b28e23ace3c9b4178ef2a48ab9f8a874b20a6b6475df44628761fd4a7",
+      "sheet": "fdc91d0f33fc965843eba92d3e0f114055791ad9ad0ef9720db108b24edb7e0c",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2.1,
+            "seconds": 2.6,
+            "fit": "crop",
+            "x": 0.49,
+            "y": 0.55,
+            "zoom_in": 1,
+            "zoom_out": 1.11
+          },
+          {
+            "source": 2,
+            "start": 3,
+            "seconds": 3.4,
+            "fit": "crop",
+            "x": 0.49,
+            "y": 0.54,
+            "zoom_in": 1,
+            "zoom_out": 1.23
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 28.802,
+        "usage": {
+          "input_tokens": 6835,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 844,
+          "reasoning_output_tokens": 741
+        },
+        "served": []
+      },
+      "movie": "bdcb07b8d74687dd7e75fd51c4e2b214eafbd6375aad795c3632a3e32e11b86c",
+      "findings": 0
+    },
+    "r10": {
+      "files": [
+        "5d080a87ccd6437418d0932770e535ec7c999829f4f06b75a41339a604f12961",
+        "3fbf1c5b537510dce21276091768dccce7ce0f252632d3382dbca045a93cf7ca"
+      ],
+      "brief": "be49e0e77724077ac4119140799faca89814271b2d733c7f7ec1aa382af0e01c",
+      "prompt": "59f77281434ee8ba49847360cfb34d436a60eb570548ef998c078b01516ddd22",
+      "sheet": "898f38abe7f49a4e735dd04f6450cace6098ef88735b3ce7d18493d786461665",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "backing": {
+                "type": "boolean"
+              },
+              "fade": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y",
+              "size",
+              "backing",
+              "fade"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "timeouts": [
+        90,
+        90
+      ]
+    },
+    "r11": {
+      "files": [
+        "25823ce1764d70ab2f8ff6a6d8f53e51386670a194f5c118f910c759fcbe7efc",
+        "15bdb802336e56a0a34cc97474a95ddd33648cad1a8f689f82c600bb756ea468"
+      ],
+      "brief": "038a02d6ce0f5cd2cb6896c04d2c69e63f89e3d3dae869d9609065f5419d790a",
+      "prompt": "4125a785c30814019a80cfc52a95d4ff9000e94414a0342aa6bbac468d7cd869",
+      "sheet": "90b2ecdf83c4fde2809d6ad47f1d3ffc82ec2054bd5dd7c266ee51a0f99a3ae4",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "backing": {
+                "type": "boolean"
+              },
+              "fade": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end",
+              "x",
+              "y",
+              "size",
+              "backing",
+              "fade"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots",
+          "title"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 2,
+            "start": 4.6,
+            "seconds": 2.4,
+            "fit": "crop",
+            "x": 0.319,
+            "y": 0.5,
+            "zoom_in": 1.04,
+            "zoom_out": 1
+          },
+          {
+            "source": 1,
+            "start": 4.3,
+            "seconds": 3.6,
+            "fit": "crop",
+            "x": 0.82,
+            "y": 0.36,
+            "zoom_in": 1.1,
+            "zoom_out": 1.32
+          }
+        ],
+        "title": {
+          "start": 3.35,
+          "end": 6,
+          "x": 0.5,
+          "y": 0.57,
+          "size": 0.13,
+          "backing": false,
+          "fade": 0.35
+        }
+      },
+      "stats": {
+        "seconds": 54.178,
+        "usage": {
+          "input_tokens": 6982,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 1390,
+          "reasoning_output_tokens": 1242
+        },
+        "served": []
+      },
+      "movie": "3cc9b4935a0ba3212ea235389504cc9bcd530f2518eb4817c09a257ca8b19790",
+      "findings": 0
+    },
+    "r12": {
+      "files": [
+        "4f6a54bc71cd77585453e4a596a438e90352816eefc514c1df50ac959af2ced4",
+        "fe76bccdd8b9812529023cc0ed602630619ee0cddf89e3733db75264bfd0cf8e"
+      ],
+      "brief": "206338c9e9c9af3bdd461032fa73488d8f81faa80dba07648743407cb5673314",
+      "prompt": "5c3d39e1373ca60f07c0650287d13f089be672219ceaf3d9fd14bc95a190af09",
+      "sheet": "4d2c051d7b470dede0af8f32ff8f052bf886671d19eb578dcb5cb96cb0b5c69e",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "fit": {
+                  "type": "string",
+                  "enum": [
+                    "crop",
+                    "blur"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom_in": {
+                  "type": "number"
+                },
+                "zoom_out": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "start",
+                "seconds",
+                "fit",
+                "x",
+                "y",
+                "zoom_in",
+                "zoom_out"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shots"
+        ]
+      },
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "answer": {
+        "shots": [
+          {
+            "source": 1,
+            "start": 2.2,
+            "seconds": 4,
+            "fit": "crop",
+            "x": 0.556,
+            "y": 0.51,
+            "zoom_in": 1,
+            "zoom_out": 1
+          },
+          {
+            "source": 2,
+            "start": 6,
+            "seconds": 2,
+            "fit": "crop",
+            "x": 0.53,
+            "y": 0.54,
+            "zoom_in": 1,
+            "zoom_out": 1.13
+          }
+        ]
+      },
+      "stats": {
+        "seconds": 23.75,
+        "usage": {
+          "input_tokens": 6838,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 770,
+          "reasoning_output_tokens": 673
+        },
+        "served": []
+      },
+      "movie": "e95f01dea959584e744121c7141c7544a04c961528a5122f4827b9b54db5baac",
+      "findings": 0
+    }
+  },
+  "trials": {
+    "r01-plain": {
+      "movie": "91c66d10b2a00dd4cc22184bfe9180f05b7a9d4aed3c7fe510f4a63adb42837c",
+      "brief": "bee5b07883f463c7c69acda416e0310f8c4852552074840686922dd5a3dbcc12",
+      "calls": [
+        {
+          "prompt": "78ea3ad43db60f9f236add0f2b479d2585c338d1afa7fc1935db5f50fdcb9dd9",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "47f1fa79d2ae21e8112887d601782d253af628ec0f70da3041acbd89db5b1377",
+          "prompt_bytes": 1103,
+          "image_bytes": 225749,
+          "seconds": 18.663,
+          "usage": {
+            "input_tokens": 7096,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 437,
+            "reasoning_output_tokens": 368
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 143,
+            "values": [
+              1,
+              0.86,
+              1,
+              1.35
+            ],
+            "reason": "片尾天空仍占近四成，右侧岩柱顶映着晨光的积雪不够醒目。"
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            4,
+            144
+          ],
+          "after_frames": [
+            4,
+            144
+          ],
+          "before_s": [
+            0.16666666666666666,
+            6.0
+          ],
+          "after_s": [
+            0.16666666666666666,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 19.664,
+      "measured": 19.664,
+      "status": "proposed",
+      "candidate": "a44eac4d61cac662d4029f7d9c22ea69e9bc9438c196220bd8bf7834db8ab90d"
+    },
+    "r01-previous": {
+      "movie": "91c66d10b2a00dd4cc22184bfe9180f05b7a9d4aed3c7fe510f4a63adb42837c",
+      "brief": "bee5b07883f463c7c69acda416e0310f8c4852552074840686922dd5a3dbcc12",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.057,
+      "measured": 0.057,
+      "status": "kept"
+    },
+    "r01-brief": {
+      "movie": "91c66d10b2a00dd4cc22184bfe9180f05b7a9d4aed3c7fe510f4a63adb42837c",
+      "brief": "bee5b07883f463c7c69acda416e0310f8c4852552074840686922dd5a3dbcc12",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.064,
+      "measured": 0.064,
+      "status": "kept"
+    },
+    "r02-plain": {
+      "movie": "d8369439f91004c3ba1e029a72571187db133af19a7109384775495fca49f5f2",
+      "brief": "19c8c284326a2bdf1cdeb255fdcfd457fbec87c55ae98cbaa860aa7a3587ebc6",
+      "calls": [
+        {
+          "prompt": "a2d51837ce6ca9baeef0b58758f1b8450811c62610703b760731f1458cc8e0e0",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "744f03d155262e64603b481ba55e88b9ff5c2aa01f6ca2226a62fce3cf36d381",
+          "prompt_bytes": 863,
+          "image_bytes": 195194,
+          "seconds": 14.745,
+          "usage": {
+            "input_tokens": 6963,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 344,
+            "reasoning_output_tokens": 291
+          },
+          "served": [],
+          "answer": {
+            "move": "fit",
+            "target": "v1",
+            "frame": 143,
+            "values": [],
+            "reason": "The bow and most of the crew disappear off the left edge as the raft rides through the rapids."
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 15.792,
+      "measured": 15.792,
+      "status": "proposed",
+      "candidate": "2ca2a7e435297d6427cf150b6e5321fd64146e4bd06f3fc17ce46a81ce4f960c"
+    },
+    "r02-previous": {
+      "movie": "d8369439f91004c3ba1e029a72571187db133af19a7109384775495fca49f5f2",
+      "brief": "19c8c284326a2bdf1cdeb255fdcfd457fbec87c55ae98cbaa860aa7a3587ebc6",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.128,
+      "measured": 0.128,
+      "status": "kept"
+    },
+    "r02-brief": {
+      "movie": "d8369439f91004c3ba1e029a72571187db133af19a7109384775495fca49f5f2",
+      "brief": "19c8c284326a2bdf1cdeb255fdcfd457fbec87c55ae98cbaa860aa7a3587ebc6",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.127,
+      "measured": 0.127,
+      "status": "kept"
+    },
+    "r03-plain": {
+      "movie": "3b00ecf913b49f07d813b92ef9b85bade95a112bc162a9ad2db374585e5cb53a",
+      "brief": "9dfdad8a50e09a1acaf14f61a65ba7ad2692cdc541d891127ca66014569e19ae",
+      "calls": [
+        {
+          "prompt": "f60ad7b966625e904224c2b640c8a419225d370a73a96d0589ba549451fae59b",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "dde560cb729e7b2723f3e02fbe5b4e0608aaa1b9ca531f9371284c0a182a363f",
+          "prompt_bytes": 1109,
+          "image_bytes": 333329,
+          "seconds": 66.442,
+          "usage": {
+            "input_tokens": 7169,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 1679,
+            "reasoning_output_tokens": 1593
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 0,
+            "values": [
+              0.41,
+              0.8,
+              1.2,
+              1
+            ],
+            "reason": "开场远山比山道更抢眼，先收紧左下方的弯道，让人看清骡身离崖边有多近，再慢慢拉开。"
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 67.607,
+      "measured": 67.607,
+      "status": "proposed",
+      "candidate": "b4eca9fe165415fbb9ab12f81eaaf4b10b4548c874c2d8d1e39cbf17c26e115e"
+    },
+    "r03-previous": {
+      "movie": "3b00ecf913b49f07d813b92ef9b85bade95a112bc162a9ad2db374585e5cb53a",
+      "brief": "9dfdad8a50e09a1acaf14f61a65ba7ad2692cdc541d891127ca66014569e19ae",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.068,
+      "measured": 0.068,
+      "status": "kept"
+    },
+    "r03-brief": {
+      "movie": "3b00ecf913b49f07d813b92ef9b85bade95a112bc162a9ad2db374585e5cb53a",
+      "brief": "9dfdad8a50e09a1acaf14f61a65ba7ad2692cdc541d891127ca66014569e19ae",
+      "calls": [
+        {
+          "prompt": "8778f2f87e0875c2fc03eba3435c6bde801639842489cb1a32f42c0cefeecc1c",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "ca9df87a3767abd3b2a4e0f1ca8998103e6486101ac37d79a110cb7d0373f881",
+          "prompt_bytes": 632,
+          "image_bytes": 182508,
+          "seconds": 12.941,
+          "usage": {
+            "input_tokens": 6538,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 326,
+            "reasoning_output_tokens": 265
+          },
+          "served": [],
+          "answer": {
+            "choice": "tie",
+            "risk": false,
+            "frame": 80,
+            "reason": "两版片名都有足够的阅读时间，B的片名停留稍久，不影响看清骡队脚下的窄路。"
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.35,
+            2.95
+          ],
+          "frame": 80,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          80
+        ]
+      ],
+      "seconds": 13.392,
+      "measured": 13.392,
+      "status": "declined"
+    },
+    "r04-plain": {
+      "movie": "e18562566fdcaa2a1675f916e211d7264871253a995a23cd29a1e9ce9627dc23",
+      "brief": "8e526f5161a656853c540d2f6d548f0146eddf17b6b6196933da015d97b1ee80",
+      "calls": [
+        {
+          "prompt": "51fdcf7c90b374e58094358c5d2e35815012edfd9dc3a1c4bee054bf66eb18a8",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "8fe95dedacdf51d94359e76e53bb644b570d6a903f067f1f3043d467c756c032",
+          "prompt_bytes": 876,
+          "image_bytes": 147085,
+          "seconds": 36.0,
+          "usage": {
+            "input_tokens": 7019,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 914,
+            "reasoning_output_tokens": 850
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 89,
+            "values": [
+              0.405,
+              0.45,
+              1.08,
+              1.08
+            ],
+            "reason": "A wider, still frame gives the sunset more room and makes her sip less distracting."
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            144
+          ],
+          "after_frames": [
+            0,
+            144
+          ],
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 36.764,
+      "measured": 36.764,
+      "status": "proposed",
+      "candidate": "d40377f2bf3e615b18987a6156e30f3565d5caca1dc65076994f4d03e50ee4ca"
+    },
+    "r04-previous": {
+      "movie": "e18562566fdcaa2a1675f916e211d7264871253a995a23cd29a1e9ce9627dc23",
+      "brief": "8e526f5161a656853c540d2f6d548f0146eddf17b6b6196933da015d97b1ee80",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.06,
+      "measured": 0.06,
+      "status": "kept"
+    },
+    "r04-brief": {
+      "movie": "e18562566fdcaa2a1675f916e211d7264871253a995a23cd29a1e9ce9627dc23",
+      "brief": "8e526f5161a656853c540d2f6d548f0146eddf17b6b6196933da015d97b1ee80",
+      "calls": [
+        {
+          "prompt": "5528ff9b58af3b10a5a3625cf90ca1343f068bf0e1cbb2fe8a8f266ff336bec3",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "426aa022a162f8c9a09309bc6fad058652c5dae25424d0681a1d0d8df7b2f410",
+          "prompt_bytes": 650,
+          "image_bytes": 94072,
+          "seconds": 7.839,
+          "usage": {
+            "input_tokens": 6487,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 126,
+            "reasoning_output_tokens": 81
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 129,
+            "reason": "B excludes the distracting third person, leaving the two silhouettes alone in the quiet sunset."
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "frame",
+          "target": "v1",
+          "values": [
+            0.405,
+            0.45,
+            1.0,
+            1.0
+          ],
+          "frame": 19,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          19,
+          48,
+          74,
+          96,
+          129
+        ]
+      ],
+      "seconds": 8.037,
+      "measured": 8.037,
+      "status": "declined"
+    },
+    "r05-plain": {
+      "movie": "089d6e5e4f0f18bbc82b6c4c7657ccbeae3f4bb98bccdaf081633b182ac3a405",
+      "brief": "1f0bfa7eb321c758feebaa3210a0a478d81bc67898ee5691bed2d3f81ddc209c",
+      "calls": [
+        {
+          "prompt": "1b0a858190f5c72fc5242c3c1bacbdddd68e7de39d3a8abaa1782ca2dc8de116",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "46119a6e4778e9012215df7fc1bf2e83b5a911d2b0b2e3640eb2c7cd435117bc",
+          "prompt_bytes": 840,
+          "image_bytes": 347770,
+          "seconds": 64.124,
+          "usage": {
+            "input_tokens": 6964,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 1855,
+            "reasoning_output_tokens": 1773
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v1",
+            "frame": 0,
+            "values": [
+              0.741,
+              1,
+              1.28,
+              1
+            ],
+            "reason": "开场上缘已露出半排塔窗，压低起幅，让视线从崖壁和树梢沿塔身缓缓上移，更显塔高。"
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            140
+          ],
+          "after_frames": [
+            0,
+            140
+          ],
+          "before_s": [
+            0.0,
+            5.833333333333333
+          ],
+          "after_s": [
+            0.0,
+            5.833333333333333
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 65.128,
+      "measured": 65.128,
+      "status": "proposed",
+      "candidate": "f2272628fd8fc9dc0f31c5454b603ca862b0273ee1f6ff77d44332b52742d106"
+    },
+    "r05-previous": {
+      "movie": "089d6e5e4f0f18bbc82b6c4c7657ccbeae3f4bb98bccdaf081633b182ac3a405",
+      "brief": "1f0bfa7eb321c758feebaa3210a0a478d81bc67898ee5691bed2d3f81ddc209c",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.065,
+      "measured": 0.065,
+      "status": "kept"
+    },
+    "r05-brief": {
+      "movie": "089d6e5e4f0f18bbc82b6c4c7657ccbeae3f4bb98bccdaf081633b182ac3a405",
+      "brief": "1f0bfa7eb321c758feebaa3210a0a478d81bc67898ee5691bed2d3f81ddc209c",
+      "calls": [
+        {
+          "prompt": "0c0f677b7e8c6a18fda80f240bd165850a30446a8978fa980ec35afc99b0e1fe",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "35e4ef91902d450b2baed803f004cdd3fec5efdb0d4abcccc2a648a1251feb17",
+          "prompt_bytes": 614,
+          "image_bytes": 191890,
+          "seconds": 30.013,
+          "failure": "Review timed out. Your edit is unchanged."
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "frame",
+          "target": "v1",
+          "values": [
+            0.741,
+            0.65,
+            1.0,
+            1.0
+          ],
+          "frame": 19,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          19,
+          48,
+          74,
+          96,
+          129
+        ]
+      ],
+      "seconds": 30.337,
+      "measured": 30.337,
+      "error": "Review timed out. Your edit is unchanged.",
+      "status": "timeout"
+    },
+    "r06-plain": {
+      "movie": "8597c1ac78565e8489e9cd8fb8978d9895f4143b0050c61bd3a6fd1c39880901",
+      "brief": "29a01f9c8686e6e8dccac0d6c84bd0ea4ac2dd2b4c479dd891aba4c2166b3923",
+      "calls": [
+        {
+          "prompt": "48efea949653a5dc3475fa73dc54ad01e33ee5b98011e6cb43d0ddafaab49212",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "443e484f246d3bbfe9539f42cdf0abac76989c273156a825595486d2940a62a2",
+          "prompt_bytes": 1123,
+          "image_bytes": 255694,
+          "seconds": 45.494,
+          "usage": {
+            "input_tokens": 7167,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 1137,
+            "reasoning_output_tokens": 1074
+          },
+          "served": [],
+          "answer": {
+            "move": "time",
+            "target": "t1",
+            "frame": 44,
+            "values": [
+              1.75,
+              2.92
+            ],
+            "reason": "Hold “Surface” over the kayaker’s disappearance, then clear it just before the red bow bursts through the foam."
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          2,
+          71
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.981048
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            4,
+            43
+          ],
+          "after_frames": [
+            4,
+            43
+          ],
+          "before_s": [
+            0.16666666666666666,
+            1.7916666666666665
+          ],
+          "after_s": [
+            0.16666666666666666,
+            1.7916666666666665
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            44,
+            69
+          ],
+          "after_frames": [
+            44,
+            69
+          ],
+          "before_s": [
+            1.8333333333333333,
+            2.875
+          ],
+          "after_s": [
+            1.8333333333333333,
+            2.875
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 46.936,
+      "measured": 46.936,
+      "status": "blocked",
+      "error": "Picture quality outside the edit could not be preserved. Kept your edit.",
+      "candidate": "1112461632c4bfb70973af87f8bf577edc8cf3eea742921dd8a08077359fa85e"
+    },
+    "r06-previous": {
+      "movie": "8597c1ac78565e8489e9cd8fb8978d9895f4143b0050c61bd3a6fd1c39880901",
+      "brief": "29a01f9c8686e6e8dccac0d6c84bd0ea4ac2dd2b4c479dd891aba4c2166b3923",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.285,
+      "measured": 0.285,
+      "status": "kept"
+    },
+    "r06-brief": {
+      "movie": "8597c1ac78565e8489e9cd8fb8978d9895f4143b0050c61bd3a6fd1c39880901",
+      "brief": "29a01f9c8686e6e8dccac0d6c84bd0ea4ac2dd2b4c479dd891aba4c2166b3923",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.142,
+      "measured": 0.142,
+      "status": "kept"
+    },
+    "r07-plain": {
+      "movie": "854b721aa0c9eaea799de82d55e6fe801fd90e55f2e94d835e6504291cd41f65",
+      "brief": "9d21e8a8d386c3f8f73ec6995edc781c86d695f63ba7d4c1533734e64dd5acf2",
+      "calls": [
+        {
+          "prompt": "8ad9cc5513a3cb4dc19f208b6a708d48f3235a01a9c17d7b751dec0734cc04f6",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "0a5d82860f3ee51e38ddff2155b75381dc4935d36031c142f38e81784e2136b4",
+          "prompt_bytes": 1101,
+          "image_bytes": 192163,
+          "seconds": 20.212,
+          "usage": {
+            "input_tokens": 7098,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 506,
+            "reasoning_output_tokens": 439
+          },
+          "served": [],
+          "answer": {
+            "move": "pace",
+            "target": "v1",
+            "frame": 95,
+            "values": [
+              2.5
+            ],
+            "reason": "最后两秒山谷已暗，光影变化很小，匀出半秒给开场的流云，让暮色短暂停留。"
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "shift",
+          "offset_s": 0.5,
+          "before_s": [
+            0,
+            6.0
+          ],
+          "after_s": [
+            0,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            7,
+            85
+          ],
+          "after_frames": [
+            7,
+            85
+          ],
+          "before_s": [
+            0.29166666666666663,
+            3.5416666666666665
+          ],
+          "after_s": [
+            0.29166666666666663,
+            3.5416666666666665
+          ],
+          "id": "d2",
+          "evidence": [
+            "decoded"
+          ]
+        },
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            91,
+            97
+          ],
+          "after_frames": [
+            91,
+            97
+          ],
+          "before_s": [
+            3.7916666666666665,
+            4.041666666666666
+          ],
+          "after_s": [
+            3.7916666666666665,
+            4.041666666666666
+          ],
+          "id": "d3",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 21.181,
+      "measured": 21.181,
+      "status": "blocked",
+      "error": "The comparison flagged a change to delivery quality or timing. Kept your edit.",
+      "candidate": "50b1d0c6a5a8975761a81c3c7fc1842dce2ead369c7747c65e44a3ea6cb52699"
+    },
+    "r07-previous": {
+      "movie": "854b721aa0c9eaea799de82d55e6fe801fd90e55f2e94d835e6504291cd41f65",
+      "brief": "9d21e8a8d386c3f8f73ec6995edc781c86d695f63ba7d4c1533734e64dd5acf2",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.072,
+      "measured": 0.072,
+      "status": "kept"
+    },
+    "r07-brief": {
+      "movie": "854b721aa0c9eaea799de82d55e6fe801fd90e55f2e94d835e6504291cd41f65",
+      "brief": "9d21e8a8d386c3f8f73ec6995edc781c86d695f63ba7d4c1533734e64dd5acf2",
+      "calls": [
+        {
+          "prompt": "0504b14fb1de93f05997a52b83689cdc4ad761f2e7ef0d9b79fa2f2652390f5f",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "44e38962452d7beddee3653b69121d3b6721f7bebc609aea179d3a4e7c484a1b",
+          "prompt_bytes": 626,
+          "image_bytes": 112545,
+          "seconds": 7.011,
+          "usage": {
+            "input_tokens": 6481,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 150,
+            "reasoning_output_tokens": 92
+          },
+          "served": [],
+          "answer": {
+            "choice": "tie",
+            "risk": false,
+            "frame": 44,
+            "reason": "A稍早从云层切入山谷日落，两版都留了暮色收尾，节奏无明显优劣。"
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "pace",
+          "target": "v1",
+          "values": [
+            1.625
+          ],
+          "frame": 12,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          34,
+          44,
+          53,
+          132
+        ]
+      ],
+      "seconds": 7.412,
+      "measured": 7.412,
+      "status": "declined"
+    },
+    "r08-plain": {
+      "movie": "3da4d6278613625ebdafde68dbeaa0517e51dc0221d31303f4484740674e805f",
+      "brief": "a2deae4fe240c99d5f546c72918ac07091756212ecaeeccae00447732805765b",
+      "calls": [
+        {
+          "prompt": "1a1a4dd2a2b5c57fca430391b649cdecbec2528e388608676c1458cc34dfcec4",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "62750145f9a75dcc81280daaef22f00c55e2c625a0e7586e3c7598cd9f8915be",
+          "prompt_bytes": 1385,
+          "image_bytes": 163748,
+          "seconds": 14.866,
+          "usage": {
+            "input_tokens": 7123,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 362,
+            "reasoning_output_tokens": 313
+          },
+          "served": [],
+          "answer": {
+            "move": "fit",
+            "target": "v1",
+            "frame": 64,
+            "values": [],
+            "reason": "The opening crop shows mostly water, leaving too little canyon rock to dwarf the raft."
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          65
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.984847
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            0,
+            65
+          ],
+          "after_frames": [
+            0,
+            65
+          ],
+          "before_s": [
+            0.0,
+            2.708333333333333
+          ],
+          "after_s": [
+            0.0,
+            2.708333333333333
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 16.163,
+      "measured": 16.163,
+      "status": "blocked",
+      "error": "Picture quality outside the edit could not be preserved. Kept your edit.",
+      "candidate": "bb769f9a134d9533c92a708ee1c0929045dd435dcbcfaf1eef14b5b9707417b6"
+    },
+    "r08-previous": {
+      "movie": "3da4d6278613625ebdafde68dbeaa0517e51dc0221d31303f4484740674e805f",
+      "brief": "a2deae4fe240c99d5f546c72918ac07091756212ecaeeccae00447732805765b",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.073,
+      "measured": 0.073,
+      "status": "kept"
+    },
+    "r08-brief": {
+      "movie": "3da4d6278613625ebdafde68dbeaa0517e51dc0221d31303f4484740674e805f",
+      "brief": "a2deae4fe240c99d5f546c72918ac07091756212ecaeeccae00447732805765b",
+      "calls": [
+        {
+          "prompt": "938dd1cc02b49f24f8dbaad15850f1cb2b55320dda4dc0d92f3ebf5386bdb3e3",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "b608d850705e728c8d96ae55a6cede287abdeafab370e2d820ade898817f80ff",
+          "prompt_bytes": 655,
+          "image_bytes": 96634,
+          "seconds": 11.542,
+          "usage": {
+            "input_tokens": 6462,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 328,
+            "reasoning_output_tokens": 281
+          },
+          "served": [],
+          "answer": {
+            "choice": "tie",
+            "risk": false,
+            "frame": 51,
+            "reason": "B holds the title longer, but both give it readable time and keep the tiny boat visible."
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "time",
+          "target": "t1",
+          "values": [
+            0.12,
+            1.92
+          ],
+          "frame": 51,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          51
+        ]
+      ],
+      "seconds": 12.031,
+      "measured": 12.031,
+      "status": "declined"
+    },
+    "r09-plain": {
+      "movie": "bdcb07b8d74687dd7e75fd51c4e2b214eafbd6375aad795c3632a3e32e11b86c",
+      "brief": "f10e8e66fab63672af481e497c3ef974822b536dd16e2a502e8d28272ab34c1a",
+      "calls": [
+        {
+          "prompt": "b0e015b6fd3b427d68f1929217a086b973eb8bc1dad2d79c3d6cbdbd96b2612a",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "dd2acf4c9b02a118cd5623ccd3b020c4b23fa6c2bc16c362392aeab402b8b7e7",
+          "prompt_bytes": 1090,
+          "image_bytes": 156492,
+          "seconds": 26.866,
+          "usage": {
+            "input_tokens": 7166,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 689,
+            "reasoning_output_tokens": 616
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v2",
+            "frame": 102,
+            "values": [
+              0.55,
+              0.54,
+              1,
+              1.08
+            ],
+            "reason": "水流过早盖住右侧红岩，放缓推近，让水雾到片尾再扑满画面。"
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          62,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.997992
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            62,
+            144
+          ],
+          "after_frames": [
+            62,
+            144
+          ],
+          "before_s": [
+            2.583333333333333,
+            6.0
+          ],
+          "after_s": [
+            2.583333333333333,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 28.024,
+      "measured": 28.024,
+      "status": "proposed",
+      "candidate": "8fbde0f6465af0e9ea0e86827baa842d3221851f146c78da28b69228a0a086bd"
+    },
+    "r09-previous": {
+      "movie": "bdcb07b8d74687dd7e75fd51c4e2b214eafbd6375aad795c3632a3e32e11b86c",
+      "brief": "f10e8e66fab63672af481e497c3ef974822b536dd16e2a502e8d28272ab34c1a",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.137,
+      "measured": 0.137,
+      "status": "kept"
+    },
+    "r09-brief": {
+      "movie": "bdcb07b8d74687dd7e75fd51c4e2b214eafbd6375aad795c3632a3e32e11b86c",
+      "brief": "f10e8e66fab63672af481e497c3ef974822b536dd16e2a502e8d28272ab34c1a",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.14,
+      "measured": 0.14,
+      "status": "kept"
+    },
+    "r10-plain": {
+      "status": "missing"
+    },
+    "r10-previous": {
+      "status": "missing"
+    },
+    "r10-brief": {
+      "status": "missing"
+    },
+    "r11-plain": {
+      "movie": "3cc9b4935a0ba3212ea235389504cc9bcd530f2518eb4817c09a257ca8b19790",
+      "brief": "038a02d6ce0f5cd2cb6896c04d2c69e63f89e3d3dae869d9609065f5419d790a",
+      "calls": [
+        {
+          "prompt": "0c2bc0be72b8ebcd3a0af86a8c74314c334a04abecaa40a0d74b4a9d04f6dc09",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "5fbd36f8ce052cc3633f8329528a22c4ae6abe33b364acfa50dbb2991e68dd19",
+          "prompt_bytes": 1403,
+          "image_bytes": 207480,
+          "seconds": 40.816,
+          "usage": {
+            "input_tokens": 7135,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 941,
+            "reasoning_output_tokens": 863
+          },
+          "served": [],
+          "answer": {
+            "move": "frame",
+            "target": "v2",
+            "frame": 58,
+            "values": [
+              0.82,
+              0,
+              1.3,
+              1.35
+            ],
+            "reason": "切到崖壁时裁掉左下角的游客，让那排幽暗的窗洞成为人曾在此生活的第一个线索。"
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          58,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": false,
+        "outside_min_ssim": 0.987486
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            58,
+            144
+          ],
+          "after_frames": [
+            58,
+            144
+          ],
+          "before_s": [
+            2.4166666666666665,
+            6.0
+          ],
+          "after_s": [
+            2.4166666666666665,
+            6.0
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 42.039,
+      "measured": 42.039,
+      "status": "blocked",
+      "error": "Picture quality outside the edit could not be preserved. Kept your edit.",
+      "candidate": "9e96c9350a240c1ce58991e0c87fc2405e626ab5a953bbd59017d5b9aef790a9"
+    },
+    "r11-previous": {
+      "movie": "3cc9b4935a0ba3212ea235389504cc9bcd530f2518eb4817c09a257ca8b19790",
+      "brief": "038a02d6ce0f5cd2cb6896c04d2c69e63f89e3d3dae869d9609065f5419d790a",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.077,
+      "measured": 0.077,
+      "status": "kept"
+    },
+    "r11-brief": {
+      "movie": "3cc9b4935a0ba3212ea235389504cc9bcd530f2518eb4817c09a257ca8b19790",
+      "brief": "038a02d6ce0f5cd2cb6896c04d2c69e63f89e3d3dae869d9609065f5419d790a",
+      "calls": [],
+      "native_base": true,
+      "seconds": 0.078,
+      "measured": 0.078,
+      "status": "kept"
+    },
+    "r12-plain": {
+      "movie": "e95f01dea959584e744121c7141c7544a04c961528a5122f4827b9b54db5baac",
+      "brief": "206338c9e9c9af3bdd461032fa73488d8f81faa80dba07648743407cb5673314",
+      "calls": [
+        {
+          "prompt": "9f152c26a6fbd2f85d449e3fbed7a1fe13f6dd2b2996c83eff47e32846e74f3b",
+          "schema": "36075b6cbd7a912ec5d67e38db15ddd6f35a3ba286278987807b9eae93f96557",
+          "image": "c9efcd51d0cd0638f4ff2cd3ac75afff72ef67924150f19e40baa66a1c85ddff",
+          "prompt_bytes": 1107,
+          "image_bytes": 242152,
+          "seconds": 17.976,
+          "usage": {
+            "input_tokens": 7169,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 390,
+            "reasoning_output_tokens": 337
+          },
+          "served": [],
+          "answer": {
+            "move": "pace",
+            "target": "v1",
+            "frame": 95,
+            "values": [
+              3.5
+            ],
+            "reason": "Bring the raft’s plunge forward half a second so the swirling foam holds the screen longer."
+          }
+        }
+      ],
+      "native_base": true,
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            3,
+            141
+          ],
+          "after_frames": [
+            3,
+            141
+          ],
+          "before_s": [
+            0.125,
+            5.875
+          ],
+          "after_s": [
+            0.125,
+            5.875
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 19.254,
+      "measured": 19.254,
+      "status": "proposed",
+      "candidate": "3c6cfed2c33b70911608673b5ceaec307206f8a495a3b0ab970c3a8f4091586f"
+    },
+    "r12-previous": {
+      "movie": "e95f01dea959584e744121c7141c7544a04c961528a5122f4827b9b54db5baac",
+      "brief": "206338c9e9c9af3bdd461032fa73488d8f81faa80dba07648743407cb5673314",
+      "calls": [
+        {
+          "prompt": "ea95066747f993071970fbd69776a8c8109945da9cb901113dfd933ee0c61739",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "50de2eac428fe521e51d2f44b65c3d100ef819dade672f7dce53c03ae424247d",
+          "prompt_bytes": 632,
+          "image_bytes": 133937,
+          "seconds": 8.596,
+          "usage": {
+            "input_tokens": 6528,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 186,
+            "reasoning_output_tokens": 140
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 92,
+            "reason": "B moves from the raft to churning water sooner, giving the turbulence a longer finish."
+          },
+          "reused_from": "r12-brief"
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "pace",
+          "target": "v1",
+          "values": [
+            3.6666666666666665
+          ],
+          "frame": 12,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          83,
+          92,
+          101,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            5,
+            141
+          ],
+          "after_frames": [
+            5,
+            141
+          ],
+          "before_s": [
+            0.20833333333333331,
+            5.875
+          ],
+          "after_s": [
+            0.20833333333333331,
+            5.875
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 10.312,
+      "measured": 1.716,
+      "status": "proposed",
+      "candidate": "ec0d42091a444b5cd85462a4894dfc37b4bcb4914224363c785598e2080b1faf"
+    },
+    "r12-brief": {
+      "movie": "e95f01dea959584e744121c7141c7544a04c961528a5122f4827b9b54db5baac",
+      "brief": "206338c9e9c9af3bdd461032fa73488d8f81faa80dba07648743407cb5673314",
+      "calls": [
+        {
+          "prompt": "ea95066747f993071970fbd69776a8c8109945da9cb901113dfd933ee0c61739",
+          "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+          "image": "50de2eac428fe521e51d2f44b65c3d100ef819dade672f7dce53c03ae424247d",
+          "prompt_bytes": 632,
+          "image_bytes": 133937,
+          "seconds": 8.596,
+          "usage": {
+            "input_tokens": 6528,
+            "cached_input_tokens": 0,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 186,
+            "reasoning_output_tokens": 140
+          },
+          "served": [],
+          "answer": {
+            "choice": "B",
+            "risk": false,
+            "frame": 92,
+            "reason": "B moves from the raft to churning water sooner, giving the turbulence a longer finish."
+          }
+        }
+      ],
+      "native_base": true,
+      "options": [
+        {
+          "move": "pace",
+          "target": "v1",
+          "values": [
+            3.6666666666666665
+          ],
+          "frame": 12,
+          "reason": "local"
+        }
+      ],
+      "evidence": [
+        [
+          12,
+          83,
+          92,
+          101,
+          132
+        ]
+      ],
+      "guard": {
+        "window_frames": [
+          0,
+          144
+        ],
+        "clock_equal": true,
+        "mix_equal": true,
+        "outside_exact": true,
+        "outside_min_ssim": null
+      },
+      "verification": "not_requested",
+      "changes": [
+        {
+          "track": "picture",
+          "kind": "replace",
+          "before_frames": [
+            5,
+            141
+          ],
+          "after_frames": [
+            5,
+            141
+          ],
+          "before_s": [
+            0.20833333333333331,
+            5.875
+          ],
+          "after_s": [
+            0.20833333333333331,
+            5.875
+          ],
+          "id": "d1",
+          "evidence": [
+            "decoded"
+          ]
+        }
+      ],
+      "alignment": [
+        {
+          "before_s": [
+            0.0,
+            6.0
+          ],
+          "after_s": [
+            0.0,
+            6.0
+          ],
+          "frame_s": 0.041666666666666664,
+          "basis": "clock"
+        }
+      ],
+      "clipped": 0,
+      "reused": "mix",
+      "seconds": 10.442,
+      "measured": 10.442,
+      "status": "proposed",
+      "candidate": "ec0d42091a444b5cd85462a4894dfc37b4bcb4914224363c785598e2080b1faf"
+    }
+  },
+  "boards": {
+    "91c66d10b2a00dd4cc22184bfe9180f05b7a9d4aed3c7fe510f4a63adb42837c": "6a94737ab663032c8a63c095ec9069222e29a4e590d0ee4bb3dc847be1946c09",
+    "a44eac4d61cac662d4029f7d9c22ea69e9bc9438c196220bd8bf7834db8ab90d": "c734fd85c5c42bcd6a1130b2dbb382971a4470d17f3a3abcbacb6e962d5e3b22",
+    "d8369439f91004c3ba1e029a72571187db133af19a7109384775495fca49f5f2": "1705db57a2426efb6e4733e119e15a095f3caf53bac02f1d17394076f94150e6",
+    "2ca2a7e435297d6427cf150b6e5321fd64146e4bd06f3fc17ce46a81ce4f960c": "8117ac2b1487fb3c1deca5335ac854fff5d9b32e4a487e642e0c8cea96f0bbf2",
+    "3b00ecf913b49f07d813b92ef9b85bade95a112bc162a9ad2db374585e5cb53a": "8ca5b20ce596d78a186ac7bf8a445956e40bcfb4bf2e9d4e3e07dc978bfdb057",
+    "b4eca9fe165415fbb9ab12f81eaaf4b10b4548c874c2d8d1e39cbf17c26e115e": "e424ec06e1b4d709fd62f79f92af8ffad0ecacb7807b50024a66804a2deaac9a",
+    "e18562566fdcaa2a1675f916e211d7264871253a995a23cd29a1e9ce9627dc23": "841db14c3b5954a42a921dc4cb50ac31871c768f5a27104d95852654769a990a",
+    "d40377f2bf3e615b18987a6156e30f3565d5caca1dc65076994f4d03e50ee4ca": "cd9a015710c08efc3270ea4e3e5a0a68f3ec3c290aa6a706a0b84ac2790985b7",
+    "089d6e5e4f0f18bbc82b6c4c7657ccbeae3f4bb98bccdaf081633b182ac3a405": "9c894b89d0ddfce74847068c92bb2964d0679ffc97f2a06c96635eabfa10a66a",
+    "f2272628fd8fc9dc0f31c5454b603ca862b0273ee1f6ff77d44332b52742d106": "09970d64ee24bc8dc3adce96674908246928dce9703e54b160b1a16a0cb12536",
+    "8597c1ac78565e8489e9cd8fb8978d9895f4143b0050c61bd3a6fd1c39880901": "d0fec295b72bc55dd1316390d42a6fb6e8fe9a6ddabbffcbdd7d3d56b1162da0",
+    "854b721aa0c9eaea799de82d55e6fe801fd90e55f2e94d835e6504291cd41f65": "66f69932b4f8ad83f8b186bb16f910fa2bcf1a1671a2c117cf929f7548ffe248",
+    "3da4d6278613625ebdafde68dbeaa0517e51dc0221d31303f4484740674e805f": "42e9116de473c150dd2b4a746b27e140155d30b35627ca090623ac8384653af0",
+    "bdcb07b8d74687dd7e75fd51c4e2b214eafbd6375aad795c3632a3e32e11b86c": "60b61d24391996fcbbd8e8625c13c856d1142b449ef357fd7220dd9c2e355cdc",
+    "8fbde0f6465af0e9ea0e86827baa842d3221851f146c78da28b69228a0a086bd": "31fc31ab9d7db06e988ae1047faea958821a76f7bf93b60a5b3fda0dd9c380dc",
+    "3cc9b4935a0ba3212ea235389504cc9bcd530f2518eb4817c09a257ca8b19790": "50ba4cb37170b87c1326a6579e18802289974e8f7ca09a9b9163a7c3072bc6f0",
+    "e95f01dea959584e744121c7141c7544a04c961528a5122f4827b9b54db5baac": "75f90c1ced63cea52051d7338b99c03a29b53b8aabe35d1052bc1ebc7fdc531c",
+    "3c6cfed2c33b70911608673b5ceaec307206f8a495a3b0ab970c3a8f4091586f": "0e67640b28ea0f3a1eea9fa487d42e1d0e502eff81119e51524e8045ecbaa974",
+    "ec0d42091a444b5cd85462a4894dfc37b4bcb4914224363c785598e2080b1faf": "5aedfa75a6d377c1c5e1138c0b18cb41544f27976b10b2a08a88f447b1f9f743"
+  },
+  "calibration": {
+    "reveal": {
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974"
+          ],
+          "seconds": 2.684,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 84
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A keeps SONORA hidden until 5.125s, revealing it only in the final second, while B shows SONORA from 1.375s onward, violating the late-reveal goal; both share the same dial turn and pullback."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "6e8d41620c4c00c914056157ba06bcadadfb18202aca32389d7ff64c6dd71974",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 1.965,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5681,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 74
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "A shows SONORA from 1.375s onward, breaking the goal; B hides the name until the final second (5.125s–5.875s) while keeping the same dial turn and pull-back."
+          }
+        }
+      ]
+    },
+    "same": {
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.571,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5677,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 147
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets look frame-for-frame identical. In each, the dial turns from 0.125s to 3.125s, the camera pulls back to the full speaker by 4.125s, and SONORA first appears at 5.125s, in the last second."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "52456d11ea92ba0dd9d1b3fa7072a3875171033dd5fbc238426358b607635a6b",
+          "image_sha256": [
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473",
+            "c26de79cf3be58c3677610d097d2b93c2d8e7528852537256d9b7884572d0473"
+          ],
+          "seconds": 2.451,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5677,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 90
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both sheets appear identical frame for frame: the dial turns from 0.125s to 3.125s, the camera pulls back to the whole speaker by 4.125s, and SONORA appears from 5.125s in the last second in both."
+          }
+        }
+      ]
+    },
+    "passed": true
+  },
+  "ballots": {
+    "r02-0704cf333ac321670572": {
+      "files": [
+        "2ca2a7e435297d6427cf150b6e5321fd64146e4bd06f3fc17ce46a81ce4f960c",
+        "d8369439f91004c3ba1e029a72571187db133af19a7109384775495fca49f5f2"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "dbba4ea2b67d34dbdad9049550052f5ec635586051fe7c3b0ebd229fe7b30c29",
+          "image_sha256": [
+            "8117ac2b1487fb3c1deca5335ac854fff5d9b32e4a487e642e0c8cea96f0bbf2",
+            "1705db57a2426efb6e4733e119e15a095f3caf53bac02f1d17394076f94150e6"
+          ],
+          "seconds": 3.906,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5477,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 222
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B frames the raft and crew close and full-height, so the paddlers in red life jackets stay legible as whitewater hits around 3.6–4.4s. A shows only a small wide-shot strip between blurred fill bands, which shrinks the crew to tiny figures."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "dbba4ea2b67d34dbdad9049550052f5ec635586051fe7c3b0ebd229fe7b30c29",
+          "image_sha256": [
+            "1705db57a2426efb6e4733e119e15a095f3caf53bac02f1d17394076f94150e6",
+            "8117ac2b1487fb3c1deca5335ac854fff5d9b32e4a487e642e0c8cea96f0bbf2"
+          ],
+          "seconds": 1.922,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5479,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 83
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A keeps the crew large and legible as the raft plunges into whitewater (3.375–4.625s), while B shrinks the raft to a small strip between blurred letterbox bands, making the crew hard to follow."
+          }
+        }
+      ]
+    },
+    "r12-0830ca2284d6ac6fe255": {
+      "files": [
+        "3c6cfed2c33b70911608673b5ceaec307206f8a495a3b0ab970c3a8f4091586f",
+        "e95f01dea959584e744121c7141c7544a04c961528a5122f4827b9b54db5baac"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "tie",
+        "loss"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "0b05e426d0951f917a3c006069c76e0d88c77cdb06f44302f6b845fed1a95e82",
+          "image_sha256": [
+            "0e67640b28ea0f3a1eea9fa487d42e1d0e502eff81119e51524e8045ecbaa974",
+            "75f90c1ced63cea52051d7338b99c03a29b53b8aabe35d1052bc1ebc7fdc531c"
+          ],
+          "seconds": 5.838,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5591,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 426
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts show the same smooth raft approach, cut to churning close-up water while the raft is in whitewater (A at 3.625s, B at 4.125s), and end on turbulence. A's slightly longer water section and B's extra frames of the raft being engulfed roughly balance out."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "0b05e426d0951f917a3c006069c76e0d88c77cdb06f44302f6b845fed1a95e82",
+          "image_sha256": [
+            "75f90c1ced63cea52051d7338b99c03a29b53b8aabe35d1052bc1ebc7fdc531c",
+            "0e67640b28ea0f3a1eea9fa487d42e1d0e502eff81119e51524e8045ecbaa974"
+          ],
+          "seconds": 4.822,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5591,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 426
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Both show the raft plunging into whitewater before cutting to close-up churning water and ending there, but B cuts at 3.625s instead of 4.125s, giving the turbulence study ten frames instead of eight while keeping the moment of the raft being swallowed."
+          }
+        }
+      ]
+    },
+    "r09-2faa9c296d7e2360ce05": {
+      "files": [
+        "8fbde0f6465af0e9ea0e86827baa842d3221851f146c78da28b69228a0a086bd",
+        "bdcb07b8d74687dd7e75fd51c4e2b214eafbd6375aad795c3632a3e32e11b86c"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "tie",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "64c30ff448441f7d55ccf332537c5713be6a7d7e02bf0049f44e023014826ee4",
+          "image_sha256": [
+            "31fc31ab9d7db06e988ae1047faea958821a76f7bf93b60a5b3fda0dd9c380dc",
+            "60b61d24391996fcbbd8e8625c13c856d1142b449ef357fd7220dd9c2e355cdc"
+          ],
+          "seconds": 7.048,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5593,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 559
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both share the identical wide shot of the waterfall in the red canyon, then cut at 2.625s to a close-up that pushes into frame-filling blurred falling water by about 4.6s. The close-ups differ only slightly: B is a bit darker and hazier, and A holds the red rock a little longer. Neither gives a clearly stronger sense of approach or of spray rushing toward the viewer."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "64c30ff448441f7d55ccf332537c5713be6a7d7e02bf0049f44e023014826ee4",
+          "image_sha256": [
+            "60b61d24391996fcbbd8e8625c13c856d1142b449ef357fd7220dd9c2e355cdc",
+            "31fc31ab9d7db06e988ae1047faea958821a76f7bf93b60a5b3fda0dd9c380dc"
+          ],
+          "seconds": 6.542,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5591,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 434
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both share the same distant opening. From about 4.1s, A's frame is entirely filled with dark, blurred falling water and stays that way to the end, which gives a stronger sense of mist rushing at the viewer. B keeps red rock and greenery at the right edge until about 4.6s, so the immersion arrives later and is weaker."
+          }
+        }
+      ]
+    },
+    "r04-8acd4972422d1b242892": {
+      "files": [
+        "d40377f2bf3e615b18987a6156e30f3565d5caca1dc65076994f4d03e50ee4ca",
+        "e18562566fdcaa2a1675f916e211d7264871253a995a23cd29a1e9ce9627dc23"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "498efe3c6f6a88f4e82b1b5ca75f0ca606f412a097971626ac8f3b0c60f83b74",
+          "image_sha256": [
+            "841db14c3b5954a42a921dc4cb50ac31871c768f5a27104d95852654769a990a",
+            "cd9a015710c08efc3270ea4e3e5a0a68f3ec3c290aa6a706a0b84ac2790985b7"
+          ],
+          "seconds": 2.561,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5678,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 130
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "Both cuts show the same unhurried action, but B has a red-clad figure intruding at the right edge in every frame. A's frame contains only the two silhouettes against the sunset."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "498efe3c6f6a88f4e82b1b5ca75f0ca606f412a097971626ac8f3b0c60f83b74",
+          "image_sha256": [
+            "cd9a015710c08efc3270ea4e3e5a0a68f3ec3c290aa6a706a0b84ac2790985b7",
+            "841db14c3b5954a42a921dc4cb50ac31871c768f5a27104d95852654769a990a"
+          ],
+          "seconds": 3.583,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5678,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 216
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Same action and pacing in both, but A shows a stray red-shirted figure cut off at the right edge in nearly every frame, which breaks the 'two silhouettes alone' image. B's slightly tighter framing keeps only the pair against the sunset."
+          }
+        }
+      ]
+    },
+    "r12-c81b67f54f82083f757e": {
+      "files": [
+        "3c6cfed2c33b70911608673b5ceaec307206f8a495a3b0ab970c3a8f4091586f",
+        "ec0d42091a444b5cd85462a4894dfc37b4bcb4914224363c785598e2080b1faf"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "tie",
+        "win"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "0b05e426d0951f917a3c006069c76e0d88c77cdb06f44302f6b845fed1a95e82",
+          "image_sha256": [
+            "0e67640b28ea0f3a1eea9fa487d42e1d0e502eff81119e51524e8045ecbaa974",
+            "5aedfa75a6d377c1c5e1138c0b18cb41544f27976b10b2a08a88f447b1f9f743"
+          ],
+          "seconds": 5.048,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5593,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 356
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts move from the raft entering whitewater to sustained close-ups of churning water and end on turbulence. B holds one extra frame of the raft swamped at 3.625s, while A gives one more turbulence frame, so the difference is negligible."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "0b05e426d0951f917a3c006069c76e0d88c77cdb06f44302f6b845fed1a95e82",
+          "image_sha256": [
+            "5aedfa75a6d377c1c5e1138c0b18cb41544f27976b10b2a08a88f447b1f9f743",
+            "0e67640b28ea0f3a1eea9fa487d42e1d0e502eff81119e51524e8045ecbaa974"
+          ],
+          "seconds": 4.215,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5593,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 283
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A keeps the 3.625s frame of the raft being swallowed by whitewater before cutting to pure churn, which bridges the ride into the turbulence study more clearly. B cuts away at 3.375s while the raft is only entering the rapid. Both end on churning water."
+          }
+        }
+      ]
+    },
+    "r05-a2f136873a042a92c306": {
+      "files": [
+        "089d6e5e4f0f18bbc82b6c4c7657ccbeae3f4bb98bccdaf081633b182ac3a405",
+        "f2272628fd8fc9dc0f31c5454b603ca862b0273ee1f6ff77d44332b52742d106"
+      ],
+      "outcome": "win",
+      "decisions": [
+        "win",
+        "win"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "fcf58102b5327a230a5052f859edc3239499fe1f488c19c36a70bc6c937e7a7e",
+          "image_sha256": [
+            "09970d64ee24bc8dc3adce96674908246928dce9703e54b160b1a16a0cb12536",
+            "9c894b89d0ddfce74847068c92bb2964d0679ffc97f2a06c96635eabfa10a66a"
+          ],
+          "seconds": 6.904,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5477,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 503
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A opens lower, with the pine and rocky slope filling most of the frame, then tilts all the way up to the crenellated top. B starts already near the tower's window band, so it covers less vertical distance and conveys less height."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "fcf58102b5327a230a5052f859edc3239499fe1f488c19c36a70bc6c937e7a7e",
+          "image_sha256": [
+            "9c894b89d0ddfce74847068c92bb2964d0679ffc97f2a06c96635eabfa10a66a",
+            "09970d64ee24bc8dc3adce96674908246928dce9703e54b160b1a16a0cb12536"
+          ],
+          "seconds": 6.198,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5475,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 407
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B opens lower, with mostly pine and canyon rubble filling the frame, then tilts all the way to the crenellated top at 5.875s. That covers more vertical distance than A, which starts with the tower body and windows already in view, so B better conveys the tower's height rising from the canyon."
+          }
+        }
+      ]
+    },
+    "r12-e112872726c0c30812ea": {
+      "files": [
+        "e95f01dea959584e744121c7141c7544a04c961528a5122f4827b9b54db5baac",
+        "ec0d42091a444b5cd85462a4894dfc37b4bcb4914224363c785598e2080b1faf"
+      ],
+      "outcome": "tie",
+      "decisions": [
+        "tie",
+        "tie"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "0b05e426d0951f917a3c006069c76e0d88c77cdb06f44302f6b845fed1a95e82",
+          "image_sha256": [
+            "5aedfa75a6d377c1c5e1138c0b18cb41544f27976b10b2a08a88f447b1f9f743",
+            "75f90c1ced63cea52051d7338b99c03a29b53b8aabe35d1052bc1ebc7fdc531c"
+          ],
+          "seconds": 3.582,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5595,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 265
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts follow the raft into the rapid and then switch to full-frame churning water held to the end (A at 3.875s, B at 4.125s). The quarter-second offset produces no clear visible difference in story, transition or ending."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "0b05e426d0951f917a3c006069c76e0d88c77cdb06f44302f6b845fed1a95e82",
+          "image_sha256": [
+            "75f90c1ced63cea52051d7338b99c03a29b53b8aabe35d1052bc1ebc7fdc531c",
+            "5aedfa75a6d377c1c5e1138c0b18cb41544f27976b10b2a08a88f447b1f9f743"
+          ],
+          "seconds": 4.034,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5593,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 290
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts follow the raft into the rapids until it is swallowed by whitewater (A at 3.875s, B at 3.625s), then hold on full-frame churning water through 5.875s, so the difference is a single frame of cut timing."
+          }
+        }
+      ]
+    },
+    "r03-d8e592f5318cd7786e94": {
+      "files": [
+        "3b00ecf913b49f07d813b92ef9b85bade95a112bc162a9ad2db374585e5cb53a",
+        "b4eca9fe165415fbb9ab12f81eaaf4b10b4548c874c2d8d1e39cbf17c26e115e"
+      ],
+      "outcome": "loss",
+      "decisions": [
+        "loss",
+        "loss"
+      ],
+      "reversed": [
+        true,
+        false
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "138972a9d458913c814a1adbb0ccfc69c6fe282a9643eeedaa8f2a058441100a",
+          "image_sha256": [
+            "e424ec06e1b4d709fd62f79f92af8ffad0ecacb7807b50024a66804a2deaac9a",
+            "8ca5b20ce596d78a186ac7bf8a445956e40bcfb4bf2e9d4e3e07dc978bfdb057"
+          ],
+          "seconds": 5.314,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5588,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 375
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "B's opening is wider, showing the sky, the canyon and the drop beside the trail from 0.125s. A is cropped tighter for the first ~4s and loses that context, so B better conveys how narrow the mule trail is."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "138972a9d458913c814a1adbb0ccfc69c6fe282a9643eeedaa8f2a058441100a",
+          "image_sha256": [
+            "8ca5b20ce596d78a186ac7bf8a445956e40bcfb4bf2e9d4e3e07dc978bfdb057",
+            "e424ec06e1b4d709fd62f79f92af8ffad0ecacb7807b50024a66804a2deaac9a"
+          ],
+          "seconds": 4.719,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5594,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 268
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "A",
+            "reason": "A keeps a consistent wide frame with sky and the deep canyon visible beside the trail, so the narrow ledge reads clearly. B is cropped tighter for the first ~4.5s, which cuts off the drop-off context, then jumps to a wider framing at 4.625s and breaks continuity."
+          }
+        }
+      ]
+    },
+    "r01-d85118a5377b73ff4eb3": {
+      "files": [
+        "91c66d10b2a00dd4cc22184bfe9180f05b7a9d4aed3c7fe510f4a63adb42837c",
+        "a44eac4d61cac662d4029f7d9c22ea69e9bc9438c196220bd8bf7834db8ab90d"
+      ],
+      "outcome": "unresolved",
+      "decisions": [
+        "win",
+        "tie"
+      ],
+      "reversed": [
+        false,
+        true
+      ],
+      "votes": [
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "d1610a323e1226d79b978683ae3b04a9fdcda085f391fcda03c1794a308db4db",
+          "image_sha256": [
+            "6a94737ab663032c8a63c095ec9069222e29a4e590d0ee4bb3dc847be1946c09",
+            "c734fd85c5c42bcd6a1130b2dbb382971a4470d17f3a3abcbacb6e962d5e3b22"
+          ],
+          "seconds": 4.894,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5677,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 292
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "B",
+            "reason": "Titles match, but in B's later frames (4–6s) warm light clearly hits the snow-dusted hoodoo and ledges, showing the first light on snow; A's matching frames stay dimmer and bluer."
+          }
+        },
+        {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "prompt_sha256": "d1610a323e1226d79b978683ae3b04a9fdcda085f391fcda03c1794a308db4db",
+          "image_sha256": [
+            "c734fd85c5c42bcd6a1130b2dbb382971a4470d17f3a3abcbacb6e962d5e3b22",
+            "6a94737ab663032c8a63c095ec9069222e29a4e590d0ee4bb3dc847be1946c09"
+          ],
+          "seconds": 3.874,
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 5679,
+            "cache_read_input_tokens": 649,
+            "output_tokens": 240
+          },
+          "tools": [],
+          "served": [
+            "claude-opus-5-5"
+          ],
+          "status": "answered",
+          "answer": {
+            "choice": "tie",
+            "reason": "Both cuts show the same canyon dawn shots with the 晨光 title from about 0.6s to 3.4s and the same lit snowy spire through 5.875s; no clear visible difference in framing, light on snow, or rhythm."
+          }
+        }
+      ]
+    }
+  }
+}

@@ -40,7 +40,9 @@ def decode(path, start=0.0, seconds=None, speed=1.0, rate=RATE, channels=2, *, c
         s *= 2
     if abs(s - 1) > 1e-6:
         af.append(f"atempo={s:.6f}")
-    args = [ffmpeg(), "-v", "error", "-ss", f"{max(0.0, start):.4f}"] + (["-t", f"{seconds:.4f}"] if seconds is not None else []) \
+    st = max(0.0, start)
+    ss = f"{st:.4f}" if abs(st - round(st, 4)) < 1e-9 else f"{st:.6f}"
+    args = [ffmpeg(), "-v", "error", "-ss", ss] + (["-t", f"{seconds:.4f}"] if seconds is not None else []) \
         + ["-i", p, "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
         + ["-ac", str(channels), "-ar", str(rate), "-f", "f32le", "-"]
     r = capture(args, cancel=cancel)
@@ -157,6 +159,70 @@ def spans(on: np.ndarray, rate: float) -> list[list[float]]:
     return [[round(a / rate, 2), round(b / rate, 2)] for a, b in zip(edges[::2], edges[1::2])]
 
 
+def _run_bounds(n: dict, run: list[int]) -> tuple[int, int, float, float, int, int, bool]:
+    """Sample window (s, e), source bounds (src_in, edge_out), edge fade samples (fade_in, fade_out), and whether
+    the end edge crossfades into a sounding neighbour across a J or L cut."""
+    fps = Fraction(n["fps"])
+    at = lambda frame: round(frame / fps * RATE)
+    click = RATE // 200
+    video = n["video"]
+    first, last_i = run[0], run[-1]
+    c, last = video[first], video[last_i]
+    prev = video[first - 1] if first > 0 else None
+    nxt = video[last_i + 1] if last_i + 1 < len(video) else None
+    prev_sound = bool(prev and prev["kind"] == "clip" and not prev["mute"])
+    nxt_sound = bool(nxt and nxt["kind"] == "clip" and not nxt["mute"])
+    s0, e0 = at(c["start"]), at(last["start"] + last["frames"])
+
+    j_own = c.get("j_cut")
+    l_prev = prev.get("l_cut") if prev else None
+    if j_own:
+        ov = round(j_own * RATE)
+        s = s0 - ov
+        fade_in = min(click, ov) if prev_sound and ov >= 2 else click
+        src_in = max(0.0, c["in"] - ov / RATE)
+    elif l_prev:
+        ov = round(l_prev * RATE)
+        edge = s0 + ov
+        if ov >= 2:
+            fade_in = min(click, ov)
+            s = edge - fade_in
+        else:
+            fade_in = click
+            s = edge
+        src_in = c["in"] + (s - s0) / RATE
+    else:
+        s = s0
+        fade_in = at(c["transition"]["frames"]) if c["transition"] else click
+        src_in = c["in"]
+
+    l_own = last.get("l_cut")
+    j_nxt = nxt.get("j_cut") if nxt else None
+    split_end = False
+    if l_own:
+        ov = round(l_own * RATE)
+        e = e0 + ov
+        fade_out = min(click, ov) if nxt_sound and ov >= 2 else click
+        edge_out = last["out"] + l_own
+        split_end = nxt_sound
+    elif j_nxt:
+        ov = round(j_nxt * RATE)
+        edge = e0 - ov
+        if ov >= 2:
+            fade_out = min(click, ov)
+            e = edge + fade_out
+        else:
+            fade_out = click
+            e = edge
+        edge_out = last["out"] - j_nxt
+        split_end = True
+    else:
+        e = e0
+        fade_out = at(nxt["transition"]["frames"]) if nxt and nxt["transition"] else click
+        edge_out = last["out"]
+    return s, e, src_in, edge_out, fade_in, fade_out, split_end
+
+
 def plays(n: dict) -> dict:
     """How many samples of each sound run's slot play its file, keyed by the run's first clip. The sound plays for as
     long as the frames show the file, which can be up to a frame past the out point: a sound cut at the out point
@@ -166,31 +232,54 @@ def plays(n: dict) -> dict:
     it starts, whichever comes first but not before the out point, with a 5 ms crossfade, so that stretch is not
     heard twice."""
     fps = Fraction(n["fps"])
-    at = lambda frame: round(frame / fps * RATE)
+    total = round(n["frames"] / fps * RATE)
+    click = RATE // 200
     video, words, out = n["video"], {}, {}
     for run in timeline.sound_runs(n):
         c, last = video[run[0]], video[run[-1]]
         if c["kind"] != "clip" or c["mute"]:
             continue
-        play = at(last["start"] + last["frames"]) - at(c["start"])
-        to_out = round((last["out"] - c["in"]) / c["speed"] * RATE)
-        fill = c["in"] + play / RATE * c["speed"]  # where the sound would stop in the file
-        if c["source"] not in words:
-            try:
-                words[c["source"]] = Index(c["source"]).words
-            except (OSError, LookupError):
-                words[c["source"]] = []
-        if any(last["out"] - 0.02 <= w["on"] < fill + 0.02 for w in words[c["source"]]):
-            play = min(play, to_out)
-        # the run ends with its frames, or with its running time (out point) for an agent that counts that way
-        ends = ((last["start"] + last["frames"]) / fps, c["start"] / fps + (last["out"] - c["in"]) / c["speed"])
-        for a in n["audio"]:
-            if a["source"] == c["source"] and not c["reverse"] and a["in"] < fill \
-                    and any(abs(a["start"] - t) <= 1 / fps + 0.001 for t in ends):
-                # the track takes over at its "in", or where it starts if that comes first; the run's sound goes on
-                # one click more and fades out there as the track fades in over the same sound, so the level holds
-                take = min(round((a["in"] - c["in"]) / c["speed"] * RATE), round(a["start"] * RATE) - at(c["start"]))
-                play = min(play, max(to_out, take + RATE // 200))
+        nxt = video[run[-1] + 1] if run[-1] + 1 < len(video) else None
+        s, e, src_in, edge_out, _, _, split_end = _run_bounds(n, run)
+        play = e - s
+        if not split_end:
+            to_out = round((edge_out - src_in) / c["speed"] * RATE)
+            fill = src_in + play / RATE * c["speed"]  # where the sound would stop in the file
+            if c["source"] not in words:
+                try:
+                    words[c["source"]] = Index(c["source"]).words
+                except (OSError, LookupError):
+                    words[c["source"]] = []
+            # the run ends with its frames, or with its running time (out point) for an agent that counts that way
+            if last.get("l_cut"):
+                ends = (e / RATE, s / RATE + (edge_out - src_in) / c["speed"])
+            else:
+                ends = ((last["start"] + last["frames"]) / fps, c["start"] / fps + (last["out"] - c["in"]) / c["speed"])
+            pinned_handoff = None
+            if not c["reverse"] and not (nxt and nxt["transition"]):
+                for a in n["audio"]:
+                    if (a.get("anchor") and not a.get("lost") and a["role"] == "voice"
+                            and a["source"] == c["source"] and abs(a["speed"] - c["speed"]) < 1e-6
+                            and abs(a["in"] - edge_out) <= 0.002 + 1e-9
+                            and any(abs(a["start"] - t) <= 1 / fps + 0.001 for t in ends)):
+                        need_end = min(total, round(a["start"] * RATE) + click)
+                        if need_end > s:
+                            pinned_handoff = need_end - s
+                            break
+            if pinned_handoff is not None:
+                play = pinned_handoff
+            else:
+                if any(edge_out - 0.02 <= w["on"] < fill + 0.02 for w in words[c["source"]]):
+                    play = min(play, to_out)
+                for a in n["audio"]:
+                    if a.get("lost"):
+                        continue
+                    if a["source"] == c["source"] and not c["reverse"] and a["in"] < fill \
+                            and any(abs(a["start"] - t) <= 1 / fps + 0.001 for t in ends):
+                        # the track takes over at its "in", or where it starts if that comes first; the run's sound goes on
+                        # one click more and fades out there as the track fades in over the same sound, so the level holds
+                        take = min(round((a["in"] - src_in) / c["speed"] * RATE), round(a["start"] * RATE) - s)
+                        play = min(play, max(to_out, take + click))
         out[run[0]] = play
     return out
 
@@ -213,23 +302,27 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
 
     video, played = n["video"], plays(n)
     for run in timeline.sound_runs(n):  # a passage split to frame each part is decoded and placed as one stretch
-        c, last = video[run[0]], video[run[-1]]
+        c = video[run[0]]
         if c["kind"] != "clip" or c["mute"]:
             continue
-        s, e = at(c["start"]), at(last["start"] + last["frames"])
+        s, e, src_in, _, fade_in, fade_out, _ = _run_bounds(n, run)
         play = played[run[0]]  # to the end of its frames, or to its out point before a word
         # and 0.1 s more of the file (times the speed when faster), since ffmpeg's change of speed can return a little
         # less sound than it should last
-        x = decode(c["source"], c["in"], play / RATE * c["speed"] + 0.1 * max(1.0, c["speed"]), c["speed"], cancel=cancel)
+        x = decode(c["source"], src_in, play / RATE * c["speed"] + 0.1 * max(1.0, c["speed"]), c["speed"], cancel=cancel)
         heard = min(len(x), play)
-        x = fit(x[:heard], e - s) * gain(c["gain"])
+        x = fit(x[:heard], max(e - s, play)) * gain(c["gain"])
         if c["reverse"]:  # reversed once trimmed, so that it runs back through the stretch the frames show
             x = np.ascontiguousarray(x[::-1])
-        nxt = video[run[-1] + 1] if run[-1] + 1 < len(video) else None
-        ramp(x, at(c["transition"]["frames"]) if c["transition"] else click,
-             at(nxt["transition"]["frames"]) if nxt and nxt["transition"] else click)
-        if heard < len(x):  # the sound ends before the frames do: fade it where it ends
-            ramp(x[len(x) - heard:], click, 0) if c["reverse"] else ramp(x[:heard], 0, click)
+        if heard < len(x):  # the sound ends before the frames do: fade it where it ends without double-ramping
+            if c["reverse"]:
+                ramp(x, 0 if fade_in <= click else fade_in, fade_out)
+                ramp(x[len(x) - heard:], click, 0)
+            else:
+                ramp(x, fade_in, 0 if fade_out <= click else fade_out)
+                ramp(x[:heard], 0, click)
+        else:
+            ramp(x, fade_in, fade_out)
         place(voice, x, s)
     waves = {"clips": envelope(voice, 0, total), "audio": []}
     for o in n["overlays"]:
@@ -240,6 +333,9 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
             place(other, x, round(o["start"] * RATE))
     tracks = []
     for a in n["audio"]:
+        if a.get("lost"):
+            tracks.append(np.zeros((0, 2), np.float32))
+            continue
         need = round((a["end"] - a["start"]) * RATE)
         if a["loop"]:
             x = decode(a["source"], a["in"], None, a["speed"], cancel=cancel)
@@ -253,9 +349,13 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
             x *= gain(a["gain"])
             ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
             place(voice, x, round(a["start"] * RATE))
-    spoken = measure(voice, cancel=cancel)[0] if any(a["under"] is not None for a in n["audio"]) else None
+    spoken = measure(voice, cancel=cancel)[0] if any(a["under"] is not None and not a.get("lost") for a in n["audio"]) else None
     stats = {"ducked": 0.0, "voices": spoken, "tracks": []}
     for a, x in zip(n["audio"], tracks):
+        if a.get("lost"):
+            waves["audio"].append(envelope(x, 0, total))
+            stats["tracks"].append({"under": None, "ducks": [], "level": round(a["gain"], 2), "lost": True})
+            continue
         start, note, level = round(a["start"] * RATE), {"under": None, "ducks": []}, a["gain"]
         if a["role"] != "voice":
             own = measure(x, cancel=cancel)[0] if a["under"] is not None and spoken is not None else None
@@ -339,11 +439,11 @@ def _prune_pcm(cache):
 
 def preview_pcm(n, directory, voices=False, *, cancel=None):
     """Full-clock stereo PCM for a range preview. Picture-only edits can reuse an exact finished mix."""
-    clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition")}
+    clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition", "j_cut", "l_cut") if k in c}
              if c["kind"] == "clip" and not c["mute"] else {"transition": c["transition"]} for c in n["video"]]
     overlays = [{k: o[k] for k in ("path", "in", "start", "end", "gain", "fade")} for o in n["overlays"]
                 if o["kind"] == "media" and not o["mute"] and not o["still"]]
-    paths = {c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in overlays}
+    paths = {c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"] if not a.get("lost")} | {o["path"] for o in overlays}
     if not paths:
         # A sparse file also supplies silence on the original clock to waveform overlays.
         path = directory / "silence.f32"

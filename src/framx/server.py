@@ -83,11 +83,44 @@ def _generator() -> bool:
 
 GENERATE = ("\nA generator is set up: generate makes a picture or a short video shot for material the edit needs, into a "
             "material folder with a record of how it was made, under a limit it reports.")
+SUBSCHEMAS = frozenset({"items", "prefixItems", "additionalProperties", "propertyNames", "anyOf", "oneOf", "allOf"})
+NAMED_SCHEMAS = frozenset({"properties", "patternProperties", "$defs"})
+
+
+def _untitled(schema):
+    """schema without the "title" keys pydantic adds to it and its subschemas, which only repeat names beside them.
+    Values such as defaults and enums stay whole, and so does a parameter named title."""
+    if isinstance(schema, list):
+        return [_untitled(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {}
+    for k, v in schema.items():
+        if k == "title" and isinstance(v, str):
+            continue
+        if k in NAMED_SCHEMAS:  # names, each with its schema
+            v = {name: _untitled(s) for name, s in v.items()}
+        elif k in SUBSCHEMAS:
+            v = _untitled(v)
+        out[k] = v
+    return out
+
+
+class FramxServer(MCPServer):
+    async def list_tools(self):
+        """Every tool with an untitled input schema, to keep the definitions agents read short. tools/list sends these,
+        and framx usage --static measures them."""
+        tools = await super().list_tools()
+        for t in tools:
+            t.input_schema = _untitled(t.input_schema)
+        return tools
+
+
 JOBS = JobManager()
 SKILLS_EXT = FramxSkillsExtension()
 TASKS_EXT = FramxTasksExtension(JOBS)
 APPS_EXT = make_apps_extension()
-mcp = MCPServer(
+mcp = FramxServer(
     "framx",
     instructions=INSTRUCTIONS + tools_line() + (GENERATE if _generator() else ""),
     version=__version__,
@@ -247,13 +280,36 @@ def search(video: str, query: str, top=8, context=0, report=lambda frac, msg: No
     p = Path(video).expanduser()
     if not p.is_dir():
         return edit.search(edit.Index(video), query, top, context, report, cancel)
+    found, left = _folder(p)
+    return edit.search(found, query, top, context, report, cancel) + (f"\n\n{left}" if left else "")
+
+
+def _folder(p: Path) -> tuple[list, str]:
+    """The indexed files of a folder, and a line naming its video and sound files that are not indexed ("" when every
+    one is). A link counts as the file it points to."""
     found = edit.indexed(p)
-    have = {Path(i.source).name for i in found}
+    have = {Path(i.source) for i in found}
     left = [f.name for f in sorted(p.iterdir()) if MEDIA.get(f.suffix.lower()) in ("video", "sound")
-            and not f.name.startswith(".") and f.name not in have]
+            and not f.name.startswith(".") and f.resolve() not in have]
     more = f" and {len(left) - 20} more" if len(left) > 20 else ""
-    return edit.search(found, query, top, context, report, cancel) + (
-        f"\n\nnot indexed, so not searched: {', '.join(left[:20])}{more}" if left else "")
+    return found, f"not indexed, so not searched: {', '.join(left[:20])}{more}" if left else ""
+
+
+def ranged(video: str, query: str, ranges: int, hold=False, report=lambda frac, msg: None, cancel=None):
+    """search with ranges, which the command line runs too: up to `ranges` candidate ranges for the query in one video,
+    or in every indexed video of a folder, as a moments.Found (its text, data and contact sheet)."""
+    from . import moments
+    if not 0 <= ranges <= 3:
+        raise ValueError(f"ranges {ranges}: give 1 to 3, how many candidate ranges to find (0, the default, is the "
+                         "ordinary search)")
+    if not ranges:
+        raise ValueError("hold picks the steadiest stretch of each candidate: give ranges 1 to 3 with it")
+    p = Path(video).expanduser()
+    if not p.is_dir():
+        return moments.find([edit.Index(video)], query, ranges, hold, report, cancel)
+    found, left = _folder(p)
+    found = list({i.source: i for i in found}.values())  # a link and the file it points to are one video
+    return moments.find(found, query, ranges, hold, report, cancel, folder=True, left=left)
 
 
 @tool(annotations=READ, name="search")
@@ -264,7 +320,11 @@ async def _mcp_search(
     ctx: Context,
     top: Annotated[int, Field(description="how many sentences, and how many shots that look like the query")] = 8,
     context: Annotated[int, Field(description="also show this many following sentences")] = 0,
-) -> str:
+    ranges: Annotated[int, Field(description="1 to 3: instead, up to this many distinct source ranges worth cutting, "
+                                             "with opening, decisive and ending times, footage around them, camera, "
+                                             "speech, a clip to paste, and one picture")] = 0,
+    hold: Annotated[bool, Field(description="with ranges: the steadiest 3 to 6 s stretches, for a quiet hold")] = False,
+) -> str | list[str | Image]:
     """Find the sentences that best match keywords or a phrase, with their times, and the shots whose picture
     matches them: Vision's scene labels (such as people, car, beach, document) and the text on screen. With the
     optional extra visual (framx[visual]), also the shots that look like the query, described in English or Chinese
@@ -274,7 +334,10 @@ async def _mcp_search(
     indexed before it was installed reads its pictures on its first search (up to about half a minute for ten
     minutes of 1080p H.264, longer for AV1)."""
     rep, cancel = progress(ctx), current_cancel()
-    return await anyio.to_thread.run_sync(lambda: search(video, query, top, context, rep, cancel))
+    if not ranges and not hold:
+        return await anyio.to_thread.run_sync(lambda: search(video, query, top, context, rep, cancel))
+    found = await anyio.to_thread.run_sync(lambda: ranged(video, query, ranges, hold, rep, cancel))
+    return [found.text()] + ([Image(data=found.sheet, format="jpeg")] if found.sheet else [])
 
 
 @tool(annotations=READ)
@@ -372,15 +435,54 @@ if not interact.noninteractive() and "video_prompts" not in disabled_tools():
 def media(path: Annotated[str, Field(description="absolute path of a file, or of a folder to list")]) -> str:
     """What a file is (video, sound or picture: length, size, frame rate, whether it has sound, its codecs,
     whether it is indexed), or the media files in a folder, so you know what there is to edit with."""
-    from .media import probe
+    from . import records, sequence
+    from .media import group_media, inspect_sequence_pattern, is_sequence_pattern, probe
     p = Path(path).expanduser()
     if not p.exists():
-        raise FileNotFoundError(f"{path}: no such file or folder")
-    files = sorted(f for f in p.iterdir() if f.suffix.lower() in MEDIA and not f.name.startswith(".")) if p.is_dir() else [p]
-    if not files:
-        return f"{p}: no video, sound or picture files"
+        if is_sequence_pattern(p):
+            entry = inspect_sequence_pattern(p)
+            if entry is None:
+                raise FileNotFoundError(f"{path}: no frames match sequence pattern")
+            entries: list[Path | dict] = [entry]
+        else:
+            raise FileNotFoundError(f"{path}: no such file or folder")
+    elif p.is_dir():
+        files = sorted(f for f in p.iterdir() if f.suffix.lower() in MEDIA and not f.name.startswith("."))
+        if not files:
+            return f"{p}: no video, sound or picture files"
+        entries = group_media(files)
+    else:
+        entries = [p]
     lines = []
-    for f in files[:200]:
+    for item in entries[:200]:
+        if isinstance(item, dict):
+            pat, first = item["pattern"], item["first"]
+            try:
+                st = first.stat()
+                rev = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+                (w, h), mode, _, has_trans = sequence.frame_layout(first, rev)
+            except (OSError, ValueError) as e:
+                lines.append(f"{pat}: {e}")
+                continue
+            alpha = "A" in mode.upper() or has_trans
+            fmt = first.suffix[1:].lower()
+            start, count, end_num = item["start_number"], item["count"], item["end_number"]
+            span = (f"{count} frames ({start}-{end_num - 1}, missing {item['missing']})"
+                    if item["missing"] else f"{count} frames ({start}-{end_num - 1})")
+            bits = ["sequence", span, f"{w}x{h}", f"{fmt} with alpha" if alpha else fmt]
+            seq_info = {"pattern": str(Path(pat).resolve()), "start_number": start, "count": count,
+                        "end_number": end_num, "missing": item["missing"],
+                        "width": w, "height": h, "alpha": alpha}
+            fps_text, shot_text = records.media_shot_note(pat, seq=seq_info)
+            if fps_text:
+                bits.append(fps_text)
+            if note := records.made_note(pat):
+                bits.append(note)
+            if shot_text:
+                bits.append(shot_text)
+            lines.append(f"{pat}: " + ", ".join(bits))
+            continue
+        f = item
         try:
             i = probe(f)
         except ValueError as e:
@@ -397,11 +499,16 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
                 bits.append(f"indexed: {m['n_shots']} shot{'' if m['n_shots'] == 1 else 's'}" + (f", {m['n_sentences']} sentences" if m.get("speech", True) else ", not transcribed"))
             except (OSError, LookupError):
                 bits.append("not indexed")
-        from .generate import made_note
-        if note := made_note(f):
+        if note := records.made_note(f):
             bits.append(note)
+        if i["width"] and (rec := records.made(f)) and rec.get("shot") is not None:
+            _, shot_text = records.media_shot_note(
+                f, media={"path": str(f.resolve()), "width": i["width"], "height": i["height"],
+                          "fps": i["fps"], "duration": i.get("duration"), "alpha": bool(i.get("alpha"))})
+            if shot_text:
+                bits.append(shot_text)
         lines.append(f"{f}: " + ", ".join(bits))
-    return "\n".join(lines) + (f"\n({len(files) - 200} more files not shown)" if len(files) > 200 else "")
+    return "\n".join(lines) + (f"\n({len(entries) - 200} more files not shown)" if len(entries) > 200 else "")
 
 
 @tool(annotations=READ)
@@ -555,7 +662,9 @@ on the seam when every picture clip is split), side by side in a wide one, "zoom
 ("#RRGGBB", "blur", or a picture file such as a card you made: what fills the frame around a picture that does
 not fill it, with fit "pad" or where a follow crop widens; black by default; a timeline-level "background" sets
 it for every clip but title cards; such a picture is placed so its bottom edge does not run through framx's
-captions), "zoom": [1, 1.15] (a push in or out over the clip), "look": {"brightness": 0, "contrast": 1,
+captions), "zoom": [1, 1.15] (a push in or out over the clip), "camera": {"from": [x, y, zoom], "to": [x, y,
+zoom], "start": s, "land": s, "ease": "ease_in"|"ease_out"|"ease_in_out"|"linear"} (the frame moving inside the
+clip's picture, in seconds of the clip; see references/timelines.md), "look": {"brightness": 0, "contrast": 1,
 "saturation": 1, "gamma": 1}, "filters" (ffmpeg video filters for that clip, on its own picture before it is
 fitted to the frame, so a crop is in the source's pixels).
 overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|[x, y],
@@ -577,6 +686,7 @@ overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "
 audio, in output seconds: {"source": file, "start": s, "in": s (where in the file), "end": s, "under": dB,
   "duck": true or {"by": 12, "attack": 0.15, "release": 0.6}, "fade_in": s, "fade_out": s, "loop": false,
   "speed": 0.25 to 4, "filters": ffmpeg audio filter chain, "role": "music"|"voice"|"effect"}.
+  Clip "j_cut"/"l_cut" (<=5 s) leads/trails clip sound. Audio "pin": {"source": file, "at": s, "sync": s, "until": s} pins a cue to a source time (default effect).
   Each track's filters act after speed and looping, before gain, ducking and loudness.
   For indexed voice or the first music track with snap, use start, in and speed for timing. Simple EQ,
   volume, pan, fade and compression keep source timestamps. Apply other chains to a new file first.
@@ -614,7 +724,8 @@ other styles are drawn but not compared. Its fonts must be installed on this Mac
 captions off unless captions is true.
 A video clip or media overlay can take "sequence" with "pattern" (an absolute /path/frame-%04d.png or .webp),
 "start_number" (default 0), "count" and "fps" (such as "30000/1001"). All numbered frames must exist.
-A transition overlaps its two clips, so it shortens the total by its length."""
+A transition overlaps its two clips, so it shortens the total by its length.
+Timeline "story": [1-12 beats], clip "story": "beat" (<=80 chars). Clip "alternative": {clip} (no transition/mute/gain/j_cut/l_cut); timeline "audition": n (1-based) renders it."""
 
 
 @tool()

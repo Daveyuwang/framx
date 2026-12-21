@@ -4,6 +4,10 @@
 
 ## Does a visual review improve the cut?
 
+The [camera movement pilot](results/0.9.3/camera/README.md) compares a new opening crop with 0.9.2. On 12 agent edits, one pan tied and 11 files matched. Two upward reveals won in a separate check that started from full-frame footage.
+
+The [0.9.3 pilot](results/0.9.3/README.md) tests whether a different crop, title duration or cut point improves an agent's first edit. It compares the same films with 0.9.2 and a one-pass critique.
+
 The [0.9.2 study](results/0.9.2/README.md) tests the first cut with the original brief alone. It separates default titles, authored edits and shots without text, and reports review time and token use. [Verify the results or watch the edits](quality/original_brief/README.md).
 
 The [0.9.1 study](results/0.9.1/README.md) compares one general critique, a critique tied to a visible problem and a separate comparison of both cuts. It reports gains, losses, disagreements and unchanged edits separately. [Watch the full pairs or reproduce the checks](quality/README.md#self-review).

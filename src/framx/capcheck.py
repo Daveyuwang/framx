@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 import threading
@@ -34,11 +35,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import checks, cloud, edit, index, sequence, timeline
+from . import checks, cloud, edit, index, records, sequence, timeline
 from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, capture, check_cancel, compile_swift, ffmpeg, filtered_size, load_audio, probe
-from .render import caption_box, caption_look, crop_window, placed_region, record_path, speech_of, spoken_cjk
+from .render import caption_box, caption_look, crop_window, placed_region, played_through, record_path, speech_of, spoken_cjk
 from .timeline import halves, keeps_audio_timing, split
 
 FPS = 10        # OCR samples per second
@@ -494,6 +495,42 @@ def _load_record(path: Path, version: int) -> dict | None:
         return None
 
 
+def _speech_joins(rec: dict | None, visual_joins: list[float]) -> list[float] | None:
+    """Cut times where speech changes, for carryover checks. Timelines without J/L cuts or pinned voice tracks
+    keep the render's visual joins; split edits move the cut to the sound edge, and visual cuts strictly inside
+    a continuous speech span (such as a pinned voice continuation or split-ended reframed run) are dropped."""
+    if not rec:
+        return None
+    n = rec.get("timeline")
+    if not n:
+        return visual_joins
+    video = n.get("video") or []
+    has_splits = any(c.get("j_cut") or c.get("l_cut") for c in video)
+    has_pinned_voice = any(a.get("anchor") and not a.get("lost") and a.get("role") == "voice"
+                           for a in n.get("audio") or [])
+    if not (has_splits or has_pinned_voice):
+        return visual_joins
+    fps = float(timeline.rate(n))
+    spans = timeline.times(n)
+    through = timeline.seamless(n)
+    cuts = []
+    for k in range(1, len(video)):
+        if k in through:
+            continue
+        prev, c = video[k - 1], video[k]
+        s = spans[k][0]
+        if prev.get("l_cut"):
+            cuts.append(round(s + prev["l_cut"], 2))
+        elif c.get("j_cut"):
+            cuts.append(round(s - c["j_cut"], 2))
+        else:
+            tr = c["transition"]["frames"] / fps / 2 if c.get("transition") else 0.0
+            cuts.append(round(s + tr, 2))
+    speech_spans = [(at, at + (b - a) / sp) for _, _, _, a, b, at, sp in played_through(speech_of(n), n)]
+    cuts = [t for t in cuts if not any(a + 0.05 < t < b - 0.05 for a, b in speech_spans)]
+    return sorted(set(cuts))
+
+
 def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cancel=None) -> dict:
     v = Path(video).expanduser().resolve()
     if not v.is_file():
@@ -532,7 +569,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     # nearly always a real word, and passing it as a name must not make it one.
     from .index import dictionary, name_targets
     names = set(name_targets(idx.meta["names"], dictionary())) if idx else set()
-    r = find(events, words, cut_times, joins if rec else None)
+    r = find(events, words, cut_times, _speech_joins(rec, joins))
     guarded = rec and rec.get("caption_box") and not r["captions"] and ocr_reads(rec["cues"], lang)
     r.update(band=top, unread=unread(events, rec["cues"], hidden_spans(rec)) if guarded else [],
              subtitles=bool(rec and (rec.get("timeline") or {}).get("subtitles")),
@@ -785,6 +822,81 @@ def without_text_on_screen(frames: list[list[dict]], rec: dict | None) -> list[l
     return frames
 
 
+def shot_checks(rec: dict | None) -> tuple[list[dict], list[str]]:
+    """Findings and one measurement line for linked shots on a rendered timeline; empty when none exist."""
+    if not rec or not rec.get("timeline"):
+        return [], []
+    n = rec["timeline"]
+    history = rec.get("history") or []
+    prev = history[-1] if history else None
+    shots = records.status(n, prev=prev, check_prev_identity=False)
+    if not shots:
+        return [], []
+    fps = timeline.rate(n)
+    problems: list[dict] = []
+    summary_items: list[str] = []
+    for track, entry in shots.items():
+        out_start, out_end = entry["output_frames"]
+        at = round(float(Fraction(out_start, 1) / fps), 3)
+        end = round(float(Fraction(out_end, 1) / fps), 3) if out_end > out_start else None
+        tag = f"shot {entry['id']} (take {entry['take']})"
+        timing_parts: list[str] = []
+        for r in entry["reasons"]:
+            code = r["code"]
+            if code == "preview":
+                mw, mh = r["media_size"]
+                fw, fh = r["final_size"]
+                size_note = f"{mw}x{mh} scaled {r['scale']:g}x to {fw}x{fh}" if (mw, mh) != (fw, fh) else f"{mw}x{mh}"
+                from_proj = f" from {Path(entry['project']).name}" if entry.get("project") else ""
+                detail = (f"{tag} uses preview frames ({size_note}): render final {fw}x{fh} frames{from_proj} "
+                          "and swap the timeline path before handing over")
+                problems.append(finding("Preview shot frames in delivery", detail, at, end,
+                                        kind="shot_preview", track=track))
+            elif code == "frames_changed":
+                detail = f"{tag}: {r['detail']}: render again so the delivery matches the frames on disk"
+                problems.append(finding("Shot frames changed after render", detail, at, end,
+                                        kind="shot_stale", track=track))
+            elif code == "source_changed":
+                paths = r.get("paths") or []
+                missing = r.get("missing") or []
+                names = ", ".join(Path(p).name for p in paths)
+                if missing and len(missing) == len(paths):
+                    why = f"project input{'s' if len(missing) != 1 else ''} missing ({names})"
+                elif missing:
+                    why = f"project inputs changed or missing ({names})"
+                else:
+                    why = f"project input{'s' if len(paths) != 1 else ''} changed after this take ({names})"
+                rebuild = f" with `{shlex.join(entry['rebuild'])}`" if entry.get("rebuild") else ""
+                detail = f"{tag}: {why}: re-render the take{rebuild} and render the edit again"
+                problems.append(finding("Shot project inputs changed", detail, at, end,
+                                        kind="shot_source_changed", track=track))
+            elif code == "timing_moved":
+                moved_parts = []
+                for m in r["moved"]:
+                    if m["was"] is not None and m["now"] is not None:
+                        moved_parts.append(f"mark {m['mark']} moved {records.fmt_clock(m['was'])} -> {records.fmt_clock(m['now'])}")
+                    elif m["now"] is None:
+                        moved_parts.append(f"mark {m['mark']} (was {records.fmt_clock(m['was'])}) is outside the clip")
+                    else:
+                        moved_parts.append(f"mark {m['mark']} now lands at {records.fmt_clock(m['now'])}")
+                timing_parts.append("; ".join(moved_parts))
+            elif code in ("protect_trimmed", "range_outside"):
+                timing_parts.append(r["detail"])
+        if timing_parts:
+            detail = (f"{tag}: {'; '.join(timing_parts)}: adjust the clip or shot timing so approved marks and "
+                      "protected frames stay intact")
+            problems.append(finding("Shot timing changed", detail, at, end, kind="shot_timing", track=track))
+        marks_str = ", ".join(
+            f"{name} at {records.fmt_clock(t)}" if t is not None else f"{name} outside"
+            for name, t in (entry.get("marks") or {}).items()
+        )
+        summary_items.append(
+            f"{entry['id']} ({track}, take {entry['take']}, {entry['stage']}, {entry['status']}"
+            + (f"; {marks_str}" if marks_str else "") + ")"
+        )
+    return problems, ["shots: " + "; ".join(summary_items)]
+
+
 def check_video(video, source=None, report=None, use_cloud=None, *, expected_version=None, cancel=None) -> dict:
     """Check the finished file once and keep its findings for review in the editor."""
     v = Path(video).expanduser().resolve()
@@ -825,12 +937,16 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     problems += picture
     check_cancel(cancel)
     problems += sound_problems(v, rec, cancel)
+    shot_issues, shot_details = shot_checks(rec)
+    problems += shot_issues
     from . import lessons
     result = {"version": str(version), "findings": problems, "lessons": lessons.left_before(problems, exclude=v), "notice": notice,
-              "measurements": details + still_details + picture_details + sound_report(str(v), rec, cancel)}
-    from .generate import provenance
-    if rec and rec.get("timeline") and (made := provenance(rec["timeline"])):
+              "measurements": details + still_details + picture_details + sound_report(str(v), rec, cancel) + shot_details}
+    if rec and rec.get("timeline") and (made := records.provenance(rec["timeline"])):
         result["measurements"].append(made)
+    if rec and rec.get("timeline") and rec.get("request"):
+        from .render import story_notes
+        result["measurements"].extend(story_notes(rec["request"], rec["timeline"]))
     check_cancel(cancel)
     if rec:  # the editor opens outputs with a render record; what the user accepted applies whenever it is read
         checks.save(v, record, result)
@@ -1000,13 +1116,99 @@ def half_window(c: dict, point, size, src_size, k: int | None = None) -> tuple[f
     return left, top, left + cw, top + ch
 
 
+def window_side(row: dict, box) -> str | None:
+    """The edge where the part of the source a window shows (`box`: left, top, right, bottom, as shares) cuts a person
+    Apple Vision found in the source: at the left or right as cut_side finds it in the boxes as the window holds them,
+    at the top or bottom as rows_side does. A box the window shows nothing of does not count at the sides."""
+    left, top, right, bottom = box
+    w, h = right - left, bottom - top
+
+    def shown(b):  # the part of a box inside the window, as shares of the window
+        x0, y0, x1, y1 = max(b[0], left), max(b[1], top), min(b[0] + b[2], right), min(b[1] + b[3], bottom)
+        return [(x0 - left) / w, (y0 - top) / h, (x1 - x0) / w, (y1 - y0) / h, *b[4:]] if x1 > x0 and y1 > y0 else None
+
+    inside = {key: [s for s in map(shown, row.get(key, [])) if s] for key in ("faces", "people")}
+    return cut_side(inside) or rows_side(row.get("faces", []), box)
+
+
+CAMERA_MOMENTS = {"start": "where the camera starts", "move": "where its move starts", "landing": "where it lands",
+                  "end": "at the clip's end"}
+
+
+def camera_looks(c: dict, fps: Fraction, cancel=None) -> list[tuple[str, int, dict]]:
+    """(moment, the clip's frame, what Apple Vision finds in the picture shown there) for a camera clip, one look at
+    each of its first frame, the frame its move starts from, the one it lands on and its last frame (CAMERA_MOMENTS),
+    in the picture its own filters make; a camera that holds one window, at its first and last frame. The looks are
+    cached, so a dry run and check_video share them."""
+    from . import follow
+    (a, b), windows = c["camera"]["frames"], c["camera"]["windows"]
+    moments = {}  # a camera that holds one window is looked at where it starts and at the clip's end
+    for name, f in (("start", 0), ("end", c["frames"] - 1)) if windows[0] == windows[1] else \
+            (("start", 0), ("move", a), ("landing", b - 1), ("end", c["frames"] - 1)):
+        moments.setdefault(f, name)
+    own = (c["filters"], 1, False) if c.get("filters") else None
+    out = []
+    for f, name in moments.items():
+        j = c["frames"] - 1 - f if c.get("reverse") else f  # the frame playing forward shows, as render.last_frame has it
+        if c["kind"] == "image":
+            path, t = c["image"], 0.0
+        elif c["kind"] == "freeze":
+            path, t = c["source"], c["at"]
+        elif c["kind"] == "sequence":
+            first, stop = sequence.source_range(c)
+            shown = first + math.ceil((j + Fraction(1, 2)) * sequence.playback_rate(c["sequence"], c["speed"]) / fps) - 1
+            path, t = str(sequence.frame_path(c["sequence"], min(stop - 1, shown))), 0.0
+        else:
+            path, t = c["source"], min(c["in"] + float(j / fps) * c["speed"], max(c["in"], c["out"] - float(1 / fps)))
+        try:  # 25 a second: a still lasts one such frame, and so may the last frame of a video
+            rows = follow.subjects(path, t, t + 0.04, every=0.04, own=own, cancel=cancel)
+        except RuntimeError:  # past the last frame the video decodes, which a render holds: as media.frames, look earlier
+            rows = follow.subjects(path, max(0.0, t - 0.5), max(0.0, t - 0.5) + 0.04, every=0.04, own=own, cancel=cancel)
+        if rows:
+            out.append((name, f, rows[0]))
+    return out
+
+
+def camera_cuts(c: dict, looks: list, fps: Fraction) -> list[dict]:
+    """Where a camera clip's windows cut a person (window_side), from camera_looks: for each window ("from", which
+    the camera starts on, "to", which it lands on, or "both" for a camera that holds one window) and edge, the
+    moments and their times in the output."""
+    out, held = {}, c["camera"]["windows"][0] == c["camera"]["windows"][1]
+    for name, f, row in looks:
+        side = window_side(row, timeline.camera_at(c, f))
+        if side:
+            which = "both" if held else "from" if name in ("start", "move") else "to"
+            out.setdefault((which, side), []).append((name, float((c["start"] + f) / fps)))
+    return [{"window": which, "side": side, "moments": seen} for (which, side), seen in out.items()]
+
+
+def camera_findings(k: int, c: dict, cuts: list[dict], fps: Fraction) -> list[dict]:
+    """subject_cut problems for video clip k, a camera clip, from camera_cuts: the fix moves the window's point
+    toward the cut edge or zooms it out."""
+    out = []
+    for cut in cuts:
+        side, which = cut["side"], cut["window"]
+        axis = "y = 0 is the top" if side in ("top", "bottom") else "x = 0 is the left"
+        when = " and ".join(f"{CAMERA_MOMENTS[name]} ({t:.2f} s)" for name, t in cut["moments"])
+        times = [t for _, t in cut["moments"]]
+        where = f"{'at the' if side in ('top', 'bottom') else 'on the'} {side}"
+        points = '"from" and "to" points' if which == "both" else f'"{which}" point'
+        out.append(finding(f"Subject is cut off {where}",
+                           f"the subject is cut by the frame's {side} edge {when}: move the camera's {points} "
+                           f"toward the {side} ({axis}), or give it a smaller zoom", min(times), max(times) + float(1 / fps),
+                           kind="subject_cut", track=f"video clip {k}"))
+    return out
+
+
 def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     """Where a cropped clip cuts its subject at the frame's edge, the source being the picture the clip's own filters
     make. In a frame narrower than its source (or cropped by the clip's own filters), Apple Vision looks at the
     rendered picture for a face or person cut by an edge. Where the crop or its zoom trims the source's rows, as in a
     frame wider than its source or a zoomed tall crop, it looks at the source for a face the crop trims at the top or
     bottom (rows_cut). Each crop of a split is looked at as a picture of its own. It looks twice a second, and four
-    times in a clip shorter than two seconds, so a cut seen in two looks in a row counts in a quick cut too."""
+    times in a clip shorter than two seconds, so a cut seen in two looks in a row counts in a quick cut too. A clip with
+    a camera is looked at in the source on all four edges of its windows, where the camera starts, where its move
+    starts, where it lands and at its end (camera_looks)."""
     n = rec and rec.get("timeline")
     if not n:
         return []
@@ -1017,6 +1219,9 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     block = None
     for k, c in enumerate(n["video"], 1):
         two = split(c)
+        if c.get("camera"):
+            spans.append((k, c, "camera", None, None, False, False))
+            continue
         if c["kind"] != "clip":
             continue
         padded = not two and c["fit"] in ("pad", "blur")
@@ -1071,6 +1276,14 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     out = []
     for k, c, how, half, region, cropped, check_v in spans:
         check_cancel(cancel)
+        if how == "camera":
+            rate = Fraction(n["fps"])
+            try:
+                looks = camera_looks(c, rate, cancel)
+            except (OSError, ValueError):  # a file gone since the render, as probe finds above for other clips
+                continue
+            out += camera_findings(k, c, camera_cuts(c, looks, rate), rate)
+            continue
         a, b = c["start"] / fps, (c["start"] + c["frames"]) / fps
         every = min(0.5, (b - a) / 4)
         if how == "x":
@@ -1504,16 +1717,24 @@ def opaque_difference(shown: tuple, under: tuple, mask: np.ndarray, band=None, f
 
 
 def changed_since(n: dict, rendered_at: float) -> str | None:
-    """A file the timeline draws that is gone or changed since the render, by name: drawn again, it would differ."""
-    files = [c.get("source") or c.get("image") for c in n["video"]] + [c.get("background") for c in n["video"]] \
-        + [o.get("path") for o in n["overlays"] if not o.get("sequence")] + [(n.get("caption_file") or {}).get("path")]
-    for f in files:
-        if f and isinstance(f, str) and not f.startswith("#") and f != "blur":
+    """A file the timeline draws that is gone or changed since the render, by name: drawn again, it would differ. A
+    numbered sequence goes by its pattern's name, and is gone or changed when any of its frames is."""
+    drawn = {}  # each file, or sequence of frames, once: its name and its files
+    for f in [c.get("sequence") or c.get("source") or c.get("image") for c in n["video"]] \
+            + [c.get("background") for c in n["video"]] + [o.get("sequence") or o.get("path") for o in n["overlays"]] \
+            + [(n.get("caption_file") or {}).get("path")]:
+        if isinstance(f, dict):
+            drawn.setdefault((f["pattern"], f["start_number"], f["count"]),
+                             (Path(f["pattern"]).name, map(partial(sequence.frame_path, f), range(f["count"]))))
+        elif f and isinstance(f, str) and not f.startswith("#") and f != "blur":
+            drawn.setdefault(f, (Path(f).name, [Path(f)]))
+    for name, files in drawn.values():
+        for path in files:
             try:
-                if Path(f).stat().st_mtime > rendered_at:
-                    return Path(f).name
+                if path.stat().st_mtime > rendered_at:
+                    return name
             except OSError:
-                return Path(f).name
+                return name
     return None
 
 

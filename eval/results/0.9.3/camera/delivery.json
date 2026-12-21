@@ -1,0 +1,125 @@
+{
+  "m01-brief": {
+    "decision": "kept"
+  },
+  "m01-previous": {
+    "decision": "kept"
+  },
+  "m02-brief": {
+    "decision": "declined"
+  },
+  "m02-previous": {
+    "decision": "kept"
+  },
+  "m03-brief": {
+    "decision": "kept"
+  },
+  "m03-previous": {
+    "decision": "kept"
+  },
+  "m04-brief": {
+    "decision": "kept"
+  },
+  "m04-previous": {
+    "decision": "kept"
+  },
+  "m05-brief": {
+    "decision": "kept"
+  },
+  "m05-previous": {
+    "decision": "kept"
+  },
+  "m06-brief": {
+    "decision": "kept"
+  },
+  "m06-previous": {
+    "decision": "kept"
+  },
+  "m07-brief": {
+    "decision": "proposed",
+    "before_bytes": 721415,
+    "after_bytes": 762614,
+    "framing": {
+      "before": [
+        [
+          0.038571429,
+          0.056785714,
+          0.931428571,
+          0.949642857
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "after": [
+        [
+          0.0,
+          0.102580645,
+          0.806451613,
+          0.909032258
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "rgb_mae": [
+        22.3384,
+        1.7804
+      ]
+    },
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "95c5885c0e9c7b20a64aa624afe041577c4e20a29a9b859f2fdec755643e91f7",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "m07-previous": {
+    "decision": "kept"
+  },
+  "m08-brief": {
+    "decision": "kept"
+  },
+  "m08-previous": {
+    "decision": "kept"
+  },
+  "m09-brief": {
+    "decision": "kept"
+  },
+  "m09-previous": {
+    "decision": "kept"
+  },
+  "m10-brief": {
+    "decision": "kept"
+  },
+  "m10-previous": {
+    "decision": "kept"
+  },
+  "m11-brief": {
+    "decision": "kept"
+  },
+  "m11-previous": {
+    "decision": "kept"
+  },
+  "m12-brief": {
+    "decision": "kept"
+  },
+  "m12-previous": {
+    "decision": "kept"
+  }
+}

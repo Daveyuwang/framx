@@ -1,4 +1,5 @@
 import { api, h, icon } from "./api.js";
+import { describeFrameMove } from "./draft.js";
 
 // A repair has its own player. Retire the previous attempt only after the new one can play.
 export function createProposal(shell, onAccept, onDiscard) {
@@ -60,7 +61,7 @@ export function createProposal(shell, onAccept, onDiscard) {
       job.accepted = true;
       job.accepting = false;
       dismiss();
-      if (shell.isConnected && !destroyed) onAccept(result);
+      if (shell.isConnected && !destroyed) onAccept(result, job.firstCut);
     } catch (err) {
       job.accepting = false;
       if (destroyed) { dismiss(); return; }
@@ -82,6 +83,7 @@ export function createProposal(shell, onAccept, onDiscard) {
   function review(job, result) {
     const { changes, rules, alignment, highlights = [] } = result;
     const finding = result.self_review;
+    title.textContent = finding ? "Visual review" : "Proposed edit";
     let queue = result.queue, pairing = false;
     job.allowed = ["pass", "not_requested"].includes(result.verification);
     const player = job.player = h("video", { controls: true, playsinline: true });
@@ -184,8 +186,10 @@ export function createProposal(shell, onAccept, onDiscard) {
         return (c.track === "mix" ? "Audio" : "Picture") + " " + (labels[c.kind] || c.kind) + value;
       });
       const unique = [...new Set(kinds)];
-      const reviewed = { time: "Title timing", place: "Title position", swap: "Shot order",
-        pace: "Cut timing", fit: "Framing", frame: "Framing" }[finding?.move];
+      const reviewed = finding?.move === "frame" || finding?.move === "camera"
+        ? describeFrameMove(finding)
+        : { time: "Title timing", place: "Title position", swap: "Shot order",
+          pace: "Cut timing", fit: "Show full picture" }[finding?.move];
       const topic = reviewed || w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
       const label = full ? "Full review" : queue.length === 1 ? topic : (index + 1) + " of " + queue.length + ", " + topic;
       info.replaceChildren(h("span", {}, label), h("span", {}, start.toFixed(2) + " to " + end.toFixed(2) + " s"));
@@ -269,7 +273,7 @@ export function createProposal(shell, onAccept, onDiscard) {
   }
 
   async function start(path, body, previous, existing) {
-    const job = active = { previous, draft: previous?.draft ?? !!body.draft };
+    const job = active = { previous, draft: previous?.draft ?? !!body.draft, firstCut: !!existing };
     if (previous) {
       previous.player.pause();
       previous.panel.hidden = true;
@@ -277,8 +281,8 @@ export function createProposal(shell, onAccept, onDiscard) {
     use.hidden = true;
     close.disabled = false;
     close.textContent = "Cancel";
-    title.textContent = body.self_review ? "Self-review" : "Proposed edit";
-    status.textContent = previous ? "Checking a repair…" : "Reading your edit…";
+    title.textContent = existing ? "Visual review" : previous ? "Proposed edit" : "Assistant";
+    status.textContent = previous ? "Checking a repair…" : existing ? "Loading comparison…" : "Reading your request…";
     if (!dialog.open) dialog.showModal();
     close.focus();
     try {
@@ -289,8 +293,10 @@ export function createProposal(shell, onAccept, onDiscard) {
       job.events.onmessage = (e) => {
         if (active !== job) return;
         const ev = JSON.parse(e.data);
-        if (ev.kind === "status" && ev.status === "working") status.textContent = body.self_review ? "Preparing frames…" : "Revising your edit…";
-        if (ev.kind === "step" && ev.state === "running") status.textContent = ev.doing || ev.label;
+        if (ev.kind === "step" && ev.state === "running") {
+          if (ev.id === "self-review") title.textContent = "Visual review";
+          status.textContent = ev.doing || ev.label;
+        }
         if (ev.kind === "proposal") job.at = ev.at;
         if (ev.kind === "preference") job.preference = ev;
         if (ev.kind === "done") finish(job, ev);
@@ -312,7 +318,7 @@ export function createProposal(shell, onAccept, onDiscard) {
     dismiss();
   }
   function compare(id) {
-    if (!active) return start(null, { self_review: true }, null, id);
+    if (!active) return start(null, {}, null, id);
   }
   return { open, compare, dialog, cleanup, accepting: () => !!active?.accepting };
 }
@@ -320,7 +326,7 @@ export function createProposal(shell, onAccept, onDiscard) {
 // Completing the first render never steals focus. Reconnect to its one review on reload.
 export function firstCutReview(canCompare, open) {
   const node = h("section", { class: "msg first-cut-review", hidden: true, "aria-label": "First cut review" });
-  const title = h("div", { class: "who" }, icon("search"), "Self-review");
+  const title = h("div", { class: "who" }, icon("search"), "Visual review");
   const status = h("p", { role: "status" });
   const compare = h("button", { class: "small", hidden: true, onclick: () => {
     if (!ready || !canCompare(job)) return;

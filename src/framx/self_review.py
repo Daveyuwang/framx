@@ -46,6 +46,7 @@ def _schema(**fields):
 
 FRAME = {"type": "integer"}
 TEXT = {"type": "string"}
+FEEDBACK = _schema(frame=FRAME, reason=TEXT)
 EDIT = _schema(move={"type": "string", "enum": ["keep", *MOVES]}, target=TEXT, frame=FRAME,
                values={"type": "array", "items": {"type": "number"}}, reason=TEXT)
 VOTE = _schema(choice={"type": "string", "enum": ["A", "B", "tie", "unsure"]}, risk={"type": "boolean"},
@@ -55,19 +56,26 @@ VOTE = _schema(choice={"type": "string", "enum": ["A", "B", "tie", "unsure"]}, r
 def choices(n, frames):
     rate = timeline.rate(n)
     options = {}
-    for i, c in enumerate(n["video"]):
+    pinned = {a["anchor"]["clip"] for a in n.get("audio") or []
+              if a.get("anchor") and a["anchor"].get("clip") is not None}
+    video = n["video"]
+    for i, c in enumerate(video):
         a, b = c["start"], c["start"] + c["frames"]
         if not any(a <= f < b for f in frames):
             continue
-        pair = n["video"][i:i+2]
+        pair = video[i:i+2]
         moves = []
-        if c["kind"] in ("clip", "image", "freeze", "sequence") and not timeline.split(c):
+        if c["kind"] in ("clip", "image", "freeze", "sequence") and not timeline.split(c) and not c.get("camera"):
             moves.extend(("frame", "fit"))
+        split_pair = (any(s.get("j_cut") or s.get("l_cut") for s in pair)
+                      or (i > 0 and bool(video[i - 1].get("l_cut")))
+                      or (i + 2 < len(video) and bool(video[i + 2].get("j_cut"))))
         if (len(pair) == 2 and not n["snap"]
                 and all(s["kind"] in ("clip", "image", "freeze", "sequence") and s["mute"] for s in pair)
-                and not any(s["transition"] for s in n["video"][i:i+3])
+                and not any(s["transition"] for s in video[i:i+3])
+                and i not in pinned and (i + 1) not in pinned and not split_pair
                 and any(b <= f < b + pair[1]["frames"] for f in frames)):
-            moves.extend(("swap", "pace"))
+            moves.extend(("swap",) if any(s.get("camera") for s in pair) else ("swap", "pace"))  # a camera keeps its timing
         if moves:
             options[f"v{i+1}"] = dict(seconds=[round(float(t / rate), 3) for t in (a, b)],
                                       fit=c["fit"], focus=c["focus"], zoom=c["zoom"], moves=moves)
@@ -129,6 +137,9 @@ def edit(answer, options, frames, tl, n):
             end += pair[1]["frames"]
             if move == "swap":
                 items[i:i+2] = reversed(items[i:i+2])
+                if i == 0 and isinstance(items[0].get("alternative"), dict) and "title" in items[0]["alternative"] \
+                        and items[0]["alternative"].get("background") == "blur":
+                    items[0]["alternative"].pop("background")
             else:
                 _pace(items[i:i+2], pair, round(v[0] * rate), rate)
         elif move == "fit":
@@ -230,15 +241,16 @@ def describe(answer):
     return f"Reframe shot {shot} around {v[0]:.0%} across and {v[1]:.0%} down."
 
 
-def run(proposal, n):
-    """Use the original brief or a specific direction. Both routes share full export protection."""
+def run(proposal, n, *, feedback_only=False):
+    """Inspect the handoff. Only requests for a comparison may stage a new cut."""
     job = proposal.run
     started = time.monotonic()
     goal = proposal.request_text
     stats = proposal.stats
     with job.cond:
         media.check_cancel(job.cancel_event)
-        job.set(status="working")
+        if job.meta["status"] != "working":
+            job.set(status="working")
 
     def step(label):
         job.emit("step", id="self-review", state="running", doing=label)
@@ -265,8 +277,9 @@ def run(proposal, n):
         media.check_cancel(job.cancel_event)
         stats.update(decision=decision, seconds=round(time.monotonic() - started, 3))
         job.emit("step", id="self-review", state="done", review=stats)
-        job.finish_turn("done", True, reason, secs=stats["seconds"])
+        return reason
 
+    step("Preparing frames")
     take = None
     if proposal.original_brief:
         from . import review_intent, review_preview
@@ -277,16 +290,30 @@ def run(proposal, n):
             return finish("Kept your edit. No isolated visual change suited this brief.")
     else:
         frames = review_frames.pick(n)
-        options = choices(n, frames)
-        if not options or len(options) > 24:
-            return finish("No clear shot or title to isolate. Your edit is unchanged.")
+        if not feedback_only:
+            options = choices(n, frames)
+            if not options or len(options) > 24:
+                return finish("No clear shot or title to isolate. Your edit is unchanged.")
     proposal.prepare_base()
     if proposal.saved:
         from .capcheck import changed_since
         rec = proposal._before_record
         if (changed_since(n, rec.get("rendered_at", 0)) or rec.get("movie_hash") != render._movie_hash(proposal.before)
                 or (rec["timeline"]["frames"], rec["timeline"]["fps"]) != (n["frames"], n["fps"])):
-            raise ValueError("The material no longer matches this cut. Render a fresh MP4 before self-review.")
+            raise ValueError("The material no longer matches this cut. Render a fresh MP4 before visual review.")
+    if feedback_only:
+        step("Reviewing the cut")
+        context = f"Original brief for context: {proposal.brief}\n" if proposal.brief and len(proposal.brief) <= MAX_BRIEF else ""
+        question = (
+            "Answer the user's question about the finished cut in their language. Cite a visible example. "
+            "If the samples are inconclusive, explain why. Do not infer sound, unseen action or intent. "
+            'Return JSON {"frame":shown F number,"reason":answer of at most 320 characters}. '
+            f"Duration {n['duration']}s. {context}User request: {goal}"
+        )
+        answer = ask(question, FEEDBACK, [proposal.before], frames)
+        _cited(answer, frames, FEEDBACK)
+        at = float(answer["frame"] / timeline.rate(n))
+        return finish(f"{at:.2f} s · {answer['reason'].strip()}", "feedback")
     if proposal.original_brief:
         step("Previewing the change locally")
         takes = review_preview.previews(n, proposal.timeline, proposal.before, offers, intent, job.cancel_event)
@@ -355,13 +382,18 @@ def run(proposal, n):
         vote = second_look(proposal, ask, n, changed, answer["frame"], matched_shots="swap_min_ssim" in guard)
         if not vote:
             return finish("Kept your edit. The second look found no clear, safe gain.", "declined")
-    result["self_review"] = dict(move=answer["move"], at=at, evidence=answer["reason"],
-                                 checked_at=float(vote["frame"] / timeline.rate(n)), turns=stats["turns"])
+    sr = dict(move=answer["move"], at=at, evidence=answer["reason"],
+              checked_at=float(vote["frame"] / timeline.rate(n)), turns=stats["turns"],
+              values=list(answer.get("values") or []))
+    if answer["move"] == "frame":
+        old = n["video"][index]
+        sr["before"] = {"focus": old["focus"], "zoom": old["zoom"]}
+    result["self_review"] = sr
     if take:
         result["self_review"].update(mode="brief", previews=stats["previews"], cached=stats["cached"])
     proposal.summary = describe(answer)
     proposal.offer(result)
-    finish(proposal.summary, "proposed")
+    return finish(proposal.summary, "proposed")
 
 
 def _publish(p, out):
