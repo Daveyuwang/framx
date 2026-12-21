@@ -1,11 +1,11 @@
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
-import { clipChanged, deriveTimeline, said, TEXT_POSITIONS } from "./draft.js";
+import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
+import { clipChanged, deriveTimeline, restyle, said, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
 
 export function createLayers(context, studio) {
   const {
     dirty, draft, draftField, el, mutate, numberValue, seek, server, shell, toggleViewer, ui, versionExport,
-    video,
   } = context;
 
   function slider(value, min, max, apply, say, label) {
@@ -105,7 +105,7 @@ export function createLayers(context, studio) {
           if (r.files.length) {
             mutate((n) => {
               for (const f of r.files) {
-                n.audio.push({ i: null, name: f.name, source: f.path, role: "music", under: speech ? 18 : null, gain: 0, duck: 0, fade_out: 1.5, removed: false });
+                n.audio.push({ i: null, name: f.name, source: f.path, media_id: f.media_id, source_duration: f.duration, role: "music", under: speech ? 18 : null, gain: 0, duck: 0, fade_out: 1.5, removed: false });
               }
             }, { redrawSide: true });
           } else {
@@ -126,11 +126,11 @@ export function createLayers(context, studio) {
     const first = line.start === server.clip.subtitles?.[line.i]?.start ? line.frame : null;
     const t = ((first ?? Math.ceil(line.start * fps - 1e-6)) + .1) / fps;
     if (shell.classList.contains("focus-view")) { studio.viewer.seekTimeline(t); return; }
-    video.pause();
-    if (ui.timeline?.timingIntact && t < server.clip.duration) seek(t);
+    studio.stage.pause();
+    if (studio.stage.live || (ui.timeline?.timingIntact && t < server.clip.duration)) seek(t);
     ui.selectedAudio = ui.selectedOverlay = null;
     ui.selectedSubtitle = index;
-    studio.viewer.syncTrackSelection();
+    studio.viewer.drawTime();
     studio.viewer.showSetting(".subtitle-editor textarea");
   }
 
@@ -152,9 +152,9 @@ export function createLayers(context, studio) {
 
   function addSubtitleHere() {
     if (ui.busy || !validSubtitles()) return;
-    video.pause();
+    studio.stage.pause();
     const { total, subtitles } = ui.timeline;
-    const start = Math.round(Math.max(0, Math.min(video.currentTime, total - .1)) * 1000) / 1000;
+    const start = Math.round(Math.max(0, Math.min(studio.stage.time(), total - .1)) * 1000) / 1000;
     const next = subtitles.find(line => line.start > start);
     const end = Math.round(Math.min(total, start + 3, next?.start ?? total) * 1000) / 1000;
     ui.selectedSubtitle = draft().subtitles.length;
@@ -170,6 +170,42 @@ export function createLayers(context, studio) {
     ui.selectedSubtitle = next == null ? null : next > index ? next - 1 : next;
     mutate(n => { n.subtitles.splice(index, 1); });
     studio.viewer.showSetting(next == null ? "[data-add-subtitle]" : ".subtitle-editor textarea");
+  }
+
+  // Show percentages in Inspector, fractions in the shared timeline.
+  function fraction(label, name, value, min, max, apply, valid = () => true) {
+    const parse = text => {
+      const v = numberValue(text);
+      return v >= min && v <= max && valid(v/100) ? v : undefined;
+    };
+    return h("label",{},label+" %",h("input",{
+      type:"number",min,max,step:.1,"aria-label": name+" percent",
+      ...draftField(round2(value*100),(n,v)=>apply(n,Number((v/100).toFixed(3))),parse),
+    }));
+  }
+  function textMetrics(o,i) {
+    const { xy } = titlePoint(o,server.clip.overlays[o.i]);
+    const coord = (key,k) => fraction(key,"Title "+key,xy[k],0,100,(n,v)=>{
+      const row = n.overlays[i];
+      const point = [...titlePoint(row,server.clip.overlays[row.i]).xy];
+      point[k] = v;
+      row.position = point;
+    });
+    return h("div",{class:"layer-fields"},coord("X",0),coord("Y",1),
+      fraction("Size","Title size",o.size ?? .06,1,40,(n,v)=>{ n.overlays[i].size = v; }));
+  }
+  function pictureMetrics(o,i) {
+    const names = ["X","Y","Width","Height"];
+    return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,"Picture "+key,o.box[k],
+      k<2 ? 0 : .1,100,(n,v)=>{ n.overlays[i].box[k] = v; },
+      v=>draft().overlays[i].box[(k+2)%4]+v<=1.00001)));
+  }
+  function subtitleMetrics() {
+    const d = draft(), st = server.clip;
+    const look = captionStyle(st,d,shapeOf(st,d));
+    return h("div",{class:"layer-fields"},
+      fraction("Bottom","Subtitle bottom",look.bottom,10,98,(n,v)=>restyle(n.set,{position:v})),
+      fraction("Size","Subtitle size",d.set.caption_style?.size ?? 1,50,200,(n,v)=>restyle(n.set,{size:v})));
   }
 
   function textForm() {
@@ -203,13 +239,13 @@ export function createLayers(context, studio) {
           ...(Array.isArray(o.position) ? [h("option", { value: "", disabled: true, selected: true }, "Custom")] : []),
           ...TEXT_POSITIONS.map(([v, label]) =>
             h("option", { value: v, selected: !Array.isArray(o.position) && o.position === v }, label)),
-        ]))))).filter(Boolean);
+        ])), o.removed || o.panel_box ? null : textMetrics(o,idx)))).filter(Boolean);
     const add = h("button", {
       type: "button",
       onclick: () => {
-        const dur = server.clip.duration || 0;
-        const end = Math.round(Math.min(dur, Math.max(0.1, (video.currentTime || 0) + 3)) * 10) / 10;
-        const t = Math.round(Math.max(0, Math.min(video.currentTime || 0, end - 0.1)) * 10) / 10;
+        const dur = ui.timeline?.total || server.clip.duration || 0;
+        const end = Math.round(Math.min(dur, Math.max(0.1, studio.stage.time() + 3)) * 10) / 10;
+        const t = Math.round(Math.max(0, Math.min(studio.stage.time(), end - 0.1)) * 10) / 10;
         mutate((n) => {
           n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top", removed: false });
         }, { redrawSide: true });
@@ -221,7 +257,13 @@ export function createLayers(context, studio) {
 
   // The clip under the playhead in the saved render, and its row in the draft while that row is unchanged.
   function atPlayhead() {
-    const st = server.clip, t = video.currentTime || 0;
+    const st = server.clip, t = studio.stage.time();
+    if (studio.stage.live) {
+      const s = ui.timeline.segs.findLast(x=>x.t<=t);
+      const r = s?.draftIndex ?? -1;
+      const saved = s && st.clips[s.k];
+      return { t, r, saved:saved && {...saved,t:s.t}, intact:!!saved && !clipChanged(st,draft().clips[r]) };
+    }
     const saved = [...st.clips].reverse().find((x) => t >= x.t && t < x.t + x.d);
     const d = draft();
     const r = saved ? d.clips.findIndex((x) => x.i === saved.i && !x.removed) : -1;
@@ -239,7 +281,7 @@ export function createLayers(context, studio) {
     const name = saved.source.split("/").pop();
     mutate((n) => {
       const row = n.clips[r];
-      const hold = { i: null, kind: "freeze", source: row.source, at, d: HOLD, newD: HOLD, label: `${name} held at ${at}`,
+      const hold = { i: null, kind: "freeze", source: row.source, media_id: row.media_id, picture: row.picture, at, d: HOLD, newD: HOLD, label: `${name} held at ${at}`,
         words: [], first: null, last: null, transition: null, removed: false };
       let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
       if (said(row)) {
@@ -267,8 +309,8 @@ export function createLayers(context, studio) {
     const { r } = atPlayhead();
     mutate((n) => {
       const rows = files.filter((f) => f.still || f.video).map((f) => (f.still
-        ? { i: null, kind: "image", source: f.path, d: 3, newD: 3, label: f.name }
-        : { i: null, kind: "clip", source: f.path, in: 0, out: round2(Math.min(f.duration || 5, 5)), speed: 1, label: f.name })
+        ? { i: null, kind: "image", source: f.path, media_id: f.media_id, picture: f.picture, d: 3, newD: 3, label: f.name }
+        : { i: null, kind: "clip", source: f.path, media_id: f.media_id, picture: f.picture, source_duration: f.duration, in: 0, out: round2(Math.min(f.duration || 5, 5)), speed: 1, label: f.name })
       ).map((x) => ({ ...x, words: [], first: null, last: null, transition: null, removed: false }));
       n.clips.splice(r >= 0 ? r + 1 : n.clips.length, 0, ...rows);
     }, { redrawScript: true, redrawSide: true });
@@ -279,10 +321,10 @@ export function createLayers(context, studio) {
     let files;
     try { files = (await api("pick", { kind: "picture" })).files; } catch (err) { toast(err.message, true); return; }
     if (!files.length || !shell.isConnected) return;
-    const dur = server.clip.duration || 0;
-    const t = round2(Math.max(0, Math.min(video.currentTime || 0, dur - 0.5)));
+    const dur = ui.timeline?.total || server.clip.duration || 0;
+    const t = round2(Math.max(0, Math.min(studio.stage.time(), dur - 0.5)));
     mutate((n) => {
-      n.overlays.push({ i: null, kind: "media", path: files[0].path, name: files[0].name, start: t,
+      n.overlays.push({ i: null, kind: "media", path: files[0].path, media_id: files[0].media_id, name: files[0].name, start: t,
         end: round2(Math.min(dur, t + 3)), box: [...PLACES[0][2]], still: true, removed: false });
     }, { redrawSide: true });
   }
@@ -317,7 +359,8 @@ export function createLayers(context, studio) {
         o.kind === "media" ? h("label", {}, "Blend ", h("select", {
           onchange: (e) => mutate((n) => { n.overlays[idx].blend = e.target.value; }),
         }, ["normal", "multiply", "screen", "add"].map((v) =>
-          h("option", { value: v, selected: v === (o.blend || "normal") }, v[0].toUpperCase() + v.slice(1))))) : null)))).filter(Boolean);
+          h("option", { value: v, selected: v === (o.blend || "normal") }, v[0].toUpperCase() + v.slice(1))))) : null),
+      o.removed || o.kind !== "media" || o.moving ? null : pictureMetrics(o,idx)))).filter(Boolean);
     const busy = !!ui.busy;
     return { rows, adds: [
       h("button", { type: "button", disabled: busy, onclick: addPicture }, icon("plus"), "Add a picture at the playhead…"),
@@ -376,6 +419,6 @@ export function createLayers(context, studio) {
 
   return {
     addSubtitleHere, atPlayhead, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
-    soundForm, textForm, validSubtitles, versionsForm,
+    soundForm, textForm, subtitleMetrics, validSubtitles, versionsForm,
   };
 }

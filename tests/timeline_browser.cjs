@@ -1,51 +1,8 @@
 // All requests go through the real HTTP server. Count decoded frames outside the application.
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
-const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const { server, request } = require("./studio_fixture.cjs");
 
-const server = spawn("python", ["-u", "-c", `
-import json, os, sys, subprocess, tempfile
-from pathlib import Path
-from framx import app, local_cut, media, render, runs
-
-with tempfile.TemporaryDirectory() as root:
-    os.environ.update(FRAMX_DATA=root+"/data", FRAMX_CACHE=root+"/cache", FRAMX_NO_BROWSER="1")
-    runs.statuses = lambda: []
-    base = Path(root)
-    src = str(local_cut.MOVIE.resolve())
-    short = dict(size="360x640",fps=24,captions=False,loudness=False,
-        video=[{"source":src,"in":1,"out":4,"mute":True},{"source":src,"in":5,"out":8,"mute":True}],
-        overlays=[dict(text="First light",start=.5,end=2,position="top")],
-        subtitles=[dict(start=1,end=3,text="Keep the dial in frame.")],
-        audio=[{"source":src,"role":"music","start":.5,"end":5.5,"in":1}])
-    long = dict(size="320x180",fps=24,captions=False,loudness=False,video=[{"source":src,"in":0,"out":12,"mute":True}]*6)
-    a = app.App()
-    url = a.url()
-    paths = {}
-    for line in sys.stdin:
-        req = line.strip()
-        if req == "read":
-            raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(out), "-map", "0:v:0",
-                                           "-vf", "scale=1:1", "-pix_fmt","gray", "-f", "rawvideo","-"])
-            print(json.dumps(dict(frames=len(raw))))
-        else:
-            out = base / (req + ".mp4")
-            if req not in paths:
-                render.render_timeline(long if req=="long" else short, str(out), use_defaults=False)
-                paths[req] = out
-            print(json.dumps(dict(url=url+"#/clip/"+app.uid(out))))
-    a.server.shutdown()
-`],{stdio:["pipe","pipe","inherit"]});
-
-async function request(text) {
-  const abort = new AbortController();
-  const ready = Promise.race([once(server.stdout,"data"),once(server,"exit", {signal:abort.signal}).then(()=>{ throw Error("Fixture stopped"); })]);
-  server.stdin.write(text + "\n");
-  const raw = await ready;
-  abort.abort();
-  return JSON.parse(raw[0].toString());
-}
 async function drag(page, target, dx, touch) {
   await target.scrollIntoViewIfNeeded();
   const r = await target.boundingBox();

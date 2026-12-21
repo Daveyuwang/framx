@@ -204,6 +204,46 @@ class TestAppHTTP(IsolatedTestCase):
             self.post_json(url, {"cancel": created["id"]})
             self.assertTrue(ended.wait(timeout=3))
 
+    def test_live_draft_media_is_bound_to_picked_file_and_local_origin(self):
+        from framx import app_media, local_cut
+        src = make_video(self.media_dir / "chosen.mp4", duration=1)
+        with mock.patch.object(app, "pick", return_value=[str(src)]):
+            chosen = self.post_json("/api/pick", {"kind": "more"})[1]["files"][0]
+        url = f"{self.base}/api/source/{chosen['media_id']}"
+        req = urllib.request.Request(url, headers={**self.headers, "Range": "bytes=4-39"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual(r.status, 206)
+            self.assertEqual(r.read(), src.read_bytes()[4:40])
+        for invalid in (url, self.base + "/api/source/missing?path=" + str(src)):
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(invalid, timeout=5)
+        src.write_bytes(b"replacement")
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(req, timeout=5)
+        with self.assertRaises(urllib.error.HTTPError):
+            self.get_json("/api/source/nonexistent?path=" + str(src))
+        original = local_cut.SAMPLE / "wordmark.png"
+        self.post_json("/api/settings", {"clips": str(self.root / "my clips")})
+        target = self.base + "/api/import?name=mark.png"
+        headers = {**self.headers, "X-Framx-Import": "local", "Origin": self.base}
+        for bad in ({**headers, "Origin": "http://localhost"}, self.headers):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(urllib.request.Request(target, data=b"none", headers=bad), timeout=5)
+            self.assertEqual(err.exception.code, 403)
+        req = urllib.request.Request(target, data=original.read_bytes(), headers=headers)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            item = json.load(r)
+        self.assertTrue(item["still"])
+        self.assertTrue(Path(item["path"]).is_relative_to((self.root / "my clips" / "Assets").resolve()))
+        req = urllib.request.Request(self.base + "/api/source/" + item["media_id"], headers=self.headers)
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual(r.info().get_content_type(), "image/png")
+            self.assertEqual(r.read(), original.read_bytes())
+        for filename in ("../outside.mp4", "doc.html", "short.mp4"):
+            with self.assertRaises(ValueError):
+                app_media.import_file(io.BytesIO(b"x"), filename, 2, self.root / "assets")
+        self.assertEqual(list((self.root / "assets").iterdir()), [])
+
     def test_sample_is_local_editable_and_never_replaces_an_earlier_cut(self):
         folder = self.root / "movies"
         app.settings_path().write_text(json.dumps({"clips": str(folder)}))

@@ -95,7 +95,7 @@ export function createFraming(context, studio) {
         type: "button", "aria-pressed": String(activeKey === key),
         onclick: () => {
           if (ui.camBox === key) return;
-          ui.camBox = key;
+          ui.camBox = key; studio.stage.render();
           studio.assistant.drawSide();
           el.side.querySelector(`[data-sec="framing"] .cam-seg button[aria-pressed="true"]`)?.focus({ preventScroll: true });
         },
@@ -118,7 +118,7 @@ export function createFraming(context, studio) {
         const pick = (e) => {
           e.preventDefault();
           e.stopPropagation();
-          ui.camBox = key;
+          ui.camBox = key; studio.stage.render();
           studio.assistant.drawSide();
           el.side.querySelector('[data-sec="framing"] .cam-box.active')?.focus({ preventScroll: true });
         };

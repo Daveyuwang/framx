@@ -458,7 +458,7 @@ def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float
     return list(keys), native, window
 
 
-def widened(n: dict) -> list[str]:
+def widened(n: dict, paths=None) -> list[str]:
     """Notes on follow clips whose view had to widen past BARS for their action."""
     notes = []
     w, h = n["size"]
@@ -471,7 +471,10 @@ def widened(n: dict) -> list[str]:
             notes.append(f"Shot {k} uses a fixed {window[2]}x{window[3]} window at {window[0]}, {window[1]} "
                          "with extended edges. Check the subject at both ends.")
         if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
-            _, native, window, share = planned(c, n["size"])
+            keys, native, window, share = planned(c, n["size"])
+            if paths is not None:
+                # Reuse the render plan on reopen. A draft must not rerun subject detection.
+                paths[str(k-1)] = {"keys": keys, "native": native, "window": window, "in": c["in"]}
             if window > min(1.0, native / (1 - BARS)) + 0.01:
                 tall = min(1.0, native / window)
                 bg = c.get("background") or "#000000"
@@ -2857,9 +2860,10 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     from .capcheck import flat_grounds  # capcheck imports this module
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
+    paths = {}
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(lines),
               "speech_captions": len(drawn), "timeline_findings": issues,
-              "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
+              "clipped": clipped, "widened": widened(n, paths), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
               "described": timeline.describe(n),
               "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
     if on_plan is not None:
@@ -2998,6 +3002,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
+        **({"crop_paths": paths} if paths else {}),
         **({"srt_hash": _digest(srt)} if lines else {}),
         **({"title_edit_points": result["title_edit_points"]} if result.get("title_edit_points") else {}),
         **({"dialogue": plain(grouped)} if grouped and not cues else {}),

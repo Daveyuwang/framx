@@ -342,6 +342,7 @@ export function createInspector(context, studio) {
       d.subtitles.length ? section("subtitles", "Subtitles", values.subtitles,
         subtitleEditor({ lines: d.subtitles, selected: ui.selectedSubtitle, draftField,
           current: () => ui.timeline || deriveTimeline(st, draft()), onSelect: studio.layers.selectSubtitle, onRemove: studio.layers.removeSubtitle, onPlay: studio.layers.previewSubtitle }),
+        studio.layers.subtitleMetrics(),
         h("div", { class: "add-list" }, addSubtitle),
         h("p", { class: "hint" }, "These lines stay at fixed times, even when you trim clips.")) : null,
       showCard ? section("card", "End card", values.card, cardInputs) : null,

@@ -14,6 +14,7 @@ export function createViewer(context, studio) {
       if (!el.stage.contains(video)) {
         el.stage.replaceChildren(stageNote, h("div", { class: "screen" }, video, savedChip));
         video.onclick = togglePlay;
+        studio.stage.mount(video.parentElement);
       }
       drawTime();
       return;
@@ -86,19 +87,23 @@ export function createViewer(context, studio) {
 
   function drawTime() {
     if (!server.clip) return;
-    nowTime.textContent = clock(video.currentTime || 0);
-    totalTime.textContent = clock(video.duration || server.clip.duration || 0);
-    const label = video.paused ? "Play" : "Pause";
+    const { live } = studio.stage;
+    const paused = studio.stage.paused(), t = studio.stage.time();
+    studio.stage.render();
+    nowTime.textContent = clock(t);
+    totalTime.textContent = clock((live ? ui.timeline.total : video.duration) || server.clip.duration || 0);
+    const label = paused ? "Play" : "Pause";
     if (playBtn.getAttribute("aria-label") !== label) {
-      playBtn.replaceChildren(icon(video.paused ? "play" : "pause"));
+      playBtn.replaceChildren(icon(paused ? "play" : "pause"));
       playBtn.setAttribute("aria-label", label);
     }
-    const t = video.currentTime;
-    const playing = [...server.clip.clips].reverse().find((c) => t >= c.t && t < c.t + c.d);
-    if (!board.root.hidden) board.sync(ui.selected, ui.timeline?.timingIntact && !video.paused ? playing?.i : null);
+    const playing = live ? ui.timeline.segs.findLast(s=>s.t<=t) :
+      server.clip.clips.findLast(c=>t>=c.t && t<c.t+c.d);
+    if (!board.root.hidden) board.sync(ui.selected, !paused ? (live ? playing?.k : playing?.i) : null);
     const selClip = ui.selected != null ? draft()?.clips[ui.selected] : null;
     el.timeline.querySelectorAll(".clip.v").forEach((b) => {
-      const isPlaying = ui.timeline?.timingIntact && !!playing && +b.dataset.k === playing.i && !video.paused;
+      const isPlaying = !paused && playing && (live ? +b.dataset.draft === playing.draftIndex :
+        ui.timeline?.timingIntact && +b.dataset.k === playing.i);
       const isSelected = ui.selected != null && (b.dataset.draft !== undefined
         ? +b.dataset.draft === ui.selected
         : Boolean(selClip && !selClip.removed && selClip.i != null && +b.dataset.k === selClip.i));
@@ -117,6 +122,8 @@ export function createViewer(context, studio) {
       studio.tracks.sync();
       tlBody.replaceChildren();
       ui.timeline = deriveTimeline(server.clip, draft());
+      studio.stage.sync();
+      drawTime();
       board.draw(server.clip, draft(), ui.timeline, ui.selected);
       drawTimelineHead();
       drawPassageTimes();
@@ -149,7 +156,7 @@ export function createViewer(context, studio) {
           seekTimeline(sp.start);
           return;
         }
-        if (!ui.timeline?.dirty) seek(sp.start);
+        if (studio.stage.live || !ui.timeline?.dirty) seek(sp.start);
         showPassage(sp.draftIndex);
       },
       onSelectAudio: (a) => {
@@ -157,7 +164,7 @@ export function createViewer(context, studio) {
           if (!a.lost) seekTimeline(a.start);
           return;
         }
-        if (!a.lost && !ui.timeline?.dirty) seek(a.start);
+        if (!a.lost && (studio.stage.live || !ui.timeline?.dirty)) seek(a.start);
         ui.selectedAudio = a.draftAudioIndex;
         ui.selectedOverlay = null;
         drawTime();
@@ -168,16 +175,18 @@ export function createViewer(context, studio) {
           seekTimeline(o.start);
           return;
         }
-        if (!ui.timeline?.dirty) seek(o.start);
+        if (studio.stage.live || !ui.timeline?.dirty) seek(o.start);
         ui.selectedOverlay = o.draftOverlayIndex;
         ui.selectedAudio = null;
         drawTime();
         showSetting(`[data-overlay="${o.draftOverlayIndex}"]`);
       },
-      onSeek: seekTimeline,
+      onSeek: seekTimeline, canScrub: () => studio.stage.live,
     });
     ui.span = out.span;
     ui.timeline = out.derived;
+    studio.stage.sync();
+    drawTime();
     ui.tlDrawn = out.tlDrawn;
     studio.tracks.sync();
     drawTimelineHead();
@@ -219,19 +228,25 @@ export function createViewer(context, studio) {
   function drawPlayhead() {
     const ph = $("playhead");
     if (!ph || !server.clip) return;
-    ph.hidden = ui.timeline && !ui.timeline.timingIntact;
-    ph.style.left = `${(100 * (video.currentTime || 0)) / ui.span}%`;
+    ph.hidden = !studio.stage.live && ui.timeline && !ui.timeline.timingIntact;
+    ph.style.left = (100 * studio.stage.time() / ui.span) + "%";
+    if (!studio.stage.paused() && studio.tracks.scale > 1) {
+      const port = el.timeline.querySelector(".tl-scroll");
+      const x = ph.offsetLeft;
+      if (port && (x < port.scrollLeft || x > port.scrollLeft + port.clientWidth - 10))
+        port.scrollLeft = Math.max(0,x - port.clientWidth*.15);
+    }
   }
 
   function openDraftPreview(index = 0, fraction = 0, play = true) {
     if (!studio.layers.validSubtitles()) return;
     studio.script.stopListening();
-    video.pause();
+    studio.stage.pause();
     draftPreview.open(server.clip.id, { ...buildSaveBody(server.clip, draft()), version: server.clip.version }, index, fraction, play);
   }
 
   function seekTimeline(t) {
-    if (!ui.timeline?.dirty) { seek(t); return; }
+    if (studio.stage.live || !ui.timeline?.dirty) { seek(t); return; }
     const segs = ui.timeline.segs;
     const i = segs.findLastIndex((s) => s.t <= t);
     if (i >= 0) openDraftPreview(i, Math.min(1, Math.max(0, (t - segs[i].t) / segs[i].d)), false);
@@ -243,14 +258,15 @@ export function createViewer(context, studio) {
     let word = null;
     let row = null;
     if (server.clip && tab === "clip") {
-      const t = video.currentTime;
-      const c = [...server.clip.clips].reverse().find((x) => t >= x.t && t < x.t + x.d);
+      const t = studio.stage.time();
+      const seg = studio.stage.live && ui.timeline.segs.findLast(s=>s.t<=t);
+      const c = seg ? server.clip.clips[seg.k] : server.clip.clips.findLast(x=>t>=x.t && t<x.t+x.d);
       const d = draft();
       const draftClip = c && d ? d.clips.find((x) => x.i === c.i && !x.removed) : null;
       const intact = draftClip && !clipChanged(server.clip, draftClip);
       if (c && intact) {
         row = el.script.querySelector(`.passage[data-i="${c.i}"]`);
-        const src = c.in + (t - c.t) * (c.speed || 1);
+        const src = c.in + (t - (seg ? seg.t : c.t)) * (c.speed || 1);
         for (const b of row && c.words.length ? row.querySelectorAll(".w.in") : []) {
           if (+b.dataset.s <= src + 0.04) word = b; else break;
         }
@@ -261,12 +277,13 @@ export function createViewer(context, studio) {
       ui.nowRow?.classList.remove("playing");
       row?.classList.add("playing");
       ui.nowRow = row;
-      if (row && !video.paused) row.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
+      if (row && !studio.stage.paused()) row.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
     }
     studio.shell.updateStageNote();
   }
 
   function seekPassage(s) {
+    if (studio.stage.live) { seek(s.t); return; }
     const saved = server.clip.clips[s.k];
     if (!saved) return;
     const row = draft().clips[s.draftIndex];

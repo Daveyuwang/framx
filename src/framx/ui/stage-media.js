@@ -1,0 +1,142 @@
+// A fast rehearsal of ordinary cuts. The saved movie remains the reference for sound and effects.
+import { h } from "./api.js";
+import { clipSourceRange } from "./draft.js";
+import { cameraBox, followBox } from "./stage-geometry.js";
+import { clamp } from "./editor-utils.js";
+
+export const mediaURL = row => row.media_id ? "/api/source/" + encodeURIComponent(row.media_id) : null;
+
+export function canCompose(st, d, tl) {
+  if ((d.set.length ?? null) !== (st.settings.length ?? null)) return false;
+  if (!tl?.total || !tl.segs.length || st.changed || st.replaced || st.complex_picture || st.outside?.length) return false;
+  if (tl.segs.some(s => {
+    const row = d.clips[s.draftIndex];
+    return !row || s.fade || row.reverse || row.split || row.region || row.take === "alternative" ||
+      row.filtered || row.look || row.zoom || !["clip","image","freeze","color"].includes(row.kind) ||
+      (row.kind !== "color" && !row.media_id);
+  })) return false;
+  return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || o.region ||
+    (o.kind === "media" && !o.media_id));
+}
+
+function stop(node) {
+  if (node.pause) node.pause();
+  node.removeAttribute("src");
+  node.load?.();
+  node.remove();
+}
+
+export function releaseMedia(root) {
+  root.querySelectorAll("video, audio, img").forEach(stop);
+}
+
+export function syncMedia(node, time, speed, playing, level) {
+  if (node.error) return;
+  node.muted = !level;
+  node.volume = clamp(level || 0,0,1);
+  node.playbackRate = clamp(speed || 1,.25,4);
+  const end = Number.isFinite(node.duration) ? Math.max(0,node.duration-.001) : Infinity;
+  const point = clamp(time, 0, end);
+  if (!node.seeking && Math.abs(node.currentTime-point) > (playing ? .085 : .002)) node.currentTime = point;
+  if (playing && node.paused && point < end) node.play().catch(() => {});
+  else if (!playing && !node.paused) node.pause();
+}
+
+function volume(row, elapsed, duration) {
+  const base = 10 ** ((row.under != null ? -row.under : row.gain || 0) / 20);
+  const rise = row.fade_in ? elapsed / row.fade_in : 1;
+  const fall = row.fade_out ? (duration-elapsed) / row.fade_out : 1;
+  return base * clamp(Math.min(rise,fall),0,1);
+}
+
+export function createMedia(root, invalidate, failed) {
+  const offsets = new WeakMap();
+  const cache = new Map();
+  const audio = new Map();
+  let visible = null;
+  function source(row) {
+    if (row.kind === "color") return null;
+    const url = mediaURL(row);
+    if (!url) return null;
+    if (!cache.has(url)) {
+      const node = row.kind === "image" ? h("img", { draggable:false, alt:"" }) :
+        h("video", { playsinline:true, muted:true, preload:"auto" });
+      node.hidden = true;
+      node.className = "draft-source";
+      node.addEventListener("error", () => { if (node === visible) failed(); });
+      node.addEventListener("loadedmetadata", invalidate);
+      node.addEventListener("seeked", invalidate);
+      node.src = url;
+      root.append(node);
+      cache.set(url,node);
+      // One playing source and one ready for the next shot.
+      if (cache.size > 2) {
+        const evict = [...cache].find(([,v]) => v !== visible && v !== node);
+        if (evict) { cache.delete(evict[0]); stop(evict[1]); }
+      }
+    }
+    return cache.get(url);
+  }
+
+  function draw(st, d, tl, seg, t, frame, playing, crop) {
+    const row = d.clips[seg.draftIndex];
+    const next = source(row);
+    if (visible && visible !== next) {
+      visible.pause?.();
+      visible.hidden = true;
+    }
+    visible = next;
+    const local = Math.max(0,t - seg.t);
+    root.style.background = row.kind === "color" ? row.color : row.background || "#000";
+    if (next) {
+      next.hidden = false;
+      if (next.error) { failed(); return; }
+      const fit = d.set.fit !== st.settings.fit ? d.set.fit : row.own_fit || d.set.fit || "crop";
+      const fill = !crop && (row.camera || fit === "crop");
+      if (row.kind === "clip" && !offsets.has(row)) offsets.set(row,clipSourceRange(st,row)[0]);
+      const at = row.kind === "freeze" ? row.at : row.kind === "clip" ?
+        offsets.get(row) + local * (row.speed || 1) : 0;
+      const inherit = JSON.stringify(d.set.focus) === JSON.stringify(st.settings.focus);
+      const focus = inherit ? row.own_focus || d.set.focus : d.set.focus;
+      const follow = fill && !row.camera && row.tracking && focus === "follow" && frame.join("x") === st.size;
+      const [x,y,w,h] = follow ? followBox(row.tracking,at-row.tracking.in) :
+        fill ? cameraBox(row,frame,local,seg.d,focus) : [0,0,1,1];
+      Object.assign(next.style, {
+        width:100/w+"%", height:100/h+"%", left:-100*x/w+"%", top:-100*y/h+"%",
+        objectFit:fill ? "cover" : "contain",
+      });
+      if (next.tagName === "VIDEO") {
+        const speed = row.speed || 1;
+        syncMedia(next,at,speed,playing && row.kind === "clip",row.mute || crop ? 0 : volume(row,local,seg.d));
+      }
+    }
+    const after = tl.segs[tl.segs.indexOf(seg)+1];
+    if (after && local+1 > seg.d) source(d.clips[after.draftIndex]);
+    const used = new Set();
+    for (const a of tl.audio) {
+      if (!a.media_id || a.lost || t < a.start || t >= a.end || crop) continue;
+      const id = a.draftAudioIndex + ":" + a.media_id;
+      used.add(id);
+      if (!audio.has(id)) {
+        const track = h("audio", { preload:"metadata", src:mediaURL(a) });
+        track.addEventListener("error",()=>{ if (audio.get(id) === track) failed(); });
+        root.append(track);
+        audio.set(id,track);
+      }
+      const speed = a.speed || 1;
+      const start = a.in || 0;
+      const elapsed = (t-a.start) * speed;
+      const span = a.source_duration - start;
+      const at = start + (a.loop && span > 0 ? elapsed % span : elapsed);
+      syncMedia(audio.get(id),at,speed,playing,volume(a,t-a.start,a.end-a.start));
+    }
+    for (const [key,node] of audio) if (!used.has(key)) { stop(node); audio.delete(key); }
+  }
+  function clear() {
+    visible = null;
+    releaseMedia(root);
+    audio.clear();
+    cache.clear();
+  }
+  return { draw, clear };
+}

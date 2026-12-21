@@ -171,7 +171,7 @@ export function createShell(context, studio) {
     const d = draft();
     if (!note && d) {
       // Priority 2: active clip under the playhead (or selected clip while paused).
-      const selIdx = video.paused && ui.selected != null ? ui.selected : -1;
+      const selIdx = studio.stage.paused() && ui.selected != null ? ui.selected : -1;
       const selClip = selIdx >= 0 && !d.clips[selIdx]?.removed ? d.clips[selIdx] : null;
       let focusIdx = selClip ? selIdx : -1;
       let focusClip = selClip;

@@ -93,7 +93,7 @@ export function createAssistant(context, studio) {
       return;
     }
     studio.script.stopListening();
-    video.pause();
+    studio.stage.pause();
     const segment = ui.timeline?.segs.find(s => s.draftIndex === i);
     if (segment) studio.viewer.seekPassage(segment);
     studio.clips.selectRow(i);
@@ -127,7 +127,7 @@ export function createAssistant(context, studio) {
       toast("Send or remove a note before adding another.");
       return;
     }
-    video.pause();
+    studio.stage.pause();
     studio.script.stopListening();
     ui.noteDialog = frameNote(server.clip, video.currentTime, ui.notes[index], note => {
       if (index == null) ui.notes.push(note);
@@ -295,7 +295,7 @@ export function createAssistant(context, studio) {
       const t = request();
       if (!t) { text.focus(); return; }
       if (server.clip) {
-        video.pause();
+        studio.stage.pause();
         studio.script.stopListening();
         const base = dirty() ? { draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } }
           : { saved_version: server.clip.version };

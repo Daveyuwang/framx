@@ -8,7 +8,7 @@ import { motionTitle } from "./motion-title.js";
 import { makeContinuation } from "./timeline-edit.js";
 
 export function createClips(context, studio) {
-  const { draft, draftField, draftPreview, el, isCurrent, mutate, numberValue, seek, server, ui, video } = context;
+  const { draft, draftField, draftPreview, el, isCurrent, mutate, numberValue, seek, server, ui } = context;
 
   function shotReasonText(shot, r) {
     if (r.code === "preview") {
@@ -51,7 +51,7 @@ export function createClips(context, studio) {
         t != null && Number.isFinite(t)
           ? h("button", {
             type: "button", class: "small num",
-            onclick: (e) => { e.stopPropagation(); video.pause(); seek(t); },
+            onclick: (e) => { e.stopPropagation(); studio.stage.pause(); seek(t); },
           }, `${name} ${clock(t)}`)
           : h("span", { class: "muted" }, `${name} outside clip`)
       )))
@@ -340,7 +340,7 @@ export function createClips(context, studio) {
   function openRangePreview(bounds, clipIndex = 0, opts = {}) {
     if (!studio.layers.validSubtitles()) return;
     studio.script.stopListening();
-    video.pause();
+    studio.stage.pause();
     const body = {
       ...buildSaveBody(server.clip, draft()),
       version: server.clip.version,
@@ -356,7 +356,7 @@ export function createClips(context, studio) {
     const bounds = alternativePreviewFrames(server.clip, d, idx, ui.timeline);
     const buildBodyForTake = (take) => buildTakePreviewBody(server.clip, draft(), idx, take, bounds);
     studio.script.stopListening();
-    video.pause();
+    studio.stage.pause();
     const activeTake = c.take || "original";
     draftPreview.open(server.clip.id, buildBodyForTake(activeTake), null, 0, true, {
       title: `Compare clip ${idx + 1} in context`,
@@ -401,7 +401,7 @@ export function createClips(context, studio) {
     const size = studio.framing.outputDimensions(server.clip, base.set).join("x");
     const selected = studio.inspector.selectedClipIndex(base) ?? studio.layers.atPlayhead().r;
     const insert = selected < 0 ? base.clips.length : selected + 1;
-    video.pause();
+    studio.stage.pause();
     const hasMix = !!clip?.motion?.sync || base.audio.some(track => !track.removed)
       || base.clips.some(item => item.kind === "clip" && !item.removed && !item.mute);
     function applyTitle(n, { title, motion, background, duration }) {

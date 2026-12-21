@@ -18,7 +18,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, checks, cloud, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison
+from . import __version__, app_media, checks, cloud, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison
 from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
@@ -27,6 +27,7 @@ UI = Path(__file__).with_name("ui")
 UI_MODULES = """
     api app clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
     editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
+    editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer frame-notes framing handoff memory motion-title new-clip proposal quick-cut
     settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
 """.split()
@@ -336,7 +337,8 @@ def picked(path: str) -> dict:
         info = probe(path)
     except ValueError:
         return {}
-    return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"])}
+    return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"]),
+            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None}
 
 
 def known_path(path: str) -> bool:
@@ -393,11 +395,18 @@ class App:
         self.proposals = {}
         self.models = {}  # the model of the harness session that opened the app, per agent
         self._waiter_lock = threading.Lock()
+        self.sources = app_media.Sources()
         self.title_audio = deque(maxlen=32)
         self.opened = deque(maxlen=32)
         self.opened_changed = threading.Condition()
         self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
         self._published = False
+
+    def edit_state(self, cid):
+        return self.sources.attach(clip_state(cid))
+
+    def media_entry(self, path):
+        return {"path": path, "name": Path(path).name, "media_id": self.sources.register(path), **picked(path)}
 
     def remember_sound(self, path):
         source = Path(path).resolve(strict=True)
@@ -634,6 +643,16 @@ def handler(app: App):
                 if query.get("models"):
                     return self.send_json({"settings": prefs, "models": models(app.models, prefs)})
                 return self.send_json(prefs)
+            if what == "source" and rid and not post:
+                path, proof = app.sources.lookup(rid)
+                return self.file(str(path), proof=proof, ctype=app_media.TYPES[path.suffix.lower()])
+            if what == "import" and post:
+                if self.headers.get("X-Framx-Import") != "local" or self.headers.get("Origin") != "http://" + self.headers["Host"]:
+                    return self.reply(403, b"Open this project in the local editor.", "text/plain")
+                size = int(self.headers.get("Content-Length") or 0)
+                target = app_media.import_file(self.rfile, query.get("name", [""])[0], size,
+                                               Path(settings()["clips"]).expanduser() / "Assets")
+                return self.send_json(app.media_entry(target))
             if what == "pick" and post:
                 request = self.body()
                 kind = request.get("kind", "video")
@@ -643,7 +662,7 @@ def handler(app: App):
                 if kind == "music" and request.get("forTitle") is True:
                     return self.send_json({"files": [{"name": Path(f).name, "sound": app.remember_sound(f), **picked(f)}
                                                      for f in chosen]})
-                return self.send_json({"files": [{"path": f, "name": Path(f).name, **picked(f)} for f in chosen]})
+                return self.send_json({"files": [app.media_entry(f) for f in chosen]})
             if what == "videos" and post and not rid:
                 return self.send_json({"video": add_video(self.body()["path"])})
             if what == "motion-title" and post:
@@ -763,7 +782,7 @@ def handler(app: App):
                         result = proposal.accept()
                         app.proposals.pop(rid, None)
                     try:
-                        state = clip_state(uid(proposal.output))
+                        state = app.edit_state(uid(proposal.output))
                     finally:
                         proposal.close()
                     return self.send_json({**result, "state": state})
@@ -826,7 +845,7 @@ def handler(app: App):
                     return self.send_json(app.version_jobs.start(clip(rid)["output"], body))
                 c = clip(rid)
                 if sub is None:
-                    return self.send_json({**clip_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
+                    return self.send_json({**app.edit_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
                 if sub == "card" and not post:
                     from .mcp_app import review_card_payload
                     return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"], local=True))
@@ -872,7 +891,7 @@ def handler(app: App):
                         except Exception as err:
                             # Rendering and the review log have already succeeded. Retry just the check.
                             r["check_error"] = str(err)
-                    r["state"] = clip_state(rid)
+                    r["state"] = app.edit_state(rid)
                     r["notified"] = app.notify_done(rid, body.get("eid"))
                     return self.send_json(r)
                 if sub == "done" and post:
@@ -884,7 +903,7 @@ def handler(app: App):
                         return self.send_json(export(c["output"]))
                 if sub == "revert" and post:
                     r = review.revert(c["output"], str(self.body().get("id") or ""), app.lock)
-                    r["state"] = clip_state(rid)
+                    r["state"] = app.edit_state(rid)
                     return self.send_json(r)
                 if sub == "check":
                     output = Path(c["output"])
@@ -1100,17 +1119,17 @@ def handler(app: App):
                     shutil.copyfileobj(video, self.wfile)
                 self.wfile.write(tail)
 
-        def file(self, path: str, proof=None, version=None):
+        def file(self, path: str, proof=None, version=None, ctype=None):
             with open(path, "rb") as media:
                 stat = os.fstat(media.fileno())
                 if version is not None and version != str(stat.st_mtime_ns):
                     raise ValueError("The video changed. Reopen it to add a frame note.")
                 if proof is not None and proof != saved_comparison.stamp(stat):
-                    raise ValueError("The video changed. Reopen the comparison.")
-                return self.stream(media, stat.st_size)
+                    raise ValueError("The source changed. Reopen this clip." if ctype else "The video changed. Reopen the comparison.")
+                return self.stream(media, stat.st_size, ctype)
 
-        def stream(self, media, size):
-            ctype = "video/webm" if media.name.lower().endswith(".webm") else "video/mp4"  # Chrome plays H.264 .mov as mp4
+        def stream(self, media, size, ctype=None):
+            ctype = ctype or ("video/webm" if media.name.lower().endswith(".webm") else "video/mp4")
             rng = self.headers.get("Range")
             rng_clean = (rng or "").strip()
             single_bytes = rng_clean.startswith("bytes=") and "," not in rng_clean
@@ -1140,6 +1159,7 @@ def handler(app: App):
                 self.send_response(200)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", ctype)
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(end - start + 1))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()

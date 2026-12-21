@@ -1,0 +1,156 @@
+// Normalized coordinates match the saved edit. Only the drawing surface knows the pixel scale.
+import { cameraWindow, clipSourceRange, eased, joinWords, said } from "./draft.js";
+import { clamp, parseSize, round3 } from "./editor-utils.js";
+
+export const GUIDES = [
+  ["none", "None", null],
+  ["social", "9:16 TikTok & Reels", [.08, .12, .82, .73]],
+  ["shorts", "9:16 Shorts", [.06, .10, .80, .78]],
+  ["titles", "Title safe", [.1, .1, .9, .9]],
+];
+
+export function shapeOf(st, d) {
+  return parseSize(d.set.size === "source" ? st.source_size : d.set.size) || parseSize(st.size) || [1920,1080];
+}
+
+export function frameIn(width, height, size) {
+  const ratio = Math.min(width / size[0], height / size[1]);
+  return [size[0] * ratio, size[1] * ratio];
+}
+
+export function titlePoint(o, original) {
+  if (Array.isArray(o.position)) return { xy:o.position, align:.5 };
+  const [line, side] = (o.position || "center").split("-");
+  const align = side === "left" ? 0 : side === "right" ? 1 : .5;
+  const xy = original?.anchor && original.position === o.position ? original.anchor :
+    [align === 0 ? .06 : align === 1 ? .94 : .5, line === "top" ? .12 : line === "bottom" ? .8 : .5];
+  return { xy, align };
+}
+
+export function captionStyle(st, d, frame) {
+  const [w,h] = frame;
+  const style = d.set.caption_style || {};
+  const prev = st.caption_look;
+  const same = parseSize(st.size)?.every((v,i) => v === frame[i]);
+  const base = prev && same ? prev.size / Math.min(w,h) / (st.settings.caption_style?.size || 1) : h/w > 1.5 ? .088 : .08;
+  return {
+    size: base * (style.size || 1), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
+    left: style.area?.[0] ?? (same && prev ? prev.left / w : .1),
+    right: 1 - (style.area?.[1] ?? (same && prev ? 1-prev.right / w : .9)),
+    font: style.font || prev?.face, color: style.color || prev?.colour || "#ffffff",
+    background: style.background || null,
+  };
+}
+
+// A cut, word correction or newly enabled captions may have no saved cue at this time.
+// Regroup the words once per draft and keep the engine responsible for the final line breaks.
+export function speechCues(st,d,tl) {
+  if (!d.set.captions) return [];
+  if (tl.cues?.length && !Object.keys(d.fixes).length) return tl.cues;
+  const cues = [];
+  for (const seg of tl.segs) {
+    const row = d.clips[seg.draftIndex];
+    if (!row || !said(row) || row.mute || row.reverse) continue;
+    const [origin] = clipSourceRange(st,row);
+    const time = v => seg.t + clamp((v-origin)/(row.speed || 1),0,seg.d);
+    let group = [];
+    const emit = () => {
+      if (!group.length) return;
+      cues.push([time(group[0].s),time(group.at(-1).e),
+        joinWords(group.map(w=>d.fixes[row.source+"|"+w.k]?.text ?? w.w))]);
+      group = [];
+    };
+    for (const w of row.words) {
+      if (w.k<row.first || w.k>row.last) continue;
+      if (group.length && (group.length>=5 || w.s-group.at(-1).e>.35)) emit();
+      group.push(w);
+      if (/[.?!。！？]$/.test(w.w)) emit();
+    }
+    emit();
+  }
+  return cues;
+}
+
+// FFmpeg follows the same piecewise linear curve, evaluated in source seconds.
+export function followBox({keys,window,native}, time) {
+  const i = keys.findLastIndex(([t])=>t<=time);
+  let x = .5;
+  if (keys.length) {
+    const [start,a] = keys[Math.max(0,i)];
+    const [end,b] = keys[i+1] || [start,a];
+    x = a + (b-a)*clamp((time-start)/(end-start || 1),0,1);
+  }
+  const w = window>native+.01 ? window : native;
+  const h = w / native;
+  return [clamp(x-w/2,0,1-w),(1-h)/2,w,h];
+}
+
+export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
+  if (!row.picture) return [0,0,1,1];
+  let point;
+  if (row.camera) {
+    const { from, to, start = 0, land, ease } = row.camera;
+    const t = eased((elapsed-start) / Math.max(.001, (land ?? length)-start),ease);
+    point = activeKey ? row.camera[activeKey] : from.map((x,i) => x+(to[i]-x)*t);
+  } else {
+    const centre = focus;
+    point = Array.isArray(centre) && typeof centre[0] === "number" ? [...centre,1] : [.5,.5,1];
+  }
+  const [x,y,r,b] = cameraWindow(row.picture,frame,point);
+  return [x,y,r-x,b-y];
+}
+
+const snap = (centre, half, guides, tolerance) => {
+  let closest = tolerance;
+  let line = null, value = centre;
+  for (const x of guides) {
+    const offset = x - (centre + (x === .5 ? 0 : x < .5 ? -half : half));
+    if (Math.abs(offset) <= closest && tolerance > 0) {
+      value = centre+offset;
+      closest = Math.abs(offset);
+      line = x;
+    }
+  }
+  return [value,line];
+};
+
+// Start from the painted bounds, even for left- or right-aligned titles. Resizing a
+// picture fixes the opposite corner and preserves the box aspect ratio.
+export function transformLayer(start, dx, dy, tolerance = [0,0]) {
+  const { kind, box, corner, size, margins } = start;
+  let [x,y,w,h] = box;
+  const mark = [null,null];
+  const east = corner?.includes("e"), south = corner?.includes("s");
+  if (corner) {
+    const a = east ? dx : -dx;
+    const b = south ? dy : -dy;
+    const factor = 1 + (a*w + b*h) / (w*w + h*h || 1);
+    if (kind === "title") return { size:round3(clamp(size * (factor*2-1),.01,.4)), mark };
+    if (kind === "subtitle") return { size:round3(clamp(size * (factor*2-1),.5,2)), mark };
+    const max = Math.min((east ? 1-x : x+w)/w,(south ? 1-y : y+h)/h);
+    const min = kind === "crop" ? Math.max(start.limit[0]/w, start.limit[1]/h) : .025/Math.min(w,h);
+    const scale = Math.min(max,Math.max(min,factor));
+    if (!east) x += w*(1-scale);
+    if (!south) y += h*(1-scale);
+    w *= scale;
+    h *= scale;
+  } else {
+    const mx = [.5, margins[0], margins[2]], my = [.5, margins[1], margins[3]];
+    const [cx, v] = snap(x+w/2+dx,w/2,mx,tolerance[0]);
+    const [cy, u] = snap(y+h/2+dy,h/2,my,tolerance[1]);
+    x = clamp(cx-w/2,0,Math.max(0,1-w));
+    y = clamp(cy-h/2,0,Math.max(0,1-h));
+    mark[0] = kind === "subtitle" ? null : v;
+    mark[1] = u;
+    if (kind === "title") return { position:[round3(clamp(x+w/2,0,1)),round3(clamp(y+h/2,0,1))], mark };
+    if (kind === "subtitle") return { position:round3(clamp(y+h,.1,.98)), mark };
+  }
+  if (kind === "crop") {
+    const point = [round3(x + w/2), round3(y + h/2), round3(clamp(start.limit[0]*4/w,1,4))];
+    return { point, box:[x,y,w,h], mark };
+  }
+  // Independent rounding can push the lower right corner one unit over the legal edge.
+  w=round3(w);
+  h=round3(h);
+  return { box:[round3(clamp(x,0,1-w)),round3(clamp(y,0,1-h)),w,h], mark };
+}

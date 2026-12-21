@@ -170,9 +170,15 @@ def state(out: str) -> dict:
         clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "at", "title", "j_cut", "l_cut") if key in c},
                     split=timeline.split(c),  # two crops the agent placed, which the app's crop controls would replace
                     made=clip["source"] and made_note(clip["source"]))  # where the file came from, from its .made.json
+        if c["kind"] == "color":
+            clip["color"] = c["color"]
+        if path := rec.get("crop_paths", {}).get(str(k)):
+            clip["tracking"] = path
+        if c.get("background") and str(c["background"]).startswith("#"):
+            clip["background"] = c["background"]
         if c.get("motion"):
             clip.update(motion=dict(c["motion"]), background=c["background"])
-        if c.get("filters"):
+        if c.get("filters") or c.get("slide_panels") or c.get("auto_window"):
             clip["filtered"] = True
         if c["kind"] == "clip":
             clip["source_duration"] = source_duration(c["source"])
@@ -260,6 +266,8 @@ def state(out: str) -> dict:
         dimensions = info.meta if info else (first or {}).get("sequence")
     overlays = []
     req_overlays = req.get("overlays") or []
+    look = render.caption_look(n) if n.get("subtitles") or rec.get("cues") else None
+    caption_box = render.caption_box(n, look, look["rows"]) if look else None
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in (
             "kind", "start", "end", "in", "speed", "loop", "fit", "opacity", "fade", "size", "color",
@@ -269,7 +277,8 @@ def state(out: str) -> dict:
         if o.get("move"):
             ov["moving"] = True
         if o["kind"] == "text":
-            ov.update(text=o["text"], position=o["position"])
+            ov.update(text=o["text"], position=o["position"], anchor=[render.text_anchor(o)[0],
+                       render.text_y(o, n, caption_box)], text_size=render._text_pixels(o, n) / min(n["size"]))
         elif o["kind"] == "waveform":
             ov.update(name=f"Waveform of the {o['waveform']}", waveform=o["waveform"], box=o["box"])
         else:
@@ -292,6 +301,8 @@ def state(out: str) -> dict:
                    if isinstance(raw_story, list) else [])
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "fps": fps_val, "frames": int(n.get("frames", 0)),
+            "caption_look": look and {k: look[k] for k in ("face", "size", "colour", "box", "bottom", "left", "right")},
+            "complex_picture": bool(n.get("filters") or n.get("caption_file")),
             **({"story": story_beats} if story_beats else {}),
             **({"compared_to": Path(rec["revision"]["base"]["output"]).name}
                if rec.get("revision") and not rec.get("outside") else {}),

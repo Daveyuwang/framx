@@ -38,7 +38,7 @@ function shotStatusNote(status, reasons = []) {
 
 export function renderTimeline({ container, clip, draft, live, plan, picks, shownPicks, stage, target, sentences, calm,
   tlDrawn, scale = 1, selectedClip = null, selectedAudio = null, selectedOverlay = null,
-  selectedSubtitle = null, onSelectSubtitle, onSelect, onSelectAudioClip, onSelectAudio, onSelectOverlay, onSeek }) {
+  selectedSubtitle = null, onSelectSubtitle, onSelect, onSelectAudioClip, onSelectAudio, onSelectOverlay, onSeek, canScrub = () => false }) {
   const rows = [];
   let yCursor = 0;
   const lane = (name, title, slim, ariaLabel) => {
@@ -133,8 +133,16 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   const over = h("div", { class: "tl-over" });
   if (clip && derived) {
     if (derived.overlays.length) {
-      const T = lane("T1", "Text and pictures over the video", true, "Text and picture overlays track T1");
-      for (const o of derived.overlays) {
+      // Place simultaneous layers on separate tracks so each stays selectable.
+      const tracks = [];
+      for (const o of [...derived.overlays].sort((a,b)=>a.start-b.start)) {
+        let T = tracks.find(row=>row.end<=o.start);
+        if (!T) {
+          const name = "T"+(tracks.length+1);
+          T = lane(name, "Text and pictures over the video", true, "Text and picture overlays track "+name);
+          tracks.push(T);
+        }
+        T.end = o.end;
         const label = o.text || o.name || "Overlay";
         const kindWord = o.kind === "text" ? "Text overlay" : "Picture overlay";
         const desc = `${kindWord}: ${label}, ${clock(o.start)} to ${clock(o.end)}`;
@@ -304,14 +312,14 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
       if (!e.isPrimary || e.button !== 0) return;
       rulerEl.setPointerCapture(e.pointerId);
       const t = position(e);
-      if (!derived?.dirty) onSeek(t);
+      if (!derived?.dirty || canScrub()) onSeek(t);
     };
     rulerEl.onpointermove = e => {
       const t = position(e);
-      if (!derived?.dirty && rulerEl.hasPointerCapture(e.pointerId)) onSeek(t);
+      if ((!derived?.dirty || canScrub()) && rulerEl.hasPointerCapture(e.pointerId)) onSeek(t);
     };
     rulerEl.onpointerup = e => {
-      if (derived?.dirty && rulerEl.hasPointerCapture(e.pointerId)) onSeek(position(e));
+      if (derived?.dirty && !canScrub() && rulerEl.hasPointerCapture(e.pointerId)) onSeek(position(e));
       cursor.hidden = true;
     };
     rulerEl.onpointercancel = () => { cursor.hidden = true; };

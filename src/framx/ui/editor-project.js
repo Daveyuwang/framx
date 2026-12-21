@@ -224,6 +224,7 @@ export function createProject(context, studio) {
   async function saveEdit(andCheck = false) {
     if (ui.busy || !dirty() || !studio.layers.validSubtitles()) return;
     let offer = false;
+    studio.stage.pause();
     studio.script.stopListening();
     ui.busy = andCheck ? "Saving and checking…" : "Rendering…";
     el.script.inert = el.side.inert = true;

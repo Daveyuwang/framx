@@ -77,6 +77,13 @@ with tempfile.TemporaryDirectory() as root:
     await button("Restore shot 3").click();
     assert.deepEqual(await labels(page),moved);
     await button("Play from shot 3").click();
+    await page.waitForFunction(() => {
+      const v = document.querySelector(".screen.live .draft-source:not([hidden])");
+      return v && !v.paused && v.currentTime > .01 && v.currentTime < 2.5
+        && document.querySelector("#now").textContent.startsWith("0:05");
+    });
+    await button("Pause").click();
+    await button("Preview changes").click();
     await page.locator(".draft-preview[open] video").first().waitFor({timeout:30000});
     await page.keyboard.press("Escape");
     await button("Undo").click();

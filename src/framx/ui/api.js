@@ -38,6 +38,8 @@ export const TRANSITIONS = [
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 const ICONS = {
+  guides: '<rect x="1" y="2.5" width="14" height="11" rx="1.5"/><path stroke-dasharray="2 2" d="M4 5.5h8v5H4z"/>',
+  crop: '<path d="M4 1v10a1 1 0 0 0 1 1h10M1 4h10a1 1 0 0 1 1 1v10"/>',
   comment: '<path d="M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7l-4 2v-3a2 2 0 0 1-1-1.7z"/><path d="M6 7h4m-2-2v4"/>',
   copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10 3.5V3A1 1 0 0 0 9 2H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/>',
   magnet: '<path d="M2 7v2a6 6 0 0 0 12 0V3h-4v6a2 2 0 0 1-4 0V3H2v4h4m4 0h4"/>',

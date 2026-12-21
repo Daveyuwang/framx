@@ -1115,3 +1115,43 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.equal(dragResult(head,.8).patch.in,0);
   assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
 });
+
+import { cameraBox, followBox, frameIn, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
+
+test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
+  const st = sampleClip(), draft=createDraft(st);
+  assert.deepEqual(shapeOf(st,draft),[1080,1920]);
+  assert.deepEqual(frameIn(800,320,[1080,1920]),[180,320]);
+  assert.deepEqual(titlePoint({position:"bottom-right"},{position:"bottom-right",anchor:[.94,.67]}),
+    {xy:[.94,.67],align:1});
+  const track = {keys:[[0,.25],[1,.75],[2,.9]],native:.25,window:.5};
+  assert.deepEqual(followBox(track,-1),[0,-.5,.5,2]);
+  assert.deepEqual(followBox(track,.5),[.25,-.5,.5,2]);
+  assert.deepEqual(followBox(track,4),[.5,-.5,.5,2]);
+  const row = {picture:[960,540],camera:{from:[.25,.5,1],to:[.75,.5,2],ease:"linear"}};
+  const [x,y,w,h] = cameraBox(row,[540,960],1,2);
+  assert.ok(Math.abs(x+w/2-.5)<.0001 && Math.abs(y+h/2-.5)<.0001);
+  assert.ok(Math.abs(h-1/1.5)<.0001);
+});
+
+test("layers snap only within tolerance, resize around the opposite corner and clamp at the edges", () => {
+  const p = {kind:"picture",box:[.1,.1,.2,.2],margins:[.1,.1,.9,.9]};
+  assert.deepEqual(transformLayer(p,.29,.59,[.02,.02]),{box:[.4,.7,.2,.2],mark:[.5,.9]});
+  assert.deepEqual(transformLayer(p,.29,.59).box,[.39,.69,.2,.2]);
+  assert.deepEqual(transformLayer({...p,corner:"nw"},-.2,-.2).box,[0,0,.3,.3]);
+  assert.deepEqual(transformLayer({...p,kind:"title"},2,2).position,[.9,.9]);
+  assert.equal(transformLayer({...p,kind:"subtitle"},.4,2).position,.98);
+  const crop={...p,box:[.25,0,.5,1],kind:"crop",corner:"se",limit:[.125,.25]};
+  assert.deepEqual(transformLayer(crop,-1,-1).point,[.313,.125,4]);
+  const disabled = transformLayer({...p,kind:"title",size:.2,corner:"se"},2,2);
+  assert.equal(disabled.size,.4);
+});
+
+test("a rough speech group moves with its passage and reads the latest word fixes", () => {
+  const st = sampleClip(), d = createDraft(st);
+  d.fixes["/tmp/talk.mp4|1"] = {text:"there."};
+  const cues = speechCues(st,d,{segs:[{t:7,d:2,draftIndex:0}],cues:[[1,2,"old words"]]});
+  assert.equal(cues[0][2],"Hello there.");
+  assert.equal(cues[0][0],7.1);
+  assert.equal(cues[0][1],8.7);
+});

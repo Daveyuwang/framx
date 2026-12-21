@@ -73,7 +73,7 @@ export function createScript(context, studio) {
     const same = session.listening?.sentence.i === sentence.i;
     stopListening();
     if (same) return;
-    video.pause();
+    studio.stage.pause();
     const take = { sentence };
     session.listening = take;
     sourceTime.textContent = `Source audio at ${mins(sentence.s)}`;
@@ -159,6 +159,13 @@ export function createScript(context, studio) {
     const clips = draft()?.clips;
     const c = clips?.[i];
     if (!c) return;
+    if (studio.stage.live) {
+      const span = ui.timeline.segs.find(s=>s.draftIndex===i);
+      if (!span) return;
+      seek(span.t);
+      if (studio.stage.paused()) studio.stage.toggle();
+      return;
+    }
     if (dirty() && !c.removed) {
       const activePos = clips.slice(0, i).filter((row) => !row.removed).length;
       const derivedNow = ui.timeline || deriveTimeline(server.clip, draft());

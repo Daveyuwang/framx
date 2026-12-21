@@ -13,6 +13,7 @@ import { createLayers } from "./editor-layers.js";
 import { createProject } from "./editor-project.js";
 import { createScript } from "./editor-script.js";
 import { createShell } from "./editor-shell.js";
+import { createStage } from "./editor-stage.js";
 import { createTimelineTools } from "./editor-timeline.js";
 import { createViewer } from "./editor-viewer.js";
 import { createProposal, firstCutReview } from "./proposal.js";
@@ -123,7 +124,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const board = createStoryboard({
     onSelect: (i, segment) => {
       if (i === -1) { studio.viewer.selectPassage(segment); return; }
-      video.pause();
+      studio.stage.pause();
       if (segment) studio.viewer.seekPassage(segment);
       if (!studio.shell.hasScriptPane()) { ui.sideTab = ui.prevSideTab = "clip"; ui.pane = "side"; }
       studio.clips.selectRow(i);
@@ -145,7 +146,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   });
   el.timeline.append(h("div", { class: "tl-bar" }, h("div", { class: "tl-views" }, views, addNote, tlInfo),
     transport, h("div", { class: "tl-actions" }, unsaved, editSaved, previewDraft, focusBtn)), tlBody, board.root);
-  // The player keeps showing the last render while a draft is unsaved.
+  // Stage labels distinguish source playback from rendered proof.
   const savedChip = h("span", { class: "saved-chip", hidden: true, title: "The player shows the last render. Preview changes plays your edits." }, "Saved video");
   const stageNote = h("p", { class: "stage-note", role: "note", hidden: true });
 
@@ -165,14 +166,17 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function seek(t) {
     studio.script.stopListening();
     clearPreview();
+    if (studio.stage.seek(t)) return;
     video.currentTime = Math.max(0, Math.min(t, video.duration || server.clip.duration));
   }
   function jumpCut(forward) {
     if (!server.clip) return;
-    video.pause();
-    const t = video.currentTime;
-    const cuts = server.clip.clips.map(c => c.t).filter(Number.isFinite);
-    seek(forward ? cuts.find(c => c > t + .01) ?? server.clip.duration : cuts.reverse().find(c => c < t - .01) ?? 0);
+    studio.stage.pause();
+    const t = studio.stage.time();
+    const rows = studio.stage.live ? ui.timeline.segs : server.clip.clips;
+    const cuts = rows.map(c => c.t).filter(Number.isFinite);
+    const end = studio.stage.live ? ui.timeline.total : server.clip.duration;
+    seek(forward ? cuts.find(c => c > t + .01) ?? end : cuts.reverse().find(c => c < t - .01) ?? 0);
   }
   function toggleViewer() {
     const focus = shell.classList.toggle("focus-view");
@@ -183,6 +187,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     studio.viewer.drawTimeline();
   }
   function togglePlay() {
+    if (studio.stage.toggle()) return;
     if (video.paused) video.play().catch(() => {});
     else video.pause();
   }
@@ -296,8 +301,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     ui.selected = !studio.shell.hasScriptPane() && next.present.clips.length
       ? Math.min(prevSel ?? 0, next.present.clips.length - 1)
       : null;
-    ui.selectedAudio = null;
-    ui.selectedOverlay = null;
+    if (!next.present.audio[ui.selectedAudio] || next.present.audio[ui.selectedAudio].removed) ui.selectedAudio = null;
+    if (!next.present.overlays[ui.selectedOverlay] || next.present.overlays[ui.selectedOverlay].removed) ui.selectedOverlay = null;
+    if (!next.present.subtitles[ui.selectedSubtitle]) ui.selectedSubtitle = null;
     studio.shell.drawAll();
     if (fromButton) {
       const live = (name) => $("top").querySelector(`[aria-label="${name}"]:not(:disabled)`);
@@ -350,6 +356,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
         return;
       }
     }
+    if (e.key === "Escape" && studio.stage.cancel()) { e.preventDefault(); return; }
     if (inField || session.listening || !server.clip) return;
     studio.tracks.keydown(e);
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -375,7 +382,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (tag === "BUTTON" && !e.target.closest(".transport, .tracks")) return;
       e.preventDefault();
-      seek(video.currentTime + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / (server.clip.fps || 30) : 1));
+      seek(studio.stage.time() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / (server.clip.fps || 30) : 1));
     }
   };
   let lastWidth = 0;
@@ -390,6 +397,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   let peers;
   function teardown() {
+    studio.stage.dispose();
     studio.tracks.cancel();
     versionExport.dispose();
     ui.noteDialog?.close();
@@ -422,6 +430,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   studio.clips = createClips(context, studio);
   studio.viewer = createViewer(context, studio);
   studio.tracks = createTimelineTools(context, studio);
+  studio.stage = createStage(context, studio);
   studio.assistant = createAssistant(context, studio);
   studio.inspector = createInspector(context, studio);
   studio.framing = createFraming(context, studio);
