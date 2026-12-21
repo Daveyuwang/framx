@@ -85,6 +85,10 @@ with tempfile.TemporaryDirectory() as root:
         await page.keyboard.press("m");
       }
       await dialog.waitFor();
+      assert.equal(await dialog.locator("video").count(),0);
+      assert.equal(await dialog.evaluate(n=>n.matches(":modal")),false);
+      assert.equal(await page.locator(".stage-plane .frame-picture").count(),1);
+      assert.equal(await page.locator(".screen video").count(),1);
       const ready=()=>page.waitForFunction(()=>!document.querySelector(".frame-picture").disabled);
       await ready();
       assert.equal(await slider.inputValue(),mobile?"0":"259");
@@ -99,7 +103,7 @@ with tempfile.TemporaryDirectory() as root:
         assert.ok(await next.isDisabled());
         await slider.evaluate(el=>{el.value=29;el.dispatchEvent(new Event("input"));});
         await ready();
-        const channel=()=>picture.locator("video").evaluate(v=>{
+        const channel=()=>page.locator(".screen > video").evaluate(v=>{
           const canvas=document.createElement("canvas");
           const ctx=canvas.getContext("2d");
           ctx.drawImage(v,0,0,1,1);
@@ -195,9 +199,15 @@ with tempfile.TemporaryDirectory() as root:
         assert.equal(await ask.inputValue(),"Keep the beat.");
         assert.ok(await copy.isEnabled());
       } else if (width===320) {
+        await btn("Edit frame note 1").click();
+        await ready();
         const ack=once(app.stdout,"data");
         app.stdin.write("expire\n");
         await ack;
+        await btn("Update note").click();
+        await dialog.getByRole("alert").waitFor();
+        assert.ok(await btn("Update note").isDisabled());
+        await page.keyboard.press("Escape");
         await btn("Edit frame note 1").click();
         await dialog.getByRole("alert").waitFor();
         assert.ok(await btn("Update note").isDisabled());

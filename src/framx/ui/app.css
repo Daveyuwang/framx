@@ -1785,19 +1785,21 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 /* Use the native picture bounds as the coordinate space. Never include the matte. */
 button.add-note { height: 32px; flex: none; }
 .tl-views:has(.add-note:not([hidden])) { gap: 6px; }
+.timeline:has(.frame-note[open]) > :not(.frame-note) { display: none; }
+.editor .timeline:has(.frame-note[open]) { max-height: none; min-height: 0; }
 .frame-note {
-  width: min(848px, calc(100vw - 28px)); max-width: none; max-height: calc(100dvh - 24px);
-  border: 1px solid var(--line-strong); border-radius: var(--r-group);
-  padding: 12px 18px 16px; background: var(--panel); color: var(--ink); box-shadow: var(--pop);
+  position: static; margin: 0 auto; width: min(900px,100%); max-width: none; border: none;
+  padding: 12px 18px; background: var(--bg); color: var(--ink); overflow: visible;
 }
-.frame-note::backdrop { background: rgb(0 0 0 / 68%); }
+.frame-note[open] { display: grid; grid-template-columns: minmax(280px, .8fr) minmax(0, 1fr); align-items: center; gap: 20px; }
 .frame-note .num { margin-left: auto; font-size: 12px; color: var(--muted); }
-.frame-screen { margin-top: 8px; display: grid; place-items: center; background: var(--stage); border-radius: var(--r); overflow: hidden; }
+.frame-note h3 { flex: none; }
+.screen:has(.frame-picture) :is(.stage-tools,.edit-plane,.safe-guides) { display: none; }
 button.frame-picture {
-  position: relative; display: block; width: 100%; height: auto; aspect-ratio: 16/9;
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: auto;
   padding: 0; background: transparent; border: none; border-radius: 0; cursor: crosshair; overflow: hidden;
 }
-.frame-picture video { position: absolute; inset: 0; height: 100%; width: 100%; pointer-events: none; }
+button.frame-picture:hover:not(:disabled) { background: transparent; }
 button.frame-picture:disabled { opacity: 1; cursor: progress; }
 button.frame-picture:active:not(:disabled) { transform: none; }
 .frame-picture:focus-visible { outline: 3px solid var(--stage-marker); outline-offset: -3px; }
@@ -1810,7 +1812,15 @@ button.frame-picture:active:not(:disabled) { transform: none; }
 .frame-scrub input { min-width: 0; flex: 1; height: 26px; accent-color: var(--marker); }
 .frame-location { min-height: 26px; margin: 0 0 8px; }
 .frame-note textarea { display: block; min-height: 58px; }
-.frame-attach { margin-top: 12px; }
+.frame-attach { margin-top: 8px; }
+@media (max-width:690px) {
+  .frame-note[open] { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .frame-attach .hint { font-size: 11px; }
+  .frame-attach button { flex: none; }
+  .frame-note textarea { min-height: 50px; }
+  .frame-scrub { margin-top: 0; }
+  .editor:has(.stage-plane) .timeline:has(.frame-note[open]) { max-height: 48dvh; overflow: auto; }
+}
 .frame-warning { color: var(--amber); }
 .frame-notes { padding: 0; margin: 0; max-height: 106px; overflow-y: auto; }
 .frame-notes li { display: flex; align-items: center; gap: 2px; background: var(--raised); border-radius: var(--r); margin-bottom: 3px; }
@@ -1828,7 +1838,7 @@ button.frame-picture:active:not(:disabled) { transform: none; }
   .transport button.jump { width: 26px; }
 }
 @media (max-width: 560px) {
-  .frame-note { padding: 8px 10px 12px; width: calc(100vw - 12px); }
+  .frame-note { padding: 6px 12px 10px; }
   .frame-note .field-row { gap: 6px; }
   .frame-note button, .frame-notes button { min-height: 38px; }
   .frame-note button.icon { min-width: 38px; }

@@ -129,7 +129,9 @@ export function createAssistant(context, studio) {
     }
     studio.stage.pause();
     studio.script.stopListening();
-    ui.noteDialog = frameNote(server.clip, video.currentTime, ui.notes[index], note => {
+    studio.stage.cancel();
+    const clip = server.clip;
+    ui.noteDialog = frameNote(clip, video, el, () => server.clip === clip && !dirty() && !ui.busy, ui.notes[index], note => {
       if (index == null) ui.notes.push(note);
       else ui.notes[index] = note;
       if (!ui.request.trim()) ui.askShot = null;

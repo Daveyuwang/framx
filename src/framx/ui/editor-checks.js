@@ -143,6 +143,7 @@ export function createChecks(context, studio) {
   }
 
   function loadPreview(clip) {
+    ui.noteDialog?.close();
     studio.script.stopListening();
     draftPreview.reset();
     ui.frameKey = ui.frameImg = null;

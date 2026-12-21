@@ -206,6 +206,7 @@ export function createShell(context, studio) {
 
   function drawTop() {
     const loaded = !!server.clip;
+    ui.noteDialog?.sync();
     firstReview.refresh();
     const isDirtyNow = dirty();
     const askText = !server.clip ? "Your reply continues this conversation."

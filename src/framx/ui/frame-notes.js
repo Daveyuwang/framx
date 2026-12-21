@@ -40,12 +40,17 @@ export function noteList(notes, edit, remove) {
   }};
 }
 
-export function frameNote(clip, time, note, attach) {
+export function frameNote(clip, video, el, current, note, attach) {
+  const time = video.currentTime;
+  const plane = el.stage.querySelector(".stage-plane");
+  const cameFrom = document.activeElement;
+  const events = new AbortController();
+  const { signal } = events;
+  let verified = false, saving = false;
   const {fps, frames} = clip;
   const last = frames - 1;
   let frame = note?.frame ?? bounded(Math.floor(time*fps + .00001), last);
   let point = note?.point;
-  const video = h("video", {preload:"auto", muted:true, playsinline:true, "aria-hidden":"true"});
   const pin = h("span", {class:"frame-pin", hidden:true});
   const picture = h("button", {class:"frame-picture", "aria-label":"Mark a point on the frame",
     "aria-describedby":"point-hint", disabled:true, onclick:e=>{
@@ -58,7 +63,7 @@ export function frameNote(clip, time, note, attach) {
       if (!delta) return;
       e.preventDefault();
       setPoint((point || [.5,.5]).map((v,i)=>v+delta[i]));
-    }}, video, pin);
+    }}, pin);
   const hint = h("span", {id:"point-hint", class:"hint", role:"status"});
   const clear = h("button", {class:"small quiet", onclick:()=>{
     setPoint();
@@ -74,19 +79,14 @@ export function frameNote(clip, time, note, attach) {
       if (!e.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
     }});
   const submit = h("button", {class:"primary", disabled:true, onclick:save}, note ? "Update note" : "Attach note");
-  const dialog = h("dialog", {class:"frame-note", "aria-labelledby":"frame-heading",
-    onkeydown:e=>e.stopPropagation(), onclose:()=>{
-      video.removeAttribute("src");
-      video.load();
-      dialog.remove();
-    }},
-    h("div", {class:"field-row"}, h("h2", {id:"frame-heading"},"Frame note"),
-      timing, h("button", {"aria-label":"Close frame note",class:"quiet icon",onclick:()=>dialog.close()},icon("x"))),
-    h("div", {class:"frame-screen"},picture),
-    h("div", {class:"frame-scrub"},previous, slider, next), error,
-    h("div", {class:"field-row frame-location"}, hint, clear),
-    text,
-    h("div", {class:"field-row frame-attach"},h("span", {class:"hint"},"Review in Assistant before sending."), submit));
+  const dismiss = h("button", {"aria-label":"Close frame note", class:"quiet icon", onclick:()=>close()}, icon("x"));
+  const dialog = h("dialog", {class:"frame-note", "aria-labelledby":"frame-heading","aria-modal":"false"},
+    h("div",{class:"note-position"},
+      h("div",{class:"field-row"},h("h3",{id:"frame-heading"},"Frame note"),timing, dismiss),
+      h("div",{class:"frame-scrub"},previous, slider, next),
+      h("div",{class:"field-row frame-location"},hint, clear)),
+    h("div",{class:"note-body"},text,error,
+      h("div", {class:"field-row frame-attach"},h("span",{class:"hint"},"Review in Assistant before sending."), submit)));
   function setPoint(value) {
     point = value?.map(v=>+bounded(v).toFixed(4));
     clear.hidden = pin.hidden = !point;
@@ -99,7 +99,11 @@ export function frameNote(clip, time, note, attach) {
     }
   }
   function sync() {
-    const ready = !video.error && video.readyState >= 2 && !video.seeking
+    if (verified) {
+      error.hidden = current();
+      if (!error.hidden) error.textContent = "Undo changes to mark this saved frame.";
+    }
+    const ready = verified && !saving && current() && !video.error && video.readyState >= 2 && !video.seeking
       && Math.abs(video.currentTime*fps - (frame+.5)) < .51;
     picture.disabled = !ready;
     submit.disabled = !ready || !text.value.trim();
@@ -115,31 +119,67 @@ export function frameNote(clip, time, note, attach) {
     if (video.readyState >= 1) video.currentTime = (frame+.5)/fps;
     sync();
   }
-  function save() {
-    sync();
-    if (submit.disabled) return;
+  function close(keep = false) {
+    if (signal.aborted) return;
+    events.abort();
+    picture.remove();
     dialog.close();
-    attach({version:clip.version, id:clip.id, fps, frame, point, text:text.value.trim()});
+    dialog.remove();
+    if (keep || !video.isConnected || !current()) return;
+    if (video.readyState >= 1) video.currentTime = time;
+    cameFrom?.focus({preventScroll:true});
   }
-  video.onloadedmetadata = () => {
-    const ratio = video.videoWidth/video.videoHeight;
-    picture.style.aspectRatio = String(ratio);
-    picture.style.width = "min(100%, " + (ratio*48) + "dvh)";
-    move(frame);
-  };
-  video.onseeked = video.onloadeddata = video.oncanplay = sync;
-  video.onerror = () => {
-    sync();
+  function expired() {
+    verified = false;
     error.textContent = "Could not open this version. Reopen the saved video.";
     error.hidden = false;
-  };
+    sync();
+  }
+  // Version-check the open file descriptor. A decoded frame in the browser can outlive its file.
+  async function verify() {
+    try {
+      const res = await fetch("/api/clips/"+clip.id+"/video?version="+encodeURIComponent(clip.version), {
+        cache:"no-store", headers:{Range:"bytes=0-0"}, signal,
+      });
+      if (res.status!==206 || !current()) throw new Error();
+      await res.arrayBuffer();
+      verified = true;
+      sync();
+      return true;
+    } catch {
+      if (!signal.aborted) expired();
+      return false;
+    }
+  }
+  async function save() {
+    sync();
+    if (submit.disabled) return;
+    saving = true;
+    sync();
+    const valid = await verify();
+    saving = false;
+    sync();
+    if (!valid || submit.disabled || signal.aborted) return;
+    close(true);
+    attach({version:clip.version, id:clip.id, fps, frame, point, text:text.value.trim()});
+  }
+  document.addEventListener("keydown",e=>{
+    if (e.key!=="Escape" || e.isComposing || document.querySelector("dialog:modal")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  },{signal,capture:true});
+  video.addEventListener("loadedmetadata",()=>move(frame),{signal});
+  video.addEventListener("error",expired,{signal});
+  for (const event of ["seeked","seeking","loadeddata","canplay","timeupdate"])
+    video.addEventListener(event,sync,{signal});
+  // show() keeps the document interactive. The only decoder is the main saved player.
+  plane.append(picture);
+  el.timeline.prepend(dialog);
+  dialog.show();
   move(frame);
   setPoint(point);
-  document.body.append(dialog);
-  dialog.showModal();
-  // Chrome can reuse already-decoded video across elements despite Cache-Control: no-store.
-  // Force the server to recheck the open file's version every time this dialog opens.
-  video.src = "/api/clips/" + clip.id + "/video?version=" + clip.version + "&view=" + performance.now();
-  if (matchMedia("(pointer: fine)").matches) text.focus();
-  return dialog;
+  verify();
+  if (matchMedia("(pointer: fine)").matches) text.focus({preventScroll:true});
+  return { get open() { return dialog.open; }, close, sync };
 }
