@@ -7,6 +7,7 @@ left out and named in the notes."""
 import itertools
 import hashlib
 import json
+import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -332,18 +333,37 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     return out
 
 
-def export(output) -> dict:
-    """Write the project for a video framx rendered, in a folder next to it named after it."""
+def export(output, *, format="project") -> dict:
+    """Write a conventional project or an independent local Jianying draft."""
     from .review import record
     out = Path(output).expanduser().resolve()
     rec = record(out)
+    if format == "project":
+        return _project(out, rec, out.with_name(f"{out.stem} project"))
+    if format != "jianying":
+        raise ValueError("Choose project (FCPXML, OTIO) or jianying.")
+    # An imported draft may already contain changes made in the other editor.
+    # Never update it or register anything in the user's desktop application.
+    from .headless import revision_guard
+    check = revision_guard(out, rec)
+    check()
+    folder = Path(tempfile.mkdtemp(prefix=f"{out.stem} Jianying ", dir=out.parent))
+    try:
+        result = _project(out, rec, folder, draft=True)
+        check()
+        return result
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
+def _project(out, rec, folder, *, draft=False):
     original = rec["timeline"]
     # Read .made.json provenance and linked shot status before sequence sources are swapped to ProRes paths.
     prev_snap = (rec.get("history") or [None])[-1]
     ai_files = _ai_material(original)
     shot_status = records.status(original, prev=prev_snap, check_prev_identity=False)
     n = {**original, "video": [dict(c) for c in original["video"]], "overlays": [dict(o) for o in original["overlays"]]}
-    folder = out.with_name(f"{out.stem} project")
     stills_dir = folder / "stills"
     # ProRes 4444 carries the matte and rational frame rate into editors using AVFoundation.
     # Give each source revision its own name so existing projects keep their referenced media.
@@ -375,7 +395,18 @@ def export(output) -> dict:
             item.update(kind="clip", source=assets[key])
         else:
             item["path"] = assets[key]
-    pcm = None
+    pcm = draft_writer = None
+    if draft:
+        from .jianying import Draft
+        draft_writer = Draft(out.stem, folder, n, files)
+        if (rec.get("sound") or {}).get("source_packets"):
+            # Packet copies bypass the 5 ms anti-click ramps and limiter.
+            count = round(n["frames"] / timeline.rate(n) * sound.RATE)
+            pcm = sound.fit(sound.decode(n["video"][0]["source"]), count)
+            draft_writer.audio("Source", 0, pcm)
+        elif n["audio"] or timeline.sound_runs(n) or any(
+                o["kind"] == "media" and not o["mute"] and not o["still"] for o in n["overlays"]):
+            pcm, _ = sound.mix(original, write_stem=draft_writer.audio)
     for c in n["video"]:
         if not c.get("motion"):
             continue
@@ -427,13 +458,15 @@ def export(output) -> dict:
         old.unlink()
     if not stills and stills_dir.is_dir():
         stills_dir.rmdir()
+    lines = render.subtitle_lines(n, rec.get("cues") or [])
+    if draft_writer is not None:
+        return draft_writer.finish(items, stills, lines, rec, ai_files, shot_status)
     tracks = (rec.get("sound") or {}).get("tracks") or []
     if n["audio"] and (len(tracks) != len(n["audio"]) or any("level" not in t for t in tracks)):
         from .sound import mix  # rendered before framx kept each track's level: work it out again
         tracks = mix(n)[1]["tracks"]
     levels = [t.get("level", a["gain"]) for a, t in zip(n["audio"], tracks)]
     ducks = [t.get("ducks") or [] for t in tracks]
-    lines = render.subtitle_lines(n, rec.get("cues") or [])
     srt = folder / f"{out.stem}.srt" if lines else None
     if srt:
         srt.write_text(edit.srt(lines))
@@ -453,8 +486,13 @@ def export(output) -> dict:
             "notes": notes_for(n, srt, levels, rec.get("outside"), req=req, ai_files=ai_files, shots=shot_status)}
 
 
-def export_text(output) -> str:
-    r = export(output)
+def export_text(output, *, format="project") -> str:
+    r = export(output, format=format)
+    if format == "jianying":
+        return "\n".join([f"Jianying draft folder: {r['folder']}",
+                          "Experimental local JSON. Keep the original media in place. No desktop library was changed.",
+                          f"{r['video']} picture, {r['text']} text and {r['audio']} sound tracks.",
+                          *[f"- {note}" for note in r["notes"]]])
     lines = [f"wrote {r['folder']}:", f"  {Path(r['fcpxml']).name}: open in Final Cut Pro or DaVinci Resolve",
              f"  {Path(r['otio']).name}: open in Premiere Pro (26 or later) or DaVinci Resolve"]
     if r["srt"]:

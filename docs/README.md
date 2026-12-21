@@ -254,6 +254,16 @@ The resulting `clip project/` folder points back to the original source files. K
 
 Read the export notes and compare the imported timeline with the movie. Check framing, blends and retiming. Transitions become cross dissolves, text overlays become markers, subject-following crops become centered crops and a clip's camera becomes position and scale keyframes. In FCPXML, J and L cuts export as split clip audio without their 5 ms crossfades, and pinned cues connect to their clip (or to the clip playing at their start when a lead-in begins earlier). OTIO keeps both in `framx` metadata, and both formats omit lost cues. The final loudness pass and waveform overlays stay in the rendered video.
 
+### 剪映 / Jianying draft (experimental)
+
+```sh
+framx export clip.mp4 --format jianying
+```
+
+Use the new folder as a separate project for tools that support plain [Jianying draft JSON](https://github.com/GuanYixuan/pyJianYingDraft). Each export writes `draft_content.json`, `draft_meta_info.json` and any generated media. Original pictures stay linked. The command leaves your desktop library alone. Keep the folder together with its linked files.
+
+Text and subtitles remain editable. Picture sound is muted because the separate 48 kHz WAV tracks already contain the mix, including fades and ducking. Voice cleanup combines the speech tracks. Transitions become cuts at their midpoints. Check colours, camera moves, motion, layer order and typography against the movie. Tests read both files, reconstruct the timeline and sum the WAV tracks. Opening in Jianying or CapCut remains unverified. This exporter targets the plain JSON layout only.
+
 <details>
 <summary>Which imports have been tested?</summary>
 

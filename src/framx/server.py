@@ -954,12 +954,14 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
 
 
 @tool()
-def export(video: Annotated[str, Field(description="absolute path of a video framx rendered")]) -> str:
+def export(video: Annotated[str, Field(description="absolute path of a video framx rendered")],
+           format: Literal["project", "jianying"] = "project") -> str:
     """Export a framx render for further editing. Writes FCPXML (Final Cut Pro, Resolve), OTIO
     (Premiere Pro, Resolve) and SRT beside the video. Media links to originals. Tell the user about reported
-    differences such as text represented by markers."""
+    differences such as text represented by markers. Use format=jianying for a separate experimental
+    plain JSON draft with editable text and separate audio tracks. No desktop library changes."""
     from .export import export_text
-    return export_text(video)
+    return export_text(video, format=format)
 
 
 @tool()

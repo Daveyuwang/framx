@@ -143,6 +143,10 @@ For layout overrides, use `prepare_edit` on the approved movie and pass its vers
 
 For a shot, use `fit`, `focus`, `region` or `background`. Focus implies crop. For a picture overlay, `region` selects input and `box` places it on the output. Both take [left, top, width, height] from 0 to 1. Text overlays use `position` and `size`. Keep the same layout for the final delivery and remove the preview flags. Inspect Comparison.jpg for missed faces, caption placement and graphics. Check joins and camera endpoints separately. Use `edit_video` on one variant to fix its layout. For `partial`, retain finished files and retry only `pending` sizes in a fresh directory. Delivery.json describes completed outputs with relative filenames.
 
+## “给我一个能继续剪的剪映草稿。”
+
+Use `framx export cut.mp4 --format jianying` on the saved edit. Hand over the entire draft folder and keep the linked sources. The two JSON files describe the picture edit, editable text and separate WAV tracks. Explain the export notes. Plain JSON is experimental and native import is unverified. For FCPXML, OTIO and SRT use `framx export cut.mp4`.
+
 ## Check what the audience will see and hear
 
 Read `clip_audio` for evidence of each plain cut's source sound. This compares audible stereo windows at zero lag, leaving out 40 ms at each edge. Absence gives no proof. Use `same_audio_packets` for byte identity and listen to questionable joins.

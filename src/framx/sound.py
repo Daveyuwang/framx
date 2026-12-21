@@ -127,7 +127,7 @@ def duck_curve(voice: np.ndarray, by: float, attack: float, release: float) -> n
     return (10 ** (curve / 20)).astype(np.float32)
 
 
-def limit(x: np.ndarray, ceiling: float) -> tuple[np.ndarray, float]:
+def limit(x: np.ndarray, ceiling: float, *, curve_out=None) -> tuple[np.ndarray, float]:
     """Hold the peaks at `ceiling` dBFS: the gain dips over the 5 ms before a peak that would pass it and comes
     back over about 100 ms. Returns the sound and the deepest dip in dB."""
     hop = RATE // 1000
@@ -146,6 +146,8 @@ def limit(x: np.ndarray, ceiling: float) -> tuple[np.ndarray, float]:
         cur = min(held[i], cur + (1.0 - cur) * up)
         g[i] = cur
     curve = np.interp(np.arange(len(x)), (np.arange(n) + 0.5) * hop, g).astype(np.float32)
+    if curve_out is not None:
+        curve_out *= curve[:, None]
     return x * curve[:, None], round(float(-20 * np.log10(g.min())), 1)
 
 
@@ -330,7 +332,7 @@ def original_aac(n, *, cancel=None):
     samples = decode(src, cancel=cancel)
     loud, peak = measure(samples, cancel=cancel)
     wave = envelope(samples, 0, round(n["duration"] * RATE))
-    return src, {"ducked": 0., "voices": None, "tracks": [], "target": None, "change": 0.,
+    return src, {"source_packets": True, "ducked": 0., "voices": None, "tracks": [], "target": None, "change": 0.,
                  "loudness": loud, "peak": peak, "held_back": 0., "limited": 0.,
                  "waves": {"clips": [int(v) for v in (wave * 255).clip(0, 255)], "audio": []}}
 
@@ -346,7 +348,7 @@ def clean_voice(samples, *, cancel=None):
     return filter_track(samples, filters, "voice_clean", cancel=cancel)
 
 
-def master(out, target, stats, *, cancel=None):
+def master(out, target, stats, *, cancel=None, curve_out=None):
     """Master stereo PCM at the requested loudness, using the same peak guard for audio and video."""
     loud, peak = measure(out, cancel=cancel)
     stats.update(loudness=loud, peak=peak, target=target, change=0.0, held_back=0.0, limited=0.0)
@@ -360,12 +362,12 @@ def master(out, target, stats, *, cancel=None):
             change = min(target - loud, room + LIMIT)
             out *= gain(change)
             if change > room:
-                out, stats["limited"] = limit(out, CEILING)
+                out, stats["limited"] = limit(out, CEILING, curve_out=curve_out)
                 loud2, peak2 = measure(out, cancel=cancel)
                 if loud2 is not None and peak2 is not None:
                     again = min(target - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
                     if again > 0.2:  # the limiter took some loudness with it: once more
-                        out, more = limit(out * gain(again), CEILING)
+                        out, more = limit(out * gain(again), CEILING, curve_out=curve_out)
                         change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
                         loud2, peak2 = measure(out, cancel=cancel)
                     if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
@@ -377,6 +379,8 @@ def master(out, target, stats, *, cancel=None):
                          held_back=round(target - loud2, 2) if loud2 is not None else 0.0,
                          loudness=round(loud2, 1) if loud2 is not None else None,
                          peak=round(peak2, 1) if peak2 is not None else None)
+        if curve_out is not None:
+            curve_out *= gain(change)
     return out
 
 
@@ -420,10 +424,11 @@ def _passages(n, cancel):
         i = j
 
 
-def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
+def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple:
     """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it; with `voices`, also the
     voices alone (the clips' own sound and voice tracks) at the level they have in the mix, for a waveform of the
-    speech that music does not fill."""
+    speech that music does not fill. When exporting separate tracks, write_stem receives the track name,
+    first sample and stereo PCM after the mix's shared fades, gain and peak protection."""
     check_cancel(cancel)
     fps = Fraction(n["fps"])
     at = lambda frame: round(frame / fps * RATE)
@@ -431,10 +436,15 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
     voice, other = np.zeros((total, 2), np.float32), np.zeros((total, 2), np.float32)
     click = RATE // 200  # 5 ms, so a hard cut does not click
 
-    def place(bus, x, start):
+    parts = []
+    clean = n.get("voice_clean")
+
+    def place(bus, x, start, role):
         end = min(total, start + len(x))
         if end > start:
             bus[start:end] += x[:end - start]
+            if write_stem is not None and not (clean and bus is voice):
+                parts.append((role, start, x[:end - start]))
 
     for c, s, e, fade_in, fade_out, play, x in _passages(n, cancel):
         heard = min(len(x), play)
@@ -450,14 +460,14 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
                 ramp(x[:heard], 0, click)
         else:
             ramp(x, fade_in, fade_out)
-        place(voice, x, s)
+        place(voice, x, s, "Source")
     waves = {"clips": envelope(voice, 0, total), "audio": []}
     for o in n["overlays"]:
         if o["kind"] == "media" and not o["mute"] and not o["still"]:
             need = round((o["end"] - o["start"]) * RATE)
             x = fit(decode(o["path"], o["in"], o["end"] - o["start"], cancel=cancel), need) * gain(o["gain"])
             ramp(x, *(max(click, round(sec * RATE)) for sec in timeline.overlay_fades(o)))
-            place(other, x, round(o["start"] * RATE))
+            place(other, x, round(o["start"] * RATE), "Overlay")
     tracks = []
     for a in n["audio"]:
         if a.get("lost"):
@@ -475,9 +485,11 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
         if a["role"] == "voice":  # voices first: the other tracks sit under them
             x *= gain(a["gain"])
             ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
-            place(voice, x, round(a["start"] * RATE))
-    if n.get("voice_clean"):
+            place(voice, x, round(a["start"] * RATE), "Voice")
+    if clean:
         voice = clean_voice(voice, cancel=cancel)
+        if write_stem is not None and np.any(voice):
+            parts.insert(0, ("Clean voice", 0, voice))
     spoken = measure(voice, cancel=cancel)[0] if any(a["under"] is not None and not a.get("lost") for a in n["audio"]) else None
     stats = {"ducked": 0.0, "voices": spoken, "tracks": []}
     for a, x in zip(n["audio"], tracks):
@@ -499,13 +511,21 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
                 low = curve[::RATE // 100] < 0.99
                 note["ducks"] = [[round(s + a["start"], 2), round(e + a["start"], 2)] for s, e in spans(low, 100)]
                 stats["ducked"] = max(stats["ducked"], round(float(low.sum()) / 100, 1))
-            place(other, x, start)
+            place(other, x, start, a["role"].title())
         waves["audio"].append(envelope(x, start, total))
         note["level"] = round(level, 2)  # dB against its own file, before ducking lowers it: what an export sets
         stats["tracks"].append(note)
     out = voice + other
-    ramp(out, round(n["fade_in"] * RATE), round(n["fade_out"] * RATE))
-    out = master(out, n["loudness"], stats, cancel=cancel)
+    fades = round(n["fade_in"] * RATE), round(n["fade_out"] * RATE)
+    ramp(out, *fades)
+    curve = None
+    if parts:
+        curve = np.ones((total, 1), np.float32)
+        ramp(curve, *fades)
+    out = master(out, n["loudness"], stats, cancel=cancel, curve_out=curve)
+    for role, start, samples in parts:
+        check_cancel(cancel)
+        write_stem(role, start, samples * curve[start:start + len(samples)])
     level = lambda env: [int(v) for v in np.clip(env * gain(stats["change"]) * 255, 0, 255).round()]
     stats["waves"] = {"clips": level(waves["clips"]), "audio": [level(w) for w in waves["audio"]]}
     return (out, stats, voice * gain(stats["change"])) if voices else (out, stats)

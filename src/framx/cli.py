@@ -355,8 +355,10 @@ def main():
     c.add_argument("--cloud", action=argparse.BooleanOptionalAction, default=None)
     c.add_argument("--json", action="store_true", help="machine-readable report")
     c.add_argument("--strict", action="store_true", help="exit 2 when problems remain")
-    ex = sub.add_parser("export", help="write a rendered edit as a project for Final Cut Pro, DaVinci Resolve or Premiere Pro")
+    ex = sub.add_parser("export", help="write a rendered edit as a project for Final Cut Pro, Resolve, Premiere Pro or Jianying")
     ex.add_argument("video")
+    ex.add_argument("--format", choices=("project", "jianying"), default="project",
+                    help="project (FCPXML, OTIO and captions) or jianying (experimental local draft folder)")
     g = sub.add_parser("generate", help="make a picture or a video shot with the generation API set up in FRAMX_GEN_*, "
                                         "into a material folder with a record of how it was made")
     g.add_argument("folder", help="the material folder to save into")
@@ -652,7 +654,7 @@ def main():
                 sys.exit(2)
         elif a.cmd == "export":
             from .export import export_text
-            print(export_text(a.video))
+            print(export_text(a.video, format=a.format))
         elif a.cmd == "generate":
             from . import generate as gen
             cfg = gen.config()
