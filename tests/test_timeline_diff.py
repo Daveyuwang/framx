@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from framx import timeline
-from framx.timeline_diff import as_text, changes
+from framx.timeline_diff import as_text, changes, shared, undone
 from tests.helpers import make_music, make_video
 
 
@@ -22,9 +22,11 @@ class TestTimelineDiff(unittest.TestCase):
                     "overlays": [{"text": "Day one", "start": 0, "end": 2, "position": "top"}],
                     "audio": [{"source": cls.song, "role": "music", "gain": -12, "fade_out": 1}]}
 
+    def side(self, request):
+        return {"request": request, "timeline": timeline.normalize(request)}
+
     def rows(self, after, before=None):
-        side = lambda request: {"request": request, "timeline": timeline.normalize(request)}
-        return changes(side(before or self.base), side(after))
+        return changes(self.side(before or self.base), self.side(after))
 
     def edited(self, change):
         after = deepcopy(self.base)
@@ -98,6 +100,34 @@ class TestTimelineDiff(unittest.TestCase):
             {"path": "/video/0/duration", "item": '"Summer / 2026"', "before": 2, "after": 2.5},
             {"path": "/video/1/look", "item": "a.mp4", "before": None, "after": {"contrast": 1.2}},
             {"path": "/video/2/transition", "item": "b.mp4", "before": None, "after": {"type": "fade", "duration": .5}}])
+
+    def test_a_later_edit_loses_only_what_it_still_has_the_old_way(self):
+        first, second = deepcopy(self.base), deepcopy(self.base)
+        second["video"].insert(0, second["video"].pop())
+        second["video"][2]["out"] = 2.6
+        second["overlays"][0].update(text="Day 1", position=[.5, .3])
+        second["overlays"].append({"text": "The end", "start": 2.5, "end": 3.5, "position": "bottom"})
+        second.update(captions=True)
+        before, after = self.side(first), self.side(second)
+        self.assertEqual(undone(before, after, before), changes(before, after))
+        self.assertEqual(undone(before, after, after), [])
+
+        later = deepcopy(first)  # trims the same shot its own way, rewords the title and has another one near the end
+        later["video"][1]["out"] = 3
+        later["overlays"][0]["text"] = "Friday"
+        later["overlays"].append({"text": "Thanks", "start": 2.5, "end": 3.5, "position": "top"})
+        self.assertEqual(as_text(undone(before, after, self.side(later))), [
+            "/video/0 c.mp4 moved from /video/2", '/overlays/0 "Day 1" position top → [0.5, 0.3]',
+            '/overlays/1 "The end" added', "/captions none → true"])
+
+    def test_two_cuts_are_the_same_movie_when_most_of_the_picture_is(self):
+        a, b, c = self.base["video"]
+        play = lambda *clips: timeline.normalize({**self.base, "video": list(clips), "overlays": []})
+        whole = play(a, b, c)
+        self.assertEqual(shared(whole, whole), 1)
+        self.assertAlmostEqual(shared(whole, play(b, a, {**c, "out": 1.5})), 2.5 / 3)
+        self.assertAlmostEqual(shared(whole, play(b)), 1 / 3)
+        self.assertEqual(shared(whole, play({**a, "in": 3, "out": 4})), 0)
 
     def test_subtitles_and_caption_words_are_compared_by_their_words(self):
         lines = [{"start": i, "end": i + 1, "text": f"Line {i}"} for i in range(6)]

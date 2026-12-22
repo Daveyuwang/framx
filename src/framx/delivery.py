@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import capcheck, checks, feedback, file_size, media, render, revision, saved_comparison, timeline, timeline_diff
+from . import capcheck, checks, feedback, file_size, hand_edits, media, render, revision, saved_comparison, timeline, timeline_diff
 
 
 def chat_link(path):
@@ -243,7 +243,8 @@ def _full_check(out, version, report, cancel):
 
 def render_edit(request, out, *, previous=None, rules=None, check="media", dry_run=False, max_duration=None, max_bytes=None,
                 guard=lambda: None, sidecars="all", source_mix=None, excerpt=None, require_subtitles=False, on_plan=None,
-                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None):
+                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None, written=False):
+    """Render, verify and publish one edit. `written` marks a request the agent wrote out instead of reopening."""
     out = destination(out)
     check_sidecars(sidecars)
     limit = {"max_bytes": file_size.validate(max_bytes)} if max_bytes is not None else None
@@ -271,6 +272,9 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n}) if previous else []
         if previous:
             result.update(edits=edits[:timeline_diff.SHOWN], total_edits=len(edits))
+        lost = hand_edits.lost(request, n) if written else None
+        if lost:
+            result["hand_edits"] = lost
         inserts = [{"path": f"/overlays/{i}", "source": o["path"], "in": o["in"],
                     "mute": o["mute"], "start": o["start"], "end": o["end"],
                     "frames": list(timeline.overlay_frames(o, timeline.rate(n)))}
@@ -381,7 +385,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
     if check == "full":
         checked = _full_check(out, result["version"], lambda f, s: report(0.8+0.2*f, s), cancel)
         result.update(check=checked, status="needs_review" if checked.get("error") or checked.get("findings") else "ready")
-    if result.get("comparison", {}).get("verification") in ("unknown", "fail") or r["clipped"]:
+    if result.get("comparison", {}).get("verification") in ("unknown", "fail") or r["clipped"] or lost:
         result["status"] = "needs_review"
     version(out, result["version"])
     report(1, "Finished")

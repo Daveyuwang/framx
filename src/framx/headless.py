@@ -10,7 +10,7 @@ import re
 import unicodedata
 import wave
 
-from . import checks, delivery, edit, feedback, frame_notes, index, media, passages, phrasing, render, review, saved_comparison, timeline, timeline_diff
+from . import checks, delivery, edit, feedback, frame_notes, hand_edits, index, media, passages, phrasing, render, review, saved_comparison, timeline, timeline_diff
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
 
@@ -350,6 +350,8 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
         result.update(_timeline_page(rec, offset, limit))
         if not offset and (pair := saved_comparison.read(rec)):
             result["revision"] = pair
+        if not offset and (changed := hand_edits.made(rec)):
+            result["hand_edits"] = changed
         if marks is not None:
             result["marks"] = frame_notes.resolve(marks, rec)
             result["frame_times"] = [row["time"] for row in result["marks"]["frames"]]
@@ -1120,7 +1122,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
                                   on_plan=sample_plan if preview_times is not None else None,
                                   source_mix=source_mix, excerpt=excerpt, require_subtitles=subtitles is not None,
-                                  guard=guard, sidecars=sidecars, report=report, cancel=cancel, max_duration=max_duration, max_bytes=max_bytes)
+                                  guard=guard, sidecars=sidecars, report=report, cancel=cancel, max_duration=max_duration, max_bytes=max_bytes,
+                                  written=timeline is not None or not previous)
     if replace_text is not None:
         result["text_change"] = {"path": changed_path, "before": replace_text[0], "after": replace_text[1]}
     if direction:
@@ -1240,6 +1243,12 @@ def _next_edit(result):
     return ("edit_video with MP4 as video, new output. Omit timeline. " + ", ".join(options) + "." + checks)
 
 
+def _change_list(result, noun="change", whence=""):
+    count, rows = result["total_edits"], result["edits"]
+    more = f", first {len(rows)} shown" if count > len(rows) else ""
+    return "\n".join([f"{count or 'No'} {noun}{'' if count == 1 else 's'}{whence}{more}.", *timeline_diff.as_text(rows)])
+
+
 def summary(result, *, mcp=False):
     """Readable in the shell and by clients that ignore structured MCP content."""
     if result.get("audio_only"):
@@ -1253,6 +1262,8 @@ def summary(result, *, mcp=False):
         dims = f", {info['width']}x{info['height']} at {info['fps']:g} fps" if info.get("width") else ""
         audio = ", silent audio track" if info.get("silent_track") else ", audio" if info.get("audio") else ", silent"
         lines = [f"{result['video']} ({info['duration']:g} s{dims}{audio})\nversion {result['version']}"]
+        if saved := result.get("hand_edits"):
+            lines.append(f"The user changed this movie in Studio, {_change_list(saved)}")
         if edit := result.get("editable"):
             lines.append(_next_edit(result) if mcp else _reopen_text(edit))
         if token := result.get("transcript"):
@@ -1306,6 +1317,9 @@ def summary(result, *, mcp=False):
         if mcp and result.get("version"):
             output = delivery.chat_link(output)
         lines = [f"{result['status']} {output} ({result['duration']:.3f} s, {w}x{h})"]
+        if lost := result.get("hand_edits"):
+            lines.append(f"The user changed {Path(lost['video']).name} in Studio. This edit undoes {_change_list(lost)}\n"
+                         f"To keep them, pass {lost['video']} as video and make only the new change.")
         if quiet := result.get("remove_silence"):
             lines.append(f"Removed {quiet['removed_seconds']:g} s below {quiet['threshold_db']:g} dB, "
                          f"leaving {quiet['padding']:g} s around audible passages.")
@@ -1328,10 +1342,7 @@ def summary(result, *, mcp=False):
             rate = f" at {source['fps']:g} fps" if source["fps"] else ""
             lines.append(f"Input {source['duration']:g} s, {source['width']}x{source['height']}{rate}, {source['format']}{audio}.")
         if "edits" in result:
-            count, rows = result["total_edits"], result["edits"]
-            more = f", first {len(rows)} shown" if count > len(rows) else ""
-            lines.append(f"{count or 'No'} timeline change{'' if count == 1 else 's'} from the base{more}.")
-            lines.extend(timeline_diff.as_text(rows))
+            lines.append(_change_list(result, "timeline change", " from the base"))
         if trim := result.get("trim"):
             lines.append(f"Trimmed {trim[0]:g} s from the start and {trim[1]:g} s from the end before retiming.")
         if info := result.get("media"):

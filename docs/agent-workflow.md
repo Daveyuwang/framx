@@ -266,6 +266,7 @@ Give a new chat the saved second movie. Ask which title changed, whether the aud
 
 - `revision.base` and `revision.version` identify the previous file. The top-level `version` identifies the current movie.
 - `edits` lists each clip, title, sound and setting that was added, removed, moved or changed, with its old and new value. `edit_video` returns the same list for a plan and an export, so check there that nothing else changed. `changes` lists measured differences in the exported picture, timing and mix. Both lists show up to 12 entries. Check their totals. For a full report or a different pair, use [diff-video](tools.md#compare-two-deliveries).
+- `hand_edits` lists what the user changed in the app after the movie was delivered. If you write out a new timeline for the same movie, `edit_video` lists the changes from the app that it would undo and returns `needs_review`. A `dry_run` lists them before the export. Pass that movie as `video` to keep them.
 - `first_review` includes context around the change. `coverage` describes what the measurements can miss. If `available` is false, inspect the current files again. A missing previous movie does not by itself block continuing the new edit.
 - In the editor open [Compare versions](README.md#compare-saved-versions) to view paired frames. The comparison belongs to that pair of delivered files. Saving over a movie creates a different version.
 
@@ -341,7 +342,7 @@ In the default check, framx reads each written subtitle from the encoded picture
 | `planned` | Only the plan ran. |
 | `decoded` | Streams decoded and frame count matched. Speech and visual composition still need review. |
 | `ready` | Full local checks found no open issues. Inspect the film against the brief and review any accepted findings. |
-| `needs_review` | Inspect findings, check errors, clipping or comparison rules. An output may already exist. |
+| `needs_review` | Inspect findings, check errors, clipping, comparison rules or changes from the app that the new edit undoes. An output may already exist. |
 | `partial` or `error` | See `error`, completed files and pending sizes. Check `preview_errors` if requesting samples. |
 
 With `check=auto`, every export gets a media check. Supplied subtitle cues also get a reading check at their midpoints in the exported frames and a sound check. This cannot establish that a translation is correct. Speech edits, mixes and effects get a sound check for clipping and long silences. The result also lists what the render found, such as a word cut at an edge of an indexed recording, music that stops between bars or a person cut by a camera move. Multiple sizes default to media checks with separate mix comparisons.

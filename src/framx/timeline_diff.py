@@ -33,6 +33,30 @@ def changes(before: dict, after: dict) -> list[dict]:
     return [*video, *overlays, *audio, *_fields(old, new, was, now, ""), *words, *subtitles]
 
 
+def undone(before: dict, after: dict, now: dict) -> list[dict]:
+    """The changes from `before` to `after` that `now` lost, because it still has what was there before."""
+    def lost(x, y):  # x is a change, y a difference between now and after
+        match x.get("action"):
+            case "removed":  # numbered in the edit it was in, so compare what it is
+                return y.get("action") == "removed" and x["item"] == y["item"]
+            case "added":  # another item in its place, or other words, are not what was added
+                return y["path"] == x["path"] and y.get("action") != "moved" or y["path"].startswith(
+                    (x["path"] + "/text", x["path"] + "/title"))
+            case "moved":
+                return y.get("action") == "moved" and x["path"] == y["path"]
+        return "action" not in y and x["path"] == y["path"] and near(x["before"], y["before"])
+
+    missing = changes(now, after)
+    return [x for x in changes(before, after) if any(lost(x, y) for y in missing)]
+
+
+def shared(before: dict, after: dict) -> float:
+    """How far two normalized timelines show the same footage at the same times, from 0 to 1."""
+    old, new = before["video"], after["video"]
+    pairs, _ = _match("video", old, new)
+    return sum(_likeness("video", old[i], new[j]) for i, j in pairs.items()) / max(len(old), len(new))
+
+
 def as_text(rows: list[dict]) -> list[str]:
     """One line for each clip, title, sound or setting."""
     def say(v, quoted=True):
