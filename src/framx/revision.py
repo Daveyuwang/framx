@@ -81,23 +81,23 @@ def _decode(info, folder, cancel, seen=None):
     picture_args = args.copy()
     if info["audio"]:
         args += ["-map", "0:a:0", "-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "2", "-f", "f32le", str(sound)]
-    # FFmpeg can interleave its audio stream header with a showinfo row. Only if the
-    # decode succeeded but its metadata is incomplete, re-read the picture by itself.
-    # Never infer missing times or discard a frame to make the counts agree.
+    # FFmpeg can write a stream's header from another thread in the middle of these lines. A line that starts then has no
+    # name in front. A row that breaks is lost, so when the decode succeeded and its metadata is incomplete, read the
+    # picture once more by itself. Never infer missing times or discard a frame to make the counts agree.
     stride = WIDTH * HEIGHT * 3
     count, complete = None, False
     for command in (args, [*picture_args, "-y"]):
         r = media.capture(command, cancel=cancel)
         log = r.stderr.decode(errors="replace")
-        clocks = re.findall(r"showinfo@detail @ [^\]]+\] config in time_base: (\d+/\d+), frame_rate: (\d+/\d+)", log)
-        rows = re.findall(r"showinfo@detail @ [^\]]+\] n:\s*(\d+) pts:\s*(-?\d+) pts_time:\S+\s+duration:\s*(\d+) .*? stdev:\[([\d.]+)\]", log)
+        clocks = re.findall(r"config in time_base: (\d+/\d+), frame_rate: (\d+/\d+)", log)
+        rows = re.findall(r"n:\s*(\d+) pts:\s*(-?\d+) pts_time:\S+\s+duration:\s*(\d+) .*? stdev:\[([\d.]+)\]", log)
         checksums = re.findall(r"^0,(?:\s*-?\d+,){4} (0x[0-9a-f]+)", sums.read_text() if sums.exists() else "", re.M)
         size = rgb.stat().st_size if rgb.exists() else 0
         if r.returncode or not size or size % stride or count is not None and size != count * stride:
             break
         count = size // stride
         complete = len(clocks) == 1 and len(rows) == len(checksums) == count and all(int(row[0]) == i for i, row in enumerate(rows))
-        if complete or not info["audio"]:
+        if complete:
             break
     if not complete:
         raise ValueError(f"Could not decode a complete picture timeline for {info['path']}. {log[-300:]}")

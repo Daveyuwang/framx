@@ -2089,7 +2089,7 @@ def scan(video: Path, size: tuple[int, int], keep: np.ndarray, picks=(), cancel=
         detail = "\n".join(x for x in log.splitlines() if "showinfo" not in x).strip()[-300:]
         raise RuntimeError(f"ffmpeg could not decode the picture of {video.name} to check it: {detail}")
     a = np.array(stats)
-    times = [float(x) for x in re.findall(r"Parsed_showinfo.*? pts_time:\s*(-?[0-9.]+)", log)]
+    times = [float(x) for x in re.findall(r"n:\s*\d+ pts:\s*\S+ pts_time:\s*(-?[0-9.]+)", log)]
     if len(times) != len(a):  # a frame without a time: count them at the probed rate
         times = list(np.arange(len(a)) / (p["fps"] or 30))
     return {"times": np.array(times), "luma": a[:, 0], "black": a[:, 1], "white": a[:, 2], "cb": a[:, 3], "cr": a[:, 4],

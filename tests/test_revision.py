@@ -1,5 +1,6 @@
 """Compare independently encoded deliveries. No index, agent, cloud model or render record."""
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -68,6 +69,23 @@ class TestRevision(IsolatedTestCase):
         self.assertFalse(result["alignment"])
         self.assertEqual(result["candidate"]["fps"], "30000/1001")
 
+    def test_a_header_from_another_thread_can_run_into_the_log(self):
+        source = self.movie("silent", "color", audio_filter=None)
+        capture, info = media.capture, revision.inspect(source)
+        original = revision._decode(dict(info), self.root / "expected", None)
+        for name, found, written, reads in (("clock", rb"\[showinfo@detail @ [^]]+\] config in", rb"  Stream #1:0: Video: rawvideo, 30 fps, config in", 1),
+                                            ("row", rb" duration:", rb" encoder : Lavf\n duration:", 2)):
+            def mixed(args, **kwargs):
+                result = capture(args, **kwargs)
+                if "-y" not in args:
+                    result.stderr = re.sub(found, written, result.stderr, count=1)
+                return result
+
+            with self.subTest(name), patch.object(media, "capture", side_effect=mixed) as read:
+                again = revision._decode(dict(info), self.root / name, None)
+                self.assertEqual(read.call_count, reads)
+                np.testing.assert_array_equal(original.times, again.times)
+
     def test_interleaved_audio_header_requires_an_independent_complete_picture_clock(self):
         source = self.movie("still", "color")
         capture = media.capture
@@ -77,7 +95,7 @@ class TestRevision(IsolatedTestCase):
         def interleaved(args, **kwargs):
             result = capture(args, **kwargs)
             if "0:a:0" in args or also_break_second_read:
-                result.stderr = result.stderr.replace(b"] n:", b"] encoder : n:", 1)
+                result.stderr = result.stderr.replace(b" duration:", b" encoder : Lavf\n duration:", 1)
             return result
 
         also_break_second_read = False
