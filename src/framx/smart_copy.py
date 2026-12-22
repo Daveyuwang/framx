@@ -134,6 +134,11 @@ def retain(base, movie, n, ranges, cancel):
     keep = [[a, b] for a, b in ((0, start), (stop, n["frames"])) if a < b]
     if not keep or start >= stop:
         return []
+    # A recording that names its colours differently cannot share a stream with the new pictures.
+    named = [re.search(r"Video: .*?, (yuv\w+(?:\([^)]*\))?)", media.capture(
+        [media.ffmpeg(), "-hide_banner", "-i", str(path)], cancel=cancel, text=True).stderr)[1] for path in (base, movie)]
+    if named[0] != named[1]:
+        return []
     fps = timeline.rate(n)
     segments = [(0, start, base), (start, stop, movie), (stop, n["frames"], base)]
     try:

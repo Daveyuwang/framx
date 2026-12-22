@@ -1,0 +1,104 @@
+"""One colour stays the same through every way framx draws a picture."""
+import io
+import subprocess
+import unittest
+
+import numpy as np
+from PIL import Image
+
+from framx import kinetic, media, render, timeline
+from tests.helpers import SessionTestCase
+
+RED = (192, 32, 32)
+HEX = "#C02020"
+ASS = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1280
+PlayResY: 720
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: P,Arial,80,&H002020C0,&H002020C0,&H002020C0,&H002020C0,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:09.00,P,,0,0,0,,{\\pos(400,100)\\p1}m 0 0 l 400 0 400 300 0 300{\\p0}
+"""
+
+
+class TestColours(SessionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.png = self.root / "red.png"
+        Image.new("RGB", (64, 64), RED).save(self.png)
+
+    def video(self, name, size, matrix, names=True):
+        """A red recording coded with this matrix, which its file may leave out."""
+        path = self.root / f"{name}.mp4"
+        said = (matrix, "bt709", "tv") if names else ("unknown",) * 3
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"color=c=0xC02020:s={size}:r=30:d=0.5,format=rgb24",
+                        "-vf", f"scale=out_color_matrix={matrix}:out_range=tv,format=yuv420p,setparams=colorspace={said[0]}:"
+                        f"color_primaries={said[1]}:color_trc={said[1]}:range={said[2]}", "-crf", "5", str(path)], check=True)
+        return {"source": str(path), "in": 0, "out": .5}
+
+    def shown(self, movie, *points):
+        """The colour at (frame, x, y), by the matrix the file names."""
+        info = media.probe(movie)
+        w, h = info["width"], info["height"]
+        raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(movie), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+        return [tuple(map(int, frames[f, int(y * h), int(x * w)])) for f, x, y in points]
+
+    def assertRed(self, colour, within=3):
+        self.assertLessEqual(max(abs(int(a) - b) for a, b in zip(colour, RED)), within, colour)
+
+    def render(self, name, video, **more):
+        out = self.root / name
+        render.render_timeline({"size": "1280x720", "fps": 30, "captions": False, "video": video, **more}, out)
+        return out
+
+    def test_footage_cards_pictures_and_lettering_show_one_red(self):
+        script = self.root / "red.ass"
+        shots = [self.video("hd", "1280x720", "bt709"), self.video("unnamed", "1280x720", "bt709", names=False),
+                 self.video("sd", "640x480", "smpte170m"), self.video("old", "640x480", "smpte170m", names=False),
+                 {"title": ["End"], "background": HEX, "duration": .5}, {"image": str(self.png), "duration": .5}]
+        self.assertEqual([media.probe(c["source"])["matrix"] for c in shots[:4]], ["bt709", "bt709", "smpte170m", "smpte170m"])
+        logo = {"image": str(self.png), "start": 0, "end": 3, "box": [.02, .05, .2, .3]}
+        for name, text in (("own", ASS), ("named", ASS.replace("PlayResX", "YCbCr Matrix: TV.709\nPlayResX"))):
+            script.write_text(text)
+            out = self.render(f"{name}.mp4", shots, overlays=[logo], caption_file=str(script))
+            line = subprocess.run([media.ffmpeg(), "-hide_banner", "-i", str(out)], capture_output=True, text=True).stderr
+            self.assertIn("yuv420p(tv, bt709, progressive)", line)
+            for k in range(6):
+                for colour in self.shown(out, *((15 * k + 7, x, y) for x, y in ((.5, .95), (.1, .15), (.45, .3)))):
+                    with self.subTest(script=name, shot=k):
+                        self.assertRed(colour)
+
+    def test_a_range_of_mixed_footage_looks_like_the_whole_cut(self):
+        fade = {"transition": {"type": "fade", "duration": .2}}
+        video = [self.video("sd", "640x480", "smpte170m"), {**self.video("hd", "1280x720", "bt709"), **fade},
+                 self.video("unnamed", "1280x720", "bt709", names=False)]
+        whole = self.render("whole.mov", video)
+        frames = timeline.normalize({"size": "1280x720", "fps": 30, "video": video})["frames"]
+        part = self.root / "part.mov"
+        render.render_timeline({"size": "1280x720", "fps": 30, "captions": False, "video": video}, part, preview_frames=(frames - 10, frames))
+        self.assertRed(self.shown(whole, (frames - 5, .5, .5))[0])
+        self.assertRed(self.shown(part, (5, .5, .5))[0])
+
+    def test_stills_and_motion_titles_keep_the_red(self):
+        for name, args in {"hd": ("1280x720", "bt709"), "unnamed": ("1280x720", "bt709", False), "sd": ("640x480", "smpte170m")}.items():
+            path = self.video(name, *args)["source"]
+            for picture in (media.frames(path, [.1])[0][1], media.sheet(path, [(.1, "a")]), media.sheet(path, [(.1, "a"), (.2, "b")])):
+                with self.subTest(source=name), Image.open(io.BytesIO(picture)) as im:  # a JPEG reader always assumes BT.601
+                    self.assertRed(im.convert("RGB").getpixel((im.width // 8, im.height - 9)), 6)
+            self.assertRed(media.output_frame(path, 3, 30, 64, 36, None)[30, 32])
+        clip = timeline.normalize({"size": "320x180", "video": [{"title": ["Red"], "motion": {"style": "orbit"}, "background": HEX, "duration": 1}]})["video"][0]
+        for output in ("preview", "project"):
+            out = self.root / f"{output}.mov"
+            kinetic.draw_clip(clip, (320, 180), 30, out, 2, output=output)
+            with self.subTest(output=output):
+                self.assertRed(self.shown(out, (1, .98, .98))[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

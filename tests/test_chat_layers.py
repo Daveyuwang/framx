@@ -203,7 +203,7 @@ class TestChatLayers(IsolatedTestCase):
         from framx import sound
         raw = self.root.resolve() / "raw.mp4"
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=9", "-f", "lavfi",
-                        "-i", "aevalsrc=0.3*sin(2*PI*(200+60*t)*t):s=48000:d=9", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30",
+                        "-i", "aevalsrc=0.3*sin(2*PI*(200+60*t)*t):s=48000:d=9", "-vf", media.bt709(), "-c:v", "libx264", "-g", "30",
                         "-c:a", "aac", str(raw)], check=True)
         saved = self.root / "saved.mp4"
         headless.edit_video(saved, video=raw, cuts=[[0, 4], [5, 9]], add_text={"text": "Harbour", "end": 3}, sidecars="none", check="media")

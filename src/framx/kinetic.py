@@ -382,8 +382,8 @@ def draw_clip(clip, size, fps, target, count, cancel=None, *, output="compositor
     duration = float((clip["frames"]+offset)/fps)
     codec = {
         "compositor": ["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "0"],
-        "preview": ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-crf", "17"],
-        "project": ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"],
+        "preview": ["-vf", media.bt709(), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17"],
+        "project": ["-vf", media.bt709("yuv422p10le"), "-c:v", "prores_ks", "-profile:v", "3"],
     }[output]
     cmd = [media.ffmpeg(), "-v", "error", "-nostdin", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{size[0]}x{size[1]}", "-framerate", str(fps), "-i", "pipe:0", "-an",

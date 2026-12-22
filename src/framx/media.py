@@ -148,7 +148,8 @@ def _revision(path):
 def probe(path, *, cancel=None) -> dict:
     """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, whether
     there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
-    colours as "matrix/primaries/transfer" under "hdr" (None for SDR)."""
+    colours as "matrix/primaries/transfer" under "hdr" (None for SDR). A picture not in RGB has a "matrix": how its
+    colours are coded or, where the file does not say, what players assume."""
     check_cancel(cancel)
     p = Path(path).expanduser().resolve()
     exe = ffmpeg()
@@ -199,6 +200,10 @@ def _inspect(path, exe, cancel):
             r", (?:rgba|bgra|argb|abgr|yuva|gbrap|ya|ayuv|vuya|uyva|pal8)\w*\b", codec[0]))
     hdr = re.search(r"\((?:(?:tv|pc), )?([\w-]+)/([\w-]+)/(arib-std-b67|smpte2084)\b", codec[0]) if codec else None
     info["hdr"] = f"{hdr[1].replace('unknown', 'bt2020nc')}/{hdr[2].replace('unknown', 'bt2020')}/{hdr[3]}" if hdr else None
+    if v and (yuv := re.search(r", (?:yuv|nv\d|p\d{3}|uyvy|yuyv)\w*(?:\(([^)]*))?", codec[0])):
+        said = re.search(r"(?:^|, )((?:bt|smpte|fcc|ycgco|chroma|ictcp)[\w-]*)", yuv[1] or "")
+        info["matrix"] = (said[1] if said else "bt2020nc" if hdr else
+                          "bt709" if int(v[1]) >= 1280 or int(v[2]) > 576 else "smpte170m")
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)
     picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
     info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
@@ -228,12 +233,18 @@ def _preroll(path, second, revision):
     return 0
 
 
+def named(info) -> str:
+    """The filter, after a comma, that tells FFmpeg how a video's colours are coded (probe's "matrix"). Without a name
+    in the stream itself, it would take HD for BT.601."""
+    return f",setparams=colorspace={info['matrix']}" if info.get("matrix") else ""
+
+
 def _picture_clock(path, at, info, near=None):
     path = str(path)
     second = int(near if near is not None else at)
     seek = _preroll(path, second, _revision(Path(path))) if second > 0 else 0
     args = (["-ss", str(seek), "-noaccurate_seek"] if seek else []) + video_input(path, info or {})
-    return args, f"PTS-round(({at - seek:.9f})/TB)"
+    return args, f"PTS-round(({at - seek:.9f})/TB)", named(probe(path))
 
 
 def picture_input(path, at, info=None, *, near=None, speed=1):
@@ -242,9 +253,9 @@ def picture_input(path, at, info=None, *, near=None, speed=1):
     Retain preroll at zero until fps selects the last such picture. A preview can seek later, keeping
     timestamps relative to the same in point as the full cut.
     """
-    args, pts = _picture_clock(path, at, info, near)
+    args, pts, colours = _picture_clock(path, at, info, near)
     scale = f"/{speed:g}" if speed != 1 else ""
-    return args, f"setpts='max(0,{pts}){scale}'"
+    return args, f"setpts='max(0,{pts}){scale}'{colours}"
 
 
 def sampled_pictures(path, start, duration, rate, info=None):
@@ -259,8 +270,8 @@ def held_frame(path, at, info=None, *, max_tail=None):
         args, clock = picture_input(path, at, info)
         clock += ",tpad=stop_mode=clone:stop=1"
     else:
-        args, pts = _picture_clock(path, at, info)
-        clock = f"tpad=stop_mode=clone:stop_duration={max_tail:g},setpts={pts}"
+        args, pts, colours = _picture_clock(path, at, info)
+        clock = f"tpad=stop_mode=clone:stop_duration={max_tail:g},setpts={pts}{colours}"
     return args, f"{clock},fps=1:start_time=0:round=up:eof_action=pass,trim=end_frame=1"
 
 
@@ -281,6 +292,15 @@ def _filtered_size(path: str, revision, at: float, filters: str) -> tuple[int, i
         raise ValueError(f"filters {filters!r}: ffmpeg could not run them on {Path(path).name}: "
                          + r.stderr.decode("utf-8", errors="replace").strip()[-300:])
     return int(m[1]), int(m[2])
+
+
+def bt709(pixels="yuv420p") -> str:
+    """The filters that give a picture the colours of every framx render, BT.709 at video levels, and name them, so
+    that all players show the same."""
+    return f"format={pixels}:color_spaces=bt709:color_ranges=tv,setparams=color_primaries=bt709:color_trc=bt709"
+
+
+JPEG = "format=yuvj444p|yuvj422p|yuvj420p:color_spaces=bt470bg"  # every reader takes a JPEG for BT.601
 
 
 def sdr(hdr: str | None, *, alpha: bool = False, rgb: bool = False) -> str:
@@ -386,7 +406,7 @@ def output_frame(path, frame, fps, width, height, hdr, *, gray=False, cancel=Non
     from fractions import Fraction
     rate = Fraction(fps)
     start = max(0, float((frame-2) / rate))
-    filters = f"select='eq(round(t*{rate}),{frame})',scale={width}:{height}" + sdr(hdr)
+    filters = f"select='eq(round(t*{rate}),{frame})'{named(probe(path))},scale={width}:{height}" + sdr(hdr)
     r = capture([ffmpeg(), "-v", "error", "-nostdin", "-copyts", "-ss", f"{start:.9f}",
                  "-t", f"{float(5 / rate):.9f}", "-i", str(path), "-map", "0:V:0", "-frames:v", "1",
                  "-vf", filters, "-pix_fmt", "gray" if gray else "rgb24", "-f", "rawvideo", "-"], cancel=cancel)
@@ -436,7 +456,7 @@ def frames(path, times: list[float], width: int = 640, grid: bool | str = False,
     for t in times:
         args, hold = held_frame(p, t, info)
         r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1",
-                     "-vf", f"{hold},{size}{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
+                     "-vf", f"{hold},{size}{sdr(info['hdr'])}{lines},{JPEG}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
                     cancel=cancel)
         if r.returncode or not r.stdout:
             raise RuntimeError(f"ffmpeg could not read the picture at {t:.2f} s: {r.stderr.decode(errors='replace')[-300:]}")
@@ -486,8 +506,9 @@ def grid(cells: list[tuple[str, float, str]], cols=3, cancel=None, *, row_height
     if len(cells) > 1:
         stride = h+28 if row_height else h
         layout = "|".join(f"{(i % cols) * w}_{(i // cols) * stride}" for i in range(len(cells)))
-        parts.append("".join(f"[t{i}]" for i in range(len(cells))) + f"xstack=inputs={len(cells)}:layout={layout}:fill=black[o]")
-    r = capture(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(cells) > 1 else "[t0]", "-frames:v", "1",
+        parts.append("".join(f"[t{i}]" for i in range(len(cells))) + f"xstack=inputs={len(cells)}:layout={layout}:fill=black[t]")
+    parts.append(f"[{'t' if len(cells) > 1 else 't0'}]{JPEG}[o]")
+    r = capture(args + ["-filter_complex", ";".join(parts), "-map", "[o]", "-frames:v", "1",
                         "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], cancel=cancel)
     if not r.returncode and r.stdout:
         return r.stdout

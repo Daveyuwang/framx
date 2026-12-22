@@ -23,9 +23,10 @@ import numpy as np
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .checks import finding
 from .edit import cache_dir
-from .media import ffmpeg, filtered_size, font as font_widths, held_frame, picture_input, probe, sdr, video_input
+from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, picture_input, probe, sdr, video_input
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
+RGB = "YCbCr Matrix: None"  # the .ass header that keeps colours as written, not shifted as for old SD video
 
 
 def record_path(output) -> Path:
@@ -476,7 +477,7 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}{ass_text(o['text'])}")
     if not events:
         return None
-    return "\n".join(["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",
+    return "\n".join(["[Script Info]", "ScriptType: v4.00+", RGB, f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",
                       "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
                       ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
                        "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
@@ -965,7 +966,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             else:
                 ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", c["image"]])
         else:
-            ins.extend(["-f", "lavfi", "-t", sec(c["frames"] + 2), "-i", f"color=c=0x{c['color'].lstrip('#')[:6]}:s={w}x{h}:r={rate}"])
+            # one frame, converted from RGB for its exact colour, then repeated
+            ins.extend(["-f", "lavfi", "-t", sec(c["frames"] + 2), "-i",
+                        f"color=c=0x{c['color'].lstrip('#')[:6]}:s={w}x{h}:r={rate},trim=end_frame=1,format=gbrp,{bt709()},loop=-1:1"])
         return f"[{k}:v:0]"
 
     def cropped(fx, fy, cw: int, ch: int, k: float = 1.0) -> str:
@@ -1157,7 +1160,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         if c["filters"]:
             # Keep the cut on its frame. Hold the last filtered picture, or show black if the filter emitted none.
             tail += [f"fps={rate}", "tpad=stop_mode=clone:stop=-1", f"tpad=stop={frames}", f"trim=end_frame={frames}", "setpts=N"]
-        parts.append(f"{label}{','.join(tail + ['setsar=1', 'format=yuv420p', clock])}[{tag}]")
+        parts.append(f"{label}{','.join(tail + ['setsar=1', bt709(), clock])}[{tag}]")
         labels.append(tag)
 
     groups = []  # runs of clips joined by straight cuts; a transition starts a new run
@@ -1266,6 +1269,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
+            relative = "null" + named(probe(o["path"], cancel=cancel))
         else:
             args, relative = picture_input(o["path"], o["in"], o, speed=1 if loop else speed)
             ins.extend(args)
@@ -1276,10 +1280,10 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         elif loop:
             # Buffer only the visible pass. Repeating preroll would bring pictures before the in point back
             # into later passes. Fit whole frames to the pass duration before applying playback speed.
-            one_pass = []
+            one_pass = [relative]
             if o["in"]:
                 length, pace = timeline.loop_pass(probe(o["path"], cancel=cancel), o["in"])
-                one_pass = [relative, f"fps={pace}:start_time=0", "tpad=stop_mode=clone:stop=-1",
+                one_pass += [f"fps={pace}:start_time=0", "tpad=stop_mode=clone:stop=-1",
                             f"trim=end_frame={length}", f"loop=loop=-1:size={length}", "settb=AVTB"]
             f = [*one_pass, *([f"setpts=(PTS-STARTPTS)/{speed:g}"] if speed != 1 else []),
                  *f, f"trim=end_frame={math.ceil(dur * fps)}"]
@@ -1947,7 +1951,8 @@ def picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=None, p
     if text:
         (Path(tmp) / "text.ass").write_text(text)
     if n.get("caption_file"):
-        (Path(tmp) / "own.ass").write_bytes(Path(n["caption_file"]["path"]).read_bytes())
+        own = Path(n["caption_file"]["path"]).read_text(encoding="utf-8-sig")
+        (Path(tmp) / "own.ass").write_text(own if "ycbcr matrix:" in own.lower() else f"{own}\n[Script Info]\n{RGB}\n")
     post = [] if above else words
     if n["fade_in"]:
         post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
@@ -1962,16 +1967,16 @@ def picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=None, p
         post += [f"trim=start_frame={first - origin}:end_frame={end - origin}", "setpts=PTS-STARTPTS"]
     else:
         post.append(f"trim=end_frame={end}")
-    filters += f";[vout]{','.join(post + ['format=yuv420p'])}[outv]"
+    filters += f";[vout]{','.join(post + [bt709()])}[outv]"
     return ins, filters
 
 
-def _patch_titles(filters, source, n, regions):
+def _patch_titles(filters, source, n, regions, colours):
     """Restore old text and draw new text from the clean graph over the verified first cut."""
     w, h = n["size"]
     fps = float(timeline.rate(n))
     # Decode the old movie once. Each patch comes from the same, fully composited new picture.
-    graph = [filters, "[outv]split=2[oldbox][newbox]", f"[{source}:V:0]setpts=PTS-STARTPTS[base0]"]
+    graph = [filters, "[outv]split=2[oldbox][newbox]", f"[{source}:V:0]setpts=PTS-STARTPTS{colours},{bt709()}[base0]"]
     for i, (label, region) in enumerate(zip(("oldbox", "newbox"), regions, strict=True)):
         x, y, width, height, start, end = region
         # Expand the measured region by two pixels, rounding out to 4:2:0 chroma boundaries.
@@ -2070,7 +2075,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             prior, stats = copy_mix
             sounds = [*skip, "-i", str(prior)]
             if title_regions:
-                filters = _patch_titles(filters, k, n, title_regions)
+                filters = _patch_titles(filters, k, n, title_regions, named(probe(prior)))
         elif preview_frames:
             mixfile, voicefile, method = preview or sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
             stats = {"mix": method}

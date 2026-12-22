@@ -15,7 +15,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import edit, kinetic, records, render, sequence, sound, timeline
-from .media import ffmpeg, held_frame, probe, rate, sdr
+from .media import bt709, ffmpeg, held_frame, probe, rate, sdr
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
 ROLES = {"music": "music", "voice": "dialogue", "effect": "effects"}
@@ -380,8 +380,8 @@ def _project(out, rec, folder, *, draft=False):
             with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
                 movie = Path(tmp) / "sequence.mov"
                 r = subprocess.run([ffmpeg(), "-v", "error", "-xerror", "-y", *sequence.inputs(seq), "-frames:v",
-                                    str(seq["count"]), "-c:v", "prores_ks", "-profile:v", "4444", "-alpha_bits", "16",
-                                    "-pix_fmt", "yuva444p10le", "-progress", "pipe:1", str(movie)],
+                                    str(seq["count"]), "-vf", bt709("yuva444p10le"), "-c:v", "prores_ks", "-profile:v", "4444",
+                                    "-alpha_bits", "16", "-progress", "pipe:1", str(movie)],
                                    capture_output=True, text=True, check=True)
                 if f"frame={seq['count']}" not in r.stdout.splitlines():
                     raise ValueError(f"export did not encode all frames of {seq['pattern']}")

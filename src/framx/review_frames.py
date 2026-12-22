@@ -154,14 +154,14 @@ def pick(n, limit=12, *, changed=None, evidence=None):
 
 def _sample(path, frames, size, cancel):
     """Select on decoded frame number in one pass, even for fractional frame rates."""
-    return samples(["-i", str(path), "-map", "0:V:0"], frames, size, cancel)
+    return samples(["-i", str(path), "-map", "0:V:0"], frames, size, cancel, colours=media.named(media.probe(path)))
 
 
-def samples(inputs, frames, size, cancel, *, graph=None, cwd=None):
+def samples(inputs, frames, size, cancel, *, graph=None, cwd=None, colours=""):
     """Return the same RGB samples from a file or from the renderer before encoding."""
     select = "+".join(f"eq(n,{f})" for f in frames)
     w, h = size
-    resize = f"select='{select}',scale={w}:{h}:flags=area"
+    resize = f"select='{select}'{colours},scale={w}:{h}:flags=area"
     filters = (["-filter_complex", graph + f";[outv]{resize}[samples]", "-map", "[samples]"]
                if graph else ["-vf", resize])
     args = [media.ffmpeg(), "-v", "error", "-xerror", "-nostdin", *inputs, *filters,

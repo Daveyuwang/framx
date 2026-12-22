@@ -27,7 +27,7 @@ import numpy as np
 
 from . import __version__, cloud, feedback, phrasing
 from .edit import VERSION, cache_dir, index_dir, join
-from .media import SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr
+from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -460,7 +460,7 @@ def tag_shots(src: Path, shots: list[dict], hdr: str | None = None, cancel=None)
     with tempfile.TemporaryDirectory() as tmp:
         def grab(k: int):
             args, hold = held_frame(src, times[k])
-            capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1", "-vf", f"{hold},scale=640:-2{sdr(hdr)}",
+            capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1", "-vf", f"{hold},scale=640:-2{sdr(hdr)},{JPEG}",
                      "-q:v", "3", f"{tmp}/{k:05d}.jpg"], cancel=cancel)
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(grab, range(len(times))))

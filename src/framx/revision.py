@@ -64,7 +64,7 @@ def _decode(info, folder, cancel):
     patch = TOLERANCES["detail_patch"]
     detail = (f"crop=w='min(iw,{patch})':h='min(ih,{patch})',format=gray,"
               "convolution=0m='0 1 0 1 -4 1 0 1 0':0rdiv=1:0bias=128,showinfo@detail")
-    graph = (f"[0:V:0]showinfo{media.sdr(info['hdr'])},split[grid][native];"
+    graph = (f"[0:V:0]showinfo{media.named(info)}{media.sdr(info['hdr'])},split[grid][native];"
              f"[native]{detail},nullsink;[grid]{filters}[picture]")
     args = [media.ffmpeg(), "-hide_banner", "-nostats", "-nostdin", "-xerror", "-copyts", "-start_at_zero",
             *media.video_input(info["path"], info), "-filter_complex_threads", "1", "-filter_complex", graph,
