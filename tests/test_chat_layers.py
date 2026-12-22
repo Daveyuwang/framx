@@ -11,7 +11,7 @@ from mcp import Client
 import numpy as np
 from PIL import Image
 
-from framx import headless, media, render, review, server, smart_copy, timeline
+from framx import headless, media, render, review, server, timeline
 from tests.helpers import IsolatedTestCase, make_music, make_video
 
 
@@ -209,8 +209,9 @@ class TestChatLayers(IsolatedTestCase):
         headless.edit_video(saved, video=raw, cuts=[[0, 4], [5, 9]], add_text={"text": "Harbour", "end": 3}, sidecars="none", check="media")
 
         def pictures(path, a=0, b=None):
-            rows = smart_copy._decoded(path, None)[a:b]
-            return [row.rsplit(",", 1)[1] for row in rows]
+            rows = media.capture([media.ffmpeg(), "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "framemd5", "-"],
+                                 text=True, check=True).stdout.splitlines()
+            return [row.rsplit(",", 1)[1] for row in rows if not row.startswith("#")][a:b]
 
         for name, source in (("raw", raw), ("saved", saved)):
             out = self.root / f"{name} part.mp4"

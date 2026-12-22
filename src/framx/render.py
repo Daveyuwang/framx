@@ -2038,7 +2038,7 @@ def _encode_default(args, tmp, err_path, dur_us, report, cancel, file_limit):
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
             cancel: threading.Event | None = None, preview_frames=None, *,
             copy_picture=None, copy_mix=None, copy_from=None, title_regions=(), file_limit=None, edit_points=False,
-            size_reference=None) -> dict:
+            size_reference=None, silent=False) -> dict:
     out = Path(out).expanduser().resolve()
     report(0.05, "building timeline graph")
     if cancel and cancel.is_set():
@@ -2062,7 +2062,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             from . import smart_copy
             skip = smart_copy.seek(copy_from, timeline.rate(n))
         if copy_picture:
-            ins = [*skip, "-i", str(copy_picture)]
+            ins = copy_picture if isinstance(copy_picture, list) else [*skip, "-i", str(copy_picture)]
         else:
             ins, filters = picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=cancel, pcm=pcm)
         report(0.12, "mixing sound")
@@ -2076,6 +2076,8 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             sounds = [*skip, "-i", str(prior)]
             if title_regions:
                 filters = _patch_titles(filters, k, n, title_regions, named(probe(prior)))
+        elif silent:
+            sounds, stats = [], {}
         elif preview_frames:
             mixfile, voicefile, method = preview or sound.preview_pcm(n, Path(tmp), "voices" in waves, cancel=cancel)
             stats = {"mix": method}
@@ -2112,7 +2114,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             video_quality = ["-qp", "0"] if lossless else ["-crf", crf]
             if edit_points and not (lossless or copy_picture or draft):
                 from . import smart_copy
-                video_quality += smart_copy.encoder_options(n)
+                video_quality += smart_copy.encoder_options(n, first)
             audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
             codec = (["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:pools=4"]
                      if hevc else ["libx264"])
@@ -2122,7 +2124,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             audio = ["-c:a", "copy"] if copy_mix else [*audio_codec, "-ar", "48000"]
             graph_args = [ffmpeg(), "-nostdin", "-v", "error", *(["-xerror"] if sequences else []),
                           "-y", *ins, *sounds, *picture]
-            if not preview_frames and _no_soundtrack(n):
+            if silent or not preview_frames and _no_soundtrack(n):
                 mux = ["-an", "-movflags", "+faststart"]
                 stats = {**stats, "omitted": True}
             else:
@@ -2142,7 +2144,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
                               reference=size_reference)
             for seq in sequences:
                 sequence.check_current(seq)
-            if preview_frames:
+            if preview_frames and not silent:
                 try:
                     os.link(part, out)
                 except FileExistsError:
@@ -2387,7 +2389,7 @@ def _subtitle_range(lines, n, required):
     return None
 
 
-def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
+def frame_layout(n: dict, captioned: tuple[list, dict], paths=None) -> dict:
     """What decides a render's frames, kept in its record so the next render to that output can say which frames
     differ: a digest of what reaches every frame ("whole"), and each clip, overlay, fade and line of text as the output
     frames [a, b) it covers with a digest of what it draws there ("parts"). Sound counts as reaching every frame, since
@@ -2411,7 +2413,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     # An overlay-only script adds a header but draws nothing beyond the
     # timed events. Their individual digests already include their styles.
     shared_styles = bool(cues or n["subtitles"] or any(c["kind"] == "title" and not c.get("motion") for c in n["video"]))
-    whole = [__version__, "held-pictures", n["size"], n["fps"], n["filters"], n["caption_style"], mixed,
+    every = [__version__, "held-pictures", "bt709", n["size"], n["fps"], n["filters"], n["caption_style"],
              any(c["transition"] for c in n["video"]),  # any transition sends every frame through 4:4:4
              box,  # pictures are placed clear of it
              [line for line in head.splitlines() if not line.startswith("Style: T")] if shared_styles else [], own and [own, _stamp(own["path"])]]
@@ -2420,7 +2422,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     def explicit_blur(c):
         return not c.get("auto_surround") and (c.get("fit") == "blur" or c.get("background") == "blur")
 
-    parts = []
+    parts, shots = [], []
     for k, c in enumerate(n["video"]):
         base = _title_base(n["video"], k, fps) if c["kind"] == "title" and c["background"] == "blur" else {}
         files = [_stamp(p) for p in (c.get("source"), c.get("image"), c.get("background"), base.get("source"), base.get("image"))]
@@ -2432,6 +2434,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
         if explicit_blur(c):
             picture.append("defocus-v2")
         parts.append([c["start"], c["start"] + c["frames"], _digest(picture)])
+        shots.append([c["start"], c["start"] + c["frames"], picture])
     drawn = []
     for o in n["overlays"]:
         if o["kind"] != "text":  # text overlays are lines of the script
@@ -2448,17 +2451,21 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
             layer, s, e, style, *rest = line[10:].split(",", 9)
             lines.append([layer, *_shown(s, e, fps), "\\pos(" in rest[-1],
                           [layer, s, e, styles[style] if style.startswith("T") else style, rest]])
-    for k, (layer, a, b, placed, key) in enumerate(lines):  # a line at a position: over the earlier ones it overlaps
-        if placed:
-            parts.append([a, b, _digest([key, [x[4] for x in lines[:k] if x[0] == layer and x[1] < b and a < x[2]]])])
+    placed = []
+    for k, line in enumerate(lines):  # a line at a position: over the earlier ones it overlaps
+        layer, a, b, fixed, key = line
+        if fixed:
+            placed.append((line, [x for x in lines[:k] if x[0] == layer and x[1] < b and a < x[2]]))
+            parts.append([a, b, _digest([key, [x[4] for x in placed[-1][1]]])])
     runs = []  # lines without a position, by layer and start (ties in script order), grouped while they overlap
-    for layer, a, b, _, key in sorted((x for x in lines if not x[3]), key=lambda x: (x[0], x[1])):
+    for line in sorted((x for x in lines if not x[3]), key=lambda x: (x[0], x[1])):
+        layer, a, b, *_ = line
         if runs and runs[-1][0] == layer and a < runs[-1][2]:
             runs[-1][2] = max(runs[-1][2], b)
-            runs[-1][3].append(key)
+            runs[-1][3].append(line)
         else:
-            runs.append([layer, a, b, [key]])
-    parts += [[a, b, _digest(keys)] for _, a, b, keys in runs]
+            runs.append([layer, a, b, [line]])
+    parts += [[a, b, _digest([line[4] for line in together])] for _, a, b, together in runs]
     # Reusing encoded streams needs stronger evidence than the changed-frame estimate.
     common = [__version__, n["fps"], n["frames"], _stamp(ffmpeg())]
     streams = {}
@@ -2479,7 +2486,11 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
             picture.append(n["codec"])
         streams["picture"] = _digest([common, files, picture, n["size"], n["fade_in"], n["fade_out"],
                                       head, events, box])
-    return {"whole": _digest(whole), "parts": parts, "streams": streams}
+    reuse = None
+    if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"])):
+        from . import partial
+        reuse = partial.pieces(n, [every, _stamp(ffmpeg()), n.get("codec")], shots, placed, runs, paths or {})
+    return {"whole": _digest([every, mixed]), "parts": parts, "streams": streams, "reuse": reuse}
 
 
 def _movie_hash(path):
@@ -3074,7 +3085,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
     feedback._write(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
-    layout = frame_layout(n, captioned)
+    layout = frame_layout(n, captioned, paths)
+    if file_limit:
+        layout["reuse"] = None  # an export squeezed into a size is no source of frames for one that is not
     if shots := records.status(n, prev=prev, check_prev_identity=dry_run):
         result["shots"] = shots
     if prev and prev.get("layout"):  # the last render to this file, by a framx that keeps its layout
@@ -3161,11 +3174,23 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             elif excerpt["sound"] and probe(source)["audio"]:
                 source_mix = sound.copied(source, *span, cancel=cancel)
             result["copied_span"] = span
-        stats = _encode(n, out, captioned, draft, report=report, cancel=cancel,
-                        copy_picture=source if reused == "picture" else packet_source[0] if packet_source else None,
-                        copy_mix=(source, baseline["sound"]) if same_mix else source_mix, copy_from=copy_from,
-                        title_regions=title_regions, file_limit=file_limit, edit_points=edit_points,
-                        size_reference=size_reference)
+        copy_picture = source if reused == "picture" else packet_source[0] if packet_source else None
+        copy_mix = (source, baseline["sound"]) if same_mix else source_mix
+        some = None
+        if (not (copy_picture or draft or file_limit or title_regions or n.get("codec")) and out.suffix.lower() == ".mp4"
+                and baseline and not (baseline.get("outside") or baseline.get("patched_title"))
+                and Path(source).is_file() and baseline.get("movie_hash") == _movie_hash(source)):
+            from . import partial
+            write = functools.partial(_encode, n, captioned=captioned, draft=False, cancel=cancel, edit_points=edit_points)
+            some = partial.encode(n, layout, baseline, source, out, write, sound=copy_mix, report=report, cancel=cancel)
+        if some:
+            stats, copied, result["encoded"] = some
+            if copied:
+                result.update(copied_ranges=copied, copied_frames=max(copied, key=lambda span: span[1] - span[0]))
+        else:
+            stats = _encode(n, out, captioned, draft, report=report, cancel=cancel, copy_picture=copy_picture,
+                            copy_mix=copy_mix, copy_from=copy_from, title_regions=title_regions, file_limit=file_limit,
+                            edit_points=edit_points, size_reference=size_reference)
     if packet_source or (require_copy and reused == "picture"):
         from . import smart_copy
         expected = packet_source[1] if packet_source else smart_copy.packets(source, n, cancel)
@@ -3179,14 +3204,6 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     elif edit_points and not packet_source:
         from . import smart_copy
         result["title_edit_points"] = smart_copy.boundaries(n)
-    if (edit_points and reuse_from and same_mix and baseline.get("layout")
-            and baseline["timeline"]["frames"] == n["frames"] and baseline["timeline"]["fps"] == n["fps"]
-            and baseline["timeline"]["size"] == n["size"] and baseline["timeline"]["overlays"] != n["overlays"]):
-        from . import smart_copy
-        ranges = changed_ranges(baseline, layout, n["frames"], timeline_now=n)
-        if retained := smart_copy.retain(source, out, n, ranges, cancel):
-            result["copied_ranges"] = retained
-            result["copied_frames"] = max(retained, key=lambda span: span[1] - span[0])
     srt = edit.srt(lines)
     if lines:
         result["srt"] = str(out.with_suffix(".srt"))
@@ -3284,6 +3301,8 @@ def report(r: dict) -> str:
                  + (" (draft quality)" if r["draft"] else ""), r["described"]]
         if r.get("reused"):
             lines.append(f"Copied the unchanged {r['reused']} stream without re-encoding.")
+        if r.get("encoded"):
+            lines.append(f"Encoded {r['encoded']} of {n['frames']} frames. The others are copied from the earlier version.")
         simple = timeline.cuts_of(n)
         if simple:
             f = timeline.rate(n)

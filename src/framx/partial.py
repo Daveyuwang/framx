@@ -1,0 +1,210 @@
+"""Encode only the frames an edit changes. Copy the others from the movie it started from.
+
+A frame shows the shots, pictures and lines that cover it, each at some distance from its start. Where all of that matches
+the earlier movie, its encoded frame is used again, also after a cut has moved it. A copy starts and ends on a keyframe.
+"""
+from bisect import bisect_left, bisect_right
+from fractions import Fraction
+from itertools import pairwise
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+
+from . import media, smart_copy, timeline
+from .render import _digest, _stamp, picture_window
+
+SHORTEST = 1  # s. Copying less than this takes about as long as encoding it
+FEW = 8  # frames. A shorter stretch has no room for x264's usual frame order, and its neighbours' times would drift
+SOUND = {"mute", "gain", "j_cut", "l_cut"}
+# All an ordinary shot sets. Each of its moments looks the same however long it plays. A zoom, for one, does not.
+ORDINARY = {"kind", "source", "in", "out", "frames", "speed", "fit", "focus", "look", "lut", "hdr", "background", "transition"}
+
+
+def pieces(n, common, shots, placed, runs, paths):
+    """What decides the picture, kept in a render's record: a digest of what reaches every frame, and the frames each
+    shot, picture, fade and line of text covers with a digest of what it draws, wherever in the cut it plays."""
+    fps, rows = timeline.rate(n), []
+
+    def add(a, b, *what):
+        rows.append([a, b, _digest(what)])
+    for k, (a, b, (shot, base, *more)) in enumerate(shots):
+        if shot["kind"] == "sequence":  # its frames can be drawn again under the same names
+            rows.append([a, b, None])
+        else:
+            add(a, b, _alone(shot), _alone(base), more, paths.get(str(k)))
+    for o in n["overlays"]:
+        if o["kind"] == "text":  # a line of the script
+            continue
+        a, b = timeline.overlay_frames(o, fps)
+        move = o.get("move")
+        if move:
+            begin, land = timeline.overlay_frames(dict(zip(("start", "end"), move["during"])), fps)
+            move = {**move, "during": [begin - a, land - a]}
+        add(a, b, {k: v for k, v in o.items() if k not in ("start", "end", *SOUND)}, move, b - a, round(o["end"] - o["start"], 3),
+            _stamp(o.get("path")))
+        if o.get("sequence"):
+            rows[-1][2] = None
+    if n["fade_in"]:
+        add(0, round(n["fade_in"] * fps) + 2, "fade in", n["fade_in"])
+    if n["fade_out"]:
+        add(n["frames"] - round(n["fade_out"] * fps) - 2, n["frames"], "fade out", n["fade_out"])
+
+    def text(line, at):
+        layer, a, b, _, (_, _, _, *key) = line
+        return [layer, a - at, b - at, key]
+    for line, under in placed:
+        add(line[1], line[2], text(line, line[1]), [text(x, line[1]) for x in under])
+    for _, a, b, together in runs:
+        add(a, b, [text(x, a) for x in together])
+    return {"common": _digest(common), "shots": len(shots), "pieces": rows}
+
+
+def _alone(shot):
+    """A shot without its sound and its place in the cut."""
+    shot = {k: v for k, v in shot.items() if k not in SOUND and k != "start"}
+    if shot.get("kind") == "clip" and shot["focus"] != "follow" and not any(v for k, v in shot.items() if k not in ORDINARY):
+        del shot["out"], shot["frames"]
+    return shot
+
+
+def _stretches(layout):
+    """[first, end, the shot's first frame, what covers these frames, placed from there]."""
+    rows, now = layout["pieces"], []
+    ahead = sorted(range(len(rows)), key=lambda i: rows[i][0])
+    for a, b in pairwise(sorted({x for row in rows for x in row[:2]})):
+        now = [i for i in now if rows[i][1] > a]
+        while ahead and rows[ahead[0]][0] <= a:
+            now.append(ahead.pop(0))
+        cover = [rows[i] for i in sorted(now)]  # from the shot up
+        if now and min(now) < layout["shots"] and None not in (key for *_, key in cover):
+            at = cover[0][0]
+            yield a, b, at, tuple((x - at, key) for x, _, key in cover)
+
+
+def shared(new, old):
+    """The new frames the old movie holds, as [first, end, shift] in order. Frame k is its frame k + shift."""
+    if new["common"] != old["common"]:
+        return []
+    had, runs = {}, []
+    for a, b, at, cover in _stretches(old):
+        had.setdefault(cover, []).append((a - at, b - at, at))
+    for a, b, at, cover in _stretches(new):
+        found = {}
+        for x, y, was in had.get(cover, ()):
+            first, end = max(a, x + at), min(b, y + at)
+            if first < end:
+                found.setdefault(was - at, []).append([first, end])
+        if not found:
+            continue
+        going = runs[-1][2] if runs else None
+        shift, same = max(found.items(), key=lambda x: (sum(e - f for f, e in x[1]), x[0] == going))  # a shot can play twice
+        for first, end in same:
+            if runs and runs[-1][1:] == [first, shift]:
+                runs[-1][1] = end
+            else:
+                runs.append([first, end, shift])
+    return runs
+
+
+def _packets(path, rate, cancel):
+    """The picture's format with its size and colours, and its frames as sent: (frame, whether a copy can start there,
+    length, size, checksum). A keyframe counts with the stream headers it is decoded with."""
+    listing = media.capture([media.ffmpeg(), "-nostdin", "-hide_banner", "-xerror", "-i", str(path), "-map", "0:v:0", "-c:v", "copy",
+                             "-bsf:v", "h264_mp4toannexb", "-f", "framecrc", "-"], cancel=cancel, text=True, check=True)
+    form = re.search(r"Video: (h264 .*?), [\d.]+ kb/s", listing.stderr)
+    step = Fraction(re.search(r"^#tb 0: (\d+/\d+)$", listing.stdout, re.M)[1]) * rate
+    rows = [(int(pts) * step, "F=" not in rest, int(length) * step, int(size), check) for pts, length, size, check, rest in
+            re.findall(r"^0,\s*-?\d+,\s*(-?\d+),\s*(\d+),\s*(\d+), (0x[0-9a-f]+)(.*)$", listing.stdout, re.M)]
+    return form and form[1], rows
+
+
+def _again(n, frame):
+    """What starting an encode here costs, counted in encoded frames. A shot whose crop moves is drawn from its first frame
+    on, which takes about half as long as encoding it. A picture on top is read from its start, at about a sixth."""
+    window, origin = picture_window(n, frame, frame + 1)
+    on_top = [timeline.overlay_frames(o, timeline.rate(n))[0] for o in window["overlays"] if o["kind"] == "media"]
+    return .55 * (frame - origin) + sum(.15 * (frame - first) for first in on_top)
+
+
+def _copies(n, runs, rows):
+    """The runs as [start, stop, shift] in the old movie, from keyframe to keyframe. There is no gap between two of them,
+    or one of at least FEW frames. A copy that saves less than starting to encode again after it is left out."""
+    keys, end, frames, at = sorted(int(frame) for frame, key, *_ in rows if key), len(rows), n["frames"], 0
+
+    def after(frame):
+        k = bisect_left(keys, frame)
+        return keys[k] if k < len(keys) else end
+
+    def before(frame):
+        return end if frame == end else keys[bisect_right(keys, frame) - 1]
+    for a, b, shift in runs:
+        start, stop = after(a + shift), before(b + shift)
+        if at < start - shift < at + FEW:
+            start = after(at + FEW + shift)
+        if frames - FEW < stop - shift < frames:
+            stop = before(frames - FEW + shift)
+        if stop - start >= max(SHORTEST * timeline.rate(n), _again(n, stop - shift) if stop - shift < frames else 0):
+            yield start, stop, shift
+            at = stop - shift
+
+
+def _join(parts, rate, folder, cancel):
+    """FFmpeg input that plays (movie, first frame, frames) after one another. Each starts on a keyframe, and FFmpeg writes
+    the stream headers before every keyframe, since those of a recording can differ from ours."""
+    lines = ["ffconcat version 1.0"]
+    for i, (path, first, count) in enumerate(parts):
+        part = folder / f"clip{i}.mp4"
+        smart_copy._run(*smart_copy.seek(first, rate), "-i", path, "-map", "0:v:0", "-frames:v", count, "-c:v", "copy", part,
+                        cancel=cancel)
+        lines += [f"file {part.name}", f"duration {float(count / rate):.9f}"]
+    listing = folder / "parts"
+    listing.write_text("\n".join(lines) + "\n")
+    return ["-f", "concat", "-i", str(listing)]
+
+
+def encode(n, layout, saved, base, out, write, *, sound=None, report=lambda frac, msg: None, cancel=None):
+    """Write `out` with the frames of `base` it still shows. `write` encodes a range, or the sound beside a finished
+    picture. Returns the sound's measurements, the frames copied in place and how many were encoded, or None when
+    there is nothing to copy or something does not match."""
+    new, old = layout.get("reuse"), saved.get("layout", {}).get("reuse")
+    rate, total = timeline.rate(n), n["frames"]
+    runs = shared(new, old) if new and old else []
+    if not runs:
+        return None
+    try:
+        form, rows = _packets(base, rate, cancel)
+        # A recording can name other colours, and one stream has room for one name.
+        steady = form and "(tv, bt709, progressive)" in form and sorted(k for k, *_ in rows) == list(range(saved["timeline"]["frames"]))
+        copies = list(_copies(n, runs, rows)) if steady else []
+        if not copies:
+            return None
+        changed = total - sum(stop - start for start, stop, _ in copies)
+        with TemporaryDirectory(prefix=".framx-", dir=out.parent) as name:
+            folder, at, done, parts, sent = Path(name), 0, 0, [], []
+            for start, stop, shift in [*copies, (None, None, None)]:
+                until = total if start is None else start - shift
+                if at < until:
+                    part = folder / f"new{at}.mp4"
+                    write(part, preview_frames=(at, until), silent=True,
+                          report=lambda f, s: report(.9 * (done + f * (until - at)) / changed, s))
+                    ours, own = _packets(part, rate, cancel)
+                    if ours != form:
+                        return None
+                    parts.append((part, 0, until - at))
+                    sent += [(frame + at, *rest) for frame, *rest in own]
+                    done += until - at
+                if start is not None:
+                    parts.append((base, start, stop - start))
+                    sent += [(frame - shift, *rest) for frame, *rest in rows if start <= frame < stop]
+                    at = stop - shift
+            made = folder / out.name
+            stats = write(made, copy_picture=_join(parts, rate, folder, cancel), copy_mix=sound,
+                          report=lambda f, s: report(.9 + .1 * f, s))
+            if _packets(made, rate, cancel) != (form, sent):
+                return None
+            made.replace(out)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        media.check_cancel(cancel)
+        return None
+    return stats, [[start, stop] for start, stop, shift in copies if not shift], changed

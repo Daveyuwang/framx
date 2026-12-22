@@ -67,6 +67,8 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 
 `dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. Each render record keeps digests of what each clip, overlay and line of text draws over its span of output frames, so the next render or dry run to that file names the frames that may differ. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
 
+A save copies the frames that stay the same. `partial.py` digests what covers each frame relative to the start of its shot, so a shot that a trim has moved still matches. It takes the matching stretches from the earlier movie between two keyframes, encodes the others as range renders and joins them. The new file is kept only if every packet and stream header in it is the expected one. Otherwise the whole movie is encoded. The digests cover the output size and rate, the framx version, the FFmpeg build and every source file, so a change to any of them encodes everything too.
+
 ## Compare two deliveries
 
 `revision.py` decodes each delivery with the bundled FFmpeg. It reads presentation times and frame checksums, builds a 96 by 54 RGB grid for every frame, measures edges in a central patch up to 256 pixels square and compares 48 kHz stereo in 20 ms blocks. The grids and sound use temporary memory-mapped files. Render records provide context only. The first alignment pass accepts a common clock or a distinctive head or tail edit. A visual delay estimate never shifts the audio to match.
@@ -111,7 +113,7 @@ The local browser app, CLI and MCP server call the same editing code. MCP suppor
 | --- | --- |
 | Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [motion.py](../src/framx/motion.py), [visual.py](../src/framx/visual.py), [edit.py](../src/framx/edit.py) |
 | Ranges worth cutting, for search | [moments.py](../src/framx/moments.py) |
-| Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [sequence.py](../src/framx/sequence.py), [render.py](../src/framx/render.py), [sound.py](../src/framx/sound.py) |
+| Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [sequence.py](../src/framx/sequence.py), [render.py](../src/framx/render.py), [partial.py](../src/framx/partial.py), [sound.py](../src/framx/sound.py) |
 | Material records and linked shots | [records.py](../src/framx/records.py) |
 | Checks and preferences | [capcheck.py](../src/framx/capcheck.py), [feedback.py](../src/framx/feedback.py), [lessons.py](../src/framx/lessons.py) |
 | Agent and terminal interfaces | [server.py](../src/framx/server.py), [cli.py](../src/framx/cli.py), [init.py](../src/framx/init.py), [doctor.py](../src/framx/doctor.py) |

@@ -1,0 +1,136 @@
+"""An edit encodes the frames it changes. The others are the earlier movie's own, also after a cut has moved them."""
+import copy
+from pathlib import Path
+import subprocess
+import tempfile
+from unittest import mock
+
+import numpy as np
+
+from framx import media, partial, render, review, timeline
+from tests.helpers import SessionTestCase
+
+
+class PartialEncodeTests(SessionTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.clip = self.media_dir / "clip.mp4"  # no two frames are alike, and every cut below gets a keyframe
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc2=s=320x180:r=30:d=20,negate=enable='mod(floor(t/5),2)'", "-f", "lavfi", "-i",
+                        "sine=330:d=20", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                        str(self.clip)], check=True)
+        self.movie = self.root / "movie.mp4"
+        shot = lambda a, b, **more: {"source": str(self.clip), "in": a, "out": b, **more}
+        self.cut = {
+            "size": "320x180", "captions": False, "fade_out": .5,
+            "video": [shot(0, 3), shot(5, 8), {"title": "Part two", "duration": 1}, shot(10, 13), shot(15, 18)],
+            "overlays": [{"text": "First", "start": .5, "end": 1.5},
+                         {"source": str(self.clip), "in": 2, "start": 7.5, "end": 9.5, "box": [.6, .1, .3, .3], "fade": .3, "mute": True}],
+            "subtitles": [{"start": s, "end": s + .8, "text": f"line {s}"} for s in (3.2, 4.4, 10.3)]}
+
+    def pictures(self, path):
+        raw = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(path), "-an", "-vf", "scale=160:90:flags=area", "-f", "rawvideo",
+                              "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        return np.frombuffer(raw, np.uint8).reshape(-1, 90 * 160 * 3).astype(np.int16)
+
+    def check(self, edit, most, cut=None):
+        """Render the cut, then the edit over it. It shows what a fresh render of the edit shows, for at most `most` new frames."""
+        cut = cut or self.cut
+        render.render_timeline(cut, self.movie)
+        edited = copy.deepcopy(cut)
+        edit(edited)
+        result = render.render_timeline(edited, self.movie)
+        self.assertIsNotNone(result.get("encoded"), "the whole movie was encoded")
+        self.assertLessEqual(result["encoded"], most)
+        whole = Path(tempfile.mkdtemp(dir=self.root)) / "whole.mp4"
+        self.assertIsNone(render.render_timeline(edited, whole).get("encoded"))
+        ours, fresh = self.pictures(self.movie), self.pictures(whole)
+        self.assertEqual((len(ours), len(fresh)), (result["timeline"]["frames"],) * 2)
+        off = lambda a, b: np.abs(a - b).mean(axis=1)
+        self.assertLess(off(ours, fresh).max(), 2.5)
+        moving = off(fresh[1:], fresh[:-1]) > 1
+        self.assertTrue((off(ours[1:], fresh[1:]) < off(ours[1:], fresh[:-1]))[moving].all(), "a frame shows its neighbour")
+        self.assertAlmostEqual(media.probe(self.movie)["duration"], media.probe(whole)["duration"], delta=.05)
+        return result
+
+    def test_new_words_leave_the_other_shots_as_they_were(self):
+        r = self.check(lambda t: t["overlays"][0].update(text="Second"), 90)
+        self.assertEqual(r["copied_ranges"], [[90, r["timeline"]["frames"]]])
+        self.assertIn("Encoded 90 of 390 frames", render.report(r))
+
+    def test_a_cut_moves_the_frames_after_it(self):
+        def shorter(t):
+            t["video"][1]["out"] = 7
+            for row in (*t["overlays"][1:], *t["subtitles"][1:]):
+                row["start"], row["end"] = row["start"] - 1, row["end"] - 1
+            t["subtitles"][1]["start"] += .2
+        self.check(shorter, 90)
+
+        def reordered(t):
+            t["video"][0], t["video"][1] = t["video"][1], t["video"][0]
+            t["video"][3]["look"] = {"saturation": 0}
+        plain = {**self.cut, "overlays": self.cut["overlays"][1:], "subtitles": self.cut["subtitles"][2:]}
+        self.check(reordered, 120, plain)
+
+    def test_transitions_fades_and_fractional_rates(self):
+        self.cut["fps"] = "30000/1001"
+        self.cut["video"][1]["transition"] = {"duration": .5, "type": "fade"}
+        self.check(lambda t: t["video"][4].update(transition={"duration": .4, "type": "wipeleft"}), 180)
+        self.check(lambda t: t.update(fade_out=1), 90)
+
+    def test_footage_coded_in_other_ways_keeps_its_colours(self):
+        """A range is drawn without the shots around it. FFmpeg used to pick one coding for all the shots it was given."""
+        def footage(name, matrix, said, size="320x180"):
+            path = self.media_dir / f"{name}.mp4"
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=30:d=6", "-vf",
+                            f"format=gbrp,scale=out_color_matrix={matrix},format=yuv420p,setparams=colorspace={said}", "-preset", "ultrafast",
+                            str(path)], check=True)
+            return {"source": str(path), "in": 0, "out": 3}
+        old, plain, hd = footage("old", "smpte170m", "smpte170m"), footage("plain", "bt709", "unknown", "1280x720"), footage("hd", "bt709", "bt709")
+        fade = {"transition": {"duration": .4, "type": "fade"}}
+        self.check(lambda t: t["video"][3].update({"in": 1, "out": 2}), 60, {
+            "size": "320x180", "captions": False, "video": [old, {**plain, **fade}, {**hd, "in": 3, "out": 6}, {**plain, "in": 3, "out": 6}, hd]})
+
+    def test_the_sound_is_mixed_again_or_copied(self):
+        from framx import sound
+        r = self.check(lambda t: (t["overlays"][0].update(text="Second"), t["video"][3].update(gain=-20)), 90)
+        self.assertIsNone(r["reused"])
+        loud, quiet = (float(np.abs(sound.decode(self.movie, a, 1)).mean()) for a in (4, 8))
+        self.assertGreater(loud, 4 * quiet)
+        self.assertEqual(self.check(lambda t: t["overlays"][0].update(text="Second"), 90)["reused"], "mix")
+
+    def test_what_cannot_be_copied_is_encoded_whole(self):
+        render.render_timeline(self.cut, self.movie)
+        packets = partial._packets
+        with mock.patch.object(partial, "_packets", side_effect=lambda path, *a: (packets(path, *a)[0], [])):
+            self.assertIsNone(render.render_timeline({**self.cut, "fade_out": 0}, self.movie).get("encoded"))
+        self.assertEqual(media.probe(self.movie)["duration"], 13)
+        self.assertIsNone(render.render_timeline({**self.cut, "size": "160x90"}, self.movie).get("encoded"))
+        small = render.render_timeline(self.cut, self.movie, file_limit={"max_bytes": 10**7})
+        self.assertIsNone(small.get("encoded"))
+        self.assertIsNone(render.render_timeline({**self.cut, "fade_out": 0}, self.movie).get("encoded"))
+        self.assertFalse(list(self.root.glob(".*")))
+
+    def test_a_copy_has_to_save_more_than_starting_again_after_it(self):
+        """A zoom is drawn from the start of its shot, so an encode in the middle of one has the frames before it to draw."""
+        rows = [(k, k % 10 == 0) for k in range(300)]
+        runs = [[0, 100, 0], [130, 200, 0], [230, 300, 0]]
+        shot = {"source": str(self.clip), "in": 0, "out": 10}
+        for more, kept in (({}, runs), ({"zoom": [1, 1.2]}, [runs[0], runs[2]])):
+            n = timeline.normalize({"size": "320x180", "video": [{**shot, **more}]})
+            self.assertEqual([list(x) for x in partial._copies(n, runs, rows)], kept)
+
+    def test_saving_in_studio_keeps_the_frames_the_edit_leaves_alone(self):
+        movie = self.root / "talk.mp4"
+        self.edit(movie, timeline=self.cut)
+        before = partial._packets(movie, timeline.rate(review.record(movie)["timeline"]), None)
+        page = self.page(movie)
+        overlays = [{"i": i} for i in range(len(page["overlays"]))]
+        overlays[0]["text"] = "Second"
+        self.studio(movie, overlays=overlays)
+        after = partial._packets(movie, timeline.rate(review.record(movie)["timeline"]), None)
+        self.assertEqual(review.record(movie)["request"]["overlays"][0]["text"], "Second")
+        same = {frame for frame, *_ in set(before[1]) & set(after[1])}
+        self.assertTrue(same >= set(range(90, 390)), sorted(set(range(90, 390)) - same)[:5])
+        self.assertFalse(same & set(range(15, 45)))

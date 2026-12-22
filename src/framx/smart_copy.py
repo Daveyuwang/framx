@@ -1,10 +1,8 @@
-"""Copy verified H.264 packets for sound edits and unchanged regions around revised layers."""
+"""Copy verified H.264 packets for sound edits and trims."""
 from fractions import Fraction
 import math
 import re
 from pathlib import Path
-import subprocess
-from tempfile import TemporaryDirectory
 
 from . import media, timeline
 
@@ -21,9 +19,9 @@ def boundaries(n):
     return sorted(k for k in starts if 0 < k < n["frames"])
 
 
-def encoder_options(n):
+def encoder_options(n, first=0):
     rate = timeline.rate(n)
-    points = ",".join(f"{float(k/rate):.9f}" for k in boundaries(n))
+    points = ",".join(f"{float((k-first)/rate):.9f}" for k in boundaries(n) if k > first)
     return ["-force_key_frames", points, "-forced-idr", "1"] if points else []
 
 
@@ -114,55 +112,3 @@ def original_picture(n, cancel, *, part=False):
         return excerpt(path, round(c["in"] * timeline.rate(n)), n, cancel) if part else None
     if digests := packets(path, n, cancel):
         return path, digests, None
-
-
-def _decoded(path, cancel):
-    # The per-frame records include each frame's timestamp, duration, size and checksum.
-    lines = _run("-i", path, "-map", "0:v:0", "-fps_mode", "passthrough",
-                 "-f", "framecrc", "-", cancel=cancel)
-    return [line for line in lines.splitlines() if line and not line.startswith("#")]
-
-
-def retain(base, movie, n, ranges, cancel):
-    """Copy untouched prefix and suffix at clean boundaries. Verify both inputs against the full decode."""
-    if not ranges or n["duration"] > 90:
-        return []
-    start, stop = ranges[0][0], ranges[-1][1]
-    points = boundaries(n)
-    start = start if start in points else 0
-    stop = stop if stop in points else n["frames"]
-    keep = [[a, b] for a, b in ((0, start), (stop, n["frames"])) if a < b]
-    if not keep or start >= stop:
-        return []
-    # A recording that names its colours differently cannot share a stream with the new pictures.
-    named = [re.search(r"Video: .*?, (yuv\w+(?:\([^)]*\))?)", media.capture(
-        [media.ffmpeg(), "-hide_banner", "-i", str(path)], cancel=cancel, text=True).stderr)[1] for path in (base, movie)]
-    if named[0] != named[1]:
-        return []
-    fps = timeline.rate(n)
-    segments = [(0, start, base), (start, stop, movie), (stop, n["frames"], base)]
-    try:
-        with TemporaryDirectory(prefix=".splice-", dir=movie.parent) as name:
-            folder = Path(name)
-            lines = ["ffconcat version 1.0"]
-            for i, (a, b, path) in enumerate(segments):
-                if a == b:
-                    continue
-                part = folder / f"clip{i}.mp4"
-                seek = ["-ss", f"{float(a / fps):.9f}"] if a else []
-                _run(*seek, "-i", path, "-map", "0:v:0", "-frames:v", b-a, "-c:v", "copy", part, cancel=cancel)
-                lines.extend((f"file {part.name}", f"duration {float((b-a)/fps):.9f}"))
-            parts, joined = folder/"parts", folder/"joined.mp4"
-            parts.write_text("\n".join(lines) + "\n")
-            _run("-f", "concat", "-i", parts, "-i", movie, "-map", "0:v:0", "-map", "1:a:0?",
-                 "-c", "copy", "-movflags", "+faststart", joined, cancel=cancel)
-            actual = _decoded(joined, cancel)
-            original, changed = _decoded(base, cancel), _decoded(movie, cancel)
-            if (any(len(frames) != n["frames"] for frames in (actual, original, changed))
-                    or actual != original[:start] + changed[start:stop] + original[stop:]):
-                return []
-            joined.replace(movie)
-    except (OSError, subprocess.SubprocessError):
-        media.check_cancel(cancel)
-        return []
-    return keep

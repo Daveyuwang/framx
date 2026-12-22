@@ -36,6 +36,10 @@ MP4 previews play in the native review app. FFmpeg can read the lossless H.264 M
 
 A ten-minute edit of the 960×720 AV1 TED source used a 320×240 output at 30 fps, a muted source and a revised text overlay near the end. Rendering all 18,000 output frames took 119.76 s. Previewing frames 17,940 to 18,000 took 2.44 s. FFmpeg reported 35,462,006 compressed video packet bytes and 18,005 frames decoded for the full edit, versus 595,259 bytes and 223 frames for the preview, including timestamp probes. All 60 decoded output frames matched byte for byte. This was one run on the shared development Mac under load. [Reproduction script](../eval/range_bench.py)
 
+## Saves that encode only the change
+
+A 2-minute, 1080p, 30 fps edit of a real talk has 12 shots, 40 written subtitles and 4 titles. Changing the words of one title changes 90 of its 3,600 frames. The nearest keyframes are 500 frames apart, so framx encodes 500 and copies 3,100. On an Apple M5 the save took 3.4 s. Encoding the whole movie took 19.3 s.
+
 ## Findings from the first briefs
 
 The December 3 pilot used Claude Sonnet 5.5 at xhigh effort with the historical runner from commit `87deb0c`. The runs shared the historical runner's writable Python environment. One arm installed Pillow in it. Subsequent runs now give each arm a private environment from the same dependency pins.

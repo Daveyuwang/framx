@@ -227,7 +227,7 @@ def continuity_text(row):
         text.append("Video packets and frame times match the original (SHA-256).")
     if copied := row.get("copied_frames"):
         intervals = ", ".join(f"{a} through {b-1}" for a, b in row.get("copied_ranges", [copied]))
-        text.append(f"Original picture copied for frames {intervals}. Decoded frame checksums match.")
+        text.append(f"Original picture copied for frames {intervals}. Checksums match.")
     return " ".join(text)
 
 

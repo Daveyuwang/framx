@@ -145,18 +145,17 @@ class TestChatTitles(IsolatedTestCase):
             return [row for row in media.capture(args, check=True).stdout.splitlines() if not row.startswith(b"#")]
 
         first = decoded(self.out)
-        for end, retained in [(1, [30, 90]), (.7, None)]:
+        for end in (1, .7):
             revised = self.root / f"Studio {end}.mp4"
             result = headless.edit_video(revised, video=self.out, add_text={"text":"Spring", "end":end},
                                          sidecars="srt", check="media")
-            self.assertEqual(result.get("copied_frames"), retained)
+            self.assertEqual(result["copied_frames"], [30, 90])
             self.assertTrue(result["same_audio_packets"])
             self.assertTrue(result["same_srt"])
             second = decoded(revised)
             self.assertNotEqual(first[5], second[5])
             self.assertEqual(len(second), 90)
-            if retained:
-                self.assertEqual(first[30:], second[30:])
+            self.assertEqual(first[30:], second[30:])
 
     def test_all_corners_render_inside_the_frame_and_the_measured_bounds(self):
         text = [{"text":"Welcome", "position": corner, "size": 24, "background":"black"}
