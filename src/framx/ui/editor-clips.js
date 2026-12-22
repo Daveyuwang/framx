@@ -1,8 +1,9 @@
 import { tx } from "./i18n.js";
-import { $, clock, closePop, h, KIND, mins, plural, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
+import { $, clock, closePop, h, icon, KIND, mins, plural, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, clipChanged, clipPreviewFrames,
-  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, said,
+  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, isSilent, joinWords, mutedParts, said,
+  setSilent, wordSpan,
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
 import { motionTitle } from "./motion-title.js";
@@ -299,6 +300,8 @@ export function createClips(context, studio) {
     if (!c.mute && typeof c.gain === "number" && Math.abs(c.gain) >= 0.05) {
       notes.push(formatGain(c.gain));
     }
+    const silent = mutedParts(server.clip, c).length;
+    if (silent) notes.push(plural(silent, tx("clips.mutedPart")));
     if (!c.camera && c.own_fit) {
       notes.push({ pad: tx("clips.fitBars"), blur: tx("clips.fitBlur"), crop: tx("clips.fitCrop"), auto: tx("clips.fitAutomatic") }[c.own_fit] || tx("clips.fitLabel", c.own_fit));
     }
@@ -573,6 +576,19 @@ export function createClips(context, studio) {
         gainNote ? h("span", { class: "hint num" }, gainNote) : null));
     }
 
+    const silent = mutedParts(server.clip, c);
+    if (silent.length) {
+      rows.push(h("div", { class: "clip-opt-row" }, h("span", {}, tx("compare.mutedParts")), silent.map((part) => {
+        const words = (c.words || []).filter((w) => isSilent({ mute_at: [part] }, (w.s + w.e) / 2));
+        const name = words.length ? `“${joinWords(words.map((w) => w.w))}”` : `${part.map((t) => t.toFixed(2)).join("–")} s`;
+        return h("button", { type: "button", class: "small clip-unmute num", "aria-label": tx("clips.unmute", name), title: tx("clips.unmute", name),
+          onclick: () => {
+            mutate((n) => setSilent(n.clips[i], part, false), { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
+            scopeEl.querySelector(`${focusPrefix}.clip-unmute`)?.focus({ preventScroll: true });
+          } }, name, " ", icon("x"));
+      })));
+    }
+
     // 4. Alternative take controls.
     if (c.alternative) {
       const alt = c.alternative;
@@ -650,6 +666,10 @@ export function createClips(context, studio) {
           n.clips.splice(clipIdx + 1, 0, cont);
         }
       }));
+    }
+    if (w.k >= c.first && w.k <= c.last && !c.mute) {
+      const silent = isSilent(c, (w.s + w.e) / 2);
+      items.push(act(silent ? tx("clips.unmuteThisWord") : tx("clips.muteThisWord"), (_, x) => setSilent(x, wordSpan(c.words, w), !silent)));
     }
     const key = `${c.source}|${w.k}`;
     const prevFix = draft().fixes[key]?.text ?? w.w;

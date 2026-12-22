@@ -22,6 +22,7 @@ Pass it as `video`. A saved file reopens its tracks, including what the user has
 | Compress | Add only `max_bytes`. Check actual bytes and detail. |
 | Reverse or loop | `direction="reverse"` plays backward. `"pingpong"` goes forward then back once. Add `mute=true` for no audio stream or `retime_to=6` for six seconds total. Preserve source credits. |
 | Change format | `codec="hevc"` or `"h264"`. `codec="copy"` keeps the original packets of a constant-rate H.264 MP4. Use it for a sound-only change, or to trim one range without quality loss, e.g. `cuts=[[2,8]]`. A range must start on a keyframe. If it does not, the reply names the nearest times. |
+| Mute words or a moment | `mute=["big shot",[12.3,12.8]]` silences the words each time they are said, and those seconds of `video`. Picture, timing and music stay. Later cuts keep it. Undo with `replace={"/video/0/mute_at":null}`. |
 | Set volume | `loudness=-16` targets LUFS. Use `false` to keep levels. |
 | Shorten | `trim=[1,.3]` off the ends. `speed=2` doubles speed with pitch preserved. |
 

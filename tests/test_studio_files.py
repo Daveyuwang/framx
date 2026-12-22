@@ -45,6 +45,8 @@ class TestStudioFiles(unittest.TestCase):
         for key in en:
             self.assertTrue(zh[key].strip(), key)
             self.assertCountEqual(re.findall(r"\{\d+\}", en[key]), re.findall(r"\{\d+\}", zh[key]), key)
+            if "{" in en[key]:  # Words or a number of seconds. An SVG path such as L{0} {1} is no text to translate.
+                self.assertRegex(re.sub(r"\{\d+\}", "", en[key]), r"[A-Za-z]{2}|^ ?s$", key)
         for file in ("en.json", "zh.json"):
             self.assertTrue(ASSETS["/" + file].startswith("application/json"))
 

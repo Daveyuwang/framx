@@ -57,7 +57,7 @@ At rest a screen shows its content and one primary action. Controls appear when 
 - **Frequency decides visibility.** A control used in most sessions is visible. One used sometimes lives in a section or on the selected row. A rare one, or one that is hard to express as a control, is a request to the agent in the composer.
 - **A new visible control has to earn its place.** Before adding one to a resting state, name the control it outranks or replaces.
 - **Nothing moves under the pointer.** Selection happens on click or keyboard focus, never on mousedown. A menu opens beside the thing clicked, after the layout has settled.
-- **Edits happen in place.** A popover holds a short list of actions for one word or one item. Leaving a clip asks nothing, because its unsaved changes are stored. The only confirmation dialog is the browser's own, for changes framx could not store.
+- **Edits happen in place.** A popover holds a short list of actions for one word or one item. A word muted there stays in the script with a line through it, and the selected clip lists each muted part as a button that gives the sound back. Leaving a clip asks nothing, because its unsaved changes are stored. The only confirmation dialog is the browser's own, for changes framx could not store.
 
 ## State and feedback
 

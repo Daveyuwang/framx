@@ -210,7 +210,7 @@ def state(out: str) -> dict:
                 "source": c.get("source") or c.get("image"), "words": [], "first": None, "last": None,
                 "transition": c["transition"] and {"type": c["transition"]["type"],
                                                    "d": round(c["transition"]["frames"] / fps_val, 3)}}
-        clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "at", "title", "j_cut", "l_cut") if key in c},
+        clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "mute_at", "at", "title", "j_cut", "l_cut") if key in c},
                     split=timeline.split(c),  # two crops the agent placed, which the app's crop controls would replace
                     made=clip["source"] and made_note(clip["source"]))  # where the file came from, from its .made.json
         if c["kind"] == "color":
@@ -286,6 +286,7 @@ def state(out: str) -> dict:
             "source", "start", "end", "in", "gain", "role", "loop", "fade_in", "fade_out")},
             "speed": a["speed"], "source_duration": source_duration(a["source"]),
             "under": note["under"], "duck": a["duck"]["by"] if a["duck"] else 0, "ducks": note["ducks"],
+            **({"mute_at": a["mute_at"]} if "mute_at" in a else {}),
             "wave": waves["audio"][k], "beats": place(m["beats"]) if m else [], "bars": place(m["bars"]) if m else [],
             "tempo": m["tempo"] if m else None, "parts": parts_in(m, a) if m else []}
         if a.get("anchor"):
@@ -675,6 +676,10 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
                     base.pop(key, None)
                 else:
                     base[key] = float(c[key])
+        if "mute_at" in c:
+            base.pop("mute_at", None)
+            if c["mute_at"]:
+                base["mute_at"] = c["mute_at"]
         if "story" in c:
             if c["story"] is None or (isinstance(c["story"], str) and not c["story"].strip()):
                 base.pop("story", None)

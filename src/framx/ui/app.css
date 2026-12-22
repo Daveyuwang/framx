@@ -743,6 +743,7 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .w:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .w.fixed { text-decoration: underline dotted var(--accent-text) 2px; text-underline-offset: 4px; }
 .w.unsure { text-decoration: underline wavy var(--amber) 1px; text-underline-offset: 4px; }
+.w.silent { text-decoration: line-through; color: var(--muted); }
 .w.open { outline: 2px solid var(--accent); outline-offset: 1px; }
 .w.now { background: color-mix(in srgb, var(--marker) 18%, var(--panel)); color: var(--ink); box-shadow: inset 0 -2px var(--marker); }
 .passage .k.card { background: var(--title-track); color: var(--on-stage); }

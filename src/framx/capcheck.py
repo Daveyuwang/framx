@@ -41,7 +41,8 @@ from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures
 from .partial import leave_out
-from .render import caption_box, caption_look, crop_window, placed_region, played_through, record_path, speech_of, spoken_cjk
+from .render import (caption_box, caption_look, crop_window, placed_region, played_through, record_path, silenced_words,
+                     speech_of, spoken_cjk)
 from .timeline import halves, keeps_audio_timing, split
 
 FPS = 10        # OCR samples per second
@@ -694,6 +695,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
         events, written_frames, coverage = read_picture()
     if readings:
         readings.save()
+        words = sorted([*words, *silenced_words(timeline_record)], key=lambda w: w["s"])  # shown, and silent on purpose
     report(0.85, "finding cuts")
     joins = [round(t, 2) for t in rec.get("joins") or []] if rec else []
     seen = [c for c in scene_cuts(v, cancel) if all(abs(c - j) > 0.05 for j in joins)]  # a join is seen a frame early or late
@@ -821,7 +823,7 @@ def stops(env: np.ndarray) -> list[tuple[float, float, float, float]]:
 
 
 def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
-    """What the sound itself shows is broken: distortion from clipping, dead air inside the video, and, for a
+    """What the sound itself shows is broken: distortion from clipping, dead air nobody asked for, and, for a
     file framx did not render (whose cuts it cannot see), sound that a cut stops while it is still loud."""
     from . import sound
     if not probe(video, cancel=cancel)["audio"]:
@@ -840,12 +842,13 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
                            kind="clipped_sound"))
     env = envelope(x)
     quiet, start, dur = env < -55, None, len(env) * 0.005
+    meant = timeline.silenced(rec["timeline"]) if rec and rec.get("timeline") else []
     for i, q in enumerate([*quiet, False]):
         if q and start is None:
             start = i
         elif not q and start is not None:
             a, b = start * 0.005, i * 0.005
-            if b - a >= DEAD and a > 0.3 and b < dur - 0.3:
+            if b - a - sum(max(0, min(b, y) - max(a, x)) for x, y in meant) >= DEAD and a > 0.3 and b < dur - 0.3:
                 out.append(finding(f"{b - a:.1f} seconds of silence",
                                    f"dead air: the sound is silent for {b - a:.1f} s at {a:.1f}-{b:.1f} s inside the video; cut "
                                    "the gap out, or put sound under it", a, b, kind="dead_air"))
@@ -1097,7 +1100,8 @@ def clip_evidence(video, n, cancel=None):
         count = min(stop - start, round((last["out"] - first["in"]) * rate))
         if count < rate // 5 or start + count > len(movie):
             return None
-        ref = sound.decode(first["source"], first["in"], count/rate, cancel=cancel)
+        ref = sound.hush(sound.decode(first["source"], first["in"], count/rate, cancel=cancel),
+                         timeline.muted(n, run), first["in"], last["out"])
         if len(ref) < count - 16:
             return None
         steps = int(np.ceil((count - 2*margin)/(rate/2)))
@@ -1121,7 +1125,8 @@ def source_match(video, n, cancel=None):
     if track is None or sound_problems(video, {"timeline": n}, cancel):
         return None
     count = round(n["frames"] * sound.RATE / timeline.rate(n))
-    reference = sound.decode(track["source"], track["in"], n["duration"], cancel=cancel)
+    reference = sound.hush(sound.decode(track["source"], track["in"], n["duration"], cancel=cancel),
+                           track.get("mute_at", ()), track["in"], track["in"] + n["duration"])
     movie = sound.decode(video, cancel=cancel)
     if min(len(reference), len(movie)) < count - 16:
         return None

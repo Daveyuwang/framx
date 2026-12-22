@@ -17,7 +17,7 @@ function wave(env, from, to) {
   for (let i = 0; i < n; i++) {
     const v = Math.max(1, Math.pow((env[a + i] || 0) / 255, 0.6) * 46);
     top += `${i ? "L" : "M"}${i} ${(50 - v).toFixed(1)}`;
-    bottom = tx("timeline.l", i, (50 + v).toFixed(1)) + bottom;
+    bottom = `L${i} ${(50 + v).toFixed(1)}` + bottom;
   }
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", `0 0 ${n - 1} 100`);

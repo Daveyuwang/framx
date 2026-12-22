@@ -1478,9 +1478,13 @@ def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | No
     inside a sung line, lost pinned cues, and, unless `placed` is False (a file rendered before framx placed captions
     this way), captions placed where a phone app draws its own text and buttons and text that covers the captions."""
     speech = speech_of(n) if speech is None else speech
-    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=first if t == a else last)
+
+    def silent(name, t):
+        kind, i = played_by(name)
+        return any(x <= t <= y for x, y in n[kind][i].get("mute_at", ()))
+    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=name)
              for first, last, idx, a, b, at, speed in played_through(speech, n)
-             for t, word, detail in edit.clipped_edges(idx, a, b)]
+             for t, word, detail in edit.clipped_edges(idx, a, b) if not silent(name := first if t == a else last, t)]
     own = n.get("caption_file") or {}
     found = edges + flashes(n) + unsubtitled(speech, n["subtitles"] + (own.get("captions") or []) + (own.get("other") or [])) \
         + unspoken(n, speech) + off_the_bar(n) + lost_cues(n)
@@ -1551,15 +1555,55 @@ def played_words(n: dict, speech: list) -> list[tuple]:
                   key=lambda x: x[0])
 
 
+def played_by(name: str) -> tuple[str, int]:
+    """The track and index of what plays a row of speech_of."""
+    kind, k = name.rsplit(" ", 1)
+    return {"video clip": "video", "overlay": "overlays"}.get(kind, kind), int(k) - 1
+
+
 def track_speech(n: dict) -> list[dict]:
     """The words of narration and of pictures that talk on screen, in output seconds, each with the item it moves with."""
     rows = []
     for run in speech_of(n):
-        kind, k = run[0].rsplit(" ", 1)
-        if kind != "video clip" and (words := played_words(n, [run])):
-            rows.append({"kind": "overlays" if kind == "overlay" else kind, "i": int(k) - 1,
+        kind, i = played_by(run[0])
+        if kind != "video" and (words := played_words(n, [run])):
+            rows.append({"kind": kind, "i": i,
                          "words": [{"w": w["w"], "s": round(s, 3), "e": round(e, 3)} for s, e, w, _ in words]})
     return rows
+
+
+def silenced_words(n: dict) -> list[dict]:
+    """The words mute_at silences, in output seconds. Captions still show them."""
+    rows, plays = [], {(h.track, h.i): h for h in timeline.heard(n)}
+    for name, idx, a, b, *_ in speech_of(n):
+        h = plays[played_by(name)]
+        for x, y in n[h.track][h.i].get("mute_at", ()):
+            rows += [{"w": w["w"], "s": round(h.output(w["on"]), 3), "e": round(h.output(w["off"]), 3), "p": 1.0}
+                     for w in idx.words if a <= w["s"] < b and x <= (w["on"] + w["off"]) / 2 <= y]
+    return sorted(rows, key=lambda w: w["s"])
+
+
+def silences(tl: dict) -> list[dict]:
+    """When the movie of a timeline is silent on purpose, with the words said there."""
+    n = timeline.normalize(tl)
+    words = silenced_words(n)
+    return [{"start": round(a, 2), "end": round(b, 2), "text": _said(words, a, b)} for a, b in timeline.silenced(n)]
+
+
+def _said(words, a, b):
+    return edit.join(w["w"] for w in words if a <= (w["s"] + w["e"]) / 2 <= b).strip(" ,.;:!?，。；：！？、")
+
+
+def _muted(n):
+    """What the user muted, by its words or else by its place in the file, so that a later cut leaves the names as they are."""
+    words, names = silenced_words(n), []
+    for h in timeline.heard(n):
+        item = n[h.track][h.i]
+        for a, b in item.get("mute_at", ()):
+            start, end = sorted((h.output(a), h.output(b)))
+            if start < end:
+                names.append(_said(words, start, end) or f"{Path(item.get('source') or item['path']).name} [{a:g}-{b:g}]")
+    return names
 
 
 def written_words(n: dict, lines: list) -> list[list[dict]]:
@@ -2222,7 +2266,7 @@ def review_settings(tl, n, captions, music):
             "text_looks": [{**{k: o[k] for k in timeline.TITLE_KEYS}, "background": o["background"] or "none",
                             **({"size": None} if timeline.is_label(o) or "panel" in o else {})}
                            for o in n["overlays"] if o["kind"] == "text"],
-            **taste(n)}
+            **({"muted": muted} if (muted := _muted(n)) else {}), **taste(n)}
 
 
 def _movies() -> Path:
@@ -2477,7 +2521,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict], paths=None) -> dict:
     if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"]) or
             any(c.get("filters") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
         files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
-        picture = [{k: v for k, v in c.items() if k not in ("mute", "gain", "j_cut", "l_cut")} for c in visual]
+        picture = [{k: v for k, v in c.items() if k not in timeline.SOUND} for c in visual]
         if revisions := [v for c in n["video"] if (v := kinetic.art_version(c))]:
             picture.append(revisions)
         if any(map(explicit_blur, n["video"])):
@@ -3101,7 +3145,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     # For an ordinary mute, retain title edit points. Explicit copy and audio mixing favour original packets.
     if (private_record and not (reuse_from or preview_frames or draft or file_limit or cues or n.get("codec"))
             and out.suffix.lower() == ".mp4" and
-            (require_copy or (not dry_run and not _no_soundtrack(n) and (n["audio"] or n.get("voice_clean") or n["loudness"] is not None)))):
+            (require_copy or (not dry_run and not _no_soundtrack(n) and (
+                n["audio"] or n.get("voice_clean") or n["loudness"] is not None or any(c.get("mute_at") for c in n["video"]))))):
         from . import smart_copy
         packet_source = smart_copy.original_picture(n, cancel, part=require_copy)
     if require_copy:

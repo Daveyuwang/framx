@@ -22,6 +22,7 @@ In chat, `edit_video` returns the movie and a matching SRT when it has subtitles
 | Shorten both ends | `trim=[1.5,0.5]` or `--trim 1.5 0.5` | Seconds removed from the start and end of this movie, before speed changes |
 | Play backward or make a loop | `direction="reverse"` or `direction="pingpong"` with `video` | Watch the turn and the seam. `mute=true` removes the entire audio stream. |
 | Remove a retake or filler word | `prepare_edit` with `words=true`, then `edit_video` with `remove` | The exact occurrence, both sides of each join |
+| [Mute a word or a moment](#mute-a-word-or-a-moment) | `mute=["big shot",[12.3,12.8]]` with `video` | The times and words in `muted_parts`, and the captions |
 | Keep a spoken line | `edit_video` with `quotes` | Exact transcript, unique match, captions on by default |
 | Find the strongest argument | `prepare_edit` with `query` | Timed passages including context, uncertainty and earlier preferences |
 | Remove black bars | `region="active"` or `--region active` | Inspect the selected frame edges. Check the position of any retained credit |
@@ -154,6 +155,16 @@ framx edit-video shorter.mp4 --video talk.mp4 --version "$VERSION" \
 ```
 
 Drop either list if you only need one. Captions default off for removals. Each `removed` entry includes the omitted source range and `at` in output seconds. Listen across those joins. If a word overlaps another, listen to the original and supply explicit times. Use one of `--remove`, `--selection`, `--cuts` or `--quote` at a time.
+
+## Mute a word or a moment
+
+> 解说员说了几次“big shot”，把这几个字消音。前后的话别吃掉，画面不动。
+
+```sh
+framx edit-video clean.mp4 --video match.mp4 --mute-parts '["big shot",[12.3,12.8]]'
+```
+
+framx silences the words each time they are said, and seconds 12.3 to 12.8 of the movie you give it. For a single occurrence give its seconds. In MCP the same list goes in `mute`. The picture and the timing stay, and music plays on. A finished edit stays editable: later cuts and moves take the muted parts along, and `replace` with a shorter list under `/video/0/mute_at` brings a word back. Captions keep the muted words, so correct their text if it should go too.
 
 ## Find an earlier edit
 

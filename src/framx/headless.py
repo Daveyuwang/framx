@@ -1,10 +1,13 @@
 """Editing from a conversation. Keep the same timeline, render record and checks as the editor."""
 from bisect import bisect_left
+from collections import defaultdict
 from copy import deepcopy
 from fractions import Fraction
 import io
+from itertools import groupby
 import json
 import math
+from operator import itemgetter
 from pathlib import Path
 import re
 import unicodedata
@@ -88,10 +91,10 @@ def _validate_quotes(quotes):
         raise ValueError("quotes needs nonempty passages from the transcript.")
 
 
-def _quote_cuts(words, quotes, duration):
-    """Resolve literal passages or one inclusive range. Word boundaries are indivisible."""
+def _finder(words):
+    """Look phrases up in these words. A match starts and ends on whole words."""
     tokens, positions = [], []
-    for i, (text, _, _) in enumerate(words):
+    for i, text in enumerate(words):
         for token in _tokens(text):
             tokens.append(token)
             positions.append(i)
@@ -108,8 +111,14 @@ def _quote_cuts(words, quotes, duration):
                 continue
             hits.append((positions[i], positions[j]))
         if not hits:
-            raise ValueError(f"No exact, whole-word match for {phrase!r}. Check the transcript or give cuts in seconds.")
+            raise ValueError(f"No exact, whole-word match for {phrase!r}. Check the transcript or give the times in seconds.")
         return hits
+    return matches
+
+
+def _quote_cuts(words, quotes, duration):
+    """Resolve literal passages or one inclusive range. Word boundaries are indivisible."""
+    matches = _finder([text for text, _, _ in words])
 
     def unique(phrase, cuts):
         if len(cuts) > 1:
@@ -209,6 +218,50 @@ def _speech_playback(playback, record, src, quotes, selection, max_pause, report
             playback["cuts"] = selected
     if max_pause is not None:
         playback.update(words=words, max_pause=max_pause)
+
+
+def _mute_parts(request, parts, report, cancel, n=None):
+    """Silence words each time they are said, and [start, end] stretches of the movie. Each recording keeps its silent
+    parts in seconds of its own file, so later cuts take them along. Music and effects play on."""
+    phrases, spans = [p for p in parts if isinstance(p, str)], [p for p in parts if not isinstance(p, str)]
+    request = deepcopy(request)
+    if phrases:
+        _index_dialogue(request, report, cancel)
+    n = n or timeline.normalize(request)
+    if any(len(n[track]) != len(request.get(track) or []) for track in ("video", "overlays", "audio")):
+        raise ValueError("The saved record does not list the same shots, layers and sounds as its timeline.")
+    found = defaultdict(list)
+    if phrases:
+        rows, said = render.speech_of(n), []
+        for row, (_, idx, first, last, *_) in enumerate(rows):
+            if limits := edit.edges(idx.words, first, last):
+                said += [(row, k) for k in range(limits[0], limits[1] + 1)]
+        matches = _finder([rows[row][1].words[k]["w"] for row, k in said])
+        for first, last in (hit for phrase in phrases for hit in matches(phrase)):
+            for row, run in groupby(said[first:last+1], key=itemgetter(0)):  # a phrase can go on after a cut
+                ks = [k for _, k in run]
+                found[render.played_by(rows[row][0])].append(edit.span(rows[row][1].words, ks[0], ks[-1], air=.05))
+    if spans:
+        edit.validate_ranges(spans, n["duration"] + .005000001)
+        recorded, other = [], []
+        for h in timeline.heard(n):
+            item = n[h.track][h.i]
+            talks = h.track != "audio" or item["role"] == "voice" or timeline.on_screen(n["overlays"], item)
+            (recorded if talks else other).append(h)
+        for first, last in edit.union(spans, timeline.BLIP):
+            for rows in (recorded, other):
+                hit = [((h.track, h.i), sorted((round(h.source(first), 3), round(h.source(last), 3))))
+                       for h in rows if h.start < last and h.end > first]
+                if hit := [(key, part) for key, part in hit if part[1] - part[0] >= timeline.BLIP]:
+                    break
+            else:
+                raise ValueError(f"No clip, narration or other sound plays from {first:g} to {last:g} s.")
+            for key, part in hit:
+                found[key].append(part)
+    for (track, i), silent in found.items():
+        item = request[track][i]
+        item["mute_at"] = edit.union([*(item.get("mute_at") or []), *silent], timeline.BLIP)
+    return request
 
 
 def _page(items, offset, limit):
@@ -649,7 +702,7 @@ def _output_rate(fps, request, info, previous, speed, max_bytes, *, direction=No
 
 def _seen_and_heard(request):
     """Split an edit into picture and sound, to tell which encoded stream of a trim still applies."""
-    mix, level = ("audio", "loudness", "voice_clean"), ("mute", "gain")
+    mix, level = ("audio", "loudness", "voice_clean"), timeline.SOUND
     aside = {"codec", "purpose"}
     return [[{k: v for k, v in request.items() if k != "video" and k not in aside and (k in mix) == sound},
              [{k: v for k, v in clip.items() if (k in level) == sound} for clip in request["video"]]]
@@ -745,8 +798,14 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     fit = picture_fit(fit)
     valid_option("codec", codec)
     from . import audio_edit, caption_presets
-    if type(mute) is not bool or direction not in (None, "reverse", "pingpong"):
-        raise ValueError("Use mute=true for silence. Direction is reverse or pingpong.")
+    parts, mute = (mute, False) if isinstance(mute, list) else (None, mute)
+    if type(mute) is not bool or parts is not None and not (parts and all(
+            _tokens(p) if isinstance(p, str) else isinstance(p, (list, tuple)) and len(p) == 2 for p in parts)):
+        raise ValueError('Use mute=true for a silent video, or list words and [start, end] seconds, e.g. ["big shot", [12.3, 12.8]].')
+    if direction not in (None, "reverse", "pingpong"):
+        raise ValueError("Direction is reverse or pingpong.")
+    if parts and music_bed:
+        raise ValueError("music_bed plays the whole original sound. Leave out mute, or cut first and mute in the next edit.")
     replacing_mix = False
     if audio is not None:
         (audio, replacing_mix), mute = _new_sound(audio, mute), False
@@ -770,7 +829,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     delivery.check_sidecars(sidecars)
     audio_only = (silence is not None or voice_clean) and Path(output).suffix.lower() in audio_edit.FORMATS
     out = delivery.movie_path(output) if audio_only else delivery.destination(output)
-    if audio_only and (not video or mute or flatten or captions or check == "full" or any(x is not None for x in (
+    if audio_only and (not video or mute or parts or flatten or captions or check == "full" or any(x is not None for x in (
             base, replace, replace_text, layout, timeline, panels, cuts, trim, region, order, quotes, selection, remove,
             add_text, overlays, audio, music_bed, rules, max_pause, subtitles, caption_style, size, fit, purpose,
             direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times, stabilize, look))):
@@ -944,6 +1003,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         else:
             if saved_speech:
                 _speech_playback(playback, opened, src, quotes, selection, max_pause, report, cancel)
+            if parts:
+                opened = {**opened, "request": _mute_parts(opened["request"], parts, report, cancel, opened["timeline"])}
             try:
                 if recutting:
                     if codec == "copy" and not recut.copyable(opened["timeline"], opened["request"]):
@@ -977,6 +1038,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         rec = _saved(src, version)
         previous = (src, rec)
         opened = review.with_draft(rec) if unsaved else rec
+        if parts and timeline is None:
+            opened = {**opened, "request": _mute_parts(opened["request"], parts, report, cancel, opened["timeline"])}
         if recutting:
             request, removed, factor = recut.apply(opened, **playback)
         else:
@@ -994,10 +1057,17 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if region is not None and region != "active":
             for item in request["video"]:
                 item["region"] = region
+        if parts:
+            silent = _mute_parts({"video": [{"source": str(src)}]}, parts, report, cancel)["video"][0]["mute_at"]
+            for item in request["video"]:
+                if inside := [part for part in silent if part[0] < item["out"] and part[1] > item["in"]]:
+                    item["mute_at"] = inside
     elif timeline is not None:
         request = timeline
     elif not recovered:
         raise ValueError("Give a source video, a complete timeline, or a base render with version.")
+    if parts and timeline is not None:
+        request = _mute_parts(request, parts, report, cancel)
     if direction or mute:
         request = recut.playback(request, direction, mute)
     if look is not None or stabilize is not None:
@@ -1096,7 +1166,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if trimmed:
         # Copy the delivered picture only if the trim is the whole change to it. The sound may still be remixed.
         picture, heard = (a == b for a, b in zip(_seen_and_heard(request), _seen_and_heard(trimmed[1])))
-        excerpt = {"first": trimmed[0], "sound": heard} if picture else None
+        excerpt = {"first": trimmed[0], "sound": heard and not parts} if picture else None
     if check == "auto":
         # Stay light. A full check hears and reads the whole movie, often for longer than the edit takes.
         # It runs on request.
@@ -1136,6 +1206,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
 
     if unsaved and not dry_run:
         review.apply_fixes(opened)
+    silent = render.silences(request) if parts else None
     result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
                                   on_plan=sample_plan if preview_times is not None else None,
                                   source_mix=source_mix, excerpt=excerpt, require_subtitles=subtitles is not None,
@@ -1152,6 +1223,12 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         result["direction"] = direction
     if mute:
         result["muted"] = True
+    if parts:
+        result["muted_parts"] = silent
+        if not silent:
+            result["notes"].append("None of what you muted is left in this cut.")
+        elif any(p["text"] for p in silent) and any(request.get(key) for key in ("captions", "subtitles", "caption_file")):
+            result["notes"].append("The captions were left as they are, so they can still show the muted words.")
     if info:
         result["input_media"] = {k: info[k] for k in ("duration", "width", "height", "fps", "format", "audio")}
     if silence:
@@ -1394,6 +1471,9 @@ def summary(result, *, mcp=False):
                          ". Keep source credits unless the user specifically requested their removal.")
         if result.get("muted"):
             lines.append("Muted output.")
+        if silent := result.get("muted_parts"):
+            lines.append("Muted " + ", ".join(f"{p['start']:g}–{p['end']:g} s" + (f" “{p['text']}”" if p["text"] else "")
+                                              for p in silent[:12]) + (f" and {len(silent) - 12} more" if len(silent) > 12 else "") + ".")
         if result.get("cuts"):
             lines.append(f"cuts {result['cuts']}")
             if len(result["spans"]) > 1:

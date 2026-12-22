@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import { ACTIVE, h, icon, mins, secs, toast } from "./api.js";
-import { clipChanged, deriveTimeline, joinWords, said, spaced } from "./draft.js";
+import { clipChanged, deriveTimeline, isSilent, joinWords, said, spaced } from "./draft.js";
 
 export function createScript(context, studio) {
   const {
@@ -250,10 +250,12 @@ export function createScript(context, studio) {
         c.words.forEach((w, j) => {
           const inside = w.k >= c.first && w.k <= c.last;
           const fixed = d.fixes[`${c.source}|${w.k}`]?.text;
+          const silent = inside && !c.mute && isSilent(c, (w.s + w.e) / 2) ? tx("script.wordMuted", fixed ?? w.w) : null;
           const b = h("button", {
-            class: `w${inside ? " in" : ""}${fixed !== undefined || w.fixed ? " fixed" : ""}${w.unsure ? " unsure" : ""}`,
+            class: `w${inside ? " in" : ""}${fixed !== undefined || w.fixed ? " fixed" : ""}${w.unsure ? " unsure" : ""}${silent ? " silent" : ""}`,
             type: "button", disabled: c.removed,
-            title: w.unsure ? tx("script.theTranscriptWasUnsureOfThis") : null,
+            title: silent || (w.unsure ? tx("script.theTranscriptWasUnsureOfThis") : null),
+            "aria-label": silent,
             "data-word": w.k, "data-s": w.s, "data-e": w.e,
           }, fixed ?? w.w);
           b.onclick = (e) => studio.clips.openPop(e.currentTarget, i, w);

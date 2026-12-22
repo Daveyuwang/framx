@@ -200,6 +200,28 @@ with tempfile.TemporaryDirectory() as root:
       assert.equal(updated.settings.caption_style.preset,"word-pop");
       assert.equal(updated.settings.voice_clean,true);
       assert.deepEqual(updated.cues.map(c=>c.slice(0,2)),st.cues.map(c=>c.slice(0,2)));
+      // Mute a word from its menu, save it, then give it its sound back.
+      const word=name=>page.locator(".passage").getByRole("button",{name,exact:true});
+      await word("Say it.").click();
+      await button("Mute this word").click();
+      await word("Say it., muted").waitFor();
+      await button("Unmute “Say it.”").click();
+      await word("Say it.").waitFor();
+      await button("Undo").click();
+      await word("Say it., muted").waitFor();
+      const muted=page.waitForResponse(r=>r.url().endsWith("/save"));
+      await button("Save and render").click();
+      assert.ok((await muted).ok());
+      const silent=(await (await page.request.get(new URL("/api/clips/"+id,url).href)).json()).clips[0].mute_at;
+      assert.equal(silent.length,1);
+      assert.ok(silent[0][0]<5.65 && silent[0][1]>6.28);
+      if (process.env.FRAMX_TEST_CAPTURE)
+        await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/muted-word.png"});
+      await word("Say it., muted").click();
+      await page.getByRole("button",{name:"Unmute this word",exact:true}).click();
+      await word("Say it.").waitFor();
+      await button("Discard").click();
+      await word("Say it., muted").waitFor();
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");
       assert.ok(retimed);

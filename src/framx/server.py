@@ -273,7 +273,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      max_duration: float | None = None, max_bytes: Annotated[int, Field(strict=True, gt=0)] | None = None,
                      speed: float | None = None, retime_to: float | None = None,
                      direction: Annotated[contract.Direction | None, Field(description='On video, reverse cuts or play them forward then back once (pingpong). retime_to sets total seconds.')] = None,
-                     mute: Annotated[bool, Field(description="Silent video without an audio track. With audio, only that sound plays.")] = False,
+                     mute: Annotated[bool | list[str | list[float]], Field(description='true for a silent video without an audio track. With audio, only that sound plays. ["big shot",[12.3,12.8]] silences those words each time they are said, or those seconds of the given video. Picture and music play on.')] = False,
                      loudness: Annotated[StrictBool | StrictFloat | None, Field(description="false keeps the input level (default on a cut) or set -40 to -5 LUFS.")] = None,
                      fps: Annotated[float | str | None, Field(description='Output rate, e.g. 24, "30000/1001" or "source". A sped-up single recording can rise to 60 fps.')] = None,
                      timeline: Annotated[dict | None, Field(description='Complete timeline. {"size":"1280x720","video":[{"source":"/a.mov","in":2,"out":5},{"title":["Next"],"duration":2,"motion":{"style":"orbit"}}]}. Styles include marquee, ripple, stack and wave (sync="mix" with timeline.audio).')] = None,
@@ -761,7 +761,8 @@ TIMELINE = """any other edit, as one object:
  "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
  "snap": "beats"|"bars", "caption_style": {"keywords": ["life calendar"]}}
 video plays in order; each clip is one of
-  {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 100), "reverse", "gain" dB, "mute"
+  {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 100), "reverse", "gain" dB, "mute",
+                                             "mute_at": [[s, s], ...] (silent parts, in source seconds, also on overlays and audio)
   {"source": file, "at": s, "duration": s}  one frame, held
   {"image": file, "duration": s}  {"color": "#101014", "duration": s}
   {"title":[lines],"duration":s} "background": "blur" (preceding frame) or colour. On a colour optionally add

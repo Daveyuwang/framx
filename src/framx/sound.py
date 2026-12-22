@@ -101,6 +101,22 @@ def track_fades(x: np.ndarray, track: dict):
     ramp(x, *(max(RATE // 200, round(track.get(k, 0) * RATE)) for k in ("fade_in", "fade_out")))
 
 
+def hush(x: np.ndarray, parts: list, start: float, end: float, speed: float = 1) -> np.ndarray:
+    """The sound of a file from `start` to `end` with some parts of the file silent. The 5 ms ramps lie inside each part,
+    so what is around it stays whole. A part that comes this close to an edge goes on past it: a J or L cut crossfades
+    for 5 ms there, and the last frame can play on for a moment."""
+    click, near = RATE // 200, .0075 * speed
+    if parts:
+        x = x.copy()  # it may be a view of a shared block
+    for a, b in parts:
+        a = -math.inf if a <= start + near else (a - start) / speed * RATE
+        b = math.inf if b >= end - near else (b - start) / speed * RATE
+        at = np.arange(math.ceil(max(0, a)), math.floor(min(len(x), b)))
+        if len(at):
+            x[at[0]:at[-1] + 1] *= np.clip(1 - np.minimum(at - a, b - at) / click, 0, 1)[:, None]
+    return x
+
+
 def gain(db: float) -> float:
     return float(10 ** (db / 20))
 
@@ -317,7 +333,7 @@ def original_aac(n, *, cancel=None, part=False):
     """A whole, unaltered AAC run may span several shots with different framing. With part, a trim counts too."""
     if (n.get("voice_clean") or n["loudness"] is not None or n["fade_in"] or n["fade_out"] or n["audio"]
             or len(timeline.sound_runs(n)) != 1
-            or any(c.get("j_cut") or c.get("l_cut") or c.get("link") for c in n["video"])
+            or any(c.get("j_cut") or c.get("l_cut") or c.get("link") or c.get("mute_at") for c in n["video"])
             or any(a["out"] != b["in"] for a, b in zip(n["video"], n["video"][1:]))
             or any(o["kind"] == "waveform" or (o["kind"] == "media" and not o["mute"]) for o in n["overlays"])):
         return None
@@ -402,17 +418,17 @@ def _passages(n, cancel):
     for run in timeline.sound_runs(n):
         clip = n["video"][run[0]]
         if clip["kind"] == "clip" and not clip["mute"]:
-            s, e, start, _, head, tail, _ = _run_bounds(n, run)
-            slots.append((clip, s, e, head, tail, samples[run[0]], start))
+            s, e, start, last, head, tail, _ = _run_bounds(n, run)
+            slots.append((clip, s, e, head, tail, samples[run[0]], start, (timeline.muted(n, run), start, last)))
     i = 0
     while i < len(slots):
-        c, *_, play, start = slots[i]
+        c, *_, play, start, silent = slots[i]
         end = start + play/RATE
         j = i+1
         # Stop at a speed change or a long seek. At 48 kHz stereo the block stays under 30 MB.
         if c["speed"] == 1:
             while j < len(slots):
-                other, *_, count, at = slots[j]
+                other, *_, count, at, _ = slots[j]
                 stop = at + count/RATE
                 if (other["source"] != c["source"] or other["speed"] != 1 or
                         max(at-end, start-stop) > 5 or max(end,stop)-min(start,at) > 75):
@@ -423,14 +439,14 @@ def _passages(n, cancel):
             speed = c["speed"]
             # Leave a short tail for atempo rounding.
             block = decode(c["source"], start, play/RATE*speed + .1*max(1.,speed), speed, cancel=cancel)
-            yield *slots[i][:-1], block
+            yield *slots[i][:-2], hush(block, *silent, speed)
         else:
             origin = math.floor(start)
             block = decode(c["source"], origin, end-origin+.1, cancel=cancel)
-            for slot in slots[i:j]:
+            for *slot, play, start, silent in slots[i:j]:
                 check_cancel(cancel)
-                pos = round((slot[-1]-origin)*RATE)
-                yield *slot[:-1], block[pos:pos+slot[-2]]
+                pos = round((start-origin)*RATE)
+                yield *slot, play, hush(block[pos:pos+play], *silent)
         del block
         i = j
 
@@ -478,7 +494,9 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
     for o in n["overlays"]:
         if o["kind"] == "media" and not o["mute"] and not o["still"]:
             need = round((o["end"] - o["start"]) * RATE)
-            x = fit(decode(o["path"], o["in"], o["end"] - o["start"], cancel=cancel), need) * gain(o["gain"])
+            last = o["in"] + o["end"] - o["start"]
+            x = hush(decode(o["path"], o["in"], o["end"] - o["start"], cancel=cancel), o.get("mute_at", ()), o["in"], last)
+            x = fit(x, need) * gain(o["gain"])
             ramp(x, *(max(click, round(sec * RATE)) for sec in timeline.overlay_fades(o)))
             place(voice if speaks(o) else other, x, round(o["start"] * RATE), "Overlay")
     tracks = []
@@ -489,9 +507,11 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
         need = round((a["end"] - a["start"]) * RATE)
         if a["loop"]:
             x = decode(a["source"], a["in"], None, a["speed"], cancel=cancel)
+            x = hush(x, a.get("mute_at", ()), a["in"], a["in"] + len(x) / RATE * a["speed"], a["speed"])
             x = np.tile(x, (need // max(1, len(x)) + 1, 1))[:need] if len(x) else np.zeros((need, 2), np.float32)
         else:
-            x = fit(decode(a["source"], a["in"], (a["end"] - a["start"]) * a["speed"] + 0.1, a["speed"], cancel=cancel), need)
+            x = decode(a["source"], a["in"], (a["end"] - a["start"]) * a["speed"] + 0.1, a["speed"], cancel=cancel)
+            x = fit(hush(x, a.get("mute_at", ()), a["in"], a["in"] + (a["end"] - a["start"]) * a["speed"], a["speed"]), need)
         if a.get("filters"):
             x = filter_track(x, a["filters"], a["source"], cancel=cancel)
         tracks.append(x)
@@ -573,9 +593,9 @@ def _prune_pcm(cache):
 
 def preview_pcm(n, directory, voices=False, *, cancel=None):
     """Full-clock stereo PCM for a range preview. Picture-only edits can reuse an exact finished mix."""
-    clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition", "j_cut", "l_cut") if k in c}
+    clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "mute_at", "start", "frames", "transition", "j_cut", "l_cut") if k in c}
              if c["kind"] == "clip" and not c["mute"] else {"transition": c["transition"]} for c in n["video"]]
-    overlays = [{k: o[k] for k in ("path", "in", "start", "end", "gain", "fade")} for o in n["overlays"]
+    overlays = [{k: o[k] for k in ("path", "in", "start", "end", "gain", "mute_at", "fade") if k in o} for o in n["overlays"]
                 if o["kind"] == "media" and not o["mute"] and not o["still"]]
     paths = {c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"] if not a.get("lost")} | {o["path"] for o in overlays}
     if not paths:

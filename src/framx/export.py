@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
+
 from . import edit, kinetic, records, render, sequence, sound, timeline
 from .media import bt709, ffmpeg, held_frame, probe, rate, sdr
 
@@ -242,6 +244,11 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     if splits:
         out.append(f"Split edits ({', '.join(splits)}) are written as audioStart/audioDuration in the .fcpxml "
                    "and in clip framx metadata in the .otio; the 5 ms crossfades at the split edges are not exported.")
+    parts = [f"{name} {k}" for name, track in (("clip", "video"), ("overlay", "overlays"), ("audio track", "audio"))
+             for k, item in enumerate(n[track], 1) if item.get("mute_at") and not item.get("mute")]
+    if parts:
+        out.append(f"Muted parts ({', '.join(parts)}) are volume keys in the .fcpxml; the .otio holds them only in the clip's "
+                   "framx metadata.")
     pin_items = placed(n) if any(a.get("anchor") and not a.get("lost") for a in n["audio"]) else None
     fps = timeline.rate(n) if pin_items is not None else None
     seq_end = Fraction(n["frames"]) / fps if fps is not None else None
@@ -560,6 +567,30 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
             for t, p in zip(times, places):
                 ET.SubElement(anim, "keyframe", time=secs(t), value=value(p), curve="linear")
 
+    def silence(keys: list, item: dict, level: float, start: Fraction, since: Fraction, speed: Fraction) -> list:
+        """Volume keys that also take the level away where mute_at does. At `start` the element plays its file from `since`."""
+        ramp = Fraction(1, 200)
+        for part in item.get("mute_at", ()):
+            a, b = (start + (Fraction(str(t)) - since) / speed for t in part)
+            before, after = (np.interp(float(t), *zip(*((float(at), v) for at, v in keys))) if keys else level for t in (a, b))
+            keys = sorted([*(key for key in keys if not a <= key[0] <= b), (a, before), (a + ramp, -96), (b - ramp, -96), (b, after)],
+                          key=lambda key: key[0])
+        return keys
+
+    def volume(el: ET.Element, amount: str, keys: list, fade_in: float = 0, fade_out: float = 0):
+        vol = ET.SubElement(el, "adjust-volume", amount=amount)
+        if not (keys or fade_in or fade_out):
+            return
+        param = ET.SubElement(vol, "param", name="amount")
+        if fade_in:
+            ET.SubElement(param, "fadeIn", type="easeIn", duration=secs(Fraction(str(fade_in))))
+        if fade_out:
+            ET.SubElement(param, "fadeOut", type="easeOut", duration=secs(Fraction(str(fade_out))))
+        if keys:
+            anim = ET.SubElement(param, "keyframeAnimation")
+            for when, v in keys:
+                ET.SubElement(anim, "keyframe", time=secs(when.limit_denominator(48000)), value=f"{v:.2f}dB")
+
     video = n["video"]
     raw_video = (req or {}).get("video") or []
     for k, it in enumerate(items):
@@ -612,8 +643,8 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
                 keyed(transform, [start + frame(t - head) for t in keys], [camera_place(c, t, f, (W, H)) for t in keys])
         elif not drawn_by_framx and (transform := picture_transform(c, f, (W, H), caption_block)):
             ET.SubElement(el, "adjust-transform", transform)
-        if c["kind"] == "clip" and not c["mute"] and c["gain"]:
-            ET.SubElement(el, "adjust-volume", amount=f"{c['gain']:g}dB")
+        if c["kind"] == "clip" and not c["mute"] and (c["gain"] or c.get("mute_at")):
+            volume(el, f"{c['gain']:g}dB", silence([], c, c["gain"], start, it["in"], speed))
         if c["kind"] != "clip":
             el.append(inner)
         marks = [ET.Element("marker", start=secs(start), duration=secs(dur), value=" / ".join(c["title"]))] if c.get("title") else []
@@ -664,8 +695,8 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
             mode = {"multiply": "4", "screen": "10", "add": "8"}.get(o.get("blend"))
             if mode or o["opacity"] < 1:
                 ET.SubElement(el, "adjust-blend", amount=f"{o['opacity']:g}", **({"mode": mode} if mode else {}))
-            if not o["still"] and not o["mute"] and o["gain"]:
-                ET.SubElement(el, "adjust-volume", amount=f"{o['gain']:g}dB")
+            if not o["still"] and not o["mute"] and (o["gain"] or o.get("mute_at")):
+                volume(el, f"{o['gain']:g}dB", silence([], o, o["gain"], start, Fraction(str(o["in"])), speed))
             if inner is not None:
                 el.append(inner)
             host[3].append(el)
@@ -715,7 +746,6 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
                             **{role: ROLES[a["role"]]})
             if speed != 1:
                 retime(el, f, speed)
-            vol = ET.SubElement(el, "adjust-volume", amount=f"{level:.2f}dB")
             fade_in = a["fade_in"] if p0 == s else 0
             fade_out = a["fade_out"] if p1 == e else 0
             keys = []
@@ -726,16 +756,7 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
                         continue
                     for when, v in ((d0, level), (min(d0 + att, d1), level - by), (max(d1 - rel, d0), level - by), (d1, level)):
                         keys.append((start + (Fraction(str(when)) - p0), v))
-            if fade_in or fade_out or keys:
-                param = ET.SubElement(vol, "param", name="amount")
-                if fade_in:
-                    ET.SubElement(param, "fadeIn", type="easeIn", duration=secs(Fraction(str(fade_in))))
-                if fade_out:
-                    ET.SubElement(param, "fadeOut", type="easeOut", duration=secs(Fraction(str(fade_out))))
-                if keys:
-                    anim = ET.SubElement(param, "keyframeAnimation")
-                    for when, v in keys:
-                        ET.SubElement(anim, "keyframe", time=secs(when.limit_denominator(48000)), value=f"{v:.2f}dB")
+            volume(el, f"{level:.2f}dB", silence(keys, a, level, start, src_in, speed), fade_in, fade_out)
             host[3].append(el)
 
     for el, _, _, anchored, marks in entries:  # the order the DTD asks for: anchored items, then markers
@@ -827,6 +848,8 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
             v1[-1]["metadata"].setdefault("framx", {}).update(split_meta)
             if a1[-1]["OTIO_SCHEMA"] == "Clip.1":
                 a1[-1]["metadata"].setdefault("framx", {}).update(split_meta)
+        if c.get("mute_at"):
+            v1[-1]["metadata"].setdefault("framx", {})["mute_at"] = c["mute_at"]
         if c.get("link"):
             v1[-1]["metadata"].setdefault("framx", {})["link"] = _link_meta(c["link"])
         if c.get("title"):
@@ -862,7 +885,7 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
         meta = {"box": o["box"], "opacity": o["opacity"]}
         if o.get("blend", "normal") != "normal":
             meta["blend"] = o["blend"]
-        meta.update({key: o[key] for key in ("move", "above_captions", "loop", "speed") if key in o})
+        meta.update({key: o[key] for key in ("move", "above_captions", "loop", "speed", "mute_at") if key in o})
         if o.get("link"):
             meta["link"] = _link_meta(o["link"])
         clips = []
@@ -892,7 +915,7 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
                 break
             clip = _clip(label, a["source"], Fraction(str(a["in"])), dur, fps, files, speed)
             clip["metadata"]["framx"] = {"level_db": level, "role": a["role"], "fade_in": a["fade_in"], "fade_out": a["fade_out"],
-                                         **(pin_meta or {})}
+                                         **{k: a[k] for k in ("mute_at",) if k in a}, **(pin_meta or {})}
             children.append(clip)
             t += have
             if not a["loop"]:

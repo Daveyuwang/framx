@@ -1,7 +1,7 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
   buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, isDirty, joinWords, lead,
-  normClipStory, overlayChanged, round3, said, sameCamera, speechClipsUnchanged, subtitleChanged,
+  normClipStory, overlayChanged, round3, said, sameCamera, silenceChanged, speechClipsUnchanged, subtitleChanged,
   subtitleProblem, titleChanged,
 } from "./draft-model.js";
 export * from "./draft-model.js";
@@ -130,7 +130,7 @@ export function deriveTimeline(st, draft) {
       ? lead(joinWords((c.words || []).filter((w) => w.k >= c.first && w.k <= c.last).slice(0, 12).map((w) => w.w)) || c.text || "")
       : "";
     const draftIndex = draft.clips.indexOf(c);
-    clipAudioRough.set(draftIndex, timingChanged || moved || takeChanged);
+    clipAudioRough.set(draftIndex, timingChanged || moved || takeChanged || silenceChanged(c, orig));
     const seg = {
       k: c.i,
       draftIndex,
@@ -326,6 +326,12 @@ export function deriveTimeline(st, draft) {
     }));
 
   return { segs, overlays, audio, audioSpans, cues, subtitles, total, dirty, timingIntact };
+}
+
+// The muted parts of its file that this clip still plays.
+export function mutedParts(st, c) {
+  const [from, to] = clipSourceRange(st, c);
+  return c.mute ? [] : (c.mute_at || []).filter(([a, b]) => b > from && a < to);
 }
 
 export function clipSourceRange(st, c) {

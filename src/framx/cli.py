@@ -115,7 +115,9 @@ def _edit_commands(sub):
     timing.add_argument("--speed", metavar="N", type=float, help="playback rate, 0.1 to 100")
     timing.add_argument("--retime-to", metavar="SEC", type=float, help="fit total duration to nearest frame")
     edit_group.add_argument("--direction", **_option("direction"), help="play selected shots backwards or forward then back once")
-    edit_group.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
+    silent = edit_group.add_mutually_exclusive_group()
+    silent.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
+    silent.add_argument("--mute-parts", metavar="JSON", help='silence words each time they are said, or seconds, e.g. \'["big shot",[12.3,12.8]]\'')
     edit_group.add_argument("--music-bed", **_option("music_bed"), help="continuous source music under cuts")
     edit_group.add_argument("--flatten", action="store_true", help="discard tracks on purpose. Omit for compression or resizing")
     edit_group.add_argument("--unsaved", action="store_true", help="start from what the user changed in Studio and has not saved")
@@ -215,7 +217,7 @@ def _edit_command(a):
                                      caption_style=_argument(a.caption_style, "caption-style"),
                                      sidecars=a.sidecars, size=a.size, flatten=a.flatten, unsaved=a.unsaved,
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
-                                     direction=a.direction, mute=a.mute, loudness=a.loudness, codec=a.codec,
+                                     direction=a.direction, mute=a.mute or _argument(a.mute_parts, "mute-parts") or False, loudness=a.loudness, codec=a.codec,
                                      stabilize=a.stabilize, look={"lut": a.lut} if a.lut is not None else _argument(a.look, "look"),
                                      preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,

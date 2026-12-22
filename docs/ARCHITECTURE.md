@@ -57,7 +57,7 @@ flowchart LR
 
 ## Render the timeline
 
-The picture and sound share one output clock. Each clip ends on the frame nearest its cumulative end time, preventing rounding from building up over many cuts. FFmpeg composites the picture, and framx mixes at 48 kHz starting on the matching sample. Adjacent clips that continue the same source passage play as one stretch of audio.
+The picture and sound share one output clock. Each clip ends on the frame nearest its cumulative end time, preventing rounding from building up over many cuts. FFmpeg composites the picture, and framx mixes at 48 kHz starting on the matching sample. `mute_at` keeps silent parts in seconds of the recording, so a cut or a speed change takes them along. `timeline.silenced` gives their times in the movie to the checks, which then expect the silence. Adjacent clips that continue the same source passage play as one stretch of audio.
 
 | Part | Implementation |
 | --- | --- |

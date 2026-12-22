@@ -22,7 +22,7 @@ TIMELINE_TERMS = [
     '"video"', '"overlays"', '"audio"', '"size"', '"fps"', '"captions"', '"loudness"', '"fade_in"', '"fade_out"',
     '"filters"', '"snap"', '"beats"', '"bars"', '"caption_style"', '"subtitles"', '"caption_file"', '"background"',
     # clips
-    '"source"', '"in"', '"out"', '"speed"', '"reverse"', '"gain"', '"mute"', '"at"', '"duration"', '"image"',
+    '"source"', '"in"', '"out"', '"speed"', '"reverse"', '"gain"', '"mute"', '"mute_at"', '"at"', '"duration"', '"image"',
     '"color"', '"title"', '"motion"', '"orbit"', '"wave"', '"stack"', '"blur"', '0.1 to 100',
     '"transition"', '"type"', '"fade"', 'fadeblack', 'fadewhite', 'dissolve', 'wipeleft/right/up/down',
     'slideleft/right/up/down', 'smoothleft/right', 'circleopen', 'circleclose', 'radial', 'grain', 'zoomin', 'pixelize',

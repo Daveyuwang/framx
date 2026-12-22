@@ -520,9 +520,9 @@ def revision_digest(ops: list[dict], seconds: dict | None = None, instruction: s
         elif op == "extend":
             adds.append(f'kept "{_clip_text(o["words"], 14)}" in "{_clip_text(o["sentence"], 18)}"')
         elif op == "out":
-            drops.append(f'removed {o["kind"]} "{_clip_text(o["what"], 16)}"')
+            drops.append(f'{"unmuted" if o["kind"] == "muted" else "removed " + o["kind"]} "{_clip_text(o["what"], 16)}"')
         elif op == "in":
-            adds.append(f'added {o["kind"]} "{_clip_text(o["what"], 16)}"')
+            adds.append(f'{"muted" if o["kind"] == "muted" else "added " + o["kind"]} "{_clip_text(o["what"], 16)}"')
         elif op == "retime":
             other.append(f'retimed "{o["from"]}" -> "{o["to"]}"')
         elif op in ("reorder", "move"):
@@ -1394,9 +1394,9 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
                     ops.append({"op": op, "s": S[i]["s"], "words": edit.join(idx.words[k]["w"] for k in ws),
                                 "sentence": S[i]["text"]})
         words = distance(a, b)
-        listed = ("sound", "text", "transitions")
+        listed = ("sound", "muted", "text", "transitions")
     else:
-        listed = ("clips", "sound", "text", "transitions")
+        listed = ("clips", "sound", "muted", "text", "transitions")
     stem = lambda v: v.split(" [")[0]
     for kind in listed:  # what the timeline plays besides speech: taken out, put in, trimmed or moved
         x, y = list(before.get(kind) or []), list(after.get(kind) or [])
@@ -1449,6 +1449,8 @@ def say(op: dict) -> str:
             return f'brought back "{op["words"]}" in "{op["sentence"]}"{at}'
         case "reorder":
             return "changed the order of the passages"
+        case "out" | "in" if op["kind"] == "muted":
+            return f'{"muted" if op["op"] == "in" else "unmuted"} "{op["what"]}"'
         case "out" | "in":
             kind = {"clips": "the clip", "sound": "the sound", "text": "the text", "transitions": "the transition"}[op["kind"]]
             return f'{"took out" if op["op"] == "out" else "put in"} {kind} "{op["what"]}"'

@@ -1,6 +1,6 @@
 // A fast rehearsal of ordinary cuts. The saved movie remains the reference for sound and effects.
 import { h } from "./api.js";
-import { clipSourceRange } from "./draft.js";
+import { clipSourceRange, isSilent } from "./draft.js";
 import { cameraBox, followBox } from "./stage-geometry.js";
 import { clamp } from "./editor-utils.js";
 
@@ -114,7 +114,7 @@ export function createMedia(root, invalidate, failed) {
       });
       if (next.tagName === "VIDEO") {
         const speed = row.speed || 1;
-        syncMedia(next,at,speed,playing && row.kind === "clip",row.mute || crop ? 0 : volume(row,local,seg.d));
+        syncMedia(next,at,speed,playing && row.kind === "clip",row.mute || crop || isSilent(row,at) ? 0 : volume(row,local,seg.d));
       }
     }
     // Keep the last decoded frame on screen while a newly inserted source starts.
@@ -148,7 +148,7 @@ export function createMedia(root, invalidate, failed) {
       const elapsed = (t-a.start) * speed;
       const span = a.source_duration - start;
       const at = start + (a.loop && span > 0 ? elapsed % span : elapsed);
-      syncMedia(audio.get(id),at,speed,playing,volume(a,t-a.start,a.end-a.start));
+      syncMedia(audio.get(id),at,speed,playing,isSilent(a,at) ? 0 : volume(a,t-a.start,a.end-a.start));
     }
     for (const [key,node] of audio) if (!used.has(key)) { stop(node); audio.delete(key); }
     // A solid colour is ready immediately. For the first media source keep the

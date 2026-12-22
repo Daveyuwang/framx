@@ -86,6 +86,7 @@ Replace the paths with your own files and index the spoken source for captions. 
 | Field | Behavior |
 | --- | --- |
 | `source`, `in`, `out` | Trim a source clip. Use `speed` (0.1 to 100), `reverse`, `gain` or `mute` on the clip. |
+| `mute_at` | Silence parts of the sound, as `[[start, end]]` in seconds of the file. Trims, moves and speed changes take them along. Overlays with sound and audio tracks accept it too. |
 | `at`, `duration` | Hold the source frame at `at`. A still uses `image` and `duration`. A card uses `title` or `color` and `duration`. |
 | `transition` | Apply a transition from the preceding clip with a type and a duration in seconds. |
 | `fit`, `background` | Crop to fill, pad to show the whole frame, or add a blurred fill. A padded or widened picture can sit on a color, still image or blurred background. |

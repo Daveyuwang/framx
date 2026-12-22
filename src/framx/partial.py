@@ -18,7 +18,6 @@ from .render import _digest, _stamp, picture_window
 
 SHORTEST = 1  # s. Copying less than this takes about as long as encoding it
 FEW = 8  # frames. A shorter stretch has no room for x264's usual frame order, and its neighbours' times would drift
-SOUND = {"mute", "gain", "j_cut", "l_cut"}
 # All an ordinary shot sets. Each of its moments looks the same however long it plays. A zoom, for one, does not.
 ORDINARY = {"kind", "source", "in", "out", "frames", "speed", "fit", "focus", "look", "lut", "hdr", "background", "transition"}
 
@@ -43,7 +42,7 @@ def pieces(n, common, shots, placed, runs, paths):
         if move:
             begin, land = timeline.overlay_frames(dict(zip(("start", "end"), move["during"])), fps)
             move = {**move, "during": [begin - a, land - a]}
-        add(a, b, {k: v for k, v in o.items() if k not in ("start", "end", *SOUND)}, move, b - a, round(o["end"] - o["start"], 3),
+        add(a, b, {k: v for k, v in o.items() if k not in ("start", "end", *timeline.SOUND)}, move, b - a, round(o["end"] - o["start"], 3),
             _stamp(o.get("path")))
         if o.get("sequence"):
             rows[-1][2] = None
@@ -64,7 +63,7 @@ def pieces(n, common, shots, placed, runs, paths):
 
 def _alone(shot):
     """A shot without its sound and its place in the cut."""
-    shot = {k: v for k, v in shot.items() if k not in SOUND and k != "start"}
+    shot = {k: v for k, v in shot.items() if k not in timeline.SOUND and k != "start"}
     if shot.get("kind") == "clip" and shot["focus"] != "follow" and not any(v for k, v in shot.items() if k not in ORDINARY):
         del shot["out"], shot["frames"]
     return shot

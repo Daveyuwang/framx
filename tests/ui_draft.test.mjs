@@ -3,8 +3,9 @@ import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow,
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
-  eased, fieldHistory, findingTargets, followShots, highlighted, isDirty, parseFps, playbackTarget, previewRangeOffset,
-  previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, strays, undoHistory,
+  eased, fieldHistory, findingTargets, followShots, highlighted, isDirty, isSilent, mutedParts, parseFps, playbackTarget,
+  previewRangeOffset, previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, setSilent,
+  strays, undoHistory, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
@@ -1282,6 +1283,33 @@ test("a word effect on a written line follows the saved words, then the length o
   assert.deepEqual(type, ["0.0704", "0.0880", "0.1100"]); // Small, Medium and Large grow in that order
   const on = (captions, preset) => byWord({ captions, caption_style: { preset } });
   assert.deepEqual([on(false, "word-pop"), on(true, "word-pop"), on(false, "clean"), byWord({ captions: false })], [true, false, false, false]);
+});
+
+test("A muted word takes the pause beside it, joins its neighbour and comes back on its own", () => {
+  const st = sampleClip(), d = createDraft(st), [c] = d.clips, [hello, world] = c.words.map((w) => wordSpan(c.words, w));
+  assert.deepEqual([hello, world], [[1.05, 1.55], [1.55, 2.75]]); // .05 s around a word, half of a shorter pause
+  setSilent(c, hello, true);
+  assert.deepEqual([1.1, 1.5, 1.7].map((t) => isSilent(c, t)), [true, true, false]);
+  assert.deepEqual(buildSaveBody(st, d).clips[0].mute_at, [[1.05, 1.55]]);
+  assert.deepEqual(deriveTimeline(st, d).audioSpans.map((x) => x.rough), [true, false]); // its drawn sound is the old one
+  setSilent(c, world, true);
+  assert.deepEqual(c.mute_at, [[1.05, 2.75]]);
+
+  // Saved like this, one word gets its sound back, then the other.
+  const saved = structuredClone(st), after = createDraft((saved.clips[0].mute_at = c.mute_at, saved));
+  assert.ok(!("mute_at" in buildSaveBody(saved, after).clips[0]));
+  setSilent(after.clips[0], hello, false);
+  assert.deepEqual(buildSaveBody(saved, after).clips[0].mute_at, [[1.55, 2.75]]);
+  setSilent(after.clips[0], world, false);
+  assert.equal(buildSaveBody(saved, after).clips[0].mute_at, null);
+  setSilent(c, [1.05, 2.75], false);
+  assert.ok(!isDirty(st, d));
+
+  // A part this cut no longer plays stays with the file and is not listed.
+  setSilent(d.clips[1], [6, 7.7], true);
+  assert.equal(mutedParts(st, d.clips[1]).length, 1);
+  d.clips[1].last = 2;
+  assert.deepEqual([mutedParts(st, d.clips[1]), d.clips[1].mute_at], [[], [[6, 7.7]]]);
 });
 
 test("Unsaved changes are stored as differences and come back whole, one Undo from the saved cut", () => {

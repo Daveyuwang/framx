@@ -32,6 +32,8 @@ framx edit-video revised.mp4 --video titled.mp4 \
 
 只删某一次口误时，先用 `framx prepare-edit INPUT --words --json` 找到原片里那一句或那个词的编号。把原片和版本号传给 `edit-video`，加上 `--remove '{"transcript":"<ID>","sentences":[2],"words":[32]}'`，把示例里的 ID 和编号换成刚才查到的值。已知时间段也可直接用 `--remove '[[2,4]]'`。按 `removed` 里的 `at` 在成片里试听剪口。需要字幕时加 `--captions`。
 
+只想消音、不动画面和时长，用 `--mute-parts '["big shot",[12.3,12.8]]'`。每次说到这几个词都会消音，12.3 到 12.8 秒也会消音。
+
 想改上一版，忘了放在哪？用 `framx app --inspect --query "Turn it up"` 或 `app(action="inspect", query="Turn it up")` 按片名、标题或原话找成片。先对照日期、画幅和版本号再改。也可以直接在 **Library** 里搜索，点击结果下的时间跳到对应画面。
 
 要查看编辑器标注，把复制内容中的 `marks` 对象存成 `marks.json`。运行 `framx prepare-edit MOVIE --marks marks.json --sheet details.jpg --json`，核对指定帧、标记点和当时画面里的镜头、图层。版本有变化时请重新标注。

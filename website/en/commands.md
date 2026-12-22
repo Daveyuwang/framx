@@ -32,6 +32,8 @@ When a take repeats, use the 1-based sentence numbers from `prepare_edit`. Pass 
 
 To remove a single take or word, read `framx prepare-edit INPUT --words --json`. Pass the original video and version with `--remove '{"transcript":"<ID>","sentences":[2],"words":[32]}'` using the numbers you found. With known times, use `--remove '[[2,4]]'`. Listen around each `at` time in `removed`. Add `--captions` if requested.
 
+To silence words and keep the picture and timing, use `--mute-parts '["big shot",[12.3,12.8]]'`. It mutes the words each time they are said, and those seconds of the video.
+
 Forgot the path of a previous export? Use `framx app --inspect --query "Turn it up"` or `app(action="inspect", query="Turn it up")` for clip names, saved titles and dialogue. Check the date, size and version before revising. In **Library**, click a matching time to open the edit there.
 
 For a note from the editor, save the copied `marks` object as `marks.json`. Run `framx prepare-edit MOVIE --marks marks.json --sheet details.jpg --json`. Check the marked frames and active shots against your brief. A newer version needs fresh notes.

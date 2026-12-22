@@ -224,6 +224,8 @@ def continuity_text(row):
         text.append("SRT matches the base byte for byte.")
     if row.get("same_video_packets"):
         text.append("Video packets and frame times match the original (SHA-256).")
+    elif row.get("reused") == "picture":
+        text.append("Picture copied without re-encoding.")
     if copied := row.get("copied_frames"):
         intervals = ", ".join(f"{a} through {b-1}" for a, b in row.get("copied_ranges", [copied]))
         text.append(f"Original picture copied for frames {intervals}. Checksums match.")

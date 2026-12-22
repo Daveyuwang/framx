@@ -10,7 +10,7 @@ const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: t
   caption_words: tx("compare.captionWord") };
 const FIELDS = {
   in: tx("clips.in"), out: tx("compare.out"), start: tx("ui.start"), end: tx("ui.end"), duration: tx("timeline.duration"),
-  speed: tx("clips.speed"), gain: tx("layers.volume"), mute: tx("compare.muted"), text: tx("clipLibrary.text"),
+  speed: tx("clips.speed"), gain: tx("layers.volume"), mute: tx("compare.muted"), mute_at: tx("compare.mutedParts"), text: tx("clipLibrary.text"),
   w: tx("clipLibrary.text"), position: tx("layers.position"), box: tx("layers.position"), look: tx("compare.look"),
   size: tx("ui.size"), color: tx("layers.colour"), background: tx("ui.background"), bold: tx("layers.bold"),
   fit: tx("ui.framing"), focus: tx("inspector.cropFocus"), camera: tx("compare.cameraMove"),
@@ -26,6 +26,9 @@ function shown(value) {
   if (Array.isArray(value)) return value.map(shown).join(", ");
   return typeof value === "object" ? Object.entries(value).map(([key, part]) => `${named(key)} ${shown(part)}`).join("; ") : String(value);
 }
+
+const stretches = (value) => (!value ? tx("ui.none") : typeof value === "string" ? value
+  : `${(Array.isArray(value[0]) ? value : [value]).map((part) => part.join("–")).join(", ")} s`);
 
 function editLine(edit) {
   const parts = edit.path.split("/").slice(1);
@@ -43,7 +46,8 @@ function editLine(edit) {
     return h("li", {}, facts([label, edit.item && h(removed ? "s" : "b", {}, edit.item), h("span", { class: "muted" }, what)]));
   }
   const toggle = [edit.before, edit.after].some(value => typeof value === "boolean");
-  const [before, after] = [edit.before, edit.after].map(value => shown(toggle ? !!value : value));
+  const show = parts.includes("mute_at") ? stretches : shown;
+  const [before, after] = [edit.before, edit.after].map(value => show(toggle ? !!value : value));
   return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
 }
 

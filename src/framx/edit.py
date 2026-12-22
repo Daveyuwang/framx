@@ -340,11 +340,11 @@ def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
     return {"s": s, "e": e}
 
 
-def span(words: list[dict], first: int, last: int) -> list[float]:
-    """The cut that plays words first to last: 0.15 s of air outside their sound, never past the quiet
+def span(words: list[dict], first: int, last: int, air: float = 0.15) -> list[float]:
+    """The cut that plays words first to last: `air` seconds outside their sound, never past the quiet
     point between two words."""
     before = words[first - 1]["cut_after"] if first > 0 else 0.0
-    return [round(max(before, words[first]["on"] - 0.15), 2), round(min(words[last]["cut_after"], words[last]["off"] + 0.15), 2)]
+    return [round(max(before, words[first]["on"] - air), 2), round(min(words[last]["cut_after"], words[last]["off"] + air), 2)]
 
 
 def validate_ranges(ranges: list, duration: float):
@@ -358,15 +358,21 @@ def validate_ranges(ranges: list, duration: float):
                              f"Use a start and end between 0 and {duration:g} seconds.")
 
 
-def without_ranges(removed, duration):
-    """Union overlapping source intervals and retain their complement, in source order."""
-    validate_ranges(removed, duration)
+def union(ranges, gap=0.0):
+    """These [start, end] pairs in order, joined where they overlap or lie no more than `gap` apart."""
     spans = []
-    for start, end in sorted(removed):
-        if spans and start <= spans[-1][1]:
+    for start, end in sorted(ranges):
+        if spans and start <= spans[-1][1] + gap:
             spans[-1][1] = max(spans[-1][1], end)
         else:
             spans.append([start, end])
+    return spans
+
+
+def without_ranges(removed, duration):
+    """Union overlapping source intervals and retain their complement, in source order."""
+    validate_ranges(removed, duration)
+    spans = union(removed)
     cuts = []
     first = 0
     for start, end in spans:

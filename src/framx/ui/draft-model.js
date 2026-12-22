@@ -468,11 +468,36 @@ export function titleChanged(c, orig) {
     || c.background !== orig?.background || JSON.stringify(c.motion) !== JSON.stringify(orig?.motion));
 }
 
+// The parts of a clip's file that play silent, in seconds of the file.
+export const isSilent = (row, t) => (row.mute_at || []).some(([from, to]) => t >= from && t <= to);
+export const silenceChanged = (c, orig) => JSON.stringify(c.mute_at || []) !== JSON.stringify(orig?.mute_at || []);
+
+// A word with up to .05 s around it, never past the middle of the pause beside it.
+export function wordSpan(words, w) {
+  const j = words.findIndex((x) => x.k === w.k), before = words[j - 1], after = words[j + 1];
+  return [Math.max(0, w.s - .05, before ? (before.e + w.s) / 2 : 0),
+    Math.min(w.e + .05, after ? (w.e + after.s) / 2 : Infinity)].map((t) => Math.round(t * 1000) / 1000);
+}
+
+export function setSilent(c, [from, to], on) {
+  const parts = on ? [...(c.mute_at || []), [from, to]].sort((a, b) => a[0] - b[0])
+    : (c.mute_at || []).flatMap(([a, b]) => (b <= from || a >= to ? [[a, b]]
+      : [[a, from], [to, b]].filter(([x, y]) => y - x > .06))); // less is the pause beside the word
+  const joined = [];
+  for (const [a, b] of parts) {
+    const last = joined.at(-1);
+    if (last && a - last[1] < .02) last[1] = Math.max(last[1], b);
+    else joined.push([a, b]);
+  }
+  if (joined.length) c.mute_at = joined;
+  else delete c.mute_at;
+}
+
 export function clipChanged(st, c) {
   if (clipTimingChanged(st, c)) return true;
   const orig = st.clips[c.i];
   if (titleChanged(c, orig) || normClipStory(c) !== normClipStory(orig)) return true;
-  if (!!c.stabilize !== !!orig.stabilize) return true;
+  if (!!c.stabilize !== !!orig.stabilize || silenceChanged(c, orig)) return true;
   if (!sameCamera(c.camera, orig.camera)) return true;
   return (c.take || "original") !== (orig.take || "original");
 }
@@ -541,6 +566,7 @@ export function buildSaveBody(st, draft) {
       ...(clipStory ? { story: clipStory } : origStory ? { story: null } : {}),
       ...(camChanged ? { camera: cameraPayload(c.camera) } : {}),
       ...(!!c.stabilize !== !!orig?.stabilize ? { stabilize: !!c.stabilize } : {}),
+      ...(silenceChanged(c, orig) ? { mute_at: c.mute_at || null } : {}),
       ...(firstOfOrig && c.take === "alternative" ? { take: "alternative" } : {}),
     };
     if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...o, first: c.first, last: c.last };
