@@ -1593,13 +1593,19 @@ def rows_cut(c: dict, fps: float, every: float, window, cancel=None) -> list[tup
     return sorted(hits)
 
 
-def whole_width(c: dict, size) -> bool:
-    """Whether a clip that follows its subject widened to the whole picture: the subject needed more than any crop."""
-    from .render import follow_plan
-    try:
-        return follow_plan(c, tuple(size))[2] >= 0.999
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        return False
+def followed_cut(c: dict, fps: float, window, cancel=None) -> list[tuple[float, str | None]]:
+    """(time, "left", "right" or None) for each look at a clip that follows its subject: where the part of the source it
+    shows (`window`: render.crop_window) cuts what following keeps in view. A crowd is cut by any crop."""
+    from . import follow
+    a, span, hits = c["start"] / fps, (c["out"] - c["in"]) / c["speed"], []
+    for i, row in enumerate(follow.subjects(c["source"], c["in"], c["out"], own=follow.own(c), cancel=cancel)):
+        at = i / follow.FPS / c["speed"]
+        if at >= span:
+            break
+        t = span - at if c["reverse"] else at
+        left, _, right, _ = window(round(t * fps))
+        hits.append((a + t, follow.cut(follow.subject(row), left, right)))
+    return sorted(hits)
 
 
 def half_window(c: dict, point, size, src_size, k: int | None = None) -> tuple[float, float, float, float]:
@@ -1715,12 +1721,13 @@ def camera_problems(n: dict, cancel=None) -> list[dict]:
 def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     """Where a cropped clip cuts its subject at the frame's edge, the source being the picture the clip's own filters
     make. In a frame narrower than its source (or cropped by the clip's own filters), Apple Vision looks at the
-    rendered picture for a face or person cut by an edge. Where the crop or its zoom trims the source's rows, as in a
-    frame wider than its source or a zoomed tall crop, it looks at the source for a face the crop trims at the top or
-    bottom (rows_cut). Each crop of a split is looked at as a picture of its own. It looks twice a second, and four
-    times in a clip shorter than two seconds, so a cut seen in two looks in a row counts in a quick cut too. A clip with
-    a camera is looked at in the source on all four edges of its windows, where the camera starts, where its move
-    starts, where it lands and at its end (camera_looks)."""
+    rendered picture for a face or person cut by an edge. A crop that follows its subject is held to what following
+    keeps in view (followed_cut). Where the crop or its zoom trims the source's rows, as in a frame wider than its
+    source or a zoomed tall crop, it looks at the source for a face the crop trims at the top or bottom (rows_cut).
+    Each crop of a split is looked at as a picture of its own. It looks twice a second, and four times in a clip shorter
+    than two seconds, so a cut seen in two looks in a row counts in a quick cut too. A clip with a camera is looked at
+    in the source on all four edges of its windows, where the camera starts, where its move starts, where it lands and
+    at its end (camera_looks)."""
     n = rec and rec.get("timeline")
     if not n:
         return []
@@ -1774,11 +1781,11 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
                     spans.append((k, c, partial(half_window, c, point, size, pic), half, None, cropped, False))
             continue
         ratio = (w / h) / (pic[0] / pic[1])
-        # a follow crop widened to the recording's whole width: a subject cut at a side is cut by the recording itself
-        whole = ratio <= 0.9 and not filter_crop and c.get("focus") == "follow" and whole_width(c, (w, h))
-        if (ratio <= 0.9 or filter_crop) and not whole:
-            spans.append((k, c, "x", None, None, cropped, filter_crop))
         view = partial(crop_window, c, (w, h), pic, fps=fps)
+        if filter_crop or ratio <= 0.9 and c.get("focus") != "follow":
+            spans.append((k, c, "x", None, None, cropped, filter_crop))
+        elif ratio <= 0.9:
+            spans.append((k, c, "follow", None, view, cropped, False))
         try:
             kept = min(v[3] - v[1] for v in (view(0), view(c["frames"] - 1)))  # rows, at the zoom's tightest
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
@@ -1801,6 +1808,8 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
         if how == "x":
             rows = follow.subjects(str(video), a, b, every=every, region=region, cancel=cancel)
             hits = [(a + i * every, cut_side(row, check_vertical=check_v)) for i, row in enumerate(rows) if a + i * every < b]
+        elif how == "follow":
+            hits = followed_cut(c, fps, region, cancel)
         else:  # the part of the source shown, whose rows the crop or zoom trims
             hits = rows_cut(c, fps, every, how, cancel=cancel)
         out += cut_findings(k, hits, b, c.get("focus") == "follow", half, least=2 * every,

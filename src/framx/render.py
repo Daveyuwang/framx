@@ -538,13 +538,6 @@ def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
     return last_frame(video[j], fps)
 
 
-BARS = 0.22  # at most this share of a tall frame's height goes to the background when following needs a wider view
-
-
-MISS = 0.15  # a view that loses the subject in more of a clip's looked-at frames than this is widened further
-WIDER = (0.35, 0.5)  # shares of a tall frame's height the background may take, tried in turn, before the whole picture
-
-
 @functools.lru_cache(maxsize=64)
 def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
           own: tuple | None = None) -> tuple[tuple, float, float, float]:
@@ -556,14 +549,8 @@ def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
         src = probe(source)
         pw, ph = src["width"], src["height"]
     native = min(1.0, (size[0] / size[1]) / (pw / ph)) if pw else 0.5
-    first = follow.width(source, a, b, native, min(1.0, native / (1 - BARS)), own)
-    tries = [first] + [x for x in [min(1.0, native / (1 - f)) for f in WIDER] + [1.0] if x > first + 0.01]
-    for window in tries:
-        keys = follow.path(source, a, b, cuts, window, own)
-        share = follow.misses(source, a, b, keys, window, own)
-        if share <= MISS:
-            break
-    return tuple(keys), native, window, share
+    keys, window, lost = follow.plan(follow.subjects(source, a, b, own=own), native, [t - a for t in cuts if a < t < b])
+    return tuple(keys), native, window, lost
 
 
 def planned(c: dict, size) -> tuple[tuple, float, float, float]:
@@ -591,16 +578,14 @@ def keep_paths(tl: dict, n: dict) -> dict:
 
 def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float]], float, float]:
     """The crop window's path over a clip that follows its subject (seconds from the clip's in point, x), with
-    the window's width as a share of the picture: the native one, and the one used. The window widens, the
-    picture showing smaller on the clip's background, until the subject stays in it in all but MISS of the frames
-    Vision looked at: first as far as the subject's own span needs (BARS), then further for action too wide
-    or fast to follow, up to the whole picture."""
+    the window's width as a share of the picture: the one that fills the frame, and the one used (follow.plan). A wider
+    one shows the picture smaller, on the clip's background."""
     keys, native, window, _ = planned(c, size)
     return list(keys), native, window
 
 
 def widened(n: dict) -> list[str]:
-    """Notes on follow clips whose view had to widen past BARS for their action."""
+    """Notes on clips that a crop does not simply fill the frame with."""
     notes = []
     w, h = n["size"]
     for k, c in enumerate(n["video"], 1):
@@ -612,19 +597,15 @@ def widened(n: dict) -> list[str]:
             notes.append(f"Shot {k} uses a fixed {window[2]}x{window[3]} window at {window[0]}, {window[1]} "
                          "with extended edges. Check the subject at both ends.")
         if follow.moves(c):
-            _, native, window, share = planned(c, n["size"])
-            if window > min(1.0, native / (1 - BARS)) + 0.01:
-                tall = min(1.0, native / window)
+            _, native, window, _ = planned(c, n["size"])
+            if window > native + 0.01:
                 bg = c.get("background") or "#000000"
                 on = "black" if bg == "#000000" else "a blurred copy of itself" if bg == "blur" else \
                     bg if bg.startswith("#") else Path(bg).name
-                notes.append(f"video clip {k}: the action is too wide or fast for a {w}x{h} crop, so the view widens to "
-                             + ("the whole picture" if window >= 0.999 else f"{window:.0%} of the picture's width")
-                             + f", which fills {tall:.0%} of the frame's height, on {on} (the clip's \"background\": a "
-                               'colour, "blur" or a picture of yours)'
-                             + (f"; even so the subject leaves it in {share:.0%} of the clip" if share > MISS else "")
-                             + "; to keep a tight crop, split the clip where the subject moves and give each part its "
-                               "own fixed focus, and check_video then looks at whether each part cuts the subject")
+                notes.append(f"Shot {k} shows " + ("the whole picture" if window >= 0.999 else f"{window:.0%} of the picture's width")
+                             + f" at {native / window:.0%} of the frame's height, on {on} (its \"background\"). A {w}x{h} crop would "
+                               'cut its people, a title or caption in it, or a slide or screen. To fill the frame, give it a fixed '
+                               '"focus", or split it and give each part its own.')
     return notes
 
 
@@ -3156,6 +3137,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     from .capcheck import flat_grounds  # capcheck imports this module
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
+    if before and any(follow.moves(c) and "crop_path" not in c for c in (before.get("timeline") or {}).get("video", [])):
+        notes.append("An older framx saved this edit. Its shots that follow a subject are framed again, so look at them.")
     tl = keep_paths(tl, n)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(lines),
               "speech_captions": len(drawn), "timeline_findings": issues,

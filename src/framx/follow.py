@@ -1,8 +1,10 @@
-"""Keeping the subject in frame when a wide picture is cropped to a tall one.
+"""Filling a narrower frame with a wide picture: where the crop window's centre sits over time, and how wide it is.
 
 Apple Vision finds people, faces and what draws the eye in a few frames a second of the clip, on this Mac.
-The crop window then follows like a camera operator would: it holds still while the subject stays inside
-its middle, moves at a limited speed when the subject leaves it, and never jumps inside a shot."""
+The window fills the frame around the one or two people a shot is about, or around what draws the eye in a crowd or a
+view. It widens only when it would cut those people, a title or a caption. A slide or a screen recording stays whole.
+It moves like a camera operator would: it holds still while the subject stays inside its middle, moves at a limited
+speed when the subject leaves it, and never jumps inside a shot."""
 from bisect import bisect_left, bisect_right
 import hashlib
 import json
@@ -16,7 +18,10 @@ from .media import added, capture, compile_swift, ffmpeg, probe, sampled_picture
 from .storage import write_json
 
 FPS = 4          # frames looked at per second
-HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
+HOLD = 0.2       # people may drift this share of the window's width from its centre before the window moves
+LOOSE = 0.5      # and what draws the eye in a crowd or a view this much
+MISS = 0.15      # the window widens when it cuts what has to stay whole in more of the looked-at frames than this
+WIDER = 1.18     # a window that widens does so by this much at least: thin bars look like a mistake
 SPEED = 1.5      # the window moves at most this many of its own widths per second: fast enough for sport
 SLACK = 0.05     # s. A clip may run past its saved path by this much, where the window holds still
 
@@ -57,16 +62,17 @@ def known(paths: list, c: dict, size) -> dict | None:
 
 def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None,
              own: tuple | None = None, cancel=None) -> list[dict]:
-    """What Vision sees in video[start:end], FPS frames a second (or one every `every` seconds), cached per
-    file and span. With `region` (x, y, width, height as shares of the picture), only that part is looked at, and
-    the boxes are shares of it. With `own`, a clip's (filters, speed, reverse), its filters run on each frame first, as
-    render runs them, with t the clip's own time: Vision sees the picture they make, and a crop in them is its edges."""
+    """What Vision sees in video[start:end], cached per file and span: FPS frames a second, with what a crop has to leave
+    whole, or people, faces and what draws the eye in one frame every `every` seconds. With `region` (x, y, width,
+    height as shares of the picture), only that part is looked at, and the boxes are shares of it. With `own`, a clip's
+    (filters, speed, reverse), its filters run on each frame first, as render runs them, with t the clip's own time:
+    Vision sees the picture they make, and a crop in them is its edges."""
     rate = 1 / every if every else FPS
     p = Path(video).expanduser().resolve()
     st = p.stat()
     part = ("|" + ",".join(f"{v:.4f}" for v in region) if region else "") \
         + (f"|{json.dumps(own)}" if own else "")  # the whole picture keeps its earlier key
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|3{part}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|{3 if every else 4}{part}".encode()).hexdigest()[:16]
     mine = ""
     if own:  # the clip's time at each frame for its filters, then frame numbers again, in order, for what follows
         filters, speed, reverse = own
@@ -88,7 +94,7 @@ def subjects(video, start: float, end: float, every: float | None = None, region
         if r.returncode:
             raise RuntimeError(f"ffmpeg could not read frames for subject tracking: {r.stderr[-300:]}")
         paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))
-        r2 = capture([tool(cancel)], input="\n".join(paths), cancel=cancel, text=True)
+        r2 = capture([tool(cancel), *([] if every else ["--whole"])], input="\n".join(paths), cancel=cancel, text=True)
         if r2.returncode:
             detail = (r2.stderr or r2.stdout or "").strip()[-300:] or f"exit {r2.returncode}"
             raise RuntimeError(f"Apple Vision subject helper failed (exit {r2.returncode}): {detail}")
@@ -98,100 +104,100 @@ def subjects(video, start: float, end: float, every: float | None = None, region
     return rows
 
 
-def subject(row: dict) -> tuple[float, float] | None:
-    """The span (left, right) the eye needs in one frame: the two largest people (two fighters, two
-    speakers), else the faces, else what draws attention. Small figures at the edges (a crowd) are left out."""
-    boxes = sorted((b for b in row.get("people", []) if b[4] >= 0.5), key=lambda b: -b[2] * b[3])
-    boxes = [b for b in boxes[:2] if b[2] * b[3] >= 0.25 * boxes[0][2] * boxes[0][3]] if boxes else []
-    boxes = boxes or [b + [0.6] for b in row.get("faces", [])]
-    if not boxes:
-        sal = [b for b in row.get("salient", []) if b[2] < 0.9]  # a box over the whole picture says nothing
-        boxes = [max(sal, key=lambda b: b[2] * b[3])] if sal else []
+def people(row: dict) -> list[tuple[float, float]]:
+    """The part of each person a frame is about that has to stay in view, from left to right: most of the face where it
+    shows, else the middle of the body. Small figures without a face and people less than half as wide as the largest
+    are left out. A body is about three faces wide."""
+    faces, found = list(row.get("faces", [])), []
+    inside = lambda x, w, spare: (x + spare * w, x + w - spare * w)
+    for x, y, w, h, sure in row.get("people", []):
+        mine = [f for f in faces if x <= f[0] + f[2] / 2 <= x + w and y <= f[1] + f[3] / 2 <= y + h]
+        if sure >= 0.5 and mine:
+            face = max(mine, key=lambda f: f[2])
+            faces.remove(face)
+            found.append((w, inside(face[0], face[2], 0.1)))
+        elif sure >= 0.5 and h >= 0.45:
+            found.append((w, inside(x, w, 0.2)))
+    found += [(3 * f[2], inside(f[0], f[2], 0.1)) for f in faces]
+    most = max((size for size, _ in found), default=0)
+    return [span for size, span in found if size >= most / 2]
+
+
+def subject(row: dict) -> tuple[float, tuple[float, float] | None] | None:
+    """Where the eye goes in one frame, and the span that has to stay in view: a title or a caption, and one person or
+    two. In a crowd or a view nothing has to."""
+    if row.get("screen"):
+        return 0.5, (0.0, 1.0)
+    who = people(row)
+    spans = ([row["text"]] if row.get("text") else []) + (who if len(who) <= 2 else [])
+    if spans:
+        left, right = min(a for a, _ in spans), max(b for _, b in spans)
+        return (left + right) / 2, (left, right)
+    if who:
+        return float(np.median([(left + right) / 2 for left, right in who])), None
+    boxes = [b for b in row.get("salient", []) if b[2] < 0.9]  # a box over the whole picture says nothing
     if not boxes:
         return None
-    return min(b[0] for b in boxes), max(b[0] + b[2] for b in boxes)
+    x, _, w, _ = max(boxes, key=lambda b: b[2] * b[3])
+    return x + w / 2, None
 
 
-def target(row: dict, last: float | None) -> tuple[float, float] | None:
-    """Where the eye should be in one frame, as (x, weight): the middle of the subject's span."""
-    span = subject(row)
-    if span:
-        return (span[0] + span[1]) / 2, 1.0
-    return None
-
-
-def width(video, start: float, end: float, window: float, most: float, own: tuple | None = None) -> float:
-    """How wide the crop window should be over video[start:end], as a share of the picture's width: the
-    native window, widened (up to `most`) when the subject's span, with a margin, is wider most of the time,
-    so two fighters or a skater with his board stay whole. A wider window shows the picture smaller. `own`: the
-    clip's filters, speed and direction (subjects)."""
-    spans = [sp[1] - sp[0] for sp in (subject(r) for r in subjects(video, start, end, own=own)) if sp]
-    if not spans:
-        return window
-    need = float(np.percentile(spans, 80)) * 1.15 + 0.04
-    return round(min(most, max(window, need)), 3)
-
-
-def path(video, start: float, end: float, cuts: list[float] = (), window: float = 0.5,
-         own: tuple | None = None) -> list[tuple[float, float]]:
-    """(seconds from `start`, x from 0 to 1) keyframes for the centre of the crop window over video[start:end].
-    `cuts` are shot changes inside the span (seconds of the video): the window may jump there. `window` is the
-    crop window's width as a share of the picture's: how near the edge the subject may drift and how fast the
-    window may move both scale with it. `own`: the clip's filters, speed and direction (subjects)."""
-    hold, speed = HOLD * window, SPEED * window
-    rows = subjects(video, start, end, own=own)
+def plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[tuple[float, float]], float, float]:
+    """The crop window for a clip Vision looked at FPS times a second: (seconds, x from 0 to 1) keyframes of its centre,
+    its width as a share of the picture's, and the share of the looks where it cuts what has to stay whole. `native` is
+    the width that fills the frame. A wider window shows the picture smaller. The window may jump at `cuts`, in seconds."""
+    if not rows:
+        return [(0.0, 0.5)], native, 0.0
     n = len(rows)
-    if not n:
-        return [(0.0, 0.5)]
-    edges = sorted({0, n} | {min(n, max(0, round((c - start) * FPS))) for c in cuts if start < c < end})
-    keys = []
-    for a, b in zip(edges[:-1], edges[1:]):  # one shot at a time
-        if b <= a:
-            continue
-        seen, last = [], None
-        for row in rows[a:b]:
-            t = target(row, last)
-            last = t[0] if t else last
-            seen.append(t[0] if t else np.nan)
-        xs = np.array(seen)
+    edges = sorted({0, n} | {min(n, max(0, round(c * FPS))) for c in cuts})
+    shots, seen = list(zip(edges, edges[1:])), [subject(row) for row in rows]
+    spans = [look[1][1] - look[1][0] for look in seen if look and look[1]]
+    room = float(np.percentile(spans, 85)) + 0.04 if spans else 0.0
+    window, keys = native, path(seen, shots, native)
+    while (lost := misses(seen, keys, window)) > MISS and window < 1:
+        window = min(1.0, max(room, window * WIDER))
+        keys = path(seen, shots, window)
+    return simplify(keys), window, lost
+
+
+def path(seen: list, shots: list[tuple[int, int]], window: float) -> list[tuple[float, float]]:
+    """Keyframes for the centre of a crop window of this width, from what subject saw in each look of each shot. How far
+    the subject may drift and how fast the window may move both scale with its width."""
+    keys, step = [], SPEED * window / FPS
+    for a, b in shots:
+        xs = np.array([look[0] if look else np.nan for look in seen[a:b]])
+        hold = window * np.array([HOLD if look and look[1] else LOOSE for look in seen[a:b]])
         if np.isnan(xs).all():
             xs[:] = 0.5
         idx = np.arange(len(xs))
         xs = np.interp(idx, idx[~np.isnan(xs)], xs[~np.isnan(xs)])
         if len(xs) >= 5:  # a median over 1.25 s drops single wrong detections
-            pad = np.pad(xs, 2, mode="edge")
-            xs = np.median(np.lib.stride_tricks.sliding_window_view(pad, 5), axis=1)
-        cam, out = float(np.median(xs[:max(1, FPS)])), []  # start on the subject, not on the first frame's guess
-        for x in xs:
-            if abs(x - cam) > hold:
-                goal = x - np.sign(x - cam) * hold * 0.5
-                cam += float(np.clip(goal - cam, -speed / FPS, speed / FPS))
+            xs = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(xs, 2, mode="edge"), 5), axis=1)
+        cam, out = float(np.median(xs)), []
+        if (abs(xs - cam) > hold).any():  # it has to move: start on the subject, not on the first frame's guess
+            cam = float(np.median(xs[:FPS]))
+        for x, free in zip(xs, hold):
+            if abs(x - cam) > free:
+                cam += float(np.clip(x - np.sign(x - cam) * free * 0.5 - cam, -step, step))
             out.append(cam)
         out = np.convolve(np.pad(out, 2, mode="edge"), np.ones(5) / 5, "valid") if len(out) >= 5 else np.array(out)
         keys += [((a + k) / FPS, float(v)) for k, v in enumerate(out)]
         keys.append(((b - 0.001 * FPS) / FPS, float(out[-1])))  # hold to the shot's last frame, then jump
-    return simplify(keys)
+    return keys
 
 
-def misses(video, start: float, end: float, keys: list[tuple[float, float]], window: float,
-           own: tuple | None = None) -> float:
-    """The share of the looked-at frames of video[start:end] where the crop window, moving along `keys`, leaves
-    part of the subject outside it by more than a twentieth of its width: action faster or wider than a
-    tall frame can follow. `own`: the clip's filters, speed and direction (subjects)."""
-    rows = subjects(video, start, end, own=own)
-    if not rows or not keys:
-        return 0.0
-    ts, xs = np.array([k[0] for k in keys]), np.array([k[1] for k in keys])
-    out = seen = 0
-    for k, row in enumerate(rows):
-        span = subject(row)
-        if not span:
-            continue
-        seen += 1
-        cam = float(np.clip(np.interp(k / FPS, ts, xs), window / 2, 1 - window / 2))
-        slack = window * 0.05
-        out += span[0] < cam - window / 2 - slack or span[1] > cam + window / 2 + slack
-    return out / seen if seen else 0.0
+def cut(look, left: float, right: float) -> str | None:
+    """The side where a window from `left` to `right` cuts what has to stay in view. `look` is what subject saw."""
+    if not look or not look[1]:
+        return None
+    return "left" if look[1][0] < left - 0.002 else "right" if look[1][1] > right + 0.002 else None
+
+
+def misses(seen: list, keys: list[tuple[float, float]], window: float) -> float:
+    """The share of the looks where the window, moving along `keys`, cuts what has to stay in view."""
+    ts, xs = zip(*keys)
+    cams = np.clip(np.interp(np.arange(len(seen)) / FPS, ts, xs), window / 2, 1 - window / 2)
+    return sum(cut(look, cam - window / 2, cam + window / 2) is not None for look, cam in zip(seen, cams)) / len(seen)
 
 
 def part(keys, start: float, end: float) -> list[tuple[float, float]]:

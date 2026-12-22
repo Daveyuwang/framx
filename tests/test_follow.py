@@ -1,0 +1,135 @@
+"""How a crop fills a narrower frame: what it keeps in view, when it widens, when it moves and what the check says about it."""
+import json
+import subprocess
+import unittest
+from unittest import mock
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from framx import capcheck, follow, headless, media, render
+from tests.helpers import IsolatedTestCase, make_recording
+
+FILLS = .316  # the share of a 16:9 picture's width that fills a 9:16 frame
+
+
+def face(x, w=.08):
+    return [x - w / 2, .3, w, .2]
+
+
+def body(x, w, h):
+    return [x - w / 2, .95 - h, w, h, .7]
+
+
+def plan(*looks, cuts=()):
+    """Where the window's centre goes for a clip Vision looked at, how wide it is and how often it cuts someone."""
+    keys, window, lost = follow.plan(list(looks), FILLS, cuts)
+    at = np.interp(np.arange(len(looks)) / follow.FPS, *zip(*keys))
+    return np.clip(at, window / 2, 1 - window / 2), window, lost
+
+
+class TestFilling(unittest.TestCase):
+
+    def assert_shows(self, looks, spans):
+        at, window, _ = plan(*looks)
+        for x, (left, right) in zip(at, spans):
+            self.assertLessEqual(x - window / 2, left)
+            self.assertGreaterEqual(x + window / 2, right)
+        return window
+
+    def test_a_speaker_fills_the_frame_with_the_face_in_the_middle(self):
+        close = {"people": [body(.55, .6, .9)], "faces": [face(.4)]}  # shoulders wider than the window, to one side
+        at, window, lost = plan(*[close] * 12)
+        self.assertEqual((window, lost), (FILLS, 0))
+        self.assertTrue(np.allclose(at, .4))
+        away = {"people": [body(.6, .36, .9)]}  # no face to see: the arms may touch the edges
+        self.assertEqual(plan(*[away] * 12)[1], FILLS)
+
+    def test_two_people_stay_in_view_and_a_crowd_does_not_shrink(self):
+        two = lambda *faces: [{"faces": [face(x) for x in faces]}] * 12
+        self.assertEqual(self.assert_shows(two(.45, .6), [(.41, .64)] * 12), FILLS)
+        self.assertLess(self.assert_shows(two(.2, .7), [(.16, .74)] * 12), .8)
+        self.assertLess(self.assert_shows([{"people": [body(.2, .2, .6), body(.7, .2, .6)]}] * 12, [(.14, .76)] * 12), .7)
+        at, window, _ = plan(*two(.1, .3, .6, .9))
+        self.assertEqual(window, FILLS)
+        self.assertTrue(np.allclose(at, .45))
+        self.assertEqual(plan(*[{"faces": [face(.5, .1), face(.9, .04)]}] * 12)[1], FILLS)  # someone far behind
+
+    def test_passers_by_and_a_wrong_look_do_not_shrink_the_picture(self):
+        street = {"people": [body(.1, .06, .3), body(.9, .06, .3)], "salient": [[.2, .1, .7, .8]]}
+        at, window, _ = plan(*[street] * 12)
+        self.assertEqual(window, FILLS)
+        self.assertTrue(np.allclose(at, .55))
+        at, window, _ = plan(*[{"faces": [face(.4)]}] * 6, {"faces": [face(.4), face(.95)]}, *[{"faces": [face(.4)]}] * 6)
+        self.assertEqual(window, FILLS)
+        self.assertTrue(np.allclose(at, .4))
+
+    def test_slides_and_captions_in_the_picture_stay_whole(self):
+        speaker = {"faces": [face(.64)]}
+        self.assertEqual(plan(*[{**speaker, "screen": True}] * 12)[1], 1)
+        self.assertLess(self.assert_shows([{**speaker, "text": [.25, .75]}] * 12, [(.25, .75)] * 12), .7)
+        short = [{**speaker, "text": [.4, .6]}] * 12
+        self.assertEqual(self.assert_shows(short, [(.4, .68)] * 12), FILLS)
+
+    def test_a_view_is_held_still_and_a_runner_is_followed(self):
+        drifting = [{"salient": [[.1 + .1 * np.sin(k), .1, .7, .8]]} for k in range(20)]
+        self.assertEqual(np.ptp(plan(*drifting)[0]), 0)
+        way = np.linspace(.15, .85, 20)
+        at, window, lost = plan(*({"faces": [face(x)]} for x in way))
+        self.assertEqual((window, lost), (FILLS, 0))
+        self.assertGreater(np.ptp(at), .4)
+        self.assertLessEqual(np.abs(np.diff(at)).max(), follow.SPEED * FILLS / follow.FPS + 1e-9)
+        sides = [{"faces": [face(.2)]}] * 8 + [{"faces": [face(.8)]}] * 8
+        at, window, lost = plan(*sides, cuts=[2])
+        self.assertEqual((window, lost), (FILLS, 0))
+        self.assertTrue(np.allclose(at, [.2] * 8 + [.8] * 8, atol=.01))
+        self.assertGreater(plan(*sides * 3)[1], FILLS)  # without cuts, too fast to follow
+
+
+class TestFilledMovies(IsolatedTestCase):
+
+    def still(self, name, picture):
+        """A two-second video of one picture."""
+        path = self.media_dir / name
+        picture.save(path.with_suffix(".png"))
+        subprocess.run([media.ffmpeg(), "-v", "error", "-loop", "1", "-i", str(path.with_suffix(".png")), "-t", "2", "-r", "30",
+                        "-pix_fmt", "yuv420p", str(path)], check=True)
+        return str(path)
+
+    def test_slides_and_titles_are_told_from_footage(self):
+        slide = Image.new("RGB", (1280, 720), "white")
+        pen, large, small = ImageDraw.Draw(slide), ImageFont.load_default(64), ImageFont.load_default(40)
+        pen.text((80, 70), "Weather report for the harbor", fill="black", font=large)
+        for k in range(5):
+            pen.text((110, 210 + 85 * k), "- The tide rises before the storm arrives", fill="black", font=small)
+        rng = np.random.default_rng(3)
+        ground = np.linspace((40, 60, 90), (150, 120, 80), 720)[:, None] + rng.normal(0, 14, (720, 1280, 3))
+        view = Image.fromarray(ground.clip(0, 255).astype(np.uint8))
+        titled = view.copy()
+        ImageDraw.Draw(titled).text((640, 360), "The long way home", fill="white", font=ImageFont.load_default(90), anchor="mm")
+        shots = [self.still(name, picture) for name, picture in (("slide.mp4", slide), ("view.mp4", view), ("titled.mp4", titled))]
+        made = headless.edit_video(self.root / "tall.mp4", timeline={"size": "270x480", "captions": False, "video": [
+            {"source": shot} for shot in shots]})
+        n = json.loads(render.record_path(made["output"]).read_text())["timeline"]
+        windows = [render.follow_plan(c, n["size"])[2] for c in n["video"]]
+        self.assertEqual((windows[0], round(windows[1], 3)), (1, FILLS))
+        self.assertTrue(ImageDraw.Draw(titled).textlength("The long way home", ImageFont.load_default(90)) / 1280 < windows[2] < 1)
+        told = [x for x in made["notes"] if "of the frame's height" in x]
+        self.assertEqual([x[:x.index(" at ")] for x in told],
+                         ["Shot 1 shows the whole picture", f"Shot 3 shows {windows[2]:.0%} of the picture's width"])
+
+    def test_the_check_names_a_subject_that_a_followed_crop_loses(self):
+        talk = make_recording(self.media_dir / "talk.mp4")
+        looks = [{"faces": [face(.95 if 40 <= k < 48 else .3)]} for k in range(80)]
+        tall = {"size": "90x160", "captions": False, "video": [{"source": str(talk), "in": 0, "out": 20}]}
+        with mock.patch("framx.follow.subjects", return_value=looks):
+            render.render_timeline(tall, self.root / "runs.mp4")
+            rec = json.loads(render.record_path(self.root / "runs.mp4").read_text())
+            found = capcheck.framing(self.root / "runs.mp4", rec)
+        self.assertEqual([x["facts"]["side"] for x in found], ["right", "left"])  # on the way there, and on the way back
+        self.assertTrue(all(10 <= x["at"] < x["end"] < 14 for x in found), found)
+        crowd = [{"faces": [face(x) for x in (.05, .3, .5, .7, .95)]}] * 80
+        with mock.patch("framx.follow.subjects", return_value=crowd):
+            render.render_timeline(tall, self.root / "crowd.mp4")
+            rec = json.loads(render.record_path(self.root / "crowd.mp4").read_text())
+            self.assertEqual(capcheck.framing(self.root / "crowd.mp4", rec), [])
