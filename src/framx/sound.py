@@ -9,14 +9,14 @@ import os
 import re
 import shutil
 import tempfile
-import threading
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
 from . import timeline, usage
-from .edit import Index, cache_dir
+from .edit import Index
+from .storage import cache_dir, write_json
 from .media import capture, check_cancel, ffmpeg
 
 RATE = 48000   # the mix
@@ -879,13 +879,7 @@ def music(path, *, cancel=None) -> dict:
             rel = float(level[a:b].mean() - top)
             out["sections"].append({"s": beats[a], "e": round(float(edges[b] / ARATE), 2), "level": round(rel, 1),
                                     "energy": "loud" if rel > -3 else "medium" if rel > -9 else "quiet", "part": letter})
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    tmp_cache = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        tmp_cache.write_text(json.dumps(out, allow_nan=False))
-        tmp_cache.replace(cache)
-    finally:
-        tmp_cache.unlink(missing_ok=True)
+    write_json(cache, out, compact=True)
     return out
 
 

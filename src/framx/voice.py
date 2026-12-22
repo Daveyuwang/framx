@@ -49,7 +49,7 @@ def narrate(text: str, output, voice: str | None = None, speed: float = 1.0, *, 
     lines = sentences(text)
     if not lines:
         raise ValueError("give the narration as text, in sentences")
-    from . import feedback, records, voice_providers
+    from . import records, storage, voice_providers
     if not 0.6 <= speed <= 1.6:
         raise ValueError("speed: give 0.6 to 1.6")
     out = Path(output).expanduser()
@@ -89,7 +89,7 @@ def narrate(text: str, output, voice: str | None = None, speed: float = 1.0, *, 
             w.setframerate(RATE)
             w.writeframes((np.clip(full, -1, 1) * 32767).astype(np.int16).tobytes())
         meta.write_text(json.dumps(record, indent=1, ensure_ascii=False))
-        with feedback.locked():
+        with storage.locked():
             if engine.cloud and (out.exists() or note.exists()):
                 raise ValueError("The target changed during synthesis. Existing files were left untouched.")
             wav.replace(out)

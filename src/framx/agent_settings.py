@@ -5,7 +5,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from . import feedback
+from . import storage
 
 NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "opencode": "OpenCode"}
 APPEARANCES = ("system", "light", "dark")
@@ -23,7 +23,7 @@ MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:+@\[\]-]{0,159}")
 
 
 def settings_path() -> Path:
-    return feedback.data_dir() / "app.json"
+    return storage.data_dir() / "app.json"
 
 
 def settings() -> dict:
@@ -155,7 +155,7 @@ def update_settings(body: dict, sessions=None) -> dict:
     """Merge a partial patch under the cross-process lock. Validate the entire change before writing."""
     if not isinstance(body, dict) or body.keys() - {"appearance", "language", "agent", "access", "clips", "agents"}:
         raise ValueError("Unknown framx setting.")
-    with feedback.locked():
+    with storage.locked():
         s = settings()
         for key, values in (("appearance", APPEARANCES), ("language", LANGUAGES),
                             ("agent", tuple(NAMES)), ("access", ("own", "full"))):
@@ -173,5 +173,5 @@ def update_settings(body: dict, sessions=None) -> dict:
                 raise ValueError("Supply changes by agent.")
             for name, patch in body["agents"].items():
                 _change(s, name, patch, (sessions or {}).get(name))
-        feedback._write(settings_path(), s)
+        storage.write_json(settings_path(), s)
     return s

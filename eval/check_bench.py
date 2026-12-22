@@ -41,7 +41,7 @@ for k in ("FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY", "FRAMX_CLOUD_MODEL"):
 
 import numpy as np  # noqa: E402
 
-from framx import capcheck, edit, index, lessons, render, review, voice  # noqa: E402
+from framx import capcheck, edit, index, lessons, render, review, storage, voice  # noqa: E402
 from framx.media import ffmpeg, probe  # noqa: E402
 
 SCRIPTS = {
@@ -479,7 +479,7 @@ def held_out(folders: list[Path]) -> list:
                         render.record_path(dest).write_text(json.dumps({**json.loads(rec.read_text()), "output": str(dest)}))
                         for kind in ("index", "music", "follow"):
                             for item in (cache / kind).glob("*") if (cache / kind).is_dir() else []:
-                                target = edit.cache_dir() / kind / item.name
+                                target = storage.cache_dir() / kind / item.name
                                 if not target.exists():
                                     target.parent.mkdir(parents=True, exist_ok=True)
                                     (shutil.copytree if item.is_dir() else shutil.copy2)(item, target)

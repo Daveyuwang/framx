@@ -7,22 +7,13 @@ import fcntl
 import hashlib
 import json
 import math
-import os
 import re
 import subprocess
-import threading
 import unicodedata
 from pathlib import Path
 
-_INITIAL_CACHE = Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
-CACHE = _INITIAL_CACHE
+from .storage import cache_dir, write_json
 
-
-def cache_dir() -> Path:
-    """Where indexes, renders, thumbnails and helpers live (reads FRAMX_CACHE unless CACHE was overridden)."""
-    if CACHE != _INITIAL_CACHE:
-        return Path(CACHE)
-    return Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
 VERSION = 3  # of the index format; an index made by another version is built again
 STOP =set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
            "were what when with you your".split())
@@ -120,12 +111,7 @@ class Index:
             fixes = self.fixes()
             was = fixes.get(key, {}).get("was", prev)
             fixes[key] = {"w": text, "was": was}
-            tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            try:
-                tmp.write_text(json.dumps(fixes, indent=1))
-                tmp.replace(path)
-            finally:
-                tmp.unlink(missing_ok=True)
+            write_json(path, fixes)
         self.words[k] = dict(w, w=text, src="user")
         for s in self.sentences:
             if s["w0"] <= k <= s["w1"]:

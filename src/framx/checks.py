@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from . import edit, feedback, lessons
+from . import feedback, lessons, storage
 
 TIERS = {
     # never: the file is broken or its captions are wrong
@@ -95,7 +95,7 @@ def _asked(issue: dict) -> str:
 
 
 def cache_path(record: Path) -> Path:
-    return edit.cache_dir() / "checks" / record.name
+    return storage.cache_dir() / "checks" / record.name
 
 
 def latest(record: Path, version: str) -> dict | None:
@@ -116,10 +116,10 @@ def latest(record: Path, version: str) -> dict | None:
 
 
 def save(video: Path, record: Path, result: dict):
-    with feedback.locked():
+    with storage.locked():
         if str(video.stat().st_mtime_ns) != result["version"]:
             raise ValueError("The video changed during the check. Check the new render.")
-        feedback._write(cache_path(record), result)
+        storage.write_json(cache_path(record), result)
 
 
 def numbers_path(record: Path) -> Path:
@@ -131,13 +131,13 @@ def numbered(video, result: dict):
     this, so a check run from the app or a decision there since does not move the numbers."""
     from .render import record_path
     record = record_path(Path(video).expanduser().resolve())
-    with feedback.locked():
+    with storage.locked():
         try:
             saved = json.loads(cache_path(record).read_text())["version"]
         except (OSError, ValueError, KeyError, TypeError):
             return  # not a render framx made: nothing in it can be asked about
         if saved == result["version"]:
-            feedback._write(numbers_path(record), {"version": result["version"],
+            storage.write_json(numbers_path(record), {"version": result["version"],
                                                    "keys": [_key(x) for x in result["findings"]]})
 
 
@@ -250,7 +250,7 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
     render that is another version now, or was removed, are dropped; ones for a file that cannot be reached stay."""
     from .render import record_path
     now = time.strftime("%Y-%m-%d %H:%M")
-    with feedback.locked():  # the report is read under the lock, so two asks or decisions never take one finding
+    with storage.locked():  # the report is read under the lock, so two asks or decisions never take one finding
         same = [x for x in (latest(record_path(output), version) or {"findings": []})["findings"] if _key(x) == key]
         if not same:
             raise LookupError("That problem is not open in the latest check of this render.")
@@ -274,7 +274,7 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
                 "scope": scope, "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": None, "state": state, "decided": None})
             item.update(scope=scope, purpose=purpose, state=state, decided={"by": "editor", "time": now})
-        feedback._write(feedback.data_dir() / "exceptions.json", prof)
+        storage.write_json(storage.data_dir() / "exceptions.json", prof)
     return item
 
 

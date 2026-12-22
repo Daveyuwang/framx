@@ -37,11 +37,11 @@ def _data_uri(jpg: bytes) -> str:
 
 def _stills(path: Path, times: list[float], width: int) -> list[bytes]:
     """JPEGs of a video at the given times, `width` pixels wide, cached by the file's size and time."""
-    from . import edit
+    from . import storage
     from .media import frames
 
     st = path.stat()
-    folder = edit.cache_dir() / "thumbs"
+    folder = storage.cache_dir() / "thumbs"
     files = [folder / f"{hashlib.sha1(f'{path}|{st.st_size}|{st.st_mtime_ns}|{t:.2f}|{width}'.encode()).hexdigest()[:16]}.jpg"
              for t in times]
     missing = [k for k, f in enumerate(files) if not f.exists()]

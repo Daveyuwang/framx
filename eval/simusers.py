@@ -40,7 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import median
 
-from framx import edit, feedback
+from framx import edit, feedback, storage
 
 HERE = Path(__file__).resolve().parent
 SPEC = json.loads((HERE / "preferences.json").read_text())
@@ -459,10 +459,10 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
     store = json.loads(saved.read_text()) if saved.exists() else []
     todo = [t for t in tasks(seed) if not task_ids or t["id"] in task_ids]
     default_user_data = (Path.home() / "Library" / "Application Support" / "framx").resolve()
-    prev_data = feedback.DATA
-    if not os.environ.get("FRAMX_DATA") and feedback.data_dir().resolve() == default_user_data:
-        feedback.DATA = out / "data"
-    data_dir = feedback.data_dir()
+    prev_data = storage.DATA
+    if not os.environ.get("FRAMX_DATA") and storage.data_dir().resolve() == default_user_data:
+        storage.DATA = out / "data"
+    data_dir = storage.data_dir()
     if data_dir.is_symlink():
         raise RuntimeError(f"refusing to run simusers chain against symlinked data_dir: {data_dir}")
     if data_dir.resolve() == default_user_data:
@@ -511,7 +511,7 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
             print(f"{method} {n:02d} {task['id']:<16} cost {rec['cost']['total']:>4} "
                   f"(words {rec['cost']['words']}, settings {rec['cost']['settings']})", flush=True)
     finally:
-        feedback.DATA = prev_data
+        storage.DATA = prev_data
 
 
 def spawn(methods, run: Path, sources: Path, task_ids: list[str] | None, seed: int, votes: int = 1):
@@ -724,10 +724,10 @@ def report(run: Path, judge: bool):
         off_all = f"{100 * sum(off) / len(off):.0f}%" if off else "-"
         off_lat = f"{100 * sum(off_later) / len(off_later):.0f}%" if off_later else "-"
         lines.append(f"| {m} | {later_settings} | {off_all} | {off_lat} | {runaways} |")
-    prev_data = feedback.DATA
+    prev_data = storage.DATA
     try:
         for m in (m for m in ("framx-v6", "framx", "framx-critique", "framx-len") if m in data):
-            feedback.DATA = run / m / "data"
+            storage.DATA = run / m / "data"
             prof = feedback.profile()
             sources = feedback.edit_sources()
             on = [r for r in prof["rules"] if feedback.active(r, sources)]
@@ -739,13 +739,13 @@ def report(run: Path, judge: bool):
             for m in (m for m in ("cipher", "framx-v6", "framx", "framx-critique") if m in data):
                 path = run / f"recovery-{m}.json"
                 if not path.exists():
-                    feedback.DATA = run / m / "data"
+                    storage.DATA = run / m / "data"
                     path.write_text(json.dumps(judge_recovery(run, m), indent=1))
                 got = json.loads(path.read_text())
                 lines.append(f"{m} content preference recovered: {sum(g['right'] for g in got)} of {len(got)} purpose wordings "
                              f"(choices: {' '.join(g['choice'] for g in got)})")
     finally:
-        feedback.DATA = prev_data
+        storage.DATA = prev_data
     (run / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

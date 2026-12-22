@@ -12,7 +12,7 @@ import re
 import time
 from pathlib import Path
 
-from . import feedback
+from . import feedback, storage
 
 KINDS = (  # (kind, how it reads, what a problem's text says)
     ("caption_words", "wrong caption words", r"wrong caption words|could not settle"),
@@ -57,8 +57,8 @@ def log(video, problems: list, purpose: str | None, accepted: list = ()):
     the ones the user accepted."""
     kinds = sorted({kind(p) for p in problems})
     old = sorted({k if k in OLD else AS_OLD.get(k, "other") for k in kinds})
-    with feedback.locked():
-        with (feedback.data_dir() / "checks.jsonl").open("a") as f:
+    with storage.locked():
+        with (storage.data_dir() / "checks.jsonl").open("a") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "video": str(Path(video).expanduser().resolve()),
                                 "purpose": purpose, "kinds": old, "found": kinds, "n": len(problems),
                                 "accepted": sorted({kind(p) for p in accepted})}) + "\n")
@@ -70,8 +70,8 @@ def found(row: dict) -> list[str]:
 
 
 def checks() -> list[dict]:
-    path = feedback.data_dir() / "checks.jsonl"
-    with feedback.locked():
+    path = storage.data_dir() / "checks.jsonl"
+    with storage.locked():
         if not path.exists():
             return []
         out = []

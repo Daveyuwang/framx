@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from . import app, checks, edit, feedback, review, runs
+from . import app, checks, feedback, review, runs, storage
 from .agent_settings import resolve, settings, update_settings
 
 
@@ -105,7 +105,7 @@ def inspect_page(page, name, offset=0, query=""):
         if rid == "cloud":
             return app.services()
         if rid == "storage":
-            return {"clips": settings()["clips"], "preferences": str(feedback.data_dir()), "cache": str(edit.cache_dir())}
+            return {"clips": settings()["clips"], "preferences": str(storage.data_dir()), "cache": str(storage.cache_dir())}
         if rid == "appearance":
             return {"appearance": settings()["appearance"]}
         return configure(page)

@@ -6,7 +6,7 @@ import subprocess
 import threading
 import unittest
 
-from framx import app, edit, feedback, media, proposals, render, review, runs, timeline
+from framx import app, edit, feedback, media, proposals, render, review, runs, storage, timeline
 from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
@@ -892,13 +892,13 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
 
         # 1. Read-only edits() does not create data_dir when absent.
         fresh_dir = self.root / "uncreated-data"
-        prev = feedback.DATA
-        feedback.DATA = fresh_dir
+        prev = storage.DATA
+        storage.DATA = fresh_dir
         try:
             self.assertEqual(feedback.edits(), [])
             self.assertFalse(fresh_dir.exists())
         finally:
-            feedback.DATA = prev
+            storage.DATA = prev
 
         # 2. profile_text("") includes platform extra defaults; profile_text(None) isolates related non-platform groups.
         feedback.keep([
@@ -953,7 +953,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual([s for s in feedback.suggestions() if "TikTok" in s["group"]], [])
 
         # 6. feedback.log() tolerates non-dict JSON lines; videos_behind counts source-less clips by output path.
-        edits_path = feedback.data_dir() / "edits.jsonl"
+        edits_path = storage.data_dir() / "edits.jsonl"
         with edits_path.open("a") as f:
             f.write("null\n[]\n")
         e_a = feedback.log({"output": str(self.root / "montage.mp4"), "source": None, "purpose": "Instagram reel",
@@ -1015,8 +1015,8 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         chain_data = chain_out / "data"
         chain_data.mkdir(parents=True)
         (chain_data / "marker.txt").write_text("original")
-        prev_data = feedback.DATA
-        feedback.DATA = chain_data
+        prev_data = storage.DATA
+        storage.DATA = chain_data
         try:
             def _boom(*a, **kw):
                 (chain_data / "marker.txt").write_text("mutated")
@@ -1029,12 +1029,12 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
             self.assertFalse((chain_out / ".round-backup").exists())
             link_data = self.root / "symlink-data"
             link_data.symlink_to(chain_data)
-            feedback.DATA = link_data
+            storage.DATA = link_data
             with mock.patch.object(sim_mod, "tasks", return_value=[]):
                 with self.assertRaisesRegex(RuntimeError, "symlink"):
                     sim_mod.chain("framx", chain_out, self.root, None, 1)
         finally:
-            feedback.DATA = prev_data
+            storage.DATA = prev_data
 
 
 class TestCaptionLook(IsolatedTestCase):

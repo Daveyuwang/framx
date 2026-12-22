@@ -23,7 +23,7 @@ import numpy as np
 
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .checks import finding
-from .edit import cache_dir
+from .storage import cache_dir, locked, write_json
 from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, opening, picture_input, probe, sdr, video_input
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
@@ -2309,7 +2309,7 @@ def remember_movie(rec, data):
     try:
         stat = Path(data["output"]).stat()
         if stat.st_mtime_ns == data.get("mtime"):
-            feedback._write(_movies() / f"{stat.st_size}-{data['movie_hash'][:16]}.json",
+            write_json(_movies() / f"{stat.st_size}-{data['movie_hash'][:16]}.json",
                             {k: v for k, v in data.items() if k != "history"})
     except OSError:
         pass  # Auxiliary cache failure must not roll back the movie or its history.
@@ -2364,7 +2364,7 @@ def save_record(rec: Path, data: dict) -> list | None:
     that the replaced version had (adopt), read under the same lock as the write, so an adopt that landed while
     this render was encoding is reported too."""
     prev = None
-    with feedback.locked():  # before or after an adopt of the record it replaces, never in the middle of one
+    with locked():  # before or after an adopt of the record it replaces, never in the middle of one
         history, next_ver = list(data.get("history") or []), int(data.get("next_version") or 1)
         if rec.exists():
             try:
@@ -2376,7 +2376,7 @@ def save_record(rec: Path, data: dict) -> list | None:
                     next_ver += 1
             except (OSError, ValueError, KeyError):
                 history, next_ver = [], 1
-        feedback._write(rec, {**data, "next_version": next_ver, "history": history})
+        write_json(rec, {**data, "next_version": next_ver, "history": history})
         remember_movie(rec, data)
     return prev.get("outside") if isinstance(prev, dict) else None
 
@@ -3151,7 +3151,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         if track.get("source") == subtitle_tracks.SPEECH:
             track["lines"] = [list(line) for line in plain(grouped)]
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
-    feedback._write(path, words)
+    write_json(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
     layout = frame_layout(n, captioned, paths)
     if file_limit:

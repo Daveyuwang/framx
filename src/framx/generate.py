@@ -28,7 +28,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from . import feedback, media_providers
+from . import media_providers, storage
 from .records import ai as ai, made as made, made_note as made_note, made_path as made_path, provenance as provenance
 
 ARK = "https://ark.cn-beijing.volces.com/api/v3"
@@ -165,7 +165,7 @@ def _totals(own, day):
 
 def usage(folder: Path, cfg: dict) -> dict:
     """What has been used against each limit."""
-    own, day = _read(folder / LEDGER), _read(feedback.data_dir() / "gen-usage.json").get(time.strftime("%Y-%m-%d"), {})
+    own, day = _read(folder / LEDGER), _read(storage.data_dir() / "gen-usage.json").get(time.strftime("%Y-%m-%d"), {})
     return _totals(own, day)
 
 
@@ -178,7 +178,7 @@ def left(folder: Path, cfg: dict) -> str:
 def _book(folder: Path, images: float, seconds: float, cfg: dict | None, task: dict | None = None,
           pending: dict | None = None, at: float | None = None, *, voice_chars=0):
     """Add (or, negative, give back) to both books under framx's lock; with cfg, refuse what would pass a limit."""
-    with feedback.locked():
+    with storage.locked():
         _book_held(folder, images, seconds, cfg, task, pending, at, voice_chars=voice_chars)
 
 
@@ -187,7 +187,7 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
     """_book for a caller that already holds framx's lock (it does not nest). A task is also noted in framx's data
     folder as one this Mac started. pending is the folder's shot request whose outcome is not known yet: an entry to
     keep, or {} once it is settled. at is when a share was taken: that day's book takes it and gets it back."""
-    own_path, day_path = folder / LEDGER, feedback.data_dir() / "gen-usage.json"
+    own_path, day_path = folder / LEDGER, storage.data_dir() / "gen-usage.json"
     own, days = _read(own_path), _read(day_path)
     day = days.setdefault(time.strftime("%Y-%m-%d", time.localtime(at)) if at else time.strftime("%Y-%m-%d"), {})
     used = _totals(own, day)
@@ -213,14 +213,14 @@ def _book_held(folder: Path, images: float, seconds: float, cfg: dict | None, ta
             own.pop("pending", None)
     if task:  # the index first: after a crash before the folder's write, it gives the task to this folder alone,
         #       whose pending entry then finds it
-        known_path = feedback.data_dir() / KNOWN
+        known_path = storage.data_dir() / KNOWN
         known = _read(known_path)
         if task["id"] not in known:  # kept 30 days: the provider lists a task for 7
             known = {k: v for k, v in known.items() if v.get("at", 0) > time.time() - 30 * 86400}
-            feedback._write(known_path, {**known, task["id"]: {"folder": str(folder), "at": time.time()}})
+            storage.write_json(known_path, {**known, task["id"]: {"folder": str(folder), "at": time.time()}})
     folder.mkdir(parents=True, exist_ok=True)
-    feedback._write(own_path, own)
-    feedback._write(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
+    storage.write_json(own_path, own)
+    storage.write_json(day_path, {k: v for k, v in days.items() if k >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 40 * 86400))})
 
 
 def book_voice(folder, count, at):
@@ -240,7 +240,7 @@ def _clock(t: float) -> str:
 def _sending():
     """One shot request on its way at a time on this Mac, its outcome booked before the next: so a listed task whose id
     framx does not know is never one whose reply is still coming."""
-    d = feedback.data_dir()
+    d = storage.data_dir()
     d.mkdir(parents=True, exist_ok=True)
     with open(d / ".gen-send.lock", "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -314,7 +314,7 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
                           "Supply the full operation name as task to recover it. Do not submit it twice."), True
         if not backend.task_id({"name": pick}, pend["model"]):
             raise ValueError("Use the operation name returned by this project's video request.")
-        if pick in _read(feedback.data_dir() / KNOWN):
+        if pick in _read(storage.data_dir() / KNOWN):
             raise ValueError("This operation is already booked. Check the original folder.")
         # A mistyped or missing operation must not clear the unresolved reservation.
         backend.poll(_call, cfg, pend["model"], pick)
@@ -324,14 +324,14 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
     last = pend.get("failed")  # when framx saw no reply
     if not last:  # the process that sent it stopped before it saw one (it held _sending till then), so by now
         last = time.time()
-        with feedback.locked():
+        with storage.locked():
             _book_held(folder, 0, 0, None, pending={**pend, "failed": last})
     try:
         listed = _listed(cfg, pend["model"], sent - EARLY)
     except GenError as e:
         raise GenError(f"{e}. framx could not look for the task of the shot request sent at {at}, which got no reply, "
                        "and sends no other shot for this folder until it knows, so it never pays twice: try again") from None
-    known, mine = _read(feedback.data_dir() / KNOWN), own.get("tasks", {})
+    known, mine = _read(storage.data_dir() / KNOWN), own.get("tasks", {})
     near = [t for t in listed if known.get(t["id"], {}).get("folder", str(folder)) == str(folder)  # not another folder's
             and t["id"] not in mine and sent - EARLY <= t["created_at"] <= last + LATE]
     claimed = [t["id"] for t in near if t["id"] in known]  # given to this folder, whose write a crash then cut short
@@ -343,7 +343,7 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
                          + (", ".join(map(_described, near)) if near else "it lists none"))
     if pick or claimed or len(found) == 1:
         tid = pick or (claimed[0] if claimed else found[0]["id"])
-        with feedback.locked():
+        with storage.locked():
             _book_held(folder, 0, 0, None, {**{k: v for k, v in pend.items() if k not in ("sent", "failed")}, "id": tid,
                                             "submitted": sent, "status": "submitted", "adopted": True}, pending={})
         return tid, (f"the shot request sent at {at} got no reply but reached {cfg['host']} as task {tid}: framx took that "
@@ -361,7 +361,7 @@ def _settle(cfg: dict, folder: Path, pick: str | None = None) -> tuple[str | Non
                       f"it yet{aside}. framx sends no other shot for this folder until it knows, so it never pays twice: "
                       f'call generate with folder and task="pending" to look again. If none appears by '
                       f"{_clock(last + GIVE_UP)}, its {pend['seconds']:g} s come back"), True
-    with feedback.locked():
+    with storage.locked():
         _book_held(folder, 0, -pend["seconds"], None, pending={}, at=sent)
     return None, (f"no task appeared for the shot request sent at {at}, which got no reply: its {pend['seconds']:g} s "
                   "were given back"), False
@@ -422,7 +422,7 @@ def _target(folder: Path, name: str | None, prompt: str, ext: str) -> Path:
 
 
 def _record(path: Path, rec: dict):
-    feedback._write(made_path(path), {"how": "generate", "ai_generated": True, "tool": "framx generate", **rec,
+    storage.write_json(made_path(path), {"how": "generate", "ai_generated": True, "tool": "framx generate", **rec,
                                       "made_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
 
 
@@ -608,7 +608,7 @@ def video(cfg: dict, folder, prompt: str | None = None, seconds: int | None = No
         if audio:
             raise ValueError("audio: a draft's finished shot keeps the draft's sound, and framx makes drafts without sound: "
                              "for a shot with sound, ask for it without draft")
-        where = _read(feedback.data_dir() / KNOWN).get(from_draft, {}).get("folder")  # a draft made for another folder
+        where = _read(storage.data_dir() / KNOWN).get(from_draft, {}).get("folder")  # a draft made for another folder
         mine = _task(folder, from_draft) or (where and _task(Path(where), from_draft)) or {}
         if mine:
             _same_service(backend, cfg, mine)
@@ -777,7 +777,7 @@ def _fetch(cfg: dict, folder: Path, task_id: str, wait: float, report, cancel) -
     if status not in DONE:
         return {"task": task_id, "status": status, "waited": round(time.time() - t0)}
     if status != "succeeded":
-        with feedback.locked():  # another fetch of this task may have given its seconds back already
+        with storage.locked():  # another fetch of this task may have given its seconds back already
             if (_task(folder, task_id) or {}).get("status") not in DONE:
                 _book_held(folder, 0, -mine["seconds"], None, {"id": task_id, "status": status}, at=mine.get("submitted"))
         err = j.get("error") or {}
@@ -801,7 +801,7 @@ def _fetch(cfg: dict, folder: Path, task_id: str, wait: float, report, cancel) -
         raise GenError(f"{e}{again}") from None
     secs = round(time.time() - mine["submitted"], 1)
     inputs = _inputs(mine)
-    with feedback.locked():  # two fetches of one task (a wait that ran out, then generate task=...) save it once
+    with storage.locked():  # two fetches of one task (a wait that ran out, then generate task=...) save it once
         now = _task(folder, task_id) or {}
         if now.get("status") == "saved":
             return {"path": now["path"], "kind": "video", "task": task_id, "saved_before": True}

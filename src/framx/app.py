@@ -18,7 +18,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, app_media, checks, cloud, drafts, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison
+from . import __version__, app_media, checks, cloud, drafts, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison, storage
 from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
@@ -53,23 +53,20 @@ def scene_size(size, purpose, *, prof=None):
 
 
 def videos_path() -> Path:
-    return feedback.data_dir() / "videos.json"
+    return storage.data_dir() / "videos.json"
 
 
 def indexed(path) -> dict | None:
     try:
-        m = edit.index_dir(path) / "meta.json"
-        meta = json.loads(m.read_text()) if m.exists() else None
+        meta = storage.read_json(edit.index_dir(path) / "meta.json")
     except (OSError, ValueError):
         return None
     return meta if meta and meta.get("version") == edit.VERSION else None
 
 
 def videos() -> list[dict]:
-    path = videos_path()
-    rows = json.loads(path.read_text()) if path.exists() else []
     out = []
-    for v in rows:
+    for v in storage.read_json(videos_path(), []):
         p = Path(v["path"])
         if p.is_file():
             meta = indexed(p)
@@ -86,13 +83,11 @@ def add_video(path: str) -> dict:
     info = probe(p)
     if not info["width"] or not info["duration"]:
         raise ValueError(f"{p.name} is not a video")
-    with feedback.locked():
-        vp = videos_path()
-        rows = json.loads(vp.read_text()) if vp.exists() else []
-        rows = [r for r in rows if r["path"] != str(p)]
+    with storage.locked():
+        rows = [r for r in storage.read_json(videos_path(), []) if r["path"] != str(p)]
         rows.append({"path": str(p), "added": time.time(), "duration": info["duration"],
                      "size": f"{info['width']}x{info['height']}", "audio": bool(info["audio"])})
-        feedback._write(vp, rows)
+        storage.write_json(videos_path(), rows)
     return next(v for v in videos() if v["path"] == str(p))
 
 
@@ -107,7 +102,7 @@ def clips(*, with_checks=False, query=None, clip_id=None) -> list[dict]:
             return []
         pattern = clip_id + "??.json"
     out = []
-    for path in (edit.cache_dir() / "renders").glob(pattern):
+    for path in (storage.cache_dir() / "renders").glob(pattern):
         try:
             rec = json.loads(path.read_text())
             o = Path(rec["output"])
@@ -150,7 +145,7 @@ def clip_state(cid: str) -> dict:
     # Nanosecond timestamps exceed the exact integer range in a browser.
     version = str(st["version"])
     check = checks.latest(review.record_path(c["output"]), version) if str(Path(c["output"]).stat().st_mtime_ns) == version else None
-    st.update(library=feedback.library_overrides(), id=cid, version=version, check=check,
+    st.update(library=storage.library_overrides(), id=cid, version=version, check=check,
               source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
     return drafts.attach(st, review.record(c["output"]))
 
@@ -231,7 +226,7 @@ def thumb(path: str, t: float) -> bytes:
     p = Path(path)
     st = p.stat()
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.6f}|hold".encode()).hexdigest()[:16]
-    cached = edit.cache_dir() / "thumbs" / f"{key}.jpg"
+    cached = storage.cache_dir() / "thumbs" / f"{key}.jpg"
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)
         picture = frames(p, [t], 480)[0][1]
@@ -246,7 +241,7 @@ def remembers() -> dict:
     """The profile as the page shows it: typed defaults, rules, grounded examples, suggestions and check lessons."""
     library = clips()
     clip_ids = {c["output"]: c["id"] for c in library}
-    with feedback.locked():
+    with storage.locked():
         prof = feedback.profile()
         history = feedback.edits(include_chat=True, include_rejected=True, include_revisions=True)
         suggestions = feedback.suggestions(include_dismissed=True, rows=history)
@@ -315,7 +310,7 @@ def services() -> dict:
 
 
 def about(*, quick=False) -> dict:
-    return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()),
+    return {"version": __version__, "data": str(storage.data_dir()), "cache": str(storage.cache_dir()),
             **services(), "settings": settings(),
             "agents": [{"id": k, "name": v, "checking": True} for k, v in runs.NAMES.items()] if quick else runs.statuses()}
 
@@ -358,7 +353,7 @@ def picked(path: str) -> dict:
 def known_path(path: str) -> bool:
     p = Path(path).expanduser().resolve()
     ps = str(p)
-    data_root = feedback.data_dir().expanduser().resolve()
+    data_root = storage.data_dir().expanduser().resolve()
     clips_root = Path(settings()["clips"]).expanduser().resolve()
     outputs = [Path(c["output"]).expanduser().resolve() for c in clips()]
     return (any(ps == str(Path(v["path"]).expanduser().resolve()) for v in videos())
@@ -368,7 +363,7 @@ def known_path(path: str) -> bool:
 
 
 def app_state_path() -> Path:
-    return edit.cache_dir() / "app.json"
+    return storage.cache_dir() / "app.json"
 
 
 def running_instance() -> dict | None:
@@ -643,7 +638,7 @@ def handler(app: App):
                 data = {"settings": prefs}
                 if what == "home":
                     review.follow_renames()
-                    data.update(library=feedback.library_overrides(), videos=videos(), clips=clips(with_checks=True),
+                    data.update(library=storage.library_overrides(), videos=videos(), clips=clips(with_checks=True),
                                 runs=runs.recent(12), exports=app.version_jobs.active())
                 if what == "agents" or not query.get("quick"):
                     data.update(agents=runs.statuses(), models=models(app.models, prefs, choices=False))
@@ -712,7 +707,7 @@ def handler(app: App):
                     from .media import probe
                     info = probe(v["path"])
                     return self.send_json({"name": v["name"], "duration": info["duration"], "fps": info["fps"],
-                                           "audio": info["audio"], "source": v["path"], "library": feedback.library_overrides(),
+                                           "audio": info["audio"], "source": v["path"], "library": storage.library_overrides(),
                                            "version": str(Path(v["path"]).stat().st_mtime_ns),
                                            "size": f'{info["width"]}×{info["height"]}'})
                 if sub == "speech":

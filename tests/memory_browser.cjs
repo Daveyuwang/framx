@@ -6,7 +6,7 @@ const { once } = require("node:events");
 
 const fixture = spawn("python", ["-u", "-c", `
 import os, sys, tempfile
-from framx import app, feedback, runs
+from framx import app, feedback, runs, storage
 from tests.helpers import make_video
 from pathlib import Path
 from unittest.mock import patch
@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
             seconds={"before":40,"after":26+2*i}, cost={"total":7+i,"words":6+i,"settings":1,"spellings":0}))
     # Keep both the 45 s default and the learned 27 s suggestion within the recording.
     src = make_video(Path(folder)/"test.mp4", duration=50, fps=8)
-    feedback._write(app.videos_path(), [{"path":str(src), "size":"640x360", "duration":50, "added":1}])
+    storage.write_json(app.videos_path(), [{"path":str(src), "size":"640x360", "duration":50, "added":1}])
     a=app.App()
     print(a.url("/remembers"))
     from framx.learning import learn_rules

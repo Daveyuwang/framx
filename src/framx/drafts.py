@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import time
 
-from . import edit, feedback, render, timeline, timeline_diff
+from . import render, storage, timeline, timeline_diff
 
 
 def timeline_id(rec: dict) -> str:
@@ -15,7 +15,7 @@ def timeline_id(rec: dict) -> str:
 
 
 def _folder(rec: dict) -> Path:
-    return edit.cache_dir() / "drafts" / render.record_path(rec["output"]).stem
+    return storage.cache_dir() / "drafts" / render.record_path(rec["output"]).stem
 
 
 def keep(rec: dict, start: str, changes: dict | None, save: dict | None = None):
@@ -25,18 +25,18 @@ def keep(rec: dict, start: str, changes: dict | None, save: dict | None = None):
     if start not in saves:
         raise LookupError("framx no longer has the version these changes started from.")
     folder = _folder(rec)
-    with feedback.locked():
+    with storage.locked():
         if changes is None:
             (folder / f"{start}.json").unlink(missing_ok=True)
         else:
-            feedback._write(folder / f"{start}.json", {"time": time.time(), "changes": changes, "save": save})
+            storage.write_json(folder / f"{start}.json", {"time": time.time(), "changes": changes, "save": save})
         for old in folder.glob("*.json"):
             if old.stem not in saves:
                 old.unlink()
 
 
 def _stored(rec: dict) -> dict:
-    with feedback.locked():
+    with storage.locked():
         return {f.stem: json.loads(f.read_text()) for f in _folder(rec).glob("*.json")}
 
 
@@ -77,8 +77,8 @@ def settle(rec: dict):
     """The user put the waiting changes on this version, or left them where they are. Do not offer them here again."""
     if found := waiting(rec):
         origin, save, kept = found
-        with feedback.locked():
-            feedback._write(_folder(origin) / f"{timeline_id(save)}.json",
+        with storage.locked():
+            storage.write_json(_folder(origin) / f"{timeline_id(save)}.json",
                             {**kept, "settled": [*kept.get("settled", ()), rec["output"]]})
 
 

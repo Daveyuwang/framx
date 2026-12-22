@@ -27,6 +27,7 @@
 - Make the same change in two videos, in Studio or in chat, and your agent asks once whether to keep it. The next video starts with it. This works for videos with no stated purpose. Caption size, position and colors each count on their own, and close numbers count as the same choice.
 - framx also learns how your titles look. A saved title look sets the size, color, box and weight of new titles. A style you ask for still wins, and corner labels keep their own size.
 - A macOS voice that hangs in the middle of a narration is asked again after about half a minute. framx used to wait for it without an end.
+- The app and an agent can save the same framx file at the same moment. One of the two saves could fail before.
 - The timeline draws the sound correctly when Studio is in Chinese. Quiet passages used to look loud.
 - Change a title’s color, box and weight in Studio, under **Inspector → Text and pictures**. This used to need a request to your agent. **Undo** now updates titles and pictures on the live draft at once.
 

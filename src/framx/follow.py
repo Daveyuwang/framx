@@ -5,15 +5,14 @@ The crop window then follows like a camera operator would: it holds still while 
 its middle, moves at a limited speed when the subject leaves it, and never jumps inside a shot."""
 import hashlib
 import json
-import os
 import tempfile
-import threading
 from pathlib import Path
 
 import numpy as np
 
 from .edit import cache_dir
 from .media import added, capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
+from .storage import write_json
 
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
@@ -69,13 +68,7 @@ def subjects(video, start: float, end: float, every: float | None = None, region
             raise RuntimeError(f"Apple Vision subject helper failed (exit {r2.returncode}): {detail}")
         out = r2.stdout.splitlines()
     rows = [json.loads(line) for line in out]
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    tmp_cache = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        tmp_cache.write_text(json.dumps(rows))
-        tmp_cache.replace(cache)
-    finally:
-        tmp_cache.unlink(missing_ok=True)
+    write_json(cache, rows, compact=True)
     return rows
 
 

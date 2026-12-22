@@ -9,7 +9,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import drafts, edit, feedback, records, render, sequence, subtitle_tracks, timeline, timeline_diff
+from . import drafts, edit, feedback, records, render, sequence, storage, subtitle_tracks, timeline, timeline_diff
 from .media import probe
 from .records import made_note
 from .render import index_of, record_path, render_preview, render_timeline
@@ -39,7 +39,7 @@ def reopen(output) -> dict:
             render.save_record(record_path(out), moved)
             drafts.follow(old, moved)
         else:  # the same movie with a new date
-            feedback._write(record_path(out), moved)
+            storage.write_json(record_path(out), moved)
     return record(out)
 
 
@@ -48,7 +48,7 @@ def follow_renames():
     the same length in the folder each missing movie was in."""
     lengths = {digest: int(length) for length, _, digest in (f.stem.partition("-") for f in render._movies().glob("*.json"))}
     missing = {}
-    for path in (edit.cache_dir() / "renders").glob("*.json"):
+    for path in (storage.cache_dir() / "renders").glob("*.json"):
         try:
             rec = json.loads(path.read_text())
             movie, length = Path(rec["output"]), lengths.get((rec.get("movie_hash") or "")[:16])
@@ -80,12 +80,12 @@ def adopt(output, change: str) -> str:
     why = render.unlike(probe(out), rec["timeline"], out.name)
     if why:
         raise ValueError(why)
-    with feedback.locked():
+    with storage.locked():
         now = record(out)
         if now["mtime"] != rec["mtime"] or out.stat().st_mtime_ns != mtime:
             raise ValueError(f"{out.name} changed again while adopting it, or framx rendered it again: check it with "
                              "check_video, then adopt it again if it still has your change")
-        feedback._write(record_path(out), {**now, "mtime": mtime, "outside": (now.get("outside") or []) + [change]})
+        storage.write_json(record_path(out), {**now, "mtime": mtime, "outside": (now.get("outside") or []) + [change]})
     return (f"adopted {out}: {change}. check_video checks it with its timeline again and reads its captions and picture "
             "from the file; the app opens, checks and saves it. A new render of this file, yours or the user's in the "
             "app, starts from the timeline without this change.")

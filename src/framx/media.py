@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .edit import cache_dir
+from .storage import cache_dir
 
 SR = 16000  # sample rate the speech models take
 FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"

@@ -9,7 +9,7 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import (edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, subtitle_tracks,
+from . import (edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, storage, subtitle_tracks,
                timeline, timeline_diff, verify)
 from .render import _defaults, _stamp, index_of, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
 
@@ -418,7 +418,7 @@ class Proposal:
             staged_record.write_bytes(saved_record.read_bytes())
             save_record(staged_record, rec)
             if candidate_words.exists():
-                feedback._write(staged_words, {**json.loads(candidate_words.read_text()), "output": str(self.output)})
+                storage.write_json(staged_words, {**json.loads(candidate_words.read_text()), "output": str(self.output)})
             self._check_base()
             if _versions(self.candidate_versions) != self.candidate_versions:
                 raise ValueError("The proposed cut changed while preparing to save.")

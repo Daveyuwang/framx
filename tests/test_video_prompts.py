@@ -8,7 +8,7 @@ import os
 import sys
 from unittest import mock
 
-from framx import cli, creative, feedback, prompts, runs
+from framx import cli, creative, feedback, prompts, runs, storage
 from framx.prompts import library
 from tests.helpers import IsolatedTestCase
 
@@ -395,7 +395,7 @@ assert "framx.prompts" not in sys.modules
         feedback.remember("No examples", "Training", confirmed=True, origin="note")
 
         def start(*args, **env):
-            settings = {"FRAMX_DATA": str(feedback.data_dir()), "FRAMX_CACHE": str(self.root / "cache"), **env}
+            settings = {"FRAMX_DATA": str(storage.data_dir()), "FRAMX_CACHE": str(self.root / "cache"), **env}
             return Client(StdioServerParameters(command=sys.executable, args=["-m", "framx", "mcp", *args], env=settings))
 
         async def names(client):

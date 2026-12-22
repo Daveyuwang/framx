@@ -1,0 +1,60 @@
+"""The files framx keeps on this Mac: where they live, the lock its processes share, and JSON that is replaced in one step."""
+import fcntl
+import json
+import os
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+
+DATA = None  # a folder to use in this process instead of the one FRAMX_DATA names
+_held = threading.local()
+
+
+def data_dir() -> Path:
+    """Where preferences, reviews, runs and app settings live."""
+    return Path(DATA or os.environ.get("FRAMX_DATA") or Path.home() / "Library" / "Application Support" / "framx")
+
+
+def cache_dir() -> Path:
+    """Where indexes, renders, thumbnails and helpers live."""
+    return Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
+
+
+def library_overrides() -> dict[str, str]:
+    """Carry an explicitly chosen library into another process, even from a different working directory."""
+    return {key: str(folder.absolute()) for key, folder in (("FRAMX_DATA", data_dir()), ("FRAMX_CACHE", cache_dir()))
+            if os.environ.get(key)}
+
+
+@contextmanager
+def locked():
+    """Hold the data folder's lock. A thread that already holds it goes on without waiting, so a reader that takes
+    the lock can run inside a writer that holds it."""
+    if getattr(_held, "lock", False):
+        yield
+        return
+    d = data_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        _held.lock = True
+        try:
+            yield
+        finally:
+            _held.lock = False
+
+
+def read_json(path: Path, empty=None):
+    return json.loads(path.read_text()) if path.exists() else empty
+
+
+def write_json(path: Path, obj, *, compact=False):
+    """Replace a file in one step. Whoever reads it finds the old one or the new one, also while others write it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    form = {"ensure_ascii": False, "separators": (",", ":")} if compact else {"indent": 1}
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(obj, **form))
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)

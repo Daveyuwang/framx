@@ -17,37 +17,17 @@ agent's output: here the word-level edit distance between the speech the two ver
 per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed.
 """
 import colorsys
-import fcntl
 import hashlib
 import json
-import os
 import re
 import statistics
-import threading
 import time
 import unicodedata
 from collections import Counter
-from contextlib import contextmanager
 from pathlib import Path
 
 from . import edit
-
-_INITIAL_DATA = Path(os.environ.get("FRAMX_DATA") or Path.home() / "Library" / "Application Support" / "framx")
-DATA = _INITIAL_DATA
-
-
-def data_dir() -> Path:
-    """Where preferences, reviews, runs and app settings live (reads FRAMX_DATA unless DATA was overridden)."""
-    if DATA != _INITIAL_DATA:
-        return Path(DATA)
-    return Path(os.environ.get("FRAMX_DATA") or Path.home() / "Library" / "Application Support" / "framx")
-
-
-def library_overrides() -> dict[str, str]:
-    """Carry an explicitly chosen library into another process, even from a different working directory."""
-    return {key: str(folder.absolute()) for key, folder in (("FRAMX_DATA", data_dir()), ("FRAMX_CACHE", edit.cache_dir()))
-            if os.environ.get(key)}
-
+from .storage import data_dir, locked, read_json, write_json
 
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
 TASTE = ("caption_style", "reframe", "duck", "music_fade", "snap")  # recorded since these were learned
@@ -73,39 +53,6 @@ EXCERPT_WORDS = 28
 LENGTHS_KEPT = 7    # length observations kept per platform
 # numbers this close count as the same choice
 NEAR = {"music": 2, "caption_style.size": 0.1, "caption_style.position": 0.05, "title_style.size": 0.015}
-
-
-_held = threading.local()
-
-
-@contextmanager
-def locked():
-    """Hold the data folder's lock. A thread that already holds it goes on without waiting, so a reader that takes
-    the lock can run inside a writer that holds it."""
-    if getattr(_held, "lock", False):
-        yield
-        return
-    d = data_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    with open(d / ".lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        _held.lock = True
-        try:
-            yield
-        finally:
-            _held.lock = False
-
-
-def _write(path: Path, obj):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, indent=1))
-    tmp.replace(path)
-
-
-def _read(name: str, empty):
-    path = data_dir() / name
-    return json.loads(path.read_text()) if path.exists() else empty
 
 
 def show(field: str, v) -> str:
@@ -210,7 +157,7 @@ def kept_look(v, size: str | None = None, whole: bool = False):
 
 def profile() -> dict:
     """profile.json, with every key it has: one a later framx wrote stays when this one writes the file."""
-    d = _read("profile.json", {})
+    d = read_json(data_dir() / "profile.json", {})
     return {**d, "defaults": d.get("defaults", []), "rules": d.get("rules", []), "glossary": d.get("glossary", []),
             "examples": d.get("examples", []), "dismissed": d.get("dismissed", []), "next": d.get("next", 1)}
 
@@ -218,16 +165,17 @@ def profile() -> dict:
 def exceptions() -> dict:
     """exceptions.json: {"exceptions": the problems the user accepted and the agent's asks, "next": the next id's
     number}. Any that a build of 0.5 before this one kept in profile.json move here on first read."""
-    if "exceptions" in _read("profile.json", {}):
+    if "exceptions" in read_json(data_dir() / "profile.json", {}):
         with locked():
-            prof, d = _read("profile.json", {}), _read("exceptions.json", {"exceptions": [], "next": 1})
+            prof = read_json(data_dir() / "profile.json", {})
+            d = read_json(data_dir() / "exceptions.json", {"exceptions": [], "next": 1})
             if "exceptions" in prof:
                 have = {x["id"] for x in d["exceptions"]}
                 d["exceptions"] += [x for x in prof.pop("exceptions") if x["id"] not in have]
                 d["next"] = max(d["next"], prof.get("next", 1))
-                _write(data_dir() / "exceptions.json", d)
-                _write(data_dir() / "profile.json", prof)
-    return _read("exceptions.json", {"exceptions": [], "next": 1})
+                write_json(data_dir() / "exceptions.json", d)
+                write_json(data_dir() / "profile.json", prof)
+    return read_json(data_dir() / "exceptions.json", {"exceptions": [], "next": 1})
 
 
 def dismiss(key: str) -> list[str]:
@@ -239,7 +187,7 @@ def dismiss(key: str) -> list[str]:
         prof = profile()
         if key not in prof["dismissed"]:
             prof["dismissed"].append(key)
-            _write(data_dir() / "profile.json", prof)
+            write_json(data_dir() / "profile.json", prof)
         return prof["dismissed"]
 
 
@@ -602,7 +550,7 @@ def keep(items: list[dict]) -> list[dict]:
                         kept.append(dup)
                         continue
                 kept.append(_add(prof, "examples", {**base, **payload}))
-        _write(data_dir() / "profile.json", prof)
+        write_json(data_dir() / "profile.json", prof)
     return kept
 
 
@@ -654,7 +602,7 @@ def remember(text: str, purpose: str | None = None, review: str | None = None, r
         prof["rules"] = [r for r in prof["rules"] if r not in old]
         item = _add(prof, "rules", {"text": text, "purpose": purpose, "from": origin, "support": support,
                                     "confirmed": confirmed})
-        _write(data_dir() / "profile.json", prof)
+        write_json(data_dir() / "profile.json", prof)
     return item
 
 
@@ -668,7 +616,7 @@ def confirm(item_id: str) -> dict:
         if hit.get("paused"):
             raise ValueError("This rule is paused. Resume it in Memory first.")
         hit["confirmed"] = True
-        _write(data_dir() / "profile.json", prof)
+        write_json(data_dir() / "profile.json", prof)
     return hit
 
 
@@ -745,7 +693,7 @@ def change_rule(item_id: str, version: str, action: str, text=None, purpose=None
             rule["from"] = "note"
         else:
             raise ValueError("Choose edit, pause, resume, confirm or forget.")
-        _write(data_dir() / "profile.json", prof)
+        write_json(data_dir() / "profile.json", prof)
 
 
 def videos_behind(rule: dict, sources: dict) -> int:
@@ -1014,7 +962,7 @@ def answer(purpose: str | None, review: str | None, text: str = "", replaces=(),
             out.append(_add(prof, "defaults", {"field": "length", "value": round(sec_val, 1), "purpose": purpose,
                                                "from": "answer", **({"edit": review} if review else {}),
                                                **({"support": list(support)} if support else {})}))
-            _write(data_dir() / "profile.json", prof)
+            write_json(data_dir() / "profile.json", prof)
     return out
 
 
@@ -1150,7 +1098,7 @@ def forget_defaults(ids):
         if not any(row["ids"] == ids for row in display_defaults(prof)):
             raise ValueError("This setting changed. Refresh Memory before removing it.")
         prof["defaults"] = [d for d in prof["defaults"] if d["id"] not in ids]
-        _write(data_dir() / "profile.json", prof)
+        write_json(data_dir() / "profile.json", prof)
 
 
 def forget(item_id: str) -> str:
@@ -1164,7 +1112,7 @@ def forget(item_id: str) -> str:
                 if kind == "rules":
                     _stop_relearning(prof, hit[0])
                 prof[kind] = [x for x in prof[kind] if x["id"] != item_id]
-                _write(data_dir() / "profile.json", prof)
+                write_json(data_dir() / "profile.json", prof)
                 return f"forgot [{item_id}] {describe(hit[0])}"
         exc = exceptions()
         hit = next((x for x in exc["exceptions"] if x["id"] == item_id), None)
@@ -1173,7 +1121,7 @@ def forget(item_id: str) -> str:
                              "user answers it, in the framx app")
         if hit:
             exc["exceptions"] = [x for x in exc["exceptions"] if x["id"] != item_id]
-            _write(data_dir() / "exceptions.json", exc)
+            write_json(data_dir() / "exceptions.json", exc)
             return f"forgot [{item_id}] {describe(hit)}"
     raise LookupError(f"no preference {item_id}: the profile lists the ids")
 
@@ -1843,7 +1791,7 @@ def decide_suggestion(key: str, version: str, action: str):
         if action == "restore" and item["dismissed"]:
             prof = profile()
             prof["dismissed"].remove(key)
-            _write(data_dir() / "profile.json", prof)
+            write_json(data_dir() / "profile.json", prof)
         elif action == "dismiss" and not item["dismissed"]:
             dismiss(key)
         elif action == "keep" and not item["dismissed"] and item["kind"] != "notice":
@@ -1862,7 +1810,7 @@ def count(n: int, what: str) -> str:
 def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict | None, list[str]]:
     """Read the summary, pending platform question and IDs to mark seen after delivery."""
     output = video
-    seen = set(_read("seen.json", []))
+    seen = set(read_json(data_dir() / "seen.json", []))
     if output is not None:
         out = str(Path(output).expanduser().resolve())
         all_for = edits(out, include_rejected=True, include_chat=True)
@@ -1965,8 +1913,8 @@ def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict 
 def mark_seen(ids):
     if ids:
         with locked():
-            cur_seen = set(_read("seen.json", []))
-            _write(data_dir() / "seen.json", sorted(cur_seen.union(ids)))
+            cur_seen = set(read_json(data_dir() / "seen.json", []))
+            write_json(data_dir() / "seen.json", sorted(cur_seen.union(ids)))
 
 
 def feedback_with_ask(output=None, purpose: str | None = None) -> tuple[str, dict | None]:

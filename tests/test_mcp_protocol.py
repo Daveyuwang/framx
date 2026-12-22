@@ -23,7 +23,7 @@ from mcp.shared.exceptions import MCPError
 
 from tests.helpers import IsolatedTestCase, make_music
 from framx import app as app_mod
-from framx import feedback as fb
+from framx import feedback as fb, storage
 from framx import checks, index, lessons, render, runs, server, skill
 from framx.jobs import JobManager
 
@@ -663,7 +663,7 @@ class TestMCPProtocol(IsolatedTestCase):
 
                 async def accept_taste(_ctx, params):
                     self.assertIn(entry["id"], params.message)
-                    self.assertNotIn(entry["id"], fb._read("seen.json", []))
+                    self.assertNotIn(entry["id"], storage.read_json(storage.data_dir() / "seen.json", []))
                     return types.ElicitResult(action="accept", content={"keep_and_cut": f"Keep the {mode} punchline"})
 
                 async with Client(server.mcp, mode=mode, elicitation_callback=accept_taste) as client:
@@ -671,7 +671,7 @@ class TestMCPProtocol(IsolatedTestCase):
                     self.assertFalse(r.is_error, r.content)
                     self.assertIn("use the punchline", r.content[0].text)
                     self.assertIn("User answered directly", r.content[0].text)
-                    self.assertIn(entry["id"], fb._read("seen.json", []))
+                    self.assertIn(entry["id"], storage.read_json(storage.data_dir() / "seen.json", []))
                     saved = [rule for rule in fb.profile()["rules"] if rule["text"] == f"Keep the {mode} punchline"]
                     self.assertEqual(len(saved), 1)
                     self.assertIn(entry["id"], saved[0]["support"])
@@ -697,7 +697,7 @@ class TestMCPProtocol(IsolatedTestCase):
                         self.assertFalse(result.is_error, result.content)
                         self.assertIn("Start at the punchline", result.content[0].text)
                         self.assertEqual(len(prompts), 0 if action == "headless" else 1)
-                        self.assertIn(entry["id"], fb._read("seen.json", []))
+                        self.assertIn(entry["id"], storage.read_json(storage.data_dir() / "seen.json", []))
                         self.assertFalse(fb.profile()["rules"])
         asyncio.run(run())
 

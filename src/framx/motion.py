@@ -26,6 +26,7 @@ import cv2
 import numpy as np
 
 from .media import check_cancel, ffmpeg, rate as exact_rate, sampled_pictures, sdr
+from .storage import write_json
 
 VERSION = 1
 WIDTH = 320        # analysis frames, pixels wide
@@ -318,12 +319,12 @@ def ensure(src, info: dict, folder: Path, shots: list[dict], cancel=None, report
         return m
     if not shots or not info.get("width") or min(_size(info, WIDTH)) < 16:
         return None
-    from .index import _write, lock
+    from .index import lock
     waiting = "waiting for the measurement of the shots' motion, sharpness and exposure"
     with lock(folder / "motion.lock", lambda: report and report(0.0, waiting), cancel):
         if (m := _load(path)) is None:
             m = measure(src, info, shots, cancel, report)
-            _write(path, m)
+            write_json(path, m, compact=True)
     return m
 
 

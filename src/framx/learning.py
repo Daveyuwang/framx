@@ -1,5 +1,5 @@
 """Local editorial rule discovery for agents. Read the review log without consuming feedback."""
-from . import feedback as fb
+from . import feedback as fb, storage
 
 
 def _eligible(row):
@@ -52,7 +52,7 @@ def learn_rules(purpose: str, rule: str | None = None, reviews: list[str] | None
             raise ValueError("Give a short rule (1–500 characters) and supporting review IDs.")
     elif reviews is not None:
         raise ValueError("Include a rule when citing reviews.")
-    with fb.locked():
+    with storage.locked():
         prof = fb.profile()
         rows = [e for e in fb.edits(include_chat=True) if fb._same_group(purpose, e.get("purpose")) and _eligible(e)]
         sources = {e["id"]: e.get("source") or e["output"] for e in rows}
@@ -102,7 +102,7 @@ def learn_rules(purpose: str, rule: str | None = None, reviews: list[str] | None
             elif not support:
                 # Only the detector's own unconfirmed inference can lose all its evidence.
                 prof["rules"].remove(existing)
-            fb._write(fb.data_dir() / "profile.json", prof)
+            storage.write_json(storage.data_dir() / "profile.json", prof)
             result["saved"] = True
         status = "active" if len(support) >= 2 else "tentative" if support else "withdrawn"
         result["rules"].append({"id": item.get("id"), "text": item["text"], "reviews": support,

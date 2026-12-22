@@ -885,8 +885,8 @@ class TestAppHTTP(IsolatedTestCase):
         body = {"version": before["version"], "clips": [{"i": 0, "in": 0.2, "out": 1.2}],
                 "settings": before["settings"], "check": True}
 
-        # Occupy the check's temporary filename to make just its atomic write fail.
-        blocked = checks.cache_path(render.record_path(out)).with_suffix(".tmp")
+        # A folder in the place of the check's file makes just its write fail.
+        blocked = checks.cache_path(render.record_path(out))
         blocked.mkdir(parents=True)
         try:
             _, saved = self.post_json(path + "/save", body)

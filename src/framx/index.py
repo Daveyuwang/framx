@@ -26,7 +26,8 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__, cloud, feedback, phrasing
-from .edit import VERSION, cache_dir, index_dir, join
+from .edit import VERSION, index_dir, join
+from .storage import cache_dir, read_json, write_json
 from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
@@ -176,7 +177,7 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
     where it stopped. Untimed words get times spread evenly over their segment."""
     import mlx_whisper
     check_cancel(cancel)
-    state = _read(path)
+    state = read_json(path)
     if not state or state["bounds"] != bounds or state.get("lang", "en") != lang:
         state = {"bounds": bounds, "chunks": [], "lang": lang}
     n = len(bounds) - 1
@@ -211,7 +212,7 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
                 e = a + seg["start"] + (seg["end"] - seg["start"]) * (k + 1) / len(ws)
                 words.append({"w": w, "s": round(s, 3), "e": round(e, 3)})
         state["chunks"].append(words)
-        _write(path, state)
+        write_json(path, state, compact=True)
     return [w for c in state["chunks"] for w in c]
 
 
@@ -352,7 +353,7 @@ def other_languages(audio: np.ndarray, db: np.ndarray, words: list[dict], path: 
             if b - a >= 1.0 and np.percentile(db[int(a / HOP):int(b / HOP)], 90) > silent]
     if scan is False or not gaps:
         return [], {}
-    state = _read(path)
+    state = read_json(path)
     if not state or state.get("gaps") != gaps:
         state = {"gaps": gaps, "done": {}}
     long = sorted((g for g in gaps if g[1] - g[0] >= 1.5), key=lambda g: g[0])
@@ -398,7 +399,7 @@ def other_languages(audio: np.ndarray, db: np.ndarray, words: list[dict], path: 
                     lang = chunk_lang
                 cur = nxt
             state["done"][key] = {"lang": lang, "words": ws}
-            _write(path, state)
+            write_json(path, state, compact=True)
         return state["done"][key]
 
     def foreign(h):  # three words or more, heard with some confidence, and not one of Whisper's stock phrases
@@ -488,7 +489,7 @@ def shots_with_tags(src: Path, info: dict, path: Path, cancel=None) -> list[dict
         except (RuntimeError, subprocess.CalledProcessError, json.JSONDecodeError):
             return shots  # without Swift or Vision the shots stay untagged
         shots = [{**s, "tags": t} for s, t in zip(shots, tags)]
-        _write(path, shots)
+        write_json(path, shots, compact=True)
     return shots
 
 
@@ -566,8 +567,8 @@ def measure_noted(src: Path, info: dict, out: Path, shots: list[dict], cancel=No
         m = motion.ensure(src, info, out, shots, cancel)
     if m:
         with lock(out / "build.lock", cancel=cancel):
-            if meta := _read(out / "meta.json"):
-                _write(out / "meta.json", {**meta, "motion_seconds": m["seconds"]})
+            if meta := read_json(out / "meta.json"):
+                write_json(out / "meta.json", {**meta, "motion_seconds": m["seconds"]}, compact=True)
 
 
 def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> tuple[list[dict], threading.Thread]:
@@ -917,16 +918,6 @@ def correct_phrases(words: list[dict], phrases: list[str]) -> tuple[list[dict], 
 
 # --- the build ---
 
-def _read(path: Path):
-    return json.loads(path.read_text()) if path.exists() else None
-
-
-def _write(path: Path, obj):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
-    tmp.replace(path)
-
-
 def asr_lock() -> Path:
     """The lock every Whisper run on this Mac takes, whatever FRAMX_CACHE each process has (a benchmark gives each run its
     own): the model takes much of the GPU's memory, and several at once can run the Mac out of it. Per user, in /tmp, as macOS's
@@ -967,23 +958,23 @@ def cached_phrases(src, report, cancel):
     """Upgrade old transcripts once from local audio. Keep word keys, review fixes and cloud results."""
     out = index_dir(src)
     with lock(out / "build.lock", lambda: report(0, "waiting for another build of this video"), cancel):
-        meta = _read(out / "meta.json")
+        meta = read_json(out / "meta.json")
         if not meta or meta.get("version") != VERSION or "pause_breaks" in meta:
             return
-        sentences = _read(out / "sentences.json")
+        sentences = read_json(out / "sentences.json")
         if not phrasing.needed(meta, sentences):
             return
         report(.1, "Finding pauses in long passages on this Mac")
-        words = _read(out / "words.json")
+        words = read_json(out / "words.json")
         db = energy_db(load_audio(src, cancel))
         sentences, stats = _phrases(words, sentences, db)
         check_cancel(cancel)
         if index_dir(src) != out:
             raise ValueError("The recording changed while checking pauses. Reopen it and try again.")
         if stats["pause_breaks"]:
-            _write(out / "words.json", words)
-            _write(out / "sentences.json", sentences)
-        _write(out / "meta.json", {**meta, **stats})
+            write_json(out / "words.json", words, compact=True)
+            write_json(out / "sentences.json", sentences, compact=True)
+        write_json(out / "meta.json", {**meta, **stats}, compact=True)
 
 
 def _reusable(old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
@@ -1013,12 +1004,12 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         raise FileNotFoundError(f"{video}: no such file")
     out = index_dir(src)
     glossary = feedback.glossary()  # spellings the user kept in review; used here only, never sent as hints
-    old = _read(out / "meta.json")
+    old = read_json(out / "meta.json")
     want_speech = (old.get("speech", True) if old else True) if speech is None else speech
     if (want_speech and old and "pause_breaks" not in old
             and _reusable(old, names, use_cloud, other_langs, want_speech, language)):
         cached_phrases(src, report, cancel)
-        old = _read(out / "meta.json")
+        old = read_json(out / "meta.json")
     if _reusable(old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
         return _measured(src, out, {**old, "reused": True}, report, cancel)
     cfg = cloud.config()
@@ -1026,7 +1017,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         raise ValueError("a cloud check needs FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY and FRAMX_CLOUD_MODEL")
     started = time.time()
     with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video"), cancel):
-        old = _read(out / "meta.json")
+        old = read_json(out / "meta.json")
         want_speech = (old.get("speech", True) if old else True) if speech is None else speech
         if _reusable(old, names, use_cloud, other_langs, want_speech, language):
             if old.get("glossary", []) == glossary:
@@ -1115,7 +1106,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                 "build_seconds": round(time.time() - started, 1)}
         check_cancel(cancel)
         for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
-            _write(out / f"{name}.json", obj)
+            write_json(out / f"{name}.json", obj, compact=True)
     # Outside build.lock, which the measurement takes to note its time in meta.json. The shots' pictures are read after
     # Whisper, not beside it on the GPU.
     if wait:
@@ -1136,7 +1127,7 @@ def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
     """Apply a changed glossary to a built index without transcribing again. Spellings that would merge
     two words into one name ("Lama Index" -> LlamaIndex) need index_video with names; a forgotten
     spelling stays in indexes it was applied to until they are built again."""
-    words, vocab = _read(out / "words.json"), dictionary()
+    words, vocab = read_json(out / "words.json"), dictionary()
     spell = meta["names"] + [g for g in glossary if g not in meta["names"]]
     fixes, more = [], []
     if meta.get("language") not in TIGHT:
@@ -1147,14 +1138,14 @@ def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
     meta["n_sentences"] = len(sentences)
     check_cancel(cancel)
     for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
-        _write(out / f"{name}.json", obj)
+        write_json(out / f"{name}.json", obj, compact=True)
     return {**meta, "respelled": fixes + more}
 
 
 def _measured(src: Path, out: Path, meta: dict, report, cancel) -> dict:
     """A built index's meta, once its shots are measured and, with the optional extra visual, their pictures read
     for search (an index from before either gains them here)."""
-    shots = _read(out / "shots.json") or []
+    shots = read_json(out / "shots.json") or []
     measure_shots(src, meta, out, shots, report, cancel)
     embed_shots(src, meta, out, shots, report, cancel)
     return meta
@@ -1162,14 +1153,14 @@ def _measured(src: Path, out: Path, meta: dict, report, cancel) -> dict:
 
 def _cached(path: Path, fn):
     if not path.exists():
-        _write(path, fn())
-    return _read(path)
+        write_json(path, fn(), compact=True)
+    return read_json(path)
 
 
 def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path, cancel=None):
     """listen(clips) -> the cloud's transcript of each (t0, t1) clip, or the error; replies are kept on
     disk, so a rebuild sends nothing twice."""
-    cache = _read(path) or {}
+    cache = read_json(path) or {}
 
     def listen(clips):
         keys = [f"{cfg['model']}|{t0:.2f}-{t1:.2f}|{names}" for t0, t1 in clips]
@@ -1184,7 +1175,7 @@ def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path, cancel=None)
         with ThreadPoolExecutor(4) as ex:
             got = dict(zip((k for k, _ in todo), ex.map(one, (c for _, c in todo))))
         cache.update({k: v for k, v in got.items() if isinstance(v, str)})
-        _write(path, cache)
+        write_json(path, cache, compact=True)
         return [cache.get(k, got.get(k)) for k in keys]
     return listen
 
