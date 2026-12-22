@@ -2199,22 +2199,24 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             # Keep fine texture in a master that may be resized or edited again.
             # An explicit byte limit still takes precedence in file_size.fit.
             hevc = n.get("codec") == "hevc" and not draft and not preview_frames
-            crf = "28" if draft else "21" if hevc else "18"
+            crf = "28" if draft else "21" if hevc else "17"
             if title_regions:
                 # High-detail first cuts need more bits to preserve their texture across a second encode.
                 pixels = n["frames"] * math.prod(n["size"])
                 density = Path(prior).stat().st_size * 8 / pixels
-                crf = "13" if density >= .25 else "14" if density >= .16 else "15"
+                crf = "12" if density >= .25 else "13" if density >= .16 else "14"
             video_quality = ["-qp", "0"] if lossless else ["-crf", crf]
             if edit_points and not (lossless or copy_picture or draft):
                 from . import smart_copy
                 video_quality += smart_copy.encoder_options(n, first)
             audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
-            codec = (["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:pools=4"]
-                     if hevc else ["libx264"])
+            # Trellis and a longer look ahead make veryfast at CRF 17 look like fast at CRF 18, in about half the time.
+            codec = (["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:pools=4", "-preset", "fast"] if hevc else
+                     ["libx264", "-preset", "ultrafast"] if draft else
+                     ["libx264", "-preset", "veryfast", "-trellis", "1", "-rc-lookahead", "20"])
             picture = ["-map", "0:v:0", "-c:v", "copy"] if copy_picture else [
                 "-filter_complex", filters, "-map", "[base2]" if title_regions else "[outv]", "-c:v", *codec,
-                "-preset", "ultrafast" if draft else "fast", "-pix_fmt", "yuv420p"]
+                "-pix_fmt", "yuv420p"]
             audio = ["-c:a", "copy"] if copy_mix else [*audio_codec, "-ar", "48000"]
             graph_args = [ffmpeg(), "-nostdin", "-v", "error", *(["-xerror"] if sequences else []),
                           "-y", *ins, *sounds, *picture]

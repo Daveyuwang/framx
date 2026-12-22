@@ -7,7 +7,7 @@ class TestCompareCuts(SessionTestCase):
         super().setUp()
         self.talk = make_recording(self.media_dir / "talk.mp4", "30000/1001")
         self.shots = [{"source": str(self.talk), "in": a, "out": b} for a, b in ((0, 5), (6, 12.03), (13, 17))]
-        self.cut = {"size": "320x180", "captions": False, "video": self.shots}
+        self.cut = {"size": "640x360", "captions": False, "video": self.shots}
         self.movie = self.root / "v1.mp4"
 
     def revise(self, first, second):

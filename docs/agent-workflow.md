@@ -409,7 +409,7 @@ For a fresh cut, pass the same flag to `edit-video`. A dry run records the limit
 
 For a title change, leave `flatten=false` to reopen the tracks. Check `same_audio_packets`, `same_srt` and `copied_frames` in the result when present. A missing field means that specific match has not been confirmed.
 
-The default MP4 uses H.264 at CRF 18 for normal exports. Text revisions can keep the original video packets outside the affected interval. A byte limit takes priority over the default quality setting. A size-only revision that already fits keeps the verified original streams.
+The default MP4 uses H.264 at CRF 17 for normal exports. Text revisions can keep the original video packets outside the affected interval. A byte limit takes priority over the default quality setting. A size-only revision that already fits keeps the verified original streams.
 
 Check `media.bytes` for a single movie or `versions[].bytes` for a delivery set. `file_limit` includes the limit, normal export size and target video rate when compression was needed. Review motion, texture and small type at playback size.
 
