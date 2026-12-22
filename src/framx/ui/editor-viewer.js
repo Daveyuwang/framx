@@ -91,6 +91,7 @@ export function createViewer(context, studio) {
     const { live } = studio.stage;
     const paused = studio.stage.paused(), t = studio.stage.time();
     studio.stage.render();
+    studio.blur.follow();
     nowTime.textContent = clock(t);
     totalTime.textContent = clock((live ? ui.timeline.total : video.duration) || server.clip.duration || 0);
     const label = paused ? tx("ui.play") : tx("ui.pause");

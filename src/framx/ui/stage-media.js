@@ -1,7 +1,7 @@
 // A fast rehearsal of ordinary cuts. The saved movie remains the reference for sound and effects.
 import { h } from "./api.js";
-import { clipSourceRange, isSilent } from "./draft.js";
-import { cameraBox, followBox } from "./stage-geometry.js";
+import { clipSourceRange, hides, hidesAny, isSilent } from "./draft.js";
+import { cameraBox, followBox, partInFrame } from "./stage-geometry.js";
 import { clamp } from "./editor-utils.js";
 
 export const mediaURL = row => row.media_id ? "/api/source/" + encodeURIComponent(row.media_id) : null;
@@ -12,11 +12,11 @@ export function canCompose(st, d, tl) {
   if (tl.segs.some(s => {
     const row = d.clips[s.draftIndex];
     return !row || s.fade || row.reverse || row.split || row.region || row.take === "alternative" ||
-      row.filtered || row.stabilize || row.hide || row.look || row.zoom || !["clip","image","freeze","color"].includes(row.kind) ||
+      row.filtered || row.stabilize || hides(st,row).faces || row.look || row.zoom || !["clip","image","freeze","color"].includes(row.kind) ||
       (row.kind !== "color" && !row.media_id);
   })) return false;
-  return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.hide || o.moving || o.panel_box || o.region ||
-    (o.kind === "media" && !o.media_id));
+  return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || o.region ||
+    (o.kind === "media" && (!o.media_id || hidesAny(st,o))));
 }
 
 function stop(node) {
@@ -53,6 +53,7 @@ export function createMedia(root, invalidate, failed) {
   const offsets = new WeakMap();
   const cache = new Map();
   const audio = new Map();
+  const covers = [];
   let requested = null;
   let visible = null;
   function source(row) {
@@ -91,6 +92,24 @@ export function createMedia(root, invalidate, failed) {
     if (node?.tagName === "VIDEO") syncMedia(node, sourceTime(st,row,local), 1, false, 0);
   }
 
+  // Blur the areas a shot hides at this moment of its file, wherever the crop puts them.
+  function cover(areas, at, node, view, fill) {
+    const picture = [node?.videoWidth || node?.naturalWidth, node?.videoHeight || node?.naturalHeight];
+    const now = picture[0] ? areas.filter(([, , , , first, last])=>at >= (first ?? 0)-.001 && at < (last ?? Infinity)) : [];
+    while (covers.length < now.length) {
+      covers.push(h("div",{class:"draft-cover"}));
+      root.append(covers.at(-1));
+    }
+    const {clientWidth,clientHeight} = root.parentElement; // it has its size while the picture still loads
+    covers.forEach((cover,i)=>{
+      cover.hidden = !now[i];
+      if (!now[i]) return;
+      const {box,reach} = partInFrame(now[i],view,picture,[clientWidth,clientHeight],fill);
+      ["left","top","width","height"].forEach((side,k)=>{ cover.style[side] = box[k]*100+"%"; });
+      cover.style.setProperty("--reach",reach.toFixed(1)+"px");
+    });
+  }
+
   function draw(st, d, tl, seg, t, frame, playing, crop) {
     const row = d.clips[seg.draftIndex];
     const next = source(row);
@@ -98,7 +117,8 @@ export function createMedia(root, invalidate, failed) {
     requested = next;
     const local = Math.max(0,t - seg.t);
     root.style.background = row.kind === "color" ? row.color : row.background || "#000";
-    if (next) {
+    if (!next) cover([]);
+    else {
       if (next.error) { failed(); return; }
       const fit = d.set.fit !== st.settings.fit ? d.set.fit : row.own_fit || d.set.fit || "crop";
       const fill = !crop && (row.camera || fit === "crop");
@@ -112,6 +132,7 @@ export function createMedia(root, invalidate, failed) {
         width:100/w+"%", height:100/h+"%", left:-100*x/w+"%", top:-100*y/h+"%",
         objectFit:fill ? "cover" : "contain",
       });
+      cover(hides(st,row).areas,at,next,[x,y,w,h],fill);
       if (next.tagName === "VIDEO") {
         const speed = row.speed || 1;
         syncMedia(next,at,speed,playing && row.kind === "clip",row.mute || crop || isSilent(row,at) ? 0 : volume(row,local,seg.d));

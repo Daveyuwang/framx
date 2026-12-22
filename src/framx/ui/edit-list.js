@@ -1,6 +1,6 @@
 // What an edit changed and what framx can keep from it, in the page's words.
 import { tx } from "./i18n.js";
-import { clock, facts, h, shape } from "./api.js";
+import { clock, facts, h, plural, shape } from "./api.js";
 
 const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
   caption_words: tx("compare.captionWord"), subtitle_tracks: tx("ui.subtitleTrack") };
@@ -13,7 +13,7 @@ const FIELDS = {
   fit: tx("ui.framing"), focus: tx("inspector.cropFocus"), camera: tx("compare.cameraMove"),
   transition: tx("clips.transition"), fade_in: tx("compare.fadeIn"), fade_out: tx("layers.fadeOut"),
   captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
-  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), from: tx("ui.from"), to: tx("layers.to"),
+  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), hide: tx("blur.title"), from: tx("ui.from"), to: tx("layers.to"),
 };
 const FITS = { crop: tx("inspector.crop"), cover: tx("inspector.crop"), contain: tx("editList.wholePicture"), pad: tx("inspector.bars"), blur: tx("inspector.blur"), auto: tx("ui.auto") };
 const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+key + 1) : key.replaceAll("_", " "));
@@ -31,6 +31,15 @@ function shown(value, key) {
 
 const stretches = (value) => (!value ? tx("ui.none") : typeof value === "string" ? value
   : `${(Array.isArray(value[0]) ? value : [value]).map((part) => part.join("–")).join(", ")} s`);
+
+// What a shot hides: "faces", areas, or a list of both. Areas are shares of the picture.
+function hidden(value, key) {
+  if (key === "in" || key === "out") return value == null ? tx("ui.none") : tx("ui.secondsValue", value);
+  if (typeof value === "string") return value === "faces" ? tx("blur.faces") : value;
+  if (Array.isArray(value) && typeof value[0] === "number") return value.map((v) => `${Math.round(v * 100)}%`).join(", ");
+  const rows = [value || []].flat(), areas = rows.filter((x) => x !== "faces").length;
+  return [areas < rows.length && tx("blur.faces"), areas && plural(areas, tx("blur.area"))].filter(Boolean).join(", ") || tx("ui.none");
+}
 
 // An item by its path in the timeline, such as "shot 2" for /video/1.
 export const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
@@ -50,7 +59,7 @@ function editLine(edit) {
     return h("li", {}, facts([label, edit.item && h(removed ? "s" : "b", {}, edit.item), h("span", { class: "muted" }, what)]));
   }
   const key = parts.at(-1), toggle = key !== "loudness" && [edit.before, edit.after].some(value => typeof value === "boolean");
-  const show = parts.includes("mute_at") ? stretches : shown;
+  const show = parts.includes("mute_at") ? stretches : parts.includes("hide") ? hidden : shown;
   const [before, after] = [edit.before, edit.after].map(value => show(toggle ? !!value : value, key));
   return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
 }

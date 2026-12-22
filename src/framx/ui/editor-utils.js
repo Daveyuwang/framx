@@ -20,7 +20,8 @@ export const FAST_MOVE = 0.12;
 export const round2 = (v) => Math.round(v * 100) / 100;
 export const round3 = (v) => Math.round(v * 1000) / 1000;
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-export const isPictureClip = (c) => Boolean(c && !c.removed && ["clip", "sequence", "freeze", "image"].includes(c.kind) && !c.split);
+export const hasPicture = (c) => Boolean(c && !c.removed && ["clip", "sequence", "freeze", "image"].includes(c.kind));
+export const isPictureClip = (c) => hasPicture(c) && !c.split;
 export const formatGain = (g) => `${g > 0 ? "+" : ""}${Math.round(g * 10) / 10} dB`;
 export const formatLook = (look) => Object.entries(look).map(([k, v]) =>
   k === "lut" ? `LUT ${String(v).split(/[\\/]/).pop()}` : `${k} ${v}`).join(", ");

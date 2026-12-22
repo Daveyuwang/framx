@@ -117,6 +117,7 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 | --- | --- |
 | Spoken words | Click a word to trim, omit, mute or correct it. A muted word stays in the script with a line through it. In **Source transcript**, click a sentence’s time to hear it, then **+** to add it. **Edit here** opens the controls for the word at the playhead. |
 | Shots and timing | Add, trim, reorder or drop clips. Change speed, transitions, crop focus and framing, or hold the frame at the playhead. |
+| Faces and private details | Select a clip and open **Blur** in **Inspector**. Check **Blur faces**, and choose **Apply to all clips** to hide them everywhere. To cover an address or a key on screen, choose **Add area** and drag the box over it. The player shows an area at once, and blurred faces after a preview or a save. |
 | Subtitles | Click a line on the **ST** track to edit its text and times. **Preview subtitle** plays the draft with half a second of context on each side when available. To start a track, open **Inspector → Text and pictures → Add subtitle at playhead**. |
 | Graphics and audio | Add text or a picture at the playhead. Adjust its position and timing. Set a title’s color, box and weight. Add music and set its fade, level under speech and ducking. Use a timeline for custom overlay placement, video overlays and fades. |
 | A larger revision | Describe the change in the assistant panel. Inspect the proposal and accept or discard it. |

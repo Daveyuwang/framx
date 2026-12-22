@@ -10,15 +10,15 @@ import { clamp, FAST_MOVE, isPictureClip, parseSize, round2, round3, SOFT_ENLARG
 export function createFraming(context, studio) {
   const { draft, draftField, drawDraft, el, mutate, numberValue, server, session, ui } = context;
 
-  function framingTarget() {
+  function framingTarget(fits = isPictureClip) {
     const d = draft();
     if (!d || !server.clip) return null;
-    if (ui.selected != null && isPictureClip(d.clips[ui.selected])) return { c: d.clips[ui.selected], idx: ui.selected };
+    if (ui.selected != null && fits(d.clips[ui.selected])) return { c: d.clips[ui.selected], idx: ui.selected };
     const { r } = studio.layers.atPlayhead();
-    if (r >= 0 && isPictureClip(d.clips[r])) return { c: d.clips[r], idx: r };
-    const camIdx = d.clips.findIndex((c) => isPictureClip(c) && c.camera);
+    if (r >= 0 && fits(d.clips[r])) return { c: d.clips[r], idx: r };
+    const camIdx = d.clips.findIndex((c) => fits(c) && c.camera);
     if (camIdx >= 0) return { c: d.clips[camIdx], idx: camIdx };
-    const firstIdx = d.clips.findIndex(isPictureClip);
+    const firstIdx = d.clips.findIndex((c) => fits(c));
     return firstIdx >= 0 ? { c: d.clips[firstIdx], idx: firstIdx } : null;
   }
 
@@ -27,9 +27,10 @@ export function createFraming(context, studio) {
     return parseSize(raw) || [1920, 1080];
   }
 
-  function clipFrameImage(c, at) {
+  // `place` names the section that shows it, since a picture can only be in one.
+  function clipFrameImage(c, at, place = "") {
     const st = server.clip;
-    const key = `${server.clipId}|${st.version}|${c.i}|${at.toFixed(2)}`;
+    const key = `${place}|${server.clipId}|${st.version}|${c.i}|${at.toFixed(2)}`;
     if (!ui.clipFrames.has(key)) {
       if (ui.clipFrames.size >= 12) {
         const oldest = ui.clipFrames.keys().next().value;
@@ -485,5 +486,5 @@ export function createFraming(context, studio) {
     return [seg, frameEl, numsRow, h("div", { class: "cam-controls" }, swapBtn, easeSel), timingRow, timingWarn, warnsBox, actionsRow];
   }
 
-  return { framingForm, framingTarget, outputDimensions };
+  return { clipFrameImage, framingForm, framingTarget, outputDimensions };
 }

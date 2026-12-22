@@ -1,6 +1,6 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
-  buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, isDirty, joinWords, lead,
+  buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, joinWords, lead,
   nameOf, normClipStory, overlayChanged, round3, said, sameCamera, silenceChanged, speechClipsUnchanged, subtitleChanged,
   subtitleProblem, titleChanged,
 } from "./draft-model.js";
@@ -139,7 +139,7 @@ export function deriveTimeline(st, draft) {
       d: round3(d),
       card: c.kind === "title",
       fade,
-      rough: timingChanged || moved || takeChanged || cameraChanged || titleChanged(c, orig),
+      rough: timingChanged || moved || takeChanged || cameraChanged || titleChanged(c, orig) || hideChanged(c, orig),
       story: normClipStory(c) || null,
       hasAlternative: Boolean(c.alternative),
       take: c.alternative ? (activeAlt ? "alternative" : "original") : null,

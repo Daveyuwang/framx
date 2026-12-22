@@ -70,6 +70,38 @@ def asked(request: dict, value) -> dict:
     return {**{k: v for k, v in request.items() if k != "hide"}, **items, **({"hide": "faces"} if value else {})}
 
 
+def of(item: dict, everywhere: dict | None, what: str) -> dict | None:
+    """What one shot or overlay hides: what it names itself, and its faces when the whole timeline hides them."""
+    from .timeline import IMAGES
+    if item.get("hide") in ([], False):
+        return None
+    file = str(item.get("source") or item.get("image") or "").lower()
+    own = read(item.get("hide"), what, still=file.endswith(IMAGES) and not file.endswith(".gif"))
+    if "sequence" in item and (own["faces"] if own else everywhere):
+        raise ValueError(f'{what}: framx looks for faces in videos and pictures. In a frame sequence, give the areas to hide, or '
+                         '"hide": [] to show all of it.')
+    faces = bool(own and own["faces"] or everywhere and "sequence" not in item)
+    return {"faces": faces, "areas": own["areas"] if own else []} if faces or own else None
+
+
+def changed(request: dict, shown: dict) -> dict:
+    """An edit in which some pictures hide something else. `shown` has {"faces": …, "areas": […]} for the shots and overlays that
+    changed and None for the others. When every picture hides its faces the timeline says so once, which counts for later shots too."""
+    everywhere, none = read(request.get("hide"), "timeline"), {"faces": False, "areas": []}
+    tracks = {track: [(item, (now or of(item, everywhere, track) or none) if {"source", "image", "sequence"} & item.keys() else none)
+                      for item, now in zip(request[track], rows or [None] * len(request[track]))]
+              for track, rows in shown.items() if request.get(track)}
+    faces = [now["faces"] for items in tracks.values() for item, now in items if "source" in item or "image" in item]
+    every, out = bool(faces) and all(faces), {k: v for k, v in request.items() if k != "hide"}
+    for track, items in tracks.items():
+        out[track] = []
+        for item, now in items:
+            own = ["faces"] * (now["faces"] and not every) + [
+                {"box": box, **{k: v for k, v in (("in", first), ("out", last)) if v is not None}} for *box, first, last in now["areas"]]
+            out[track].append({**{k: v for k, v in item.items() if k != "hide"}, **({"hide": own} if own or every and "sequence" in item else {})})
+    return {**out, **({"hide": "faces"} if every else {})}
+
+
 def as_text(item: dict) -> str:
     """What a shot or an overlay hides, to go after its name."""
     found = item.get("hide") or {"faces": False, "areas": []}
@@ -193,8 +225,8 @@ def _faceless(item) -> bool:
 def _parts(n) -> list[tuple]:
     """What a timeline shows with hidden faces, as (name, file, start, end) for each shot and overlay."""
     out = []
-    for name, items in (("video clip", n["video"]), ("overlay", n["overlays"])):
-        for k, c in enumerate(items, 1):
+    for name, track in (("video clip", "video"), ("overlay", "overlays")):
+        for k, c in enumerate(n.get(track) or [], 1):  # an old edit may have been saved without them
             if not _faceless(c):
                 continue
             path = c.get("image") or c.get("source") or c["path"]

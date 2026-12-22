@@ -529,6 +529,7 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .draft-picture, .edit-plane, .safe-guides { position: absolute; inset: 0; }
 .draft-picture { pointer-events: auto; overflow: hidden; cursor: pointer; }
 .draft-source { position: absolute; display: block; max-width: none; }
+.draft-cover { position: absolute; z-index: 1; -webkit-backdrop-filter: blur(var(--reach)); backdrop-filter: blur(var(--reach)); }
 .edit-plane { z-index: 1; }
 .stage-layer { position: absolute; user-select: none; -webkit-user-select: none; touch-action: none; white-space: pre;
   cursor: move; font-family: Arial, sans-serif; width: max-content; line-height: 1.1; text-align: center;
@@ -955,7 +956,16 @@ input[type=range]:hover::-webkit-slider-thumb { background: var(--accent); }
 .cam-handle.ne { top: 0; right: 0; align-items: flex-start; justify-content: flex-end; cursor: nesw-resize; }
 .cam-handle.sw { bottom: 0; left: 0; align-items: flex-end; justify-content: flex-start; cursor: nesw-resize; }
 .cam-handle.se { bottom: 0; right: 0; align-items: flex-end; justify-content: flex-end; cursor: nwse-resize; }
+/* An area can be small, so its handles sit around the corners and leave the middle free to drag. */
+.cam-box.area .cam-handle { align-items: center; justify-content: center; }
+.cam-box.area .cam-handle::after { width: 10px; height: 10px; }
+.cam-box.area .nw { transform: translate(-50%, -50%); }
+.cam-box.area .ne { transform: translate(50%, -50%); }
+.cam-box.area .sw { transform: translate(-50%, 50%); }
+.cam-box.area .se { transform: translate(50%, 50%); }
 .cam-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cam-nums.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.blur-faces { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; min-height: 26px; }
 .cam-timing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .cam-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cam-controls select { flex: 1 1 140px; width: auto; min-width: 0; height: 28px; padding: 2px 26px 2px 8px; font-size: 12px; }

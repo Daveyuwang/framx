@@ -1611,5 +1611,20 @@
   "card.tellYourAgent": "Tell your agent you are done reviewing.",
   "card.doneFailed": "Could not mark the review done.",
   "card.ruleFailed": "Could not change that rule.",
-  "card.notLoaded": "The review did not load."
+  "card.notLoaded": "The review did not load.",
+  "clips.blurred": "Blurred",
+  "blur.title": "Blur",
+  "blur.clip": "Blur, clip {0}",
+  "blur.faces": "Faces",
+  "blur.area": "area",
+  "blur.blurFaces": "Blur faces",
+  "blur.applyToAll": "Apply to all clips",
+  "blur.foundWhenRendered": "framx finds the faces when you preview or save. Watch the result: small or turned faces can be missed.",
+  "blur.watchForMissed": "Small or turned faces can be missed. Watch the video before you publish it, and cover what still shows with an area.",
+  "blur.addArea": "Add area",
+  "blur.removeArea": "Remove area",
+  "blur.areaNumber": "Area {0}",
+  "blur.selectArea": "Select area {0}",
+  "blur.areaAcrossDown": "Blurred area {0}, {1}% across, {2}% down, {3}% wide, {4}% high. Arrow keys move, plus and minus resize, Delete removes.",
+  "blur.staysOnTheRecording": "The area stays on this part of the recording when you cut, crop or zoom. Leave the times empty to blur it in the whole clip."
 }

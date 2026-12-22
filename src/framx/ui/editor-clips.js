@@ -2,8 +2,8 @@ import { tx } from "./i18n.js";
 import { $, clock, closePop, h, icon, KIND, mins, plural, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, clipChanged, clipPreviewFrames,
-  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, isSilent, joinWords, mutedParts, nameOf, said,
-  setSilent, wordSpan,
+  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, hidesAny, isSilent, joinWords, mutedParts, nameOf,
+  said, setSilent, wordSpan,
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
 import { motionTitle } from "./motion-title.js";
@@ -288,6 +288,7 @@ export function createClips(context, studio) {
     if (activeCount > 0) notes.push(plural(activeCount, tx("clips.sound")));
 
     if (c.stabilize) notes.push(tx("clips.stabilized"));
+    if (hidesAny(server.clip, c)) notes.push(tx("clips.blurred"));
     let lookTitle = "";
     if (!c.camera) {
       const zText = describeClipZoom(c.zoom);

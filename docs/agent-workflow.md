@@ -186,6 +186,8 @@ To blur an address or a key on screen, put its area on the shot. The box is in f
 framx edit-video clean.mp4 --video demo.mp4 --version ID --replace '{"/video/0/hide":[{"box":[0.6,0.05,0.35,0.06],"in":3,"out":8}]}'
 ```
 
+In Studio, **Inspector → Blur** does both for the selected clip. Drag the box over the detail on the recording's picture.
+
 ## Find an earlier edit
 
 > 找到上次那条讲 “no meeting without a decision” 的横版，我想再加个片尾。

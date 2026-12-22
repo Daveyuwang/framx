@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow,
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
-  eased, fieldHistory, findingTargets, followShots, highlighted, isDirty, isSilent, mutedParts, parseFps, playbackTarget,
-  previewRangeOffset, previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, setSilent,
+  eased, fieldHistory, findingTargets, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, mutedParts, parseFps, playbackTarget,
+  previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, redoHistory, restyle, sameCamera, setHighlight, setSilent,
   strays, undoHistory, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
@@ -1202,7 +1202,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
 });
 
-import { activeWord, byWord, cameraBox, captionStyle, focusPosition, followBox, frameIn, lineCue, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
+import { activeWord, byWord, cameraBox, captionStyle, focusPosition, followBox, frameIn, lineCue, partInFrame, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
 
 test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
   const st = sampleClip(), draft=createDraft(st);
@@ -1223,6 +1223,15 @@ test("stage uses visible pixels, saved camera tracks and the same editable coord
   assert.deepEqual([layer([.5,.5]),layer([0,.5]),layer([1,.5])],["50% 50%","0% 50%","100% 50%"]);
   const share = 81/256; // of its width shows, so a point a quarter across is this far along what can move
   assert.ok(Math.abs(parseFloat(layer([.25,.5]))-100*(.25-share/2)/(1-share))<.001);
+});
+
+test("a blurred area lies on the same part of the picture in every crop and between bars", () => {
+  const near = ({box}, want) => assert.ok(box.every((v,i)=>Math.abs(v-want[i])<.0005), String(box));
+  const picture = [1600,900], frame = [900,1600], area = [.4,.5,.1,.2], share = 81/256;
+  near(partInFrame(area,[.25,0,share,1],picture,frame,true), [.15/share,.5,.1/share,.2]);
+  near(partInFrame(area,[0,0,1,1],picture,frame,false), [.4,.5,.1,.2*81/256]);
+  near(partInFrame(area,[0,-.5,.5,2],[800,900],[200,900],true), [.8,.5,.2,.1]); // more than the height of the picture shows
+  assert.equal(partInFrame([0,0,.01,.01],[0,0,1,1],[960,480],[960,480],true).reach, 10); // never too fine to hide what is there
 });
 
 test("layers snap only within tolerance, resize around the opposite corner and clamp at the edges", () => {
@@ -1315,6 +1324,41 @@ test("A muted word takes the pause beside it, joins its neighbour and comes back
   assert.equal(mutedParts(st, d.clips[1]).length, 1);
   d.clips[1].last = 2;
   assert.deepEqual([mutedParts(st, d.clips[1]), d.clips[1].mute_at], [[], [[6, 7.7]]]);
+});
+
+test("Only what hides something else is saved, and a new part of a file hides what the others do", () => {
+  const st = sampleClip(), area = [.1, .2, .3, .1, 1.5, null];
+  st.clips[0].hide = { faces: false, areas: [area] };
+  st.overlays.push({ i: 1, kind: "media", path: "/tmp/face.mp4", start: 0, end: 1, box: [0, 0, 1, 1] });
+  const d = createDraft(st), sent = () => { const { clips, overlays } = buildSaveBody(st, d); return [...clips, ...overlays].map((x) => x.hide); };
+  assert.ok(!isDirty(st, d));
+  d.clips[0].hide.areas[0][0] = .2;
+  assert.equal(st.clips[0].hide.areas[0][0], .1);
+  assert.ok(clipChanged(st, d.clips[0]) && !clipChanged(st, d.clips[1]));
+  d.overlays[1].hide = { faces: true, areas: [] };
+  assert.deepEqual(sent(), [{ faces: false, areas: [[.2, .2, .3, .1, 1.5, null]] }, undefined, undefined, { faces: true, areas: [] }]);
+  assert.ok(deriveTimeline(st, d).segs[0].rough);
+  assert.deepEqual(hiddenIn(d, "/tmp/talk.mp4"), { hide: d.clips[0].hide });
+  assert.deepEqual(hiddenIn(d, "/tmp/other.mp4"), {});
+  // When the whole edit hides faces so does what the user adds, until its own box is unchecked.
+  st.hide_faces = true;
+  const added = { i: null, kind: "clip", source: "/tmp/new.mp4", in: 0, out: 1 };
+  assert.deepEqual([hides(st, added).faces, hides(st, d.clips[1]).faces], [true, false]);
+  d.clips = [d.clips[0], added];
+  assert.equal(sent()[1], undefined);
+  added.hide = { faces: false, areas: [] };
+  assert.deepEqual(sent()[1], { faces: false, areas: [] });
+});
+
+test("An area stays inside the picture, and each corner moves on its own", () => {
+  assert.deepEqual(pulledArea([.35, .4, .3, .2], .5, -.6), [.7, 0, .3, .2]);
+  assert.deepEqual(pulledArea([.35, .4, .3, .2], .1, .1, "nw"), [.45, .5, .2, .1]);
+  assert.deepEqual(pulledArea([.35, .4, .3, .2], -.9, .9, "se"), [.35, .4, .02, .6]);
+  let box = [.35, .4, .3, .2];
+  for (let i = 0; i < 2000; i++) {
+    box = pulledArea(box, Math.sin(i * 7.3) / 3, Math.cos(i * 3.1) / 3, ["", "nw", "ne", "sw", "se"][i % 5]);
+    assert.ok(box[0] >= 0 && box[1] >= 0 && box[2] >= .0199 && box[3] >= .0199 && box[0] + box[2] < 1.000001 && box[1] + box[3] < 1.000001, String(box));
+  }
 });
 
 test("Unsaved changes are stored as differences and come back whole, one Undo from the saved cut", () => {

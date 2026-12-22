@@ -9,6 +9,7 @@ import { createAssets } from "./editor-assets.js";
 import { createAssistant } from "./editor-assistant.js";
 import { createChecks } from "./editor-checks.js";
 import { createClips } from "./editor-clips.js";
+import { createBlur } from "./editor-blur.js";
 import { createFraming } from "./editor-framing.js";
 import { createInspector } from "./editor-inspector.js";
 import { createLayers } from "./editor-layers.js";
@@ -444,6 +445,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   studio.assistant = createAssistant(context, studio);
   studio.inspector = createInspector(context, studio);
   studio.framing = createFraming(context, studio);
+  studio.blur = createBlur(context, studio);
   studio.layers = createLayers(context, studio);
   studio.checks = createChecks(context, studio);
 

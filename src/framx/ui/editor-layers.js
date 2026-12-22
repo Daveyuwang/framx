@@ -2,7 +2,7 @@ import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
 import { editList } from "./edit-list.js";
 import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
-import { clipChanged, deriveTimeline, followShots, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
+import { clipChanged, deriveTimeline, followShots, hides, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
 
 const TITLE_BOX = "#101620C8"; // the box framx puts behind a label in a corner
@@ -316,9 +316,16 @@ export function createLayers(context, studio) {
         onchange: e => mutate(n => { n.overlays[i].blend = e.target.value; }),
       }, modes.map(([v, label]) => h("option", { value: v, selected: v === (o.blend || "normal") }, label)))));
     }
+    const faces = o.kind === "media" && !o.sequence && h("label", { class: "opt" }, h("input", {
+      type: "checkbox", checked: hides(server.clip, o).faces,
+      onchange: e => {
+        mutate(n => { n.overlays[i].hide = { ...structuredClone(hides(server.clip, n.overlays[i])), faces: e.target.checked }; }, { redrawSide: true });
+        el.side.querySelector(`[data-overlay="${i}"] .opt input`)?.focus({ preventScroll: true });
+      },
+    }), tx("blur.blurFaces"));
     const metrics = text ? !o.panel_box && textMetrics(o, i, sync)
       : o.kind === "media" && !o.moving && pictureMetrics(o, i, sync);
-    return [times, metrics, text && textLook(o, i)];
+    return [times, metrics, faces, text && textLook(o, i)];
   }
 
   function textForm() {
@@ -382,7 +389,7 @@ export function createLayers(context, studio) {
     mutate((n) => {
       const row = n.clips[r];
       const hold = { i: null, kind: "freeze", source: row.source, media_id: row.media_id, picture: row.picture, at, d: HOLD, newD: HOLD,
-        words: [], first: null, last: null, transition: null, removed: false };
+        words: [], first: null, last: null, transition: null, ...(row.hide ? { hide: structuredClone(row.hide) } : {}), removed: false };
       let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
       if (said(row)) {
         const k = row.words.findLast((w) => w.k >= row.first && w.k <= row.last && w.s <= at)?.k;

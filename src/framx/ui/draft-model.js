@@ -167,6 +167,7 @@ export function createDraft(st) {
         ...c,
         transition: c.transition ? { ...c.transition } : null,
         ...(c.camera ? { camera: structuredClone(c.camera) } : {}),
+        ...(c.hide ? { hide: structuredClone(c.hide) } : {}),
         ...(c.alternative ? { alternative: structuredClone(c.alternative), take: c.take || "original" } : {}),
         removed: false,
       })),
@@ -177,7 +178,8 @@ export function createDraft(st) {
       ...(a.anchor ? { anchor: { ...a.anchor } } : {}),
       removed: false,
     })),
-    overlays: st.overlays.map((o) => ({ ...o, position: Array.isArray(o.position) ? [...o.position] : o.position, removed: false })),
+    overlays: st.overlays.map((o) => ({ ...o, position: Array.isArray(o.position) ? [...o.position] : o.position,
+      ...(o.hide ? { hide: structuredClone(o.hide) } : {}), removed: false })),
     subtitles: (st.subtitles || []).map((line, i) => ({ ...line, i })),
     card: card ? [...card.title] : [],
     cardI: card ? card.i : null,
@@ -498,11 +500,43 @@ export function setSilent(c, [from, to], on) {
   else delete c.mute_at;
 }
 
+const NOTHING = { faces: false, areas: [] };
+export const LEAST_AREA = .02; // share of the picture on each side
+
+// What a shot or a picture hides: its faces, and areas as [x, y, width, height, first, last] in shares of the file's own
+// picture and seconds of the file. A new one hides faces when the whole edit does.
+export const hides = (st, row) => row.hide || (row.i == null && st.hide_faces ? { ...NOTHING, faces: true } : NOTHING);
+export const hidesAny = (st, row) => hides(st, row).faces || hides(st, row).areas.length > 0;
+export const hideChanged = (row, orig) => (orig ? JSON.stringify(row.hide || NOTHING) !== JSON.stringify(orig.hide || NOTHING) : Boolean(row.hide));
+
+// What another use of the same file hides, for a new part of it.
+export function hiddenIn(draft, path) {
+  const row = [...draft.clips, ...draft.overlays].find((x) => (x.source || x.path) === path && (x.hide?.faces || x.hide?.areas.length));
+  return row ? { hide: structuredClone(row.hide) } : {};
+}
+
+// An area pulled along, or by one of its corners, inside the picture.
+export function pulledArea([x, y, w, h], dx, dy, corner = "") {
+  const inside = (v, low, high) => Math.min(high, Math.max(low, v));
+  let [left, top, right, bottom] = [x, y, x + w, y + h];
+  if (!corner) {
+    [dx, dy] = [inside(dx, -left, 1 - right), inside(dy, -top, 1 - bottom)];
+    [left, top, right, bottom] = [left + dx, top + dy, right + dx, bottom + dy];
+  } else {
+    if (corner.includes("w")) left = inside(left + dx, 0, right - LEAST_AREA);
+    else right = inside(right + dx, left + LEAST_AREA, 1);
+    if (corner.includes("n")) top = inside(top + dy, 0, bottom - LEAST_AREA);
+    else bottom = inside(bottom + dy, top + LEAST_AREA, 1);
+  }
+  [left, top, right, bottom] = [left, top, right, bottom].map(round3);
+  return [left, top, round3(right - left), round3(bottom - top)];
+}
+
 export function clipChanged(st, c) {
   if (clipTimingChanged(st, c)) return true;
   const orig = st.clips[c.i];
   if (titleChanged(c, orig) || normClipStory(c) !== normClipStory(orig)) return true;
-  if (!!c.stabilize !== !!orig.stabilize || silenceChanged(c, orig)) return true;
+  if (!!c.stabilize !== !!orig.stabilize || silenceChanged(c, orig) || hideChanged(c, orig)) return true;
   if (!sameCamera(c.camera, orig.camera)) return true;
   return (c.take || "original") !== (orig.take || "original");
 }
@@ -529,7 +563,7 @@ export function changedLook(orig, o) {
 export function overlayChanged(st, o) {
   if (o.i === null || o.i === undefined) return true;
   const orig = st.overlays[o.i];
-  if (!orig || o.removed) return true;
+  if (!orig || o.removed || hideChanged(o, orig)) return true;
   if (o.kind !== "text") {
     return Math.abs(o.start - orig.start) > 1e-4 || Math.abs(o.end - orig.end) > 1e-4
       || o.in !== orig.in || JSON.stringify(o.box) !== JSON.stringify(orig.box) || (o.blend || "normal") !== (orig.blend || "normal");
@@ -572,6 +606,7 @@ export function buildSaveBody(st, draft) {
       ...(camChanged ? { camera: cameraPayload(c.camera) } : {}),
       ...(!!c.stabilize !== !!orig?.stabilize ? { stabilize: !!c.stabilize } : {}),
       ...(silenceChanged(c, orig) ? { mute_at: c.mute_at || null } : {}),
+      ...(hideChanged(c, orig) ? { hide: c.hide || NOTHING } : {}),
       ...(firstOfOrig && c.take === "alternative" ? { take: "alternative" } : {}),
     };
     if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...o, first: c.first, last: c.last };
@@ -636,6 +671,7 @@ export function buildSaveBody(st, draft) {
           ...(o.i === null || o.i === undefined || JSON.stringify(o.box) !== JSON.stringify(st.overlays[o.i]?.box) ? { box: o.box } : {}),
           ...(o.kind === "media" && (o.blend || "normal") !== (st.overlays[o.i]?.blend || "normal") ? { blend: o.blend || "normal" } : {}),
           ...(o.in != null && o.in !== st.overlays[o.i]?.in ? { in: o.in } : {}),
+          ...(hideChanged(o, st.overlays[o.i]) ? { hide: o.hide || NOTHING } : {}),
           ...(o.i === null || o.i === undefined ? o.still === false ? { source: o.path, ...(o.fit ? { fit:o.fit } : {}) } : { image: o.path } : {}) }),
     })),
     settings: {

@@ -162,6 +162,17 @@ export function followBox(track, time) {
   return [clamp(x-w/2,0,1-w),(1-h)/2,w,h];
 }
 
+// Where a part of a picture lies in the frame, in shares of it, and how far a blur over it reaches in pixels. `view` is the
+// part of the picture that fills the frame. A picture that does not `fill` it lies whole inside.
+export function partInFrame([x,y,w,h], view, picture, frame, fill) {
+  const box = frame.map((v,i)=>v/view[i+2]);
+  const scale = Math[fill ? "max" : "min"](...box.map((v,i)=>v/picture[i]));
+  const shown = picture.map(v=>v*scale);
+  const [left,top] = [x,y].map((v,i)=>((box[i]-shown[i])/2 - view[i]*box[i] + v*shown[i]) / frame[i]);
+  const short = Math.min(...shown);
+  return { box:[left,top,w*shown[0]/frame[0],h*shown[1]/frame[1]], reach:clamp(Math.min(w*shown[0],h*shown[1]),short/48,short/6) };
+}
+
 export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
   if (!row.picture) return [0,0,1,1];
   let point;

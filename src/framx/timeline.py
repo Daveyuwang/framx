@@ -1109,15 +1109,8 @@ def normalize(tl: dict) -> dict:
 
     def hidden(item, what) -> dict:
         """What to hide in this picture, as the field of a clip or an overlay, or nothing."""
-        if item.get("hide") in ([], False):
-            return {}
-        file = str(item.get("source") or item.get("image") or "").lower()
-        own = hide.read(item.get("hide"), what, still=file.endswith(IMAGES) and not file.endswith(".gif"))
-        found = {"faces": bool(everywhere or own and own["faces"]), "areas": own["areas"] if own else []}
-        if found["faces"] and "sequence" in item:
-            raise ValueError(f'{what}: framx looks for faces in videos and pictures. In a frame sequence, give the areas to hide, '
-                             'or "hide": [] to show all of it.')
-        return {"hide": found} if found["faces"] or found["areas"] else {}
+        found = hide.of(item, everywhere, what)
+        return {"hide": found} if found else {}
     video = []
     for n, c in enumerate(tl["video"], 1):
         what = f"video clip {n}"

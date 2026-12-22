@@ -9,7 +9,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import drafts, edit, feedback, records, render, sequence, storage, subtitle_tracks, timeline, timeline_diff
+from . import drafts, edit, feedback, hide, records, render, sequence, storage, subtitle_tracks, timeline, timeline_diff
 from .media import probe
 from .records import made_note
 from .render import index_of, record_path, render_preview, render_timeline
@@ -322,6 +322,8 @@ def state(out: str) -> dict:
             "background", "bold", "panel_box", "above_captions", "end_offset") if key in o}}
         if o.get("filters") or o.get("sequence"):
             ov["filtered"] = True
+        if o.get("sequence"):
+            ov["sequence"] = True
         if o.get("hide"):
             ov["hide"] = o["hide"]
         if o.get("move"):
@@ -372,6 +374,7 @@ def state(out: str) -> dict:
                          "caption_highlight_default": render.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": overlays,
+            **({"hide_faces": True} if req.get("hide") else {}),  # also in what the user adds
             # the look a title added here starts with
             **({"title_style": {k: None if v == "none" else v for k, v in titles.items()}} if titles else {}),
             "subtitles": subtitles,
@@ -824,6 +827,9 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
         tl["subtitles"] = body["subtitles"]
     if body.get("overlays") is not None:
         tl["overlays"] = [_edited_overlay(rec, o) for o in body["overlays"]]
+    pictures = {"video": origins, "overlays": body.get("overlays") or []}
+    if any("hide" in row for rows in pictures.values() for row in rows):
+        tl = hide.changed(tl, {track: [row.get("hide") for row in rows] for track, rows in pictures.items()})
     for pos in swaps:
         plan = timeline.audition_plan(
             tl, pos,
@@ -938,6 +944,12 @@ def _save(out: str, body: dict) -> dict:
     # the changes made outside framx that this save replaced, as the record it replaced had them (read under its lock)
     logged = log_review(out, {**rec, "outside": r.get("replaced")}, mine, body, fixes)
     out_res = {"state": state(out), **logged, "problems": _problems(r["timeline"], r["timeline_findings"])}
+    if r["reused"] not in ("picture", "movie"):
+        from . import capcheck
+        try:
+            out_res["problems"] += capcheck.faces_left(out, r["timeline"], r.get("copied_ranges") or ())
+        except (OSError, RuntimeError, ValueError) as err:
+            notes.append(f"framx could not look for faces that still show. {err}")
     if notes:
         out_res["notes"] = notes
     if warning:

@@ -1,6 +1,7 @@
 // The bin contains this edit's sources and this session's imports. Only placed layers enter history.
 import { tx } from "./i18n.js";
 import { api, clock, facts, h, icon, secs, toast } from "./api.js";
+import { hiddenIn } from "./draft.js";
 import { clamp, PLACES, round3 } from "./editor-utils.js";
 import { mediaURL } from "./stage-media.js";
 
@@ -100,7 +101,7 @@ export function createAssets(context,studio) {
         if (kind==="clip") {
           chosen = {kind,index};
           first ??= chosen;
-          n.clips.splice(index++,0,videoRow(f));
+          n.clips.splice(index++,0,{...videoRow(f),...hiddenIn(n,f.path)});
         } else {
           const start = cursor;
           const span = Math.min(total-start,f.duration && !f.still ? f.duration : total,kind==="overlay"?3:total);
@@ -109,7 +110,7 @@ export function createAssets(context,studio) {
           const base = {i:null,media_id:f.media_id,name:f.name,start,end,source_duration:f.duration,removed:false};
           if (kind==="overlay") {
             chosen = {kind,index:n.overlays.length};
-            n.overlays.push({...base,kind:"media",still:!!f.still,path:f.path,
+            n.overlays.push({...base,kind:"media",still:!!f.still,path:f.path,...hiddenIn(n,f.path),
               box:f.still ? [...PLACES[0][2]] : [0,0,1,1],fit:f.still ? "contain":"cover"});
           } else {
             chosen = {kind,index:n.audio.length};

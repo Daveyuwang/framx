@@ -16,6 +16,12 @@ Select **The pictures** for footage without a talk. Use **Add music…** and tel
 
 In the editor, line up the start of the shot with a beat marker. Play through the cut to check the timing. Select a clip to adjust its timing, crop or speed. Use **Add footage…** for another angle.
 
+## Blur faces and private details {#blur}
+
+Select a clip and open **Inspector → Blur**. **Blur faces** hides every face framx finds in it, and **Apply to all clips** does the same everywhere. To cover an address or a key on screen, choose **Add area** and drag the box over it. Set **Start** and **End** if it only shows for a moment.
+
+The blur stays in place when you cut, crop or zoom later. Tiny, blurred or turned faces can be missed, so watch the video before you share it.
+
 ## Navigate the timeline {#keys}
 
 | Key | Action |

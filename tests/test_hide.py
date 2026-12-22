@@ -248,6 +248,45 @@ class TestEdits(SessionTestCase, HideCase):
         notes = export.notes_for(record["timeline"], None, [], req=record["request"])
         self.assertTrue([note for note in notes if note.startswith("WARNING: the faces and areas") and "(clip 1)" in note], notes)
 
+    def test_studio_hides_in_one_shot_or_in_all(self):
+        walk, faces, shown = self.recording(), {"faces": True, "areas": []}, {"faces": False, "areas": []}
+        area = {"faces": False, "areas": [[0, .35, 1, .4, .5, None]]}
+        made, _ = self.edit("a.mp4", timeline={"captions": False, "video": [{"source": walk, "out": 1}, {"source": walk, "in": 2, "out": 3}],
+                                               "overlays": [{"source": walk, "start": .2, "end": .8, "box": [0, 0, .3, .3]}]})
+        movie = made["output"]
+
+        def save(first, second, over):
+            rows = [{} if hidden is None else {"hide": hidden} for hidden in (first, second, over)]
+            saved = self.studio(movie, clips=[{"i": 0, **rows[0]}, {"i": 1, **rows[1]}], overlays=[{"i": 0, "start": .2, "end": .8, **rows[2]}])
+            request = json.loads(render.record_path(Path(movie)).read_text())["request"]
+            return saved, [request.get("hide"), *(item.get("hide") for item in [*request["video"], *request["overlays"]])]
+
+        with mock.patch.object(hide, "left", return_value=[]):
+            self.assertEqual(save(area, None, None)[1], [None, [{"box": [0, .35, 1, .4], "in": .5}], None, None])
+            pixels = tile(self.picture(movie))
+            self.assertGreater(pixels[:15].min(), 1000)  # the whole tile
+            self.assertLess(pixels[15:30].max(), 500)    # only the small one in the layer
+            self.assertEqual(save(None, faces, None)[1], [None, [{"box": [0, .35, 1, .4], "in": .5}], ["faces"], None])
+            # Once every picture hides its faces the edit says so for all of it, also for what comes later.
+            self.assertEqual(save({**area, "faces": True}, None, faces)[1], ["faces", [{"box": [0, .35, 1, .4], "in": .5}], None, None])
+            self.assertEqual(tile(self.picture(movie)).max(), 0)
+            self.assertTrue(self.page(movie)["hide_faces"])
+            self.assertEqual(save(None, shown, None)[1], [None, ["faces", {"box": [0, .35, 1, .4], "in": .5}], None, ["faces"]])
+        with mock.patch.object(hide, "left", return_value=[(.5, 1)]):
+            saved, _ = save(None, faces, None)
+        self.assertEqual([(x["kind"], x["at"], x["end"]) for x in saved["problems"]], [("face_shows", .5, 1)])
+
+    def test_a_frame_sequence_keeps_its_own_areas_when_all_faces_are_hidden(self):
+        request = {"hide": "faces", "video": [{"source": "a.mp4"}, {"sequence": "shot", "hide": [[0, 0, .5, .5]]}, {"title": "End"}],
+                   "overlays": [{"text": "Hi"}, {"image": "a.png", "hide": []}]}
+        faces, area = {"faces": True, "areas": []}, {"faces": False, "areas": [[.1, .1, .2, .2, None, None]]}
+        change = lambda video, overlays: hide.changed(request, {"video": video, "overlays": overlays})
+        self.assertEqual(change([None, area, None], [None, faces]), {**request, "video": [
+            request["video"][0], {"sequence": "shot", "hide": [{"box": [.1, .1, .2, .2]}]}, {"title": "End"}],
+            "overlays": [{"text": "Hi"}, {"image": "a.png"}]})
+        self.assertEqual(change([None, {**area, "areas": []}, None], [None, None]), {"video": [
+            {"source": "a.mp4", "hide": ["faces"]}, {"sequence": "shot"}, {"title": "End"}], "overlays": [{"text": "Hi"}, {"image": "a.png"}]})
+
     def test_another_take_stays_hidden(self):
         walk, other = self.recording(), self.recording("other.mp4")
         clip = {"source": walk, "out": 2, "hide": ["faces", {"box": [0, 0, .2, .2]}]}

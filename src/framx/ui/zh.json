@@ -1611,5 +1611,20 @@
   "card.tellYourAgent": "请告诉智能体你已看完。",
   "card.doneFailed": "未能完成审片。",
   "card.ruleFailed": "未能修改这条规则。",
-  "card.notLoaded": "审片卡未能加载。"
+  "card.notLoaded": "审片卡未能加载。",
+  "clips.blurred": "已模糊",
+  "blur.title": "模糊",
+  "blur.clip": "片段 {0} 的模糊",
+  "blur.faces": "人脸",
+  "blur.area": "个区域",
+  "blur.blurFaces": "模糊人脸",
+  "blur.applyToAll": "应用到所有片段",
+  "blur.foundWhenRendered": "预览或保存时，framx 才会找出人脸。请看一遍结果，很小或侧过去的脸可能会漏掉。",
+  "blur.watchForMissed": "很小或侧过去的脸可能会漏掉。发布前请先看一遍视频，还露出来的地方可以加一个区域盖住。",
+  "blur.addArea": "添加区域",
+  "blur.removeArea": "移除区域",
+  "blur.areaNumber": "区域 {0}",
+  "blur.selectArea": "选择区域 {0}",
+  "blur.areaAcrossDown": "模糊区域 {0}，水平 {1}%，垂直 {2}%，宽 {3}%，高 {4}%。方向键移动，加减键调整大小，Delete 键移除。",
+  "blur.staysOnTheRecording": "之后再剪辑、裁切或放大，这块区域都跟着原画面。时间留空表示整个片段都模糊。"
 }

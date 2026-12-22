@@ -34,7 +34,7 @@ framx edit-video revised.mp4 --video titled.mp4 \
 
 只想消音、不动画面和时长，用 `--mute-parts '["big shot",[12.3,12.8]]'`。每次说到这几个词都会消音，12.3 到 12.8 秒也会消音。
 
-想把人脸都模糊掉，用 `--hide-faces`。之后再剪、放大或换画幅，人脸也一直是模糊的。`--no-hide-faces` 可以恢复。很小、很糊或侧过去的脸可能会漏掉，发布前请先看一遍成片。
+想把人脸都模糊掉，用 `--hide-faces`。之后再剪、放大或换画幅，人脸也一直是模糊的。`--no-hide-faces` 可以恢复。只想模糊某个片段，或者遮住屏幕上的地址，用编辑器里的 [**Inspector → Blur**](../cut/#blur)。很小、很糊或侧过去的脸可能会漏掉，发布前请先看一遍成片。
 
 想做观众能自己开关的字幕，用 `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`。画面和声音原样保留，之后再剪，字幕也会跟着走。想把字幕直接画在画面上，用 `--subtitles /work/en.srt`。
 

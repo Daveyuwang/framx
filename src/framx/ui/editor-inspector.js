@@ -4,7 +4,7 @@ import {
   clipChanged, clipDuration, deriveTimeline, fieldHistory, hasSourceRange, highlighted, nameOf, restyle,
   setHighlight,
 } from "./draft.js";
-import { clamp, OPEN_FIRST, OPEN_FIRST_VISUAL, OPEN_KEY, round3 } from "./editor-utils.js";
+import { clamp, hasPicture, OPEN_FIRST, OPEN_FIRST_VISUAL, OPEN_KEY, round3 } from "./editor-utils.js";
 import { subtitleEditor } from "./subtitles.js";
 import { widenedFollow } from "./stage-geometry.js";
 
@@ -63,7 +63,7 @@ export function createInspector(context, studio) {
     const counts = [[over.filter((o) => o.kind === "text").length, tx("inspector.text")],
       [over.filter((o) => o.kind !== "text").length, tx("inspector.picture")]]
       .filter(([n]) => n).map(([n, word]) => plural(n, word)).join(", ");
-    const ft = studio.framing.framingTarget();
+    const ft = studio.framing.framingTarget(), bt = studio.framing.framingTarget(hasPicture);
     const selIdx = selectedClipIndex(d);
     const selClip = selIdx != null ? d.clips[selIdx] : null;
     const derived = ui.timeline || deriveTimeline(st, d);
@@ -71,6 +71,7 @@ export function createInspector(context, studio) {
       "clip-item": clipTimeText(selIdx, selClip, derived),
       format: `${set.size === "source" ? tx("inspector.sourceSize") : shape(set.size)}${reshaped && fill ? `, ${fill}` : ""}`,
       framing: ft ? studio.clips.framingSummaryText(ft.c) : tx("ui.default"),
+      blur: bt ? studio.blur.summary(bt.c) : "",
       captions: st.caption_file?.captions > 0 ? st.caption_file.name : set.captions ? tx("ui.on") : tx("ui.off"),
       card: d.card.filter((x) => x.trim()).join(" / ") || tx("ui.none"),
       sound: tracks.length === 1 ? tracks[0].name : tracks.length ? plural(tracks.length, tx("inspector.track")) : tx("ui.none"),
@@ -301,7 +302,7 @@ export function createInspector(context, studio) {
       : camClipNums.length > 1
         ? tx("inspector.clipsAndHaveTheirOwnCamera", camClipNums.slice(0, -1).join(", "), camClipNums.at(-1))
         : "";
-    const ft = studio.framing.framingTarget();
+    const ft = studio.framing.framingTarget(), bt = studio.framing.framingTarget(hasPicture);
 
     const cardInputs = [0, 1, 2].map((i) => h("input", {
       type: "text", "data-card-line": i + 1, "aria-label": tx("inspector.endCardLine", i + 1),
@@ -335,16 +336,18 @@ export function createInspector(context, studio) {
       })) : null);
     const framingSec = ft && (scriptVisible || ft.idx === selIdx)
       ? section("framing", scriptVisible ? tx("inspector.framingClip", ft.idx + 1) : tx("ui.framing"), values.framing, studio.framing.framingForm(ft)) : null;
+    const blurSec = bt && (scriptVisible || bt.idx === selIdx)
+      ? section("blur", scriptVisible ? tx("blur.clip", bt.idx + 1) : tx("blur.title"), values.blur, studio.blur.form(bt)) : null;
 
     const earlier = st.history?.length ? section("versions", tx("inspector.earlierVersions"), values.versions, studio.layers.versionsForm()) : null;
     earlier?.addEventListener("toggle", () => studio.layers.listSaves(earlier));
     const lines = d.subtitles.some((x) => !x.removed);
     studio.layers.drawStrays();
     pane.append(h("div", { class: "inspector" }, studio.layers.strayNotice,
-      selIdx != null ? [clipItemForm(selIdx), framingSec,
+      selIdx != null ? [clipItemForm(selIdx), framingSec, blurSec,
         h("h2", { class: "video-settings" }, tx("inspector.wholeVideo"))] : null,
       formatSec,
-      scriptVisible ? framingSec : null,
+      scriptVisible ? [framingSec, blurSec] : null,
       // captions from the agent's own script: the app cannot change them, and word fixes do not reach them
       ownCaptions ? section("captions", tx("ui.captions"), values.captions, h("p", { class: "hint" },
         tx("inspector.captionsComeFromWhichTheAgent", st.caption_file.name)))

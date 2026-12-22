@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import { ACTIVE, h, icon, mins, secs, toast } from "./api.js";
-import { clipChanged, deriveTimeline, isSilent, joinWords, said, spaced } from "./draft.js";
+import { clipChanged, deriveTimeline, hiddenIn, isSilent, joinWords, said, spaced } from "./draft.js";
 
 export function createScript(context, studio) {
   const {
@@ -154,7 +154,7 @@ export function createScript(context, studio) {
       d.clips.push({
         i: null, kind: "clip", source: source.path, source_id: server.videoId,
         first: x.w0, last: x.w1, words, text: x.text, in: x.s, out: x.e,
-        d: x.e - x.s, speed: 1, transition: null, removed: false,
+        d: x.e - x.s, speed: 1, transition: null, ...hiddenIn(d, source.path), removed: false,
       });
     }, { redrawScript: false });
     studio.viewer.showPassage(draft().clips.length - 1);

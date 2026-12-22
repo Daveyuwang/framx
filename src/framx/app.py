@@ -26,7 +26,7 @@ UI = Path(__file__).with_name("ui")
 # A closed list. A file placed beside the app cannot become a server route.
 UI_MODULES = """
     api app carry-draft i18n clip-library compare draft draft-model draft-preview edit-list editor editor-assistant editor-checks
-    editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
+    editor-assets editor-blur editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft memory motion-title new-clip problems proposal
     quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
