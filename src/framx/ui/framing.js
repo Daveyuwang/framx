@@ -12,7 +12,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
   const draft = structuredClone(layouts);
   let ratio = ratios[0], index = 0, fraction = .5, epoch = 0, timer, controller, url;
   let refreshCrop, refreshSource, refreshBoxes = [];
-  const placed = {};  // where each shape puts the overlays, from its last preview
+  const placed = {};  // the areas and places each shape gives the shots and overlays, from its last preview
   const invalid = new Set();
   const shot = () => clip.clips[index];
   const at = () => Math.min(shot().t + shot().d * fraction, (clip.frames - .01) / clip.fps);
@@ -67,6 +67,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
   function close() { dlg.close(); }
   function overlays() { return clip.overlays.filter(o => o.start <= at() && at() < o.end); }
   function get(kind, i) { return draft[ratio]?.[kind]?.[i] || {}; }
+  function area() { return get("video", index).region || placed[ratio]?.video[index]?.region || shot().region || [0,0,1,1]; }
   function store(kind, i, changes) {
     const row = {...get(kind, i), ...changes};
     for (const key of Object.keys(row)) if (row[key] == null) delete row[key];
@@ -110,9 +111,8 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     const grip = h("div", {class:"crop-area"});
     const source = h("img", {alt:tx("framing.sourcePicture"), draggable:"false"});
     const wrap = h("div", {class:"camera-frame crop-source", style:{aspectRatio:w+"/"+hgt,width:"min(100%, "+ Math.round(190*w/hgt)+"px)"}}, source, grip);
-    const region = () => get("video",index).region || c.region || [0,0,1,1];
     function refresh() {
-      const [x,y,width,height] = region();
+      const [x,y,width,height] = area();
       const [l,t,r,b] = cameraWindow([w*width,hgt*height],ratio.split(":").map(Number),get("video",index).focus);
       Object.assign(grip.style,{left:(x+width*l)*100+"%",top:(y+height*t)*100+"%",
         width:width*(r-l)*100+"%",height:height*(b-t)*100+"%"});
@@ -123,7 +123,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     function place(e) {
       if (!wrap.hasPointerCapture(e.pointerId)) return;
       const rect = wrap.getBoundingClientRect();
-      const [x,y,width,height] = region();
+      const [x,y,width,height] = area();
       const pct = n => Math.round(100*Math.max(0,Math.min(1,n)));
       const values = [pct(((e.clientX-rect.left)/rect.width-x)/width),pct(((e.clientY-rect.top)/rect.height-y)/height)];
       const focus = [...get("video",index).focus];
@@ -177,8 +177,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
       if (own.fit === "pad") parts.push(h("label", {class:"field-row"}, tx("ui.background"),
         h("input", {type:"color", value:own.background || "#000000",
           oninput:e=>store("video",index,{background:e.target.value})})));
-      parts.push(box(tx("framing.sourceArea"), () => get("video",index).region || c.region || [0,0,1,1],
-        region=>store("video",index,{region})));
+      parts.push(box(tx("framing.sourceArea"), area, region=>store("video",index,{region})));
     }
     for (const o of overlays()) {
       const overlay = get("overlays", o.i);
@@ -188,7 +187,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
         parts.push(field(tx("framing.textPosition"),h("select", {onchange:e=>set({position:e.target.value || null})},
           [["", tx("ui.original")], ...TEXT_POSITIONS].map(([key,label])=>option(key,label,overlay.position||"")))));
       } else if (Array.isArray(o.box) && !o.moving) {
-        const shown = () => ({box:o.box, region:o.region, ...placed[ratio]?.[o.i], ...get("overlays", o.i)});
+        const shown = () => ({box:o.box, region:o.region, ...placed[ratio]?.overlays[o.i], ...get("overlays", o.i)});
         parts.push(box(tx("framing.overlayPosition"), () => shown().box, box=>set({...shown(),box})));
         if (o.kind === "media") parts.push(box(tx("framing.overlayArea"), () => shown().region || [0,0,1,1],
           region=>set({...shown(),region})));
@@ -227,8 +226,9 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
         if (!res.ok) throw Error((await res.json()).error);
         const blob = await res.blob();
         if (token !== epoch) return;
-        placed[ratio] = JSON.parse(res.headers.get("X-Framx-Overlays"));
+        placed[ratio] = JSON.parse(res.headers.get("X-Framx-Layout"));
         refreshBoxes.forEach(fill => fill());
+        refreshCrop?.();
         if (url) URL.revokeObjectURL(url);
         picture.src = url = URL.createObjectURL(blob);
         await picture.decode();

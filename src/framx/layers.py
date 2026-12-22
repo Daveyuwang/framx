@@ -8,7 +8,7 @@ from PIL import Image
 
 from . import auto_frame, follow, render, review_frames, sequence, timeline
 from .edit import TIGHT, width, written_lines
-from .media import filtered_size, probe
+from .media import probe
 
 SMALL = .25  # pictures that cover more of the frame than this at one time are a split screen
 GAP = .02  # of the frame's height, between a layer and the captions, a padded picture's edge or another layer
@@ -43,8 +43,6 @@ def lay_out(request, saved, keep=(), *, cancel=None):
         return
     now, before = timeline.normalize(request), timeline.normalize(saved["request"])  # an old record may lack a key
     (w, h), (ow, oh) = now["size"], before["size"]
-    if abs(w * oh - h * ow) < .02 * w * oh:
-        return
     own, others = [], []
     for i, raw in enumerate(request.get("overlays") or []):
         same = next((row for row in given if all(raw.get(key) == row[1].get(key) for key in GIVEN)), None)
@@ -217,14 +215,13 @@ def _shown(clip, n, block, cancel):
     path, (w, h) = clip.get("source") or clip.get("image"), n["size"]
     if not path:
         return None
-    pw, ph = (probe(path)[side] for side in ("width", "height"))
     part, size = (0, 0, 1, 1), None
     if window := clip.get("auto_window"):
+        pw, ph = (probe(path)[side] for side in ("width", "height"))
         x, y, *size = window
         part = x / pw, y / ph, (x + size[0]) / pw, (y + size[1]) / ph
     else:
-        if clip["filters"]:
-            pw, ph = filtered_size(path, clip["filters"], clip.get("in", 0), cancel=cancel)
+        pw, ph = auto_frame.picture_size(clip, cancel)
         if clip["fit"] in ("pad", "blur"):
             size = pw, ph
         else:

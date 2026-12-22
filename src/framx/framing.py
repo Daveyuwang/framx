@@ -60,17 +60,23 @@ def _anchor_captions(tl, original, size):
 
 
 def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel=None):
-    """Materialize layout overrides into a normal editable timeline before preflight. `saved` is the record the request
-    comes from, whose captions and small layers are laid out for the new shape. A `finished` movie used as its own footage
-    has titles and logos in the picture, so fit="auto" keeps all of it."""
-    fit = timeline.picture_fit(fit)
-    if fit not in timeline.FITS:
-        raise ValueError("Choose auto, blur, pad or crop.")
+    """Materialize layout overrides into a normal editable timeline before preflight. fit=None keeps the timeline's own, or
+    "auto" in another shape. `saved` is the record the request comes from, whose zooms, captions and small layers are laid
+    out for that shape. A `finished` movie used as its own footage has titles and logos in the picture, so "auto" keeps all
+    of it."""
     tl = deepcopy(request)
-    tl.update(size=size, fit=fit)
-    for clip in tl["video"]:
-        if not clip.get("camera") and not timeline.split(clip):
-            clip.pop("fit", None)
+    reshaped = bool(saved) and auto_frame.reshapes(size, saved)
+    pushes = auto_frame.carry_framing(tl, saved, size, cancel) if reshaped else []
+    tl["size"] = size
+    if fit:
+        tl["fit"] = fit = timeline.picture_fit(fit)
+        if fit not in timeline.FITS:
+            raise ValueError("Choose auto, blur, pad or crop.")
+        for clip in tl["video"]:
+            if not clip.get("camera") and not timeline.split(clip):
+                clip.pop("fit", None)
+    elif reshaped:
+        fit = tl["fit"] = tl.get("fit") or "auto"
     if layout is None:
         layout = {}
     if (fit in ("pad", "blur") and saved and isinstance(layout, dict) and not layout.get("caption_style")
@@ -107,7 +113,10 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
             _update(item, options, what, keys)
     if fit == "auto" and not finished:
         auto_frame.fill(tl, size, cancel=cancel)
-    if saved:
+    for clip, point, picture in pushes:
+        if (clip.get("fit") or tl.get("fit") or "crop") != "crop":
+            auto_frame.aim(clip, point, picture, size)
+    if reshaped:
         layers.lay_out(tl, saved, layout.get("overlays") or (), cancel=cancel)
     return tl
 
@@ -136,8 +145,8 @@ def frame(request, at, clock, target, cancel=None):
 
 
 def preview(video, size, fit, version, layout, at):
-    """One draft frame for the local editor, and {index: {box, region}} of the pictures that this shape places anew. Only
-    offer the app's known destinations."""
+    """One draft frame for the local editor, and the {box, region} of each shot and overlay that this shape gives a new one,
+    as {"video": {index: …}, "overlays": …}. Only offer the app's known destinations."""
     if size not in headless.SIZES or not version:
         raise ValueError("Reopen the clip and choose an output shape.")
     path = Path(video).resolve(strict=True)
@@ -150,9 +159,9 @@ def preview(video, size, fit, version, layout, at):
         frame(request, at, rec["timeline"], dest)
         image = media.frames(dest, [0], width=540 if size in ("9:16", "4:5") else 800)[0][1]
     verify()
-    overlays = zip(request.get("overlays") or [], rec["request"].get("overlays") or [])
-    return image, {k: {key: o[key] for key in ("box", "region") if key in o} for k, (o, was) in enumerate(overlays)
-                   if isinstance(o.get("box"), list) and o != was}
+    moved = lambda now, was: {key: now[key] for key in ("box", "region") if isinstance(now.get(key), list) and now[key] != was.get(key)}
+    return image, {kind: {k: changed for k, (now, was) in enumerate(zip(request.get(kind) or [], rec["request"].get(kind) or []))
+                          if (changed := moved(now, was))} for kind in ("video", "overlays")}
 
 
 def sheet(renderings, times, clock, report, cancel):

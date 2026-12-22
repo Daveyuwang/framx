@@ -25,7 +25,7 @@ class LayersTest(SessionTestCase):
         return str(self.media_dir / name)
 
     def laid(self, *overlays, size="360x640", fit="crop", layout=None, change=None, frame="640x360", **request):
-        request = {"size": frame, "video": [{"source": self.shot, "focus": [.5, .5]}], "captions": False,
+        request = {"size": frame, "video": [{"source": self.shot, "focus": [.4, .5]}], "captions": False,
                    "overlays": [{"start": 0, "end": 2, **o} for o in overlays], **request}
         saved = {"request": request, "timeline": timeline.normalize(request), "cues": [], "caption_box": None}
         return framing.adapt({**request, **(change or {})}, size, fit, layout, saved=saved)["overlays"]
@@ -174,7 +174,7 @@ class LayersTest(SessionTestCase):
             left, top, right, bottom = self.red(tall["output"])
             self.assertAlmostEqual(right - left, 200, delta=3)
             self.assertLess(bottom, .75 * 640)
-            if options != {"fit": "auto"}:  # the shot leaves bars: a slide stays whole in a crop as well
+            if options == {"fit": "blur"}:  # auto extends the plain edges of the shot instead
                 self.assertLess(bottom, 640 / 2 + 202 / 2)
         self.assertIn("/overlays/0/box", [row["path"] for row in tall["edits"]])
         made = self.agent("deliver_versions", video=wide["output"], directory=str(self.root / "Cuts"), sizes=["1:1"], sidecars="none")

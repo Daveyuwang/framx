@@ -2,15 +2,16 @@
 import io
 import re
 import subprocess
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from . import media
+from . import media, sequence
 
 
+PICTURES = ("source", "image", "sequence")
 SLIDE_LABELS = {"chart", "diagram", "presentation", "spreadsheet"}
 
 
@@ -279,45 +280,106 @@ def slide_panels(clip, window):
     return _slide_panels(path, (stat.st_ino, stat.st_size, stat.st_mtime_ns), clip["in"], clip["out"], tuple(window))
 
 
-def _fills(clip, w, h, cancel):
-    """Whether a crop should fill a narrower frame with a shot. A held frame, a photo, an indexed slide, and a product or a
-    chart on a plain background keep their whole picture."""
+def picture_size(c, cancel=None):
+    """The width and height of a normalized shot's picture, after its filters and region."""
+    seq = c.get("sequence")
+    path = sequence.frame_path(seq, 0) if seq else c.get("source") or c.get("image")
+    if c["filters"]:
+        return media.filtered_size(path, c["filters"], 0 if seq else c.get("in", c.get("at", 0)), cancel=cancel)
+    info = seq or media.probe(path, cancel=cancel)
+    return info["width"], info["height"]
+
+
+def _fills(c, size, chosen, cancel):
+    """Whether a crop should fill a narrower frame with a normalized shot. A held frame, a photo, a slide and a screen
+    recording keep their whole picture, and so does a product or a chart on a plain background without a `chosen` focus."""
     from . import follow
-    if not clip.get("source") or "at" in clip or clip.get("caption_safe"):
+    if c["kind"] != "clip" or c.get("caption_safe"):
         return False
     try:
-        path, own = clip["source"], clip.get("filters")
-        info = media.probe(path, cancel=cancel)
-        start, end = clip.get("in", 0), clip.get("out", info["duration"])
-        width, height = media.filtered_size(path, own, start, cancel=cancel) if own else (info["width"], info["height"])
-        _, _, across, down = clip.get("region") or (0, 0, 1, 1)
-        if not width or w * height * down > .98 * h * width * across:
+        (w, h), (width, height) = size, picture_size(c, cancel)
+        if not width or w * height > .98 * h * width:
             return False
         follow.tool(cancel)
-        if not own and not clip.get("region") and window({**clip, "kind": "clip", "in": start, "out": end}, info, (w, h)):
-            looks = follow.subjects(path, start, end, cancel=cancel)
-            return sum(bool(look["faces"]) for look in looks) > len(looks) / 2
-        return True
-    except (OSError, TypeError, ValueError, RuntimeError):
-        return False  # without Apple's compiler the picture stays whole, and normalize names what is wrong with a clip
+        look = partial(follow.subjects, c["source"], c["in"], c["out"], cancel=cancel)
+        most = lambda looks, what: sum(bool(row.get(what)) for row in looks) > len(looks) / 2
+        looks = look(own=follow.own(c))
+        if most(looks, "screen") or c["filters"] and most(look(), "screen"):  # a part of a page can look like a photo
+            return False
+        return bool(chosen) or most(looks, "faces") or not window(c, media.probe(c["source"]), size)
+    except (OSError, ValueError, RuntimeError):
+        return False  # without Apple's compiler the picture stays whole
+
+
+def _shape(size):
+    shape = re.fullmatch(r"([1-9]\d{1,4})x([1-9]\d{1,4})", str(size))
+    return tuple(map(int, shape.groups())) if shape else None
+
+
+def reshapes(size, saved):
+    """Whether `size` gives a `saved` edit a frame of another shape."""
+    (w, h), (ow, oh) = _shape(size) or (0, 0), saved["timeline"]["size"]
+    return bool(w) and abs(w * oh - h * ow) >= .02 * w * oh
 
 
 def fill(tl, size, *, cancel=None):
     """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
     blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto". The
     choice is saved with the edit, so an older one opens as it was."""
-    shape = re.fullmatch(r"([1-9]\d{1,4})x([1-9]\d{1,4})", str(size))
-    if not shape:
-        return
-    w, h = map(int, shape.groups())
-    open_ = [clip for clip in tl["video"] if any(clip.get(key) for key in ("source", "image", "sequence"))
-             and (clip.get("fit") or "auto") == "auto" and not clip.get("camera") and not clip.get("focus")]
-    whole = [clip for clip in open_ if not _fills(clip, w, h, cancel)]
+    from . import timeline
+    try:
+        shots = timeline.normalize({**tl, "fit": "crop"})["video"] if _shape(size) else []
+    except ValueError:
+        return  # the render names what is wrong
+    open_ = [(clip, c) for clip, c in zip(tl["video"], shots) if any(map(clip.get, PICTURES))
+             and (clip.get("fit") or "auto") == "auto" and not clip.get("camera")]
+    whole = [clip for clip, c in open_ if not _fills(c, _shape(size), clip.get("focus") or tl.get("focus"), cancel)]
     if len(whole) < len(open_):
         tl["fit"] = "crop"
         tl["background"] = tl.get("background") or "blur"
         for clip in whole:
             clip["fit"] = "auto"
+
+
+def carry_framing(tl, saved, size, cancel=None):
+    """Take the zoom and the focus point of each shot of a `saved` edit over to a frame of another shape. The part that a zoom
+    shows at its widest becomes the shot's picture, for a crop or bars to fit. Where the sides are cut for the first time, a
+    point that only placed the zoom, or the middle, says nothing about them, and the crop follows the subject instead.
+    Returns the shots that push in or out, each with the point it aims at and the size of its picture."""
+    from . import timeline
+    (nw, nh), (w, h) = _shape(size), saved["timeline"]["size"]
+    was = timeline.normalize({**tl, "size": f"{w}x{h}", "fit": saved["request"].get("fit") or "crop"})
+    pushes = []
+    for clip, c in zip(tl["video"], was["video"]):
+        point, zoom = c["focus"], c["zoom"] or [1, 1]
+        if (point == "follow" or timeline.split(c) or not any(map(clip.get, PICTURES))
+                or not (c["zoom"] or clip.get("focus"))):
+            continue
+        width, height = picture_size(c, cancel)
+        if c["fit"] != "crop" and abs(w * height - h * width) > .02 * w * height:
+            continue  # it had bars, and zoomed them too
+        steady, near = zoom[0] == zoom[1], min(zoom)
+        if near > 1:
+            left, top, across, down = clip.get("region") or (0, 0, 1, 1)
+            clip["region"] = [round(v, 6) for v in (left + across * point[0] * (1 - 1 / near), top + down * point[1] * (1 - 1 / near),
+                                                    across / near, down / near)]
+        if steady:
+            clip.pop("zoom", None)
+        else:
+            clip["zoom"] = [edge / near for edge in zoom]
+            pushes.append((clip, point, (width, height)))
+        sides = nw * height / (nh * width)  # the share of the picture's width that a crop to the new frame keeps
+        if sides < .98 < w * height / (h * width) and (steady and near > 1 or abs(point[0] - .5) < .05
+                                                       or not steady and not sides / 2 <= point[0] <= 1 - sides / 2):
+            clip.pop("focus", None)
+    return pushes
+
+
+def aim(clip, point, picture, size):
+    """Point a push in over bars at the same place in the picture."""
+    from . import render
+    x, y, across, down = render.placed_region(picture, _shape(size), None)
+    clip["focus"] = [round(x + point[0] * across, 4), round(y + point[1] * down, 4)]
 
 
 def _bounds(image):

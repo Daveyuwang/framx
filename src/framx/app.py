@@ -853,7 +853,7 @@ def handler(app: App):
                     body = self.body()
                     image, placed = framing.preview(clip(rid)["output"], body.get("size"), body.get("fit", "auto"),
                                                     body.get("version"), body.get("layout"), body.get("at"))
-                    return self.reply(200, image, "image/jpeg", [("X-Framx-Overlays", json.dumps(placed))])
+                    return self.reply(200, image, "image/jpeg", [("X-Framx-Layout", json.dumps(placed))])
                 if sub == "versions":
                     if not post:
                         return self.send_json(app.version_jobs.state(rid))

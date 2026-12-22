@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as root:
     label.save(root+"/label.png")
     headless.edit_video(out, timeline={"video":[
         {"source":src,"in":.3,"out":1.3,"mute":True,"story":"Turn the dial"},
-        {"source":src,"in":8,"out":10,"mute":True,"story":"Reveal the speaker"}],
+        {"source":src,"in":8,"out":10,"mute":True,"story":"Reveal the speaker","zoom":[1.25,1.25],"focus":[.5,.5]}],
         "audio":[{"source":src,"role":"music"}],"captions":False,
         "overlays":[{"text":"Mono M01","position":"bottom","start":1,"end":3},
                     {"image":root+"/label.png","box":[0,0,1,1],"start":1,"end":3}]})
@@ -82,8 +82,8 @@ with tempfile.TemporaryDirectory() as root:
     await draft(540,960);
     assert.equal(await dlg.getByLabel("Horizontal").inputValue(),"51");
     assert.ok(!await dlg.getByLabel("Vertical").isVisible());
-    const area = await dlg.locator(".crop-source").boundingBox();
-    const point = k => [area.x+area.width*k,area.y+area.height/2];
+    const whole = await dlg.locator(".crop-source").boundingBox();
+    const point = k => [whole.x+whole.width*k,whole.y+whole.height/2];
     await page.mouse.move(...point(.51));
     await page.mouse.down();
     await page.mouse.move(...point(.63),{steps:6});
@@ -114,10 +114,13 @@ with tempfile.TemporaryDirectory() as root:
     await dlg.getByRole("button",{name:"9:16",exact:true}).click();
     await dlg.getByLabel("Shot framing").selectOption("pad");
     await dlg.getByText("Source area (%)",{exact:true}).click();
-    await dlg.getByLabel("Source area left percent").fill("20");
+    // The part that the wide version was zoomed to is this shot's picture here.
+    const area = side => dlg.getByLabel(`Source area ${side} percent`);
+    assert.deepEqual(await Promise.all(["left","top","width","height"].map(side=>area(side).inputValue())),["10","10","80","80"]);
+    await area("left").fill("30");
     await dlg.getByText(/inside the frame/).waitFor();
     assert.ok(await use.isDisabled());
-    await dlg.getByLabel("Source area width percent").fill("80");
+    await area("width").fill("70");
     await draft(540,960);
     await page.setViewportSize({width:320,height:620});
     assert.ok(await dlg.evaluate(node=>node.scrollWidth <= node.clientWidth));
@@ -172,6 +175,7 @@ with tempfile.TemporaryDirectory() as root:
     assert.equal(st.clips.length,2);
     assert.deepEqual(st.clips[0].own_focus,[.63,.5]);
     assert.equal(st.clips[1].own_fit,"pad");
+    assert.deepEqual(st.clips[1].region,[.3,.1,.7,.8]);
     assert.equal(st.overlays[0].position[0],.5);
     assert.ok(st.overlays[0].position[1] < .74);  // above the text a phone app draws
     const [title,mark] = (await (await page.request.get(new URL("/api/clips/"+squareId,url).href)).json()).overlays;

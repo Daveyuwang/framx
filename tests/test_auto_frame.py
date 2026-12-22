@@ -44,6 +44,70 @@ class TestAutoFrame(IsolatedTestCase):
             headless.edit_video(self.root / "revision.mp4", video=child, replace_text=["Demo", "Live"], check="media")
             self.assertEqual(review.record(self.root / "revision.mp4")["request"]["crop_paths"], review.record(child)["request"]["crop_paths"])
 
+    def test_a_shot_takes_its_zoom_along_into_another_shape(self):
+        shot = {"source": str(make_video(self.media_dir / "page.mp4")), "in": 0, "out": 2}
+        page, face = [{"screen": True, "faces": []}] * 8, [{"faces": [[.3, .1, .1, .2]]}] * 8
+
+        def framed(clip, fit, size="360x640", frame="640x360", seen=face, **own):
+            """What a clip of a saved edit gets in a frame of another size, without its source and times."""
+            request = {"size": frame, **own, "video": [{**shot, **clip}]}
+            saved = {"request": request, "timeline": timeline.normalize(request), "cues": [], "caption_box": None}
+            with mock.patch("framx.follow.subjects", return_value=seen):
+                [clip] = framing.adapt(request, size, fit, saved=saved)["video"]
+            return {key: value for key, value in clip.items() if key not in shot}
+
+        near, part = {"zoom": [2, 2], "focus": [1, .2]}, [.5, .1, .5, .5]
+        # What the wide frame showed is the picture now. In bars it stays whole, and a crop follows the subject in it.
+        for fit in ("blur", "pad", "crop", "auto", None):
+            with self.subTest(fit):
+                self.assertEqual(framed(near, fit), {"region": part})
+        self.assertEqual(framed(near, "auto", seen=page), {"region": part})
+        self.assertEqual(framed({**near, "region": [0, .5, .5, .5]}, "blur"), {"region": [.25, .55, .25, .25]})
+        # An edit on "auto" shows a picture of its own shape whole, so its zoom goes along as well.
+        self.assertEqual(framed({**near, "fit": "auto"}, "blur"), {"region": part})
+        # The middle of a wide frame does not say which side to keep. Another point does, and so does that of a square crop.
+        self.assertEqual(framed({"focus": [.5, .3]}, "auto"), {})
+        point = {"focus": [.2, .5]}
+        self.assertEqual(framed(point, "auto"), point)
+        self.assertEqual(framed({"focus": [.5, .5]}, "auto", frame="360x360"), {"focus": [.5, .5]})
+        self.assertEqual(framed({**point, "zoom": [2, 2]}, "crop", frame="360x360"), {**point, "region": [.1, .25, .5, .5]})
+        self.assertEqual(framed({"focus": [.5, .3]}, "crop", size="640x240"), {"focus": [.5, .3]})  # it cuts no side
+        # A push in keeps its aim if a crop can have it in the middle, and over bars and on a photo in any case.
+        self.assertEqual(framed({"zoom": [1.5, 3], "focus": [.7, 0]}, "crop"),
+                         {"zoom": [1, 2], "focus": [.7, 0], "region": [.233333, 0, .666667, .666667]})
+        push, closer = {"zoom": [1.5, 3], "focus": [1, 0]}, {"zoom": [1, 2], "region": [.333333, 0, .666667, .666667]}
+        self.assertEqual(framed(push, "crop"), closer)
+        self.assertEqual(framed({"zoom": [1, 1.1], "focus": [.5, .4]}, "auto"), {"zoom": [1, 1.1]})
+        self.assertEqual(framed(push, "blur"), {**closer, "focus": [1, .3406]})
+        photo = self.media_dir / "photo.png"
+        cv2.imwrite(str(photo), np.zeros((360, 640, 3), np.uint8))
+        shot = {"image": str(photo), "duration": 2}
+        self.assertEqual(framed(push, "auto"), {**closer, "focus": [1, .3406]})
+        shot = {"source": str(self.media_dir / "page.mp4"), "in": 0, "out": 2}
+        # The same shape keeps its zoom, as do a crop that follows and a picture that had bars.
+        for clip, fit, own in ((near, None, {"size": "1280x720"}), (near, "crop", {"size": "1280x720"}),
+                               ({"zoom": [2, 2], "focus": "follow"}, "crop", {}), ({**near, "fit": "pad"}, None, {"frame": "360x360"})):
+            with self.subTest(clip, fit=fit, **own):
+                self.assertEqual(framed(clip, fit, **own), clip)
+
+    def test_a_screen_recording_shows_the_part_it_was_zoomed_to(self):
+        page = make_video(self.media_dir / "page.mp4")
+        video = [{"source": str(page), "in": 0, "out": 1, "zoom": [2, 2], "focus": [0, 0]}, {"source": str(page), "in": 1, "out": 2}]
+        wide = self.root / "wide.mp4"
+        headless.edit_video(wide, timeline={"size": "640x360", "captions": False, "video": video}, check="media")
+        seen = lambda *_, own=None, **__: [{"screen": own is None, "faces": []}] * 8  # a part of a page looks like a photo
+        with mock.patch("framx.follow.subjects", side_effect=seen):
+            for name, options in (("size", {}), ("auto", {"fit": "auto"})):
+                with self.subTest(name):
+                    tall = self.root / f"{name}.mp4"
+                    headless.edit_video(tall, video=wide, size="360x640", check="media", **options)
+                    rec = review.record(tall)
+                    self.assertEqual([c["fit"] for c in rec["timeline"]["video"]], ["blur", "pad"])  # whole, both
+                    self.assertEqual(rec["request"]["video"][0]["region"], [0, 0, .5, .5])
+                    was, now = frame(wide, .5), frame(tall, .5)
+                    band = now[round(.342 * len(now)):round(.658 * len(now))]
+                    self.assertLess(np.abs(band.astype(float) - cv2.resize(was, band.shape[1::-1], interpolation=cv2.INTER_AREA)).mean(), 6)
+
     def test_auto_leaves_what_a_crop_would_spoil(self):
         source, tall = make_video(self.media_dir / "plain.mp4"), make_video(self.media_dir / "tall.mp4", size="360x640")
         busy = self.media_dir / "busy.mp4"
