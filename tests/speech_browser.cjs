@@ -220,6 +220,8 @@ with tempfile.TemporaryDirectory() as root:
       await settings.waitFor();
       if (!await settings.evaluate(el=>el.open)) await settings.locator("summary").click();
       await page.getByLabel("Burn in captions",{exact:true}).check();
+      if (!await sound.evaluate(el=>el.open)) await sound.locator("summary").click();
+      await page.getByLabel("Clean up speech",{exact:true}).check();
       const box=await ruler.boundingBox();
       await ruler.click({position:{x:box.width*.4/4,y:6}});
       await page.waitForFunction(()=>document.querySelector('[data-layer="cue"] .layer-content')?.textContent==="Hello.");
@@ -231,7 +233,8 @@ with tempfile.TemporaryDirectory() as root:
       let shown=[];
       for (let k=0;k<60 && !shown.length;k++) {
         await page.waitForTimeout(250);
-        shown=(await (await page.request.get(new URL("/api/clips/"+split.id,url).href)).json()).cues.map(c=>c[2]);
+        const now=await (await page.request.get(new URL("/api/clips/"+split.id,url).href)).json();
+        shown=now.settings.voice_clean ? now.cues.map(c=>c[2]) : [];
       }
       assert.equal(shown[0],"Hello.");
       const tutorial=home.videos.find(v=>v.name==="演示.mp4");

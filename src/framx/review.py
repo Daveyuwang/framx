@@ -370,6 +370,7 @@ def state(out: str) -> dict:
             "subtitles": subtitles,
             **({"caption_words": n["caption_words"]} if n.get("caption_words") else {}),
             "cues": rec.get("cues") or [], "track_speech": render.track_speech(n),
+            "talk_on_screen": bool(timeline.talk_on_screen(n)),
             "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
                          "size": h["size"], "clips": h["clips"], "outside": h.get("outside") or []}

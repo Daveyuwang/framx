@@ -437,9 +437,9 @@ def _passages(n, cancel):
 
 def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple:
     """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it; with `voices`, also the
-    voices alone (the clips' own sound and voice tracks) at the level they have in the mix, for a waveform of the
-    speech that music does not fill. When exporting separate tracks, write_stem receives the track name,
-    first sample and stereo PCM after the mix's shared fades, gain and peak protection."""
+    voices alone (the clips' own sound and voice tracks, or timeline.talk_on_screen) at the level they have in the mix,
+    for a waveform of the speech that music does not fill. When exporting separate tracks, write_stem receives the
+    track name, first sample and stereo PCM after the mix's shared fades, gain and peak protection."""
     check_cancel(cancel)
     fps = Fraction(n["fps"])
     at = lambda frame: round(frame / fps * RATE)
@@ -449,6 +449,8 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
 
     parts = []
     clean = n.get("voice_clean")
+    talk = timeline.talk_on_screen(n)
+    speaks = lambda item: item.get("role") == "voice" or any(item is x for x in talk)
 
     def place(bus, x, start, role):
         end = min(total, start + len(x))
@@ -478,7 +480,7 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
             need = round((o["end"] - o["start"]) * RATE)
             x = fit(decode(o["path"], o["in"], o["end"] - o["start"], cancel=cancel), need) * gain(o["gain"])
             ramp(x, *(max(click, round(sec * RATE)) for sec in timeline.overlay_fades(o)))
-            place(other, x, round(o["start"] * RATE), "Overlay")
+            place(voice if speaks(o) else other, x, round(o["start"] * RATE), "Overlay")
     tracks = []
     for a in n["audio"]:
         if a.get("lost"):
@@ -493,10 +495,10 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
         if a.get("filters"):
             x = filter_track(x, a["filters"], a["source"], cancel=cancel)
         tracks.append(x)
-        if a["role"] == "voice":  # voices first: the other tracks sit under them
+        if speaks(a):  # voices first: the other tracks sit under them
             x *= gain(a["gain"])
             track_fades(x, a)
-            place(voice, x, round(a["start"] * RATE), "Voice")
+            place(voice, x, round(a["start"] * RATE), a["role"].title())
     if clean:
         voice = clean_voice(voice, cancel=cancel)
         if write_stem is not None and np.any(voice):
@@ -509,7 +511,7 @@ def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple
             stats["tracks"].append({"under": None, "ducks": [], "level": round(a["gain"], 2), "lost": True})
             continue
         start, note, level = round(a["start"] * RATE), {"under": None, "ducks": []}, a["gain"]
-        if a["role"] != "voice":
+        if not speaks(a):
             own = measure(x, cancel=cancel)[0] if a["under"] is not None and spoken is not None else None
             if own is not None:  # `under` dB below the voices while they play; a ducked track rises between them
                 level = spoken - a["under"] - own + (a["duck"]["by"] if a["duck"] else 0.0) + a["gain"]
@@ -590,7 +592,7 @@ def preview_pcm(n, directory, voices=False, *, cancel=None):
         stat = Path(path).stat()
         sources[path] = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
     # plays() reads the sources' indexes, which the stats above leave out
-    key = hashlib.sha256(json.dumps([2, clips, overlays, settings, sources, voices, plays(n)], sort_keys=True).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([3, clips, overlays, settings, sources, voices, plays(n)], sort_keys=True).encode()).hexdigest()
     # An arbitrary FFmpeg chain may depend on another file or an external clock.
     reusable = all(not a.get("filters") for a in n["audio"])
     samples = round(n["frames"] / timeline.rate(n) * RATE)

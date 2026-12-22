@@ -121,7 +121,7 @@ export function createLayers(context, studio) {
     }, icon("plus"), tx("ui.addMusic"));
     const level = st.sound.loudness !== null && st.sound.loudness !== undefined
       ? h("p", { class: "hint num" }, tx("layers.theWholeClipPlaysAtLufs", st.sound.loudness.toFixed(1), st.sound.peak.toFixed(1))) : null;
-    const canClean = d.clips.some(c=>!c.removed && c.kind==="clip" && !c.mute)
+    const canClean = st.talk_on_screen || d.clips.some(c=>!c.removed && c.kind==="clip" && !c.mute)
       || d.audio.some(a=>a.role==="voice" && !a.removed);
     const clean = canClean || d.set.voice_clean ? h("label", {class:"opt"}, h("input", {
       type:"checkbox", checked:!!d.set.voice_clean,

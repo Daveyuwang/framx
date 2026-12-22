@@ -91,7 +91,7 @@ export function createAssets(context,studio) {
     const before = pos!=null && point && pos<point.t+point.d/2;
     let index = point?.draftIndex>=0 ? point.draftIndex+(before ? 0:1) : draft().clips.length;
     let chosen, first;
-    const speech = draft().clips.some(x=>!x.removed && x.words?.length && !x.mute);
+    const speech = server.clip.talk_on_screen || draft().clips.some(x=>!x.removed && x.words?.length && !x.mute);
     const placements = [];
     mutate(n=>{
       let cursor = round3(at);

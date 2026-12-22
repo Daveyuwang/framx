@@ -193,6 +193,30 @@ class TalkOnScreen(SessionTestCase):
         self.assertEqual(bottom(size="960x540"), .88)
         self.assertEqual(bottom(overlays=[{**o, "fit": "cover"} for o in (upper, lower)]), ready)  # on their seam
 
+    def test_music_sits_under_a_talk_on_screen_and_not_under_a_cutaway(self):
+        song = [{"source": str(make_video(self.root / "song.mp4", tone_hz=700)), "role": "music"}]
+        clips = [{"source": str(x), "in": 0, "out": 2.9} for x in (self.slides, self.talk)]
+        slides = {"source": str(self.slides), "in": 0, "out": 2.9, "mute": True}
+        corner = {"source": str(self.talk), "box": [.6, .6, .35, .35], "mute": False}
+        self.edit("split.mp4", panels={"clips": clips, "sound": 1})
+        self.edit("music.mp4", video=str(self.root / "split.mp4"), audio=song, voice_clean=True)
+        self.edit("corner.mp4", timeline={"video": [slides], "overlays": [corner], "audio": song})
+        self.edit("clip.mp4", timeline={"video": [{**slides, "source": str(self.talk), "mute": False}], "audio": song})
+        self.edit("cutaway.mp4", timeline={"video": [slides], "overlays": [{**corner, "start": 1, "end": 2}], "audio": song})
+
+        def level(name):
+            sound = review.record(self.root / name)["sound"]
+            return sound["voices"] and round(sound["tracks"][-1]["level"] - sound["voices"], 1)
+        usual = level("clip.mp4")
+        self.assertLess(usual, 0)
+        self.assertEqual([level("corner.mp4"), level("cutaway.mp4")], [usual, None])
+        self.assertEqual(review.record(self.root / "cutaway.mp4")["sound"]["tracks"][-1]["level"], 0)
+        cleaned = review.record(self.root / "music.mp4")
+        self.assertEqual([cleaned["timeline"]["audio"][-1]["under"], cleaned["timeline"]["voice_clean"]], [18, True])
+        self.assertTrue(self.page(self.root / "music.mp4")["talk_on_screen"])
+        waveform = {"waveform": "voices", "box": [.1, .4, .8, .2]}
+        timeline.normalize({**cleaned["request"], "overlays": [*cleaned["request"]["overlays"], waveform]})
+
     def test_a_talk_is_heard_before_its_captions_are_drawn(self):
         talk = {"source": str(self.talk)}
         plan = {"video": [{"color": "#101010", "duration": 3}], "overlays": [{**talk, "box": [0, .5, 1, .5]}]}

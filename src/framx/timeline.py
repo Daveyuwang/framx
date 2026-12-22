@@ -1581,10 +1581,6 @@ def normalize(tl: dict) -> dict:
             which = "voices" if o["waveform"] is True else o["waveform"]
             if which not in ("voices", "mix"):
                 raise ValueError(f'{what}: waveform: give "voices" (the speech alone) or "mix" (all the sound)')
-            if which == "voices" and not (any(c["kind"] == "clip" and not c["mute"] for c in video)
-                                          or any(isinstance(a, dict) and a.get("role") == "voice" for a in tl.get("audio") or [])):
-                raise ValueError(f'{what}: waveform "voices": no clip plays its own sound and no audio track has the role '
-                                 'voice, so there is no voice to draw; give "mix" to draw all the sound')
             out.update(kind="waveform", waveform=which, box=box_of(o, what, [0.1, 0.4, 0.8, 0.2]),
                        color=colour(o.get("color", "#FFFFFF"), f"{what} color"))
         elif o.get("source") or o.get("image") or "sequence" in o:
@@ -1772,8 +1768,6 @@ def normalize(tl: dict) -> dict:
         return round(float(start_exact), 6), round(float(end_exact), 6), round(float(cut_exact), 6), False, anchor
 
     audio = []
-    voices = any(c["kind"] == "clip" and not c["mute"] for c in video) or \
-        any(isinstance(a, dict) and a.get("role") == "voice" for a in tl.get("audio") or [])
     for n, a in enumerate(tl.get("audio") or [], 1):
         what = f"audio {n}"
         if not isinstance(a, dict) or not a.get("source"):
@@ -1823,8 +1817,7 @@ def normalize(tl: dict) -> dict:
         if "role" not in a and pin is None and on_screen(
                 overlays, {"source": src["path"], "in": in_out, "start": s_out, "end": e_out, "speed": speed, "loop": loop}):
             role = "effect"
-        under = num(a["under"], f"{what} under", 0, 60) if a.get("under") is not None else \
-            UNDER if role == "music" and "gain" not in a and voices else None  # with no voices it keeps its own level
+        under = num(a["under"], f"{what} under", 0, 60) if a.get("under") is not None else None
         entry = {"source": src["path"], "start": s_out, "end": e_out, "in": in_out, "speed": speed,
                  "gain": num(a.get("gain", 0), f"{what} gain", -60, 24), "under": under, "loop": loop, "role": role,
                  "duck": duck or None, "filters": filters,
@@ -1834,6 +1827,14 @@ def normalize(tl: dict) -> dict:
             entry["lost"] = lost
             entry["anchor"] = anchor
         audio.append(entry)
+    heard = {"video": video, "overlays": overlays, "audio": audio, "duration": duration}
+    if has_voice(heard):  # without one, music keeps its own level
+        for a, entry in zip(tl.get("audio") or [], audio):
+            if entry["role"] == "music" and "gain" not in a and entry["under"] is None:
+                entry["under"] = UNDER
+    elif k := next((k for k, o in enumerate(overlays, 1) if o.get("waveform") == "voices"), None):
+        raise ValueError(f'overlay {k}: waveform "voices": no clip plays its own sound and no audio track has the role '
+                         'voice, so there is no voice to draw; give "mix" to draw all the sound')
     if (any(kinetic.reactive(c) for c in video)
             and not any(not a.get("lost") for a in audio)
             and not any(c["kind"] == "clip" and not c["mute"] for c in video)
@@ -1842,7 +1843,7 @@ def normalize(tl: dict) -> dict:
     clean = tl.get("voice_clean", False)
     if type(clean) is not bool:
         raise ValueError("Use voice_clean=true for high-pass, denoise, de-ess and compression.")
-    if clean and not (any(c["kind"] == "clip" and not c["mute"] for c in video) or
+    if clean and not (any(c["kind"] == "clip" and not c["mute"] for c in video) or talk_on_screen(heard) or
                       any(a["role"] == "voice" and not a.get("lost") for a in audio)):
         raise ValueError("voice_clean needs clip sound or a voice track. Remove mute or add narration.")
     loud = tl.get("loudness", -16. if clean else LOUDNESS)
@@ -1874,6 +1875,23 @@ def on_screen(overlays: list, a: dict) -> bool:
         o["kind"] == "media" and not o["still"] and o["mute"] and not o.get("loop") and o["path"] == a["source"]
         and abs(o.get("speed", 1) - a["speed"]) < 1e-6 and all(abs(o[key] - a[key]) < .001 for key in ("in", "start", "end"))
         for o in overlays)
+
+
+def talk_on_screen(n: dict) -> list:
+    """The pictures and tracks that speak when no clip plays its own sound and there is no narration, as in a split
+    screen. Their sound fills at least half of the video. A cutaway's moment of location sound is no voice."""
+    if any(c["kind"] == "clip" and not c["mute"] for c in n["video"]) or \
+            any(a["role"] == "voice" and not a.get("lost") for a in n["audio"]):
+        return []
+    found = [o for o in n["overlays"] if o["kind"] == "media" and not o["still"] and not o["mute"]] \
+        + [a for a in n["audio"] if a["role"] == "effect" and not a.get("lost") and on_screen(n["overlays"], a)]
+    return found if sum(x["end"] - x["start"] for x in found) >= n["duration"] / 2 else []
+
+
+def has_voice(n: dict) -> bool:
+    """Whether a voice plays, for music to sit under: a clip's own sound, narration or a talk on screen."""
+    return any(c["kind"] == "clip" and not c["mute"] for c in n["video"]) \
+        or any(a["role"] == "voice" for a in n["audio"]) or bool(talk_on_screen(n))
 
 
 def by_word(n: dict) -> bool:

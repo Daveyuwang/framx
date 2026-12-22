@@ -378,7 +378,7 @@ export function createInspector(context, studio) {
         h("div", { class: "add-list" }, addSubtitle),
         h("p", { class: "hint" }, tx("inspector.theseLinesStayAtFixedTimes"))) : null,
       showCard ? section("card", tx("ui.endCard"), values.card, cardInputs) : null,
-      section("sound", tx("ui.sound"), values.sound, studio.layers.soundForm(speech)),
+      section("sound", tx("ui.sound"), values.sound, studio.layers.soundForm(speech || st.talk_on_screen)),
       section("overlays", tx("inspector.textAndPictures"), values.overlays, texts.rows, pictures.rows,
         h("div", { class: "add-list" }, texts.add, lines ? null : addSubtitle,
           h("button", { type: "button", onclick: () => studio.clips.openTitle() }, icon("plus"), tx("inspector.addMotionTitle")), pictures.adds),

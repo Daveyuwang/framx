@@ -156,9 +156,8 @@ class Proposal:
         self.timeline = tl
         normalized = timeline.normalize(tl)
         self.base_versions = _versions(_inputs(normalized) | _files(self.output, record_path(self.output)))
-        has_voices = any(c["kind"] == "clip" and not c["mute"] for c in normalized["video"]) or \
-            any(a["role"] == "voice" for a in normalized["audio"])
-        music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None) if has_voices else None
+        music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None) \
+            if timeline.has_voice(normalized) else None
         orig_unmuted = {c.get("source") for c in rec["timeline"]["video"] if c.get("kind") == "clip" and not c.get("mute")}
         cur_unmuted = {c.get("source") for c in normalized["video"] if c["kind"] == "clip" and not c["mute"]}
         if music is not None and rec["settings"].get("music") is None and not (rec.get("sound") or {}).get("voices") \

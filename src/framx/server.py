@@ -800,10 +800,10 @@ audio, in output seconds: {"source": file, "start": s, "in": s (where in the fil
   Each track's filters act after speed and looping, before gain, ducking and loudness.
   For indexed voice or the first music track with snap, use start, in and speed for timing. Simple EQ,
   volume, pan, fade and compression keep source timestamps. Apply other chains to a new file first.
-  You cannot hear a file, so set music by "under": it then sits that many dB under the voices (clip sound and
-  voice tracks), measured as loudness; 18 is a quiet bed, 10 is present. With "duck" it rises by that depth where
-  no voice plays. Music that gives no level sits 18 under, or what the user's profile keeps. "gain": dB sets a
-  level by hand instead, and is what applies when no voice plays at all.
+  You cannot hear a file, so set music by "under": it then sits that many dB under the voices (clip sound and voice
+  tracks, else a talk on screen), measured as loudness; 18 is a quiet bed, 10 is present. With "duck" it rises by
+  that depth where no voice plays. Music that gives no level sits 18 under, or what the user's profile keeps.
+  "gain": dB sets a level by hand instead, and is what applies when no voice plays at all.
   To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
   file under audio with "role": "voice": it is captioned like a clip. Start it where the clip's out point plays
   (the clip's start plus (out - in) / speed), with "in" at the out point, so nothing is heard twice.
