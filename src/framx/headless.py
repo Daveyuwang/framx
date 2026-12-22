@@ -473,10 +473,11 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
 
 
 def _patched(request, replace):
-    """Replace existing values by JSON Pointer. A typo must never turn into a successful no-op."""
+    """Set values by JSON Pointer. A known field of the timeline or of one of its items can be new, such as /fade_out or
+    /audio/0/gain, and null takes an item out. A typo must never turn into a successful no-op."""
     result = deepcopy(request)
     if not isinstance(replace, dict):
-        raise ValueError("replace needs a map of existing JSON Pointer paths to new values.")
+        raise ValueError("replace needs a map of JSON Pointer paths to new values.")
     seen = set()
     for pointer, value in replace.items():
         if (not isinstance(pointer, str) or not pointer.startswith("/") or re.search(r"~(?![01])", pointer)
@@ -495,6 +496,11 @@ def _patched(request, replace):
             key = part.replace("~1", "/").replace("~0", "~")
             if isinstance(node, list) and re.fullmatch(r"0|[1-9][0-9]*", key) and int(key) < len(node):
                 key = int(key)
+            elif isinstance(node, dict) and key not in node and i == len(keys)-1 and (
+                    i == 0 or i == 2 and keys[0] in ("video", "overlays", "audio", "subtitle_tracks")):
+                # What kind of item it is decides which fields it takes.
+                kind = {k: node[k] for k in ("text", "waveform") if k in node}
+                timeline.check_edit_fields({key: value} if i == 0 else {keys[0]: [{}] * int(keys[1]) + [{**kind, key: value}]})
             elif not isinstance(node, dict) or key not in node:
                 from .contract import suggestion
                 hint = suggestion(key, node) if isinstance(node, dict) else ""
@@ -504,6 +510,13 @@ def _patched(request, replace):
                 node[key] = value
             else:
                 node = node[key]
+    shots = result["video"]
+    if not isinstance(shots, list) or not shots or None in shots:
+        raise ValueError("replace keeps every shot. To take one out, use remove=[[start, end]] with video, so that titles and "
+                         "sound follow the cut.")
+    for track in ("overlays", "audio", "subtitles", "subtitle_tracks"):  # last, since paths count in the saved timeline
+        if isinstance(items := result.get(track), list):
+            result[track] = [item for item in items if item is not None]
     return result
 
 

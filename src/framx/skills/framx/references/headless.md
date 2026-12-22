@@ -117,7 +117,7 @@ For a transparent graphic on a full-size canvas, changing the box alone may shri
 }
 ```
 
-Replace updates existing JSON Pointer paths. To introduce new fields, pass the complete revised `timeline` instead. Keep `base` and `version` for the comparison. Revisions use the saved settings even when profile defaults changed. In a fresh chat, call `prepare_edit` on the new movie to read `revision`. Check `available` before using its saved comparison. For broader reframing use `size` and `fit`. Adjust absolute pixel coordinates and inspect the crop and text.
+Replace changes a value at its JSON Pointer path. It can also add a field, such as `/fade_out` or `/overlays/0/color`, and `null` takes out a title, picture, sound or subtitle, as in `{"/audio/0":null}`. This keeps everything the user changed. Pass the complete revised `timeline` only for larger changes. Keep `base` and `version` for the comparison. Revisions use the saved settings even when profile defaults changed. In a fresh chat, call `prepare_edit` on the new movie to read `revision`. Check `available` before using its saved comparison. For broader reframing use `size` and `fit`. Adjust absolute pixel coordinates and inspect the crop and text.
 
 ## “Also give me a vertical and a square cut.”
 

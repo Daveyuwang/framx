@@ -43,6 +43,21 @@ c.mp4 [0.5–2.5] removed, was /video/2
         before, after = (review.record(movie) for movie in (trip, kept["output"]))
         self.assertEqual(timeline_diff.as_text(timeline_diff.changes(before, after)), ['/overlays/2 "Lisbon" added'])
 
+    def test_an_agent_changes_a_saved_edit_without_writing_it_out(self):
+        trip = self.edit("Trip.mp4", timeline={**self.trip, "overlays": [*self.trip["overlays"], self.label]})[0]["output"]
+        self.studio(trip, audio=[{"i": 0, "gain": -18, "fade_out": 1}])
+        version = self.agent("prepare_edit", video=trip, pictures=False)[0]["version"]
+        # “Make the title yellow, let the picture fade out and take the label off.” None of it has a field in the saved edit yet.
+        made, text = self.edit("Trip 2.mp4", base=trip, version=version, replace={
+            "/overlays/0/color": "#FFD60A", "/fade_out": .5, "/overlays/1": None})
+        self.assertIn('''3 timeline changes from the base.
+/overlays/0 "Day one" color #FFFFFF → #FFD60A
+"Lisbon" removed, was /overlays/1
+/fade_out 0 → 0.5''', text)
+        self.assertEqual(review.record(made["output"])["timeline"]["audio"][0]["gain"], -18)
+        silent = self.edit("Trip 3.mp4", base=made["output"], version=made["version"], replace={"/audio/0": None})[1]
+        self.assertIn("song.wav removed, was /audio/0", silent)
+
     def test_a_review_tells_the_agent_every_change(self):
         trip = self.edit("Trip.mp4", timeline=self.trip)[0]["output"]
         saved = self.studio(trip, overlays=[{"i": 0, "text": "Day one", "start": .5, "end": 2, "position": "bottom"}],

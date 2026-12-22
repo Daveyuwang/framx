@@ -267,7 +267,7 @@ The result of an edit includes `editable`. It lists video slots and the number o
 
 To add a logo without changing the previous layers, pass `--overlays '{"image":"/work/logo.png","box":[0.7,0.08,0.2,0.12],"fade":[0.3,0.5]}'`. The two fade values are seconds in and out. To save an editable copy at a new path, give just the old `video` and the new `output`. Keep the new file at its returned path so a later chat can find its edit.
 
-To change a field in place on the new timeline, inspect the saved version first. Preserve the version as a string because it can exceed JavaScript’s exact integer range. If a movie or input changed, inspect the current edit again. Use a full replacement timeline to introduce new fields. A `timeline_page` is only part of the edit. Add its offset to indices in replacement paths.
+To change a field in place on the new timeline, inspect the saved version first. Preserve the version as a string because it can exceed JavaScript’s exact integer range. If a movie or input changed, inspect the current edit again. Send a full replacement timeline for larger changes. A `timeline_page` is only part of the edit. Add its offset to indices in replacement paths.
 
 ```sh
 framx prepare-edit v1.mp4 --json > saved.json
@@ -277,7 +277,7 @@ framx edit-video v2.mp4 --base v1.mp4 --version "$VERSION" \
   --rules '{"version":1,"preserve":[{"track":"mix"}]}' --json
 ```
 
-Both `edit-video` and `diff` accept inline rules or a JSON or YAML file. `replace` addresses existing values with zero-based JSON Pointer paths. Check the [comparison verdict](tools.md#compare-two-deliveries) separately from the media checks. Keep original source files and the local framx records on this Mac to revise later.
+Both `edit-video` and `diff` accept inline rules or a JSON or YAML file. `replace` takes zero-based JSON Pointer paths. It changes a value, adds a field such as `/fade_out` or `/overlays/0/color`, and takes out a title, picture, sound or subtitle given as `null`. Check the [comparison verdict](tools.md#compare-two-deliveries) separately from the media checks. Keep original source files and the local framx records on this Mac to revise later.
 
 ## Mark the exact frame
 

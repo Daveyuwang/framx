@@ -287,7 +287,8 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      overlays: Annotated[dict | list[dict] | None, Field(description='Append layers. {"image":"/logo.png","box":[0.72,0.06,0.2,0.1],"fade":[0.4,0]}. For B-roll use source, in, start, end. Box fractions. Fade seconds in/out.')] = None,
                      audio: Annotated[dict | list[dict] | None, Field(description='Add sound. {"source":"/song.wav","role":"music","fade_out":1}. Roles music, voice, effect. Set replace=true inside one audio object to replace the mix.')] = None,
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
-                     replace: dict | None = None, rules: dict | None = None, captions: bool | None = None,
+                     replace: Annotated[dict | None, Field(description='With base and version, sets or adds values by path, e.g. {"/video/0/out":4,"/fade_out":1}. null takes out an overlay, sound or subtitle.')] = None,
+                     rules: dict | None = None, captions: bool | None = None,
                      caption_style: Annotated[dict | None, Field(description='{"position":0.73,"size":0.9}. Bottom edge 0.1–1 (≤0.73 on phones). Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Word effects follow speech, subtitles or a words_file (.words.json).')] = None,
                      subtitles: Annotated[list[dict] | str | None, Field(description='Written subtitles drawn on the picture, in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. Or an .srt, .vtt or .ass path timed to the given video. For automatic speech captions use captions=true alone.')] = None,
                      subtitle_tracks: Annotated[list[dict] | None, Field(description='Tracks viewers switch on, e.g. [{"source":"/en.srt","language":"en"},{"source":"/ja.srt","language":"ja"}], timed to the given video. source="speech" writes what is said. They follow later cuts. The same language replaces a track, [] removes all.')] = None,
@@ -300,7 +301,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      listen_from: float | None = None) -> CallToolResult:
     """Make or revise an MP4 to a new path. video reopens saved layers. Pass video and output alone for an editable copy. cuts=[[1,4]] keeps seconds 1–4,
     remove drops them. Or use quotes, selection={"transcript":"ID","sentences":[3,6]} or base+version
-    with replace={"/video/0/out":4}. Use timeline for multiple sources. size WxH, 9:16, 16:9, 1:1 or 4:5.
+    with replace. Use timeline for multiple sources. size WxH, 9:16, 16:9, 1:1 or 4:5.
     max_bytes caps the file. sidecars=none for movie only. dry_run plans. preview_times picks 1–6 output
     times even in a plan. Auto checks media, sound and written cues. Full adds a slow editorial review. Inspect pictures."""
     from . import headless
