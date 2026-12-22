@@ -4,7 +4,7 @@ const { spawn } = require("node:child_process");
 const server = spawn("python", ["-u", "-c", `
 import json, os, sys, subprocess, tempfile, copy, shutil
 from pathlib import Path
-from framx import app, headless, local_cut, media, render, runs
+from framx import app, follow, headless, local_cut, media, render, runs
 
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_DATA=root+"/data", FRAMX_CACHE=root+"/cache", FRAMX_NO_BROWSER="1")
@@ -51,6 +51,8 @@ with tempfile.TemporaryDirectory() as root:
             print(json.dumps(dict(frames=len(raw))))
         else:
             out = base / (req + ".mp4")
+            if req.startswith("short"):  # as if a title ran across this footage. A crop that follows it leaves bars to keep it whole
+                follow.subjects = lambda video, start, end, **_: [{"text": [.2, .8]}] * round((end - start) * follow.FPS)
             if req not in paths:
                 plan = stage if req.startswith("stage") else long if req=="long" else short
                 render.render_timeline(plan, str(out), use_defaults=False)
