@@ -91,7 +91,7 @@
 - Added [design guidelines](docs/design-guidelines.md) covering layout, visual tokens, keyboard behaviour and verification checks for both interfaces.
 
 **Evaluation**
-- framx 0.5.0 against 0.4.4, in [`eval/runs/AGENTS.md`](eval/runs/AGENTS.md#framx-050-against-044): where the tokens and time of framx 0.4.0's runs in the release evaluation went, those runs replayed with 0.5.0's changes, and a live comparison on two briefs, two runs of each version on each brief.
+- framx 0.5.0 against 0.4.4, in [`eval/runs/EDITING.md`](eval/runs/EDITING.md#framx-050-against-044): where the tokens and time of framx 0.4.0's runs in the release evaluation went, those runs replayed with 0.5.0's changes, and a live comparison on two briefs, two runs of each version on each brief.
 
 ## 0.4.4 (2026-12-06)
 
