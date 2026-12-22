@@ -215,8 +215,8 @@ def state(out: str) -> dict:
                     made=clip["source"] and made_note(clip["source"]))  # where the file came from, from its .made.json
         if c["kind"] == "color":
             clip["color"] = c["color"]
-        if path := rec.get("crop_paths", {}).get(str(k)):
-            clip["tracking"] = path
+        if path := c.get("crop_path") or rec.get("crop_paths", {}).get(str(k)):  # framx 0.9.3 kept it beside the edit
+            clip["tracking"] = {key: path[key] for key in ("in", "keys", "native", "window")}
         if c.get("background") and str(c["background"]).startswith("#"):
             clip["background"] = c["background"]
         if c.get("motion"):

@@ -12,7 +12,7 @@ Choose `fit="auto"` for changing aspect ratio shot by shot. It samples the edges
 
 For clips and media overlays, `region` selects the input after filters and before fitting. For media overlays, `box` sets the placement in the output. Both use [left, top, width, height] in fractions from the top left. Keep the source area inside the picture, at least 1% on each axis. Verify the destination at its actual size. A time-window rule or a matching mix cannot establish where the logo landed.
 
-- **Following the subject:** When wide footage of people has to fill a tall frame, give the clip `"focus": "follow"` so the crop tracks the subject shot by shot (and widens onto `background` when action is too wide).
+- **Following the subject:** When wide footage of people has to fill a tall frame, give the clip `"focus": "follow"` so the crop tracks the subject shot by shot (and widens onto `background` when action is too wide). The edit keeps that framing through trims and other changes. To move it, give a focus point.
 - **Two-person splits:** For two people apart (such as a panel), pass two points `"focus": [[x1, y1], [x2, y2]]` to stack two crops in a tall or square frame, or place them side by side in a wide frame. Use `zoom` to tighten each crop.
 - **Custom backgrounds:** Give a clip (or the whole timeline) `"background"` as `#RRGGBB`, `"blur"`, or the path of a card image you made. It fills the frame around `"fit": "pad"` or a follow crop that widened (black by default).
 

@@ -20,10 +20,10 @@ SHORTEST = 1  # s. Copying less than this takes about as long as encoding it
 FEW = 8  # frames. A shorter stretch has no room for x264's usual frame order, and its neighbours' times would drift
 # All an ordinary shot sets. Each of its moments looks the same however long it plays. A push in, for one, does not.
 ORDINARY = {"kind", "source", "in", "out", "frames", "speed", "fit", "focus", "look", "lut", "hdr", "background", "blur_edges",
-            "auto_surround"}
+            "auto_surround", "crop_path"}
 
 
-def pieces(n, common, shots, placed, runs, paths):
+def pieces(n, common, shots, placed, runs):
     """What decides the picture, kept in a render's record: a digest of what reaches every frame, and the frames each
     shot, picture, fade and line of text covers with a digest of what it draws and the frame it counts from, wherever in
     the cut it plays. A shot counts from where its video would start, so all shots of one take count alike."""
@@ -31,12 +31,12 @@ def pieces(n, common, shots, placed, runs, paths):
 
     def add(a, b, *what, at=None):
         rows.append([a, b, _digest(what), a if at is None else at])
-    for k, (a, b, (shot, base, *more)) in enumerate(shots):
+    for a, b, (shot, base, *more) in shots:
         if shot["kind"] == "sequence":  # its frames can be drawn again under the same names
             rows.append([a, b, None, a])
             continue
         for first, end, at, moment in _takes(shot, fps):
-            add(a + first, a + end, moment, _alone(base), more, paths.get(str(k)), at=a + at)
+            add(a + first, a + end, moment, _alone(base), more, at=a + at)
     pictures = len(rows)
     for a, _, (shot, *_) in shots:
         if shot["transition"]:
@@ -71,7 +71,8 @@ def pieces(n, common, shots, placed, runs, paths):
 def _alone(shot):
     """A shot without its sound and its place in the cut."""
     shot = {k: v for k, v in shot.items() if k not in timeline.SOUND and k not in ("start", "transition")}
-    if shot.get("kind") == "clip" and shot["focus"] != "follow" and all(k in ORDINARY or not v or _even(k, v) for k, v in shot.items()):
+    if (shot.get("kind") == "clip" and (shot["focus"] != "follow" or "crop_path" in shot)
+            and all(k in ORDINARY or not v or _even(k, v) for k, v in shot.items())):
         del shot["out"], shot["frames"]
     return shot
 

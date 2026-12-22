@@ -25,6 +25,7 @@ from . import __version__, caption_presets, edit, feedback, file_size, grade as 
 from .checks import finding
 from .storage import cache_dir, locked, write_json
 from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, opening, picture_input, probe, sdr, video_input
+from . import follow
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 RGB = "YCbCr Matrix: None"  # the .ass header that keeps colours as written, not shifted as for old SD video
@@ -547,7 +548,6 @@ WIDER = (0.35, 0.5)  # shares of a tall frame's height the background may take, 
 @functools.lru_cache(maxsize=64)
 def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
           own: tuple | None = None) -> tuple[tuple, float, float, float]:
-    from . import follow
     idx = index_of(source)
     cuts = [s["s"] for s in idx.shots] if idx else []
     if own:  # the picture the clip's own filters make: what graph fits to the frame and follows in
@@ -567,9 +567,26 @@ def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
 
 
 def planned(c: dict, size) -> tuple[tuple, float, float, float]:
-    """_plan for a clip: on the picture its own filters make, run at its speed and direction."""
-    from . import follow
+    """The path of a clip's crop: the one its edit keeps, or _plan on the picture its own filters make, run at its speed
+    and direction."""
+    if path := c.get("crop_path"):
+        start = c["in"] - path["in"]
+        return tuple(follow.part(path["keys"], start, start + c["out"] - c["in"])), path["native"], path["window"], path["lost"]
     return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c))
+
+
+def keep_paths(tl: dict, n: dict) -> dict:
+    """The request of an edit with the path of every crop that follows its subject. Later versions, previews and checks draw
+    these shots along it instead of looking for the subject again."""
+    paths = []
+    for c in filter(follow.moves, n["video"]):
+        if "crop_path" not in c:
+            keys, native, window, lost = planned(c, n["size"])
+            c["crop_path"] = {**follow.seen_in(c, n["size"]), "in": c["in"], "out": c["out"], "keys": [list(key) for key in keys],
+                              "native": native, "window": window, "lost": lost}
+        if c["crop_path"] not in paths:
+            paths.append(c["crop_path"])
+    return {**{k: v for k, v in tl.items() if k != "crop_paths"}, **({"crop_paths": paths} if paths else {})}
 
 
 def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float]], float, float]:
@@ -582,7 +599,7 @@ def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float
     return list(keys), native, window
 
 
-def widened(n: dict, paths=None) -> list[str]:
+def widened(n: dict) -> list[str]:
     """Notes on follow clips whose view had to widen past BARS for their action."""
     notes = []
     w, h = n["size"]
@@ -594,11 +611,8 @@ def widened(n: dict, paths=None) -> list[str]:
         if window := c.get("auto_window"):
             notes.append(f"Shot {k} uses a fixed {window[2]}x{window[3]} window at {window[0]}, {window[1]} "
                          "with extended edges. Check the subject at both ends.")
-        if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
-            keys, native, window, share = planned(c, n["size"])
-            if paths is not None:
-                # Reuse the render plan on reopen. A draft must not rerun subject detection.
-                paths[str(k-1)] = {"keys": keys, "native": native, "window": window, "in": c["in"]}
+        if follow.moves(c):
+            _, native, window, share = planned(c, n["size"])
             if window > min(1.0, native / (1 - BARS)) + 0.01:
                 tall = min(1.0, native / window)
                 bg = c.get("background") or "#000000"
@@ -618,13 +632,12 @@ def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> tuple[str, float,
     """Where the crop window's centre is over a clip that follows its subject, as an expression of the clip's
     own time (the path found in the source, at the clip's speed and direction), with the window's width as a
     share of the picture: the native one, and the one the subject needs (wider shows the picture smaller)."""
-    from . import follow
     keys, native, window = follow_plan(c, size)
     span = (c["out"] - c["in"]) / c["speed"]
     keys = [(t / c["speed"], x) for t, x in keys]
     if c["reverse"]:
-        keys = [(max(0.0, span - t), x) for t, x in reversed(keys)]
-    return follow.expr(keys), native, window
+        keys = [(span - t, x) for t, x in reversed(keys)]
+    return follow.expr([(t - c.get("skip_frames", 0) / fps, x) for t, x in keys]), native, window
 
 
 def crop_window(c: dict, size, src_size, k: int, fps: float) -> tuple[float, float, float, float]:
@@ -811,7 +824,8 @@ def picture_window(n, first, end):
     animated = any(str(base.get(key, "")).lower().endswith(".gif") for key in ("image", "background"))
     still = head["kind"] in ("color", "title", "image")
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
-    plain = not animated and not head["filters"] and not head["zoom"] and head["focus"] != "follow" and not head.get("camera")
+    placed = head["focus"] != "follow" or "crop_path" in head
+    plain = not animated and not head["filters"] and not head["zoom"] and placed and not head.get("camera")
     seekable = plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1
     if seekable:
         head.update(seek=head["in"] + float(skip / fps) - 1, skip_frames=skip)
@@ -1056,7 +1070,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                          f"[{tag}p][{tag}q]{'vstack' if stacked else 'hstack'}[{tag}split]")
             return placed(f"[{tag}split]", "null", c, tag, associated) if "sequence" in c else f"[{tag}split]"
         fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
-        if c["focus"] == "follow" and c["kind"] == "clip" and c["fit"] == "crop":
+        if follow.moves(c):
             path, native, window = follow_expr(c, float(fps), (w, h))
             fx = "(" + path + ")"
             if window > native + 0.01:  # the subject needs more than the frame holds: show the picture a little
@@ -2466,7 +2480,7 @@ def _subtitle_range(lines, n, required):
     return None
 
 
-def frame_layout(n: dict, captioned: tuple[list, dict], paths=None) -> dict:
+def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     """What decides a render's frames, kept in its record so the next render to that output can say which frames
     differ: a digest of what reaches every frame ("whole"), and each clip, overlay, fade and line of text as the output
     frames [a, b) it covers with a digest of what it draws there ("parts"). Sound counts as reaching every frame, since
@@ -2566,7 +2580,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict], paths=None) -> dict:
     reuse = None
     if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"])):
         from . import partial
-        reuse = partial.pieces(n, [every, _stamp(ffmpeg()), n.get("codec")], shots, placed, runs, paths or {})
+        reuse = partial.pieces(n, [every, _stamp(ffmpeg()), n.get("codec")], shots, placed, runs)
     return {"whole": _digest([every, mixed]), "parts": parts, "streams": streams, "reuse": reuse}
 
 
@@ -3027,6 +3041,15 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     began = time.monotonic()
     tl = subtitle_tracks.imported(caption_presets.import_words(tl, output))
     tl, applied = with_defaults(tl, feedback.defaults(tl.get("purpose")) if use_defaults else {})
+    out, prev = Path(output).expanduser().resolve(), None
+    if not private_record and out.is_file():
+        try:
+            prev = json.loads(record_path(out).read_text())
+        except (OSError, ValueError):
+            pass
+    before = reuse_from[1] if reuse_from else prev
+    if before and "crop_paths" not in tl:  # the agent wrote the timeline out anew
+        tl = {**tl, "crop_paths": (before.get("request") or {}).get("crop_paths")}
     require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
     if require_copy:
         # The guarantee is for this operation. Keep the encoding choice on later revisions.
@@ -3069,7 +3092,6 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             raise ValueError(f"The cut runs {planned:.3f} s, over the {max_duration:g} s limit. "
                              "Shorten a range or choose fewer passages. No movie was written.")
     timeline.check_fonts(n)
-    out = Path(output).expanduser().resolve()
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise ValueError(f"{output}: the output must be an .mp4, .mov or .m4v file")
     raw_sources = {c.get("source") or c.get("image") for c in n["video"]} | {a["source"] for a in n["audio"]} \
@@ -3134,10 +3156,10 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     from .capcheck import flat_grounds  # capcheck imports this module
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
-    paths = {}
+    tl = keep_paths(tl, n)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(lines),
               "speech_captions": len(drawn), "timeline_findings": issues,
-              "clipped": clipped, "widened": widened(n, paths), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
+              "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
               "described": timeline.describe(n),
               "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
     if on_plan is not None:
@@ -3152,12 +3174,6 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         result["story"] = story
     if audition_info is not None:
         result["audition"] = audition_info
-    prev = None
-    if not private_record and out.is_file():
-        try:
-            prev = json.loads(record_path(out).read_text())
-        except (OSError, ValueError):
-            pass
     had_srt = not private_record and previous_srt(out, prev, bool(lines))
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
     grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True, cancel=cancel)[0]
@@ -3167,7 +3183,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
     write_json(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
-    layout = frame_layout(n, captioned, paths)
+    layout = frame_layout(n, captioned)
     if file_limit:
         layout["reuse"] = None  # an export squeezed into a size is no source of frames for one that is not
     if shots := records.status(n, prev=prev, check_prev_identity=dry_run):
@@ -3313,7 +3329,6 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "source": first, "timeline": n, "request": tl, "cues": drawn,
         **({"word_events": pops} if pops and cues else {}),
         **({"written": written} if written else {}),  # what shows at a time of the written lines
-        **({"crop_paths": paths} if paths else {}),
         **({"srt_hash": _digest(srt)} if lines else {}),
         **({"title_edit_points": result["title_edit_points"]} if result.get("title_edit_points") else {}),
         **({"dialogue": plain(grouped)} if grouped and not cues else {}),

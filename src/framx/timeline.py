@@ -787,7 +787,7 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
 
 EDIT_FIELDS = {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec"}
+               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec", "crop_paths"}
 
 
 def check_edit_fields(request):
@@ -799,7 +799,7 @@ def check_edit_fields(request):
             raise ValueError(f"{where} needs an object.")
         for key in item:
             if key not in allowed:
-                hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(allowed))}."
+                hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(set(allowed) - {'crop_paths'}))}."
                 raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
 
     check(request, EDIT_FIELDS, "timeline")
@@ -1882,6 +1882,14 @@ def normalize(tl: dict) -> dict:
             entry["lost"] = lost
             entry["anchor"] = anchor
         audio.append(entry)
+    if tl.get("crop_paths"):  # saved by render_timeline
+        from . import follow
+        for c in filter(follow.moves, video):
+            try:
+                if path := follow.known(tl["crop_paths"], c, (w, h)):
+                    c["crop_path"] = path
+            except (AttributeError, KeyError, TypeError):
+                raise ValueError("Leave crop_paths out. framx keeps them with a saved edit.") from None
     heard = {"video": video, "overlays": overlays, "audio": audio, "duration": duration}
     if has_voice(heard):  # without one, music keeps its own level
         for a, entry in zip(tl.get("audio") or [], audio):

@@ -3,6 +3,7 @@
 Apple Vision finds people, faces and what draws the eye in a few frames a second of the clip, on this Mac.
 The crop window then follows like a camera operator would: it holds still while the subject stays inside
 its middle, moves at a limited speed when the subject leaves it, and never jumps inside a shot."""
+from bisect import bisect_left, bisect_right
 import hashlib
 import json
 import tempfile
@@ -17,6 +18,7 @@ from .storage import write_json
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
 SPEED = 1.5      # the window moves at most this many of its own widths per second: fast enough for sport
+SLACK = 0.05     # s. A clip may run past its saved path by this much, where the window holds still
 
 
 def tool(cancel=None) -> str:
@@ -27,6 +29,30 @@ def tool(cancel=None) -> str:
 def own(c: dict) -> tuple | None:
     """A timeline clip's own filters with the speed and direction they run at, as subjects takes them; None without."""
     return (c["filters"], c["speed"], c["reverse"]) if c.get("filters") else None
+
+
+def moves(c: dict) -> bool:
+    """Whether a timeline clip is drawn through a crop that follows its subject."""
+    return c["kind"] == "clip" and c["fit"] == "crop" and c["focus"] == "follow"
+
+
+def seen_in(c: dict, size) -> dict:
+    """What a path was found in: the footage, the filters that change its picture, and the frame it was found for."""
+    st = Path(c["source"]).stat()
+    return {"footage": [st.st_size, st.st_mtime_ns], "own": json.loads(json.dumps(own(c))), "size": list(size)}
+
+
+def known(paths: list, c: dict, size) -> dict | None:
+    """The path that an edit keeps for a clip, so a new title or a trim leaves its framing alone. It holds for the stretch
+    it was found in and any part of it, in a frame of the same shape."""
+    mine, shape = seen_in(c, size), size[0] / size[1]
+
+    def holds(path):
+        early, late = c["in"] - path["in"], path["out"] - c["out"]
+        return (path["footage"] == mine["footage"] and path["own"] == mine["own"]
+                and abs(path["size"][0] / path["size"][1] - shape) < .005 * shape
+                and min(early, late) >= -SLACK and (not mine["own"] or max(early, late) <= SLACK))  # filters can count time
+    return min(filter(holds, paths), key=lambda path: path["out"] - path["in"], default=None)
 
 
 def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None,
@@ -166,6 +192,13 @@ def misses(video, start: float, end: float, keys: list[tuple[float, float]], win
         slack = window * 0.05
         out += span[0] < cam - window / 2 - slack or span[1] > cam + window / 2 + slack
     return out / seen if seen else 0.0
+
+
+def part(keys, start: float, end: float) -> list[tuple[float, float]]:
+    """The keyframes that decide a path from `start` to `end`, counted from `start`. The nearest one on each side stays, so
+    the lines between them do too."""
+    times = [t for t, _ in keys]
+    return [(t - start, x) for t, x in keys[max(0, bisect_right(times, start) - 1):bisect_left(times, end) + 1]]
 
 
 def simplify(keys: list[tuple[float, float]], tol=0.004) -> list[tuple[float, float]]:
