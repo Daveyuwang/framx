@@ -189,7 +189,7 @@ framx edit-video Labels.mp4 --video Swap.mp4 --add-text \
 
 Use `panels` in MCP with absolute paths. Choose two to four source clips and `sound`, the zero-based audio source or `null` for silence. Layout options are `columns`, `rows` and `grid` for four views. Each source fits completely inside its cell. Use a canvas matching the combined aspect ratio to avoid borders.
 
-In subsequent calls, the panel number means the current screen position, left to right then top to bottom. A label linked with `panel` moves and scales with that view. If you omit both colors in `add_text`, panel labels use white on a translucent dark background. Set `"background":"none"` to remove it. Omit it for a canvas title. To stack the two views, use `--video Labels.mp4 --panels '{"layout":"rows"}' --size 960x1080`. Compare `same_audio_packets` and inspect both label positions. Use `order` outside `panels` to reorder shots that play in sequence.
+In subsequent calls, the panel number means the current screen position, left to right then top to bottom. A label linked with `panel` moves and scales with that view. If you omit both colors in `add_text`, panel labels use white on a translucent dark background. Set `"background":"none"` to remove it. Omit it for a canvas title. To stack the two views, use `--video Labels.mp4 --panels '{"layout":"rows"}' --size 960x1080`. Add `--captions` to caption the view you hear. Compare `same_audio_packets` and inspect both label positions. Use `order` outside `panels` to reorder shots that play in sequence.
 
 ### Remove the black frame
 

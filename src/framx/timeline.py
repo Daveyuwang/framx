@@ -1820,12 +1820,8 @@ def normalize(tl: dict) -> dict:
             s_out, e_out, in_out = round(s, 3), round(e, 3), round(cut, 3)
         # A detached audio track can be the matching location sound of a
         # muted picture insert. Don't cut it to a beat or duck it as a song.
-        if ("role" not in a and pin is None and not loop and
-                any(o["kind"] == "media" and not o["still"] and o["mute"] and o["path"] == src["path"]
-                    and not o.get("loop") and abs(o["in"] - in_out) < .001
-                    and abs(o.get("speed", 1) - speed) < 1e-6
-                    and abs(o["start"] - s_out) < .001 and abs(o["end"] - e_out) < .001
-                    for o in overlays)):
+        if "role" not in a and pin is None and on_screen(
+                overlays, {"source": src["path"], "in": in_out, "start": s_out, "end": e_out, "speed": speed, "loop": loop}):
             role = "effect"
         under = num(a["under"], f"{what} under", 0, 60) if a.get("under") is not None else \
             UNDER if role == "music" and "gain" not in a and voices else None  # with no voices it keeps its own level
@@ -1870,6 +1866,14 @@ def normalize(tl: dict) -> dict:
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}
+
+
+def on_screen(overlays: list, a: dict) -> bool:
+    """Whether a track plays the sound of a picture that is on screen, muted, at the same time."""
+    return not a["loop"] and any(
+        o["kind"] == "media" and not o["still"] and o["mute"] and not o.get("loop") and o["path"] == a["source"]
+        and abs(o.get("speed", 1) - a["speed"]) < 1e-6 and all(abs(o[key] - a[key]) < .001 for key in ("in", "start", "end"))
+        for o in overlays)
 
 
 def by_word(n: dict) -> bool:

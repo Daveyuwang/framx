@@ -810,8 +810,9 @@ audio, in output seconds: {"source": file, "start": s, "in": s (where in the fil
 "snap" aligns cuts with beats or bars of the first music track, moving the preceding clip end up to half a beat.
 Running time rounds to frames without drift. Sound is sample-accurate. "loudness" sets LUFS (null preserves
 levels).
-Captions use indexed clips and voice tracks. Two rows of outlined white type with a soft shadow, active word
-yellow (Chinese and Japanese use PingFang without highlight). For 9:16 allow room for player text and buttons.
+Captions use the speech in clips and voice tracks, else a talk on screen in a split screen or an overlay. Two rows
+of outlined white type with a soft shadow, active word yellow (Chinese and Japanese use PingFang without highlight).
+For 9:16 allow room for player text and buttons.
 "caption_style" accepts "preset" (clean, bold-box, karaoke-highlight, word-pop or bilingual-stack), "keywords"
 (short phrases to mark instead of active words), "highlight" (colour or false), "color", "background" (box),
 "font" (installed family such as Arial Black, Arial, Helvetica Neue, Avenir Next, Futura, Georgia, PingFang SC

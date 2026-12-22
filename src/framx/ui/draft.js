@@ -218,7 +218,6 @@ export function deriveTimeline(st, draft) {
     ...line, index, rough: subtitleChanged(st, line),
     problem: subtitleProblem(line, total), end: Math.min(line.end, total),
   })).filter((line) => !line.removed).sort((a, b) => a.start - b.start);
-  const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact ? st.cues : [];
 
   const audio = draft.audio
     .map((a, draftAudioIndex) => ({ a, draftAudioIndex }))
@@ -253,6 +252,13 @@ export function deriveTimeline(st, draft) {
           a.start !== orig.start || a.end !== orig.end || a.in !== orig.in,
       };
     });
+
+  // The saved lines hold until the speech under them moves: a clip, narration, or a talk in a split screen.
+  const moved = (st.track_speech || []).some(({ kind, i }) => {
+    const was = st[kind][i], now = { audio, overlays }[kind].find((x) => x.i === i);
+    return !now || ["start", "end", "in"].some((key) => Math.abs((now[key] ?? 0) - (was[key] ?? 0)) > .0015);
+  });
+  const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact && !moved ? st.cues : [];
 
   // Per-clip A1 sound spans reflecting J-cut and L-cut overhangs.
   const nonCardSegs = segs.filter((s) => !s.card && s.draftIndex >= 0);

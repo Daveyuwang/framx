@@ -2,7 +2,7 @@
 
 ## Built-in captions
 
-- Captions come from the transcripts of indexed clips and `"role": "voice"` audio tracks, in the video's detected main language.
+- Captions come from the speech in clips and `"role": "voice"` audio tracks, in the video's detected main language. When neither says a word, they follow a talk that plays on screen, in a split screen or an overlay with its own sound.
 - Fix misheard words with `fix_words` before rendering so captions, transcript and search stay aligned.
 - For translated dialogue or written instructions, add `"subtitles": [{"start": s, "end": e, "text": "..."}]` in output seconds. Check that they still line up after a trim. They stay on screen with `captions: false` and are editable on the ST track.
 - The default check reads each supplied line on its middle frame and gives the time of any it cannot read. Inspect those frames. Verify wording and translations yourself, even when every line matches. Only a full check compares speech captions with the sound.

@@ -4,13 +4,15 @@ import io
 import json
 import subprocess
 import sys
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 from mcp import Client
 from PIL import Image
 
 from framx import delivery, headless, media, render, review, server, timeline
-from tests.helpers import IsolatedTestCase, make_video
+from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_video, sample_words
 
 
 class Panels(IsolatedTestCase):
@@ -121,3 +123,53 @@ class Panels(IsolatedTestCase):
         with self.assertRaisesRegex(ValueError, "size"):
             headless.edit_video(self.base, panels=self.spec, size=[1280,360], dry_run=True)
         self.assertFalse(self.base.exists())
+
+
+class TalkOnScreen(SessionTestCase):
+    """Someone talks in one part of the picture, beside their slides."""
+
+    def setUp(self):
+        super().setUp()
+        self.talk = make_video(self.root / "talk.mp4")
+        make_index(self.talk, sample_words())
+        self.slides = make_video(self.root / "slides.mp4", silent=True)
+        self.room = make_video(self.root / "room.mp4")
+        make_index(self.room, [{"w": "Cheers!", "s": .4, "e": .9}])
+
+    def captions(self, name):
+        return [text for *_, text in review.record(self.root / name)["cues"]]
+
+    def test_a_split_screen_gets_captions_from_the_agent_and_in_studio(self):
+        clips = [{"source": str(x), "in": 0, "out": 2.9} for x in (self.slides, self.talk)]
+        panels = {"clips": clips, "sound": 1, "layout": "rows"}
+        self.edit("split.mp4", panels=panels)
+        self.edit("later.mp4", video=str(self.root / "split.mp4"), captions=True)
+        self.edit("once.mp4", panels=panels, captions=True)
+        self.edit("swapped.mp4", video=str(self.root / "split.mp4"), panels={"order": [1, 0]}, captions=True)
+        for name in ("later.mp4", "once.mp4", "swapped.mp4"):
+            self.assertEqual(self.captions(name), ["Hello world.", "Build fast."], name)
+        page = self.page(self.root / "split.mp4")
+        self.assertEqual([page["cues"], page["track_speech"][0]["kind"], [w["w"] for w in page["track_speech"][0]["words"]]],
+                         [[], "audio", ["Hello", "world.", "Build", "fast."]])
+        self.studio(self.root / "split.mp4", settings={"captions": True, "size": page["size"]})
+        self.assertEqual(self.captions("split.mp4"), ["Hello world.", "Build fast."])
+
+    def test_a_speaker_in_the_corner_is_captioned_and_a_cutaway_under_narration_is_not(self):
+        corner = {"source": str(self.talk), "box": [.6, .6, .35, .35], "mute": False}
+        self.edit("corner.mp4", timeline={"video": [{"source": str(self.slides), "in": 0, "out": 3, "mute": True}],
+                                          "overlays": [corner], "captions": True})
+        self.assertEqual(self.captions("corner.mp4"), ["Hello world.", "Build fast."])
+        cutaway = {"source": str(self.room), "in": 0, "start": .5, "end": 2.5, "box": [0, 0, 1, 1]}
+        self.edit("cutaway.mp4", timeline={"video": [{"source": str(self.talk), "in": 0, "out": 3}], "captions": True,
+                                           "overlays": [cutaway], "audio": [{"source": str(self.room), "start": .5, "end": 2.5}]})
+        self.assertEqual(review.record(self.root / "cutaway.mp4")["timeline"]["audio"][0]["role"], "effect")
+        self.assertEqual(self.captions("cutaway.mp4"), ["Hello world.", "Build fast."])
+
+    def test_a_talk_is_heard_before_its_captions_are_drawn(self):
+        talk = {"source": str(self.talk)}
+        plan = {"video": [{"color": "#101010", "duration": 3}], "overlays": [{**talk, "box": [0, .5, 1, .5]}]}
+        with patch.object(headless, "_indexed", return_value=SimpleNamespace(words=[])) as heard:
+            for sound, count in (({}, 1), ({"role": "music"}, 0), ({"role": "voice"}, 1)):
+                heard.reset_mock()
+                headless._index_dialogue({**plan, "audio": [{**talk, **sound}]}, lambda *_: None, None)
+                self.assertEqual(heard.call_count, count, sound)

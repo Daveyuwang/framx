@@ -74,35 +74,39 @@ export function speechCues(st,d,tl) {
   const saved = tl.cues?.length && !Object.keys(d.fixes).length;
   if (saved && !animated) return tl.cues;
   const cues = [], words = [];
-  const groupWords = group => {
+  const add = group => {
     if (!group.length) return;
+    words.push(...group);
     cues.push([group[0].s,group.at(-1).e,joinWords(group.map(w=>w.w)),group]);
   };
-  if (st.caption_words?.length) {
-    words.push(...st.caption_words);
-    if (!saved) {
-      for (let i=0; i<words.length; i+=5) groupWords(words.slice(i,i+5));
-    }
-  } else for (const seg of tl.segs) {
-    const row = d.clips[seg.draftIndex];
-    if (!row || !said(row) || row.mute || row.reverse) continue;
-    const [origin] = clipSourceRange(st,row);
-    const time = v => seg.t + clamp((v-origin)/(row.speed || 1),0,seg.d);
+  // Lines of up to five words, each to the next pause or sentence end.
+  const addRun = run => {
     let group = [];
-    const emit = () => {
-      if (!group.length) return;
-      groupWords(group);
-      group = [];
-    };
-    for (const w of row.words) {
-      if (w.k<row.first || w.k>row.last) continue;
-      if (group.length && (group.length>=5 || w.s-group.at(-1).e>.35)) emit();
-      const word = {s:time(w.s),e:time(w.e),w:d.fixes[row.source+"|"+w.k]?.text ?? w.w};
-      words.push(word);
-      group.push(word);
-      if (/[.?!。！？]$/.test(w.w)) emit();
+    for (const w of run) {
+      if (group.length>=5 || group.length && w.s-group.at(-1).e>.35) { add(group); group = []; }
+      group.push(w);
+      if (/[.?!。！？]$/.test(w.w)) { add(group); group = []; }
     }
-    emit();
+    add(group);
+  };
+  if (st.caption_words?.length) {
+    for (let i=0; i<st.caption_words.length; i+=5) add(st.caption_words.slice(i,i+5));
+  } else {
+    for (const seg of tl.segs) {
+      const row = d.clips[seg.draftIndex];
+      if (!row || !said(row) || row.mute || row.reverse) continue;
+      const [origin] = clipSourceRange(st,row);
+      const time = v => seg.t + clamp((v-origin)/(row.speed || 1),0,seg.d);
+      addRun(row.words.filter(w=>w.k>=row.first && w.k<=row.last)
+        .map(w=>({s:time(w.s),e:time(w.e),w:d.fixes[row.source+"|"+w.k]?.text ?? w.w})));
+    }
+    for (const {kind,i,words:heard} of st.track_speech || []) { // narration, or a talk in a split screen, moves with its item
+      const was = st[kind][i], now = tl[kind].find(x=>x.i===i);
+      if (!now) continue;
+      const by = now.start-was.start-((now.in ?? 0)-(was.in ?? 0))/(now.speed || 1);
+      addRun(heard.map(w=>({...w,s:w.s+by,e:w.e+by})).filter(w=>w.s<now.end && w.e>now.start));
+    }
+    words.sort((a,b)=>a.s-b.s);
   }
   if (!saved) return cues;
   let i = 0;

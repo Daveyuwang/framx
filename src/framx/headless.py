@@ -147,19 +147,23 @@ def quote_ranges(idx, quotes):
 
 
 def _index_dialogue(request, report, cancel, any_track=False):
-    """Caption the underlying sound once per active source, even after a fresh chat. With `any_track`, listen to the
-    other tracks when no clip or narration speaks: a song, or a talk that plays beside its own picture."""
-    clips = (c for c in request["video"] if c.get("source") and not c.get("mute") and not c.get("reverse")
-             and c.get("at") is None)
-    voices = (a for a in request.get("audio") or [] if a.get("source") and a.get("role") == "voice" and not a.get("loop"))
-    others = (a for a in request.get("audio") or [] if a.get("source") and a.get("role") != "voice" and not a.get("pin") and not a.get("loop"))
+    """Caption the underlying sound once per active source, even after a fresh chat. When no clip or narration speaks,
+    listen to the pictures on screen, as in a split screen, and with `any_track` to a song (render.speech_of)."""
+    clips = [c for c in request["video"] if c.get("source") and not c.get("mute") and not c.get("reverse")
+             and c.get("at") is None]
+    tracks = [a for a in request.get("audio") or [] if a.get("source") and not a.get("loop")]
+    voices = [a for a in tracks if a.get("role") == "voice"]
+    layers = [o for o in request.get("overlays") or [] if o.get("source")]
+    file = lambda item: Path(item["source"]).expanduser().resolve()
 
-    def words(*tracks):
-        sources = (Path(item["source"]).expanduser().resolve() for track in tracks for item in track)
-        return [_indexed(source, True, report, cancel).words for source in dict.fromkeys(sources)
+    def words(*items):
+        return [_indexed(source, True, report, cancel).words for source in dict.fromkeys(map(file, items))
                 if media.probe(source, cancel=cancel)["audio"]]
-    if not any(words(clips, voices)) and any_track:
-        words(others)
+    if not any(words(*clips, *voices)):
+        shown = set(map(file, layers))
+        words(*(o for o in layers if o.get("mute") is False),
+              *(a for a in tracks if a not in voices and not a.get("pin")
+                and (any_track or a.get("role") != "music" and file(a) in shown)))
 
 
 def _saved_speech(record, quotes, report, cancel):
@@ -818,9 +822,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     arrange = panels is not None and (video is not None or base is not None)
     if panels is not None:
         from . import panels as split
-        if (flatten or captions or any(arg is not None for arg in (timeline, order, region, replace, layout, trim,
+        if (flatten or any(arg is not None for arg in (timeline, order, region, replace, layout, trim,
                 cuts, speed, retime_to, selection, quotes, remove, max_pause, music_bed))):
-            raise ValueError("Use panels alone or rearrange a saved split screen with video. Add text or change size together.")
+            raise ValueError("Use panels alone or rearrange a saved split screen with video. Add text or captions or change "
+                             "size together.")
         if not arrange:
             timeline = split.compose(panels, SIZES.get(size, size), fps, cancel)
             fps = None
@@ -1048,7 +1053,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     request = _append_layers(_replace_mix(request) if replacing_mix else request, overlays, audio)
     by_word = (request.get("subtitles") and not request.get("captions")
                and (request.get("caption_style") or {}).get("preset") in caption_presets.BY_WORD)
-    if by_word or captions and not request.get("caption_words") and (not request.get("captions") or audio):
+    if by_word or (captions or request.get("captions")) and not request.get("caption_words"):
         _index_dialogue(request, report, cancel, any_track=by_word)
     if add_text is not None:
         request = _with_text(request, add_text, auto_style=style_title,

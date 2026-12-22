@@ -1231,6 +1231,30 @@ test("layers snap only within tolerance, resize around the opposite corner and c
   assert.equal(disabled.size,.4);
 });
 
+test("a caption line in the draft holds up to five words, also late in a recording", () => {
+  const words = "so my main job is to be a crewman".split(" ").map((w, k) => ({ k, w, s: 10 + k * .3, e: 10.28 + k * .3 }));
+  const clip = { i: 0, kind: "clip", source: "/tmp/talk.mp4", in: 10, out: 13, words, first: 0, last: 8 };
+  const lines = speechCues({ clips: [clip] }, { set: { captions: true }, fixes: {}, clips: [clip] }, { segs: [{ t: 0, d: 3, draftIndex: 0 }] });
+  assert.deepEqual(lines.map(([s, , text]) => [s, text]), [[0, "so my main job is"], [1.5, "to be a crewman"]]);
+});
+
+test("captions in the draft follow narration that moves, starts later or goes", () => {
+  const voice = { i: 0, source: "/tmp/voice.wav", role: "voice", start: 1, end: 4, in: 0, speed: 1 };
+  const st = { ...sampleClip(), audio: [voice], cues: [[1.1, 1.9, "One day."], [2.5, 3.4, "It rained."]],
+    track_speech: [{ kind: "audio", i: 0, words: [["One", 1.1, 1.4], ["day.", 1.5, 1.9], ["It", 2.5, 2.7], ["rained.", 2.8, 3.4]]
+      .map(([w, s, e]) => ({ w, s, e })) }] };
+  st.clips.forEach((c) => Object.assign(c, { mute: true, words: [] }));
+  const lines = (change) => {
+    const d = createDraft(st);
+    Object.assign(d.audio[0], change);
+    return speechCues(st, d, deriveTimeline(st, d)).map(([s, e, text]) => [+s.toFixed(3), +e.toFixed(3), text]);
+  };
+  assert.deepEqual(lines({ gain: -3 }), st.cues);
+  assert.deepEqual(lines({ start: 1.5, end: 4.5 }), [[1.6, 2.4, "One day."], [3, 3.9, "It rained."]]);
+  assert.deepEqual(lines({ start: 2.2, in: 1.2 }), [[2.5, 3.4, "It rained."]]);
+  assert.deepEqual(lines({ removed: true }), []);
+});
+
 test("a rough speech group moves with its passage and reads the latest word fixes", () => {
   const st = sampleClip(), d = createDraft(st);
   d.fixes["/tmp/talk.mp4|1"] = {text:"there."};

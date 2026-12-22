@@ -164,7 +164,7 @@ export function createInspector(context, studio) {
     const scriptVisible = studio.shell.hasScriptPane();
     const selIdx = !scriptVisible ? selectedClipIndex(d) : null;
     const ownCaptions = st.caption_file?.captions > 0;
-    const timed = Boolean(st.caption_words?.length || speech || st.cues?.length);
+    const timed = Boolean(st.caption_words?.length || speech || st.track_speech?.length || st.cues?.length);
     const preset = set.caption_style?.preset || "";
     const captionChoice = () => h("label", { class:"row2" }, h("span",{},tx("inspector.captionStyleLabel")),
       h("select", {

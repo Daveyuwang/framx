@@ -38,6 +38,8 @@ with tempfile.TemporaryDirectory() as root:
     if not os.environ.get("FRAMX_TEST_TALK"):
         from framx import headless
         headless.edit_video(Path(root)/"Retimed.mp4",video=src,cuts=[[.14,6.13]],speed=.943846,check="media")
+        views=[{"source":str(src),"in":t,"out":t+4} for t in (6,0)]
+        headless.edit_video(Path(root)/"Split.mp4",panels={"clips":views,"sound":1},size="960x270",check="media")
     a=app.App()
     print(a.url()+"#/cut/"+item["id"])
     sys.stdin.read()
@@ -211,6 +213,27 @@ with tempfile.TemporaryDirectory() as root:
       await page.getByText(/Trim retimed clips using source times/).waitFor();
       await page.getByRole("tab",{name:"Source transcript"}).click();
       await page.getByRole("button",{name:/Listen to.*Meetings matter/}).first().waitFor();
+      // A talk in a split screen: turn captions on, see them on the live picture and in the export.
+      const split=home.clips.find(c=>c.name==="Split.mp4");
+      await page.goto(url.split("#")[0]+"#/clip/"+split.id);
+      await page.getByRole("tab",{name:"Inspector",exact:true}).click();
+      await settings.waitFor();
+      if (!await settings.evaluate(el=>el.open)) await settings.locator("summary").click();
+      await page.getByLabel("Burn in captions",{exact:true}).check();
+      const box=await ruler.boundingBox();
+      await ruler.click({position:{x:box.width*.4/4,y:6}});
+      await page.waitForFunction(()=>document.querySelector('[data-layer="cue"] .layer-content')?.textContent==="Hello.");
+      if (process.env.FRAMX_TEST_CAPTURE)
+        await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/split-captions.png"});
+      const burned=page.waitForResponse(r=>r.url().endsWith("/save"));
+      await button("Save and render").click();
+      assert.ok((await burned).ok());
+      let shown=[];
+      for (let k=0;k<60 && !shown.length;k++) {
+        await page.waitForTimeout(250);
+        shown=(await (await page.request.get(new URL("/api/clips/"+split.id,url).href)).json()).cues.map(c=>c[2]);
+      }
+      assert.equal(shown[0],"Hello.");
       const tutorial=home.videos.find(v=>v.name==="演示.mp4");
       await page.goto(url.split("#")[0]+"#/cut/"+tutorial.id);
       await button("Select by text").click();

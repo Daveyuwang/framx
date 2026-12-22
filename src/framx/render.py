@@ -1360,8 +1360,8 @@ def card_still(n: dict, index: int, dest: Path):
 
 def speech_of(n: dict, *, require_word_times: bool = False, any_track: bool = False) -> list:
     """The speech a timeline plays, in output order: clips with their sound on and voice tracks, each as
-    (name, index, in, out, output start, speed). Both are captioned and checked. With `any_track`, also the words of
-    songs and of other tracks that have an index."""
+    (name, index, in, out, output start, speed). Both are captioned and checked. When neither says a word, it is the
+    talk of a picture on screen, as in a split screen. With `any_track`, all of these count, and songs too."""
     spans, indexes = timeline.times(n), {}
     video = n["video"]
 
@@ -1385,16 +1385,25 @@ def speech_of(n: dict, *, require_word_times: bool = False, any_track: bool = Fa
         elif nxt and (jn := nxt.get("j_cut")):
             b = round(b - jn, 6)
         speech.append((f"video clip {i + 1}", idx, a, b, at, c["speed"]))
+    shown = []
     for k, a in enumerate(n["audio"], 1):
-        if a.get("lost") or not (any_track or a["role"] == "voice") or a["loop"] or not (idx := index(a["source"])):
+        voice = any_track or a["role"] == "voice"
+        if a.get("lost") or a["loop"] or not (voice or a["role"] == "effect" and timeline.on_screen(n["overlays"], a)) \
+                or not (idx := index(a["source"])):
             continue
         if idx.words and not timeline.keeps_audio_timing(a.get("filters")):
-            if require_word_times:
+            if require_word_times and voice:
                 raise ValueError(f"audio {k}: the voice filters cannot reuse indexed word times. Use start, in or speed "
                                  "to place speech, or apply the filters to a new audio file and index it.")
             continue  # inspecting an earlier render, possibly indexed only after encoding
         end = a["in"] + (a["end"] - a["start"]) * a["speed"]
-        speech.append((f"audio {k}", idx, a["in"], round(end, 6) if a.get("anchor") else round(end, 3), a["start"], a["speed"]))
+        (speech if voice else shown).append(
+            (f"audio {k}", idx, a["in"], round(end, 6) if a.get("anchor") else round(end, 3), a["start"], a["speed"]))
+    for k, o in enumerate(n["overlays"], 1):
+        if o["kind"] == "media" and not o["still"] and not o["mute"] and (idx := index(o["path"])):
+            shown.append((f"overlay {k}", idx, o["in"], round(o["in"] + o["end"] - o["start"], 3), o["start"], 1))
+    if any_track or not any(a <= w["s"] < b for _, idx, a, b, *_ in speech for w in idx.words):
+        speech += shown
     return sorted(speech, key=lambda x: x[4])
 
 
@@ -1491,6 +1500,17 @@ def played_words(n: dict, speech: list) -> list[tuple]:
     runs = played_through(speech, n)
     return sorted(((ws, we, w, runs[k][2]) for k, ws, we, w in edit.placed([(i.words, a, b, at, sp) for _, _, i, a, b, at, sp in runs])),
                   key=lambda x: x[0])
+
+
+def track_speech(n: dict) -> list[dict]:
+    """The words of narration and of pictures that talk on screen, in output seconds, each with the item it moves with."""
+    rows = []
+    for run in speech_of(n):
+        kind, k = run[0].rsplit(" ", 1)
+        if kind != "video clip" and (words := played_words(n, [run])):
+            rows.append({"kind": "overlays" if kind == "overlay" else kind, "i": int(k) - 1,
+                         "words": [{"w": w["w"], "s": round(s, 3), "e": round(e, 3)} for s, e, w, _ in words]})
+    return rows
 
 
 def written_words(n: dict, lines: list) -> list[list[dict]]:

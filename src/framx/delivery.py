@@ -307,8 +307,9 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         elif not dry_run and r["reused"] == "movie":
             result["notes"].append("Saved a byte-identical MP4 with its own editable timeline.")
         if request.get("captions") is True and not r["speech_captions"]:
-            raise ValueError("No captions were found for the selected speech. Check the transcript and range, or "
-                             "index unmuted timeline sources with speech before rendering.")
+            raise ValueError("No captions were found for the selected speech. They follow clips that play their own sound, "
+                             'audio tracks with "role": "voice" and pictures that talk on screen. Check the transcript, the '
+                             "range and the role.")
         if dry_run:
             layouts = [{"slot": i, "style": c["motion"]["style"], "rows": c["motion_rows"]}
                        for i, c in enumerate(n["video"]) if c.get("motion_rows")]

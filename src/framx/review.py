@@ -369,7 +369,8 @@ def state(out: str) -> dict:
             **({"title_style": {k: None if v == "none" else v for k, v in titles.items()}} if titles else {}),
             "subtitles": subtitles,
             **({"caption_words": n["caption_words"]} if n.get("caption_words") else {}),
-            "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
+            "cues": rec.get("cues") or [], "track_speech": render.track_speech(n),
+            "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
                          "size": h["size"], "clips": h["clips"], "outside": h.get("outside") or []}
                         for h in reversed(rec.get("history") or [])],
