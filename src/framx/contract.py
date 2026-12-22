@@ -17,7 +17,8 @@ CORE = frozenset({"prepare_edit", "edit_video", "deliver_versions", "diff_video"
 CHAT = CORE - {"export", "remember"}
 OPTIONAL = frozenset({"generate", "video_prompts", "self_review"})
 # Accepted by name, but not in the definitions every agent session loads. Agents edit as well or better without them.
-UNLISTED = {"edit_video": frozenset({"remove_silence", "stabilize", "look", "voice_clean"})}
+# A reply names `unsaved` when the user has changes to build on.
+UNLISTED = {"edit_video": frozenset({"remove_silence", "stabilize", "look", "voice_clean", "unsaved"})}
 COMMANDS = {"index_video": "index", "check_video": "check", "plan_cuts": "plan", "diff_video": "diff"}
 
 

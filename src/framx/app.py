@@ -127,7 +127,7 @@ def clips(*, with_checks=False, query=None, clip_id=None) -> list[dict]:
             continue
         if with_checks:
             report = checks.latest(path, str(stat.st_mtime_ns)) if stat.st_mtime_ns == rec.get("mtime") else None
-            row.update(issues=len(report["findings"]) if report else None, draft=drafts.edited(rec))
+            row.update(issues=len(report["findings"]) if report else None, draft=drafts.of(rec).get("time"))
         out.append(row)
     return sorted(out, key=lambda c: -c["time"])
 
@@ -907,7 +907,7 @@ def handler(app: App):
                 if sub == "draft" and post:
                     body = self.body()
                     app.sources.confirm(body.get("changes"))
-                    drafts.keep(review.record(c["output"]), body.get("start"), body.get("changes"))
+                    drafts.keep(review.record(c["output"]), body.get("start"), body.get("changes"), body.get("save"))
                     return self.send_json({"ok": True})
                 if sub == "save" and post:
                     body = self.body()

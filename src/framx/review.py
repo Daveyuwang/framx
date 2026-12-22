@@ -860,6 +860,33 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
     return tl
 
 
+def with_draft(rec: dict) -> dict:
+    """The saved edit with the changes the user has not saved in Studio, as **Save and render** would make it."""
+    kept = drafts.of(rec)
+    if not (save := kept.get("save")):
+        raise ValueError(f"framx has no unsaved changes to {Path(rec['output']).name} to build on.")
+    tl = _edited_timeline(rec, save, cache(edit.Index))
+    return {**rec, "request": tl, "timeline": timeline.normalize(tl), "fixes": save.get("fixes") or [],
+            "unsaved": _waiting(rec, kept)}
+
+
+def _waiting(rec, kept):
+    return {"video": rec["output"], "edited": time.strftime("%Y-%m-%d %H:%M", time.localtime(kept["time"]))}
+
+
+def unsaved(rec: dict) -> dict | None:
+    """What an agent needs to know about those changes before it builds on this movie."""
+    if not (kept := drafts.of(rec)):
+        return None
+    try:
+        draft = with_draft(rec)
+    except (LookupError, OSError, ValueError):
+        return _waiting(rec, kept)  # its footage moved
+    rows = timeline_diff.changes(rec, draft)
+    return {**draft["unsaved"], "edits": rows[:timeline_diff.SHOWN], "total_edits": len(rows),
+            **({"corrected_words": len(draft["fixes"])} if draft["fixes"] else {})}
+
+
 def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> dict:
     with lock:
         rec = _current_render(out, body)
@@ -886,7 +913,7 @@ def _validate_fixes(body: dict, index):
         int(f["k"])
 
 
-def apply_fixes(body: dict, index) -> list:
+def apply_fixes(body: dict, index=edit.Index) -> list:
     fixes = []
     for f in body.get("fixes") or []:
         idx, k, text = index(f["source"]), int(f["k"]), " ".join(str(f["text"]).split())

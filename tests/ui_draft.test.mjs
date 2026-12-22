@@ -1337,6 +1337,7 @@ test("The keeper stores each change once, says so once when framx stops, and tri
   await keeper.flush();
   assert.equal(sent.length, 1);
   assert.deepEqual([sent[0].path, sent[0].start, sent[0].keepalive], ["/api/clips/c/draft", "a1", true]);
+  assert.deepEqual(sent[0].save, JSON.parse(JSON.stringify(buildSaveBody(st, session.hist.present)))); // for an agent
   running = false;
   for (const gain of [-7, -8]) {
     change(gain);

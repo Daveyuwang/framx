@@ -4,7 +4,7 @@ import urllib.error
 from pathlib import Path
 
 from framx import app, render
-from tests.helpers import SessionTestCase, make_video
+from tests.helpers import SessionTestCase, make_index, make_video, sample_words
 
 
 class TestDrafts(SessionTestCase):
@@ -16,8 +16,8 @@ class TestDrafts(SessionTestCase):
         self.trip = self.edit("Trip.mp4", timeline=self.timeline)[0]["output"]
         self.changes = {"clips": [{"i": 0, "set": {"out": 1.2}}, {"i": 1, "set": {}}], "overlays": [], "audio": []}
 
-    def keep(self, state, changes):
-        return self.page(self.trip, "/draft", {"start": state["timeline_id"], "changes": changes})
+    def keep(self, state, changes, **save):
+        return self.page(self.trip, "/draft", {"start": state["timeline_id"], "changes": changes, **save})
 
     def open(self, movie):
         self.app.clip_url(movie)
@@ -60,6 +60,52 @@ class TestDrafts(SessionTestCase):
         self.assertEqual(asks(), [True] * 3)
         self.keep(first, None)
         self.assertEqual(asks(), [False] * 3)
+
+    def test_an_agent_builds_on_them_without_a_save(self):
+        now = self.page(self.trip)
+        settings = {**{k: now["settings"][k] for k in ("fit", "focus", "captions", "length", "caption_style")}, "size": "source"}
+        self.keep(now, self.changes, save={
+            "clips": [{"i": 0, "in": 0, "out": 1.2}, {"i": 1}], "audio": [], "settings": settings, "fixes": [], "note": "",
+            "overlays": [{"i": 0, "text": "Morning", "start": 0, "end": 2, "position": "center"}]})
+        seen, text = self.agent("prepare_edit", video=self.trip, pictures=False)
+        self.assertEqual(seen["unsaved"]["total_edits"], 2)
+        self.assertRegex(text, r"(?s)unsaved changes to Trip\.mp4 .*\n2 changes\..*Morning.*call edit_video on this movie with unsaved=true\..*ask the user")
+
+        credit = {"text": "By Lin", "position": "bottom-right", "end": 1}
+        plain, text = self.edit("Plain.mp4", video=self.trip, add_text=credit)
+        self.assertRegex(text, r"(?s)This edit leaves them out.*Morning.*unsaved=true")
+        both, text = self.edit("Both.mp4", video=self.trip, add_text=credit, unsaved=True)
+        self.assertIn("Includes the changes the user has not saved in Studio", text)
+        self.assertEqual(both["total_edits"], 3)
+        self.assertEqual([round(x["duration"], 2) for x in (plain, both)], [4, 3.2])
+        titles = lambda movie: [o["text"] for o in self.page(movie)["overlays"]]
+        self.assertEqual([titles(self.root / name) for name in ("Plain.mp4", "Both.mp4")], [["Day one", "By Lin"], ["Morning", "By Lin"]])
+        self.assertEqual(self.page(self.trip)["draft"]["changes"], self.changes)  # still there, in case the user goes on
+        shorter = self.edit("Short.mp4", video=self.trip, trim=[.5, 0], unsaved=True, dry_run=True)[0]
+        self.assertAlmostEqual(shorter["duration"], 2.7, 2)
+
+        self.keep(now, None)
+        for refused, why in (({"video": self.trip}, "no unsaved changes to Trip.mp4 to build on"),
+                             ({"video": self.shots[0]}, "Give the saved movie as video"),
+                             ({"video": self.trip, "selection": {"transcript": "a", "sentences": [1, 1]}}, "Sentence numbers.*use quotes")):
+            with self.assertRaisesRegex(AssertionError, why):
+                self.edit("No.mp4", **refused, unsaved=True)
+
+    def test_words_corrected_there_reach_the_captions_an_agent_exports(self):
+        talk = make_video(self.media_dir / "talk.mp4", duration=6, size="320x180")
+        make_index(talk, sample_words())
+        self.trip = self.edit("Talk.mp4", video=str(talk), cuts=[[0, 3]], captions=True)[0]["output"]
+        now = self.page(self.trip)
+        word = now["clips"][0]["words"][0]
+        settings = {**{k: now["settings"][k] for k in ("fit", "focus", "captions", "length", "caption_style")}, "size": "source"}
+        self.keep(now, {"clips": [{"i": 0, "set": {}}], "overlays": [], "audio": []}, save={
+            "clips": [{"i": 0}], "audio": [], "overlays": [], "settings": settings, "note": "",
+            "fixes": [{"source": str(talk), "k": word["k"], "text": "Howdy"}]})
+        self.assertIn("1 corrected word in the transcript.", self.agent("prepare_edit", video=self.trip, pictures=False)[1])
+        said = lambda name, **options: self.edit(name, video=self.trip, trim=[0, .2], **options)[0]["output"]
+        captions = lambda movie: " ".join(cue[2] for cue in self.page(movie)["cues"])
+        self.assertNotIn("Howdy", captions(said("Plain.mp4")))
+        self.assertIn("Howdy", captions(said("Both.mp4", unsaved=True)))
 
     def test_a_renamed_movie_takes_them_along_and_a_copy_does_not(self):
         self.keep(self.page(self.trip), self.changes)

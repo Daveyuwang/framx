@@ -10,7 +10,7 @@ import re
 import unicodedata
 import wave
 
-from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
+from . import (checks, delivery, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
                render, review, saved_comparison, timeline, timeline_diff)
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
@@ -362,7 +362,7 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
             result["revision"] = pair
         if not offset and (changed := hand_edits.made(rec)):
             result["hand_edits"] = changed
-        if not offset and (unsaved := drafts.note(rec)):
+        if not offset and (unsaved := review.unsaved(rec)):
             result["unsaved"] = unsaved
         if marks is not None:
             result["marks"] = frame_notes.resolve(marks, rec)
@@ -738,7 +738,7 @@ def _with_text(request, text, *, auto_style=True, look=None):
 
 def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=None, quotes=None, selection=None,
                remove=None, remove_silence=None, voice_clean=None, timeline=None, panels=None, base=None, version=None,
-               replace=None, replace_text=None, add_text=None, overlays=None, audio=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
+               unsaved=False, replace=None, replace_text=None, add_text=None, overlays=None, audio=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
                size=None, fit=None, purpose=None, direction=None, mute=False, loudness=None, codec=None,
                stabilize=None, look=None,
                max_duration=None, max_bytes=None, speed=None, retime_to=None, fps=None, dry_run=False, check="auto", sidecars="all",
@@ -930,6 +930,11 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if region is not None or sum(x is not None for x in (quotes, selection, cuts, remove)) > 1:
             raise ValueError("Choose one of quotes, cuts, selection or remove. Set region separately on a saved movie.")
         recutting, source_only = True, False
+    if unsaved and (timeline is not None or silence or selection is not None or isinstance(remove, dict)
+                    or not base and (not saved or source_only)):
+        raise ValueError("unsaved=true continues what the user changed in Studio. Give the saved movie as video, without a complete "
+                         "timeline. Sentence numbers, remove_silence, region and flatten work on the exported file instead. "
+                         "To choose speech, use quotes.")
     # A fresh chat often knows only the movie's filename. Prefer its original
     # sources whenever every independent track can be carried forward safely.
     if saved and not source_only:
@@ -937,22 +942,23 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             record = _saved(src, version)
             verified_guard = revision_guard(src, record)
             verified_guard()
+            opened = review.with_draft(record) if unsaved else record
         except (OSError, LookupError, ValueError) as exc:
-            if saved_speech:
+            if saved_speech or unsaved:
                 raise
             fallback = f"Using the delivered file as footage because the saved edit cannot be replayed. {exc}"
         else:
             if saved_speech:
-                _speech_playback(playback, record, src, quotes, selection, max_pause, report, cancel)
+                _speech_playback(playback, opened, src, quotes, selection, max_pause, report, cancel)
             try:
                 if recutting:
-                    request, removed, factor = recut.apply(record, **playback)
-                    if codec == "copy" and (first := recut.one_range(record["timeline"], **playback)) is not None:
+                    request, removed, factor = recut.apply(opened, **playback)
+                    if codec == "copy" and not unsaved and (first := recut.one_range(record["timeline"], **playback)) is not None:
                         trimmed = first, deepcopy(request)
                 else:
-                    request = deepcopy(record["request"])
+                    request = deepcopy(opened["request"])
             except recut.ComplexEdit as exc:
-                if saved_speech:
+                if saved_speech or unsaved:
                     raise
                 fallback = f"Using the delivered file as footage. {exc}"
             else:
@@ -974,10 +980,11 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Choose a complete timeline or replace paths.")
         rec = _saved(src, version)
         previous = (src, rec)
+        opened = review.with_draft(rec) if unsaved else rec
         if recutting:
-            request, removed, factor = recut.apply(rec, **playback)
+            request, removed, factor = recut.apply(opened, **playback)
         else:
-            request = timeline if timeline is not None else _patched(rec["request"], replace or {})
+            request = timeline if timeline is not None else _patched(opened["request"], replace or {})
         if replace and any(isinstance(v, (list, dict)) for v in replace.values()):
             request = _canonical_layers(request)
             _timeline_input(request)
@@ -1061,7 +1068,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     # The source for a revision is the movie the caller supplied. Its first
     # underlying camera clip can have an entirely different size or orientation.
     if previous and size == "source" and timeline is None:
-        size = "%dx%d" % tuple(previous[1]["timeline"]["size"])
+        size = "%dx%d" % tuple(opened["timeline"]["size"])
     fps = _output_rate(fps, request, info, previous, speed if video else None, max_bytes, direction=direction)
     kept_level = None
     if (loudness is False and previous and timeline is None and not replacing_mix
@@ -1084,7 +1091,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         from . import framing
         if not size or not isinstance(size, str):
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
-        original = previous[1]["timeline"]["size"] if previous and timeline is None and caption_style is None else None
+        original = opened["timeline"]["size"] if previous and timeline is None and caption_style is None else None
         request = framing.adapt(request, SIZES.get(size, size), fit or "auto", layout, source_size=original, cancel=cancel)
     elif video and not previous and size and fit == "auto":
         from . import auto_frame
@@ -1131,6 +1138,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if dry_run:
             sheets.append(render.draft_sheet(clock, captioned, frames, report, cancel))
 
+    if unsaved and not dry_run:
+        review.apply_fixes(opened)
     result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
                                   on_plan=sample_plan if preview_times is not None else None,
                                   source_mix=source_mix, excerpt=excerpt, require_subtitles=subtitles is not None,
@@ -1182,8 +1191,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         result["notes"].append(fallback)
     elif not previous:
         result["notes"] += origin.notes([clip.get("source") for clip in request["video"]], flatten, cancel)
-    if previous and (unsaved := drafts.note(previous[1])):
-        result["notes"].append(unsaved)
+    if unsaved:
+        result["unsaved"] = {**opened["unsaved"], "included": True}
+    elif previous and (waiting := review.unsaved(previous[1])):
+        result["unsaved"] = waiting
     if previous and previous[1].get("renamed"):
         result["renamed"] = True
         result["notes"].append(f"This file is an exact copy of {previous[1]['renamed']}. Continued its saved edit.")
@@ -1268,6 +1279,18 @@ def _change_list(result, noun="change", whence=""):
     return "\n".join([f"{count or 'No'} {noun}{'' if count == 1 else 's'}{whence}{more}.", *timeline_diff.as_text(rows)])
 
 
+def _unsaved_text(found, missing, mcp):
+    """Changes the user made in Studio and has not saved, and how to build on them."""
+    if found.get("included"):
+        return f"Includes the changes the user has not saved in Studio, last edited {found['edited']}."
+    words = found.get("corrected_words")
+    listed = [_change_list(found)] if "edits" in found else []
+    return "\n".join([f"The user has unsaved changes to {Path(found['video']).name} in Studio, last edited {found['edited']}. {missing}.",
+                      *listed, *([f"{words} corrected word{'' if words == 1 else 's'} in the transcript."] if words else []),
+                      f"If they belong in this edit, call edit_video on this movie with {'unsaved=true' if mcp else '--unsaved'}. "
+                      "Times and shot numbers then count in the changed cut. If you are not sure, ask the user."])
+
+
 def summary(result, *, mcp=False):
     """Readable in the shell and by clients that ignore structured MCP content."""
     if result.get("audio_only"):
@@ -1285,8 +1308,8 @@ def summary(result, *, mcp=False):
             lines.append(result["origin"])
         if saved := result.get("hand_edits"):
             lines.append(f"The user changed this movie in Studio, {_change_list(saved)}")
-        if result.get("unsaved"):
-            lines.append(result["unsaved"])
+        if waiting := result.get("unsaved"):
+            lines.append(_unsaved_text(waiting, "The saved movie does not have them", mcp))
         if edit := result.get("editable"):
             lines.append(_next_edit(result) if mcp else _reopen_text(edit))
         if token := result.get("transcript"):
@@ -1343,6 +1366,8 @@ def summary(result, *, mcp=False):
         if lost := result.get("hand_edits"):
             lines.append(f"The user changed {Path(lost['video']).name} in Studio. This edit undoes {_change_list(lost)}\n"
                          f"To keep them, pass {lost['video']} as video and make only the new change.")
+        if waiting := result.get("unsaved"):
+            lines.append(_unsaved_text(waiting, "This edit leaves them out", mcp))
         if again := result.get("repeated"):
             lines.append(feedback.repeated_text(again, "Another video was changed to this after its first version too. "
                                                 "If the user asked for it here,"))

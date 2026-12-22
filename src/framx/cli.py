@@ -118,6 +118,7 @@ def _edit_commands(sub):
     edit_group.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
     edit_group.add_argument("--music-bed", **_option("music_bed"), help="continuous source music under cuts")
     edit_group.add_argument("--flatten", action="store_true", help="discard tracks on purpose. Omit for compression or resizing")
+    edit_group.add_argument("--unsaved", action="store_true", help="start from what the user changed in Studio and has not saved")
 
     project = make.add_argument_group("Build or revise a timeline")
     project.add_argument("--timeline", metavar="JSON", help="complete timeline")
@@ -212,7 +213,7 @@ def _edit_command(a):
                                      remove_silence=settings if a.trim_silence else None, voice_clean=a.voice_clean,
                                      max_pause=a.max_pause, captions=a.captions, subtitles=_argument(a.subtitles, "subtitles"),
                                      caption_style=_argument(a.caption_style, "caption-style"),
-                                     sidecars=a.sidecars, size=a.size, flatten=a.flatten,
+                                     sidecars=a.sidecars, size=a.size, flatten=a.flatten, unsaved=a.unsaved,
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
                                      direction=a.direction, mute=a.mute, loudness=a.loudness, codec=a.codec,
                                      stabilize=a.stabilize, look={"lut": a.lut} if a.lut is not None else _argument(a.look, "look"),

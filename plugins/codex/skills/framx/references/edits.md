@@ -6,7 +6,7 @@ Both edit and multi-size delivery take `preview_times=[0,2]` for up to six outpu
 
 ## One source or a previous MP4
 
-Pass it as `video`. A saved file reopens its tracks, including what the user has changed in the app. Use it for every follow-up instead of writing the timeline out again. Options below are alternatives.
+Pass it as `video`. A saved file reopens its tracks, including what the user has changed in the app. If the reply lists changes the user has not saved yet, add `unsaved=true` to build on them. Use it for every follow-up instead of writing the timeline out again. Options below are alternatives.
 
 | Task | Arguments |
 | --- | --- |

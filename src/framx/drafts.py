@@ -17,8 +17,9 @@ def _folder(rec: dict) -> Path:
     return edit.cache_dir() / "drafts" / render.record_path(rec["output"]).stem
 
 
-def keep(rec: dict, start: str, changes: dict | None):
-    """Store the changes made to the version `start`, or drop them (None). Drafts of versions framx no longer has go too."""
+def keep(rec: dict, start: str, changes: dict | None, save: dict | None = None):
+    """Store the changes made to the version `start`, or drop them (None). `save` is what the page would send to save
+    them, for an agent that builds on them (review.with_draft). Drafts of versions framx no longer has go too."""
     saves = {timeline_id(save) for save in (*(rec.get("history") or []), rec)}
     if start not in saves:
         raise LookupError("framx no longer has the version these changes started from.")
@@ -27,7 +28,7 @@ def keep(rec: dict, start: str, changes: dict | None):
         if changes is None:
             (folder / f"{start}.json").unlink(missing_ok=True)
         else:
-            feedback._write(folder / f"{start}.json", {"time": time.time(), "changes": changes})
+            feedback._write(folder / f"{start}.json", {"time": time.time(), "changes": changes, "save": save})
         for old in folder.glob("*.json"):
             if old.stem not in saves:
                 old.unlink()
@@ -43,17 +44,17 @@ def attach(state: dict, rec: dict) -> dict:
     stored = _stored(rec)
     state["timeline_id"] = timeline_id(rec)
     state["draft"] = stored.pop(state["timeline_id"], None)
+    if state["draft"]:
+        state["draft"].pop("save", None)
     for row, save in zip(state["history"], reversed(rec.get("history") or [])):
         if stored and (kept := stored.pop(timeline_id(save), None)):
             row["draft"] = kept["time"]
     return state
 
 
-def edited(rec: dict) -> float | None:
-    """When the user last changed this version without saving it."""
-    if not _folder(rec).is_dir():
-        return None
-    return (_stored(rec).get(timeline_id(rec)) or {}).get("time")
+def of(rec: dict) -> dict:
+    """The changes to this version that are not saved: when the user made the last one, and what a save would send."""
+    return _stored(rec).get(timeline_id(rec)) or {} if _folder(rec).is_dir() else {}
 
 
 def follow(old: str, rec: dict):
@@ -61,11 +62,3 @@ def follow(old: str, rec: dict):
     folder = _folder({"output": old})
     if folder.is_dir() and not Path(old).exists() and not _folder(rec).exists():
         folder.rename(_folder(rec))
-
-
-def note(rec: dict) -> str | None:
-    """What an agent needs to know before it builds on this version."""
-    if at := edited(rec):
-        return (f"The user has unsaved changes to {Path(rec['output']).name} in Studio, last edited "
-                f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(at))}. They are not in the saved movie. To build on them, ask the "
-                "user to choose Save and render first.")

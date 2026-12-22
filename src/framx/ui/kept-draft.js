@@ -1,6 +1,6 @@
 // Unsaved changes are stored with the project as the user works, so closing the page, or the agent session that
 // serves it, loses none. Only what differs from the saved version is stored.
-import { createDraft, createHistory, deriveTimeline, isDirty, pushHistory } from "./draft.js";
+import { buildSaveBody, createDraft, createHistory, deriveTimeline, isDirty, pushHistory } from "./draft.js";
 
 const TRACKS = ["clips", "audio", "overlays", "subtitles"];
 const SMALL = 20_000; // characters. A browser finishes sending up to 64 KB after the page has closed.
@@ -43,8 +43,9 @@ export function openHistory(st) {
 export function createKeeper({ server, session }, onFail) {
   let timer = 0, sent = "", stored = "", failed = false, last = Promise.resolve(true);
 
-  const text = () => JSON.stringify({ start: server.clip.timeline_id,
-    changes: isDirty(server.clip, session.hist.present) ? packDraft(server.clip, session.hist.present) : null });
+  // `save` lets an agent build on the changes without the page.
+  const text = () => JSON.stringify({ start: server.clip.timeline_id, ...(isDirty(server.clip, session.hist.present) ?
+    { changes: packDraft(server.clip, session.hist.present), save: buildSaveBody(server.clip, session.hist.present) } : { changes: null }) });
 
   // Open the version just loaded. True when it came with unsaved changes.
   function open() {

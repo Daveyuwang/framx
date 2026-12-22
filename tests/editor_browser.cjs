@@ -8,7 +8,7 @@ const fixture = spawn("python", ["-u", "-c", `
 import json, os, sys, tempfile
 from pathlib import Path
 from unittest.mock import patch
-from framx import app, render, runs
+from framx import app, headless, render, review, runs
 from tests.helpers import make_video
 with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", return_value=[]):
     os.environ.update(FRAMX_CACHE=folder+"/cache", FRAMX_DATA=folder+"/data", FRAMX_NO_BROWSER="1")
@@ -33,6 +33,11 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     print(json.dumps([a.clip_url(out), a.url("/run/"+pair.id), a.clip_url(paths[0])]))
     sys.stdin.readline()
     pair.finish_turn("done", True, "Ready")
+    sys.stdin.readline()
+    told = headless.prepare_edit(out)["unsaved"]
+    headless.edit_video(Path(folder)/"next.mp4", video=out, unsaved=True, add_text={"text":"Next", "end":1}, check="media")
+    made = review.record(Path(folder)/"next.mp4")["timeline"]
+    print(json.dumps([told["total_edits"], [c["in"] for c in made["video"]], [o["text"] for o in made["overlays"]]]))
     sys.stdin.readline()
     render.render_timeline(dict(size="640x360", fps=24, captions=False,
         video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)], overlays=[{"text":"Ready", "end":2}]), out)
@@ -241,6 +246,11 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     assert.equal(await page.locator("button.clip.v").count(), 2);
     await page.goto(root + "#/");
     await page.locator(".tile", { hasText: "cut" }).getByText("Unsaved changes").waitFor();
+
+    // An agent asked for the next change starts from the unsaved cut.
+    fixture.stdin.write("continue\n");
+    const [agent] = await once(fixture.stdout, "data");
+    assert.deepEqual(JSON.parse(agent.toString()), [1, [0, 4], ["Next"]]);
 
     // An agent renders over the clip. Its version opens, and the changes wait on the one they were made to.
     fixture.stdin.write("render\n");

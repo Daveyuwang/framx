@@ -279,6 +279,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      timeline: Annotated[dict | None, Field(description='Complete timeline. {"size":"1280x720","video":[{"source":"/a.mov","in":2,"out":5},{"title":["Next"],"duration":2,"motion":{"style":"orbit"}}]}. Styles include marquee, ripple, stack and wave (sync="mix" with timeline.audio).')] = None,
                      panels: Annotated[dict | None, Field(description='Split screen instead of timeline. {"clips":[{"source":"/a.mov","in":0,"out":3},{"source":"/b.mov","in":2,"out":5}],"layout":"columns","sound":1}. Also rows or four in a grid. Use sound=null for silent. On video: {"order":[1,0]} swaps panels. add_text accepts panel (0-based).')] = None,
                      base: str | None = None, version: str | None = None,
+                     unsaved: Annotated[StrictBool, Field(description="Build on what the user changed in Studio and has not saved.")] = False,
                      flatten: Annotated[bool, Field(description="Discard editable tracks and re-encode the baked file. Leave false to preserve unchanged sound, shots and subtitles.")] = False,
                      layout: Annotated[dict | None, Field(description='Per-shot framing for a new size. E.g. fit="auto" with {"video":{"0":{"focus":[0.7,0.5]}}} fills a detail shot and fits the rest. Indices start at 0.')] = None,
                      music_bed: Annotated[contract.MusicBed | None, Field(description="For a music-only video, play its original music continuously across picture cuts. Keep the start or end of the song and fade the cut edge.")] = None,
@@ -310,7 +311,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
         direction=direction, mute=mute, loudness=loudness, codec=codec, preview_times=preview_times,
         max_pause=max_pause, selection=selection, remove=remove, remove_silence=remove_silence, voice_clean=voice_clean,
         add_text=add_text, music_bed=music_bed, caption_style=caption_style, stabilize=stabilize, look=look,
-        layout=layout, flatten=flatten, base=base, version=version, replace=replace, replace_text=replace_text,
+        layout=layout, flatten=flatten, base=base, version=version, unsaved=unsaved, replace=replace, replace_text=replace_text,
         rules=rules, timeline=timeline, panels=panels, overlays=overlays, audio=audio,
         captions=captions, subtitles=subtitles, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
         report=progress(ctx), cancel=current_cancel()))
