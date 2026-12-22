@@ -105,6 +105,9 @@ export function h(tag, props, ...kids) {
   return n;
 }
 
+// Short facts in a row, set apart by the .facts gap. The plain space keeps them apart when copied or read aloud.
+export const facts = (items) => items.filter(Boolean).flatMap((item, i) => [i ? " " : "", h("span", {}, item)]);
+
 const ruler = document.createElement("canvas").getContext("2d");
 export function caption(text, room) {
   ruler.font = '500 10px "Inter", sans-serif';

@@ -19,7 +19,7 @@
       aria-labelledby="{{ slug }}-title" aria-describedby="{{ slug }}-request"
       poster="{{ prefix }}examples/{{ slug }}.jpg" src="{{ prefix }}examples/{{ slug }}.mp4"></video>
     <figcaption>
-      <h3 id="{{ slug }}-title">{{ title }} <span>{{ duration }} {{ tr('s','秒') }}{% if slug == 'dawn' %} · {{ tr('silent preview','静音预览') }}{% endif %}</span></h3>
+      <h3 id="{{ slug }}-title">{{ title }} <span>{{ duration }} {{ tr('s','秒') }}{% if slug == 'dawn' %}{{ tr(', silent preview','，静音预览') }}{% endif %}</span></h3>
       <p id="{{ slug }}-request">{{ request }}</p>
       {% if slug == 'afterglow' %}
       <a href="{{ prefix }}examples/drift.mp4">{{ tr("Watch the revision with “Drift” and the same music","看改成「Drift」的版本，配乐不变") }}</a>

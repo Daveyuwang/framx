@@ -54,7 +54,7 @@ async function workflow(browser,width,colorScheme,zh) {
   assert.ok(await ticks.evaluateAll(labels=>labels.length>1 && labels.every(label=>
     label.offsetTop + label.offsetHeight <= label.parentElement.clientHeight)), "Time and unit stay on one line");
   const format = page.locator('[data-sec="format"] .sec-value');
-  assert.ok((await format.textContent()).includes(zh ? "跟随 · 留边" : "Follow · bars"));
+  assert.ok((await format.textContent()).includes(zh ? "跟随, 留边" : "Follow, bars"));
   const capture=async name=>{
     if(process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+
       "/"+name+"-"+width+"-"+colorScheme+(zh?"-zh":"")+".png",fullPage:true});

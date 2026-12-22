@@ -56,7 +56,7 @@ export function createInspector(context, studio) {
     const follows = set.fit === "crop" && set.focus === "follow";
     const widened = follows && set.size === st.size && d.clips.some(c =>
       !c.removed && !c.camera && !c.own_fit && !c.own_focus && widenedFollow(c.tracking));
-    const crop = follows ? tx("ui.follow") + (widened ? " · " + tx("format.bars") : "") : tx("format.cropped");
+    const crop = follows ? tx("ui.follow") + (widened ? ", " + tx("format.bars") : "") : tx("format.cropped");
     const fill = { crop, pad: tx("format.bars"), blur: tx("format.blurred"), auto: tx("format.automatic") }[set.fit];
     const tracks = d.audio.filter((a) => !a.removed);
     const over = d.overlays.filter((o) => !o.removed);

@@ -1,6 +1,6 @@
 // Direct timeline editing. Transient feedback belongs to the pointer, edits to the shared history.
 import { tx } from "./i18n.js";
-import { h, icon, toast } from "./api.js";
+import { facts, h, icon, toast } from "./api.js";
 import { parseFps, said } from "./draft.js";
 import { applyDrag, dragResult, editTarget, splitAt } from "./timeline-edit.js";
 
@@ -36,7 +36,7 @@ export function createTimelineTools(context, studio) {
   const scaleLabel = h("span", { class: "num" }, "1×");
   const tools = h("div", { class: "tl-tools", role: "group", "aria-label": tx("timeline.timelineEditing"), hidden: true },
     split, magnet, hint, h("div", { class:"tl-zoom" }, scaleLabel, slider, fit));
-  const tip = h("output", { class: "trim-tip num", hidden: true });
+  const tip = h("output", { class: "trim-tip num facts", hidden: true });
   const guide = h("div", { class: "trim-guide", "aria-hidden": "true", hidden: true });
   el.timeline.insertBefore(tools, tlBody);
   shell.append(tip);
@@ -191,7 +191,7 @@ export function createTimelineTools(context, studio) {
     const word = said(d.target.row) && d.target.edge !== "move";
     const where = to != null ? tx("timeline.clip") + (to + 1) : d.target.kind !== "clips" ? timeLabel(start) :
       word ? tx("timeline.wordBoundary") : tx("timeline.duration");
-    tip.textContent = where + " · " + timeLabel(end - start);
+    tip.replaceChildren(...facts([where, timeLabel(end - start)]));
     tip.hidden = false;
     tip.style.left = Math.max(8, Math.min(innerWidth-tip.offsetWidth-8, e.clientX-tip.offsetWidth/2)) + "px";
     tip.style.top = Math.max(8, d.button.getBoundingClientRect().top-tip.offsetHeight-6) + "px";

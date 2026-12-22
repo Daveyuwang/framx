@@ -42,6 +42,7 @@ async function flow(browser, width, scheme, zh) {
     await page.goto(raw.toString().trim());
     const options = page.locator(".brief-options");
     const summary = options.locator("summary");
+    const facts = summary.locator(".run-summary");
     const button = (name,cn) => page.getByRole("button", {name:zh&&cn?cn:name, exact:true});
     const action = async target => touch ? target.tap() : target.click();
     const submit = button("Make the clip","制作短片");
@@ -62,7 +63,7 @@ async function flow(browser, width, scheme, zh) {
     await text.fill(want);
     taps.push("describe");
     await page.waitForFunction(()=>document.querySelector(".chosen-file img")?.naturalWidth > 0);
-    assert.match(await summary.innerText(), zh?/12 秒 · 1 条短片 · 原片 · Codex · 审片关闭/:/12 s · 1 clip · Source · Codex · Review off/);
+    assert.equal(await facts.textContent(), zh?"12 秒 1 条短片 原片 Codex 审片关闭 语音":"12 s 1 clip Source Codex Review off Speech");
     assert.equal(await options.evaluate(o=>o.open), false);
     assert.equal(await page.getByText(zh?"完全访问权限":"full access", {exact:true}).isVisible(), true);
     assert.equal(posts.length, 0);
@@ -83,7 +84,7 @@ async function flow(browser, width, scheme, zh) {
       await action(button("2"));
       await action(page.getByRole("radio",{name:/Claude Code/}));
       await page.locator("#len").fill("8");
-      assert.match(await summary.innerText(),zh?/8 秒 · 2 条短片 · 1:1 · Claude Code · 审片关闭 · 画面/:/8 s · 2 clips · 1:1 · Claude Code · Review off · Pictures/);
+      assert.equal(await facts.textContent(),zh?"8 秒 2 条短片 1:1 Claude Code 审片关闭 画面":"8 s 2 clips 1:1 Claude Code Review off Pictures");
       await action(button("1"));
       await action(page.getByRole("radio",{name:/Codex/}));
       await action(page.locator(".first-review input"));

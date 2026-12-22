@@ -121,7 +121,7 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 - **A button says what happens when it is pressed**: **Save and render**, **Export project**, **Use as reference**. The same words carry through the flow: **Export project** shows "Exporting…" while it works and "Exported" in its section's summary.
 - **Sentence case, no exclamation marks.** An error states the fact and the fix and does not apologise.
 - **"framx" is lowercase everywhere**, also at the start of a sentence. Interface controls use English. The shot ideas, timing notes and review prompts inside Video Prompts follow the language of the brief.
-- **Separate compact facts with spacing** in tiles, card metadata and comparisons. Avoid middle dots in interface copy. Use commas in sentences and " / " between breadcrumb levels.
+- **Separate compact facts with spacing** in tiles, card metadata and comparisons. `facts` in `ui/api.js` sets them out. Use commas in sentences and " / " between breadcrumb levels. Never use a middle dot in either language. `tests.test_studio_files` checks this.
 - **Times have fixed formats**: "0:13" for a place in a source, "0:09.0" for a place in the clip, and "9.2 s" for a length, with a space before the unit.
 - **Progress and file pickers end with the ellipsis character**: "Rendering…", "Choose a file…".
 - **Use standalone icons for familiar controls** such as transport, focus view, undo and redo. Include the accessible name and a title with the shortcut where available.

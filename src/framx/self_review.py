@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import media, render, review, review_agent, review_frames, revision, timeline
 from .edit import width
+from .records import fmt_clock
 
 BUDGET = 90  # combined model seconds, no retries
 PREVIEW_BUDGET = 30
@@ -314,7 +315,7 @@ def run(proposal, n, *, feedback_only=False):
         answer = ask(question, FEEDBACK, [proposal.before], frames)
         _cited(answer, frames, FEEDBACK)
         at = float(answer["frame"] / timeline.rate(n))
-        return finish(f"{at:.2f} s · {answer['reason'].strip()}", "feedback")
+        return finish(f"{answer['reason'].strip()} ({fmt_clock(at)})", "feedback")
     if proposal.original_brief:
         step("Previewing the change locally")
         takes = review_preview.previews(n, proposal.timeline, proposal.before, offers, intent, job.cancel_event)

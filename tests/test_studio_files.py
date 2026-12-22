@@ -5,6 +5,8 @@ import unittest
 
 from framx.app import ASSETS, UI
 
+SITE = UI.parents[2] / "website"
+
 
 class TestStudioFiles(unittest.TestCase):
     def test_local_tree_without_cycles_or_implicit_routes(self):
@@ -45,3 +47,12 @@ class TestStudioFiles(unittest.TestCase):
             self.assertCountEqual(re.findall(r"\{\d+\}", en[key]), re.findall(r"\{\d+\}", zh[key]), key)
         for file in ("en.json", "zh.json"):
             self.assertTrue(ASSETS["/" + file].startswith("application/json"))
+
+    def test_interface_text_has_no_middle_dots(self):
+        # Facts are set apart with space or commas (docs/design-guidelines.md, Words).
+        dot = re.compile(r"[·•∙⋅‧・]|&(?:middot|bull|#183|#xb7);|\\(?:u00|x|0*)b7\b", re.I)
+        self.assertTrue(all(dot.search(s) for s in ("a · b", "a &middot; b", r"\u00b7", r'content:"\b7"')))
+        files = [p for p in (*UI.parent.rglob("*"), *SITE.glob("*.html")) if p.suffix in (".py", ".js", ".json", ".html", ".css")]
+        self.assertGreater(len(files), 100)
+        found = [f"{p.name}:{i}" for p in files for i, line in enumerate(p.read_text().splitlines(), 1) if dot.search(line)]
+        self.assertEqual(found, [])

@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import {
-  $, ACTIVE, AGENTS, api, go, h, icon, loading, mins, plural, RATIO, secs, shape, SHAPES, toast, topbar,
+  $, ACTIVE, AGENTS, api, facts, go, h, icon, loading, mins, plural, RATIO, secs, shape, SHAPES, toast, topbar,
 } from "./api.js";
 import { clipLibrary } from "./clip-library.js";
 import { briefPrompt, copyForAgent } from "./handoff.js";
@@ -192,7 +192,7 @@ function compose(vid, isCurrent, d, availability, landing) {
     if (!v) { chosen.replaceChildren(); return; }
     chosen.replaceChildren(
       h("img", { src: `/api/videos/${v.id}/thumb`, alt: "" }),
-      h("span", {}, h("b", {}, v.name), h("span", { class: "meta num" }, `${mins(v.duration)} · ${v.size}`)),
+      h("span", {}, h("b", {}, v.name), h("span", { class: "meta num" }, `${mins(v.duration)}, ${v.size}`)),
       h("button", { type: "button", class: "icon quiet", "aria-label": tx("ui.removeItem", v.name), onclick: () => {
         selectSource(null);
         wantBox.focus();
@@ -354,7 +354,7 @@ function compose(vid, isCurrent, d, availability, landing) {
   };
   const why = h("span", { class: "hint", id: "brief-hint", "aria-live": "polite" });
   start.setAttribute("aria-describedby", why.id);
-  const runSummary = h("span", { class: "run-summary" });
+  const runSummary = h("span", { class: "run-summary facts" });
   const reviewNotice = h("span", { class: "hint review-notice", hidden: true });
   const startingPoint = h("section", { class: "brief-sources", hidden: !d.videos.length },
     h("h2", {}, tx("newClip.startingPoint")), videos);
@@ -417,9 +417,9 @@ function compose(vid, isCurrent, d, availability, landing) {
           tx("newClip.toFilesShellWebAndMcp")]));
     const ratio = RATIO[f.size || rememberedShape] || (f.video ? tx("ui.source") : "16:9");
     const review = plan ? tx("newClip.planFirst") : firstReview.checked ? tx("newClip.reviewOn") : tx("newClip.reviewOff");
-    runSummary.textContent = [f.length && f.length + tx("ui.secondsSuffix"), plural(f.count, tx("ui.clipCount")), ratio,
+    runSummary.replaceChildren(...facts([f.length && f.length + tx("ui.secondsSuffix"), plural(f.count, tx("ui.clipCount")), ratio,
       reviewer?.name || (connecting ? tx("ui.checking") : tx("newClip.clipboard")), review,
-      f.video ? (f.talk ? tx("ui.speech") : tx("newClip.pictures")) : null].filter(Boolean).join(" · ");
+      f.video && (f.talk ? tx("ui.speech") : tx("newClip.pictures"))]));
     reviewNotice.hidden = !firstReview.checked;
     reviewNotice.textContent = firstReview.checked ? reviewHint.textContent : "";
   }
