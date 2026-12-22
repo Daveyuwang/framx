@@ -27,12 +27,14 @@ class Say:
 
     def speak(self, line, directory, speed):
         path = directory / "line.aiff"
-        result = subprocess.run(
-            ["say", "-v", self.voice, "-r", str(round(175 * speed)), "-o", str(path), "-f", "-"],
-            input=line,
-            capture_output=True,
-            text=True,
-        )
+        args = ["say", "-v", self.voice, "-r", str(round(175 * speed)), "-o", str(path), "-f", "-"]
+        for tries_left in (1, 0):  # macOS can lose the message that a line is done, and `say` then waits forever
+            try:
+                result = subprocess.run(args, input=line, capture_output=True, text=True, timeout=30 + len(line) / 4)
+                break
+            except subprocess.TimeoutExpired:
+                if not tries_left:
+                    raise RuntimeError(f"macOS did not finish a line with the voice {self.voice}. Try again.") from None
         if result.returncode or not path.exists():
             raise RuntimeError(f"Voice {self.voice} failed. {result.stderr.strip()[-200:]}")
         return decode(path)
