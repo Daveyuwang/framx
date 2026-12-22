@@ -33,6 +33,10 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     print(json.dumps([a.clip_url(out), a.url("/run/"+pair.id), a.clip_url(paths[0])]))
     sys.stdin.readline()
     pair.finish_turn("done", True, "Ready")
+    sys.stdin.readline()
+    render.render_timeline(dict(size="640x360", fps=24, captions=False,
+        video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)], overlays=[{"text":"Ready", "end":2}]), out)
+    print("rendered")
     sys.stdin.read()
     a.server.shutdown()
 `], { stdio: ["pipe", "pipe", "inherit"] });
@@ -80,10 +84,18 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await button("Remove clip").click();
     fixture.stdin.write("finish\n");
     await page.getByText("2 clips are ready for review.").waitFor();
+    // Unsaved changes wait with their clip. Nothing asks before the user looks at the other one.
+    const asked = [];
+    page.on("dialog", dialog => { asked.push(dialog.message()); dialog.dismiss(); });
     await button("B Idea").click();
-    await page.getByText("Save or discard your edits before you open another clip.").waitFor();
-    assert.equal(await button("A Brief").getAttribute("aria-pressed"), "true");
+    await selected("B Idea");
+    assert.ok(await button("Save and render").isDisabled());
+    await button("A Brief").click();
+    await page.getByText(/^Unsaved changes restored. Last edited: Today \d/).waitFor();
+    assert.equal(await page.locator("button.clip.v").count(), 1);
     await button("Undo").click();
+    assert.equal(await page.locator("button.clip.v").count(), 2);
+    assert.ok(await button("Save and render").isDisabled());
     await button("B Idea").click();
     await selected("B Idea");
     await page.reload();
@@ -217,11 +229,47 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
       await tab.locator("#now").getByText("0:02.3").waitFor();
       return tab;
     };
+    const stored = id => page.evaluate(async id => (await (await fetch("/api/clips/" + id)).json()).draft, id);
+    while (!await stored(clip.split("/").at(-1))) await page.waitForTimeout(50);
     const second = await reopen("second");
-    await second.getByText(/Another tab has unsaved changes/).waitFor();
+    await second.getByText(/Another tab has this clip open with unsaved changes/).waitFor();
+    assert.equal(await second.locator("button.clip.v").count(), 2);
     assert.ok(await button("Save and render").isEnabled());
     await second.close();
+    await page.reload();
+    await page.getByText(/^Unsaved changes restored/).waitFor();
+    assert.equal(await page.locator("button.clip.v").count(), 2);
+    await page.goto(root + "#/");
+    await page.locator(".tile", { hasText: "cut" }).getByText("Unsaved changes").waitFor();
+
+    // An agent renders over the clip. Its version opens, and the changes wait on the one they were made to.
+    fixture.stdin.write("render\n");
+    await once(fixture.stdout, "data");
+    await page.goto(root + "#" + clip);
+    await page.getByText("Your unsaved changes are on v1. Revert to it in Earlier versions to continue them.").waitFor();
+    assert.equal(await page.locator("button.clip.v").count(), 3);
+    const versions = page.locator('[data-sec="versions"]');
+    await versions.getByText("1, unsaved changes").waitFor();
+    await versions.locator("summary").click();
+    await versions.locator('[data-save="v1"]').getByText(/^Unsaved changes here. Last edited: Today/).waitFor();
+    await sizes();
+    await page.setViewportSize({ width: 1440, height: 850 });
+    await versions.getByRole("button", { name: "Revert" }).click();
+    await page.getByText("Reverted to v1 with your unsaved changes.").waitFor();
+    assert.equal(await page.locator("button.clip.v").count(), 2);
+    assert.ok(await button("Save and render").isEnabled());
+
+    // Without framx the page says so at once, and only then asks before the user leaves.
+    await page.route("**/api/clips/*/draft", r => r.abort());
     await button("Undo").click();
+    await page.getByText(/^framx stopped responding, so your latest change is only on this page/).waitFor();
+    assert.deepEqual(asked, []);
+    await page.getByRole("link", { name: "Library", exact: true }).first().click();
+    assert.deepEqual(asked, ["framx could not store your latest changes. Leave this clip and discard them?"]);
+    await page.unroute("**/api/clips/*/draft");
+    await button("Redo").click();
+    await button("Discard").click();
+    assert.equal(await page.locator("button.clip.v").count(), 3);
     await page.close();
     await (await reopen("third")).close();
     assert.deepEqual(errors, []);

@@ -446,8 +446,9 @@ export function createLayers(context, studio) {
         h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, tx("ui.clipCount"))}, ${when(rev.time)}`), note),
       action);
     return h("div", { class: "items" }, row({ ...st.saved, duration: st.duration, size: st.size, clips: st.clips.length }),
-      st.history.map(rev => row(rev,
-        rev.outside?.length ? h("span", { class: "meta" }, tx("layers.hadChangesMadeOutsideFramxRevert", rev.outside.join("; "))) : null,
+      st.history.map(rev => row(rev, [
+        rev.draft ? h("span", { class: "meta" }, tx("layers.unsavedChangesHereLastEdited", when(rev.draft))) : null,
+        rev.outside?.length ? h("span", { class: "meta" }, tx("layers.hadChangesMadeOutsideFramxRevert", rev.outside.join("; "))) : null],
         h("button", {
           class: "quiet small", type: "button", disabled: ui.busy,
           onclick: () => studio.project.revertTo(rev.id),

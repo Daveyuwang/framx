@@ -4,7 +4,7 @@ import { SIDE_TABS } from "./editor-utils.js";
 
 export function createShell(context, studio) {
   const {
-    addNote, askNote, board, dirty, discardDraft, draft, editSaved, el, firstReview, mtabs, previewDraft,
+    addNote, askNote, board, dirty, discardDraft, draft, editSaved, el, firstReview, keeper, mtabs, previewDraft,
     proposal, savedChip, server, session, shell, stageNote, stepHistory, ui, video,
   } = context;
 
@@ -212,6 +212,7 @@ export function createShell(context, studio) {
     ui.noteDialog?.sync();
     firstReview.refresh();
     const isDirtyNow = dirty();
+    keeper.note();
     const askText = !server.clip ? tx("shell.yourReplyContinuesThisConversation")
       : isDirtyNow ? tx("shell.theAgentWillUseYourUnsaved")
       : "";

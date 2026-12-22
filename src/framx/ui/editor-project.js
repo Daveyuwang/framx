@@ -1,9 +1,9 @@
 import { tx } from "./i18n.js";
-import { ACTIVE, api, go, h, icon, plural, toast } from "./api.js";
-import { buildSaveBody, createDraft, createHistory } from "./draft.js";
+import { ACTIVE, api, go, h, icon, plural, toast, when } from "./api.js";
+import { buildSaveBody } from "./draft.js";
 
 export function createProject(context, studio) {
-  const { calm, dirty, draft, el, firstReview, isCurrent, kind, server, session, shell, ui } = context;
+  const { calm, dirty, draft, el, firstReview, isCurrent, keeper, kind, server, shell, ui } = context;
   let clipSeq = 0, retrying = false;
 
   function listen(from) {
@@ -121,7 +121,6 @@ export function createProject(context, studio) {
       type: "button", "aria-pressed": String(x.id === server.clipId), title: x.output.split("/").pop(),
       onclick: () => {
         if (x.id === server.clipId) return;
-        if (dirty()) { toast(tx("project.saveOrDiscardYourEditsBefore"), true); return; }
         go(`#/clip/${x.id}`);
       },
     }, name(x.letter))));
@@ -153,10 +152,11 @@ export function createProject(context, studio) {
       // A late clip or done event must never reset a draft edited while the request was in flight.
       if (draw && (dirty() || ui.busy)) return;
       if (server.clipId !== cid) ui.selectedSubtitle = null;
+      keeper.flush();
       server.clip = st;
       server.clipId = cid;
       server.reviewing = !!st.reviewing;
-      session.hist = createHistory(createDraft(st));
+      sayKept(keeper.open());
       if (!ui.scriptTab || (ui.scriptTab === "source" && !dirty())) ui.scriptTab = "clip";
       studio.checks.loadPreview(st);
       if (draw) studio.shell.drawAll();
@@ -164,6 +164,13 @@ export function createProject(context, studio) {
       if (rethrow) throw err;
       if (shell.isConnected) toast(err.message, true);
     }
+  }
+
+  // Unsaved changes made before an agent saved over that version stay with it.
+  function sayKept(restored) {
+    const st = server.clip, earlier = st.history.find((save) => save.draft);
+    if (restored) toast(tx("project.unsavedChangesRestored", when(st.draft.time)));
+    else if (earlier && st.saved.by !== "user") toast(tx("project.yourUnsavedChangesAreOn", earlier.id));
   }
 
   async function loadTranscript() {
@@ -235,7 +242,7 @@ export function createProject(context, studio) {
       const r = await api(`clips/${server.clipId}/save`, { ...body, version: server.clip.version, check: andCheck, eid: window.__framxEid || null });
       if (!shell.isConnected) return;
       server.clip = r.state;
-      session.hist = createHistory(createDraft(r.state));
+      keeper.open();
       server.changes = r;
       offer = !andCheck && !!r.proposals?.length;
       ui.sideTab = andCheck ? "checks" : "clip";
@@ -264,7 +271,7 @@ export function createProject(context, studio) {
 
   async function revertTo(revId) {
     if (ui.busy) return;
-    if (dirty() && !confirm(tx("project.youHaveUnsavedChangesRevertTo"))) return;
+    if (!await keeper.flush() && !confirm(tx("project.framxCouldNotStoreYourLatest"))) return;
     studio.script.stopListening();
     ui.busy = tx("project.restoring");
     el.script.inert = el.side.inert = true;
@@ -274,10 +281,10 @@ export function createProject(context, studio) {
       const r = await api(`clips/${server.clipId}/revert`, { id: revId });
       if (!shell.isConnected) return;
       server.clip = r.state;
-      session.hist = createHistory(createDraft(r.state));
+      const restored = keeper.open();
       server.changes = null;
       studio.checks.loadPreview(r.state);
-      toast(r.warning || tx("project.revertedTo", revId), !!r.warning);
+      toast(r.warning || (restored ? tx("project.revertedToWithYourUnsavedChanges", revId) : tx("project.revertedTo", revId)), !!r.warning);
     } catch (err) {
       if (shell.isConnected) toast(err.message, true);
     } finally {

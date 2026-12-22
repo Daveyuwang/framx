@@ -194,7 +194,7 @@ with tempfile.TemporaryDirectory() as root:
       await press("Timeline");
       assert.deepEqual(await track(".clip.t"), ["The end"]);
       assert.deepEqual(await track(".clip.subtitle"), ["One.", "Three."]);
-      if (touch) { await cut.close(); continue; }
+      if (touch) { await press("Discard"); await cut.close(); continue; }
       await press("Undo");
       await move.waitFor();
       await press("Redo");

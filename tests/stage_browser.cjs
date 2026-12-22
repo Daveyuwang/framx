@@ -169,7 +169,7 @@ async function workflow(browser,width,colorScheme,zh) {
         Math.abs(music.currentTime-video.currentTime+.5)<.15;
     });
     await act(button("Pause","暂停"));
-    assert.deepEqual(log.slice(requests),[]);
+    assert.deepEqual([...new Set(log.slice(requests))],["draft"]); // the changes are stored, nothing is rendered
     const response=page.waitForResponse(r=>r.url().endsWith("/save"));
     await act(save);
     const res=await response;

@@ -76,7 +76,7 @@ export function createInspector(context, studio) {
       sound: tracks.length === 1 ? tracks[0].name : tracks.length ? plural(tracks.length, tx("inspector.track")) : tx("ui.none"),
       overlays: counts || tx("ui.none"),
       subtitles: plural(d.subtitles.filter((x) => !x.removed).length, tx("inspector.line")),
-      versions: String(st.history?.length || 0),
+      versions: `${st.history?.length || 0}${st.history?.some((save) => save.draft) ? `, ${tx("inspector.unsavedChanges")}` : ""}`,
       export: ui.exported?.clip === server.clipId && ui.exported.version === st.version ? tx("inspector.exported") : "",
       next: st.reference_id ? tx("inspector.referenceCut") : "",
     };

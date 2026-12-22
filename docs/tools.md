@@ -322,7 +322,7 @@ For MCP use `settings(agent="claude", choices=true)`. Set `model` to a preset or
 
 The CLI already prints JSON for `app --inspect`. Add `--json` to get structured errors too. Add `query` to search the library by a clip name, purpose, source name or phrase in the saved movie. The result gives matching file paths, sizes, dates and up to three short excerpts per movie in output seconds. `at` is the start time of the matching line. A visual match can also include a zero-based `frame` for the editor and `prepare_edit` marks. This can be later than `at` when the text fades in or starts between frames. Check `current` and the version before using those times. See [how to find an edit](agent-workflow.md#find-an-earlier-edit).
 
-Use `app(page="library", action="inspect")` for saved state without opening a browser. Pass the returned `next` as `offset` to continue. Omit `action` to open that page. Unsaved browser edits stay private.
+Use `app(page="library", action="inspect")` for saved state without opening a browser. Pass the returned `next` as `offset` to continue. Omit `action` to open that page. The result leaves out unsaved changes in the editor.
 
 | Page | Available sections |
 | --- | --- |

@@ -98,7 +98,7 @@ Choose **Review** on a clip in **Library**. Chats that support MCP Apps can also
 <img src="review-card.png" width="638" alt="The local review card for Paris after rain with 3.3 seconds selected on the filmstrip.">
 
 1. Click the filmstrip or a finding with a timestamp to pin a moment. Click the same finding again to clear it. With the filmstrip focused, use the arrow keys to move between samples and Escape to clear the pin.
-2. Choose **Open in editor** or press Enter on the filmstrip. You can open the editor again after closing it. If your browser creates a second tab, unsaved changes stay in the original tab.
+2. Choose **Open in editor** or press Enter on the filmstrip. You can open the editor again after closing it. If your browser creates a second tab, it shows the same unsaved changes. Continue in one of the two.
 3. If framx can’t confirm the editor opened, use **Open in browser** or copy the address into a browser on the same Mac. The link contains a private session key.
 
 **Done reviewing** returns you to the library in the app. In chat, it tells the agent you’ve finished.
@@ -122,6 +122,8 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 | A larger revision | Describe the change in the assistant panel. Inspect the proposal and accept or discard it. |
 
 **Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
+
+framx stores unsaved changes while you work. Close the page or end the agent session and open the clip again to continue. **Library** marks clips that have them. **Undo** then shows the saved cut and **Discard** drops your changes. If an agent renders over the clip in the meantime, your changes stay with the version you made them to. Open **Inspector → Earlier versions** and choose **Revert** beside it.
 
 ### Place media and edit the picture
 

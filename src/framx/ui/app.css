@@ -193,6 +193,7 @@ label.field { display: grid; gap: 6px; }
 .tile > .thumb, .tile > b { grid-column: 1 / -1; }
 .tile .thumb .duration { position: absolute; bottom: 8px; right: 8px; padding: 2px 6px; border-radius: 5px; color: #fff; background: rgb(9 9 9 / 85%); font-weight: 550; font-size: 11px; }
 .tile .status-line { font-size: 11px; white-space: nowrap; }
+.tile .unsaved { grid-column: 1 / -1; font-size: 12px; color: var(--amber); }
 .tile .thumb { margin-bottom: 4px; aspect-ratio: 16 / 9; background: var(--stage); border-radius: var(--r-sm); overflow: hidden; position: relative; border: 1px solid var(--line); }
 .tile .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .tile b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

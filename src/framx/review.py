@@ -9,7 +9,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, records, render, sequence, timeline, timeline_diff
+from . import drafts, edit, feedback, records, render, sequence, timeline, timeline_diff
 from .media import probe
 from .records import made_note
 from .render import index_of, record_path, render_preview, render_timeline
@@ -35,8 +35,9 @@ def reopen(output) -> dict:
     can be saved where it is. The original's record stays."""
     out = Path(output).expanduser().resolve()
     if moved := render.moved_record(out):
-        if moved.pop("renamed", None):
+        if old := moved.pop("renamed", None):
             render.save_record(record_path(out), moved)
+            drafts.follow(old, moved)
         else:  # the same movie with a new date
             feedback._write(record_path(out), moved)
     return record(out)
@@ -896,6 +897,7 @@ def _save(out: str, body: dict) -> dict:
     notes: list[str] = []
     tl = _edited_timeline(rec, body, index, notes=notes)
     r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [])
+    drafts.keep(rec, drafts.timeline_id(rec), None)  # saved now
     warning = None
     try:
         fixes = apply_fixes(body, index)

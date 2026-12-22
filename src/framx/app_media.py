@@ -57,10 +57,29 @@ class Sources:
             return self._files[key]
 
     def attach(self, state):
-        for row in (*state["clips"], *state["overlays"], *state["audio"]):
+        added = _added((state.get("draft") or {}).get("changes"))
+        for row in added:
+            del row["media_id"]  # from the page that stored these changes
+        for row in (*state["clips"], *state["overlays"], *state["audio"], *added):
             if key := self.register(row.get("source") or row.get("path")):
                 row["media_id"] = key
         return state
+
+    def confirm(self, changes):
+        """Before unsaved changes are stored: a file keeps its handle only when this server gave it out for that path."""
+        for row in _added(changes):
+            try:
+                known = self.lookup(row["media_id"])[0] == Path(row.get("source") or row["path"]).resolve()
+            except LookupError:
+                known = False
+            if not known:
+                del row["media_id"]
+
+
+def _added(changes):
+    """The files that unsaved changes bring in."""
+    return [row["set"] for track in ("clips", "overlays", "audio") for row in (changes or {}).get(track, ())
+            if row["set"].get("media_id")]
 
 
 def import_file(stream, name: str, count: int, root: Path):

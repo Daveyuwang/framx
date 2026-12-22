@@ -73,21 +73,21 @@ class SessionTestCase(IsolatedTestCase):
     def edit(self, name, **arguments):
         return self.agent("edit_video", output=str(self.root / name), **arguments)
 
+    def page(self, movie, path="", body=None):
+        """What the open editor page asks the app about a movie."""
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/clips/{runs.uid(Path(movie))}{path}",
+                                         json.dumps(body).encode() if body else None,
+                                         {"X-Framx-Key": self.app.key, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)
+
     def studio(self, movie, **changes):
         """Open a movie in the app, change part of what the page sends and save it."""
-        url = f"http://127.0.0.1:{self.port}/api/clips/{runs.uid(Path(movie))}"
-
-        def http(path="", body=None):
-            request = urllib.request.Request(url + path, json.dumps(body).encode() if body else None,
-                                             {"X-Framx-Key": self.app.key, "Content-Type": "application/json"})
-            with urllib.request.urlopen(request, timeout=60) as reply:
-                return json.load(reply)
-
-        now = http()
+        now = self.page(movie)
         settings = {**{k: now["settings"][k] for k in ("fit", "focus", "captions", "length", "caption_style")}, "size": "source",
                     **changes.pop("settings", {})}
-        return http("/save", {"version": now["version"], "note": "", "fixes": [], "settings": settings,
-                              "clips": [{"i": i} for i in range(len(now["clips"]))], **changes})
+        return self.page(movie, "/save", {"version": now["version"], "note": "", "fixes": [], "settings": settings,
+                                          "clips": [{"i": i} for i in range(len(now["clips"]))], **changes})
 
 
 def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: int = 30,

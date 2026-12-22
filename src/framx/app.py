@@ -18,7 +18,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, app_media, checks, cloud, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison
+from . import __version__, app_media, checks, cloud, drafts, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison
 from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
@@ -28,7 +28,7 @@ UI_MODULES = """
     api app i18n clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
     editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
-    editor-timeline editor-utils editor-viewer frame-notes framing handoff memory motion-title new-clip proposal quick-cut
+    editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft memory motion-title new-clip proposal quick-cut
     settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
 """.split()
 ASSETS = {
@@ -127,7 +127,7 @@ def clips(*, with_checks=False, query=None, clip_id=None) -> list[dict]:
             continue
         if with_checks:
             report = checks.latest(path, str(stat.st_mtime_ns)) if stat.st_mtime_ns == rec.get("mtime") else None
-            row["issues"] = len(report["findings"]) if report else None
+            row.update(issues=len(report["findings"]) if report else None, draft=drafts.edited(rec))
         out.append(row)
     return sorted(out, key=lambda c: -c["time"])
 
@@ -152,7 +152,7 @@ def clip_state(cid: str) -> dict:
     check = checks.latest(review.record_path(c["output"]), version) if str(Path(c["output"]).stat().st_mtime_ns) == version else None
     st.update(library=feedback.library_overrides(), id=cid, version=version, check=check,
               source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
-    return st
+    return drafts.attach(st, review.record(c["output"]))
 
 
 NAMING = threading.Lock()
@@ -800,7 +800,9 @@ def handler(app: App):
                         proposal = app.proposals.get(rid)
                         if not proposal:
                             raise LookupError("This proposal has expired.")
+                        rec = review.record(proposal.output)
                         result = proposal.accept()
+                        drafts.keep(rec, drafts.timeline_id(rec), None)  # part of the accepted edit now
                         app.proposals.pop(rid, None)
                     try:
                         state = app.edit_state(uid(proposal.output))
@@ -902,6 +904,11 @@ def handler(app: App):
                                            for s in edit.rank(idx, query.get("q", [""])[0], 8)])
                 if sub == "preview" and post:
                     return self.preview(c["output"], self.body())
+                if sub == "draft" and post:
+                    body = self.body()
+                    app.sources.confirm(body.get("changes"))
+                    drafts.keep(review.record(c["output"]), body.get("start"), body.get("changes"))
+                    return self.send_json({"ok": True})
                 if sub == "save" and post:
                     body = self.body()
                     r = review.save(c["output"], body, app.lock)

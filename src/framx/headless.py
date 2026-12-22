@@ -10,8 +10,8 @@ import re
 import unicodedata
 import wave
 
-from . import (checks, delivery, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing, render,
-               review, saved_comparison, timeline, timeline_diff)
+from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
+               render, review, saved_comparison, timeline, timeline_diff)
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
 
@@ -353,6 +353,8 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
             result["revision"] = pair
         if not offset and (changed := hand_edits.made(rec)):
             result["hand_edits"] = changed
+        if not offset and (unsaved := drafts.note(rec)):
+            result["unsaved"] = unsaved
         if marks is not None:
             result["marks"] = frame_notes.resolve(marks, rec)
             result["frame_times"] = [row["time"] for row in result["marks"]["frames"]]
@@ -1113,13 +1115,13 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         from . import sound
         from .timeline import normalize
         source_mix = sound.original_aac(normalize(request), cancel=cancel)
-    frames, drafts = [], []
+    frames, sheets = [], []
 
     def sample_plan(clock, captioned):
         from . import framing
         frames.extend(framing.check_times(preview_times, clock, 1))
         if dry_run:
-            drafts.append(render.draft_sheet(clock, captioned, frames, report, cancel))
+            sheets.append(render.draft_sheet(clock, captioned, frames, report, cancel))
 
     result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
                                   on_plan=sample_plan if preview_times is not None else None,
@@ -1172,6 +1174,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         result["notes"].append(fallback)
     elif not previous:
         result["notes"] += origin.notes([clip.get("source") for clip in request["video"]], flatten, cancel)
+    if previous and (unsaved := drafts.note(previous[1])):
+        result["notes"].append(unsaved)
     if previous and previous[1].get("renamed"):
         result["renamed"] = True
         result["notes"].append(f"This file is an exact copy of {previous[1]['renamed']}. Continued its saved edit.")
@@ -1194,7 +1198,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         # The saved movie is already delivered. A sheet error cannot unpublish it.
         try:
             media.check_cancel(cancel)
-            image = drafts[0] if dry_run else sheet(result, cancel)
+            image = sheets[0] if dry_run else sheet(result, cancel)
             if preview is None:
                 result["sheet"] = delivery.save_sample(image, ".jpg")
             else:
@@ -1273,6 +1277,8 @@ def summary(result, *, mcp=False):
             lines.append(result["origin"])
         if saved := result.get("hand_edits"):
             lines.append(f"The user changed this movie in Studio, {_change_list(saved)}")
+        if result.get("unsaved"):
+            lines.append(result["unsaved"])
         if edit := result.get("editable"):
             lines.append(_next_edit(result) if mcp else _reopen_text(edit))
         if token := result.get("transcript"):

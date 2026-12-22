@@ -6,6 +6,7 @@ import {
   eased, fieldHistory, findingTargets, followShots, highlighted, isDirty, parseFps, playbackTarget, previewRangeOffset,
   previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, strays, undoHistory,
 } from "../src/framx/ui/draft.js";
+import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
 
 function sampleClip() {
   return {
@@ -1237,4 +1238,72 @@ test("a rough speech group moves with its passage and reads the latest word fixe
   assert.equal(cues[0][2],"Hello there.");
   assert.equal(cues[0][0],7.1);
   assert.equal(cues[0][1],8.7);
+});
+
+test("Unsaved changes are stored as differences and come back whole, one Undo from the saved cut", () => {
+  const st = { ...sampleClip(), timeline_id: "a1", history: [] };
+  const d = createDraft(st);
+  const [first] = d.clips;
+  d.clips.splice(1, 0, { ...first, first: 1, words: first.words.slice(1) }); // the second half of a split clip
+  d.clips[0] = { ...first, last: 0, l_cut: 0.2 };
+  delete d.clips[2].transition;
+  d.clips.push({ i: null, kind: "image", source: "/tmp/map.png", media_id: "m", d: 2, words: [], removed: false });
+  d.audio[0].gain = -6;
+  d.overlays[0].removed = true;
+  d.set.captions = false;
+  const stored = JSON.parse(JSON.stringify(packDraft(st, d)));
+  assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 } });
+  assert.deepEqual(stored.clips[2], { i: 1, set: {}, gone: ["transition"] });
+  assert.deepEqual(stored.set, { set: { captions: false } });
+  assert.deepEqual(unpackDraft(st, stored), JSON.parse(JSON.stringify(d)));
+
+  // A framx that learned about a new field since then fills it in from the saved cut.
+  const newer = structuredClone(st);
+  newer.clips[0].grade = "warm";
+  assert.equal(unpackDraft(newer, stored).clips[1].grade, "warm");
+
+  const open = openHistory({ ...st, draft: { time: 1, changes: stored } });
+  assert.deepEqual(open.present, JSON.parse(JSON.stringify(d)));
+  assert.deepEqual(undoHistory(open).present, createDraft(st));
+  for (const changes of [packDraft(st, createDraft(st)), { clips: "damaged" }]) {
+    assert.deepEqual(openHistory({ ...st, draft: { time: 1, changes } }).past, []);
+  }
+});
+
+test("The keeper stores each change once, says so once when framx stops, and tries again", async (t) => {
+  const st = { ...sampleClip(), timeline_id: "a1", history: [] };
+  const sent = [], failures = [], session = { hist: null };
+  let running = true;
+  t.mock.method(globalThis, "fetch", async (path, { body, keepalive }) => {
+    if (!running) throw new TypeError("Failed to fetch");
+    sent.push({ path, keepalive, ...JSON.parse(body) });
+    return { json: async () => ({ ok: true }) };
+  });
+  const keeper = createKeeper({ server: { clip: st, clipId: "c" }, session }, (err) => failures.push(err));
+  const change = (gain) => {
+    const next = structuredClone(session.hist.present);
+    next.audio[0].gain = gain;
+    session.hist = pushHistory(session.hist, next);
+  };
+  assert.equal(keeper.open(), false);
+  assert.equal(await keeper.flush(), true);
+  assert.equal(sent.length, 0);
+  change(-6);
+  st.audio[0].duck = 0; // the saved cut decides what counts as changed
+  assert.equal(keeper.safe(true), true);
+  await keeper.flush();
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].path, sent[0].start, sent[0].keepalive], ["/api/clips/c/draft", "a1", true]);
+  running = false;
+  for (const gain of [-7, -8]) {
+    change(gain);
+    assert.equal(await keeper.flush(), false);
+    assert.equal(keeper.safe(), false);
+  }
+  assert.equal(failures.length, 1);
+  running = true;
+  assert.equal(await keeper.flush(), true);
+  session.hist = createHistory(createDraft(st));
+  await keeper.flush();
+  assert.equal(sent.at(-1).changes, null);
 });

@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory() as root:
       });
       await page.goto(raw.toString().trim());
       const button = name => page.getByRole("button", {name,exact:true});
+      if (width !== 900) await button("Discard").click();  // the last width's changes were kept
       const text = page.getByLabel("Subtitle text", {exact:true});
       const time = field => page.getByLabel(`Subtitle ${field}, seconds`);
       const lane = page.getByRole("group", {name:"Subtitles track ST"});
