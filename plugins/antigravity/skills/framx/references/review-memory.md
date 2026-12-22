@@ -25,7 +25,7 @@ When visual review is enabled and the user has agreed to send sampled frames to 
 - Anything the user can do in the framx app, you can do with tools:
   - A cut or word trim is a new `render`.
   - A spelling fix is `fix_words`.
-  - A setting default to keep is `remember` with `settings`.
+  - A setting default to keep is `remember` with `settings`, such as `{"title_style":{"color":"yellow","background":"none"}}` for new titles.
   - A target length is `remember` with `seconds` and `purpose`.
   - An approved reference cut is `remember` with `reference`.
   - For an explicit user request to remember a content, tone or pacing rule, use `remember` with `rule` and `confirmed=true`.

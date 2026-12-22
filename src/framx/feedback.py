@@ -52,10 +52,11 @@ def library_overrides() -> dict[str, str]:
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
 TASTE = ("caption_style", "reframe", "duck", "music_fade", "snap")  # recorded since these were learned
 DEFAULTABLE = ("size", "fit", "captions", "caption_style")  # render takes these from the profile when the agent leaves them out
-TYPED = (*DEFAULTABLE, "card", "music", "reframe", "duck", "music_fade", "snap", "length")  # card, snap and length guide the agent; render caps the length and
+LOOKS = ("caption_style", "title_style")  # settings made of several keys, each a choice of its own
+TYPED = (*DEFAULTABLE, "title_style", "card", "music", "reframe", "duck", "music_fade", "snap", "length")  # card, snap and length guide the agent; render caps the length and
 #                                                     sets music that gives no level this far under the voices
 LABEL = {"size": "size", "fit": "fit", "focus": "crop focus", "captions": "captions", "end_card": "end card",
-         "length": "length", "card": "end card", "music": "music", "caption_style": "caption look",
+         "length": "length", "card": "end card", "music": "music", "caption_style": "caption look", "title_style": "title look",
          "reframe": "crop", "duck": "music between the voices", "music_fade": "music fade out",
          "snap": "beat snapping"}
 PLATFORMS = (("YouTube Shorts", r"\byoutube shorts?\b"), ("YouTube", r"\byoutube\b"), ("TikTok", r"\btik ?tok\b"),
@@ -70,7 +71,8 @@ REVISIONS_SHOWN = 2      # concrete before/after revision pairs per platform a p
 CUT_SCRIPT_WORDS = 110
 EXCERPT_WORDS = 28
 LENGTHS_KEPT = 7    # length observations kept per platform
-NEAR = {"music": 2, "size": 0.1, "position": 0.05}  # numbers this close count as the same choice
+# numbers this close count as the same choice
+NEAR = {"music": 2, "caption_style.size": 0.1, "caption_style.position": 0.05, "title_style.size": 0.015}
 
 
 _held = threading.local()
@@ -107,7 +109,7 @@ def _read(name: str, empty):
 
 
 def show(field: str, v) -> str:
-    if field == "caption_style" and not v:
+    if field in LOOKS and not v:
         return "standard"  # framx's own look
     if v is None or v == []:
         return "none"
@@ -127,6 +129,8 @@ def show(field: str, v) -> str:
         return f"{v:g} dB under the voices"
     if field == "caption_style":
         return _look(v)
+    if field == "title_style":
+        return _title_look(v)
     if field == "reframe":
         return "follows the subject" if v == "follow" else "stays still"
     if field == "duck":
@@ -172,6 +176,18 @@ def _look(v: dict) -> str:
     if v.get("area"):
         bits.append("beside the picture")
     return ", ".join(bits) or "standard"
+
+
+def _title_look(v: dict) -> str:
+    """A title look in plain words, such as "12% of the short edge, yellow, no box"."""
+    bits = [f"{100 * v['size']:.3g}% of the short edge"] if "size" in v else []
+    if "color" in v:
+        bits.append(_colour_name(v["color"]))
+    if "background" in v:
+        bits.append("no box" if v["background"] == "none" else f"on a {_colour_name(v['background'])} box")
+    if "bold" in v:
+        bits.append("bold" if v["bold"] else "regular weight")
+    return ", ".join(bits)
 
 
 def kept_look(v, size: str | None = None, whole: bool = False):
@@ -816,6 +832,14 @@ def _valid_caption_style(v) -> bool:
         return False
 
 
+def _valid_title_style(v) -> bool:
+    from . import timeline
+    try:
+        return v is None or bool(timeline.title_style(v))
+    except ValueError:
+        return False
+
+
 def _valid_size(v) -> bool:
     if v == "source":
         return True
@@ -826,7 +850,7 @@ def _valid_size(v) -> bool:
 CHECKS = {  # what each typed default takes, for an agent that sets one
     "size": _valid_size,
     "fit": lambda v: v in ("crop", "pad", "blur", "auto"), "captions": lambda v: isinstance(v, bool),
-    "caption_style": _valid_caption_style, "card": lambda v: isinstance(v, bool),
+    "caption_style": _valid_caption_style, "title_style": _valid_title_style, "card": lambda v: isinstance(v, bool),
     "music": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 40,
     "reframe": lambda v: v in ("follow", "still"),
     "duck": lambda v: isinstance(v, bool),
@@ -834,17 +858,28 @@ CHECKS = {  # what each typed default takes, for an agent that sets one
     "snap": lambda v: v in ("beats", "bars")}
 
 
+def check_settings(settings: dict):
+    """Refuse a default framx cannot keep, before anything is written."""
+    from . import timeline
+    for field, keys, check in (("caption_style", timeline.CAPTION_KEYS, timeline.caption_style),
+                               ("title_style", timeline.TITLE_KEYS, timeline.title_style)):
+        if isinstance(settings.get(field), dict) and set(settings[field]) <= set(keys):
+            check(settings[field])  # its own error says what is wrong with a value
+    bad = [k for k in settings if k not in CHECKS or not CHECKS[k](settings[k])]
+    if bad:
+        keys = ", ".join(k for k in timeline.CAPTION_KEYS if k not in timeline.PER_VIDEO)
+        raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
+                         f"(crop, pad, blur), captions, card, duck (true or false), caption_style ({{{keys}}}), "
+                         f"title_style ({{{', '.join(timeline.TITLE_KEYS)}}}), music (dB under the voices), reframe (follow, "
+                         "still), music_fade (seconds), snap (beats or bars)")
+
+
 def set_defaults(purpose: str | None, settings: dict, review: str | None = None) -> list[dict]:
     """Keep typed defaults the user asked for through the agent, as the app keeps the ones they tick. A caption
     look keeps what suits every video: key words and the span of the width belong to one render."""
     from . import timeline
+    check_settings(settings)
     keys = ", ".join(k for k in timeline.CAPTION_KEYS if k not in timeline.PER_VIDEO)
-    bad = [k for k in settings if k not in CHECKS or not CHECKS[k](settings[k])]
-    if bad:
-        raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
-                         f"(crop, pad, blur), captions, card, duck (true or false), caption_style ({{{keys}}}), "
-                         "music (dB under the voices), reframe (follow, still), music_fade (seconds), "
-                         "snap (beats or bars)")
     norm = dict(settings)
     if settings.get("caption_style") is not None:
         look = timeline.caption_style(settings["caption_style"])
@@ -853,6 +888,8 @@ def set_defaults(purpose: str | None, settings: dict, review: str | None = None)
         if look and not norm["caption_style"]:
             raise ValueError(f"caption_style: {' and '.join(timeline.PER_VIDEO)} belong to one video, so they are not "
                              f"kept as a default: give them in the render's caption_style. A default look takes {keys}")
+    if settings.get("title_style") is not None:
+        norm["title_style"] = timeline.title_style(settings["title_style"])
     return keep([{"kind": "defaults", "field": k, "value": v, "purpose": purpose, "from": "agent",
                   **({"edit": review} if review else {})} for k, v in norm.items()])
 
@@ -1020,8 +1057,8 @@ def display_defaults(prof: dict | None = None) -> list[dict]:
             text = "Close on an end card" if v else "No end card"
         elif field == "music":
             text = f"Music {show('music', v)}"
-        elif field == "caption_style":
-            text = f"Caption look: {show('caption_style', v)}"
+        elif field in LOOKS:
+            text = f"{LABEL[field].capitalize()}: {show(field, v)}"
         elif field == "reframe":
             text = f"Crops {show('reframe', v)}"
         elif field == "duck":
@@ -1181,6 +1218,9 @@ def _extra_default_lines(active_now: dict, scope: str | None, note: tuple[float,
         bits = ([f"the music {show('duck', active_now['duck'])} between the voices"] if "duck" in active_now else []) \
             + ([f"fades out {show('music_fade', active_now['music_fade'])}"] if "music_fade" in active_now else [])
         out.append(f"music: {' and '.join(bits)} for {where(scope)}; render applies it to music tracks that do not say")
+    if "title_style" in active_now:
+        out.append(f"titles: {show('title_style', active_now['title_style'])} for {where(scope)}; framx gives this look to a "
+                   "title that sets none of size, color, background and bold")
     if "snap" in active_now:
         out.append(f"beat snapping: snap cuts to the {active_now['snap']} of the music for {where(scope)} when cutting to a track")
     if note:
@@ -1318,6 +1358,20 @@ def distance(a: list, b: list) -> int:
     return prev[-1]
 
 
+def _restyled(before: dict, after: dict) -> tuple[dict, dict] | None:
+    """The look at least half of the titles in both versions changed to, as (was, now) with the keys that changed."""
+    from .timeline import TITLE_KEYS
+    was, now = (dict(zip(st.get("text") or [], st.get("text_looks") or [])) for st in (before, after))
+    pairs, old, new = [(was[t], now[t]) for t in was if t in now], {}, {}
+    for k in TITLE_KEYS:
+        moved = [(b[k], a[k]) for a, b in pairs if a[k] != b[k] and None not in (a[k], b[k])]
+        if moved:
+            value = Counter(v for v, _ in moved).most_common(1)[0][0]
+            if 2 * sum(v == value for v, _ in moved) >= len(pairs):
+                new[k], old[k] = next(x for x in moved if x[0] == value)
+    return (old, new) if new else None
+
+
 def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]) -> dict:
     """What one review changed, as typed operations, and its cost. Parts of one transcribed video are compared
     by their words; any other edit by its clips."""
@@ -1372,6 +1426,8 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
             for f in (*FIELDS, "music", *(t for t in TASTE if t in before)) if before.get(f) != after.get(f)
             and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))  # one choice, counted once
             and not (f == "reframe" and before.get("fit") != after.get("fit") and after.get("reframe") is None)]
+    if titles := _restyled(before, after):
+        ops.append({"op": "set", "field": "title_style", "from": titles[0], "to": titles[1]})
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]
     cost = {"words": words, "settings": sum(o["op"] == "set" for o in ops), "spellings": len(fixes),
             "clips": sum(o["op"] in ("in", "out", "retime", "move") for o in ops)}
@@ -1435,7 +1491,9 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
             v = kept_look(v)
             if v == kept_look(op["from"]):
                 continue
-        if f in DEFAULTABLE:
+        if f == "title_style":
+            v = {**(defaults(purpose).get(f) or {}), **v}
+        if f in (*DEFAULTABLE, "title_style"):
             out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
                         "label": f"Use {LABEL[f]} {show(f, v)} by default for {at}"})
         elif f == "music" and v is not None:
@@ -1627,6 +1685,8 @@ def _choices(op: dict, before: dict) -> list[tuple]:
     if field == "caption_style":
         was, now, first = (kept_look(v, before.get("size")) or {} for v in (op.get("from"), value, before.get(field)))
         return [(f"{field}.{k}", now.get(k), first.get(k)) for k in {**was, **now} if now.get(k) != was.get(k)]
+    if field == "title_style":
+        return [(f"{field}.{k}", v, (op.get("from") or {}).get(k)) for k, v in value.items()]
     if field == "end_card":
         return [("card", bool(value), bool(before["end_card"]) if "end_card" in before else None)]
     if field not in (*DEFAULTABLE, "music", "reframe", "duck", "snap") or (
@@ -1656,7 +1716,6 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
         purpose = group_rows[-1].get("purpose")
         group_name = where(purpose)
         current = defaults(purpose)
-        look = kept_look(current.get("caption_style")) or {}
         rules = [r for r in rules_for(purpose, sources)[0] if purpose or not r.get("purpose")]
 
         def offer(key, kind, label, reason, evidence, **extra):
@@ -1695,15 +1754,15 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
 
         for name, votes in settings.items():
             field, _, key = name.partition(".")
-            near, picks = NEAR.get(key or field, 0), list(votes.values())
+            near, picks, look = NEAR.get(name, 0), list(votes.values()), kept_look(current.get(field)) if key else None
             if len(picks) < 2 or field == "size" and not purpose:  # the shape, like the length, depends on where a clip goes
                 continue
             value = max((v for v, _ in reversed(picks)), key=lambda v: sum(_close(v, w, near) for w, _ in picks))
             ids = [eid for v, eid in picks if _close(v, value, near)]
-            existing = look or None if key else current.get(field)
-            if len(ids) < 2 or 2 * len(ids) <= len(picks) or _close(value, look.get(key) if key else existing, near):
+            existing = look if key else current.get(field)
+            if len(ids) < 2 or 2 * len(ids) <= len(picks) or _close(value, (look or {}).get(key) if key else existing, near):
                 continue
-            keep_as = kept_look({**look, key: value}) if key else value
+            keep_as = kept_look({**(look or {}), key: value}) if key else value
             label = display_defaults({"defaults": [{"id": "", "field": field, "value": keep_as}]})[0]["text"]
             share = f"{len(ids)} of {count(len(picks), 'video')}"
             reason = (f"Chosen after the first version in {share} where this setting changed" if from_chat & set(ids)

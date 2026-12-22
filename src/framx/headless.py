@@ -690,7 +690,7 @@ def _append_layers(request, overlays, audio):
     return {**request, **{key: [*(request.get(key) or []), *rows] for key, rows in supplied.items()}}
 
 
-def _with_text(request, text, *, auto_style=True):
+def _with_text(request, text, *, auto_style=True, look=None):
     items = text if isinstance(text, list) else [text]
     if not items or any(not isinstance(o, dict) or not isinstance(o.get("text"), str) or not o["text"].strip()
                         for o in items):
@@ -714,14 +714,11 @@ def _with_text(request, text, *, auto_style=True):
     # Materialize defaults only at creation. Corner labels need contrast against
     # moving scenery. A pre-existing title or explicit styling always wins.
     for title in titles:
-        pos = title.get("position")
-        corner = isinstance(pos, str) and "-" in pos
+        pos, corner = title.get("position"), timeline.is_label(title)
         if "panel" in title and "color" not in title:
             title.setdefault("background", "#101620B8")
-        elif auto_style and isinstance(pos, str) and not ({"size", "font_size", "color", "background", "bold", "panel"} & title.keys()):
-            title["size"] = .07 if corner else .08
-            if corner:
-                title["background"] = "#101620C8"
+        elif auto_style and isinstance(pos, str) and not ({*timeline.TITLE_KEYS, "font_size", "panel"} & title.keys()):
+            title.update({"size": .07, "background": "#101620C8"} if corner else {"size": .08}, **timeline.styled({"position": pos}, look))
     return {**request, "overlays": [*(request.get("overlays") or []), *titles]}
 
 
@@ -1047,7 +1044,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if captions and not request.get("caption_words") and (not request.get("captions") or audio):
         _index_dialogue(request, report, cancel)
     if add_text is not None:
-        request = _with_text(request, add_text, auto_style=style_title)
+        request = _with_text(request, add_text, auto_style=style_title,
+                             look=feedback.defaults(purpose or request.get("purpose")).get("title_style"))
     # The source for a revision is the movie the caller supplied. Its first
     # underlying camera clip can have an entirely different size or orientation.
     if previous and size == "source" and timeline is None:

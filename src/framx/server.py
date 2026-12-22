@@ -1246,15 +1246,7 @@ def _remember_impl(
     if not rule.strip() and seconds is None and not settings and not reference:
         raise ValueError("give the rule as one short sentence, or seconds, settings, or reference")
     if settings:
-        if isinstance(settings.get("caption_style"), dict):
-            from .timeline import caption_style
-            caption_style(settings["caption_style"])  # its own error names the keys and fonts it takes
-        bad = [k for k in settings if k not in fb.CHECKS or not fb.CHECKS[k](settings[k])]
-        if bad:
-            raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
-                             "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
-                             "background, color, highlight, font}), music (dB under the voices), reframe (follow, still), "
-                             "music_fade (seconds), snap (beats or bars)")
+        fb.check_settings(settings)
     sources = fb.edit_sources()
     if review and review not in sources:
         raise LookupError(f"no review {review}: feedback names the reviews, such as e3")
@@ -1316,7 +1308,7 @@ async def _mcp_remember(
     settings: dict | None = None,
     reference: str | None = None,
 ) -> str:
-    """Remember a rule, approved reference path or defaults (size, captions, fit, music) for a purpose.
+    """Remember a rule, approved reference path or defaults (size, captions, titles, fit, music) for a purpose.
     Use confirmed=true only on explicit request. Cite review ID for tentative inferences. Use replaces
     for superseded rule IDs. Set seconds only for a length the user requested."""
     if isinstance(response, (DeclinedElicitation, CancelledElicitation)):

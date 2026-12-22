@@ -8,6 +8,7 @@
 - A finished movie keeps its edit when you copy it or move it to another disk. Agents and Studio open the copy with its clips, titles and sound still editable. After a rename in Finder, **Library** lists the movie under its new name.
 - Work on new footage starts sooner. On an M5 Mac, framx read a 9-minute recording in 19 seconds instead of 31. A full check of a 15-second captioned cut took 3 seconds instead of 8.
 - Make the same change in two videos, in Studio or in chat, and your agent asks once whether to keep it. The next video starts with it. This works for videos with no stated purpose. Caption size, position and colors each count on their own, and close numbers count as the same choice.
+- framx also learns how your titles look. A saved title look sets the size, color, box and weight of new titles. A style you ask for still wins, and corner labels keep their own size.
 
 ## 0.9.3 (2026-12-21)
 

@@ -862,6 +862,44 @@ def _text_size(o, what, edge):
     return size
 
 
+TITLE_KEYS = ("size", "color", "background", "bold")
+
+
+def title_style(v) -> dict | None:
+    """The look other titles start from: size as a fraction of the short edge, color, a box behind ("none" for no box)
+    and bold."""
+    if not v:
+        return None
+    if not isinstance(v, dict) or set(v) - set(TITLE_KEYS):
+        raise ValueError(f"title_style: give an object with {', '.join(TITLE_KEYS)}")
+    out = {}
+    if v.get("size") is not None:
+        out["size"] = num(v["size"], "title_style size", .01, .4)
+    if v.get("color"):
+        out["color"] = _text_colour(v["color"], "title_style color")
+    if "background" in v:
+        box = str(v["background"] or "none")
+        out["background"] = "none" if box.lower() in ("none", "transparent") else _text_colour(box, "title_style background")
+    if v.get("bold") is not None:
+        out["bold"] = bool(v["bold"])
+    return out or None
+
+
+def is_label(title) -> bool:
+    """Whether a text overlay is a label at a side or in a corner, which has a size of its own."""
+    pos = title.get("position")
+    if isinstance(pos, str):
+        return "left" in pos.lower() or "right" in pos.lower()
+    return isinstance(pos, (list, tuple)) and type(pos[0]) in (int, float) and not .3 <= pos[0] <= .7 if pos else False
+
+
+def styled(title: dict, look: dict | None) -> dict:
+    """A text overlay that says nothing about its look takes the user's."""
+    if not look or {*TITLE_KEYS, "font_size", "panel"} & title.keys():
+        return title
+    return {**title, **{k: v for k, v in look.items() if k != "size" or not is_label(title)}}
+
+
 def text_fields(request):
     """Authored words with the saved position, before normalization or subtitle sorting."""
     if isinstance(request.get("caption_words"), list):

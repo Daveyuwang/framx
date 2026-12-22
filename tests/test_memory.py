@@ -61,6 +61,37 @@ class TestRepeatedChoices(SessionTestCase):
                          "Chosen after the first version in 2 of 2 videos where this setting changed"))
         self.assertEqual([app.remembers()["evidence"][e]["name"] for e in shown["reviews"]], ["One big.mp4", "Two big.mp4"])
 
+    def test_titles_start_with_the_look_the_user_gave_them_twice(self):
+        clips = [str(make_video(self.media_dir / f"{name}.mp4", duration=2, size="320x180")) for name in "abc"]
+        words = [{"text": "Sunday"}, {"text": "Lisbon", "position": "top-left"}]
+        one, two = (self.edit(f"{name}.mp4", video=v, add_text=words)[0]["output"] for name, v in zip(("One", "Two"), clips))
+        # A larger title and a label without its box, once in Studio and once in chat. The other choices differ.
+        self.studio(one, overlays=[{"i": 0, "text": "Sunday", "start": 0, "end": 2, "position": [.5, .4], "size": .12},
+                                   {"i": 1, "text": "Lisbon", "start": 0, "end": 2, "position": "top-left", "size": .05}])
+        look = {"color": "#FFD60A", "background": "none"}
+        plan = self.agent("prepare_edit", video=two, pictures=False)[0]
+        request = {**plan["timeline"], "overlays": [{**plan["timeline"]["overlays"][0], "size": .125, **look},
+                                                    {**plan["timeline"]["overlays"][1], **look}]}
+        again, text = self.edit("Two again.mp4", base=two, version=plan["version"], timeline=request)
+        found = {"chosen_in": {"title_style.size": "2 of 2 videos"}, "settings": {"title_style": {"size": .125}}}
+        self.assertEqual(again["repeated"], [found])
+        self.assertIn(json.dumps(found), text)
+        self.assertIn("title look: 8% of the short edge -> 12% of the short edge", self.agent("feedback", video=one)[1])
+
+        self.agent("remember", settings={"title_style": {"size": .125, "background": "none"}}, confirmed=True)
+        self.assertIn("titles: 12.5% of the short edge, no box for every clip", self.agent("profile")[1])
+        shown = next(x["text"] for x in app.remembers()["defaults"])
+        self.assertEqual(shown, "Title look: 12.5% of the short edge, no box")
+        # New titles take it, in the short form and in a whole timeline. A label keeps its size, and a style given wins.
+        styled = {"text": "Monday", "size": .06}
+        three = self.edit("Three.mp4", video=clips[2], add_text=[*words, styled])[0]["output"]
+        four = self.edit("Four.mp4", timeline={"video": [{"source": clips[2], "in": 0, "out": 2}],
+                                               "overlays": [{**o, "start": 0, "end": 2} for o in [*words, styled]]})[0]
+        for movie, label in (three, .07), (four["output"], .06):
+            self.assertEqual([(o["size"], o["background"]) for o in review.record(movie)["timeline"]["overlays"]],
+                             [(.125, None), (label, None), (.06, None)])
+        self.assertEqual(four["applied"], {"title_style": {"size": .125, "background": "none"}})
+
     def test_a_choice_the_user_declines_stays_away(self):
         def look(source, size):
             fb.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", before={}, cost={"total": 1},
@@ -138,6 +169,9 @@ class TestMemory(IsolatedTestCase):
         self.assertEqual((box["item"]["value"], box["label"]), ({"size": 1.2}, "Caption look: large (1.2x)"))
         self.assertIn("Replaces large (1.2x), on a box", box["evidence"])
         self.assertEqual(fb.repeated()[0]["settings"]["caption_style"], {"size": 1.2, "highlight": False})
+        for wrong, why in ({"font": "Impact"}, r"title_style \({size, color, background, bold}\)"), ({"size": 9}, "0.01 to 0.4"):
+            with self.assertRaisesRegex(ValueError, why):
+                fb.set_defaults(None, {"title_style": wrong})
         # Music the user adds plays at framx's own level, which is no choice of theirs.
         for source in "cd":
             saved(source, ("music", None, 18), purpose="TikTok post")

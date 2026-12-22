@@ -1712,6 +1712,10 @@ def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
         extra = {k: v for k, v in style.items() if k not in own and k not in timeline.PER_VIDEO and v is not None}
         if extra:
             tl["caption_style"], applied["caption_style"] = {**extra, **own}, extra
+    if look := kept.get("title_style"):
+        titles = [timeline.styled(o, look) if isinstance(o, dict) and o.get("text") else o for o in tl.get("overlays") or []]
+        if titles != (tl.get("overlays") or []):
+            tl["overlays"], applied["title_style"] = titles, look
     clips = [c for c in tl.get("video") or [] if isinstance(c, dict)]
     if kept.get("reframe") and tl.get("focus") is None and not any(c.get("focus") for c in clips) \
             and not (clips and all(c.get("camera") for c in clips)):  # a camera clip frames itself
@@ -2122,6 +2126,9 @@ def review_settings(tl, n, captions, music):
                             f"{timeline.name_of(c).split(' [')[0]}" for c in n["video"] if c["transition"]],  # by file: trims and moves leave it
             "sound": [Path(a["source"]).name for a in n["audio"]],
             "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"],  # what review compares against
+            "text_looks": [{**{k: o[k] for k in timeline.TITLE_KEYS}, "background": o["background"] or "none",
+                            **({"size": None} if timeline.is_label(o) or "panel" in o else {})}
+                           for o in n["overlays"] if o["kind"] == "text"],
             **taste(n)}
 
 
