@@ -1,68 +1,10 @@
 // Inspect corresponding decoded frames of a saved pair, in the parts both movies share.
 import { tx } from "./i18n.js";
-import {facts, h, icon} from "./api.js";
+import {h, icon} from "./api.js";
+import { editList } from "./edit-list.js";
 
 export function movieURL(side) {
   return `/api/clips/${side.id}/video?proof=${side.stamp}`;
-}
-
-const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
-  caption_words: tx("compare.captionWord"), subtitle_tracks: tx("ui.subtitleTrack") };
-const FIELDS = {
-  in: tx("clips.in"), out: tx("compare.out"), start: tx("ui.start"), end: tx("ui.end"), duration: tx("timeline.duration"),
-  speed: tx("clips.speed"), gain: tx("layers.volume"), mute: tx("compare.muted"), mute_at: tx("compare.mutedParts"), text: tx("clipLibrary.text"),
-  w: tx("clipLibrary.text"), position: tx("layers.position"), box: tx("layers.position"), look: tx("compare.look"),
-  size: tx("ui.size"), color: tx("layers.colour"), background: tx("ui.background"), bold: tx("layers.bold"),
-  fit: tx("ui.framing"), focus: tx("inspector.cropFocus"), camera: tx("compare.cameraMove"),
-  transition: tx("clips.transition"), fade_in: tx("compare.fadeIn"), fade_out: tx("layers.fadeOut"),
-  captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
-  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), from: tx("ui.from"), to: tx("layers.to"),
-};
-const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+key + 1) : key.replaceAll("_", " "));
-
-function shown(value) {
-  if (typeof value === "boolean") return value ? tx("ui.on") : tx("ui.off");
-  if (value == null) return tx("ui.none");
-  if (Array.isArray(value)) return value.map(shown).join(", ");
-  return typeof value === "object" ? Object.entries(value).map(([key, part]) => `${named(key)} ${shown(part)}`).join("; ") : String(value);
-}
-
-const stretches = (value) => (!value ? tx("ui.none") : typeof value === "string" ? value
-  : `${(Array.isArray(value[0]) ? value : [value]).map((part) => part.join("–")).join(", ")} s`);
-
-function editLine(edit) {
-  const parts = edit.path.split("/").slice(1);
-  const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
-  const listed = TRACKS[parts[0]] && parts[1];
-  const names = (listed ? parts.slice(2) : parts).map(named);
-  // A removed item is numbered as it was in the earlier version.
-  const text = edit.action === "removed" && listed && !names.length ? tx("compare.original", place(edit.path))
-    : [...(listed ? [place(edit.path)] : []), ...names].join(" ")
-      .replace(/ title 1$/, tx("compare.headline")).replace(/ title (\d+)$/, tx("compare.line1"));
-  const label = h("span", { class: "muted", title: edit.path }, text[0].toUpperCase() + text.slice(1));
-  if (edit.action) {
-    const removed = edit.action === "removed";
-    const what = edit.action === "moved" ? tx("compare.movedFrom", place(edit.from)) : removed ? tx("ui.removed") : tx("compare.added");
-    return h("li", {}, facts([label, edit.item && h(removed ? "s" : "b", {}, edit.item), h("span", { class: "muted" }, what)]));
-  }
-  const toggle = [edit.before, edit.after].some(value => typeof value === "boolean");
-  const show = parts.includes("mute_at") ? stretches : shown;
-  const [before, after] = [edit.before, edit.after].map(value => show(toggle ? !!value : value));
-  return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
-}
-
-// What changed in the timeline, after any lines that came with it.
-export function editLines({ edits, total_edits }, ...before) {
-  return [before.length || edits.length ? h("ul", { class: "edit-lines" }, before, edits.map(editLine)) : null,
-    total_edits > edits.length ? h("p", { class: "hint" }, tx("compare.showingTheFirst") + edits.length + tx("compare.changes")) : null];
-}
-
-// The same, closed to its count. More goes in the summary and under the list.
-export function editList(result, summary = "", ...more) {
-  const { total_edits } = result;
-  return h("details",{class:"saved-notes"},
-    h("summary",{}, total_edits === 1 ? tx("compare.1TimelineChange") : total_edits + tx("compare.timelineChanges"), summary),
-    editLines(result), more);
 }
 
 export function savedNotes(result) {

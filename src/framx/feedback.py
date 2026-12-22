@@ -202,6 +202,11 @@ def group(purpose: str | None) -> tuple[str | None, set[str]]:
     return name, words - FILLER
 
 
+def place(purpose: str | None) -> str | None:
+    """What a purpose's group is called: its platform, else the purpose itself. None is every clip."""
+    return group(purpose)[0] or purpose or None
+
+
 def where(purpose: str | None) -> str:
     """How a purpose's group reads in text: "LinkedIn clips", else the purpose itself."""
     name = group(purpose)[0]
@@ -763,7 +768,7 @@ def ask(purpose: str | None, ops: list[dict]) -> dict | None:
     _, tentative = rules_for(purpose)
     at = where(purpose)
     label = (f"What should {at} keep, and what should they cut?" if content else f"About how long should {at} be?")
-    return {"kind": "ask", "purpose": purpose, "group": at, "label": label, "content": content, "length": length,
+    return {"kind": "ask", "purpose": purpose, "group": place(purpose), "label": label, "content": content, "length": length,
             "guesses": [{"id": r["id"], "text": r["text"]} for r in tentative[:3]] if content else [],
             "kept": defaults(purpose).get("length") if length else None}
 
@@ -967,58 +972,22 @@ def answer(purpose: str | None, review: str | None, text: str = "", replaces=(),
     return out
 
 
-RATIO = {"1920x1080": "16:9", "1080x1920": "9:16", "1080x1350": "4:5", "1080x1080": "1:1"}
-
-
 def display_defaults(prof: dict | None = None) -> list[dict]:
-    """Typed defaults grouped by (platform group, field), formatted once in plain English."""
+    """The kept defaults, one per purpose group and field. A length is the one the user gave, else the middle of the
+    clips they kept."""
     prof = prof if prof is not None else profile()
     groups: dict[tuple[tuple, str], list[dict]] = {}
     for d in prof["defaults"]:
         groups.setdefault((_group_key(d.get("purpose")), d["field"]), []).append(d)
     rows = []
     for (_, field), xs in groups.items():
-        x = xs[-1]
-        grp = where(x.get("purpose"))
-        at = "for every clip" if grp == "every clip" else f"for {grp}"
+        x, behind = xs[-1], {}
         if field == "length":
             said = [y for y in xs if y.get("from") == "answer"]
-            if said:
-                pick = said[-1]
-                rows.append({"id": pick["id"], "ids": [y["id"] for y in xs], "field": field, "group": grp,
-                             "text": f"Length about {round(pick['value'])} s", "sub": f"{at}, as you asked"})
-            else:
-                mid = statistics.median(y["value"] for y in xs)
-                sub = (f"{at}, from the one clip you kept" if len(xs) == 1
-                       else f"{at}, the middle of the {len(xs)} clips you kept")
-                rows.append({"id": x["id"], "ids": [y["id"] for y in xs], "field": field, "group": grp,
-                             "text": f"Length about {round(mid)} s", "sub": sub})
-            continue
-        v = x["value"]
-        if field == "captions":
-            text = f"Captions {'on' if v else 'off'}"
-        elif field == "fit":
-            text = {"crop": "Crop to fill the frame", "pad": "Fit the full picture with bars",
-                    "blur": "Fill the edges with a blurred background", "auto": "Fit each shot automatically"}.get(v, "Fit the picture to the frame")
-        elif field == "size":
-            text = f"Shape {RATIO[v]}, {v}" if v in RATIO else f"Shape {v}"
-        elif field == "card":
-            text = "Close on an end card" if v else "No end card"
-        elif field == "music":
-            text = f"Music {show('music', v)}"
-        elif field in LOOKS:
-            text = f"{LABEL[field].capitalize()}: {show(field, v)}"
-        elif field == "reframe":
-            text = f"Crops {show('reframe', v)}"
-        elif field == "duck":
-            text = "Music comes up between the voices" if v else "Music stays down between the voices"
-        elif field == "music_fade":
-            text = f"Fade music out {show('music_fade', v)}"
-        elif field == "snap":
-            text = f"Snap cuts to the {v} of the music"
-        else:
-            text = f"{LABEL.get(field, field)} {show(field, v)}"
-        rows.append({"id": x["id"], "ids": [y["id"] for y in xs], "field": field, "group": grp, "text": text, "sub": at})
+            x = said[-1] if said else {**x, "value": statistics.median(y["value"] for y in xs)}
+            behind = {} if said else {"clips": len(xs)}
+        rows.append({"id": x["id"], "ids": [y["id"] for y in xs], "field": field, "value": x["value"],
+                     "group": place(x.get("purpose")), "text": f"{LABEL[field]} {show(field, x['value'])}", **behind})
     return rows
 
 
@@ -1393,9 +1362,9 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
     return {"ops": ops, "cost": cost, "seconds": {"before": secs(before), "after": secs(after)}, **exact}
 
 
-def worded(ops: list[dict]) -> list[str]:
-    """What an edit changed in what is said, a line each."""
-    return [say(op) for op in ops if op["op"] in WORDED or op.get("kind") == "muted"]
+def said(ops: list[dict]) -> list[dict]:
+    """What an edit changed in what is said, muted words included."""
+    return [op for op in ops if op["op"] in WORDED or op.get("kind") == "muted"]
 
 
 def told(ops: list[dict], exact: dict) -> list[str]:
@@ -1405,7 +1374,7 @@ def told(ops: list[dict], exact: dict) -> list[str]:
         return [say(op) for op in ops]
     from .timeline_diff import as_text
     more = exact["total_edits"] - len(exact["edits"])
-    return [*worded(ops), *as_text(exact["edits"]), *([f"{more} more on the timeline"] if more else [])]
+    return [*map(say, said(ops)), *as_text(exact["edits"]), *([f"{more} more on the timeline"] if more else [])]
 
 
 def say(op: dict) -> str:
@@ -1458,7 +1427,7 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
               output: str | None = None, source: str | None = None, instruction: str = "") -> list[dict]:
     """What the user may want remembered from one review: settings they changed, the length of their version,
     names they spelled, their note, and concrete revision or reference-cut examples."""
-    out, at = [], where(purpose)
+    out = []
     for op in (o for o in ops if o["op"] == "set"):
         f, v = op["field"], op["to"]
         if f == "caption_style":
@@ -1467,44 +1436,26 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
                 continue
         if f == "title_style":
             v = {**(defaults(purpose).get(f) or {}), **v}
-        if f in (*DEFAULTABLE, "title_style"):
-            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
-                        "label": f"Use {LABEL[f]} {show(f, v)} by default for {at}"})
-        elif f == "music" and v is not None:
-            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
-                        "label": f"Keep music {v:g} dB under the voices by default for {at}"})
-        elif f == "reframe" and v:
-            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
-                        "label": f"{'Let crops follow the subject' if v == 'follow' else 'Keep crops still'} by default for {at}"})
-        elif f == "duck" and v is not None:
-            out.append({"kind": "defaults", "field": f, "value": bool(v), "purpose": purpose,
-                        "label": f"{'Let the music come up between the voices' if v else 'Keep the music down between the voices'} by default for {at}"})
-        elif f == "music_fade" and v:
-            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
-                        "label": f"Fade the music out over {v:g} s by default for {at}"})
-        elif f == "snap" and v:
-            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose,
-                        "label": f"Snap cuts to the {v} of the music by default for {at}"})
-        elif f == "end_card" and bool(v) != bool(op["from"]):
-            out.append({"kind": "defaults", "field": "card", "value": bool(v), "purpose": purpose,
-                        "label": f"{'Close on an end card' if v else 'Leave out the end card'} by default for {at}"})
+        if f == "end_card":
+            if bool(v) == bool(op["from"]):
+                continue
+            f, v = "card", bool(v)
+        if (f in (*DEFAULTABLE, "title_style", "card") or f in ("music", "duck") and v is not None
+                or f in ("reframe", "music_fade", "snap") and v):
+            out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose})
     if kept:
-        out.append({"kind": "defaults", "field": "length", "value": round(kept, 1), "purpose": purpose,
-                    "label": f"Aim for about {kept:.0f} s for {at}"})
+        out.append({"kind": "defaults", "field": "length", "value": round(kept, 1), "purpose": purpose})
     for x in fixes:
         term = x["term"] if "term" in x else (spelling(idx, x["k"], x["w"]) if idx else None)
         if term:
-            out.append({"kind": "glossary", "term": term, "was": x["was"], "label": f'Spell "{term}" this way in every video'})
+            out.append({"kind": "glossary", "term": term, "was": x["was"]})
     rev = revision_digest(ops, seconds, instruction or note)
     if note and (not rev or instruction):
-        out.append({"kind": "rules", "text": note, "purpose": purpose, "from": "note", "label": f'Remember your note: "{note}"'})
+        out.append({"kind": "rules", "text": note, "purpose": purpose, "from": "note"})
     if rev:
-        has_why = bool(rev.get("instruction"))
-        lbl = (f'Remember this revision for {at}: "{rev["instruction"]}"' if has_why
-               else f"Remember what you changed here as an example for {at}")
         # Explicit "Note for next time" is intended to transfer across videos; one-off chat requests stay opt-in.
         out.append({"kind": "examples", "example_kind": "revision", "purpose": purpose, "source": source,
-                    "output": output, **rev, "default_checked": bool(note and not instruction), "label": lbl})
+                    "output": output, **rev, "default_checked": bool(note and not instruction)})
     if after:
         dig = cut_digest(idx, after)
         already = bool(output and reference_for(output))
@@ -1514,8 +1465,8 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
             out.append({"kind": "examples", "example_kind": "cut", "purpose": purpose, "source": source,
                         "output": output, "name": Path(output).name if output else None, "duration": dur,
                         "size": st.get("size"), "captions": st.get("captions"), "caption_file": st.get("caption_file"),
-                        "end_card": st.get("end_card") or [], "pinned": True, "note": note or "", "digest": dig, "default_checked": False,
-                        "label": f"Use this clip as a reference cut for {at}"})
+                        "end_card": st.get("end_card") or [], "pinned": True, "note": note or "", "digest": dig,
+                        "default_checked": False})
     q = None if (note or instruction) else ask(purpose, ops)
     return out + ([q] if q else [])
 
@@ -1695,11 +1646,11 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
         current = defaults(purpose)
         rules = [r for r in rules_for(purpose, sources)[0] if purpose or not r.get("purpose")]
 
-        def offer(key, kind, label, reason, evidence, **extra):
+        def offer(key, kind, label, evidence, **extra):
             if key in dismissed and not include_dismissed:
                 return
-            item = dict(key=key, group=group_name, purpose=purpose, kind=kind, label=label,
-                        evidence=reason, reviews=evidence, dismissed=key in dismissed, **extra)
+            item = dict(key=key, group=place(purpose), purpose=purpose, kind=kind, label=label,
+                        reviews=evidence, dismissed=key in dismissed, **extra)
             item["version"] = memory_version(item)
             out.append(item)
 
@@ -1740,15 +1691,11 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
             if len(ids) < 2 or 2 * len(ids) <= len(picks) or _close(value, (look or {}).get(key) if key else existing, near):
                 continue
             keep_as = kept_look({**(look or {}), key: value}) if key else value
-            label = display_defaults({"defaults": [{"id": "", "field": field, "value": keep_as}]})[0]["text"]
-            share = f"{len(ids)} of {count(len(picks), 'video')}"
-            reason = (f"Chosen after the first version in {share} where this setting changed" if from_chat & set(ids)
-                      else f"Chosen in {share} where you changed this setting")
-            if existing is not None:
-                reason += f". Replaces {show(field, existing)}"
             prefix = f"setting:{group_name}:{name}:"
             hidden = next((k for k in dismissed if k.startswith(prefix) and _close(json.loads(k[len(prefix):]), value, near)), None)
-            offer(hidden or prefix + json.dumps(value), "default", label, reason, ids, choice=[name, value, share],
+            offer(hidden or prefix + json.dumps(value), "default", f"{LABEL[field]} {show(field, keep_as)}", ids,
+                  choice=[name, value], videos=len(picks), after_first=bool(from_chat & set(ids)),
+                  **({"replaces": existing} if existing is not None else {}),
                   item=dict(kind="defaults", field=field, value=keep_as, purpose=purpose))
 
         openings = opening_reviews(group_rows)
@@ -1756,21 +1703,17 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
                      and _same_group(r.get("purpose"), purpose) for r in prof["rules"])
         if len(openings) >= 2 and not paused and not any(OPENING_WORDS.search(r["text"]) for r in rules):
             key = _dismissed_opening(dismissed, purpose) or f"opening_drop:{group_name}"
-            offer(key, "rule", OPENING_RULE,
-                  f"You removed the first line in {count(len(openings), 'video')}", openings,
-                  item=dict(kind="rules", text=OPENING_RULE, purpose=purpose))
+            offer(key, "rule", OPENING_RULE, openings, item=dict(kind="rules", text=OPENING_RULE, purpose=purpose))
 
         said = any(d["field"] == "length" and d.get("from") == "answer" and
                    (not d.get("purpose") or _same_group(purpose, d["purpose"])) for d in prof["defaults"])
         if purpose and len(lengths) >= 2 and not said:
             med = max(1, round(statistics.median(v for v, _ in lengths.values())))
-            offer(f"length_short:{group_name}", "length", f"Aim for about {med} s",
-                  f"You shortened {count(len(lengths), 'video')} by 20% or more",
-                  [eid for _, eid in lengths.values()], seconds=med)
+            offer(f"length_short:{group_name}", "length", f"length about {med} s", [eid for _, eid in lengths.values()],
+                  seconds=med)
 
         if purpose and len(discarded) >= 2:
-            offer(f"proposal_reject:{group_name}", "notice", f"Revisit the brief for {group_name}",
-                  f"You discarded proposals on {count(len(discarded), 'clip')}", list(discarded.values()))
+            offer(f"proposal_reject:{group_name}", "notice", f"revisit the brief for {group_name}", list(discarded.values()))
     return out
 
 
@@ -1782,14 +1725,15 @@ def repeated(purpose: str | None = None, *, everywhere=False, reviews=None) -> l
         if s["kind"] not in ("default", "rule") or s["kind"] == "rule" and s["purpose"] or not (
                 everywhere or _fits_default(purpose, s)) or reviews is not None and not set(reviews) & set(s["reviews"]):
             continue
-        name, value, share = s.get("choice") or ("rule", s["item"]["text"], count(len(s["reviews"]), "video"))
+        name, value = s.get("choice") or ("rule", s["item"]["text"])
         field, _, key = name.partition(".")
         # for one purpose, the closest choice or kept default speaks alone
         if not everywhere and (name in seen or not s["purpose"] and own.get(field) != wide.get(field)):
             continue
         seen.add(name)
         found = out.setdefault(s["group"], {**({"purpose": s["purpose"]} if s["purpose"] else {}), "chosen_in": {}})
-        found["chosen_in"][name] = share
+        n = len(s["reviews"])
+        found["chosen_in"][name] = f"{n} of {count(s['videos'], 'video')}" if "videos" in s else count(n, "video")
         if name == "rule":
             found["rule"] = value
             continue

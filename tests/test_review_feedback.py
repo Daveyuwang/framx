@@ -206,11 +206,10 @@ class TestReviewAndFeedback(IsolatedTestCase):
             [],
             "",
         )
-        self.assertEqual(len(props), 1)
-        self.assertNotIn("crop", props[0]["label"].lower())
+        self.assertEqual(props, [{"kind": "defaults", "field": "fit", "value": "blur", "purpose": "LinkedIn reel"}])
 
     def test_remembers_formats_all_typed_defaults_and_stated_length(self):
-        """Regression test for remembers() handling blur, caption_style, audio defaults, and stated length."""
+        """The page words each value itself. The text is for agents."""
         purpose = "LinkedIn reel for managers"
         feedback.keep([
             {"kind": "defaults", "field": "fit", "value": "blur", "purpose": purpose},
@@ -224,16 +223,13 @@ class TestReviewAndFeedback(IsolatedTestCase):
         feedback.answer(purpose, None, "Keep concrete stories", seconds=30)
 
         data = app.remembers()
-        # Server should supply already-formatted default display rows so UI never duplicates logic.
-        self.assertIn("defaults", data)
-        by_field = {row["field"]: row for row in data["defaults"]}
-        self.assertIn("blur", by_field["fit"]["text"].lower())
-        self.assertNotIn("crop", by_field["fit"]["text"].lower())
-        self.assertNotIn("object", by_field["caption_style"]["text"].lower())
-        self.assertIn("box", by_field["caption_style"]["text"].lower())
-        self.assertIn("15 dB", by_field["music"]["text"])
-        self.assertIn("follow", by_field["reframe"]["text"].lower())
-        self.assertIn("30 s", by_field["length"]["text"])
+        self.assertEqual({row["group"] for row in data["defaults"]}, {"LinkedIn"})
+        self.assertEqual({row["field"]: (row["value"], row["text"]) for row in data["defaults"]}, {
+            "fit": ("blur", "fit blurred fill"),
+            "caption_style": ({"size": 0.065, "background": "#000000AA"}, "caption look large (0.065 of the height), on a box"),
+            "music": (15, "music 15 dB under the voices"), "reframe": ("follow", "crop follows the subject"),
+            "duck": (True, "music between the voices comes up"), "music_fade": (2.0, "music fade out over 2 s"),
+            "length": (30, "length about 30 s")})
 
     def test_rule_promotion_requires_two_different_videos(self):
         e1 = feedback.log({"output": "/tmp/a.mp4", "source": "/tmp/talk1.mp4", "purpose": "YouTube recap",
@@ -955,7 +951,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
                 "cost": {"total": 1, "words": 0, "settings": 1, "spellings": 0, "clips": 0},
                 "note": "", "proposals": [],
             })
-        self.assertEqual([s for s in feedback.suggestions() if "TikTok" in s["group"]], [])
+        self.assertEqual([s for s in feedback.suggestions() if s["group"] == "TikTok"], [])
 
         # 6. feedback.log() tolerates non-dict JSON lines; videos_behind counts source-less clips by output path.
         edits_path = storage.data_dir() / "edits.jsonl"
@@ -1063,7 +1059,7 @@ class TestCaptionLook(IsolatedTestCase):
         feedback.keep([{"kind": "defaults", "field": "caption_style", "purpose": "TikTok post",
                         "value": {"size": 1.3, "highlight": False, "background": "#000000AA"}}])
         row = next(r for r in feedback.display_defaults() if r["field"] == "caption_style")
-        self.assertEqual(row["text"], "Caption look: large (1.3x), no highlight, on a box")
+        self.assertEqual(row["text"], "caption look large (1.3x), no highlight, on a box")
 
     def test_changes_learn_only_the_look_that_lasts(self):
         old = {"caption_style": {"size": None, "position": 0.7, "background": None}}  # a record from before
@@ -1077,7 +1073,6 @@ class TestCaptionLook(IsolatedTestCase):
                          [("caption_style", {"position": 0.7}, {"position": 0.7, "size": 1.4})])
         props = feedback.proposals(None, ch["ops"], "TikTok post", [], "")
         self.assertEqual([(p["field"], p["value"]) for p in props], [("caption_style", {"position": 0.7, "size": 1.4})])
-        self.assertIn("large (1.4x)", props[0]["label"])
         only_words = [{"op": "set", "field": "caption_style", "from": None, "to": {"keywords": ["asteroid"]}}]
         self.assertEqual(feedback.proposals(None, only_words, "TikTok post", [], ""), [])
 

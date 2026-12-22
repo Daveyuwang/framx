@@ -1,7 +1,16 @@
 import { tx } from "./i18n.js";
-import { api, clock, h, icon, plural, toast } from "./api.js";
-import { editLines } from "./compare.js";
+import { api, clock, facts, h, icon, plural, toast } from "./api.js";
 import { findingTargets } from "./draft.js";
+import { clipsFor, editLines, preference } from "./edit-list.js";
+
+// What each box after a save keeps.
+const KEEPS = {
+  defaults: preference,
+  glossary: (p) => tx("checks.spellThisWay", p.term),
+  rules: (p) => tx("checks.yourNote", p.text),
+  examples: (p) => (p.example_kind === "cut" ? tx("inspector.useAsReferenceCut")
+    : p.instruction ? tx("checks.thisRevisionAsAnExample", p.instruction) : tx("checks.whatYouChangedAsAnExample")),
+};
 
 export function createChecks(context, studio) {
   const { clearPreview, dirty, draft, draftPreview, seek, server, session, shell, ui, video } = context;
@@ -36,7 +45,7 @@ export function createChecks(context, studio) {
     const props = (r.proposals || []).filter((p) => p.kind !== "ask");
     const ask = (r.proposals || []).find((p) => p.kind === "ask");
     const boxes = props.map((p) => h("input", { type: "checkbox", checked: p.default_checked !== false }));
-    const keepList = h("div", { class: "keep" }, props.map((p, i) => h("label", {}, boxes[i], h("span", {}, p.label))));
+    const keepList = h("div", { class: "keep" }, props.map((p, i) => h("label", {}, boxes[i], h("span", {}, KEEPS[p.kind](p)))));
     const keepBtn = h("button", {
       onclick: async () => {
         try {
@@ -52,30 +61,30 @@ export function createChecks(context, studio) {
       },
     }, tx("checks.keepSelected"));
     const problems = r.problems || [];
-    const words = (r.changes || []).map((t) => h("li", {}, t));
-    const { edits = [], total_edits = 0 } = r;  // a conversation from an earlier framx has only the lines
     return h("div", { class: `changes panel card-pad${inline ? " inline-changes" : ""}`, style: inline ? undefined : { marginTop: "16px" } },
       h("h3", { tabindex: -1 }, tx("checks.whatChanged")),
       r.instruction && !c ? h("p", { class: "muted small" }, tx("checks.fromYourRequest", r.instruction)) : null,
-      words.length || total_edits ? editLines({ edits, total_edits }, ...words) : h("p", { class: "muted" }, tx("checks.nothingChanged")),
+      r.changes?.length || r.total_edits ? editLines(r) : h("p", { class: "muted" }, tx("checks.nothingChanged")),
       c ? h("p", { class: "muted small num" }, tx("checks.editCostOfSpeech", c.total, plural(c.words, tx("checks.word")), plural(c.settings, tx("checks.setting")), plural(c.spellings, tx("checks.captionWord")), c.clips ? `, ${plural(c.clips, tx("checks.timelineChange"))}` : "")) : null,
       problems.length ? h("ul", { class: "report" }, problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
-      props.length ? [h("h3", {}, tx("checks.rememberForNextTime")), keepList, keepBtn] : null,
+      props.length ? [h("h3", {}, tx("checks.rememberForNextTime")),
+        h("p", { class: "hint facts" }, facts([tx("checks.appliesTo"), clipsFor(r.group ?? props.at(-1).purpose)])), keepList, keepBtn] : null,
       ask ? drawAsk(r, ask) : null,
-      r.answered ? h("p", { class: "small" }, tx("checks.keptFor", r.answered.group, [r.answered.text && `“${r.answered.text}”`, r.answered.seconds && tx("checks.aboutS", r.answered.seconds)].filter(Boolean).join(", "))) : null,
+      r.answered ? h("p", { class: "small" }, tx("checks.keptFor", clipsFor(r.answered.group), [r.answered.text && `“${r.answered.text}”`, r.answered.seconds && tx("checks.aboutS", r.answered.seconds)].filter(Boolean).join(", "))) : null,
       r.kept !== undefined || r.answered ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, tx("checks.seeWhatFramxRemembers"))) : null);
   }
 
   function drawAsk(r, q) {
+    const about = clipsFor(q.group), question = q.content ? tx("checks.whatShouldTheyKeep", about) : tx("checks.howLongShouldTheyBe", about);
     let pickedId = null;
     const ready = () => { send.disabled = !(text?.value.trim() || +secInput?.value > 0); };
     const text = q.content ? h("textarea", {
       rows: 2, placeholder: tx("checks.forExampleKeepTheMainArgument"),
-      "aria-label": q.label, oninput: ready,
+      "aria-label": question, oninput: ready,
     }) : null;
     const secInput = q.length ? h("input", {
       type: "number", min: 1, step: 1, placeholder: q.kept ? String(Math.round(q.kept)) : "",
-      oninput: ready, "aria-label": tx("ui.lengthOfSeconds", q.group),
+      oninput: ready, "aria-label": tx("ui.lengthOfSeconds", about),
     }) : null;
     const send = h("button", {
       disabled: true,
@@ -99,7 +108,7 @@ export function createChecks(context, studio) {
       }, g.text))) : null;
     const length = secInput ? h("label", { class: "check num" }, q.content ? tx("checks.lengthAbout") : tx("checks.about"), secInput, tx("checks.seconds")) : null;
     ready();
-    return h("div", { class: "ask" }, h("h3", {}, q.label),
+    return h("div", { class: "ask" }, h("h3", {}, question),
       h("p", { class: "hint" }, q.content
         ? tx("checks.oneAnswerInYourWordsTeaches")
         : tx("checks.framxLearnsTheLengthFromThe")),

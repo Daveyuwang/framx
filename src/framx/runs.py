@@ -872,7 +872,8 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     for p in props:
         p["edit"] = entry["id"]
     return {"edit": entry["id"], "instruction": clean_instr,
-            "changes": feedback.worded(ch["ops"]), "edits": ch["edits"], "total_edits": ch["total_edits"], "proposals": props}
+            "changes": feedback.said(ch["ops"]), "edits": ch["edits"], "total_edits": ch["total_edits"], "proposals": props,
+            "group": feedback.place(purpose)}
 
 
 def _terminate(proc):

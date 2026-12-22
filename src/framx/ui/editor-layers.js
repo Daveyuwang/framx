@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
-import { editList } from "./compare.js";
+import { editList } from "./edit-list.js";
 import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
 import { clipChanged, deriveTimeline, followShots, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
@@ -381,7 +381,7 @@ export function createLayers(context, studio) {
     const name = saved.source.split("/").pop();
     mutate((n) => {
       const row = n.clips[r];
-      const hold = { i: null, kind: "freeze", source: row.source, media_id: row.media_id, picture: row.picture, at, d: HOLD, newD: HOLD, label: `${name} held at ${at}`,
+      const hold = { i: null, kind: "freeze", source: row.source, media_id: row.media_id, picture: row.picture, at, d: HOLD, newD: HOLD,
         words: [], first: null, last: null, transition: null, removed: false };
       let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
       if (said(row)) {

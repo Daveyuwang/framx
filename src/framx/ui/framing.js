@@ -1,7 +1,7 @@
 // Keep each destination independent and preview the same layout the encoder receives.
 import { tx } from "./i18n.js";
 import { h, clock, icon } from "./api.js";
-import { TEXT_POSITIONS, cameraWindow } from "./draft.js";
+import { TEXT_POSITIONS, cameraWindow, nameOf } from "./draft.js";
 
 const fitLabel = { auto: tx("framing.fitAutomatically"), pad: tx("ui.fitWithPadding"), blur: tx("framing.fitOverBlur"), crop: tx("framing.autoCrop") };
 const field = (name, child) => h("label", {class:"field"}, h("span", {class:"field-label"}, name), child);
@@ -38,7 +38,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
       schedule(160);
     }});
   const cards = h("div", {class:"framing-shots", role:"group", "aria-label":tx("framing.selectAShot")},
-    clip.clips.map((c, i) => h("button", {title:c.story || c.label, "aria-label":tx("framing.shot") + (i+1),
+    clip.clips.map((c, i) => h("button", {title:c.story || nameOf(c), "aria-label":tx("framing.shot") + (i+1),
       onclick() {
         index = i;
         fraction = .5;
@@ -154,7 +154,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     const c = shot(), own = get("video", index);
     const mode = own.focus ? "focus" : own.fit || "";
     const parts = [h("h3", {}, tx("framing.shot") + (index+1) + tx("ui.of") + clip.clips.length),
-      h("p", {class:"hint framing-name"}, c.story || c.label)];
+      h("p", {class:"hint framing-name"}, c.story || nameOf(c))];
     if (c.camera || c.split || !["clip","image","freeze","sequence"].includes(c.kind)) {
       parts.push(h("p", {class:"hint"}, c.camera || c.split
         ? tx("framing.thisShotKeepsItsOwnFraming") : tx("framing.theTitleOrBackgroundAdaptsTo")));

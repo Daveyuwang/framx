@@ -1,11 +1,12 @@
 // Another view of the current draft. Segment timing and all edits belong to the editor.
 import { tx } from "./i18n.js";
 import { clock, h, icon, secs } from "./api.js";
+import { nameOf } from "./draft.js";
 
 function shotName(segment, row) {
   if (segment?.story) return segment.story;
   if (segment?.card) return segment.label;
-  return row?.story || segment?.label?.replace(/^\d+ /, "") || row?.label || row?.source?.split("/").pop() || tx("ui.clip");
+  return row?.story || segment?.label?.replace(/^\d+ /, "") || nameOf(row);
 }
 
 // Use a saved frame within the kept material after a trim or split, when possible.

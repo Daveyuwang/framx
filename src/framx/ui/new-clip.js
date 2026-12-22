@@ -316,7 +316,7 @@ function compose(vid, isCurrent, d, availability, landing) {
         memoryHint.hidden = false;
       }
       rememberedShape = def.size;
-      const at = def.group && def.group !== "every clip" ? tx("newClip.for", def.group) : tx("newClip.forThisPurpose");
+      const at = def.group ? tx("newClip.for", def.group) : tx("newClip.forThisPurpose");
       shapeHint.textContent = !f.video && (!def.size || def.size === "source") ? tx("newClip.newScenesDefaultTo169") : def.size ? tx("newClip.yourDefaultKeptFromAReview", at, shape(def.size))
         : tx("newClip.usesTheSourceAspectRatio");
       lengthHint.textContent = def.length ? tx("newClip.youUsuallyKeepAboutS", Math.round(def.length), at) : "";

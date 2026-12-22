@@ -19,6 +19,11 @@ export function said(c) {
   return c.first !== null && c.first !== undefined;
 }
 
+// What a shot is called: its title, else its file.
+export function nameOf(c) {
+  return c.kind === "title" ? c.title.join(" / ") : c.source?.split("/").pop() || c.color || tx("ui.clip");
+}
+
 export function hasSourceRange(c) {
   return c.kind === "clip" || c.kind === "sequence";
 }

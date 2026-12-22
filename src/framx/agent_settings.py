@@ -88,7 +88,7 @@ def default_model(agent: str) -> tuple[str | None, str]:
                         break
     except (OSError, ValueError, AttributeError):
         got = None
-    return (got, f"your {NAMES[agent]} setting") if isinstance(got, str) and got else (None, f"{NAMES[agent]}'s default")
+    return (got, "agent setting") if isinstance(got, str) and got else (None, "agent default")
 
 
 def resolve(prefs: dict, agent: str, session=None, *, choices=False) -> dict:
@@ -96,7 +96,7 @@ def resolve(prefs: dict, agent: str, session=None, *, choices=False) -> dict:
     if agent not in NAMES:
         raise ValueError("Choose claude, codex, dsh or opencode.")
     saved = prefs["agents"].get(agent, {})
-    inherited, source = (session, "the opening session") if session else default_model(agent)
+    inherited, source = (session, "opening session") if session else default_model(agent)
     model = saved.get("model") or inherited
     effort = saved.get("effort", default_effort(agent))
     catalog = codex_models() if agent == "codex" else {}

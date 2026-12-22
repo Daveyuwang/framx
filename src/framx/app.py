@@ -25,7 +25,7 @@ from .agent_settings import settings, settings_path as settings_path, update_set
 UI = Path(__file__).with_name("ui")
 # A closed list. A file placed beside the app cannot become a server route.
 UI_MODULES = """
-    api app carry-draft i18n clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
+    api app carry-draft i18n clip-library compare draft draft-model draft-preview edit-list editor editor-assistant editor-checks
     editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft memory motion-title new-clip proposal quick-cut
@@ -255,11 +255,11 @@ def remembers() -> dict:
         r.update(version=feedback.memory_version(r), active=feedback.active(r, sources),
                  videos=feedback.videos_behind(r, sources), stated=feedback.stated(r))
     for d in prof["defaults"]:
-        d["group"] = feedback.where(d.get("purpose"))
+        d["group"] = feedback.place(d.get("purpose"))
     for r in prof["rules"]:
-        r["group"] = feedback.where(r.get("purpose"))
+        r["group"] = feedback.place(r.get("purpose"))
     for x in prof["examples"]:
-        x["group"] = feedback.where(x.get("purpose"))
+        x["group"] = feedback.place(x.get("purpose"))
         if x.get("output") in clip_ids:
             x["clip_id"] = clip_ids[x["output"]]
     pats = lessons.patterns()
@@ -944,7 +944,7 @@ def handler(app: App):
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
                 purpose = query.get("purpose", [None])[0]
-                return self.send_json({**feedback.defaults(purpose), "group": feedback.where(purpose),
+                return self.send_json({**feedback.defaults(purpose), "group": feedback.place(purpose),
                                        "rules": feedback.brief_rules(purpose)})
             if what == "remembers":
                 return self.send_json(remembers())

@@ -68,11 +68,12 @@ c.mp4 [0.5–2.5] removed, was /video/2
         movie = self.edit("Talk.mp4", timeline={"video": [{"source": str(talk), "in": .1, "out": 2.8}], "captions": True,
                                                 "overlays": [{"text": "Hello", "start": 0, "end": 1}]})[0]["output"]
         saved = self.studio(movie, clips=[{"i": 0, "in": 1.5, "out": 2.8}], overlays=[{"i": 0, "text": "Hello", "start": 0, "end": .8}])
-        self.assertEqual(saved["changes"], ['dropped "Hello world." (at 0.30 s)'])
+        self.assertEqual(saved["changes"], [{"op": "drop", "s": .3, "text": "Hello world."}])
         self.assertEqual(timeline_diff.as_text(saved["edits"]), ['/overlays/0 "Hello" end 1 → 0.8', "/video/0 talk.mp4 in 0.1 → 1.5"])
         self.assertEqual(saved["cost"], {"words": 2, "settings": 0, "spellings": 0, "clips": 1, "total": 3})
         [logged] = feedback.edits(movie)
-        self.assertEqual(feedback.told(logged["ops"], logged), [*saved["changes"], *timeline_diff.as_text(saved["edits"])])
+        self.assertEqual(feedback.told(logged["ops"], logged),
+                         ['dropped "Hello world." (at 0.30 s)', *timeline_diff.as_text(saved["edits"])])
 
     def test_a_loss_is_reported_once_and_never_for_another_movie(self):
         trip = self.edit("Trip.mp4", timeline=self.trip)[0]["output"]

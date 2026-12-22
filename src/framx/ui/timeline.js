@@ -1,12 +1,20 @@
 // Multi-track timeline renderer: draws either live agent picks/plans or the derived draft state.
 import { tx } from "./i18n.js";
-import { caption, clock, h, mins, secs } from "./api.js";
-import { deriveTimeline, lead, said } from "./draft.js";
+import { caption, clock, h, mins, plural, secs } from "./api.js";
+import { deriveTimeline, hasSourceRange, lead, said } from "./draft.js";
 import { tickSpacing } from "./timeline-edit.js";
 
 const TRACK_H = 40;
 const SLIM_H = 26;
 const TRACK_GAP = 6;
+
+// The part of its file a shot plays, and how.
+function playedPart(row) {
+  if (row.kind === "freeze") return [tx("timeline.heldAt", clock(row.at))];
+  if (!hasSourceRange(row)) return [];
+  return [tx("timeline.partOfFile", clock(row.in), clock(row.out)), row.speed !== 1 && `${row.speed}x`,
+    row.reverse && tx("timeline.reversed")].filter(Boolean);
+}
 
 function wave(env, from, to) {
   const a = Math.max(0, Math.floor(from * 20));
@@ -98,9 +106,9 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     let visibleText = s.label;
     if (!s.card && s.story) visibleText = `${s.num} ${s.story}`;
     else if (!s.card && row && !said(row)) {
-      visibleText = s.d * pxPerSec < 84 ? String(s.num) : s.label.replace(/ \[[\d.-]+\](?: at [\d.]+x)?/, "");
+      visibleText = s.d * pxPerSec < 84 ? String(s.num) : s.label;
     }
-    const descParts = [s.label];
+    const descParts = [s.label, ...(row && !said(row) ? playedPart(row) : [])];
     if (!s.card && s.story) descParts.push(s.story);
     if (s.hasAlternative) descParts.push(s.take === "alternative" ? tx("timeline.showingAlternative") : tx("timeline.hasAlternative"));
     const shotNote = shotStatusNote(s.shotStatus, s.shotReasons);
@@ -347,7 +355,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
 export function renderTimelineHead({ head, showCount, clip, live, plan, shownPicks, stage, target }) {
   const parts = [];
   if (clip) {
-    if (showCount) parts.push(h("b", { class: "num" }, `${clip.clips.length} ${clip.clips.length === 1 ? "clip" : "clips"}`));
+    if (showCount) parts.push(h("b", { class: "num" }, plural(clip.clips.length, tx("timeline.clipCount"))));
     if (target) parts.push(h("span", { class: "num" }, tx("timeline.target", secs(target))));
   } else {
     const planned = live === "plan" && plan

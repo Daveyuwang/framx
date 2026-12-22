@@ -1486,7 +1486,7 @@ test("Cuts by words meet on whole words, and one this version does not list is n
   assert.deepEqual(cut((c) => { c.first = 2; }), [2, 3, []]);
   const short = structuredClone(now);
   short.clips[0].words = words.slice(1);
-  assert.deepEqual(cut((c) => { c.last = 9; }, short), [1, 3, ["talk.mp4 [1-3]"]]);
+  assert.deepEqual(cut((c) => { c.last = 9; }, short), [1, 3, ["talk.mp4"]]);
 });
 
 test("The keeper offers an earlier version's changes once, and takes them over as one step", async (t) => {

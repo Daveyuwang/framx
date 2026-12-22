@@ -1,6 +1,17 @@
 import { tx } from "./i18n.js";
 import { $, api, h, icon, loading, plural, secs, shape, toast, topbar } from "./api.js";
+import { chosen, clipsFor, preference } from "./edit-list.js";
 import { landscape } from "./settings.js";
+
+// What a suggestion would keep, then what it rests on.
+const SUGGESTED = {
+  default: (s, n) => [preference(s.item),
+    s.after_first ? tx("memory.chosenAfterTheFirstVersion", n, s.videos) : tx("memory.chosenWhereYouChangedIt", n, s.videos),
+    ..."replaces" in s ? [[tx("memory.replaces"), chosen({ field: s.item.field, value: s.replaces })]] : []],
+  rule: (s, n) => [s.item.text, tx("memory.youRemovedTheFirstLine", n)],
+  length: (s, n) => [preference({ field: "length", value: s.seconds }), tx("memory.youShortened", n)],
+  notice: (s, n) => [tx("memory.revisitTheBrief", clipsFor(s.group)), tx("memory.youDiscardedProposals", n)],
+};
 
 // ---------- memory ----------
 export async function remembers(view, isCurrent = () => true) {
@@ -115,7 +126,7 @@ function memoryContent(d, view, isCurrent, refresh) {
     const item = h("article", { class: "mem-row", "data-key": key, tabindex: -1 },
       image, h("div", { class: "mem-summary" }, h("div", { class: "mem-title" }, title),
         h("div", { class: "mem-meta" }, paused ? h("span", { class: "paused" }, tx("memory.paused")) : null,
-          group ? h("span", { class: "scope" }, group === "every clip" ? tx("memory.everyClip") : group) : null, info, proof(reviews))),
+          group ? h("span", { class: "scope" }, group) : null, info, proof(reviews))),
       actions?.length ? h("div", { class: "mem-actions" }, actions) : null);
     rows.push({ item, group, text: item.querySelector(".mem-summary").textContent.toLowerCase() });
     return item;
@@ -198,7 +209,7 @@ function memoryContent(d, view, isCurrent, refresh) {
     const active = r.active || r.paused;
     const control = !active ? ruleAction(r, tx("ui.keep"), "confirm", tx("memory.ruleConfirmed"))
       : r.paused ? ruleAction(r, tx("ui.resume"), "resume", tx("memory.ruleResumed")) : ruleAction(r, tx("ui.pause"), "pause", tx("memory.rulePaused"));
-    return row({ key: r.id, title: r.text, group: r.group, paused: r.paused, reviews: r.support,
+    return row({ key: r.id, title: r.text, group: clipsFor(r.group), paused: r.paused, reviews: r.support,
       info: r.stated ? (r.from === "note" ? tx("memory.addedByYou") : tx("memory.confirmed")) :
         r.active ? tx("memory.learnedByYourAgent") : r.paused ? null : tx("memory.notAppliedYet"),
       actions: [control, edit, forget(r)] });
@@ -219,16 +230,17 @@ function memoryContent(d, view, isCurrent, refresh) {
         tx("memory.view") + plural(sections[1][3], tx("memory.suggestion"))));
     }
     list(tx("memory.rules"), rules.slice().reverse().map(renderRule));
-    list(tx("ui.settings"), d.defaults.map(x => row({ key: x.id, title: x.text, group: x.group,
+    list(tx("ui.settings"), d.defaults.map(x => row({ key: x.id, title: preference(x), group: clipsFor(x.group),
       reviews: p.defaults.filter(v => x.ids.includes(v.id)).flatMap(v => v.support || [v.edit]),
-      info: x.field === "length" ? x.sub.split(", ").slice(1).join(", ") : null, actions: [forget(x)] })));
+      info: x.field !== "length" ? null : x.clips ? tx("memory.fromTheClipsYouKept", plural(x.clips, tx("memory.clip"))) : tx("memory.asYouAsked"), actions: [forget(x)] })));
     list(tx("memory.spellings"), p.glossary.map(x => row({ key: x.id, title: x.term, info: x.was ? tx("memory.correctedFrom") + x.was : tx("memory.allCaptions"),
-      group: tx("memory.everyClipInline"), reviews: [x.edit], actions: [forget(x)] })));
+      group: clipsFor(), reviews: [x.edit], actions: [forget(x)] })));
   } else if (section[0] === "suggestions") {
     const suggestion = s => {
       const decide = (label, op, message) => action(label, "suggestions/decide",
         { key: s.key, version: s.version, action: op }, message, s.key);
-      return row({ key: s.key, title: s.label, group: s.group, info: s.evidence, reviews: s.reviews,
+      const [title, ...info] = SUGGESTED[s.kind](s, s.reviews.length);
+      return row({ key: s.key, title, group: clipsFor(s.group), info: info.map(fact => h("span", {}, fact)), reviews: s.reviews,
         actions: s.dismissed ? [decide(tx("ui.restore"), "restore", tx("memory.suggestionRestored"))] : [
           s.kind !== "notice" ? decide(tx("ui.keep"), "keep", tx("memory.savedToPreferences")) : null,
           decide(tx("memory.dismiss"), "dismiss", tx("memory.suggestionDismissed"))] });
@@ -246,7 +258,7 @@ function memoryContent(d, view, isCurrent, refresh) {
       const detail = cut ? x.note || x.digest?.opening || x.digest?.summary : (x.highlights || []).slice(0, 2).join(", ");
       const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && tx("memory.imported")].filter(Boolean).map(value => h("span", {}, value))
         : x.seconds?.before != null ? secs(x.seconds.before) + " → " + secs(x.seconds.after) : tx("memory.revisionExample");
-      return row({ key: x.id, title: [title, detail ? h("p", {}, detail) : null], group: x.group, info,
+      return row({ key: x.id, title: [title, detail ? h("p", {}, detail) : null], group: clipsFor(x.group), info,
         image: x.clip_id ? h("img", { src: "/api/clips/" + x.clip_id + "/thumb", alt: "", loading: "lazy" }) : null,
         actions: [forget(x)] });
     }));
@@ -266,7 +278,7 @@ function memoryContent(d, view, isCurrent, refresh) {
     const search = h("input", { type: "search", placeholder: tx("memory.search") + (section[0] === "saved" ? tx("memory.preferences") : section[1].toLowerCase()), "aria-label": tx("memory.searchMemory") });
     const groups = [...new Set(rows.map(x => x.group).filter(Boolean))].sort();
     const scope = h("select", { "aria-label": tx("memory.filterByPurpose") }, h("option", { value: "" }, tx("ui.allPurposes")),
-      groups.map(g => h("option", { value: g }, g === "every clip" ? tx("memory.everyClip") : g)));
+      groups.map(g => h("option", { value: g }, g)));
     const none = h("div", { class: "mem-no-results", hidden: true }, h("p", { role: "status" }, tx("memory.noMatchingItems")),
       h("button", { class: "quiet", onclick: () => {
         search.value = scope.value = "";

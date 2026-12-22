@@ -2,7 +2,7 @@ import { tx } from "./i18n.js";
 import { $, clock, closePop, h, icon, KIND, mins, plural, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, clipChanged, clipPreviewFrames,
-  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, isSilent, joinWords, mutedParts, said,
+  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, isSilent, joinWords, mutedParts, nameOf, said,
   setSilent, wordSpan,
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
@@ -82,7 +82,7 @@ export function createClips(context, studio) {
   }
 
   function mediaBody(c, idx) {
-    const name = c.kind === "title" ? c.title.join(" / ") : c.label.split(" [")[0];
+    const name = nameOf(c);
     const [start, end] = timingFields(c, idx, name);
     const times = h("div", { class: "times" }, end ? [tx("ui.from"), start, tx("layers.to"), end, tx("layers.s")] : [tx("clips.lasts"), start, tx("layers.s")]);
     return h("div", { class: "media-row" },

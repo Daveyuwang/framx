@@ -119,7 +119,7 @@ class TestMute(SessionTestCase):
     def test_a_word_muted_in_studio_is_told_to_the_agent_and_goes_into_a_project_for_an_editor(self):
         movie = self.edit("cut.mp4", video=str(self.talk), cuts=[[.3, 5.3]], captions=True)[0]["output"]
         saved = self.studio(movie, settings={"captions": True}, clips=[{"i": 0, "mute_at": [[1.05, 2.25]]}])
-        self.assertEqual(saved["changes"], ['muted "big shot"'])
+        self.assertEqual(saved["changes"], [{"op": "in", "kind": "muted", "what": "big shot"}])
         self.assertEqual(self.page(movie)["clips"][0]["mute_at"], [[1.05, 2.25]])
         self.silent(movie, .75, 1.95, at=1.05)
         told = self.agent("prepare_edit", video=movie)[1]
@@ -127,4 +127,4 @@ class TestMute(SessionTestCase):
         root = Path(export.export(movie)["fcpxml"]).read_text()
         self.assertIn("-96.00dB", root)
         saved = self.studio(movie, settings={"captions": True}, clips=[{"i": 0, "mute_at": None}])
-        self.assertEqual(saved["changes"], ['unmuted "big shot"'])
+        self.assertEqual(saved["changes"], [{"op": "out", "kind": "muted", "what": "big shot"}])

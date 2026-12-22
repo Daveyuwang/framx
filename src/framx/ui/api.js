@@ -166,13 +166,15 @@ export function languageName(tag) {
 export const plural = (n, word) => `${n} ${word}${n === 1 || language === "zh" ? "" : "s"}`;
 export const shape = (size) => RATIO[size] || size || "source";
 
+// Dates go with the page's language, in the user's own variety of it.
+const locale = () => navigator.languages.find(x => x.startsWith(language)) || language;
 export function when(ts) {
   const d = new Date(ts * 1000);
   const now = new Date();
-  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const hm = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === now.toDateString()) return tx("api.today", hm);
   if (new Date(now - 864e5).toDateString() === d.toDateString()) return tx("api.yesterday", hm);
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return d.toLocaleDateString(locale(), { month: "short", day: "numeric" });
 }
 
 export const go = (hash) => { location.hash = hash; };

@@ -218,7 +218,8 @@ function agentRow(agent, initial) {
     const customID = config.custom.includes(selected);
     source.textContent = effort.disabled ? tx("settings.selectAProviderModelToSet") :
       id === "opencode" ? tx("settings.useAVariantYourProviderSupports") :
-      selected === "auto" && config.auto ? tx("settings.using") + modelName(config.auto) + tx("settings.from") + config.from + "." :
+      selected === "auto" && config.auto ? (config.from === "opening session" ? tx("settings.usingTheOpeningSessions", modelName(config.auto))
+        : tx("settings.usingYourOwnSetting", modelName(config.auto), agent.name)) :
       customID ? tx("settings.availabilityIsCheckedAtLaunch") : "";
     source.hidden = !source.textContent;
     remove.hidden = !customID;

@@ -967,8 +967,9 @@ def log_review(out, rec, mine, body, fixes, *, final=None, instruction: str = ""
     logged = feedback.log(entry)
     for p in props:
         p["edit"] = logged["id"]
-    return {"edit": logged["id"], "changes": feedback.worded(whole["ops"]), "edits": whole["edits"],
-            "total_edits": whole["total_edits"], "cost": own["cost"], "proposals": props}
+    return {"edit": logged["id"], "changes": feedback.said(whole["ops"]), "edits": whole["edits"],
+            "total_edits": whole["total_edits"], "cost": own["cost"], "proposals": props,
+            "group": feedback.place(before.get("purpose"))}
 
 
 def _snapshot_changes(hit: dict) -> tuple[list[str], list[str]]:

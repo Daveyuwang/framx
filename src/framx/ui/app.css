@@ -37,7 +37,7 @@ html { background: var(--bg); scrollbar-color: var(--line-strong) transparent; }
 body {
   margin: 0; color: var(--ink); background: var(--bg);
   font: 14px/1.5 "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  font-feature-settings: "cv05", "cv08"; -webkit-font-smoothing: antialiased; caret-color: var(--accent-text);
+  -webkit-font-smoothing: antialiased; caret-color: var(--accent-text);
 }
 ::selection { background: var(--accent); color: var(--on-accent); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -1810,6 +1810,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .saved-notes .measured { max-height: 112px; overflow: auto; font-size: 13px; }
 .saved-notes .measured li { justify-content: space-between; }
 :is(.saved-notes, .edit-lines) li s { color: var(--muted); }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; border: 1px solid var(--line); }
 .saved-notes p { margin: 4px 0; }
 .proposed .inspecting > :is(video, .topics, .navigation),
 .proposed .inspecting > .controls > :not([aria-expanded=true]) { display: none; }

@@ -1,7 +1,7 @@
 import { tx } from "./i18n.js";
 import { clock, h, icon, KIND, languageName, plural, secs, shape, SHAPES } from "./api.js";
 import {
-  clipChanged, clipDuration, deriveTimeline, fieldHistory, hasSourceRange, highlighted, restyle,
+  clipChanged, clipDuration, deriveTimeline, fieldHistory, hasSourceRange, highlighted, nameOf, restyle,
   setHighlight,
 } from "./draft.js";
 import { clamp, OPEN_FIRST, OPEN_FIRST_VISUAL, OPEN_KEY, round3 } from "./editor-utils.js";
@@ -100,7 +100,7 @@ export function createInspector(context, studio) {
       ...(Array.isArray(d.story) ? d.story : []),
       ...d.clips.map((x) => (typeof x.story === "string" ? x.story.trim() : "")),
     ].filter(Boolean))];
-    const name = c.kind === "title" ? c.title.join(" / ") : c.label.split(" [")[0];
+    const name = nameOf(c);
     const original = server.clip.clips[c.i];
     const play = h("button", { class: "clip-play", title: tx("ui.playFromHere"), "aria-label": tx("ui.playFromHere"),
       disabled: c.removed && original?.t == null, onclick: () => studio.script.playFromClip(idx) },
@@ -134,7 +134,7 @@ export function createInspector(context, studio) {
     const removedList = otherRemoved.length ? h("div", { class: "removed-clips" },
       h("span", { class: "removed-clips-title" }, tx("inspector.removedClips")),
       ...otherRemoved.map(({ row, k }) => {
-        const rName = row.kind === "title" ? row.title.join(" / ") : row.label.split(" [")[0];
+        const rName = nameOf(row);
         return h("div", { class: "removed-clip-row" },
           h("span", { title: tx("inspector.clip", k + 1, rName) }, tx("inspector.clip", k + 1, rName)),
           h("button", {

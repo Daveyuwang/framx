@@ -1,7 +1,7 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
   buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, isDirty, joinWords, lead,
-  normClipStory, overlayChanged, round3, said, sameCamera, silenceChanged, speechClipsUnchanged, subtitleChanged,
+  nameOf, normClipStory, overlayChanged, round3, said, sameCamera, silenceChanged, speechClipsUnchanged, subtitleChanged,
   subtitleProblem, titleChanged,
 } from "./draft-model.js";
 export * from "./draft-model.js";
@@ -147,7 +147,7 @@ export function deriveTimeline(st, draft) {
       shotReasons: Array.isArray(c.shot?.reasons) ? c.shot.reasons.map((r) => r.code).filter(Boolean) : [],
       j_cut: c.j_cut ?? null,
       l_cut: c.l_cut ?? null,
-      label: c.kind === "title" ? c.title.join(" / ") : `${draftIndex + 1} ${words || c.label || c.source?.split("/").pop() || "clip"}`,
+      label: c.kind === "title" ? nameOf(c) : `${draftIndex + 1} ${words || nameOf(c)}`,
     };
     segs.push(seg);
     if (c.kind === "clip" && c.source && !activeAlt) {

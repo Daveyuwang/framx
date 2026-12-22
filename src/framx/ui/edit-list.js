@@ -1,0 +1,96 @@
+// What an edit changed and what framx can keep from it, in the page's words.
+import { tx } from "./i18n.js";
+import { clock, facts, h, secs, shape } from "./api.js";
+
+const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
+  caption_words: tx("compare.captionWord"), subtitle_tracks: tx("ui.subtitleTrack") };
+const FIELDS = {
+  in: tx("clips.in"), out: tx("compare.out"), start: tx("ui.start"), end: tx("ui.end"), duration: tx("timeline.duration"),
+  speed: tx("clips.speed"), gain: tx("layers.volume"), mute: tx("compare.muted"), mute_at: tx("compare.mutedParts"), text: tx("clipLibrary.text"),
+  w: tx("clipLibrary.text"), position: tx("layers.position"), box: tx("layers.position"), look: tx("compare.look"),
+  size: tx("ui.size"), color: tx("layers.colour"), background: tx("ui.background"), bold: tx("layers.bold"),
+  highlight: tx("editList.highlight"), font: tx("editList.font"),
+  fit: tx("ui.framing"), focus: tx("inspector.cropFocus"), camera: tx("compare.cameraMove"),
+  transition: tx("clips.transition"), fade_in: tx("compare.fadeIn"), fade_out: tx("layers.fadeOut"),
+  captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
+  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), from: tx("ui.from"), to: tx("layers.to"),
+};
+const FITS = { crop: tx("inspector.crop"), pad: tx("inspector.bars"), blur: tx("inspector.blur"), auto: tx("ui.auto") };
+const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+key + 1) : key.replaceAll("_", " "));
+const joined = (parts, mark) => parts.flatMap((part, i) => (i ? [mark, part] : [part]));
+
+function shown(value, key) {
+  if (typeof value === "boolean") return value ? tx("ui.on") : tx("ui.off");
+  if (value == null) return tx("ui.none");
+  if (Array.isArray(value)) return joined(value.map(part => shown(part)), ", ");
+  if (typeof value === "object") return joined(Object.entries(value).map(([name, part]) => [`${named(name)} `, shown(part, name)]), "; ");
+  if (/^#[\da-f]{6}/i.test(value)) return [h("i", { class: "swatch", style: { background: value } }), value];
+  return key === "fit" && FITS[value] || String(value);
+}
+
+const stretches = (value) => (!value ? tx("ui.none") : typeof value === "string" ? value
+  : `${(Array.isArray(value[0]) ? value : [value]).map((part) => part.join("–")).join(", ")} s`);
+
+function editLine(edit) {
+  const parts = edit.path.split("/").slice(1);
+  const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
+  const listed = TRACKS[parts[0]] && parts[1];
+  const names = (listed ? parts.slice(2) : parts).map(named);
+  // A removed item is numbered as it was in the earlier version.
+  const text = edit.action === "removed" && listed && !names.length ? tx("compare.original", place(edit.path))
+    : [...(listed ? [place(edit.path)] : []), ...names].join(" ")
+      .replace(/ title 1$/, tx("compare.headline")).replace(/ title (\d+)$/, tx("compare.line1"));
+  const label = h("span", { class: "muted", title: edit.path }, text[0].toUpperCase() + text.slice(1));
+  if (edit.action) {
+    const removed = edit.action === "removed";
+    const what = edit.action === "moved" ? tx("compare.movedFrom", place(edit.from)) : removed ? tx("ui.removed") : tx("compare.added");
+    return h("li", {}, facts([label, edit.item && h(removed ? "s" : "b", {}, edit.item), h("span", { class: "muted" }, what)]));
+  }
+  const toggle = [edit.before, edit.after].some(value => typeof value === "boolean");
+  const show = parts.includes("mute_at") ? stretches : shown;
+  const [before, after] = [edit.before, edit.after].map(value => show(toggle ? !!value : value, parts.at(-1)));
+  return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
+}
+
+const SAID = {
+  drop: op => tx("editList.removedWords", op.text),
+  add: op => tx("editList.addedWords", op.text),
+  trim: op => tx("editList.cutWords", op.words, op.sentence),
+  extend: op => tx("editList.broughtBackWords", op.words, op.sentence),
+  reorder: () => tx("editList.reorderedPassages"),
+  spell: op => tx("editList.correctedCaptionWord", op.from, op.to),
+  in: op => tx("editList.mutedWords", op.what),
+  out: op => tx("editList.unmutedWords", op.what),
+};
+// A conversation from an earlier framx has the finished lines.
+const saidLine = op => h("li", {}, typeof op === "string" ? op
+  : facts([SAID[op.op](op), op.s != null && h("span", { class: "muted num" }, clock(op.s))]));
+
+// What changed: first in what is said, then on the timeline.
+export function editLines({ changes: said = [], edits = [], total_edits = 0 }) {
+  return [said.length || edits.length ? h("ul", { class: "edit-lines" }, said.map(saidLine), edits.map(editLine)) : null,
+    total_edits > edits.length ? h("p", { class: "hint" }, tx("compare.showingTheFirst") + edits.length + tx("compare.changes")) : null];
+}
+
+// The changes on the timeline, closed to their count. More goes in the summary and under the list.
+export function editList({ edits, total_edits }, summary = "", ...more) {
+  return h("details",{class:"saved-notes"},
+    h("summary",{}, total_edits === 1 ? tx("compare.1TimelineChange") : total_edits + tx("compare.timelineChanges"), summary),
+    editLines({ edits, total_edits }), more);
+}
+
+// Settings framx keeps that no timeline has under that name or in those words.
+const KEPT = {
+  size: [tx("ui.shape"), shape],
+  title_style: [tx("editList.titleLook"), shown],
+  music: [tx("editList.musicUnderTheVoices"), value => `${value} dB`],
+  duck: [tx("editList.musicBetweenTheVoices"), value => (value ? tx("editList.comesUp") : tx("editList.staysDown"))],
+  music_fade: [tx("editList.musicFadeOut"), secs],
+  reframe: [tx("editList.crops"), value => (value === "follow" ? tx("editList.followTheSubject") : tx("editList.stayStill"))],
+  snap: [tx("editList.cutsOnTheMusic"), value => (value === "bars" ? tx("editList.bars") : tx("editList.beats"))],
+  card: [tx("ui.endCard"), shown],
+  length: [tx("inspector.length"), value => tx("checks.aboutS", Math.round(value))],
+};
+export const chosen = ({ field, value }) => (KEPT[field]?.[1] || shown)(value, field);
+export const preference = item => h("span", { class: "facts" }, facts([KEPT[item.field]?.[0] || FIELDS[item.field], h("b", {}, chosen(item))]));
+export const clipsFor = group => (group ? tx("editList.clipsFor", group) : tx("memory.everyClip"));

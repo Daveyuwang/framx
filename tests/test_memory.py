@@ -57,8 +57,8 @@ class TestRepeatedChoices(SessionTestCase):
         # They are not reviews by the user, and Memory says where they come from.
         self.assertIn("no new reviews", self.agent("feedback")[1])
         [shown] = app.remembers()["suggestions"]
-        self.assertEqual((shown["label"], shown["evidence"]), ("Caption look: large (1.35x)",
-                         "Chosen after the first version in 2 of 2 videos where this setting changed"))
+        self.assertEqual((shown["label"], len(shown["reviews"]), shown["videos"], shown["after_first"]),
+                         ("caption look large (1.35x)", 2, 2, True))
         self.assertEqual([app.remembers()["evidence"][e]["name"] for e in shown["reviews"]], ["One big.mp4", "Two big.mp4"])
 
     def test_titles_start_with_the_look_the_user_gave_them_twice(self):
@@ -84,7 +84,7 @@ class TestRepeatedChoices(SessionTestCase):
         kept = {"size": .125, **look}
         self.agent("remember", settings={"title_style": kept}, confirmed=True)
         self.assertIn("titles: 12.5% of the short edge, yellow, no box for every clip", self.agent("profile")[1])
-        self.assertEqual(next(x["text"] for x in app.remembers()["defaults"]), "Title look: 12.5% of the short edge, yellow, no box")
+        self.assertEqual(next(x["text"] for x in app.remembers()["defaults"]), "title look 12.5% of the short edge, yellow, no box")
         self.assertEqual(review.state(one)["title_style"], {**kept, "background": None})  # for a title added in Studio
         # New titles take it, in the short form and in a whole timeline. A label keeps its size, and a style given wins.
         styled = {"text": "Monday", "size": .06}
@@ -135,7 +135,7 @@ class TestMemory(IsolatedTestCase):
         self.vote("c", "pad", to=54)
         pick = next(s for s in fb.suggestions() if s["kind"] == "default")
         self.assertEqual(pick["item"]["value"], "pad")
-        self.assertIn("2 of 3", pick["evidence"])
+        self.assertEqual((len(pick["reviews"]), pick["videos"], pick["after_first"]), (2, 3, False))
         self.vote("d", "blur", to=54)
         self.assertFalse(any(s["kind"] == "default" for s in fb.suggestions()))
 
@@ -157,7 +157,7 @@ class TestMemory(IsolatedTestCase):
         found = {tuple(s["choice"][:2]) for s in fb.suggestions()}
         # The shape and the length depend on where a clip goes, so they need a purpose. No default draws a box.
         self.assertEqual(found, {("music", 22), ("fit", "blur"), ("caption_style.highlight", False)})
-        self.assertEqual({s["group"] for s in fb.suggestions()}, {"every clip"})
+        self.assertEqual({s["group"] for s in fb.suggestions()}, {None})
         every = {"music": 22, "fit": "blur", "caption_style": {"highlight": False}}
         self.assertEqual(fb.repeated("TikTok post"), [{"chosen_in": dict.fromkeys(
             ("music", "fit", "caption_style.highlight"), "2 of 2 videos"), "settings": every}])
@@ -170,8 +170,7 @@ class TestMemory(IsolatedTestCase):
 
         fb.set_defaults(None, {"caption_style": {"background": "#000000AA", "size": 1.2}})
         box = next(s for s in fb.suggestions() if s["choice"][0] == "caption_style.background")
-        self.assertEqual((box["item"]["value"], box["label"]), ({"size": 1.2}, "Caption look: large (1.2x)"))
-        self.assertIn("Replaces large (1.2x), on a box", box["evidence"])
+        self.assertEqual((box["item"]["value"], box["replaces"]), ({"size": 1.2}, {"background": "#000000AA", "size": 1.2}))
         self.assertEqual(fb.repeated()[0]["settings"]["caption_style"], {"size": 1.2, "highlight": False})
         for wrong, why in ({"font": "Impact"}, r"title_style \({size, color, background, bold}\)"), ({"size": 9}, "0.01 to 0.4"):
             with self.assertRaisesRegex(ValueError, why):
