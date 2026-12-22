@@ -281,12 +281,13 @@ def _place(group, room, factor, others):
     return [[step] * len(layer.rects) for layer in group]
 
 
-def _shown(clip, n, block, cancel):
-    """The part of a shot's picture that its frame shows, as shares, and where, in pixels: (left, top, right, bottom)."""
+def showing(clip, n, block, cancel=None, k=None):
+    """The part of a shot's picture that the frame shows at the shot's k-th frame, or in its middle, as shares, and where, in pixels:
+    (left, top, right, bottom)."""
     path, (w, h) = clip.get("source") or clip.get("image"), n["size"]
     if not path:
         return None
-    part, size = (0, 0, 1, 1), None
+    part, size, k = (0, 0, 1, 1), None, clip["frames"] // 2 if k is None else k
     if window := clip.get("auto_window"):
         pw, ph = (probe(path)[side] for side in ("width", "height"))
         x, y, *size = window
@@ -296,7 +297,7 @@ def _shown(clip, n, block, cancel):
         if clip["fit"] in ("pad", "blur"):
             size = pw, ph
         else:
-            part = render.crop_window(clip, (w, h), (pw, ph), clip["frames"] // 2, float(timeline.rate(n)))
+            part = render.crop_window(clip, (w, h), (pw, ph), k, float(timeline.rate(n)))
             if follow.moves(clip):
                 _, native, window = render.follow_plan(clip, (w, h))
                 size = (w, h * native / window) if window > native + .01 else None
@@ -305,7 +306,7 @@ def _shown(clip, n, block, cancel):
 
 
 def _on_frame(part, shown):
-    """Where a frame draws a part of a picture that _shown describes."""
+    """Where a frame draws a part of a picture that `showing` describes."""
     (left, top, right, bottom), (x0, y0, x1, y1) = shown
     across, down = (x1 - x0) / (right - left), (y1 - y0) / (bottom - top)
     return x0 + (part[0] - left) * across, y0 + (part[1] - top) * down, x0 + (part[2] - left) * across, y0 + (part[3] - top) * down
@@ -332,15 +333,15 @@ class _Room:
         self.edges = []  # of pictures that leave bars
         self.products = []  # on a plain background that goes on over the bars, with their place in the saved movie
         for clip, (start, end) in zip(now["video"], timeline.times(now)):
-            if not (shown := _shown(clip, now, self.caption_block, cancel)):
+            if not (place := showing(clip, now, self.caption_block, cancel)):
                 continue
             span = {"start": start, "end": end}
             if not clip.get("auto_window"):
-                self.edges.append((span, shown[1]))
+                self.edges.append((span, place[1]))
             elif was := next((was for was in before["video"] if was.get("source") == clip["source"]
                               and was.get("in", 0) < clip["out"] and clip["in"] < was.get("out", 0)), None):
                 part = auto_frame.product(clip, probe(clip["source"]), (w, h))
-                self.products.append((span, _on_frame(part, shown), _on_frame(part, _shown(was, before, saved_block, cancel))))
+                self.products.append((span, _on_frame(part, place), _on_frame(part, showing(was, before, saved_block, cancel))))
         self.blocks = [(layer.now, _moved(layer.rects[0], self.title_step(layer))) for layer in layers if layer.named]
         for o in others:
             if o["kind"] != "text":

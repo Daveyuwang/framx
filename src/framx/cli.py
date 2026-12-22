@@ -38,6 +38,16 @@ def _argument(raw, name):
     return data
 
 
+def _hide(a):
+    """What to blur: every face, areas of the video or both. [] shows everything again."""
+    if a.hide_areas is None:
+        return {True: "faces", False: [], None: None}[a.hide_faces]
+    areas = _argument(a.hide_areas, "hide-areas")
+    if a.hide_faces is False or not isinstance(areas, list) or not all(isinstance(row, (dict, list)) for row in areas):
+        raise ValueError("Give --hide-areas a list of areas, and leave out --no-hide-faces.")
+    return ["faces"] * bool(a.hide_faces) + areas
+
+
 def _subtitles(raw):
     """Lines as JSON, or a subtitle file by its path."""
     path = Path(raw or "").expanduser()
@@ -145,6 +155,7 @@ def _edit_commands(sub):
     colour.add_argument("--lut", metavar="FILE.cube", help=argparse.SUPPRESS)
     colour.add_argument("--look", metavar="JSON", help=argparse.SUPPRESS)
     picture.add_argument("--hide-faces", action=argparse.BooleanOptionalAction, help="blur every face, also in later cuts and sizes")
+    picture.add_argument("--hide-areas", metavar="JSON", help='blur areas of the video, e.g. \'[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]\'')
     picture.add_argument("--region", metavar="JSON", help="crop [left,top,width,height] in fractions or active for black bars")
     picture.add_argument("--size", metavar="SIZE", help="WxH, source, 9:16, 16:9, 4:5 or 1:1")
     picture.add_argument("--fit", **_option("fit"), help="auto extends plain edges or softens the background")
@@ -228,7 +239,7 @@ def _edit_command(a):
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
                                      direction=a.direction, mute=a.mute or _argument(a.mute_parts, "mute-parts") or False, loudness=a.loudness, codec=a.codec,
                                      stabilize=a.stabilize, look={"lut": a.lut} if a.lut is not None else _argument(a.look, "look"),
-                                     hide={True: "faces", False: [], None: None}[a.hide_faces],
+                                     hide=_hide(a),
                                      preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,
                                      timeline=_argument(a.timeline, "timeline"), base=a.base, version=a.version,

@@ -34,7 +34,9 @@ To remove a single take or word, read `framx prepare-edit INPUT --words --json`.
 
 To silence words and keep the picture and timing, use `--mute-parts '["big shot",[12.3,12.8]]'`. It mutes the words each time they are said, and those seconds of the video.
 
-To blur every face, use `--hide-faces`. The faces stay blurred when you cut, zoom or resize later. `--no-hide-faces` shows them again. For one clip, or an address on screen, use [**Inspector → Blur**](../cut/#blur). Tiny, blurred or turned faces can be missed, so watch the video before you share it.
+To blur every face, use `--hide-faces`. The faces stay blurred when you cut, zoom or resize later. `--no-hide-faces` shows them again. For one clip, use [**Inspector → Blur**](../cut/#blur). Tiny, blurred or turned faces can be missed, so watch the video before you share it.
+
+To blur an address or a key on screen, use `--hide-areas '[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]'`. The box gives left, top, width and height as fractions of the frame, and the times are seconds of the video. In chat, just say where it is.
 
 For subtitles that viewers switch on in their player, use `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`. The picture and sound stay as they are, and the lines follow later cuts. `--subtitles /work/en.srt` draws the lines on the picture instead.
 

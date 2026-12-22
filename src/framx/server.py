@@ -269,7 +269,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      remove_silence: Annotated[StrictBool | dict | None, Field(description='No transcript. true or {"threshold_db":-38,"min_silence":0.6,"padding":0.12}.')] = None,
                      stabilize: Annotated[StrictBool | None, Field(description="Reduce handheld shake on moving clips.")] = None,
                      look: Annotated[dict | None, Field(description='{"brightness":0,"contrast":1,"saturation":1,"gamma":1,"lut":"/film.cube"}. Give only changes.')] = None,
-                     hide: Annotated[Literal["faces"] | list | None, Field(description='"faces" blurs every face, found on this Mac, also in later cuts and sizes. [] shows them again. For a screen area, set "hide" on its clip.')] = None,
+                     hide: Annotated[Literal["faces"] | list | None, Field(description='"faces" blurs every face, found on this Mac, also in later cuts and sizes. [{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}] blurs that area of the given video, in fractions and seconds. [] shows everything again.')] = None,
                      voice_clean: Annotated[StrictBool | None, Field(description="Clean speech, default -16 LUFS. Also accepts sound-only output WAV, M4A, MP3 or FLAC with video as input.")] = None,
                      max_duration: float | None = None, max_bytes: Annotated[int, Field(strict=True, gt=0)] | None = None,
                      speed: float | None = None, retime_to: float | None = None,

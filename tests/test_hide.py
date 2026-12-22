@@ -2,6 +2,7 @@
 import json
 import math
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -42,6 +43,13 @@ def tile(pixels):
     """How many pixels of the tile each frame shows."""
     r, g, b = (pixels[..., k].astype(int) for k in range(3))
     return ((r - g > 130) & (r - b > 90) | (g - r > 130) & (g - b > 90)).sum((1, 2))
+
+
+def grain(pixels, box):
+    """The largest step between two neighbours in a box of each frame. It is about 140 in the recording of `chequered`."""
+    (x, y, w, h), (down, across) = box, pixels.shape[1:3]
+    part = pixels[:, round(y * down) + 2:round((y + h) * down) - 2, round(x * across) + 2:round((x + w) * across) - 2, 1]
+    return abs(np.diff(part.astype(int), axis=2)).max((1, 2))
 
 
 class HideCase(IsolatedTestCase):
@@ -115,6 +123,11 @@ class TestPicture(HideCase):
                     away = np.hypot(across - x - SIDE / 2, down - y - SIDE / 2) > 100
                     np.testing.assert_array_equal(before[away], after[away])
 
+        still = self.media_dir / "still.png"
+        ffmpeg("-i", self.media_dir / "walk.mp4", "-frames:v", 1, still)
+        photo = lambda **fields: self.frames({"size": "360x640", "video": [{"image": str(still), "duration": .1, "fit": "blur", **fields}]})
+        np.testing.assert_allclose(photo(hide=[[.4, .4, .1, .1]])[:, :200].astype(int), photo()[:, :200], atol=2)  # the blurred surround
+
     def test_a_part_drawn_alone_looks_like_the_same_part_of_the_whole(self):
         edit = {"video": [{"source": self.recording()}], "hide": "faces"}
         whole = self.frames(edit)
@@ -155,6 +168,82 @@ class TestPicture(HideCase):
             timeline.normalize({"video": [{"source": walk}, numbered], "hide": "faces"})
         n = timeline.normalize({"video": [{**numbered, "hide": []}, {"source": walk}], "hide": "faces"})
         self.assertEqual([c.get("hide") for c in n["video"]], [None, {"faces": True, "areas": []}])
+
+
+class TestOnScreen(HideCase):
+    """Areas of the finished frame, as someone who watches the movie points at them."""
+
+    def chequered(self):
+        """A recording with a fine pattern all over, so that whatever a blur leaves out shows."""
+        out = self.media_dir / "chequered.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=black:s=640x360:r=30:d=4,format=gray,geq=lum='if(mod(floor(X/6)+floor(Y/6),2),60,200)'",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", 6, "-pix_fmt", "yuv420p", out)
+        return str(out)
+
+    def hidden(self, edit, *areas):
+        edit = {"captions": False, "fps": 30, **edit}
+        return hide.placed({"request": edit, "timeline": timeline.normalize(edit)}, list(areas))
+
+    def test_the_place_on_the_frame_is_covered_at_its_time(self):
+        movie, here = self.chequered(), (.25, .3, .4, .35)
+        shot = lambda **fields: {"video": [{"source": movie, "in": .5, "out": 2, **fields}]}
+        layer = lambda **fields: {"size": "640x360", "video": [{"color": "#404040", "duration": 1.5}],
+                                  "overlays": [{"source": movie, "in": 1, "start": 0, "end": 1.5, **fields}]}
+        cases = {"cropped": {**shot(focus=[.2, .5]), "size": "360x640"}, "followed": {**shot(focus="follow"), "size": "360x640"},
+                 "with bars": {**shot(fit="pad", region=[.1, .1, .6, .8]), "size": "480x480"},
+                 "pushed in": shot(zoom=[1, 1.3], focus=[.8, .2]), "camera": shot(camera={"from": [.4, .5, 1.5], "to": [.5, .5, 1.6]}),
+                 "own crop": shot(filters="eq=contrast=1.05,crop=400:260:100:40", region=[.1, .1, .8, .8]), "backwards and fast": shot(speed=2, reverse=True, out=3.5), "slow": shot(speed=.5, out=1.25),
+                 "layer": layer(box=[.1, .1, .8, .85], fit="cover", focus=[.3, .5], region=[.2, .1, .7, .8]),
+                 "layer that moves": layer(box={"from": [0, 0, .8, .8], "to": [.1, .1, .8, .8]})}
+        for name, edit in cases.items():
+            with self.subTest(name):
+                made, notes = self.hidden(edit, (here, .4, 1))
+                self.assertEqual(notes, [])
+                plain, covered = self.frames(edit, (11, 31)), self.frames(made, (11, 31))
+                self.assertGreater(grain(plain, here).min(), 60)
+                self.assertLess(grain(covered, here)[1:-1].max(), 20)
+                np.testing.assert_array_equal(covered[[0, -1]], plain[[0, -1]])  # the frames before and after
+                low = -(plain.shape[1] // 8)
+                np.testing.assert_array_equal(covered[:, low:], plain[:, low:])
+
+    def test_the_picture_on_top_takes_the_area(self):
+        movie, here = self.chequered(), [.3, .3, .2, .2]
+        rows = lambda edit: [item.get("hide") for track in ("video", "overlays") for item in self.hidden(edit, (here, 0, 1))[0].get(track, [])]
+        layer = {"source": movie, "in": 1, "start": .5, "end": 1.5, "box": [.2, .2, .5, .5]}
+        edit = {"size": "640x360", "video": [{"source": movie, "out": 2}], "overlays": [layer]}
+        inside = {"box": [.2, .2, .4, .4], "out": 1.5}
+        self.assertEqual(rows(edit), [[{"box": here, "out": .5}], [inside]])
+        self.assertEqual(rows({**edit, "overlays": [{**layer, "opacity": .5}]}), [[{"box": here, "out": 1}], [inside]])
+        self.assertEqual(rows({**edit, "overlays": [{**layer, "box": [.6, .6, .3, .3]}, {"text": "Hi", "box": [0, 0, 1, 1]}]}),
+                         [[{"box": here, "out": 1}], None, None])
+        card = {"title": "Next", "duration": .5}
+        self.assertEqual(rows({"size": "640x360", "video": [card, {"source": movie, "out": 2, "hide": "faces"}, {"source": movie}]}),
+                         [None, ["faces", {"box": here, "out": .5}], None])
+
+    def test_a_crop_that_moves_away_covers_the_first_place(self):
+        edit = {"video": [{"source": self.chequered(), "out": 2, "camera": {"from": [.25, .5, 2], "to": [.75, .5, 2], "ease": "linear"}}]}
+        made, notes = self.hidden(edit, ((.4, .4, .2, .2), 0, math.inf))
+        self.assertEqual(made["video"][0]["hide"], [{"box": [.2, .45, .1, .1]}])
+        self.assertIn("The picture moves under an area in video clip 1", notes[0])
+
+    def test_what_cannot_be_placed_says_why(self):
+        movie = self.chequered()
+        tall = lambda **fields: {"size": "360x640", "video": [{"source": movie, "out": 1, **fields}]}
+        for edit, words in ((tall(fit="pad"), r"No video or picture shows in \[0.1, 0.02, 0.5, 0.1\] from 0 to 1 s"),
+                            (tall(focus=[[.3, .5], [.7, .5]]), "Video clip 1 shows two crops"),
+                            (tall(filters="hflip"), r'Video clip 1 goes through ffmpeg filters.*"/video/0/hide"'),
+                            ({**tall(), "filters": "vignette,hflip"}, "Video clip 1 goes through ffmpeg filters"),
+                            (tall(stabilize=True), "is stabilized")):
+            with self.subTest(words), self.assertRaisesRegex(ValueError, words):
+                self.hidden(edit, ([.1, .02, .5, .1], 0, 9))
+        made, _ = self.hidden(tall(filters="eq=contrast=1.1,unsharp"), ([.1, .02, .5, .1], 0, 9))
+        self.assertEqual(len(made["video"][0]["hide"]), 1)
+        for value, words in (([{"box": [0, 0, .5, .5], "in": 1}], '"start": 3, "end": 8'), ([{"box": [0, 0, .5, .5], "start": 2, "end": 1}], "end after"),
+                             (["people"], 'hide takes "faces"'), ([[.6, 0, .5, .5]], "hide")):
+            with self.subTest(value), self.assertRaisesRegex(ValueError, words):
+                hide.on_screen(value)
+        self.assertEqual(hide.on_screen([]), ([], []))
+        self.assertEqual(hide.on_screen(["faces", [0, 0, .5, .5]]), ([([0, 0, .5, .5], 0, math.inf)], "faces"))
 
 
 class TestFinding(HideCase):
@@ -236,6 +325,31 @@ class TestEdits(SessionTestCase, HideCase):
         covered, _ = self.edit("b.mp4", video=made["output"], version=made["version"], replace={"/video/0/hide": [area]})
         self.assertEqual(tile(self.picture(covered["output"])).max(), 0)
         self.assertEqual(covered["check"].get("findings"), None)  # it hides no faces, so none are looked for
+        self.look.assert_not_called()
+
+    def test_a_chat_names_a_place_in_the_movie_it_sees(self):
+        walk = self.recording()
+        band = {"box": [0, .35, 1, .4]}
+        kept = lambda made: [clip.get("hide") for clip in json.loads(render.record_path(Path(made["output"])).read_text())["request"]["video"]]
+        made, _ = self.edit("a.mp4", timeline={"size": "360x640", "captions": False, "video": [{"source": walk, "out": 2, "focus": [.35, .5]}]})
+        covered, _ = self.edit("b.mp4", video=made["output"], hide=[{**band, "start": .5, "end": 1.5}], trim=[.5, 0])
+        pixels = tile(self.picture(covered["output"]))
+        self.assertEqual(pixels[:30].max(), 0)
+        self.assertGreater(pixels[30:].min(), 1000)
+        self.assertEqual(kept(covered), [[{"box": [.191, .35, .318, .4], "in": .5, "out": 1.5}]])  # as much as this frame shows
+        self.assertEqual([row["path"] for row in covered["edits"] if "hide" in row["path"]], ["/video/0/hide"])
+        wide, _ = self.edit("c.mp4", video=covered["output"], size="640x360", cuts=[[.5, 1.5]])
+        self.assertEqual(kept(wide), kept(covered))
+        self.assertEqual((tile(self.picture(wide["output"])) > 0).tolist(), [False] * 15 + [True] * 15)
+        cut, _ = self.edit("d.mp4", video=walk, captions=False, cuts=[[0, .8], [1, 2]], hide=[{**band, "start": .5, "end": 1.5}])
+        self.assertEqual(kept(cut), [[{**band, "in": .5, "out": 1.5}]] * 2)
+        planned = subprocess.run([sys.executable, "-m", "framx", "edit-video", str(self.root / "e.mp4"), "--video", made["output"], "--hide-areas",
+                                  json.dumps([{**band, "end": 1}]), "--dry-run", "--json"], capture_output=True, text=True, timeout=60)
+        self.assertEqual([row["after"] for row in json.loads(planned.stdout)["edits"]], [[{"box": [.191, .35, .318, .4], "out": 1}]])
+        with self.assertRaisesRegex(AssertionError, "put the area on its clip"):
+            self.edit("e.mp4", timeline={"video": [{"source": walk}]}, hide=[band])
+        with self.assertRaisesRegex(AssertionError, "codec copy needs an unchanged picture"):
+            self.edit("e.mp4", video=made["output"], trim=[.5, .5], codec="copy", hide=[band])
         self.look.assert_not_called()
 
     def test_a_visible_face_and_an_export_are_named(self):

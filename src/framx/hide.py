@@ -15,7 +15,7 @@ import tempfile
 
 import numpy as np
 
-from . import sequence
+from . import footage
 from .media import capture, check_cancel, compile_swift, ffmpeg, named, picture_input, probe, sdr
 from .storage import cache_dir, read_json, write_json
 
@@ -57,12 +57,49 @@ def read(value, what: str, still=False) -> dict | None:
     return {"faces": faces, "areas": areas} if faces or areas else None
 
 
+def on_screen(value) -> tuple[list, object]:
+    """Tell apart what a change to a movie asks to hide: areas of its frame, as (box, start, end), and "faces" or [] for all of it."""
+    from .timeline import check_area, num
+    if value is None or value in ("faces", [], False):
+        return [], value
+    areas, rows = [], [value] if isinstance(value, dict) or isinstance(value, list) and all(type(v) in (int, float) for v in value) else value
+    for row in rows if isinstance(rows, list) else [rows]:
+        row = {"box": row} if isinstance(row, list) else row
+        if row == "faces":
+            continue
+        if not isinstance(row, dict) or "box" not in row or set(row) - {"box", "start", "end"}:
+            raise ValueError('hide takes "faces", areas such as {"box": [0.6, 0.05, 0.35, 0.06], "start": 3, "end": 8} in fractions of the '
+                             "frame and seconds of the video you give, or [] to show everything again.")
+        check_area(row["box"], "hide")
+        start, end = num(row.get("start", 0), "hide start", 0), num(row["end"], "hide end", 0) if "end" in row else math.inf
+        if end <= start:
+            raise ValueError("The area to hide must end after it starts.")
+        areas.append((row["box"], start, end))
+    return areas, "faces" if "faces" in rows else None
+
+
+def placed(saved: dict, areas: list, cancel=None) -> tuple[dict, list[str]]:
+    """The edit of a `saved` movie with areas of its frame hidden as well, and what to look at in the result. Each area goes on the
+    footage that shows there. It stays on it when a later edit cuts, crops or zooms the shot."""
+    from . import render
+    request, n = saved["request"], saved["timeline"]
+    if any(len(n.get(track) or []) != len(request.get(track) or []) for track in ("video", "overlays")):
+        raise ValueError("The saved record does not list the same shots and layers as its timeline.")
+    look, everywhere = render.caption_look(n), read(request.get("hide"), "timeline")
+    block = render.caption_box(n, look, look["rows"]) if saved.get("cues") or n.get("subtitles") else None
+    shown, notes = {track: [None] * len(request.get(track) or []) for track in ("video", "overlays")}, []
+    for box, start, end in areas:
+        for track, i, area, moves in footage.under(n, request, box, start, end, block, cancel):
+            now = shown[track][i] or of(request[track][i], everywhere, track) or {"faces": False, "areas": []}
+            shown[track][i] = {**now, "areas": [*now["areas"], area]}
+            if moves:
+                notes.append(f"The picture moves under an area in {'video clip' if track == 'video' else 'overlay'} {i + 1}. The blur is on what "
+                             "was in the box at first, so look at the result.")
+    return changed(request, shown), notes
+
+
 def asked(request: dict, value) -> dict:
     """An edit that hides every face from now on, or that shows everything again."""
-    if value not in ("faces", [], False):
-        raise ValueError('hide takes "faces", or [] to show everything again. Put an area on the shot that shows it, e.g. replace='
-                         '{"/video/0/hide":[{"box":[0.6,0.05,0.3,0.08],"in":3,"out":8}]}, in shares of the recording\'s own picture and '
-                         "its seconds.")
     # Only a frame sequence stays as it was: framx does not look for faces there.
     keeps = lambda item: value and (item.get("hide") or "sequence" in item)
     items = {track: [{k: v for k, v in item.items() if k != "hide" or keeps(item)} for item in request[track]]
@@ -95,7 +132,10 @@ def changed(request: dict, shown: dict) -> dict:
     every, out = bool(faces) and all(faces), {k: v for k, v in request.items() if k != "hide"}
     for track, items in tracks.items():
         out[track] = []
-        for item, now in items:
+        for row, (item, now) in zip(shown[track] or [None] * len(items), items):
+            if row is None and every == bool(everywhere):
+                out[track].append(item)
+                continue
             own = ["faces"] * (now["faces"] and not every) + [
                 {"box": box, **{k: v for k, v in (("in", first), ("out", last)) if v is not None}} for *box, first, last in now["areas"]]
             out[track].append({**{k: v for k, v in item.items() if k != "hide"}, **({"hide": own} if own or every and "sequence" in item else {})})
@@ -229,7 +269,7 @@ def _parts(n) -> list[tuple]:
         for k, c in enumerate(n.get(track) or [], 1):  # an old edit may have been saved without them
             if not _faceless(c):
                 continue
-            path = c.get("image") or c.get("source") or c["path"]
+            path = footage.file_of(c)
             whole = probe(path)["duration"]
             if c["kind"] == "clip":
                 part = c["in"], c["out"]
@@ -295,23 +335,6 @@ def left(movie, n, checked=(), cancel=None) -> list[tuple]:
     return out
 
 
-def _moments(c, path, info, fps, count) -> np.ndarray:
-    """The seconds of its file that a shot or an overlay shows on its first frames in a render. A still picture has one."""
-    if c["kind"] == "freeze":
-        return np.array([c["at"]])
-    if path.lower().endswith(".gif"):
-        return np.arange(count) / fps % info["duration"]
-    if c["kind"] == "image" or c.get("still"):
-        return np.zeros(1)
-    played = np.arange(count) + c.get("skip_frames", 0)
-    if c.get("reverse"):
-        played = c["frames"] - 1 - played
-    played = played / fps * c.get("speed", 1)
-    if c.get("loop"):
-        played = played % ((c["sequence"] if "sequence" in c else info)["duration"] - c["in"])
-    return c["in"] + played
-
-
 def _shapes(c, path, info, times, cancel) -> list[tuple]:
     """What to cover on each frame, as (whether it is a face, left, top, right, bottom)."""
     out = [() for _ in times]
@@ -326,7 +349,7 @@ def _shapes(c, path, info, times, cancel) -> list[tuple]:
             out[k] += (True, *box),
     for x, y, w, h, first, last in c["hide"]["areas"]:
         stop = np.inf if last is None or last > whole - CLOSE else last
-        for k in np.flatnonzero((due > (first or 0) - CLOSE) & (times < stop)):
+        for k in np.flatnonzero((due > (first or 0) - CLOSE) & (times < stop - CLOSE)):
             out[k] += (False, x, y, x + w, y + h),
     return out
 
@@ -388,9 +411,9 @@ def _write(rows, w, h, k, rate, target, cancel):
 def cover(parts: list, picture: str, c: dict, fps, count: int, folder: Path, tag: str, cancel=None) -> str:
     """Blur what a shot or an overlay hides, on the first `count` frames it shows. `picture` is what FFmpeg reads it with,
     one picture per frame. Each mask is a small movie, or one picture when nothing moves. Returns the filters to go on with."""
-    path = c.get("image") or (str(sequence.frame_path(c["sequence"], 0)) if "sequence" in c else c.get("source") or c["path"])
+    path = footage.file_of(c)
     info = probe(path, cancel=cancel)
-    rows = _shapes(c, path, info, _moments(c, path, info, float(fps), count), cancel)
+    rows = _shapes(c, path, info, footage.moments(c, path, info, float(fps), count), cancel)
     if all(row == rows[0] for row in rows):
         rows = rows[:1]
     share = min(1, MASK / max(info["width"], info["height"]))

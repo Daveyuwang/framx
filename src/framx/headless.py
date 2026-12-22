@@ -876,6 +876,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times, stabilize, look, hide))):
         raise ValueError("For an audio file give video, remove_silence, voice_clean and optional loudness. "
                          "Use a movie output for other edits.")
+    areas, hide = hiding.on_screen(hide)
+    if areas and timeline is not None:
+        raise ValueError('In a complete timeline, put the area on its clip as "hide", in fractions of the recording\'s own picture and its seconds.')
     external_words = isinstance(caption_style, dict) and "words_file" in caption_style
     preset = caption_style.get("preset") if isinstance(caption_style, dict) else None
     if external_words and captions is False:
@@ -1049,12 +1052,15 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                 _speech_playback(playback, opened, src, quotes, selection, max_pause, report, cancel)
             if parts:
                 opened = {**opened, "request": _mute_parts(opened["request"], parts, report, cancel, opened["timeline"])}
+            if areas:
+                covered, covers = hiding.placed(opened, areas, cancel)
+                opened = {**opened, "request": covered}
             try:
                 if recutting:
                     if codec == "copy" and not recut.copyable(opened["timeline"], opened["request"]):
                         raise recut.ComplexEdit("Copying keeps the delivered streams, with their fades and moves as they are.")
                     request, removed, factor = recut.apply(opened, **playback)
-                    if codec == "copy" and not unsaved and (first := recut.one_range(record["timeline"], **playback)) is not None:
+                    if codec == "copy" and not unsaved and not areas and (first := recut.one_range(record["timeline"], **playback)) is not None:
                         trimmed = first, deepcopy(request)
                 else:
                     request = deepcopy(opened["request"])
@@ -1097,6 +1103,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         opened = review.with_draft(rec) if unsaved else rec
         if parts and timeline is None:
             opened = {**opened, "request": _mute_parts(opened["request"], parts, report, cancel, opened["timeline"])}
+        if areas:
+            covered, covers = hiding.placed(opened, areas, cancel)
+            opened = {**opened, "request": covered}
         if recutting:
             request, removed, factor = recut.apply(opened, **playback)
         else:
@@ -1120,6 +1129,11 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             for item in request["video"]:
                 if inside := [part for part in silent if part[0] < item["out"] and part[1] > item["in"]]:
                     item["mute_at"] = inside
+        if areas:
+            whole, covers = hiding.placed({"request": {"video": [{"source": str(src)}]}, "timeline": _whole(src)}, areas, cancel)
+            for item in request["video"]:
+                if inside := [area for area in whole["video"][0]["hide"] if area.get("in", 0) < item["out"] and area.get("out", math.inf) > item["in"]]:
+                    item["hide"] = deepcopy(inside)
     elif timeline is not None:
         request = timeline
     elif not recovered:
@@ -1298,6 +1312,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             result["repeated"] = again
     if replace_text is not None:
         result["text_change"] = {"path": changed_path, "before": replace_text[0], "after": replace_text[1]}
+    if areas:
+        result["notes"] += covers
     if direction:
         result["direction"] = direction
     if mute:

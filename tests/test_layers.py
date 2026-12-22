@@ -87,7 +87,7 @@ class LayersTest(SessionTestCase):
         beside, on = {"image": self.plate, "box": [.05, .4, .3125, 60/360]}, {"image": self.plate, "box": [.55, .45, .1, .1]}
         for size in ((360, 640), (360, 360)):
             now = timeline.normalize({"size": "%dx%d" % size, "fit": "auto", "video": [{"source": self.shot}]})
-            seen = layers._on_frame((.5, 130 / 360, 540 / 640, 230 / 360), layers._shown(now["video"][0], now, None, None))
+            seen = layers._on_frame((.5, 130 / 360, 540 / 640, 230 / 360), layers.showing(now["video"][0], now, None, None))
             [label] = self.laid(beside, size="%dx%d" % size, fit="auto", video=[{"source": self.shot}])
             self.assertFalse(layers._hit(self.pixels(label, size), seen), (size, label, seen))
             [mark] = self.laid(on, size="%dx%d" % size, fit="auto", video=[{"source": self.shot}])
