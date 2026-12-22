@@ -16,7 +16,7 @@ The maintained source for verifying what a framx user can do. `vv` is `.claude/s
 
 ## Feature files
 
-Each has four sections: `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, `Gotchas`.
+Each has `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>` and `Gotchas`. Some add sections for one panel or check.
 
 ## Features
 
