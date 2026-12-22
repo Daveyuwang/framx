@@ -403,7 +403,9 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
         # the same page as the dialogue instead of requiring a second search.
         if finding := shot_sheet.margins(path, meta, result.get("frame_times"), cancel):
             result.update(finding)
-    result["preferences"] = {"defaults": feedback.defaults(purpose), "confirmed": feedback.brief_rules(purpose)}
+    again = feedback.repeated(purpose)
+    result["preferences"] = {"defaults": feedback.defaults(purpose), "confirmed": feedback.brief_rules(purpose),
+                             **({"repeated": again} if again else {})}
     delivery.version(path, version)
     return result
 

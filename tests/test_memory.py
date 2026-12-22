@@ -1,9 +1,59 @@
 """Independent sources, user consent and stale Memory views."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 from threading import Barrier
 
-from framx import app, feedback as fb
-from tests.helpers import IsolatedTestCase
+from framx import app, feedback as fb, review
+from tests.helpers import IsolatedTestCase, SessionTestCase, make_video
+
+
+class TestRepeatedChoices(SessionTestCase):
+    """The user makes the same change in two videos. The third should not need it."""
+
+    def test_the_third_video_starts_from_what_the_user_changed_in_two(self):
+        a, b, c = (str(make_video(self.media_dir / f"{name}.mp4", duration=2, size="320x180")) for name in "abc")
+        line = [{"start": 0, "end": 1.5, "text": "Good morning"}]
+        first, second = (self.edit(f"{name}.mp4", video=v, subtitles=line)[0]["output"] for name, v in (("One", a), ("Two", b)))
+        # The words get larger in both, by nearly the same amount. They sit where each picture leaves room.
+        self.studio(first, settings={"caption_style": {"size": 1.4, "position": .7}})
+        self.assertNotIn("two or more", self.agent("feedback", video=first)[1])
+        self.assertNotIn("repeated", self.agent("prepare_edit", video=c, pictures=False)[0]["preferences"])
+        self.studio(second, settings={"caption_style": {"size": 1.45, "position": .5}})
+
+        found = {"chosen_in": {"caption_style.size": "2 of 2 videos"}, "settings": {"caption_style": {"size": 1.45}}}
+        told = self.agent("feedback", video=second)[1]
+        self.assertIn("The user has now chosen this in two or more videos. Ask once", told)
+        self.assertIn(json.dumps(found), told)
+        self.assertNotIn("learn_rules", told)  # it needs a purpose, and these videos have none
+        opened, text = self.agent("prepare_edit", video=c, pictures=False)
+        self.assertEqual(opened["preferences"], {"defaults": {}, "confirmed": [], "repeated": [found]})
+        self.assertIn('"repeated"', text)
+        self.assertIn(json.dumps(found), self.agent("profile")[1])
+
+        # The user says yes.
+        self.agent("remember", settings=found["settings"], confirmed=True)
+        third = self.edit("Three.mp4", video=c, subtitles=line)[0]["output"]
+        self.assertEqual(review.record(third)["timeline"]["caption_style"], {"size": 1.45})
+        self.assertEqual(self.agent("prepare_edit", video=a, pictures=False)[0]["preferences"],
+                         {"defaults": {"caption_style": {"size": 1.45}}, "confirmed": []})
+
+    def test_a_choice_the_user_declines_stays_away(self):
+        def look(source, size):
+            fb.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", before={}, cost={"total": 1},
+                        ops=[dict(op="set", field="caption_style", **{"from": None, "to": {"size": size}})]))
+        look("a", 1.4)
+        look("b", 1.4)
+        self.assertEqual(fb.repeated()[0]["settings"], {"caption_style": {"size": 1.4}})
+        [row] = json.loads(self.agent("app", page="memory/suggestions", action="inspect")[1])["items"]
+        self.agent("app", page="memory/suggestions", action="dismiss", item=row["key"], version=row["version"])
+        self.assertEqual(fb.repeated(), [])
+        look("c", 1.45)  # about the same size again
+        self.assertEqual(fb.repeated(), [])
+        look("d", 1.8)
+        look("e", 1.8)
+        look("f", 1.8)
+        look("g", 1.8)
+        self.assertEqual(fb.repeated()[0]["settings"], {"caption_style": {"size": 1.8}})
 
 
 class TestMemory(IsolatedTestCase):
@@ -36,6 +86,38 @@ class TestMemory(IsolatedTestCase):
         self.vote("c", purpose="TikTok")
         self.assertEqual(fb.suggestions(), [])
         self.assertFalse(fb.active({"confirmed": False, "support": ["e1", "e399"]}, fb.edit_sources()))
+
+    def test_videos_with_no_purpose_suggest_choices_for_every_clip(self):
+        def saved(source, *ops, purpose=None, **before):
+            fb.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", purpose=purpose, before=before,
+                        seconds={"before": 50, "after": 20}, cost={"total": 1},
+                        ops=[dict(op="set", field=f, **{"from": was, "to": now}) for f, was, now in ops]))
+        for source, level in ("a", 24), ("b", 22):
+            saved(source, ("music", 18, level), ("size", "1920x1080", "1080x1920"), ("fit", "crop", "blur"),
+                  ("caption_style", {"background": "#000000AA"}, {"highlight": False}), caption_style={"background": "#000000AA"})
+        found = {tuple(s["choice"][:2]) for s in fb.suggestions()}
+        # The shape and the length depend on where a clip goes, so they need a purpose. No default draws a box.
+        self.assertEqual(found, {("music", 22), ("fit", "blur"), ("caption_style.highlight", False)})
+        self.assertEqual({s["group"] for s in fb.suggestions()}, {"every clip"})
+        every = {"music": 22, "fit": "blur", "caption_style": {"highlight": False}}
+        self.assertEqual(fb.repeated("TikTok post"), [{"chosen_in": dict.fromkeys(
+            ("music", "fit", "caption_style.highlight"), "2 of 2 videos"), "settings": every}])
+        # What the user chose or kept for LinkedIn comes before what they chose elsewhere.
+        for source in "xy":
+            saved(source, ("fit", "crop", "pad"), purpose="LinkedIn demo")
+        fb.set_defaults("LinkedIn", {"music": 15})
+        self.assertEqual([(x.get("purpose"), x["settings"]) for x in fb.repeated("LinkedIn reel")],
+                         [("LinkedIn demo", {"fit": "pad"}), (None, {"caption_style": {"highlight": False}})])
+
+        fb.set_defaults(None, {"caption_style": {"background": "#000000AA", "size": 1.2}})
+        box = next(s for s in fb.suggestions() if s["choice"][0] == "caption_style.background")
+        self.assertEqual((box["item"]["value"], box["label"]), ({"size": 1.2}, "Caption look: large (1.2x)"))
+        self.assertIn("Replaces large (1.2x), on a box", box["evidence"])
+        self.assertEqual(fb.repeated()[0]["settings"]["caption_style"], {"size": 1.2, "highlight": False})
+        # Music the user adds plays at framx's own level, which is no choice of theirs.
+        for source in "cd":
+            saved(source, ("music", None, 18), purpose="TikTok post")
+        self.assertEqual([s for s in fb.suggestions() if s["purpose"] == "TikTok post" and s["kind"] == "default"], [])
 
     def test_suggestion_revalidated_and_dismissal_is_reversible(self):
         self.vote("a")

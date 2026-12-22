@@ -266,7 +266,7 @@ Only the user accepts a problem, in the app's **Checks** tab. `check_video` list
 | --- | --- | --- |
 | `settings` | `settings` | Read local preferences or save a partial update for new runs. |
 | `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. In a chat that supports MCP Apps, `review` also shows a [review card](README.md#review-from-a-chat). |
-| `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
+| `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews, with any choice repeated in two videos. |
 | `learn_rules` | `learn-rules` | Inspect past reviews for one purpose. Save detected or agent-inferred editing rules with supporting review IDs. |
 | `profile` | `profile` | Read saved settings, rules, spellings, references and accepted problems for the clip’s purpose. |
 | `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut. |

@@ -3,11 +3,13 @@
 Every fixture produces real files with bundled imageio-ffmpeg and numpy so tests exercise
 actual probing, rendering, audio mixing, indexing reads, review saves, and HTTP endpoints.
 """
+import asyncio
 import json
 import os
 import subprocess
 import tempfile
 import unittest
+import urllib.request
 import wave
 from pathlib import Path
 
@@ -44,6 +46,48 @@ class IsolatedTestCase(unittest.TestCase):
             else:
                 os.environ[k] = v
         self._tmp.cleanup()
+
+
+class SessionTestCase(IsolatedTestCase):
+    """A person in the app and an agent over MCP take turns on the same movies."""
+
+    def setUp(self):
+        from framx import app
+        super().setUp()
+        self.app = app.App()
+        self.port = self.app.start(0)
+        self.addCleanup(self.app.server.server_close)
+        self.addCleanup(self.app.server.shutdown)
+
+    def agent(self, tool, **arguments):
+        from mcp import Client
+        from framx import server
+
+        async def call():
+            async with Client(server.mcp) as client:
+                return await client.call_tool(tool, arguments)
+        reply = asyncio.run(call())
+        self.assertFalse(reply.is_error, reply.content[0])
+        return reply.structured_content, reply.content[0].text
+
+    def edit(self, name, **arguments):
+        return self.agent("edit_video", output=str(self.root / name), **arguments)
+
+    def studio(self, movie, **changes):
+        """Open a movie in the app, change part of what the page sends and save it."""
+        url = f"http://127.0.0.1:{self.port}/api/clips/{runs.uid(Path(movie))}"
+
+        def http(path="", body=None):
+            request = urllib.request.Request(url + path, json.dumps(body).encode() if body else None,
+                                             {"X-Framx-Key": self.app.key, "Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return json.load(reply)
+
+        now = http()
+        settings = {**{k: now["settings"][k] for k in ("fit", "focus", "captions", "length", "caption_style")}, "size": "source",
+                    **changes.pop("settings", {})}
+        return http("/save", {"version": now["version"], "note": "", "fixes": [], "settings": settings,
+                              "clips": [{"i": i} for i in range(len(now["clips"]))], **changes})
 
 
 def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: int = 30,

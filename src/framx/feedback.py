@@ -69,6 +69,7 @@ REVISIONS_SHOWN = 2      # concrete before/after revision pairs per platform a p
 CUT_SCRIPT_WORDS = 110
 EXCERPT_WORDS = 28
 LENGTHS_KEPT = 7    # length observations kept per platform
+NEAR = {"music": 2, "size": 0.1, "position": 0.05}  # numbers this close count as the same choice
 
 
 _held = threading.local()
@@ -1192,9 +1193,9 @@ def _extra_default_lines(active_now: dict, scope: str | None, note: tuple[float,
 def profile_text(purpose: str | None = None, *, include_examples: bool = True,
                  rationale_only: bool = True, legacy_rules: bool = False) -> str:
     prof = profile()
-    waived = accepted(purpose)
+    waived, again = accepted(purpose), repeated(purpose, everywhere=not purpose)
     if not (prof["defaults"] or any(not r.get("paused") for r in prof["rules"]) or prof["glossary"]
-            or (include_examples and prof["examples"]) or waived):
+            or (include_examples and prof["examples"]) or waived or again):
         from . import lessons
         warn = lessons.warning()
         return ("no preferences yet: they come from the user's reviews of rendered videos (review, then "
@@ -1240,6 +1241,8 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True,
             lines += _extra_default_lines(grp_only, grp_purpose, len_note)
         if warn:
             lines.append(warn)
+    lines += _repeated_lines(again, "The user chose this in two or more videos and has not saved it. Start from it "
+                             "unless the request says otherwise.")
     sources = edit_sources()
     rules, tentative = rules_for(purpose, sources)
     if rules:
@@ -1601,8 +1604,28 @@ def opening_reviews(rows):
     return list(openings.values())
 
 
+def _choices(op: dict, before: dict) -> list[tuple]:
+    """What a changed setting chose, as (name, value, value before the review). Each key of a caption look is a choice
+    of its own, since two videos rarely share a whole look."""
+    field, value = op["field"], op["to"]
+    if field == "caption_style":
+        was, now, first = (kept_look(v, before.get("size")) or {} for v in (op.get("from"), value, before.get(field)))
+        return [(f"{field}.{k}", now.get(k), first.get(k)) for k in {**was, **now} if now.get(k) != was.get(k)]
+    if field == "end_card":
+        return [("card", bool(value), bool(before["end_card"]) if "end_card" in before else None)]
+    if field not in (*DEFAULTABLE, "music", "reframe", "duck", "snap") or (
+            field == "music" and op.get("from") is None):  # music the user just added plays at framx's own level
+        return []
+    return [(field, value, None if value is None else before.get(field))]
+
+
+def _close(a, b, near=0) -> bool:
+    return a == b or type(a) in (int, float) and type(b) in (int, float) and abs(a - b) <= near + 1e-9
+
+
 def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
-    """Use the last explicit decision per source and field, never one vote per save."""
+    """Use the last explicit decision per source and setting, never one vote per save. Reviews of videos with no
+    purpose add up to a suggestion for every clip."""
     prof = profile()
     dismissed = set(prof["dismissed"])
     if rows is None:
@@ -1610,14 +1633,14 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
     sources = {e["id"]: e.get("source") or e.get("output") for e in rows if e.get("kind") != "proposal_rejected"}
     groups: dict[tuple, list[dict]] = {}
     for e in rows:
-        if e.get("purpose"):
-            groups.setdefault(_group_key(e["purpose"]), []).append(e)
+        groups.setdefault(_group_key(e.get("purpose")), []).append(e)
     out = []
     for group_rows in groups.values():
-        purpose = group_rows[-1]["purpose"]
+        purpose = group_rows[-1].get("purpose")
         group_name = where(purpose)
         current = defaults(purpose)
-        rules, _ = rules_for(purpose, sources)
+        look = kept_look(current.get("caption_style")) or {}
+        rules = [r for r in rules_for(purpose, sources)[0] if purpose or not r.get("purpose")]
 
         def offer(key, kind, label, reason, evidence, **extra):
             if key in dismissed and not include_dismissed:
@@ -1639,24 +1662,11 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
                 continue
             before = e.get("before") or {}
             ops = _effective_ops(e)
-            for op in ops:
-                if op.get("op") != "set":
-                    continue
-                field, value = op["field"], op["to"]
-                if field == "end_card":
-                    field, value = "card", bool(value)
-                if field not in (*DEFAULTABLE, "card", "reframe", "duck", "snap"):
-                    continue
-                if field == "caption_style":
-                    value = kept_look(value)
-                old = before.get(field)
-                if field == "caption_style":
-                    old = kept_look(old)
-                if value is None or (field in before and value == old) or (
-                        field == "card" and "end_card" in before and bool(before["end_card"]) == value):
-                    settings.get(field, {}).pop(src, None)
-                else:
-                    settings.setdefault(field, {})[src] = (json.dumps(value, sort_keys=True), eid)
+            for name, value, first in (c for op in ops if op.get("op") == "set" for c in _choices(op, before)):
+                votes = settings.setdefault(name, {})
+                votes.pop(src, None)
+                if value != first:
+                    votes[src] = (value, eid)
 
             sec = e.get("final_seconds") or e.get("seconds") or {}
             prior, final = sec.get("before"), sec.get("after")
@@ -1666,23 +1676,26 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
                 elif final > prior:
                     lengths.pop(src, None)
 
-        for field, votes in settings.items():
-            if len(votes) < 2:
+        for name, votes in settings.items():
+            field, _, key = name.partition(".")
+            near, picks = NEAR.get(key or field, 0), list(votes.values())
+            if len(picks) < 2 or field == "size" and not purpose:  # the shape, like the length, depends on where a clip goes
                 continue
-            value_key, n = Counter(v for v, _ in votes.values()).most_common(1)[0]
-            value = json.loads(value_key)
-            existing = current.get(field)
-            if field == "caption_style":
-                existing = kept_look(existing)
-            if n < 2 or 2 * n <= len(votes) or value == existing:
+            value = max((v for v, _ in reversed(picks)), key=lambda v: sum(_close(v, w, near) for w, _ in picks))
+            ids = [eid for v, eid in picks if _close(v, value, near)]
+            existing = look or None if key else current.get(field)
+            if len(ids) < 2 or 2 * len(ids) <= len(picks) or _close(value, look.get(key) if key else existing, near):
                 continue
-            ids = [eid for v, eid in votes.values() if v == value_key]
-            label = display_defaults({"defaults": [{"id": "", "field": field, "value": value}]})[0]["text"]
-            reason = f"Chosen in {n} of {count(len(votes), 'video')} where you changed this setting"
+            keep_as = kept_look({**look, key: value}) if key else value
+            label = display_defaults({"defaults": [{"id": "", "field": field, "value": keep_as}]})[0]["text"]
+            share = f"{len(ids)} of {count(len(picks), 'video')}"
+            reason = f"Chosen in {share} where you changed this setting"
             if existing is not None:
                 reason += f". Replaces {show(field, existing)}"
-            offer(f"setting:{group_name}:{field}:{value_key}", "default", label, reason, ids,
-                  item=dict(kind="defaults", field=field, value=value, purpose=purpose))
+            prefix = f"setting:{group_name}:{name}:"
+            hidden = next((k for k in dismissed if k.startswith(prefix) and _close(json.loads(k[len(prefix):]), value, near)), None)
+            offer(hidden or prefix + json.dumps(value), "default", label, reason, ids, choice=[name, value, share],
+                  item=dict(kind="defaults", field=field, value=keep_as, purpose=purpose))
 
         openings = opening_reviews(group_rows)
         paused = any(r.get("paused") and rule_key(r["text"]) == rule_key(OPENING_RULE)
@@ -1695,16 +1708,49 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
 
         said = any(d["field"] == "length" and d.get("from") == "answer" and
                    (not d.get("purpose") or _same_group(purpose, d["purpose"])) for d in prof["defaults"])
-        if len(lengths) >= 2 and not said:
+        if purpose and len(lengths) >= 2 and not said:
             med = max(1, round(statistics.median(v for v, _ in lengths.values())))
             offer(f"length_short:{group_name}", "length", f"Aim for about {med} s",
                   f"You shortened {count(len(lengths), 'video')} by 20% or more",
                   [eid for _, eid in lengths.values()], seconds=med)
 
-        if len(discarded) >= 2:
+        if purpose and len(discarded) >= 2:
             offer(f"proposal_reject:{group_name}", "notice", f"Revisit the brief for {group_name}",
                   f"You discarded proposals on {count(len(discarded), 'clip')}", list(discarded.values()))
     return out
+
+
+def repeated(purpose: str | None = None, *, everywhere=False, reviews=None) -> list[dict]:
+    """What the user chose in two or more videos and has not kept, as `remember` takes it: for clips like this purpose
+    or everywhere, or only what one of these reviews supports. learn_rules covers the openings of a purpose."""
+    out, seen, own, wide = {}, set(), defaults(purpose), defaults()
+    for s in sorted(suggestions(), key=lambda s: -related(purpose, s["purpose"])):
+        if s["kind"] not in ("default", "rule") or s["kind"] == "rule" and s["purpose"] or not (
+                everywhere or _fits_default(purpose, s)) or reviews is not None and not set(reviews) & set(s["reviews"]):
+            continue
+        name, value, share = s.get("choice") or ("rule", s["item"]["text"], count(len(s["reviews"]), "video"))
+        field, _, key = name.partition(".")
+        # for one purpose, the closest choice or kept default speaks alone
+        if not everywhere and (name in seen or not s["purpose"] and own.get(field) != wide.get(field)):
+            continue
+        seen.add(name)
+        found = out.setdefault(s["group"], {**({"purpose": s["purpose"]} if s["purpose"] else {}), "chosen_in": {}})
+        found["chosen_in"][name] = share
+        if name == "rule":
+            found["rule"] = value
+            continue
+        kept = found.setdefault("settings", {})
+        if key:  # together the chosen keys change the look that applies now
+            look = kept[field] if field in kept else defaults(s["purpose"]).get(field)
+            value = kept_look({**(look or {}), key: value})
+        kept[field] = value
+    return list(out.values())
+
+
+def _repeated_lines(found: list[dict], start: str) -> list[str]:
+    return [start + " Ask once, in one short question, whether to keep it. Yes: call remember with the same purpose, settings "
+            "and rule, and confirmed=true. No: dismiss it with app on the page memory/suggestions.",
+            *("- " + json.dumps(x, ensure_ascii=False) for x in found)] if found else []
 
 
 def decide_suggestion(key: str, version: str, action: str):
@@ -1810,12 +1856,16 @@ def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict 
             if q["length"]:
                 lines.append(f"Ask too how long {where(eff_purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
                              if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
+        lines += _repeated_lines(repeated(everywhere=True, reviews=[e["id"] for e in reviews_only]),
+                                 "The user has now chosen this in two or more videos.")
         target_name = Path(last_entry["output"]).name
-        lines.append(f"{target_name} is now the user's version. Use learn_rules with each reviewed purpose and "
-                     "save=true to detect repeatable edits. For other reusable content, tone or pacing choices, "
-                     "pass rule and the supporting reviews to learn_rules. Reuse tentative wording where it fits. "
-                     "Two different source videos activate an inference. Skip one-offs and conflicts. "
-                     "Use remember with confirmed=true only for explicit user decisions.")
+        lines.append(f"{target_name} is now the user's version."
+                     + (" Use learn_rules with each reviewed purpose and "
+                        "save=true to detect repeatable edits. For other reusable content, tone or pacing choices, "
+                        "pass rule and the supporting reviews to learn_rules. Reuse tentative wording where it fits. "
+                        "Two different source videos activate an inference. Skip one-offs and conflicts."
+                        if any(e.get("purpose") for e in reviews_only) else "")
+                     + " Use remember with confirmed=true only for explicit user decisions.")
     else:
         lines.append("Only discarded proposals were logged since the last feedback check; the user kept their previous draft. "
                      "Review what they rejected above before proposing similar edits.")
