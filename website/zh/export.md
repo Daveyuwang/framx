@@ -25,6 +25,7 @@ framx export clip.mp4
 | `clip.fcpxml` | 用于 Final Cut Pro 或达芬奇。保留裁切、叠加层位置、音量和淡入淡出。 |
 | `clip.otio` | 用于 Premiere Pro 26 及以上版本或达芬奇，采用 OpenTimelineIO 格式。 |
 | `clip.srt` | 有字幕时会导出，可以作为单独的字幕轨导入。 |
+| `clip.en.srt` | 可开关的字幕每种语言一个文件，按语言命名。 |
 
 如果文件夹里还有 `stills/` 和 `sequences/`，交接时一起保留。
 

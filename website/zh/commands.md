@@ -34,6 +34,8 @@ framx edit-video revised.mp4 --video titled.mp4 \
 
 只想消音、不动画面和时长，用 `--mute-parts '["big shot",[12.3,12.8]]'`。每次说到这几个词都会消音，12.3 到 12.8 秒也会消音。
 
+想做观众能自己开关的字幕，用 `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`。画面和声音原样保留，之后再剪，字幕也会跟着走。想把字幕直接画在画面上，用 `--subtitles /work/en.srt`。
+
 想改上一版，忘了放在哪？用 `framx app --inspect --query "Turn it up"` 或 `app(action="inspect", query="Turn it up")` 按片名、标题或原话找成片。先对照日期、画幅和版本号再改。也可以直接在 **Library** 里搜索，点击结果下的时间跳到对应画面。
 
 要查看编辑器标注，把复制内容中的 `marks` 对象存成 `marks.json`。运行 `framx prepare-edit MOVIE --marks marks.json --sheet details.jpg --json`，核对指定帧、标记点和当时画面里的镜头、图层。版本有变化时请重新标注。

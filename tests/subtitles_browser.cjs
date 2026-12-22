@@ -8,7 +8,7 @@ const { once } = require("node:events");
 const app = spawn("python", ["-u", "-c", `
 import json, os, sys, tempfile
 from pathlib import Path
-from framx import app, headless, local_cut, review, runs
+from framx import app, headless, local_cut, review, runs, subtitle_tracks
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
@@ -16,14 +16,15 @@ with tempfile.TemporaryDirectory() as root:
     headless.edit_video(out, timeline={"size":"640x360","fps":"30000/1001","captions":False,
         "video":[{"source":str(local_cut.MOVIE.resolve()),"in":0,"out":8,"mute":True}],
         "subtitles":[{"start":3.14,"end":5.55,"text":"把音量调高。"},
-                     {"start":0.3,"end":2.1,"text":"听见了吗？"}]}, check="media")
+                     {"start":0.3,"end":2.1,"text":"听见了吗？"}],
+        "subtitle_tracks":[{"language":"en","lines":[[0.3,2.1,"Can you hear it?"],[3.14,5.55,"Turn it up."]]}]}, check="media")
     server = app.App()
     print(server.url() + "#/clip/" + app.uid(out))
     for line in sys.stdin:
         srt=out.with_suffix(".srt")
         tl=headless.prepare_edit(out)["timeline"]
         print(json.dumps([tl.get("subtitles"),srt.read_text() if srt.exists() else None,
-                          [x[2] for x in review.record(out).get("written") or []]]))
+                          [x[2] for x in review.record(out).get("written") or []], *subtitle_tracks.inside(out)]))
     server.server.shutdown()
 `], { stdio:["pipe","pipe","inherit"] });
 
@@ -121,11 +122,19 @@ with tempfile.TemporaryDirectory() as root:
         for (let i = 0; i < 4; i++) await button("Undo").click();
         assert.equal(await lane.getByRole("button").count(),2);
         await save();
-        const [lines,srt,whole] = await read();
+        const [lines,srt,whole,track] = await read();
         assert.deepEqual(whole,[]);
         assert.deepEqual(lines,[{start:3.26,end:5.75,text:"把声音调大一点。"},{start:.3,end:2.1,text:"听见了吗？"}]);
         assert.equal(srt, "1\n00:00:00,300 --> 00:00:02,100\n听见了吗？\n\n2\n00:00:03,260 --> 00:00:05,750\n把声音调大一点。\n\n");
+        // The track for the viewer's player stays in the movie, and Inspector lists it.
+        assert.deepEqual(track,{language:"en",lines:[[.3,2.1,"Can you hear it?"],[3.14,5.55,"Turn it up."]]});
         await page.reload();
+        const tracks = page.locator("[data-sec=subtitle-tracks]");
+        assert.equal(await tracks.locator(".sec-value").textContent(),"English");
+        await tracks.locator("summary").click();
+        await tracks.getByText("2 lines",{exact:true}).waitFor();
+        await tracks.scrollIntoViewIfNeeded();
+        await capture("subtitle-tracks-" + width);
         await lane.getByRole("button",{name:/把声音调大一点/}).click();
         // A word effect plays on these lines, on the live picture and in the export.
         const style = page.getByLabel("Caption style",{exact:true});
@@ -150,7 +159,7 @@ with tempfile.TemporaryDirectory() as root:
         await button("Remove subtitle").click();
         await button("Remove subtitle").click();
         await save();
-        assert.deepEqual(await read(),[[],null,[]]);
+        assert.deepEqual((await read()).slice(0,3),[[],null,[]]);
       }
       await page.close();
     }

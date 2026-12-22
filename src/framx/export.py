@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edit, kinetic, records, render, sequence, sound, timeline
+from . import edit, kinetic, records, render, sequence, sound, subtitle_tracks, timeline
 from .media import bt709, ffmpeg, held_frame, probe, rate, sdr
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
@@ -176,7 +176,7 @@ def _ai_material(tl: dict) -> list[str]:
 
 
 def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = None, req: dict | None = None, *,
-              ai_files: list[str] | None = None, shots: dict | None = None) -> list[str]:
+              ai_files: list[str] | None = None, shots: dict | None = None, tracks: list[Path] = ()) -> list[str]:
     """What the project holds differently from the render, for the person finishing it."""
     video, out = n["video"], []
 
@@ -187,6 +187,8 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         out.append(f"Changes made to the video after framx rendered it are not here ({'; '.join(outside)}).")
     if srt:
         out.append(f"Captions are in {srt.name}, not burned in: import it as captions or subtitles.")
+    if tracks:
+        out.append(f"Subtitle tracks viewers switch on are in {', '.join(path.name for path in tracks)}: import them as captions.")
     own = n.get("caption_file")
     if own:
         k = len(own.get("other") or [])
@@ -477,6 +479,7 @@ def _project(out, rec, folder, *, draft=False):
     srt = folder / f"{out.stem}.srt" if lines else None
     if srt:
         srt.write_text(edit.srt(lines))
+    switched = subtitle_tracks.files([track for track in n.get("subtitle_tracks") or [] if track["lines"]], folder, out.stem)
     paths = {"fcpxml": folder / f"{out.stem}.fcpxml", "otio": folder / f"{out.stem}.otio"}
     # The renderer reserves the configured caption rows even when a particular cue only uses one.
     block = None
@@ -489,8 +492,9 @@ def _project(out, rec, folder, *, draft=False):
     paths["fcpxml"].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files, block, req=req))
     paths["otio"].write_text(json.dumps(otio(n, items, stills, levels, out.stem, files, req=req, original=original), indent=1))
     return {"folder": str(folder), "fcpxml": str(paths["fcpxml"]), "otio": str(paths["otio"]),
-            "srt": str(srt) if srt else None, "stills": len(stills),
-            "notes": notes_for(n, srt, levels, rec.get("outside"), req=req, ai_files=ai_files, shots=shot_status)}
+            "srt": str(srt) if srt else None, **({"subtitle_tracks": [str(path) for path in switched]} if switched else {}),
+            "stills": len(stills), "notes": notes_for(n, srt, levels, rec.get("outside"), req=req, ai_files=ai_files,
+                                                      shots=shot_status, tracks=switched)}
 
 
 def export_text(output, *, format="project") -> str:
@@ -504,6 +508,7 @@ def export_text(output, *, format="project") -> str:
              f"  {Path(r['otio']).name}: open in Premiere Pro (26 or later) or DaVinci Resolve"]
     if r["srt"]:
         lines.append(f"  {Path(r['srt']).name}: the captions")
+    lines += [f"  {Path(path).name}: a subtitle track" for path in r.get("subtitle_tracks") or []]
     if r["stills"]:
         lines.append(f"  stills/: {r['stills']} picture{'' if r['stills'] == 1 else 's'} the clips use")
     return "\n".join(lines + ["The clips point at the original files; keep them where they are.", "What differs from the render:"]

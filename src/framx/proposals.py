@@ -9,7 +9,8 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, timeline, timeline_diff, verify
+from . import (edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, subtitle_tracks,
+               timeline, timeline_diff, verify)
 from .render import _defaults, _stamp, index_of, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
 
 CAPTION_LOOK = (
@@ -235,7 +236,7 @@ class Proposal:
             f"{CAPTION_LOOK}\n"
             f"Original brief: {self.brief}\nPrior accepted requests: {json.dumps(decisions, ensure_ascii=False)}\n"
             f"Binding constraints: {json.dumps(self.rules or {}, ensure_ascii=False)}\n{context}"
-            f"Timeline: {json.dumps(tl, ensure_ascii=False)}\n"
+            f"Timeline: {json.dumps(subtitle_tracks.brief(tl), ensure_ascii=False)}\n"
             f"Speech in the draft [first word onset, last word end, words], in SOURCE seconds: {json.dumps(speech, ensure_ascii=False)}\n"
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
             "Use these indexed timings for speech, and look up other passages when needed.\n"
@@ -335,7 +336,7 @@ class Proposal:
         self.run.emit("step", id="proposal-render", state="running", doing="Rendering the proposed edit")
         try:
             timeline.check_edit_fields(self.changes)
-            request = revised(self.timeline, self.changes)
+            request = subtitle_tracks.carried(revised(self.timeline, self.changes), self.timeline)
             if request.get("audition") is not None:
                 if not isinstance(request.get("video"), list) or not request.get("video"):
                     raise ValueError('the timeline needs "video": a list with at least one clip')

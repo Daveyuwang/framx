@@ -259,6 +259,7 @@ The resulting `clip project/` folder points back to the original source files. K
 | `clip.fcpxml` | Final Cut Pro or DaVinci Resolve. Keeps crop focus, overlay placement, audio levels, fades and music ducking. |
 | `clip.otio` | Premiere Pro 26+ or DaVinci Resolve. Carries the timeline in OpenTimelineIO format. |
 | `clip.srt` | Import the captions and subtitles as a separate track when present. |
+| `clip.en.srt` | One file for each subtitle track viewers switch on, named by its language. |
 | `stills/` and `sequences/` | Created as needed for cards, held frames and ProRes 4444 renders of numbered image sequences. |
 
 Read the export notes and compare the imported timeline with the movie. Check framing, blends and retiming. Transitions become cross dissolves, text overlays become markers, subject-following crops become centered crops and a clip's camera becomes position and scale keyframes. In FCPXML, J and L cuts export as split clip audio without their 5 ms crossfades, and pinned cues connect to their clip (or to the clip playing at their start when a lead-in begins earlier). OTIO keeps both in `framx` metadata, and both formats omit lost cues. The final loudness pass and waveform overlays stay in the rendered video.

@@ -38,6 +38,12 @@ def _argument(raw, name):
     return data
 
 
+def _subtitles(raw):
+    """Lines as JSON, or a subtitle file by its path."""
+    path = Path(raw or "").expanduser()
+    return str(path.resolve()) if path.suffix.lower() in (".srt", ".vtt", ".ass", ".ssa") else _argument(raw, "subtitles")
+
+
 def _option(field):
     from typing import get_args
 
@@ -148,7 +154,8 @@ def _edit_commands(sub):
     picture.add_argument("--audio", metavar="JSON", help="add music, voice or effects, or set replace=true in a single layer to replace the mix")
     picture.add_argument("--captions", action=argparse.BooleanOptionalAction, help="speech captions, on for quotes and selections")
     picture.add_argument("--caption-style", metavar="JSON", help='preset, words_file, bottom edge and scale, e.g. {"preset":"word-pop","position":0.73}')
-    picture.add_argument("--subtitles", metavar="JSON", help="list of {start,end,text} in output seconds")
+    picture.add_argument("--subtitles", metavar="FILE|JSON", help="an .srt, .vtt or .ass file timed to the given video, or a list of {start,end,text} in output seconds")
+    picture.add_argument("--subtitle-tracks", metavar="JSON", help='tracks viewers switch on, e.g. \'[{"source":"/en.srt","language":"en"}]\'. "speech" as source writes what is said, [] removes them')
 
     output = make.add_argument_group("Delivery")
     output.add_argument("--codec", **_option("codec"), help="H.264, HEVC or copy the original picture, whole or one range cut at keyframes")
@@ -213,7 +220,8 @@ def _edit_command(a):
                                      remove=_argument(a.remove, "remove"), music_bed=a.music_bed, layout=_argument(a.layout, "layout"),
                                      overlays=_argument(a.overlays, "overlays"), audio=_argument(a.audio, "audio"),
                                      remove_silence=settings if a.trim_silence else None, voice_clean=a.voice_clean,
-                                     max_pause=a.max_pause, captions=a.captions, subtitles=_argument(a.subtitles, "subtitles"),
+                                     max_pause=a.max_pause, captions=a.captions, subtitles=_subtitles(a.subtitles),
+                                     subtitle_tracks=_argument(a.subtitle_tracks, "subtitle-tracks"),
                                      caption_style=_argument(a.caption_style, "caption-style"),
                                      sidecars=a.sidecars, size=a.size, flatten=a.flatten, unsaved=a.unsaved,
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,

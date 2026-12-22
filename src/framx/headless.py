@@ -15,6 +15,7 @@ import wave
 
 from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
                render, review, saved_comparison, timeline, timeline_diff)
+from . import subtitle_tracks as subs  # edit_video takes an argument of this name
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
 
@@ -359,7 +360,7 @@ def listen(result, start=0.0, cancel=None):
 
 
 def _timeline_page(rec, offset, limit):
-    req = rec["request"]
+    req = subs.brief(rec["request"])
     arrays = {k: v for k, v in req.items() if isinstance(v, list)}
     info = {} if offset else {"editable": delivery.editable(rec["timeline"], req, rec.get("title_edit_points", ()))}
     if not offset and len(json.dumps(req, ensure_ascii=False)) < 24000:
@@ -512,13 +513,15 @@ def _rewrite(request, change):
     old, new = change
     if old.strip() == new.strip():
         raise ValueError("Use different wording for replace_text.")
-    matches = [(p, text) for _, _, p, text in timeline.text_fields(request) if old in text]
+    written = [(p, text) for _, _, p, text in timeline.text_fields(request)] + list(subs.words(request))
+    matches = [(p, text) for p, text in written if old in text]
     if not matches:
         raise ValueError("No exact match in editable titles, labels or written subtitles. "
                          "Inspect the saved text with prepare_edit. Words baked into footage cannot be replaced.")
     path, text = matches[0]
     if len(matches) != 1 or text.find(old) != text.rfind(old):
-        raise ValueError("Multiple matches. Specify more of the line or use prepare_edit and replace by path.")
+        raise ValueError(f"Multiple matches, at {', '.join(p for p, _ in matches[:4])}{', …' if len(matches) > 4 else ''}. "
+                         "Specify more of the line or use prepare_edit and replace by path.")
     return _patched(request, {path: text.replace(old, new, 1)}), path
 
 
@@ -585,6 +588,8 @@ def _source_edit(path, info, cuts, quotes, selection, remove, max_pause, caption
     else:
         # A cut of a single recording should not become a louder mix.
         request["loudness"] = False
+    if info.get("subtitle_tracks"):  # it keeps the tracks it came with
+        request = subs.added(request, subs.inside(path, cancel), _whole(path))
     return request, omitted
 
 
@@ -703,10 +708,21 @@ def _output_rate(fps, request, info, previous, speed, max_bytes, *, direction=No
 def _seen_and_heard(request):
     """Split an edit into picture and sound, to tell which encoded stream of a trim still applies."""
     mix, level = ("audio", "loudness", "voice_clean"), timeline.SOUND
-    aside = {"codec", "purpose"}
+    aside = {"codec", "purpose", "subtitle_tracks"}
     return [[{k: v for k, v in request.items() if k != "video" and k not in aside and (k in mix) == sound},
              [{k: v for k, v in clip.items() if (k in level) == sound} for clip in request["video"]]]
             for sound in (False, True)]
+
+
+def _whole(path):
+    return timeline.normalize({"video": [{"source": str(path)}]})
+
+
+def _follow_cut(lines, clock, request):
+    """Written subtitles timed to the movie that was given, where the new cut plays those moments."""
+    track = {"language": "en", "lines": lines, "shots": subs.shots(clock)}
+    return [{"start": start, "end": end, "text": text}
+            for start, end, text in subs.placed([track], timeline.normalize(request))[0]["lines"]]
 
 
 def _replace_mix(request):
@@ -786,6 +802,7 @@ def _with_text(request, text, *, auto_style=True, look=None):
 def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=None, quotes=None, selection=None,
                remove=None, remove_silence=None, voice_clean=None, timeline=None, panels=None, base=None, version=None,
                unsaved=False, replace=None, replace_text=None, add_text=None, overlays=None, audio=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
+               subtitle_tracks=None,
                size=None, fit=None, purpose=None, direction=None, mute=False, loudness=None, codec=None,
                stabilize=None, look=None,
                max_duration=None, max_bytes=None, speed=None, retime_to=None, fps=None, dry_run=False, check="auto", sidecars="all",
@@ -831,7 +848,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     out = delivery.movie_path(output) if audio_only else delivery.destination(output)
     if audio_only and (not video or mute or parts or flatten or captions or check == "full" or any(x is not None for x in (
             base, replace, replace_text, layout, timeline, panels, cuts, trim, region, order, quotes, selection, remove,
-            add_text, overlays, audio, music_bed, rules, max_pause, subtitles, caption_style, size, fit, purpose,
+            add_text, overlays, audio, music_bed, rules, max_pause, subtitles, subtitle_tracks, caption_style, size, fit, purpose,
             direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times, stabilize, look))):
         raise ValueError("For an audio file give video, remove_silence, voice_clean and optional loudness. "
                          "Use a movie output for other edits.")
@@ -904,11 +921,16 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                     cuts, quotes, trim, selection, order, region, remove, max_pause, speed, retime_to, music_bed)):
                 raise ValueError("With a complete timeline, put selections and speed inside timeline.video.")
             video = None
+    from_file = isinstance(subtitles, str)
     if subtitles is not None:
-        if not isinstance(subtitles, list) or not subtitles:
-            raise ValueError('subtitles needs a non-empty list of start, end and text in output seconds.')
+        if not isinstance(subtitles, (list, str)) or not subtitles:
+            raise ValueError("subtitles needs a list of start, end and text in output seconds, or the path of a subtitle file.")
+        if from_file:
+            subtitles = subs.imported({"subtitles": subtitles})["subtitles"]
         if video and captions is None:
             captions = False
+    if subtitle_tracks is not None:
+        subs.added({}, subtitle_tracks)  # a broken file or language stops here, before any work
     if video is not None and (timeline is not None or base is not None):
         raise ValueError("Use video for edits like order, trim, size and replace_text. "
                          "For a complete timeline omit video. To revise an existing timeline use base and version.")
@@ -1043,7 +1065,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if recutting:
             request, removed, factor = recut.apply(opened, **playback)
         else:
-            request = timeline if timeline is not None else _patched(opened["request"], replace or {})
+            request = (subs.carried(timeline, opened["request"]) if timeline is not None
+                       else _patched(opened["request"], replace or {}))
         if replace and any(isinstance(v, (list, dict)) for v in replace.values()):
             request = _canonical_layers(request)
             _timeline_input(request)
@@ -1091,6 +1114,13 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Set look on footage or an image.")
     if arrange:
         request = split.arrange(request, panels)
+    if from_file or subtitle_tracks is not None:
+        # The times in a file are those of the movie that was given. A complete timeline has a clock of its own.
+        clock = None if timeline is not None or not src else opened["timeline"] if previous else _whole(src)
+        if from_file and clock:
+            subtitles = _follow_cut(subtitles, clock, request)
+        if subtitle_tracks is not None:
+            request = subs.added(request, subtitle_tracks, clock)
     if replace_text is not None:
         request, changed_path = _rewrite(request, replace_text)
     if external_words:
@@ -1126,7 +1156,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     request = _append_layers(_replace_mix(request) if replacing_mix else request, overlays, audio)
     by_word = (request.get("subtitles") and not request.get("captions")
                and (request.get("caption_style") or {}).get("preset") in caption_presets.BY_WORD)
-    if by_word or (captions or request.get("captions")) and not request.get("caption_words"):
+    heard = any(track and track.get("source") == "speech" for track in request.get("subtitle_tracks") or [])
+    if by_word or (captions or request.get("captions") or heard) and not request.get("caption_words"):
         _index_dialogue(request, report, cancel, any_track=by_word)
     if add_text is not None:
         request = _with_text(request, add_text, auto_style=style_title,
@@ -1471,6 +1502,8 @@ def summary(result, *, mcp=False):
                          ". Keep source credits unless the user specifically requested their removal.")
         if result.get("muted"):
             lines.append("Muted output.")
+        if result.get("subtitle_tracks"):
+            lines.append(subs.as_text(result["subtitle_tracks"]))
         if silent := result.get("muted_parts"):
             lines.append("Muted " + ", ".join(f"{p['start']:g}–{p['end']:g} s" + (f" “{p['text']}”" if p["text"] else "")
                                               for p in silent[:12]) + (f" and {len(silent) - 12} more" if len(silent) > 12 else "") + ".")

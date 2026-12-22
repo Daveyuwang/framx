@@ -7,7 +7,7 @@ export function movieURL(side) {
 }
 
 const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
-  caption_words: tx("compare.captionWord") };
+  caption_words: tx("compare.captionWord"), subtitle_tracks: tx("ui.subtitleTrack") };
 const FIELDS = {
   in: tx("clips.in"), out: tx("compare.out"), start: tx("ui.start"), end: tx("ui.end"), duration: tx("timeline.duration"),
   speed: tx("clips.speed"), gain: tx("layers.volume"), mute: tx("compare.muted"), mute_at: tx("compare.mutedParts"), text: tx("clipLibrary.text"),

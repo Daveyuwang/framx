@@ -97,7 +97,7 @@ def excerpt(path, first, n, cancel):
 
 def original_picture(n, cancel, *, part=False):
     """For an audio-only change, require an unmodified whole video. Only a request to copy may trim it, with part."""
-    if len(n["video"]) != 1 or not part and (n["duration"] > 600 or n["frames"] > 36000) or any(
+    if len(n["video"]) != 1 or any(
             n.get(k) for k in ("overlays", "subtitles", "captions", "caption_file", "fade_in", "fade_out", "filters")):
         return None
     c = n["video"][0]

@@ -4,16 +4,17 @@ Each side holds the "request", what was asked, and its "timeline", the same edit
 is given in the request's own terms, and only when it plays differently: 1 and 1.0, or a default spelled out, are the
 same. Clips, titles and sounds are matched by what they show or play, so removing one leaves the others unchanged.
 """
+from collections import Counter
 from difflib import SequenceMatcher
 import json
 from pathlib import Path
 import re
 
-from . import edit, timeline
+from . import edit, subtitle_tracks, timeline
 
 TRACKS = ("video", "overlays", "audio", "subtitles")
 FILE = ("source", "image", "sequence")
-APART = (*TRACKS, "caption_words", "purpose")  # not settings of the movie. The purpose says who it is for
+APART = (*TRACKS, "caption_words", "subtitle_tracks", "purpose")  # not settings of the movie. The purpose says who it is for
 SHOWN = 12  # rows that travel with a reply and a saved revision
 NEAR = 6e-4  # what rounding to three decimals can move a time or a fraction of the frame
 
@@ -30,7 +31,8 @@ def changes(before: dict, after: dict) -> list[dict]:
 
     (old, was), (new, now) = whole(before), whole(after)
     words = _spelling(*(side["timeline"].get("caption_words") or [] for side in (before, after)))
-    return [*video, *overlays, *audio, *_fields(old, new, was, now, ""), *words, *subtitles]
+    switched = _switched(*(side["timeline"].get("subtitle_tracks") or [] for side in (before, after)))
+    return [*video, *overlays, *audio, *_fields(old, new, was, now, ""), *words, *subtitles, *switched]
 
 
 def undone(before: dict, after: dict, now: dict) -> list[dict]:
@@ -206,6 +208,25 @@ def _spelling(old, new):
         return [{"path": "/caption_words", "before": len(a), "after": len(b)}] if a or b else []
     return [{"path": f"/caption_words/{j}/w", "before": edit.join(a[i:end]), "after": edit.join(b[j:stop])}
             for kind, i, end, j, stop in SequenceMatcher(None, a, b).get_opcodes() if kind == "replace"]
+
+
+def _switched(old, new):
+    """Tracks that a viewer switches on, by language. Lines also move with their shots, which the video rows already say."""
+    def say(track):
+        if track:
+            k = len(track["lines"])
+            return f"{track.get('title') or track['language']}, {k} line{'s' if k != 1 else ''}{', on' if track.get('default') else ''}"
+
+    rows, left = [], list(enumerate(old))
+    for j, track in enumerate(new):
+        i, was = next(((i, x) for i, x in left if subtitle_tracks.tag(x["language"]) == subtitle_tracks.tag(track["language"])),
+                      (None, None))
+        left = [(k, x) for k, x in left if k != i]
+        if say(was) != say(track):
+            rows.append({"path": f"/subtitle_tracks/{j}", "before": say(was), "after": say(track)})
+        elif off := (Counter(text for *_, text in track["lines"]) - Counter(text for *_, text in was["lines"])).total():
+            rows.append({"path": f"/subtitle_tracks/{j}", "before": say(was), "after": f"{off} other line{'s' if off > 1 else ''}"})
+    return rows + [{"path": f"/subtitle_tracks/{i}", "before": say(x), "after": None} for i, x in left]
 
 
 def _match(track, old, new) -> tuple[dict, dict]:

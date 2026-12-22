@@ -81,6 +81,9 @@ def capture(args, *, cancel=None, input=None, text=False, env=None, timeout=None
         return result
 
 
+TEXT = {"mov_text", "subrip", "ass", "ssa", "webvtt", "text"}  # subtitle streams that hold words
+
+
 def ffmpeg() -> str:
     import imageio_ffmpeg
     return imageio_ffmpeg.get_ffmpeg_exe()
@@ -188,6 +191,8 @@ def _inspect(path, exe, cancel):
         if re.search(r"rotation of -?(90|270)\.00 degrees|rotate\s*:\s*-?(90|270)\b", err):
             w, h = h, w
         info.update(width=w, height=h, fps=float(v[3]) if v[3] else None)
+    if texts := sum(name in TEXT for name in re.findall(r"^\s*Stream #[^\n]*?: Subtitle: (\w+)", err, re.M)):
+        info["subtitle_tracks"] = texts
     codec = re.search(r"^\s*Stream #[^\n]*?: Video: (?!.*attached pic)(\w+)[^\n]*", err, re.M)
     if codec and codec[1] in ("vp8", "vp9"):
         metadata = err[codec.end():].split("\n  Stream #", 1)[0]

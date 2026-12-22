@@ -213,6 +213,8 @@ class Draft:
             self.notes.append("Check framing and reverse playback. Recreate tracking, colour, filters and camera moves.")
         if n["overlays"] or lines or n.get("caption_file"):
             self.notes.append("Check text size, placement and stacking. Styling, masks and layer animation are approximate.")
+        if n.get("subtitle_tracks"):
+            self.notes.append("Subtitle tracks viewers switch on are left out. The other project format saves them as .srt files.")
         if self.materials["audios"]:
             self.notes.append("Video sound is muted. Separate WAV tracks include fades, ducking and mastering."
                               + (" Cleaned dialogue shares a single track." if n.get("voice_clean") else ""))

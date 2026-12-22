@@ -2990,8 +2990,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
     also says which of its frames this timeline changes ("changed"); a dry run of a long edit to a file framx has not
     rendered says how to look at part of it first."""
+    from . import subtitle_tracks
     began = time.monotonic()
-    tl, applied = _defaults(caption_presets.import_words(tl, output), use_defaults)
+    tl, applied = _defaults(subtitle_tracks.imported(caption_presets.import_words(tl, output)), use_defaults)
     require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
     if require_copy:
         # The guarantee is for this operation. Keep the encoding choice on later revisions.
@@ -3025,7 +3026,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     else:
         n = timeline.normalize(tl)
     caption_note = _subtitle_range(tl.get("subtitles"), n, require_subtitles)
-    tl = timeline.saved_text(tl, n)
+    tl = subtitle_tracks.anchored(timeline.saved_text(tl, n), n)
     if "caption_words" in n:
         tl = {**tl, "caption_words": n["caption_words"]}
     if max_duration is not None:
@@ -3126,6 +3127,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     had_srt = not private_record and previous_srt(out, prev, bool(lines))
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
     grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True, cancel=cancel)[0]
+    for track in n.get("subtitle_tracks") or []:
+        if track.get("source") == subtitle_tracks.SPEECH:
+            track["lines"] = [list(line) for line in plain(grouped)]
     words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
     feedback._write(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
@@ -3142,10 +3146,11 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         notes.append(f"a full render encodes all {n['frames']} frames: to look at a part you changed before rendering them "
                      f"all, render preview_frames: [start, end] in output frames ({n['fps']} per second) to a new output path")
     packet_source = None
-    # For an ordinary mute, retain title edit points. Explicit copy and audio mixing favour original packets.
+    tracks = [track for track in n.get("subtitle_tracks") or [] if track["lines"]]
+    # For an ordinary mute, retain title edit points. Explicit copy, audio mixing and subtitle tracks favour original packets.
     if (private_record and not (reuse_from or preview_frames or draft or file_limit or cues or n.get("codec"))
             and out.suffix.lower() == ".mp4" and
-            (require_copy or (not dry_run and not _no_soundtrack(n) and (
+            (require_copy or not dry_run and (tracks or not _no_soundtrack(n) and (
                 n["audio"] or n.get("voice_clean") or n["loudness"] is not None or any(c.get("mute_at") for c in n["video"]))))):
         from . import smart_copy
         packet_source = smart_copy.original_picture(n, cancel, part=require_copy)
@@ -3181,7 +3186,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         title_regions = ()
     size_reference = None
     if file_limit:
-        if reused == "movie" and Path(source).stat().st_size > file_limit["max_bytes"]:
+        if tracks:
+            file_limit["subtitle_bytes"] = subtitle_tracks.room(tracks)  # they go in after the picture is encoded
+        if reused == "movie" and Path(source).stat().st_size > file_limit["max_bytes"] - file_limit.get("subtitle_bytes", 0):
             # Both streams match. Size the container and audio directly from
             # the verified previous export, then run two passes on the sources.
             size_reference = Path(source)
@@ -3236,6 +3243,12 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             stats = _encode(n, out, captioned, draft, report=report, cancel=cancel, copy_picture=copy_picture,
                             copy_mix=copy_mix, copy_from=copy_from, title_regions=title_regions, file_limit=file_limit,
                             edit_points=edit_points, size_reference=size_reference)
+    held = [track for track in baseline["timeline"].get("subtitle_tracks") or [] if track["lines"]] if reused == "movie" else []
+    if tracks != held and not draft:
+        report(0.98, "Adding the subtitle tracks")
+        subtitle_tracks.write(out, tracks, cancel)
+        if reused == "movie":
+            result["reused"] = "streams"
     if packet_source or (require_copy and reused == "picture"):
         from . import smart_copy
         expected = packet_source[1] if packet_source else smart_copy.packets(source, n, cancel)
@@ -3279,7 +3292,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         caption_box(n, look, rows_high(n, look, captioned[0]))
         if cues or n["subtitles"] else None,
         **({"patched_title": True} if title_regions or (reused in ("picture", "movie") and baseline.get("patched_title")) else {}),
-        "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": reused,
+        "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": result["reused"],
         "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
     report(1.0, "done")

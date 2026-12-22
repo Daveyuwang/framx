@@ -159,6 +159,10 @@ export const mins = (t) =>
   (t >= 3600 ? `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}` : `${Math.floor(t / 60)}`)
   + `:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 export const secs = (t) => tx("ui.secondsValue", (+t).toFixed(1));
+export function languageName(tag) {
+  if (tag === "und") return tx("ui.subtitles");
+  try { return new Intl.DisplayNames([document.documentElement.lang], { type: "language" }).of(tag); } catch { return tag; }
+}
 export const plural = (n, word) => `${n} ${word}${n === 1 || language === "zh" ? "" : "s"}`;
 export const shape = (size) => RATIO[size] || size || "source";
 

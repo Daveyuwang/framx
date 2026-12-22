@@ -1,5 +1,5 @@
 import { tx } from "./i18n.js";
-import { clock, h, icon, KIND, plural, secs, shape, SHAPES } from "./api.js";
+import { clock, h, icon, KIND, languageName, plural, secs, shape, SHAPES } from "./api.js";
 import {
   clipChanged, clipDuration, deriveTimeline, fieldHistory, hasSourceRange, highlighted, restyle,
   setHighlight,
@@ -76,6 +76,7 @@ export function createInspector(context, studio) {
       sound: tracks.length === 1 ? tracks[0].name : tracks.length ? plural(tracks.length, tx("inspector.track")) : tx("ui.none"),
       overlays: counts || tx("ui.none"),
       subtitles: plural(d.subtitles.filter((x) => !x.removed).length, tx("inspector.line")),
+      "subtitle-tracks": (st.subtitle_tracks || []).map((track) => languageName(track.language)).join(", "),
       versions: `${st.history?.length || 0}${st.history?.some((save) => save.draft) ? `, ${tx("inspector.unsavedChanges")}` : ""}`,
       export: ui.exported?.clip === server.clipId && ui.exported.version === st.version ? tx("inspector.exported") : "",
       next: st.reference_id ? tx("inspector.referenceCut") : "",
@@ -377,6 +378,10 @@ export function createInspector(context, studio) {
         studio.layers.subtitleMetrics(),
         h("div", { class: "add-list" }, addSubtitle),
         h("p", { class: "hint" }, tx("inspector.theseLinesStayAtFixedTimes"))) : null,
+      st.subtitle_tracks ? section("subtitle-tracks", tx("inspector.subtitleTracks"), values["subtitle-tracks"],
+        st.subtitle_tracks.map((track) => h("div", { class: "row2" }, h("span", {}, track.title || languageName(track.language)),
+          h("span", { class: "hint num" }, plural(track.lines, tx("inspector.line")), track.default ? `, ${tx("inspector.onByDefault")}` : ""))),
+        h("p", { class: "hint" }, tx("inspector.viewersSwitchTheseOn"))) : null,
       showCard ? section("card", tx("ui.endCard"), values.card, cardInputs) : null,
       section("sound", tx("ui.sound"), values.sound, studio.layers.soundForm(speech || st.talk_on_screen)),
       section("overlays", tx("inspector.textAndPictures"), values.overlays, texts.rows, pictures.rows,

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import delivery, framing, headless, media, origin, render, review, revision, sound, timeline
+from . import delivery, framing, headless, media, origin, render, review, revision, sound, subtitle_tracks, timeline
 
 PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
 
@@ -44,7 +44,8 @@ def _layouts(layouts, sizes):
 
 def _row(result):
     row = {k: result[k] for k in ("output", "size", "frames", "duration", "captions", "speech_captions", "status", "notes",
-                                   "version", "srt", "reused", "open", "file_limit", "same_audio_packets", "audio_sha256", "same_srt") if k in result}
+                                   "version", "srt", "subtitle_tracks", "reused", "open", "file_limit", "same_audio_packets", "audio_sha256",
+                                   "same_srt") if k in result}
     if "media" in result:
         row["bytes"] = result["media"]["bytes"]
     if "comparison" in result:
@@ -102,6 +103,8 @@ def _master(src, version, layouts, cancel):
         raise ValueError("Give a video with a picture and a duration.")
     request = {"video": [{"source": str(src), "in": 0, "out": info["duration"]}],
                "captions": False, "loudness": False}
+    if info.get("subtitle_tracks"):
+        request = subtitle_tracks.added(request, subtitle_tracks.inside(src, cancel), timeline.normalize(request))
     rec = {"request": request, "timeline": timeline.normalize(request), "mtime": int(version),
            "rendered_at": src.stat().st_mtime, "movie_hash": render._movie_hash(src)}
     return rec, "movie"

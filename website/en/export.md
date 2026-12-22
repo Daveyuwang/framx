@@ -25,6 +25,7 @@ Look for `clip project/` beside the movie. The project points back to the origin
 | `clip.fcpxml` | Final Cut Pro or DaVinci Resolve. Includes crop, overlays, levels and fades. |
 | `clip.otio` | Premiere Pro 26+ or DaVinci Resolve. Uses OpenTimelineIO. |
 | `clip.srt` | Import captions or subtitles as a separate track when present. |
+| `clip.en.srt` | One file for each subtitle track viewers switch on, named by its language. |
 
 Keep any `stills/` and `sequences/` folders with the project.
 

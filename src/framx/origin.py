@@ -52,7 +52,8 @@ def _inside(n):
     shots, texts = len(n["video"]), sum(o["kind"] == "text" for o in n["overlays"]) + sum(c["kind"] == "title" for c in n["video"])
     counts = (shots if shots > 1 else 0, "shot"), (texts, "title"), (sum(o["kind"] != "text" for o in n["overlays"]), "graphic")
     parts = [f"{k} {what}{'s' if k > 1 else ''}" for k, what in counts if k]
-    parts += ["captions"] * bool(n["captions"] or n.get("caption_file")) + ["subtitles"] * bool(n["subtitles"])
+    parts += ["captions"] * bool(n["captions"] or n.get("caption_file")) + ["subtitles"] * bool(n["subtitles"]) \
+        + ["subtitle tracks"] * bool(n.get("subtitle_tracks"))
     return " and ".join(filter(None, (", ".join(parts[:-1]), *parts[-1:])))
 
 

@@ -34,6 +34,8 @@ To remove a single take or word, read `framx prepare-edit INPUT --words --json`.
 
 To silence words and keep the picture and timing, use `--mute-parts '["big shot",[12.3,12.8]]'`. It mutes the words each time they are said, and those seconds of the video.
 
+For subtitles that viewers switch on in their player, use `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`. The picture and sound stay as they are, and the lines follow later cuts. `--subtitles /work/en.srt` draws the lines on the picture instead.
+
 Forgot the path of a previous export? Use `framx app --inspect --query "Turn it up"` or `app(action="inspect", query="Turn it up")` for clip names, saved titles and dialogue. Check the date, size and version before revising. In **Library**, click a matching time to open the edit there.
 
 For a note from the editor, save the copied `marks` object as `marks.json`. Run `framx prepare-edit MOVIE --marks marks.json --sheet details.jpg --json`. Check the marked frames and active shots against your brief. A newer version needs fresh notes.

@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import (capcheck, checks, feedback, file_size, hand_edits, media, partial, render, revision, saved_comparison, timeline,
-               timeline_diff)
+from . import (capcheck, checks, feedback, file_size, hand_edits, media, partial, render, revision, saved_comparison, subtitle_tracks,
+               timeline, timeline_diff)
 
 
 def chat_link(path):
@@ -224,7 +224,7 @@ def continuity_text(row):
         text.append("SRT matches the base byte for byte.")
     if row.get("same_video_packets"):
         text.append("Video packets and frame times match the original (SHA-256).")
-    elif row.get("reused") == "picture":
+    elif row.get("reused") in ("picture", "streams"):
         text.append("Picture copied without re-encoding.")
     if copied := row.get("copied_frames"):
         intervals = ", ".join(f"{a} through {b-1}" for a, b in row.get("copied_ranges", [copied]))
@@ -248,6 +248,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
     """Render, verify and publish one edit. `written` marks a request the agent wrote out instead of reopening."""
     out = destination(out)
     check_sidecars(sidecars)
+    request = subtitle_tracks.imported(request)
     limit = {"max_bytes": file_size.validate(max_bytes)} if max_bytes is not None else None
     if not dry_run:
         out.parent.mkdir(exist_ok=True, parents=True)
@@ -283,6 +284,13 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                    if o["kind"] == "media" and not o["still"] and o.get("path")]
         if inserts:
             result["inserts"] = inserts
+        if tracks := n.get("subtitle_tracks"):
+            result["subtitle_tracks"] = subtitle_tracks.summary(tracks)
+            known = previous and previous[1]["timeline"].get("subtitle_tracks") or []
+            for asked, track in zip(filter(None, request["subtitle_tracks"]), tracks):
+                every, left = len(asked.get("lines") or []), len(track["lines"])
+                if left < every and not any(t["language"] == track["language"] and len(t["lines"]) == left for t in known):
+                    result["notes"].append(f"{every - left} of {every} {track['language']} subtitle lines are outside this cut.")
         titles = [{"path": f"/overlays/{i}", **{k: o[k] for k in ("text", "position", "start", "end")}}
                   for i, o in enumerate(n["overlays"]) if o["kind"] == "text"]
         if titles:

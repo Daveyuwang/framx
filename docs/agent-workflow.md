@@ -22,6 +22,7 @@ In chat, `edit_video` returns the movie and a matching SRT when it has subtitles
 | Shorten both ends | `trim=[1.5,0.5]` or `--trim 1.5 0.5` | Seconds removed from the start and end of this movie, before speed changes |
 | Play backward or make a loop | `direction="reverse"` or `direction="pingpong"` with `video` | Watch the turn and the seam. `mute=true` removes the entire audio stream. |
 | Remove a retake or filler word | `prepare_edit` with `words=true`, then `edit_video` with `remove` | The exact occurrence, both sides of each join |
+| [Add subtitles from files](#add-subtitles-from-files) | `subtitle_tracks=[{"source":"/work/en.srt","language":"en"}]` with `video` | The languages and line counts in `subtitle_tracks` |
 | [Mute a word or a moment](#mute-a-word-or-a-moment) | `mute=["big shot",[12.3,12.8]]` with `video` | The times and words in `muted_parts`, and the captions |
 | Keep a spoken line | `edit_video` with `quotes` | Exact transcript, unique match, captions on by default |
 | Find the strongest argument | `prepare_edit` with `query` | Timed passages including context, uncertainty and earlier preferences |
@@ -230,6 +231,21 @@ In a result, `captions` counts the supplied lines and speech captions together. 
 
 The default check reads each supplied line on its middle frame and gives the time of any line it cannot read. Look at those frames. Compare the translation against the original yourself. A full check also listens for errors in simultaneous spoken captions.
 
+### Add subtitles from files
+
+> 把 en.srt 和 ja.srt 放进 talk.mp4，做成可以开关的字幕轨。
+
+```sh
+framx edit-video talk-subtitled.mp4 --video talk.mp4 --subtitle-tracks \
+  '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja","title":"日本語"}]'
+```
+
+Viewers pick a language in their player. The tracks start hidden, and `"default":true` turns one on. In MCP the same list goes in `subtitle_tracks`. The times in a file are those of the movie you give, also when the same call cuts it. framx copies the picture and sound, then reads each track back from the finished movie and compares it with the file.
+
+The tracks belong to the edit. Later cuts, trims in Studio and new versions take the lines along, and a line returns with its shot. A file in a language the movie already has replaces that track, and `subtitle_tracks=[]` removes them all. Change a line with `replace_text`. `prepare_edit` shows how many lines a track has, and a rewritten timeline can name the track the same way. A recording that came with subtitle tracks keeps them.
+
+To draw one file on the picture instead, use `--subtitles /work/en.srt`.
+
 ## Revise one thing
 
 For a cut, speed change, new title or resize, give the previous MP4 as `video`. Times now refer to the delivered movie. framx reopens the original media and tracks when the saved edit is available. For a title confined to one shot, use `shot` with its zero-based index or `"last"`. The title follows the cut when you reorder the shots.
@@ -245,7 +261,7 @@ When the words are unique, you can revise the title directly, even from another 
 framx edit-video morning.mp4 --video titled.mp4 --replace-text Dawn 'First light' --sidecars none
 ```
 
-The MCP equivalent is `replace_text=["Dawn","First light"]`. The match is literal and case sensitive. It can be part of a title line, motion label, text overlay or written subtitle. Check `text_change.path` and the new picture. For subtitles, request `--sidecars srt` to get the revised lines. Speech captions come from the transcript. Words baked into a picture have no editable field. Missing, stale or ambiguous matches stop before export.
+The MCP equivalent is `replace_text=["Dawn","First light"]`. The match is literal and case sensitive. It can be part of a title line, motion label, text overlay, written subtitle or subtitle track. Check `text_change.path` and the new picture. For subtitles, request `--sidecars srt` to get the revised lines. Speech captions come from the transcript. Words baked into a picture have no editable field. Missing, stale or ambiguous matches stop before export.
 
 The result of an edit includes `editable`. It lists video slots and the number of written text fields. With `can_recut`, [every track follows a cut or trim](#cut-a-finished-movie). With `can_order`, `--order '[1,0]'` swaps two shots with their titles, subtitles and own sound, and music under the whole movie stays in place. Give each slot exactly once. For shots tied by dissolves, J or L cuts, narration or partial music, set the new order on the full timeline. `title_edit_points` lists candidate join frames for short title changes. `copied_ranges` gives the start and exclusive end of each verified run of copied frames.
 

@@ -9,7 +9,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import drafts, edit, feedback, records, render, sequence, timeline, timeline_diff
+from . import drafts, edit, feedback, records, render, sequence, subtitle_tracks, timeline, timeline_diff
 from .media import probe
 from .records import made_note
 from .render import index_of, record_path, render_preview, render_timeline
@@ -369,6 +369,7 @@ def state(out: str) -> dict:
             # the look a title added here starts with
             **({"title_style": {k: None if v == "none" else v for k, v in titles.items()}} if titles else {}),
             "subtitles": subtitles,
+            **({"subtitle_tracks": subtitle_tracks.summary(n["subtitle_tracks"])} if n.get("subtitle_tracks") else {}),
             **({"caption_words": n["caption_words"]} if n.get("caption_words") else {}),
             "cues": rec.get("cues") or [], "track_speech": render.track_speech(n),
             "talk_on_screen": bool(timeline.talk_on_screen(n)),

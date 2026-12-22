@@ -31,7 +31,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
-from . import caption_presets, grade, kinetic, records, sequence
+from . import caption_presets, grade, kinetic, records, sequence, subtitle_tracks
 from .edit import union
 from .media import filtered_size, font as measured_font, probe
 
@@ -787,7 +787,7 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
 
 EDIT_FIELDS = {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-               "caption_file", "caption_words", "caption_style", "subtitles", "codec"}
+               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec"}
 
 
 def check_edit_fields(request):
@@ -803,6 +803,8 @@ def check_edit_fields(request):
                 raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
 
     check(request, EDIT_FIELDS, "timeline")
+    for i, track in enumerate(request.get("subtitle_tracks") or []):
+        check(track, subtitle_tracks.FIELDS, f"subtitle_tracks[{i}]")
     for track in ("video", "overlays", "audio"):
         items = request.get(track)
         if items is None:
@@ -1004,7 +1006,7 @@ def normalize(tl: dict) -> dict:
     in frames and the frame it starts at. Raises ValueError naming what is wrong and where."""
     if not isinstance(tl, dict) or not tl.get("video"):
         raise ValueError('the timeline needs "video": a list with at least one clip')
-    tl = caption_presets.import_words(tl)
+    tl = subtitle_tracks.imported(caption_presets.import_words(tl))
     if "region" in tl:
         raise ValueError("Give region on each affected video clip or picture overlay.")
     if tl.get("story") is not None:
@@ -1917,6 +1919,9 @@ def normalize(tl: dict) -> dict:
             **({"caption_words": caption_presets.validate(tl["caption_words"], duration)} if "caption_words" in tl else {}),
             "caption_file": caption_file(tl.get("caption_file"), (w, h), duration), "purpose": tl.get("purpose"),
             **({"voice_clean": True} if clean else {}),
+            **({"subtitle_tracks": subtitle_tracks.placed(tl["subtitle_tracks"], {
+                "video": video, "overlays": overlays, "audio": audio, "fps": str(fps), "duration": duration})}
+               if tl.get("subtitle_tracks") else {}),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}
@@ -2191,6 +2196,8 @@ def describe(n: dict) -> str:
         what += "".join(x for x in (f", {o['speed']:g}x speed" if o.get("speed") else "", ", looped" if o.get("loop") else "",
                                     ", above the captions" if o.get("above_captions") else ""))
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
+    if n.get("subtitle_tracks"):
+        lines.append("  " + subtitle_tracks.as_text(subtitle_tracks.summary(n["subtitle_tracks"])))
     own = n.get("caption_file")
     if own:
         lines.append(f"  {name(own['path'])}: Caption lines {len(own['captions'])}, compared with the speech; lines in "

@@ -289,7 +289,8 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
                      replace: dict | None = None, rules: dict | None = None, captions: bool | None = None,
                      caption_style: Annotated[dict | None, Field(description='{"position":0.73,"size":0.9}. Bottom edge 0.1–1 (≤0.73 on phones). Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Word effects follow speech, subtitles or a words_file (.words.json).')] = None,
-                     subtitles: Annotated[list[dict] | None, Field(description='Written subtitles in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. For automatic speech captions use captions=true alone.')] = None,
+                     subtitles: Annotated[list[dict] | str | None, Field(description='Written subtitles drawn on the picture, in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. Or an .srt, .vtt or .ass path timed to the given video. For automatic speech captions use captions=true alone.')] = None,
+                     subtitle_tracks: Annotated[list[dict] | None, Field(description='Tracks viewers switch on, e.g. [{"source":"/en.srt","language":"en"},{"source":"/ja.srt","language":"ja"}], timed to the given video. source="speech" writes what is said. They follow later cuts. The same language replaces a track, [] removes all.')] = None,
                      size: str | None = None, fit: contract.Fit | None = None,
                      codec: Annotated[contract.Codec | None, Field(description='h264, hevc or copy. copy keeps the original packets, for a sound-only edit or one range that starts on a keyframe.')] = None,
                      purpose: str | None = None, dry_run: bool = False, preview_times: list[float] | None = None,
@@ -313,7 +314,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
         add_text=add_text, music_bed=music_bed, caption_style=caption_style, stabilize=stabilize, look=look,
         layout=layout, flatten=flatten, base=base, version=version, unsaved=unsaved, replace=replace, replace_text=replace_text,
         rules=rules, timeline=timeline, panels=panels, overlays=overlays, audio=audio,
-        captions=captions, subtitles=subtitles, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
+        captions=captions, subtitles=subtitles, subtitle_tracks=subtitle_tracks, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
         report=progress(ctx), cancel=current_cancel()))
 
 
@@ -821,7 +822,8 @@ For 9:16 allow room for player text and buttons.
 or Hiragino Sans GB), "size" (scale), "position" (bottom edge 0.1 to 1, at most 0.73 on a phone), "area"
 ([left,right] width fractions). null restores defaults. Text at "bottom" avoids captions. Watch for overlaps.
 Use fix_words for indexed speech or "caption_words" with a .words.json path for edited output-time words.
-Write translations and other "subtitles" as [{"start":s,"end":s,"text":"..."}] in output seconds. With "captions"
+Write translations and other "subtitles" as [{"start":s,"end":s,"text":"..."}] in output seconds, or give an .srt path.
+"subtitle_tracks" [{"source":"/en.srt","language":"en"}] are switched on by the viewer and follow cuts. With "captions"
 off, karaoke-highlight and word-pop play on these lines. bilingual-stack places them under speech. For effects use "caption_file" with an .ass script, installed
 fonts and PlayResX and PlayResY matching the output. Use the style Caption on speech lines for check_video
 and correct them directly in the script. Automatic captions stay off unless explicitly enabled.
