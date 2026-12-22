@@ -1,6 +1,6 @@
 // What an edit changed and what framx can keep from it, in the page's words.
 import { tx } from "./i18n.js";
-import { clock, facts, h, secs, shape } from "./api.js";
+import { clock, facts, h, shape } from "./api.js";
 
 const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
   caption_words: tx("compare.captionWord"), subtitle_tracks: tx("ui.subtitleTrack") };
@@ -20,6 +20,7 @@ const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+
 const joined = (parts, mark) => parts.flatMap((part, i) => (i ? [mark, part] : [part]));
 
 function shown(value, key) {
+  if (key === "loudness") return value ? `${value} LUFS` : tx("editList.asRecorded");
   if (typeof value === "boolean") return value ? tx("ui.on") : tx("ui.off");
   if (value == null) return tx("ui.none");
   if (Array.isArray(value)) return joined(value.map(part => shown(part)), ", ");
@@ -46,9 +47,9 @@ function editLine(edit) {
     const what = edit.action === "moved" ? tx("compare.movedFrom", place(edit.from)) : removed ? tx("ui.removed") : tx("compare.added");
     return h("li", {}, facts([label, edit.item && h(removed ? "s" : "b", {}, edit.item), h("span", { class: "muted" }, what)]));
   }
-  const toggle = [edit.before, edit.after].some(value => typeof value === "boolean");
+  const key = parts.at(-1), toggle = key !== "loudness" && [edit.before, edit.after].some(value => typeof value === "boolean");
   const show = parts.includes("mute_at") ? stretches : shown;
-  const [before, after] = [edit.before, edit.after].map(value => show(toggle ? !!value : value, parts.at(-1)));
+  const [before, after] = [edit.before, edit.after].map(value => show(toggle ? !!value : value, key));
   return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
 }
 
@@ -80,12 +81,15 @@ export function editList({ edits, total_edits }, summary = "", ...more) {
 }
 
 // Settings framx keeps that no timeline has under that name or in those words.
+const fade = value => (value ? tx("ui.secondsValue", value) : tx("ui.none"));
 const KEPT = {
   size: [tx("ui.shape"), shape],
   title_style: [tx("editList.titleLook"), shown],
   music: [tx("editList.musicUnderTheVoices"), value => `${value} dB`],
   duck: [tx("editList.musicBetweenTheVoices"), value => (value ? tx("editList.comesUp") : tx("editList.staysDown"))],
-  music_fade: [tx("editList.musicFadeOut"), secs],
+  music_fade: [tx("editList.musicFadeOut"), fade],
+  fade_in: [tx("compare.fadeIn"), fade],
+  fade_out: [tx("layers.fadeOut"), fade],
   reframe: [tx("editList.crops"), value => (value === "follow" ? tx("editList.followTheSubject") : tx("editList.stayStill"))],
   snap: [tx("editList.cutsOnTheMusic"), value => (value === "bars" ? tx("editList.bars") : tx("editList.beats"))],
   card: [tx("ui.endCard"), shown],

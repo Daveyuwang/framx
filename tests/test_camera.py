@@ -217,10 +217,10 @@ class TestCamera(CameraMedia):
         n = timeline.normalize({"size": "180x320", "video": [camera, plain]})  # a wide picture in a tall frame
         self.assertEqual([c["focus"] for c in n["video"]], [[0.5, 0.5], "follow"])
         feedback.set_defaults("camera test", {"reframe": "follow"})
-        tl, applied = render._defaults({"purpose": "camera test", "size": "180x320", "video": [camera, plain]}, True)
+        tl, applied = render.with_defaults({"purpose": "camera test", "size": "180x320", "video": [camera, plain]}, feedback.defaults("camera test"))
         self.assertEqual((tl["focus"], applied.get("reframe")), ("follow", "follow"))
         self.assertEqual([c["focus"] for c in timeline.normalize(tl)["video"]], [[0.5, 0.5], "follow"])
-        tl, applied = render._defaults({"purpose": "camera test", "size": "180x320", "video": [camera]}, True)
+        tl, applied = render.with_defaults({"purpose": "camera test", "size": "180x320", "video": [camera]}, feedback.defaults("camera test"))
         self.assertNotIn("reframe", applied)
         self.assertEqual(render.taste(n)["reframe"], "follow")  # what the user's next video takes: the plain clip's
         self.assertIsNone(render.taste(timeline.normalize({"size": "180x320", "video": [camera]}))["reframe"])

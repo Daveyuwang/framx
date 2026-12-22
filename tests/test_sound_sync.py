@@ -243,7 +243,7 @@ class TestPinSync(SoundSyncMedia):
         self.assertEqual(render.speech_of(n), [])
 
     def test_profile_music_defaults_skip_pinned_tracks_and_snap_resolves_before_pin(self):
-        # Save profile music defaults (duck, music_fade, music under) and verify _defaults leaves pinned effect alone.
+        # Save profile music defaults (duck, music_fade, music under) and verify with_defaults leaves pinned effect alone.
         feedback.set_defaults("promo", {"duck": True, "music_fade": 1.5, "music": 16.0})
         tl = {
             "size": "160x90", "fps": 30, "captions": False, "purpose": "promo", "snap": "beats",
@@ -256,7 +256,7 @@ class TestPinSync(SoundSyncMedia):
                 {"source": str(self.music), "start": 0.0, "in": 0.0},
             ],
         }
-        defaulted, applied = render._defaults(tl, True)
+        defaulted, applied = render.with_defaults(tl, feedback.defaults("promo"))
         pinned_req = defaulted["audio"][0]
         self.assertNotIn("duck", pinned_req)
         self.assertNotIn("fade_out", pinned_req)

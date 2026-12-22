@@ -293,7 +293,8 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      subtitle_tracks: Annotated[list[dict] | None, Field(description='Tracks viewers switch on, e.g. [{"source":"/en.srt","language":"en"},{"source":"/ja.srt","language":"ja"}], timed to the given video. source="speech" writes what is said. They follow later cuts. The same language replaces a track, [] removes all.')] = None,
                      size: str | None = None, fit: contract.Fit | None = None,
                      codec: Annotated[contract.Codec | None, Field(description='h264, hevc or copy. copy keeps the original packets, for a sound-only edit or one range that starts on a keyframe.')] = None,
-                     purpose: str | None = None, dry_run: bool = False, preview_times: list[float] | None = None,
+                     purpose: Annotated[str | None, Field(description="Where a new clip goes, e.g. LinkedIn reel. It starts from the settings the user keeps for that.")] = None,
+                     dry_run: bool = False, preview_times: list[float] | None = None,
                      sidecars: contract.Sidecars = "srt",
                      check: contract.Check = "auto", pictures: bool = True,
                      listen_from: float | None = None) -> CallToolResult:
@@ -1314,7 +1315,7 @@ async def _mcp_remember(
     settings: dict | None = None,
     reference: str | None = None,
 ) -> str:
-    """Remember a rule, approved reference path or defaults (size, captions, titles, fit, music) for a purpose.
+    """Remember a rule, approved reference path or defaults (size, captions, titles, fit, sound, fades) for a purpose.
     Use confirmed=true only on explicit request. Cite review ID for tentative inferences. Use replaces
     for superseded rule IDs. Set seconds only for a length the user requested."""
     if isinstance(response, (DeclinedElicitation, CancelledElicitation)):

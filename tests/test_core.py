@@ -620,10 +620,10 @@ class TestCorePipeline(IsolatedTestCase):
     def test_profile_caption_look_sits_under_the_agents(self):
         from framx import feedback
         feedback.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.25, "background": "#000000AA"}})
-        tl, applied = render._defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, True)
+        tl, applied = render.with_defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, feedback.defaults("LinkedIn reel"))
         self.assertEqual(tl["caption_style"], {"size": 1.25, "keywords": ["x"], "background": None})
         self.assertEqual(applied["caption_style"], {"size": 1.25})  # the agent's own "no box" wins over the kept box
-        tl, applied = render._defaults({"purpose": "LinkedIn reel"}, True)
+        tl, applied = render.with_defaults({"purpose": "LinkedIn reel"}, feedback.defaults("LinkedIn reel"))
         self.assertEqual(tl["caption_style"], {"size": 1.25, "background": "#000000AA"})
 
     def test_caption_words_keep_their_marks_and_key_words_match_whole(self):

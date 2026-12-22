@@ -525,6 +525,17 @@ def _rewrite(request, change):
     return _patched(request, {path: text.replace(old, new, 1)}), path
 
 
+def _kept(files, purpose, whole):
+    """The settings the user keeps, for a first version made from these files. They are for new clips: with no purpose, a
+    request that changes one thing in a `whole` recording leaves its shape, sound and picture as they are."""
+    kept = feedback.defaults(purpose)
+    if whole and not purpose:
+        kept = {k: v for k, v in kept.items() if k not in feedback.ADDED}
+    if (kept.get("captions") or kept.get("voice_clean")) and files and all(map(render.has_edit, files)):
+        kept = {k: v for k, v in kept.items() if k not in ("captions", "voice_clean")}  # finished movies come with both
+    return kept
+
+
 def _continuous_music(request, info, edge):
     """Keep one uninterrupted section of the original soundtrack across picture cuts."""
     if not info["audio"]:
@@ -585,9 +596,6 @@ def _source_edit(path, info, cuts, quotes, selection, remove, max_pause, caption
                "captions": (quotes is not None or selection is not None) if captions is None else captions}
     if music_bed:
         _continuous_music(request, info, music_bed)
-    else:
-        # A cut of a single recording should not become a louder mix.
-        request["loudness"] = False
     if info.get("subtitle_tracks"):  # it keeps the tracks it came with
         request = subs.added(request, subs.inside(path, cancel), _whole(path))
     return request, omitted
@@ -979,8 +987,6 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     verified_guard = None
     removed, factor = [], None
     info = media.probe(src, cancel=cancel) if src else None
-    if voice_clean and loudness is None:
-        loudness = -16.
     gaps = []
     if silence:
         report(.02, "measuring quiet passages")
@@ -989,7 +995,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             remove = gaps
             recutting = True
     if audio_only:
-        target = None if loudness is False else loudness
+        target = -16. if voice_clean and loudness is None else loudness or None
         return audio_edit.deliver(src, out, info, version, gaps, silence, voice_clean, target, dry_run, cancel)
     if info and not info["width"] and (voice_clean or silence):
         raise ValueError("Use an audio output (.wav, .flac, .m4a or .mp3) with an audio-only source.")
@@ -1054,6 +1060,19 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("replace_text needs the original editable timeline. " + (why or "The supplied movie has no saved edit."))
         raise ValueError(why or ("Pass a saved split screen with editable panels." if arrange else
                                  "order needs a saved timeline. Use cuts on raw footage."))
+    kept = {}  # what the user has chosen for new videos and this request leaves open
+    if base is None and not recovered and codec != "copy":
+        written = timeline or {}
+        kept = _kept([src] if video else [clip["source"] for clip in written.get("video", []) if clip.get("source")],
+                     purpose or written.get("purpose"),
+                     video and (render.has_edit(src) or not any(x is not None for x in (trim, cuts, quotes, selection, remove, max_pause))))
+        if (captions is not None or preset or external_words or mute or direction or music_bed
+                or any(written.get(key) is not None for key in ("captions", "caption_words"))
+                or kept.get("captions") and (subtitles or written.get("subtitles") or written.get("caption_file"))):
+            kept.pop("captions", None)
+        captions = kept.get("captions", captions)
+    if voice_clean and loudness is None:
+        loudness = kept.get("loudness", -16.)
     if base is not None:
         if timeline is not None and replace is not None:
             raise ValueError("Choose a complete timeline or replace paths.")
@@ -1145,7 +1164,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         bottom = (validate_style(request["caption_style"]) or {}).get("position")
     if (video and not recovered and (request.get("captions") or subtitles) and not music_bed
             and (bottom is None or bottom >= .8)
-            and not layout and fit not in ("crop", "pad") and speed in (None, 1) and retime_to is None):
+            and not layout and (fit or kept.get("fit")) not in ("crop", "pad") and speed in (None, 1) and retime_to is None):
         from . import auto_frame
         try:
             indexed = edit.Index(src)
@@ -1159,9 +1178,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     heard = any(track and track.get("source") == "speech" for track in request.get("subtitle_tracks") or [])
     if by_word or (captions or request.get("captions") or heard) and not request.get("caption_words"):
         _index_dialogue(request, report, cancel, any_track=by_word)
+    title_look = add_text is not None and feedback.defaults(purpose or request.get("purpose")).get("title_style")
     if add_text is not None:
-        request = _with_text(request, add_text, auto_style=style_title,
-                             look=feedback.defaults(purpose or request.get("purpose")).get("title_style"))
+        plain, request = (_with_text(request, add_text, auto_style=style_title, look=style) for style in (None, title_look))
     # The source for a revision is the movie the caller supplied. Its first
     # underlying camera clip can have an entirely different size or orientation.
     if previous and size == "source" and timeline is None:
@@ -1177,6 +1196,13 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     overrides = {"captions": captions, "size": SIZES.get(size, size), "fit": fit, "purpose": purpose, "fps": fps,
                  "voice_clean": voice_clean, "loudness": loudness, "codec": "hevc" if codec == "h265" else codec}
     request = {**request, **{k: v for k, v in overrides.items() if v is not None}}
+    if "captions" in kept:
+        del request["captions"]  # chosen early for the transcripts. Applied and named here with the others
+    request, applied = render.with_defaults(request, kept)
+    if title_look and request["overlays"] != plain["overlays"]:
+        applied["title_style"] = title_look
+    if video and not previous and not music_bed and not request.get("voice_clean"):
+        request.setdefault("loudness", False)  # a cut of a single recording should not become a louder mix
     margins = {}
     if region is not None:
         from .shot_sheet import unbox
@@ -1190,9 +1216,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
         original = opened["timeline"]["size"] if previous and timeline is None and caption_style is None else None
         request = framing.adapt(request, SIZES.get(size, size), fit or "auto", layout, source_size=original, cancel=cancel)
-    elif video and not previous and size and fit == "auto":
+    elif video and not previous and request.get("fit") == "auto":
         from . import auto_frame
-        auto_frame.frame_presenters(request, SIZES.get(size, size), cancel=cancel)
+        auto_frame.frame_presenters(request, request.get("size"), cancel=cancel)
     excerpt = None
     if trimmed:
         # Copy the delivered picture only if the trim is the whole change to it. The sound may still be remixed.
@@ -1242,7 +1268,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                                   on_plan=sample_plan if preview_times is not None else None,
                                   source_mix=source_mix, excerpt=excerpt, require_subtitles=subtitles is not None,
                                   guard=guard, sidecars=sidecars, report=report, cancel=cancel, max_duration=max_duration, max_bytes=max_bytes,
-                                  written=timeline is not None or not previous)
+                                  written=timeline is not None or not previous, applied=applied)
     if previous and not dry_run:
         made = review.record(out)
         noted = feedback.log_revision(str(out), previous[1].get("source"), previous[1]["settings"], made["settings"])
@@ -1490,6 +1516,8 @@ def summary(result, *, mcp=False):
             audio = "" if source["audio"] else ", no audio"
             rate = f" at {source['fps']:g} fps" if source["fps"] else ""
             lines.append(f"Input {source['duration']:g} s, {source['width']}x{source['height']}{rate}, {source['format']}{audio}.")
+        if result.get("applied"):
+            lines.append(f"From the user's saved preferences: {feedback.in_words(result['applied'])}.")
         if "edits" in result:
             lines.append(_change_list(result, "timeline change", " from the base"))
         if trim := result.get("trim"):

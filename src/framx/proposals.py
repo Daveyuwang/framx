@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import (edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, storage, subtitle_tracks,
                timeline, timeline_diff, verify)
-from .render import _defaults, _stamp, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
+from .render import with_defaults, _stamp, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
 
 CAPTION_LOOK = (
     "caption_style is the caption look. Give only the keys you change; a key set to null goes back to framx's "
@@ -153,7 +153,7 @@ class Proposal:
                 raise ValueError("The picture is protected. A visual review cannot change it.")
         if not saved and rec.get("outside"):
             raise ValueError("This draft cannot reproduce the external edit. Review the saved movie first.")
-        tl, _ = _defaults(rec["request"] if saved else review._edited_timeline(rec, body, cache(edit.Index)), False)
+        tl, _ = with_defaults(rec["request"] if saved else review._edited_timeline(rec, body, cache(edit.Index)), {})
         self.timeline = tl
         normalized = timeline.normalize(tl)
         self.base_versions = _versions(_inputs(normalized) | _files(self.output, record_path(self.output)))

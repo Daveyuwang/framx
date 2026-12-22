@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
     feedback.remember("Light {0} Play · 暗场", "English", confirmed=True, origin="note")
-    kept = dict(size="1080x1920", fit="pad", captions=True, caption_style=dict(size=1.3, highlight="#FFD60A", font="Inter"),
+    kept = dict(size="1080x1920", fit="pad", captions=True, loudness=-16, voice_clean=True, fade_in=0, fade_out=.75, caption_style=dict(size=1.3, highlight="#FFD60A", font="Inter"),
                 title_style=dict(size=.12, color="#FFFFFF", bold=True), card=False, music=18, duck=True, music_fade=2,
                 reframe="follow", snap="beats", length=27)
     assert set(kept) == set(feedback.TYPED)

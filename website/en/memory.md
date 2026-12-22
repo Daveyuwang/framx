@@ -14,7 +14,7 @@ A rule inferred from one recording stays in **Suggestions**. It moves to **Saved
 
 Expand the review count beside a learned rule to see the source clips. In **Suggestions**, inspect a proposed rule before you keep it. Choose **Dismiss** to hide it. If the supporting evidence still applies, you can restore it under **Dismissed**.
 
-For a setting such as caption style, each source contributes its latest choice. A suggestion needs at least two matching sources and a strict majority among those that changed the setting.
+For a setting such as caption style, each source contributes its latest choice. A suggestion needs at least two matching sources and a strict majority among those that changed the setting. Once you keep a setting, such as captions, loudness or a closing fade, the first version of your next video starts with it.
 
 ## Pause or change a rule {#manage}
 

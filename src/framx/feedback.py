@@ -30,8 +30,10 @@ from . import edit
 from .storage import data_dir, locked, read_json, write_json
 
 FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
-TASTE = ("caption_style", "reframe", "duck", "music_fade", "snap")  # recorded since these were learned
-DEFAULTABLE = ("size", "fit", "captions", "caption_style")  # render takes these from the profile when the agent leaves them out
+TASTE = ("caption_style", "reframe", "duck", "music_fade", "snap", "loudness", "voice_clean", "fade_in",
+         "fade_out")  # recorded since these were learned
+ADDED = ("size", "captions", "loudness", "voice_clean", "fade_in", "fade_out")  # these change a clip by themselves
+DEFAULTABLE = (*ADDED, "fit", "caption_style")  # render takes these from the profile when the agent leaves them out
 LOOKS = ("caption_style", "title_style")  # settings made of several keys, each a choice of its own
 WORDED = ("drop", "add", "trim", "extend", "reorder", "spell")  # changes to what is said, which their words tell best
 TYPED = (*DEFAULTABLE, "title_style", "card", "music", "reframe", "duck", "music_fade", "snap", "length")  # card, snap and length guide the agent; render caps the length and
@@ -39,7 +41,7 @@ TYPED = (*DEFAULTABLE, "title_style", "card", "music", "reframe", "duck", "music
 LABEL = {"size": "size", "fit": "fit", "focus": "crop focus", "captions": "captions", "end_card": "end card",
          "length": "length", "card": "end card", "music": "music", "caption_style": "caption look", "title_style": "title look",
          "reframe": "crop", "duck": "music between the voices", "music_fade": "music fade out",
-         "snap": "beat snapping"}
+         "snap": "beat snapping", "loudness": "loudness", "voice_clean": "speech cleanup", "fade_in": "fade in", "fade_out": "fade out"}
 PLATFORMS = (("YouTube Shorts", r"\byoutube shorts?\b"), ("YouTube", r"\byoutube\b"), ("TikTok", r"\btik ?tok\b"),
              ("LinkedIn", r"\blinked ?in\b"), ("Instagram", r"\binstagram\b|\binsta\b"),
              ("X", r"\btwitter\b|\bx (?:post|thread|video)\b"), ("Facebook", r"\bfacebook\b"))
@@ -53,7 +55,8 @@ CUT_SCRIPT_WORDS = 110
 EXCERPT_WORDS = 28
 LENGTHS_KEPT = 7    # length observations kept per platform
 # numbers this close count as the same choice
-NEAR = {"music": 2, "caption_style.size": 0.1, "caption_style.position": 0.05, "title_style.size": 0.015}
+NEAR = {"music": 2, "caption_style.size": 0.1, "caption_style.position": 0.05, "title_style.size": 0.015,
+        "loudness": 1, "fade_in": 0.25, "fade_out": 0.25}
 
 
 def show(field: str, v) -> str:
@@ -61,8 +64,10 @@ def show(field: str, v) -> str:
         return "standard"  # framx's own look
     if v is None or v == []:
         return "none"
-    if field == "captions":
+    if field in ("captions", "card", "voice_clean"):
         return "on" if v else "off"
+    if field == "loudness":
+        return f"{v:g} LUFS" if v else "as recorded"
     if field == "fit":
         return {"pad": "bars", "blur": "blurred fill", "auto": "fit each shot"}.get(v, "crop")
     if field == "focus":
@@ -71,8 +76,6 @@ def show(field: str, v) -> str:
         return " / ".join(v)
     if field == "length":
         return f"about {v:g} s"
-    if field == "card":
-        return "on" if v else "off"
     if field == "music":
         return f"{v:g} dB under the voices"
     if field == "caption_style":
@@ -83,11 +86,15 @@ def show(field: str, v) -> str:
         return "follows the subject" if v == "follow" else "stays still"
     if field == "duck":
         return "comes up" if v else "stays down"
-    if field == "music_fade":
-        return f"over {v:g} s"
+    if field in ("music_fade", "fade_in", "fade_out"):
+        return f"over {v:g} s" if v else "none"
     if field == "snap":
         return f"on the {v}"
     return str(v)
+
+
+def in_words(settings: dict) -> str:
+    return ", ".join(f"{LABEL[field]} {show(field, value)}" for field, value in settings.items())
 
 
 def _colour_name(v: str) -> str:
@@ -801,14 +808,18 @@ def _valid_size(v) -> bool:
     return bool(m and int(m[1]) >= 16 and int(m[2]) >= 16)
 
 
+def _between(low, high):
+    return lambda v: type(v) in (int, float) and low <= v <= high
+
+
 CHECKS = {  # what each typed default takes, for an agent that sets one
     "size": _valid_size,
     "fit": lambda v: v in ("crop", "pad", "blur", "auto"), "captions": lambda v: isinstance(v, bool),
     "caption_style": _valid_caption_style, "title_style": _valid_title_style, "card": lambda v: isinstance(v, bool),
-    "music": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 40,
+    "music": _between(0, 40), "loudness": lambda v: v is False or _between(-40, -5)(v),
     "reframe": lambda v: v in ("follow", "still"),
-    "duck": lambda v: isinstance(v, bool),
-    "music_fade": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 30,
+    "duck": lambda v: isinstance(v, bool), "voice_clean": lambda v: isinstance(v, bool),
+    "music_fade": _between(0, 30), "fade_in": _between(0, 10), "fade_out": _between(0, 10),
     "snap": lambda v: v in ("beats", "bars")}
 
 
@@ -823,9 +834,10 @@ def check_settings(settings: dict):
     if bad:
         keys = ", ".join(k for k in timeline.CAPTION_KEYS if k not in timeline.PER_VIDEO)
         raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
-                         f"(crop, pad, blur), captions, card, duck (true or false), caption_style ({{{keys}}}), "
+                         f"(crop, pad, blur), captions, card, duck, voice_clean (true or false), caption_style ({{{keys}}}), "
                          f"title_style ({{{', '.join(timeline.TITLE_KEYS)}}}), music (dB under the voices), reframe (follow, "
-                         "still), music_fade (seconds), snap (beats or bars)")
+                         "still), music_fade, fade_in, fade_out (seconds), loudness (LUFS, or false as recorded), "
+                         "snap (beats or bars)")
 
 
 def set_defaults(purpose: str | None, settings: dict, review: str | None = None) -> list[dict]:
@@ -987,7 +999,7 @@ def display_defaults(prof: dict | None = None) -> list[dict]:
             x = said[-1] if said else {**x, "value": statistics.median(y["value"] for y in xs)}
             behind = {} if said else {"clips": len(xs)}
         rows.append({"id": x["id"], "ids": [y["id"] for y in xs], "field": field, "value": x["value"],
-                     "group": place(x.get("purpose")), "text": f"{LABEL[field]} {show(field, x['value'])}", **behind})
+                     "group": place(x.get("purpose")), "text": in_words({field: x["value"]}), **behind})
     return rows
 
 
@@ -1344,7 +1356,8 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
     ops += [{"op": "set", "field": f, "from": before.get(f), "to": after.get(f)}
             for f in (*FIELDS, "music", *(t for t in TASTE if t in before)) if before.get(f) != after.get(f)
             and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))  # one choice, counted once
-            and not (f == "reframe" and before.get("fit") != after.get("fit") and after.get("reframe") is None)]
+            and not (f == "reframe" and before.get("fit") != after.get("fit") and after.get("reframe") is None)
+            and not (f == "loudness" and before.get("voice_clean") != after.get("voice_clean"))]  # the cleanup sets a level
     if titles := _restyled(before, after):
         ops.append({"op": "set", "field": "title_style", "from": titles[0], "to": titles[1]})
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]

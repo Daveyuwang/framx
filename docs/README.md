@@ -235,7 +235,8 @@ In **New clip**, enter the purpose and expand the saved rules below it. These ar
 
 ### How preferences apply
 
-- **Platform defaults.** A LinkedIn review can set the aspect ratio, caption style, title look, music level, end card or target length for the next LinkedIn clip. Purposes without a platform match by their wording.
+- **Platform defaults.** A LinkedIn review can set the aspect ratio, captions and their style, title look, loudness, speech cleanup, fades, music level, end card or target length for the next LinkedIn clip. Purposes without a platform match by their wording.
+- **First versions.** A new video starts from your saved settings, whether the agent cuts by time, removes a sentence or writes a whole timeline. The reply names the settings it used. Captions and speech cleanup apply where someone speaks. If you ask for one change to a whole recording and give no purpose, such as muting a word, its shape and sound stay as they are and framx adds no captions or fades.
 - **Titles.** A saved title look sets the size, color, box and weight of a new title that gives none of them. Titles you add in the editor start with it too. A label in a corner keeps its own size.
 - **Editorial preferences.** The agent can use [`learn_rules`](tools.md#review-and-remember) after review or when starting another edit for the same purpose. A rule inferred from one video stays in **Suggestions**. It moves to **Saved** when a second source supports it or you choose **Keep**. Repeated saves of one recording count once. For the opening rule, a new scan also checks whether you restored the opening. The agent can infer other choices from your notes and changes. Check those interpretations in **Memory**.
 - **Reference cuts.** Choose **Use as reference** under **Inspector** for a saved edit, or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.

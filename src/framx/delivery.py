@@ -244,8 +244,10 @@ def _full_check(out, version, report, cancel):
 
 def render_edit(request, out, *, previous=None, rules=None, check="media", dry_run=False, max_duration=None, max_bytes=None,
                 guard=lambda: None, sidecars="all", source_mix=None, excerpt=None, require_subtitles=False, on_plan=None,
-                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None, written=False):
-    """Render, verify and publish one edit. `written` marks a request the agent wrote out instead of reopening."""
+                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None, written=False, applied=None):
+    """Render, verify and publish one edit. `written` marks a request the agent wrote out instead of reopening, and
+    `applied` are the settings in it that come from the user's profile."""
+    applied = applied or {}
     out = destination(out)
     check_sidecars(sidecars)
     request = subtitle_tracks.imported(request)
@@ -258,7 +260,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         movie = Path(folder) / out.name
         record = Path(folder) / "render.json"
         r = render.render_timeline(request, movie, dry_run=dry_run, private_record=record, reuse_from=previous, by=by, source_mix=source_mix,
-                                   use_defaults=previous is None and by == "agent", max_duration=max_duration, file_limit=limit,
+                                   use_defaults=False, max_duration=max_duration, file_limit=limit,
                                    require_subtitles=require_subtitles, on_plan=on_plan, excerpt=excerpt,
                                    report=lambda f, s: report(0.65*f, s), cancel=cancel)
         n = r["timeline"]
@@ -270,7 +272,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                   "size": [r["width"], r["height"]], "fps": n["fps"], "captions": r["captions"],
                   "speech_captions": r["speech_captions"],
                   "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
-                  "applied": r["applied"], "notes": r["notes"] + r["clipped"] + r["widened"] + r["camera"] + r.get("story", [])}
+                  "applied": applied, "notes": r["notes"] + r["clipped"] + r["widened"] + r["camera"] + r.get("story", [])}
         edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n}) if previous else []
         if previous:
             result.update(timeline_diff.listed(edits))
@@ -315,7 +317,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                 result["notes"].append("Re-encoded the picture to fit the byte limit. Inspect fine detail, motion and text.")
         elif not dry_run and r["reused"] == "movie":
             result["notes"].append("Saved a byte-identical MP4 with its own editable timeline.")
-        if request.get("captions") is True and not r["speech_captions"]:
+        if request.get("captions") is True and "captions" not in applied and not r["speech_captions"]:
             raise ValueError("No captions were found for the selected speech. They follow clips that play their own sound, "
                              'audio tracks with "role": "voice" and pictures that talk on screen. Check the transcript, the '
                              "range and the role.")

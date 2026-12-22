@@ -1461,6 +1461,7 @@
   "editList.cutsOnTheMusic": "剪辑点对齐音乐",
   "editList.beats": "节拍",
   "editList.bars": "小节",
+  "editList.asRecorded": "与原片一致",
   "editList.clipsFor": "{0} 短片",
   "checks.spellThisWay": "所有视频都写成“{0}”",
   "checks.yourNote": "你的备注：“{0}”",

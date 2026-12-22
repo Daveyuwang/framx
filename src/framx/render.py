@@ -1736,14 +1736,17 @@ def problems(n: dict, speech: list | None = None, captioned: tuple | None = None
 
 def taste(n: dict) -> dict:
     """The choices of a timeline that carry over to the next video: how captions look, whether crops follow
-    their subject, how the music sits (comes up between the voices, fades out), and beat snapping."""
+    their subject, how the music sits (comes up between the voices, fades out), beat snapping, and how the whole
+    sounds, opens and closes."""
     crops = [c for c in n["video"] if c["kind"] == "clip" and c["fit"] == "crop" and not c.get("camera")]
     music = [a for a in n["audio"] if a["role"] == "music"]
     return {"caption_style": n.get("caption_style"),
             "reframe": ("follow" if any(c["focus"] == "follow" for c in crops) else "still") if crops else None,
             "duck": bool(music[0]["duck"]) if music else None,
             "music_fade": music[0]["fade_out"] if music else None,
-            "snap": n["snap"]["to"] if n.get("snap") else None}
+            "snap": n["snap"]["to"] if n.get("snap") else None,
+            "loudness": n["loudness"] or False, "voice_clean": bool(n.get("voice_clean")),
+            "fade_in": n["fade_in"], "fade_out": n["fade_out"]}
 
 
 def unsubtitled(speech: list, subtitles: list) -> list[dict]:
@@ -1847,13 +1850,23 @@ def _snapshot(rec: dict, seq: int) -> dict:
     return snap
 
 
-def _defaults(tl: dict, use_defaults: bool) -> tuple[dict, dict]:
-    tl = dict(tl)
-    applied = {}
-    kept = feedback.defaults(tl.get("purpose")) if use_defaults else {}
+def _speaks(tl: dict) -> bool:
+    """Whether a timeline has narration, or footage with its sound on whose words are known."""
+    rows = lambda track: [x for x in tl.get(track) or [] if isinstance(x, dict)]
+    heard = [c for c in rows("video") if not (c.get("mute") or c.get("reverse"))] + [o for o in rows("overlays") if o.get("mute") is False]
+    return any(a.get("role") == "voice" for a in rows("audio")) or any(
+        (idx := index_of(str(Path(x["source"]).expanduser().resolve()))) and idx.words
+        for x in heard if x.get("source") and "at" not in x)
+
+
+def with_defaults(tl: dict, kept: dict) -> tuple[dict, dict]:
+    """The timeline with the settings the user keeps (feedback.defaults) wherever it says nothing, and those it took."""
+    tl, applied, kept = dict(tl), {}, {} if tl.get("codec") == "copy" else dict(kept)  # copied streams stay as they are
     if tl.get("caption_file") and tl.get("captions") is not True:  # the agent's own script captions the video
         tl["captions"] = False
-        kept = {k: v for k, v in kept.items() if k not in ("captions", "caption_style")}
+        kept.pop("caption_style", None)
+    if (kept.get("captions") or kept.get("voice_clean")) and not _speaks(tl):  # nothing to caption or to clean
+        kept = {k: v for k, v in kept.items() if k not in ("captions", "voice_clean")}
     for field in feedback.DEFAULTABLE:
         if field in kept and tl.get(field) is None:
             tl[field] = applied[field] = kept[field]
@@ -2239,7 +2252,7 @@ def frame_range(n, bounds):
 
 def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, prev=None, cancel=None) -> dict:
     """Encode the draft and map its playback times to the edited source recordings."""
-    tl, _ = _defaults(tl, False)
+    tl, _ = with_defaults(tl, {})
     n = timeline.normalize(tl)
     bounds = frame_range(n, preview_frames) if preview_frames is not None else None
     speech = speech_of(n, require_word_times=n["captions"] is not False)
@@ -3012,7 +3025,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     rendered says how to look at part of it first."""
     from . import subtitle_tracks
     began = time.monotonic()
-    tl, applied = _defaults(subtitle_tracks.imported(caption_presets.import_words(tl, output)), use_defaults)
+    tl = subtitle_tracks.imported(caption_presets.import_words(tl, output))
+    tl, applied = with_defaults(tl, feedback.defaults(tl.get("purpose")) if use_defaults else {})
     require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
     if require_copy:
         # The guarantee is for this operation. Keep the encoding choice on later revisions.
@@ -3410,7 +3424,7 @@ def report(r: dict) -> str:
         lines.append(f"words as they play, in output seconds: {r['words']['path']} ({r['words']['words']} words, "
                      f"{r['words']['captions']} captions as framx groups them)")
     if r["applied"]:
-        lines.append("from the user's profile: " + ", ".join(f"{feedback.LABEL[f]} {feedback.show(f, v)}" for f, v in r["applied"].items()))
+        lines.append("from the user's profile: " + feedback.in_words(r["applied"]))
     if r["clipped"]:  # first, after the file line, so they are read
         lines[1:1] = [f"problems to fix before you hand it over ({len(r['clipped'])}):"] + [f"{k}. {m}" for k, m in enumerate(r["clipped"], 1)]
     return "\n".join(lines)
