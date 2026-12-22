@@ -370,6 +370,23 @@ class TestAutoFrame(IsolatedTestCase):
             else:
                 self.assertGreater((inside-outside).min(), 23)
 
+    def test_a_photo_gets_the_same_surround_in_every_format(self):
+        levels = {}
+        for name, how in (("photo.png", []), ("photo.jpg", ["-q:v", "2"]), ("full.mp4", ["-vf", "scale=out_range=pc,format=yuvj420p"]),
+                          ("video.mp4", ["-pix_fmt", "yuv420p"])):
+            src = self.media_dir / name
+            media.capture([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=#C8C4BE:s=320x180:r=24:d=1", *how,
+                           *(["-frames:v", "1"] if not name.endswith("mp4") else []), str(src)], check=True)
+            shot = {"source": str(src)} if name.endswith("mp4") else {"image": str(src), "duration": .5}
+            for kind, edit in (("shot", {"video": [shot]}), ("layer", {"video": [{"color": "#000000", "duration": .5}], "overlays": [
+                    {**{k: v for k, v in shot.items() if k != "duration"}, "start": 0, "end": .5, "box": [0, 0, 1, 1], "fit": "auto"}]})):
+                out = self.root / f"{kind} {name.replace('.', ' ')}.mp4"
+                headless.edit_video(out, timeline={"size": "320x320", "fit": "blur", "captions": False, **edit}, check="media")
+                levels[kind, name] = frame(out, .2)[15:45].mean()
+        for (kind, name), level in levels.items():
+            with self.subTest(kind=kind, source=name):
+                self.assertAlmostEqual(level, levels[kind, "video.mp4"], delta=2.5)
+
     def test_actual_crop_edges_and_sound_on_two_formats(self):
         src = make_video(self.media_dir / "Wide.mp4")
         first = headless.edit_video(self.root / "Landscape.mp4", video=src, cuts=[[.65, 2.4]])

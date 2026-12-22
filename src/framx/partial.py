@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from . import media, recut, smart_copy, timeline
-from .render import _digest, _stamp, picture_window
+from .render import _digest, _stamp, _surround, picture_window
 
 SHORTEST = 1  # s. Copying less than this takes about as long as encoding it
 FEW = 8  # frames. A shorter stretch has no room for x264's usual frame order, and its neighbours' times would drift
@@ -50,7 +50,7 @@ def pieces(n, common, shots, placed, runs):
             begin, land = timeline.overlay_frames(dict(zip(("start", "end"), move["during"])), fps)
             move = {**move, "during": [begin - a, land - a]}
         add(a, b, {k: v for k, v in o.items() if k not in ("start", "end", *timeline.SOUND)}, move, b - a, round(o["end"] - o["start"], 3),
-            _stamp(o.get("path")))
+            _stamp(o.get("path")), *_surround(o))
         if o.get("sequence"):
             rows[-1][2] = None
     if n["fade_in"]:
