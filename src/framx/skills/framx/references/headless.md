@@ -34,15 +34,9 @@ For automatic speech captions use `captions=true`. If you have a final script, s
 
 Use `edit_video(output=…,panels={"clips":[{"source":"/a.mov","in":2,"out":6},{"source":"/b.mov","in":0,"out":4}],"sound":1},size="1920x540")`. Two to four equal-length ranges. Sound takes one zero-based source index or null for silence. Give the last MP4 as video with `panels={"order":[1,0]}` to swap views. `add_text={"panel":0,"position":"top-left","text":"A","end":2}` labels the first view in screen order and travels with it on later swaps. New panel labels default to white on translucent charcoal. Set `background="none"` for plain lettering. Use layout `rows` inside panels with a suitable size to stack them. Confirm the sound stayed put.
 
-## “Cut dead air and clean up the voice.”
+## “Cut the dead air.”
 
-Use `remove_silence=true` for pauses without transcription, or `remove_silence={"threshold_db":-38,"min_silence":0.6,"padding":0.12}`. The CLI uses `--trim-silence`, `--silence-db`, `--min-silence`, `--silence-padding`. Check `removed` and listen near the joins. For pauses in speech over music use indexed words and `max_pause`.
-
-Use `voice_clean=true` or `--voice-clean` for clip sound and narration. It targets −16 LUFS unless you set `loudness`. Separate music and effects bypass speech filtering. Either edit can also take an audio file as `video` and write WAV, M4A, MP3 or FLAC.
-
-## “Steady the shot and use my grade.”
-
-Use `stabilize=true` for mild hand shake and `look={"lut":"/path/to/film.cube"}` for a 1D or 3D colour table. With a single video, `--stabilize --lut film.cube` applies both. Check moving edges for mirror artefacts. Use `stabilize=false` or `look={"lut":null}` on a revision to remove one.
+Use `max_pause=0.5` to cap the gaps between spoken words. To choose the spans yourself, read `prepare_edit(video,words=true)` and pass them as `remove`. Check `removed` and listen near the joins.
 
 ## “Keep seconds 3 to 8. No sign-in or browser.”
 
@@ -50,7 +44,7 @@ Use `stabilize=true` for mild hand shake and `look={"lut":"/path/to/film.cube"}`
 framx edit-video /work/trim.mp4 --video /work/interview.mov --cuts '[[3,8]]' --json
 ```
 
-The source stays intact. The output opens in the framx library later. With `--check media` or the default for an ordinary trim, framx checks dimensions, duration, frame count and decodability. It has not compared speech and captions. Use `--check full` for that.
+The source stays intact. The output opens in the framx library later. The default check covers dimensions, duration, frame count and decodability. Speech edits and mixes also get a check for clipping and long silences. It does not compare captions with the speech. Use `--check full` when the user wants that review. It transcribes the movie again and can take longer than the edit.
 
 ## “这版控制在 5 MB 内，别缩小画面。”
 
@@ -68,7 +62,7 @@ Use `max_duration=15` or `--max-duration 15`. Shorter complete thoughts are fine
 
 ```sh
 framx edit-video /work/meeting.mp4 --video /work/talk.mp4 \
-  --cuts '[[6.84,19.11]]' --captions --max-duration 15 --check full --json
+  --cuts '[[6.84,19.11]]' --captions --max-duration 15 --json
 ```
 
 The example times belong to the synthetic talk in framx's verification guide. Use the actual recording's cut points. A montage needs a `timeline` with a `video` list. A moving clip uses `source`, `in` and `out` in source seconds. Use `duration` for stills and title cards.

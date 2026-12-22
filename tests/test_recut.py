@@ -290,8 +290,10 @@ class TestRecut(IsolatedTestCase):
         for value in (0, 121, "24/0", "unknown", True):
             with self.assertRaisesRegex(ValueError, "fps"):
                 headless.edit_video(out, video=original, fps=value, dry_run=True)
-        with self.assertRaisesRegex(ValueError, "inside"):
-            headless.edit_video(out, timeline={"video":[{"source":str(original)}]}, fps=30, dry_run=True)
+        clip = {"video":[{"source":str(original)}]}
+        self.assertEqual(headless.edit_video(out, timeline=clip, fps=24, dry_run=True)["fps"], "24")
+        with self.assertRaisesRegex(ValueError, "Give one"):
+            headless.edit_video(out, timeline={**clip, "fps":24}, fps=30, dry_run=True)
 
     def test_explicit_mcp_rate_reopens_the_edit_and_keeps_text_and_sound(self):
         async def run():

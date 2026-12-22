@@ -1088,7 +1088,7 @@ def source_match(video, n, cancel=None):
     """Check every half-second of decoded stereo against the intended source clock.
 
     Compare at zero lag. Do not search for a better alignment: a displaced
-    passage, dropped channel or uncertain match needs the normal full review.
+    passage, dropped channel or uncertain match proves nothing.
     """
     from . import sound
     track = _direct_track(n)
@@ -1114,16 +1114,24 @@ def source_match(video, n, cancel=None):
                       "Checked clipping and long silences. Inspect pictures and text separately."}
 
 
-def _verify_rows(paths, cues, top, box, readings, cancel):
-    """Retry a few misses on enlarged luminance from the same decoded frames."""
+def sound_check(video, n, cancel=None):
+    """The light check of speech and of a mix with no single source to compare it with."""
+    if not probe(video, cancel=cancel)["audio"]:
+        return None
+    problems = sound_problems(video, {"timeline": n}, cancel)
+    unsure = " The sound could not be matched to its source. Listen to it." if not problems and _direct_track(n) else ""
+    return {"scope": "sound", **({"findings": problems} if problems else {}),
+            "notice": f"Decoded streams. Checked clipping and long silences.{unsure} Speech, text and composition unchecked."}
+
+
+def _unread_rows(paths, cues, top, box, readings, cancel):
+    """Cues OCR cannot find. Retry a few on enlarged luminance from the same decoded frames."""
     language = subtitle_language(cues)
     frames = _recognize(paths, language, readings, cancel)
-    if len(frames) != len(cues):
-        return False
     missing = [i for i, (frame, (_, _, text)) in enumerate(zip(frames, cues))
                if not _written_rows(frame, _letters(text), top, box)]
     if not missing or len(missing) > 4:
-        return not missing
+        return missing
     from PIL import Image
     detail = []
     for i in missing:
@@ -1131,20 +1139,18 @@ def _verify_rows(paths, cues, top, box, readings, cancel):
         with Image.open(paths[i]) as frame:
             # Bound the enlarged input. Its coordinates stay in the same normalized band.
             if frame.width > 1920 or frame.height > 1080:
-                return False
+                return missing
             path = paths[i].with_suffix(".large.png")
             frame.convert("L").resize((2 * frame.width, 2 * frame.height), Image.Resampling.LANCZOS).save(path)
             detail.append(path)
     enlarged = _recognize(detail, language, readings, cancel)
-    return len(enlarged) == len(missing) and all(
-        _written_rows(frame, _letters(cues[i][2]), top, box) for frame, i in zip(enlarged, missing)
-    )
+    return [i for frame, i in zip(enlarged, missing) if not _written_rows(frame, _letters(cues[i][2]), top, box)]
 
 
 def verify_written(video: Path, version: str, cancel=None):
     """Sample the actual middle frame of every authored cue and check decoded sound.
 
-    A miss, an unusual track arrangement or a missing record calls for the full check.
+    Report a miss with its time. An unusual track arrangement or a missing record returns nothing.
     This never compares a translation or a written script to an ASR transcript.
     """
     from .render import subtitle_frames
@@ -1154,6 +1160,8 @@ def verify_written(video: Path, version: str, cancel=None):
     n = rec["timeline"]
     cues = n.get("subtitles")
     if not cues or len(cues) > 240 or not rec.get("caption_box"):
+        return None
+    if any(c.isalpha() for _, _, text in cues for c in text) and not ocr_reads(cues, subtitle_language(cues)):
         return None
     fps, top = timeline.rate(n), band_top(rec)
     ticks = [subtitle_frames(s, e, fps) for s, e, _ in cues]
@@ -1169,14 +1177,14 @@ def verify_written(video: Path, version: str, cancel=None):
         if r.returncode or len(paths) != len(cues):
             return None
         readings = recognition.Readings(video, rec)
-        matched = _verify_rows(paths, cues, top, rec["caption_box"], readings, cancel)
+        unread = _unread_rows(paths, cues, top, rec["caption_box"], readings, cancel)
         readings.save()
-    if not matched:
-        return None
-    if sound_problems(video, rec, cancel):
-        return None
-    return {"scope":"subtitles", "read":len(cues), "frames":sample,
-            "notice":f"Decoded streams. OCR matched all {len(cues)} written cues at their midpoints. "
+    problems = [finding("Check this subtitle", f"OCR could not read the written line at {cues[i][0]:g}–{cues[i][1]:g} s. Look at "
+                        f"the frame at {float(sample[i] / fps):.2f} s.", cues[i][0], cues[i][1], kind="caption_unread")
+                for i in unread[:5]] + sound_problems(video, rec, cancel)
+    read = f"all {len(cues)}" if not unread else f"{len(cues) - len(unread)} of {len(cues)}"
+    return {"scope":"subtitles", "read":len(cues) - len(unread), "frames":sample, **({"findings": problems} if problems else {}),
+            "notice":f"Decoded streams. OCR matched {read} written cues at their midpoints. "
                       "Checked clipping and long silences. Speech and translation not compared."}
 
 
@@ -1641,6 +1649,13 @@ def camera_findings(k: int, c: dict, cuts: list[dict], fps: Fraction) -> list[di
                            f"toward the {side} ({axis}), or give it a smaller zoom", min(times), max(times) + float(1 / fps),
                            kind="subject_cut", track=f"video clip {k}"))
     return out
+
+
+def camera_problems(n: dict, cancel=None) -> list[dict]:
+    """The people each camera move cuts, from the looks the render already took."""
+    fps = timeline.rate(n)
+    return [x for k, c in enumerate(n["video"], 1) if c.get("camera")
+            for x in camera_findings(k, c, camera_cuts(c, camera_looks(c, fps, cancel), fps), fps)]
 
 
 def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:

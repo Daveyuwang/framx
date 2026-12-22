@@ -1942,7 +1942,7 @@ def _encode_default(args, tmp, err_path, dur_us, report, cancel, file_limit):
 
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,
             cancel: threading.Event | None = None, preview_frames=None, *,
-            copy_picture=None, copy_mix=None, title_regions=(), file_limit=None, edit_points=False,
+            copy_picture=None, copy_mix=None, copy_from=None, title_regions=(), file_limit=None, edit_points=False,
             size_reference=None) -> dict:
     out = Path(out).expanduser().resolve()
     report(0.05, "building timeline graph")
@@ -1962,8 +1962,12 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             else:
                 tracks = sound.mix(n, voices="voices" in waves, cancel=cancel)
                 pcm = tracks[0]
+        skip = []
+        if copy_from is not None:  # the copied streams are one range of a longer movie
+            from . import smart_copy
+            skip = smart_copy.seek(copy_from, timeline.rate(n))
         if copy_picture:
-            ins = ["-i", str(copy_picture)]
+            ins = [*skip, "-i", str(copy_picture)]
         else:
             ins, filters = picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=cancel, pcm=pcm)
         report(0.12, "mixing sound")
@@ -1974,7 +1978,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         audio_filters = []
         if copy_mix:
             prior, stats = copy_mix
-            sounds = ["-i", str(prior)]
+            sounds = [*skip, "-i", str(prior)]
             if title_regions:
                 filters = _patch_titles(filters, k, n, title_regions)
         elif preview_frames:
@@ -2028,6 +2032,10 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
                 stats = {**stats, "omitted": True}
             else:
                 mux = ["-map", f"{k}:a:0", *audio, "-movflags", "+faststart", *audio_filters]
+            if copy_from is not None:
+                # Drop later pictures by display time. A -frames limit also takes the last partial sound packet.
+                last = float((n["frames"] - Fraction(1, 2)) / timeline.rate(n))
+                mux += ["-bsf:v", f"noise=drop=gte(pts*tb\\,{last:.6f})", "-t", f"{float(n['frames'] / timeline.rate(n)):.6f}"]
             args = [*graph_args, *([] if copy_picture else video_quality), *mux, "-progress", "pipe:1", "-nostats", str(part)]
             dur_us = max(1.0, float((end - first) / timeline.rate(n)) * 1_000_000.0)
             if size_reference is None:
@@ -2806,7 +2814,7 @@ def story_notes(req: dict | None, n: dict, *, audition_clip: int | None = None) 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=(), source_mix=None,
-                    max_duration=None, file_limit=None, require_subtitles=False, on_plan=None) -> dict:
+                    max_duration=None, file_limit=None, require_subtitles=False, on_plan=None, excerpt=None) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
@@ -2961,14 +2969,20 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             and out.suffix.lower() == ".mp4" and
             (require_copy or (not dry_run and not _no_soundtrack(n) and (n["audio"] or n.get("voice_clean") or n["loudness"] is not None)))):
         from . import smart_copy
-        packet_source = smart_copy.original_picture(n, cancel)
+        packet_source = smart_copy.original_picture(n, cancel, part=require_copy)
     if require_copy:
         if reuse_from:
             source, rendered = reuse_from
-            if out.suffix.lower() != ".mp4" or reusable_stream(rendered, source, layout, whole=True) not in ("picture", "movie"):
-                raise ValueError("codec copy needs an unchanged picture. Omit codec to re-encode the edit.")
+            mp4 = out.suffix.lower() == ".mp4"
+            if not mp4 or reusable_stream(rendered, source, layout, whole=True) not in ("picture", "movie"):
+                if mp4 and excerpt:
+                    from . import smart_copy
+                    packet_source = smart_copy.excerpt(source, excerpt["first"], n, cancel)
+                if not packet_source:
+                    raise ValueError("codec copy needs an unchanged picture, whole or one range of it. "
+                                     "Omit codec to re-encode the edit.")
         elif not packet_source:
-            raise ValueError("codec copy needs a complete, constant-rate H.264 MP4 at its original size. "
+            raise ValueError("codec copy needs one range of a constant-rate H.264 MP4 at its original size, saved as MP4. "
                              "Omit codec to re-encode with these changes.")
     if dry_run:
         usage.note("render", mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
@@ -3017,9 +3031,18 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             file_limit["original_bytes"] = out.stat().st_size
         stats = baseline["sound"]
     else:
+        copy_from = packet_source[2] if packet_source else None
+        if copy_from is not None:
+            # A trim keeps the original sound packets as well, unless the edit asks for another mix.
+            span = float(copy_from / fps), float(n["frames"] / fps)
+            if not reuse_from:
+                source_mix = sound.original_aac(n, cancel=cancel, part=True)
+            elif excerpt["sound"] and probe(source)["audio"]:
+                source_mix = sound.copied(source, *span, cancel=cancel)
+            result["copied_span"] = span
         stats = _encode(n, out, captioned, draft, report=report, cancel=cancel,
                         copy_picture=source if reused == "picture" else packet_source[0] if packet_source else None,
-                        copy_mix=(source, baseline["sound"]) if same_mix else source_mix,
+                        copy_mix=(source, baseline["sound"]) if same_mix else source_mix, copy_from=copy_from,
                         title_regions=title_regions, file_limit=file_limit, edit_points=edit_points,
                         size_reference=size_reference)
     if packet_source or (require_copy and reused == "picture"):

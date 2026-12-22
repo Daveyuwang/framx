@@ -2,6 +2,7 @@
 import asyncio
 from copy import deepcopy
 import json
+import re
 import subprocess
 import sys
 from unittest import mock
@@ -10,7 +11,7 @@ from mcp import Client
 import numpy as np
 from PIL import Image
 
-from framx import headless, media, render, review, server, timeline
+from framx import headless, media, render, review, server, smart_copy, timeline
 from tests.helpers import IsolatedTestCase, make_music, make_video
 
 
@@ -136,7 +137,9 @@ class TestChatLayers(IsolatedTestCase):
                 ({"timeline": {"video": [{"source": self.clip, "start": 0, "in": .2}]}}, "in alone"),
                 ({"audio": {"source": self.clip, "out": 1, "end": 2}}, "Remove out"),
                 ({"audio": {"source": self.clip, "out": 1, "loop": True}}, "Remove out"),
-                ({"audio": {"source": self.clip}, "mute": True}, "mute"),
+                ({"overlays": {"video": self.clip, "mute": False}, "mute": True}, "overlay"),
+                ({"audio": {"source": self.clip, "volume": .5, "gain": -6}}, "gain alone"),
+                ({"audio": {"source": self.clip, "volume": 80}}, "volume"),
                 ({"audio": {"source": self.clip, "replace": 1}}, "audio.replace"),
                 ({"audio": {"source": self.clip, "replace": True}, "music_bed": "start"}, "music_bed"),
                 ({"overlays": {"video": self.clip, "text": "No"}}, "one source"),
@@ -173,7 +176,7 @@ class TestChatLayers(IsolatedTestCase):
     def test_hevc_is_an_editable_delivery_choice_and_copy_never_reencodes(self):
         args = {"video": self.clip, "sidecars": "none", "check": "media"}
         for dry in (True, False):
-            with self.assertRaisesRegex(ValueError, "complete"):
+            with self.assertRaisesRegex(ValueError, "nearest clean start is 0 "):
                 headless.edit_video(self.out, trim=[.2, .5], codec="copy", dry_run=dry, **args)
         first = headless.edit_video(self.out, codec="h265", add_text={"text": "One"}, **args)
         self.assertTrue(first["media"]["format"].startswith("hevc"))
@@ -195,6 +198,82 @@ class TestChatLayers(IsolatedTestCase):
         self.assertTrue(converted["same_audio_packets"])
         self.assertEqual(review.record(last)["request"]["overlays"][0]["text"], "Two")
 
+    def test_one_range_is_cut_without_reencoding_and_stays_editable(self):
+        """A plain trim copies picture and sound packets from the delivery, whether framx made it or not."""
+        from framx import sound
+        raw = self.root.resolve() / "raw.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=9", "-f", "lavfi",
+                        "-i", "aevalsrc=0.3*sin(2*PI*(200+60*t)*t):s=48000:d=9", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30",
+                        "-c:a", "aac", str(raw)], check=True)
+        saved = self.root / "saved.mp4"
+        headless.edit_video(saved, video=raw, cuts=[[0, 4], [5, 9]], add_text={"text": "Harbour", "end": 3}, sidecars="none", check="media")
+
+        def pictures(path, a=0, b=None):
+            rows = smart_copy._decoded(path, None)[a:b]
+            return [row.rsplit(",", 1)[1] for row in rows]
+
+        for name, source in (("raw", raw), ("saved", saved)):
+            out = self.root / f"{name} part.mp4"
+            with self.subTest(source=name), mock.patch.object(render, "graph", side_effect=AssertionError("re-encoded")):
+                r = headless.edit_video(out, video=source, cuts=[[2, 7]], codec="copy", sidecars="none")
+                self.assertEqual((r["frames"], r["same_video_packets"], r["same_audio_packets"]), (150, True, True))
+                self.assertEqual(pictures(out), pictures(source, 60, 210))
+                ours, theirs = sound.decode(out, .5, 4), sound.decode(source, 2.5, 4)
+                self.assertLess(float(np.abs(ours - theirs).max()), .01)
+                quiet = headless.edit_video(self.root / f"{name} quiet.mp4", video=source, trim=[1, 1], codec="copy", mute=True)
+                self.assertTrue(quiet["same_video_packets"])
+                self.assertFalse(quiet["media"]["audio"])
+        # The copy reopens on the original recording. A later title still lands on the right pictures.
+        record = review.record(self.root / "saved part.mp4")["request"]
+        self.assertEqual([(c["source"], c["in"], c["out"]) for c in record["video"]], [(str(raw), 2, 4), (str(raw), 5, 8)])
+        self.assertEqual((record["overlays"][0]["start"], record["overlays"][0]["end"]), (0, 1))
+        titled = headless.edit_video(self.root / "titled.mp4", video=self.root / "raw part.mp4", check="media",
+                                     add_text={"text": "Later", "start": 2, "end": 3})
+        self.assertTrue(titled["same_audio_packets"])
+        self.assertEqual(titled["copied_ranges"], [[0, 60], [90, 150]])
+
+    def test_a_copy_that_cannot_be_clean_names_cuts_that_work(self):
+        raw = self.root / "camera.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30000/1001:d=6", "-c:v",
+                        "libx264", "-pix_fmt", "yuv420p", "-g", "45", "-bf", "2", "-x264-params", "scenecut=0", str(raw)], check=True)
+        args = {"video": raw, "codec": "copy", "sidecars": "none"}
+        with self.assertRaisesRegex(ValueError, r"start is 1\.502 or 3\.003 and the nearest clean end is ([\d.]+)") as caught:
+            headless.edit_video(self.out, cuts=[[2, 5]], dry_run=True, **args)
+        end = float(re.search(r"end is ([\d.]+)", str(caught.exception))[1])
+        self.assertAlmostEqual(end, 5, delta=.11)
+        r = headless.edit_video(self.out, cuts=[[1.502, end]], **args)
+        self.assertTrue(r["same_video_packets"])
+        for change in ({"cuts": [[0, 1.502], [3.003, 4]]}, {"cuts": [[0, 3]], "size": "160x90"}, {"cuts": [[0, 3]], "speed": 2}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Omit codec"):
+                headless.edit_video(self.root / "no.mp4", **args, **change)
+        with self.assertRaisesRegex(ValueError, "one range"):
+            headless.edit_video(self.root / "no.mp4", cuts=[[1.502, 3]], add_text={"text": "No"}, **{**args, "video": self.out})
+
+    def test_the_wording_agents_reach_for_is_understood(self):
+        """Requests that were refused in recorded sessions although each had one reading."""
+        plan = lambda **a: headless.edit_video(self.root / "plan.mp4", dry_run=True, **a)
+        saved = lambda **a: headless.edit_video(self.out, sidecars="none", check="media", **a) and review.record(self.out)["request"]
+        shots = {"video": [{"source": self.clip, "in": 0, "out": 1, "volume": .5}, {"source": self.clip, "in": 1, "out": 2, "volume": 0}],
+                 "size": "320x180"}
+        request = saved(timeline=shots, fps=24)
+        self.assertEqual((request["fps"], request["video"][0]["gain"], request["video"][1]["mute"]), (24, -6.02, True))
+        self.assertNotIn("volume", request["video"][0])
+        with self.assertRaisesRegex(ValueError, "Give one"):
+            plan(timeline={**shots, "fps": 30}, fps=24)
+        self.assertTrue(plan(timeline={"video": [{"source": self.clip}]}, mute=True)["muted"])
+        with self.assertRaisesRegex(ValueError, "timeline.audio"):
+            plan(timeline={"video": [{"source": self.clip}], "audio": [{"source": self.clip}]}, mute=True)
+        self.out.unlink()
+        bed = make_music(self.root / "bed.wav")
+        request = saved(video=self.clip, mute=True, loudness=-16, audio=[{"source": self.clip, "role": "voice"}, {"source": str(bed)}])
+        self.assertTrue(request["video"][0]["mute"])
+        self.assertEqual([a["source"] for a in request["audio"]], [self.clip, str(bed)])
+        words = self.root / "lines.words.json"
+        words.write_text(json.dumps({"words": [{"text": "Two", "start": .1, "end": .4}, {"text": "boats", "start": .4, "end": .9}]}))
+        r = headless.edit_video(self.root / "pop.mp4", video=self.clip, cuts=[[0, 1]], check="media",
+                                caption_style={"preset": "word-pop", "position": .99, "words_file": str(words)})
+        self.assertEqual(review.record(r["output"])["request"]["caption_words"][0], {"w": "Two", "s": .1, "e": .4})
+
     def test_a_middle_title_preserves_both_ends(self):
         headless.edit_video(self.out, video=self.clip, cuts=[[0, 3]], check="media")
         title = self.root / "title.mp4"
@@ -207,7 +286,7 @@ class TestChatLayers(IsolatedTestCase):
         async def main():
             async with Client(server.mcp) as client:
                 for bad, hint in [({"fit": "covr"}, "Did you mean cover?"), ({"captons": True}, "Did you mean captions?"),
-                                  ({"overwrite": True}, "fresh output"), ({"video": "undefined/foo"}, "absolute path for video")]:
+                                  ({"overwrite": True}, "fresh output"), ({"caption_file": "/a.ass"}, "inside timeline"), ({"video": "undefined/foo"}, "absolute path for video")]:
                     r = await client.call_tool("edit_video", {"output": str(self.out), **bad})
                     self.assertTrue(r.is_error)
                     self.assertIn(hint, r.content[0].text)

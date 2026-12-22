@@ -49,6 +49,8 @@ SPLIT_MAX = 5.0  # seconds a j_cut or l_cut may overhang its neighbour
 STORY_MAX = 80
 STORY_BEATS_MAX = 12
 SLOT_KEYS = ("transition", "mute", "gain", "j_cut", "l_cut")
+SPEED = 0.1, 100  # a minute of screen recording can pass in under a second
+CAPTION_EDGE = 0.1, 1
 ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story")
 ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse", "at", "duration",
                           "image", "sequence", "title", "color", "colour", "motion"))
@@ -185,7 +187,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
             if b <= a or b - a < 0.02:
                 raise ValueError(f"{what}: out {b:g} must come after in {a:g}")
         if "speed" in alt:
-            num(alt["speed"], f"{what} speed", 0.1, 10)
+            num(alt["speed"], f"{what} speed", *SPEED)
         if "reverse" in alt and not isinstance(alt["reverse"], bool):
             raise ValueError(f"{what}: reverse: give true or false, not {alt['reverse']!r}")
     elif has_image:
@@ -236,7 +238,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
         elif a >= seq_dur:
             raise ValueError(f"{what}: in {a:g} is at or past the end of the sequence ({seq_dur:g} s)")
         if "speed" in alt:
-            num(alt["speed"], f"{what} speed", 0.1, 10)
+            num(alt["speed"], f"{what} speed", *SPEED)
         if "reverse" in alt and not isinstance(alt["reverse"], bool):
             raise ValueError(f"{what}: reverse: give true or false, not {alt['reverse']!r}")
     elif has_title:
@@ -494,7 +496,7 @@ def caption_position(v):
         raise ValueError('Use position as a single bottom edge with area, or [x, bottom] alone.')
     x, bottom = v["position"]
     x = num(x, "caption_style horizontal centre", .15, .85)
-    result = {**v, "position": num(bottom, "caption_style position", .1, .98)}
+    result = {**v, "position": num(bottom, "caption_style position", *CAPTION_EDGE)}
     if x != .5:
         half = min(x, 1 - x)
         result["area"] = [round(x - half, 6), round(x + half, 6)]
@@ -531,7 +533,7 @@ def caption_style(v, frame: tuple[int, int] | None = None) -> dict | None:
         out["size"] = round(min(2.0, max(0.5, size)), 3) if size > 0.15 or frame else size
     if v.get("position") is not None:
         v = caption_position(v)
-        out["position"] = num(v["position"], "caption_style position", 0.1, 0.98)
+        out["position"] = num(v["position"], "caption_style position", *CAPTION_EDGE)
     for key in ("background", "color"):
         if v.get(key):
             out[key] = colour(v[key], f"caption_style {key}")
@@ -749,6 +751,11 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
     return tl
 
 
+EDIT_FIELDS = {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
+               "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
+               "caption_file", "caption_words", "caption_style", "subtitles", "codec"}
+
+
 def check_edit_fields(request):
     """Check new instructions before encoding. Old saved records may carry legacy metadata."""
     from .contract import suggestion
@@ -761,9 +768,7 @@ def check_edit_fields(request):
                 hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(allowed))}."
                 raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
 
-    check(request, {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
-                    "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-                    "caption_file", "caption_words", "caption_style", "subtitles", "codec"}, "timeline")
+    check(request, EDIT_FIELDS, "timeline")
     for track in ("video", "overlays", "audio"):
         items = request.get(track)
         if items is None:
@@ -1070,7 +1075,7 @@ def normalize(tl: dict) -> dict:
                     raise ValueError(f"{what}: out {b:g} is past the end of {Path(src['path']).name}, which runs {src['duration']:g} s")
                 if b <= a or ("sequence" not in src and b - a < 0.02):
                     raise ValueError(f"{what}: out {b:g} must come after in {a:g}")
-                speed = num(c.get("speed", 1), f"{what} speed", 0.1, 10)
+                speed = num(c.get("speed", 1), f"{what} speed", *SPEED)
                 out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), exact=exact((b - a) / speed),
                            gain=num(c.get("gain", 0), f"{what} gain", -60, 24), mute=bool(c.get("mute")) or not src["audio"],
                            have=src["duration"])

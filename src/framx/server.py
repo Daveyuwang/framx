@@ -119,18 +119,21 @@ class FramxServer(MCPServer):
             raise ValueError(f"Tool unavailable: {name}. {hint}")
         tool = tools[name]
         return {"name": name, "command": "framx " + contract.command(name),
-                "description": tool.description, "inputSchema": _tool_schema(tool.parameters)}
+                "description": tool.description, "inputSchema": _tool_schema(name, tool.parameters)}
 
     async def list_tools(self):
         """Keep the registry intact so existing tools/call clients keep working."""
         tools = [t for t in await super().list_tools() if self.listed(t.name)]
         for t in tools:
-            t.input_schema = _tool_schema(t.input_schema)
+            t.input_schema = _tool_schema(t.name, t.input_schema)
         return tools
 
 
-def _tool_schema(schema):
-    return {**_untitled(schema), "additionalProperties": False}
+def _tool_schema(name, schema):
+    shown = {**_untitled(schema), "additionalProperties": False}
+    if hidden := contract.UNLISTED.get(name):
+        shown["properties"] = {k: v for k, v in shown["properties"].items() if k not in hidden}
+    return shown
 
 
 JOBS = JobManager()
@@ -270,8 +273,8 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      max_duration: float | None = None, max_bytes: Annotated[int, Field(strict=True, gt=0)] | None = None,
                      speed: float | None = None, retime_to: float | None = None,
                      direction: Annotated[contract.Direction | None, Field(description='On video, reverse cuts or play them forward then back once (pingpong). retime_to sets total seconds.')] = None,
-                     mute: Annotated[bool, Field(description="Silent video without an audio track.")] = False,
-                     loudness: Annotated[StrictBool | StrictFloat | None, Field(description="false keeps original levels (default on a cut) or set -40 to -5 LUFS.")] = None,
+                     mute: Annotated[bool, Field(description="Silent video without an audio track. With audio, only that sound plays.")] = False,
+                     loudness: Annotated[StrictBool | StrictFloat | None, Field(description="false keeps the input level (default on a cut) or set -40 to -5 LUFS.")] = None,
                      fps: Annotated[float | str | None, Field(description='Output rate, e.g. 24, "30000/1001" or "source". A sped-up single recording can rise to 60 fps.')] = None,
                      timeline: Annotated[dict | None, Field(description='Complete timeline. {"size":"1280x720","video":[{"source":"/a.mov","in":2,"out":5},{"title":["Next"],"duration":2,"motion":{"style":"orbit"}}]}. Styles include marquee, ripple, stack and wave (sync="mix" with timeline.audio).')] = None,
                      panels: Annotated[dict | None, Field(description='Split screen instead of timeline. {"clips":[{"source":"/a.mov","in":0,"out":3},{"source":"/b.mov","in":2,"out":5}],"layout":"columns","sound":1}. Also rows or four in a grid. Use sound=null for silent. On video: {"order":[1,0]} swaps panels. add_text accepts panel (0-based).')] = None,
@@ -284,10 +287,10 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      audio: Annotated[dict | list[dict] | None, Field(description='Add sound. {"source":"/song.wav","role":"music","fade_out":1}. Roles music, voice, effect. Set replace=true inside one audio object to replace the mix.')] = None,
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
                      replace: dict | None = None, rules: dict | None = None, captions: bool | None = None,
-                     caption_style: Annotated[dict | None, Field(description='{"position":0.73,"size":0.9}. Bottom edge 0.1–0.98 (≤0.73 on phones). Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Use speech or words_file (.words.json).')] = None,
+                     caption_style: Annotated[dict | None, Field(description='{"position":0.73,"size":0.9}. Bottom edge 0.1–1 (≤0.73 on phones). Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Use speech or words_file (.words.json).')] = None,
                      subtitles: Annotated[list[dict] | None, Field(description='Written subtitles in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. For automatic speech captions use captions=true alone.')] = None,
                      size: str | None = None, fit: contract.Fit | None = None,
-                     codec: Annotated[contract.Codec | None, Field(description='h264, hevc or copy (require unchanged video packets for a whole-file sound edit).')] = None,
+                     codec: Annotated[contract.Codec | None, Field(description='h264, hevc or copy. copy keeps the original packets, for a sound-only edit or one range that starts on a keyframe.')] = None,
                      purpose: str | None = None, dry_run: bool = False, preview_times: list[float] | None = None,
                      sidecars: contract.Sidecars = "srt",
                      check: contract.Check = "auto", pictures: bool = True,
@@ -296,7 +299,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
     remove drops them. Or use quotes, selection={"transcript":"ID","sentences":[3,6]} or base+version
     with replace={"/video/0/out":4}. Use timeline for multiple sources. size WxH, 9:16, 16:9, 1:1 or 4:5.
     max_bytes caps the file. sidecars=none for movie only. dry_run plans. preview_times picks 1–6 output
-    times even in a plan. Auto checks media and written cues. Full adds editorial checks. Inspect pictures."""
+    times even in a plan. Auto checks media, sound and written cues. Full adds a slow editorial review. Inspect pictures."""
     from . import headless
     for field, path in (("output", output), ("video", video), ("base", base)):
         if path is not None and not Path(path).is_absolute():
@@ -757,7 +760,7 @@ TIMELINE = """any other edit, as one object:
  "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
  "snap": "beats"|"bars", "caption_style": {"keywords": ["life calendar"]}}
 video plays in order; each clip is one of
-  {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 10), "reverse", "gain" dB, "mute"
+  {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 100), "reverse", "gain" dB, "mute"
   {"source": file, "at": s, "duration": s}  one frame, held
   {"image": file, "duration": s}  {"color": "#101014", "duration": s}
   {"title":[lines],"duration":s} "background": "blur" (preceding frame) or colour. On a colour optionally add
@@ -771,8 +774,7 @@ a crop, or [[x, y], [x, y]] for two crops, stacked in tall or square frames, sid
 or a picture file) fills space around "pad" and widened follow crops. Default black. A timeline "background"
 excludes titles. Pictures avoid crossing captions. "zoom": [1, 1.15] (a push in or out over the clip), "camera": {"from": [x, y, zoom], "to": [x, y,
 zoom], "start": s, "land": s, "ease": "ease_in"|"ease_out"|"ease_in_out"|"linear"} (the frame moving inside the
-clip's picture, in seconds of the clip; see references/timelines.md), "look": {"brightness": 0, "contrast": 1,
-"saturation": 1, "gamma": 1, "lut": "/film.cube"}. Use "stabilize":true for handheld video.
+clip's picture, in seconds of the clip; see references/timelines.md).
 Clips and media overlays take "filters" then "region" [x,y,w,h] to crop the
 input in fractions from top left before fitting.
 overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|"top-left"|"top-right"|"bottom-left"|"bottom-right"|[x, y],
@@ -807,13 +809,13 @@ audio, in output seconds: {"source": file, "start": s, "in": s (where in the fil
   (the clip's start plus (out - in) / speed), with "in" at the out point, so nothing is heard twice.
 "snap" aligns cuts with beats or bars of the first music track, moving the preceding clip end up to half a beat.
 Running time rounds to frames without drift. Sound is sample-accurate. "loudness" sets LUFS (null preserves
-levels). "voice_clean": true filters and compresses clip audio and voice tracks before adding music.
+levels).
 Captions use indexed clips and voice tracks. Two rows of outlined white type with a soft shadow, active word
 yellow (Chinese and Japanese use PingFang without highlight). For 9:16 allow room for player text and buttons.
 "caption_style" accepts "preset" (clean, bold-box, karaoke-highlight, word-pop or bilingual-stack), "keywords"
 (short phrases to mark instead of active words), "highlight" (colour or false), "color", "background" (box),
 "font" (installed family such as Arial Black, Arial, Helvetica Neue, Avenir Next, Futura, Georgia, PingFang SC
-or Hiragino Sans GB), "size" (scale), "position" (bottom edge 0.1 to 0.98, at most 0.73 on a phone), "area"
+or Hiragino Sans GB), "size" (scale), "position" (bottom edge 0.1 to 1, at most 0.73 on a phone), "area"
 ([left,right] width fractions). null restores defaults. Text at "bottom" avoids captions. Watch for overlaps.
 Use fix_words for indexed speech or "caption_words" with a .words.json path for edited output-time words.
 Write translations and other "subtitles" as [{"start":s,"end":s,"text":"..."}] in output seconds.

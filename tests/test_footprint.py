@@ -15,18 +15,18 @@ from mcp import Client
 from framx import server
 from tests.helpers import IsolatedTestCase
 
-# Every timeline key and value the 0.4.4 render description documented, as it wrote them.
+# Every timeline key and value the 0.4.4 render description documented, as it wrote them. The colour controls ("look")
+# left it on purpose. See contract.UNLISTED.
 TIMELINE_TERMS = [
     # the timeline object
     '"video"', '"overlays"', '"audio"', '"size"', '"fps"', '"captions"', '"loudness"', '"fade_in"', '"fade_out"',
     '"filters"', '"snap"', '"beats"', '"bars"', '"caption_style"', '"subtitles"', '"caption_file"', '"background"',
     # clips
     '"source"', '"in"', '"out"', '"speed"', '"reverse"', '"gain"', '"mute"', '"at"', '"duration"', '"image"',
-    '"color"', '"title"', '"motion"', '"orbit"', '"wave"', '"stack"', '"blur"', '0.1 to 10',
+    '"color"', '"title"', '"motion"', '"orbit"', '"wave"', '"stack"', '"blur"', '0.1 to 100',
     '"transition"', '"type"', '"fade"', 'fadeblack', 'fadewhite', 'dissolve', 'wipeleft/right/up/down',
     'slideleft/right/up/down', 'smoothleft/right', 'circleopen', 'circleclose', 'radial', 'grain', 'zoomin', 'pixelize',
-    '"fit"', '"pad"', '"region"', '"focus"', '"follow"', '[[x, y], [x, y]]', '"zoom"', '"#RRGGBB"', '"look"', '"brightness"',
-    '"contrast"', '"saturation"', '"gamma"',
+    '"fit"', '"pad"', '"region"', '"focus"', '"follow"', '[[x, y], [x, y]]', '"zoom"', '"#RRGGBB"',
     '"camera"', '[x, y, zoom]', '"land"', '"ease_in"', 'references/timelines.md',
     '"story"', '"alternative"', '"audition"',
     '"sequence"', '"pattern"', '"start_number"', '"count"', '"30000/1001"', 'frame-%04d.png', '.webp',

@@ -104,18 +104,18 @@ def _edit_commands(sub):
     edit_group.add_argument("--remove", metavar="JSON", help="ranges or transcript ID with words or sentences")
     edit_group.add_argument("--order", metavar="JSON", help="reorder all saved shots, e.g. [2,0,1]")
     edit_group.add_argument("--max-pause", metavar="SEC", type=float, help="cap pauses between words")
-    edit_group.add_argument("--trim-silence", "--remove-silence", action="store_true", help="cut silence without transcription")
-    edit_group.add_argument("--silence-db", type=float, help="quiet threshold in dBFS (default -38)")
-    edit_group.add_argument("--min-silence", type=float, metavar="SEC", help="minimum quiet interval (default 0.6)")
-    edit_group.add_argument("--silence-padding", type=float, metavar="SEC", help="protect this much sound per side (default 0.12)")
+    edit_group.add_argument("--trim-silence", "--remove-silence", action="store_true", help=argparse.SUPPRESS)
+    edit_group.add_argument("--silence-db", type=float, help=argparse.SUPPRESS)
+    edit_group.add_argument("--min-silence", type=float, metavar="SEC", help=argparse.SUPPRESS)
+    edit_group.add_argument("--silence-padding", type=float, metavar="SEC", help=argparse.SUPPRESS)
     edit_group.add_argument("--voice-clean", action=argparse.BooleanOptionalAction,
-                            help="filter voice and level to -16 LUFS. Also supports WAV, M4A, MP3 or FLAC output")
+                            help=argparse.SUPPRESS)
     timing = edit_group.add_mutually_exclusive_group()
     edit_group.add_argument("--fps", help='output frame rate, e.g. 24, 30000/1001, or source to keep the input rate')
-    timing.add_argument("--speed", metavar="N", type=float, help="playback rate, 0.1 to 10")
+    timing.add_argument("--speed", metavar="N", type=float, help="playback rate, 0.1 to 100")
     timing.add_argument("--retime-to", metavar="SEC", type=float, help="fit total duration to nearest frame")
     edit_group.add_argument("--direction", **_option("direction"), help="play selected shots backwards or forward then back once")
-    edit_group.add_argument("--mute", action="store_true", help="video without an audio track")
+    edit_group.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
     edit_group.add_argument("--music-bed", **_option("music_bed"), help="continuous source music under cuts")
     edit_group.add_argument("--flatten", action="store_true", help="discard tracks on purpose. Omit for compression or resizing")
 
@@ -131,10 +131,10 @@ def _edit_commands(sub):
     project.add_argument("--rules", metavar="JSON", help="v1 safeguards for --base, also YAML file")
 
     picture = make.add_argument_group("Picture and text")
-    picture.add_argument("--stabilize", action=argparse.BooleanOptionalAction, help="reduce handheld shake on moving clips")
+    picture.add_argument("--stabilize", action=argparse.BooleanOptionalAction, help=argparse.SUPPRESS)
     colour = picture.add_mutually_exclusive_group()
-    colour.add_argument("--lut", metavar="FILE.cube", help="apply a local colour table to footage")
-    colour.add_argument("--look", metavar="JSON", help="brightness, contrast, saturation, gamma or lut")
+    colour.add_argument("--lut", metavar="FILE.cube", help=argparse.SUPPRESS)
+    colour.add_argument("--look", metavar="JSON", help=argparse.SUPPRESS)
     picture.add_argument("--region", metavar="JSON", help="crop [left,top,width,height] in fractions or active for black bars")
     picture.add_argument("--size", metavar="SIZE", help="WxH, source, 9:16, 16:9, 4:5 or 1:1")
     picture.add_argument("--fit", **_option("fit"), help="auto extends plain edges or softens the background")
@@ -148,7 +148,7 @@ def _edit_commands(sub):
     picture.add_argument("--subtitles", metavar="JSON", help="list of {start,end,text} in output seconds")
 
     output = make.add_argument_group("Delivery")
-    output.add_argument("--codec", **_option("codec"), help="H.264, HEVC or copy the picture for a whole-file sound edit")
+    output.add_argument("--codec", **_option("codec"), help="H.264, HEVC or copy the original picture, whole or one range cut at keyframes")
     output.add_argument("--max-bytes", metavar="N", type=int, help="compress with --video FILE --max-bytes N alone. Keep size, rate and available tracks")
     output.add_argument("--max-duration", metavar="SEC", type=float, help="duration limit, never speeds up")
     output.add_argument("--loudness", type=lambda s: False if s.lower() in ("false", "off") else float(s),
@@ -159,7 +159,8 @@ def _edit_commands(sub):
     output.add_argument("--dry-run", action="store_true", help="plan without exporting a movie")
     _preview_times(output)
     output.add_argument("--check", **_option("check"), default="auto",
-                        help="auto decodes streams, reads written cues and adds full checks for speech edits and mixes")
+                        help="auto decodes streams, reads written cues and finds clipping and long silences. "
+                             "Full also transcribes and reads the whole movie")
     for cmd in (prep, output, versions):
         cmd.add_argument("--progress", action=argparse.BooleanOptionalAction, default=None,
                          help="show incremental progress on stderr (default on in terminals)")

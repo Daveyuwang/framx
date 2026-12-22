@@ -47,6 +47,8 @@ def validate(raw, duration):
     result = []
     for i, word in enumerate(raw):
         label = f"caption_words[{i}]"
+        if isinstance(word, dict):  # subtitles spell the same three fields out
+            word = {key: word.get(key, word.get(long)) for key, long in (("w", "text"), ("s", "start"), ("e", "end"))}
         if not isinstance(word, dict) or not isinstance(word.get("w"), str) or not word["w"].strip():
             raise ValueError(f"{label} needs text in w and times s and e in seconds.")
         start = num(word.get("s"), label + ".s", 0)

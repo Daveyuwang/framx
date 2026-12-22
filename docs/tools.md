@@ -10,7 +10,7 @@
 framx edit-video cut.mp4 --video talk.mp4 --cuts '[[0,3.36]]' --json
 ```
 
-Add `--captions` to transcribe and caption the selection. Use `--max-duration` for seconds or [`--max-bytes`](agent-workflow.md#fit-a-file-limit) for the size of the movie. Use `--check full` for local editorial checks. With `--dry-run`, framx plans the edit. Add `--at 0 --at 2.5 --sheet preview.jpg` to see two proposed frames without exporting. Use `--preview-times '[0,2.5]'` or MCP `preview_times=[0,2.5]` for the same selection. Use up to six times within the edit. Omit `--dry-run` for frames from the actual export. Shot sizing accepts `cover` for `crop` and `contain` for `pad`. Set `--loudness false` to keep the level, or give a target between −40 and −5 LUFS. Use [sentence numbers](agent-workflow.md#choose-a-specific-take) for repeated lines, [word numbers](agent-workflow.md#cut-out-a-take-or-a-word) with `--remove` to cut out one occurrence, [motion titles](timelines.md#motion-titles) for an original opening, or [draft frames](agent-workflow.md#deliver-several-sizes) to choose framing before export. For more control over selection, use the individual steps below.
+Add `--captions` to transcribe and caption the selection. Use `--max-duration` for seconds or [`--max-bytes`](agent-workflow.md#fit-a-file-limit) for the size of the movie. Use `--check full` for a slower local review of speech, captions and framing. With `--dry-run`, framx plans the edit. Add `--at 0 --at 2.5 --sheet preview.jpg` to see two proposed frames without exporting. Use `--preview-times '[0,2.5]'` or MCP `preview_times=[0,2.5]` for the same selection. Use up to six times within the edit. Omit `--dry-run` for frames from the actual export. Shot sizing accepts `cover` for `crop` and `contain` for `pad`. Set `--loudness false` to keep the level, or give a target between −40 and −5 LUFS. Use [sentence numbers](agent-workflow.md#choose-a-specific-take) for repeated lines, [word numbers](agent-workflow.md#cut-out-a-take-or-a-word) with `--remove` to cut out one occurrence, [motion titles](timelines.md#motion-titles) for an original opening, or [draft frames](agent-workflow.md#deliver-several-sizes) to choose framing before export. For more control over selection, use the individual steps below.
 
 ### Revise without rebuilding the timeline
 
@@ -22,7 +22,7 @@ framx edit-video revised.mp4 --video intro.mp4 --replace-text 'Day one' 'Day two
 framx edit-video music.mp4 --video revised.mp4 --audio '{"source":"/absolute/path/song.wav","under":18,"fade_out":1}'
 ```
 
-Use `--overlays` to add pictures or video. A layer can fade in and out independently with `"fade":[0.3,0.5]`. For original H.264 picture packets use `--codec copy` with an unchanged, constant-rate MP4 and a sound change. The call stops if it cannot preserve them. `--codec hevc` saves an H.265 version. Use `--codec h264` for wider playback support.
+Use `--overlays` to add pictures or video. A layer can fade in and out independently with `"fade":[0.3,0.5]`. To keep the original H.264 picture packets of a constant-rate MP4, add `--codec copy` to a sound change or to a trim that leaves one range, such as `--cuts '[[2,8]]'`. A range has to start on a keyframe. If yours does not, the call stops and names the nearest times that work. `--codec hevc` saves an H.265 version. Use `--codec h264` for wider playback support.
 
 ## Cut a recording from the terminal
 
@@ -203,7 +203,7 @@ Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference 
 
 ## Choose a tool
 
-Pass a saved MP4 as `video` with a fresh `output` to save an editable copy. Append image, video and music layers with `--overlays` and `--audio`. A layer can have independent fade times, such as `"fade":[0.4,0]`. `--codec hevc` selects H.265. For a whole-file sound edit, `--codec copy` requires the picture to stay unchanged. Unsupported inputs fail before publication. [Edit arguments and recipes](../src/framx/skills/framx/references/edits.md)
+Pass a saved MP4 as `video` with a fresh `output` to save an editable copy. Append image, video and music layers with `--overlays` and `--audio`. A layer can have independent fade times, such as `"fade":[0.4,0]`. `--codec hevc` selects H.265. `--codec copy` keeps the original picture packets for a sound edit or a trim to one range. Unsupported inputs fail before publication. [Edit arguments and recipes](../src/framx/skills/framx/references/edits.md)
 
 Chat clients initially see `prepare_edit`, `edit_video`, `deliver_versions`, `diff_video`, `check_video`, `frames`, `review` and `app`. For project interchange or a preference, request `export` or `remember` by name. A configured generator adds `generate`. The review card has a private action. Additional tools remain callable by name through MCP `tools/call`. To list them at startup, set `FRAMX_MCP_FULL=1` in the server environment and reconnect. `FRAMX_DISABLED_TOOLS` blocks registration and execution in either mode. The editor's private agent sessions use the extended catalog for in-place renders and review history.
 

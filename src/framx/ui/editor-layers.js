@@ -214,7 +214,7 @@ export function createLayers(context, studio) {
     const d = draft(), st = server.clip;
     const look = captionStyle(st,d,shapeOf(st,d));
     return h("div",{class:"layer-fields"},
-      fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,98,(n,v)=>restyle(n.set,{position:v})),
+      fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,100,(n,v)=>restyle(n.set,{position:v})),
       fraction(tx("ui.size"),tx("layers.subtitleSize"),d.set.caption_style?.size ?? 1,50,200,(n,v)=>restyle(n.set,{size:v})));
   }
 

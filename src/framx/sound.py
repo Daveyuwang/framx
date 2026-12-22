@@ -313,8 +313,8 @@ def plays(n: dict) -> dict:
     return out
 
 
-def original_aac(n, *, cancel=None):
-    """A whole, unaltered AAC run may span several shots with different framing."""
+def original_aac(n, *, cancel=None, part=False):
+    """A whole, unaltered AAC run may span several shots with different framing. With part, a trim counts too."""
     if (n.get("voice_clean") or n["loudness"] is not None or n["fade_in"] or n["fade_out"] or n["audio"]
             or len(timeline.sound_runs(n)) != 1
             or any(c.get("j_cut") or c.get("l_cut") or c.get("link") for c in n["video"])
@@ -322,7 +322,7 @@ def original_aac(n, *, cancel=None):
             or any(o["kind"] == "waveform" or (o["kind"] == "media" and not o["mute"]) for o in n["overlays"])):
         return None
     clip = n["video"][0]
-    if (clip["kind"] != "clip" or clip["mute"] or clip["gain"] or clip["in"] or clip["speed"] != 1
+    if (clip["kind"] != "clip" or clip["mute"] or clip["gain"] or (clip["in"] and not part) or clip["speed"] != 1
             or clip["reverse"]):
         return None
     from .media import probe
@@ -330,15 +330,21 @@ def original_aac(n, *, cancel=None):
     if src.suffix.lower() not in (".mp4", ".m4v", ".mov"):
         return None
     info = probe(src, cancel=cancel)
-    if n["video"][-1]["out"] != info["duration"] or ", aac " not in info["format"]:
+    whole = not clip["in"] and n["video"][-1]["out"] == info["duration"]
+    if not (whole or part) or ", aac " not in info["format"]:
         return None
-    # Measure the actual signal and keep the editor's waveform. Do not substitute
-    # a mix with fades at the boundaries for a stream that will be copied.
-    samples = decode(src, cancel=cancel)
+    return copied(src, None if whole else clip["in"], n["duration"], cancel=cancel)
+
+
+def copied(src, start, seconds, *, cancel=None):
+    """Describe sound whose packets stay as they are. start is None for a whole file.
+    Measure the actual signal and keep the editor's waveform. Do not substitute
+    a mix with fades at the boundaries for a stream that will be copied."""
+    samples = decode(src, cancel=cancel) if start is None else decode(src, start, seconds, cancel=cancel)
     loud, peak = measure(samples, cancel=cancel)
-    wave = envelope(samples, 0, round(n["duration"] * RATE))
-    return src, {"source_packets": True, "ducked": 0., "voices": None, "tracks": [], "target": None, "change": 0.,
-                 "loudness": loud, "peak": peak, "held_back": 0., "limited": 0.,
+    wave = envelope(samples, 0, round(seconds * RATE))
+    return src, {**({"source_packets": True} if start is None else {}), "ducked": 0., "voices": None, "tracks": [],
+                 "target": None, "change": 0., "loudness": loud, "peak": peak, "held_back": 0., "limited": 0.,
                  "waves": {"clips": [int(v) for v in (wave * 255).clip(0, 255)], "audio": []}}
 
 

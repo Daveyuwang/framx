@@ -327,16 +327,17 @@ class TestVersions(IsolatedTestCase):
                             subtitles=[{"text":"Quiet", "start":.1, "end":1.3}])
         self.assertEqual(len(headless.prepare_edit(titled)["timeline"]["video"]), 2)
         proof = {"scope":"subtitles", "frames":[20], "read":1, "notice":"Read one cue."}
-        problem = {"scope":"full", "findings":[{"title":"Clipped subtitle", "detail":"Last word."}]}
-        with mock.patch("framx.capcheck.verify_written", side_effect=[proof, None]) as read, \
-                mock.patch("framx.delivery._full_check", return_value=problem) as full:
+        problem = {"scope":"subtitles", "read":0, "notice":"Read no cue.",
+                   "findings":[{"title":"Check this subtitle", "detail":"Last word.", "kind":"caption_unread"}]}
+        with mock.patch("framx.capcheck.verify_written", side_effect=[proof, problem]) as read, \
+                mock.patch("framx.delivery._full_check", side_effect=AssertionError("The full check started by itself.")):
             result = versions.deliver_versions(titled, self.dir, ["360x640", "480x480"], sidecars="none")
         self.assertEqual(result["status"], "needs_review", result)
         self.assertEqual([str(c.args[0]) for c in read.call_args_list], [v["output"] for v in result["versions"]])
         self.assertEqual(result["versions"][0]["check"], proof)
         self.assertEqual(result["versions"][1]["check"], problem)
-        self.assertEqual(str(full.call_args.args[0]), result["versions"][1]["output"])
-        self.assertIn("Read one cue.", versions.summary(result))
+        for said in ("Read one cue.", "Read no cue.", "Check this subtitle  Last word."):
+            self.assertIn(said, versions.summary(result))
 
     def test_cli_json_even_on_a_stale_master(self):
         args = [sys.executable, "-m", "framx", "deliver-versions", str(self.out), str(self.dir),

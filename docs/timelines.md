@@ -28,7 +28,7 @@ The dry run reports the title at 0.00–2.00 seconds. The second command writes 
 
 ## Motion titles
 
-Give a title a `motion` design for a silent opening, chapter card or end frame. This example needs no source file. Save it as `opening.json` and run `framx edit-video opening.mp4 --timeline opening.json --check full --json`.
+Give a title a `motion` design for a silent opening, chapter card or end frame. This example needs no source file. Save it as `opening.json` and run `framx edit-video opening.mp4 --timeline opening.json --json`.
 
 ```json
 {
@@ -85,7 +85,7 @@ Replace the paths with your own files and index the spoken source for captions. 
 
 | Field | Behavior |
 | --- | --- |
-| `source`, `in`, `out` | Trim a source clip. Use `speed` (0.1 to 10), `reverse`, `gain` or `mute` on the clip. |
+| `source`, `in`, `out` | Trim a source clip. Use `speed` (0.1 to 100), `reverse`, `gain` or `mute` on the clip. |
 | `at`, `duration` | Hold the source frame at `at`. A still uses `image` and `duration`. A card uses `title` or `color` and `duration`. |
 | `transition` | Apply a transition from the preceding clip with a type and a duration in seconds. |
 | `fit`, `background` | Crop to fill, pad to show the whole frame, or add a blurred fill. A padded or widened picture can sit on a color, still image or blurred background. |

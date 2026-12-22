@@ -88,6 +88,14 @@ def _ranges(n, cuts, remove, order, trim):
     return picked, []
 
 
+def one_range(n, *, cuts=None, remove=None, order=None, trim=None, speed=None, retime_to=None, max_pause=None, **_):
+    """The first frame of a plain trim, when a single range of the delivered movie is all that is left of it."""
+    if any(x is not None for x in (order, speed, retime_to, max_pause)):
+        return None
+    ranges, _ = _ranges(n, cuts, remove, order, trim)
+    return round(ranges[0][0] * timeline.rate(n)) if len(ranges) == 1 else None
+
+
 def can_recut(n, req, *, trim_track=False):
     # A fixed, muted insert has its own picture clock, but can't change the mix.
     # A path, dissolve or loop would need new handles at each cut.
@@ -118,8 +126,9 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
     if max_pause is not None:
         ranges = tighten(words, ranges, max_pause)
     factor = math.fsum(b-a for a, b in ranges) / retime_to if retime_to is not None else (speed if speed is not None else 1.)
-    if not math.isfinite(factor) or not .1 <= factor <= 10:
-        raise ValueError("Choose speed from 0.1 to 10.")
+    low, high = timeline.SPEED
+    if not math.isfinite(factor) or not low <= factor <= high:
+        raise ValueError(f"Choose speed from {low} to {high}.")
     fps = timeline.rate(n)
     frame = float(1 / fps)
     spans = timeline.times(n)

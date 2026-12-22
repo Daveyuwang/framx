@@ -128,13 +128,9 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     version = delivery.version(src, version)
     rec, mode = _master(src, version, layouts, cancel)
     if check == "auto":
-        # Each layout can move or wrap the captions differently. Check each
-        # encoded picture independently, even when its soundtrack was copied.
-        n = rec["timeline"]
-        if n.get("captions") or n.get("caption_file"):
-            check = "full"
-        else:
-            check = "subtitles" if n.get("subtitles") else "media"
+        # Each layout can move or wrap the written lines differently. Read them on each
+        # encoded picture, even when its soundtrack was copied.
+        check = "subtitles" if rec["timeline"].get("subtitles") else "media"
 
     if preview_times is not None:
         framing.check_times(preview_times, rec["timeline"], len(sizes))
@@ -268,10 +264,11 @@ def summary(result, *, mcp=False):
             lines.append(delivery.chat_link(r["srt"]) if mcp else r["srt"])
         if evidence := delivery.continuity_text(r):
             lines.append(evidence)
-        if r.get("check", {}).get("scope") == "subtitles":
+        if r.get("check", {}).get("scope") in ("subtitles", "sound"):
             lines.append(r["check"]["notice"])
         for finding in r.get("check", {}).get("findings") or []:
-            lines.append(f"  {finding.get('title', 'Review')}  {finding.get('detail', '')}")
+            if finding.get("detail") not in r["notes"]:
+                lines.append(f"  {finding.get('title', 'Review')}  {finding.get('detail', '')}")
         for rule in r.get("mix_rules", []):
             if rule["state"] != "pass":
                 lines.append(rule["reason"])

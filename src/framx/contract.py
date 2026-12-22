@@ -16,6 +16,8 @@ CORE = frozenset({"prepare_edit", "edit_video", "deliver_versions", "diff_video"
 # Keep the shared contract for export and memory, even when an agent only looks them up on demand.
 CHAT = CORE - {"export", "remember"}
 OPTIONAL = frozenset({"generate", "video_prompts", "self_review"})
+# Accepted by name, but not in the definitions every agent session loads. Agents edit as well or better without them.
+UNLISTED = {"edit_video": frozenset({"remove_silence", "stabilize", "look", "voice_clean"})}
 COMMANDS = {"index_video": "index", "check_video": "check", "plan_cuts": "plan", "diff_video": "diff"}
 
 
@@ -38,6 +40,10 @@ def argument_error(name, unknown, fields):
         "text": 'Add a label with add_text={"text":"Title","end":2}.',
         "path": "Use video for the source and output for the new file.",
     }.get(key) if name == "edit_video" else None
+    if not advice and "timeline" in fields:
+        from .timeline import EDIT_FIELDS
+        if key in EDIT_FIELDS:
+            advice = f"Put {key} inside timeline."
     hint = advice or suggestion(key, fields) or f"See framx tools {name}."
     return f"{name} has no argument {', '.join(unknown)}. {hint} No work started."
 

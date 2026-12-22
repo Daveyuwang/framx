@@ -130,7 +130,7 @@ class TestHeadless(IsolatedTestCase):
         self.assertAlmostEqual(style["size"], .5625, delta=.00051)
         self.assertEqual(headless.prepare_edit(lower, mode="timeline")["timeline"]["caption_style"]["position"], .75)
 
-    def test_written_cues_are_checked_on_screen_and_any_miss_promotes_to_full(self):
+    def test_written_cues_are_checked_on_screen_and_a_miss_names_its_frame(self):
         cues = [{"start": .2, "end": 1.2, "text": "Rain"}, {"start": 1.5, "end": 2.5, "text": "Sun"}]
         checked = {"scope":"full", "findings":[{"detail":"mistake"}]}
         with mock.patch("framx.delivery._full_check", return_value=checked) as full, \
@@ -153,14 +153,40 @@ class TestHeadless(IsolatedTestCase):
             full.assert_not_called()
             read.side_effect = None
             read.return_value = [[], []]
-            retry = headless.edit_video(self.root / "Retry.mp4", video=self.video, subtitles=cues)
-            self.assertEqual(retry["status"], "needs_review")
-            self.assertEqual(retry["check"], checked)
-            full.assert_called_once()
+            hidden = headless.edit_video(self.root / "Hidden.mp4", video=self.video, subtitles=cues)
+            self.assertEqual((hidden["status"], hidden["check"]["scope"], hidden["check"]["read"]), ("needs_review", "subtitles", 0))
+            self.assertEqual([(x["at"], x["end"]) for x in hidden["check"]["findings"]], [(.2, 1.2), (1.5, 2.5)])
+            self.assertIn("could not read the written line at 0.2–1.2 s. Look at the frame at 0.67 s", headless.summary(hidden))
+            self.assertIn("matched 0 of 2 written cues", headless.summary(hidden))
+            # A reader that fails is named. It never starts the full check either.
+            read.side_effect = RuntimeError("Apple Vision could not start.")
+            failed = headless.edit_video(self.root / "Failed.mp4", video=self.video, subtitles=cues)
+            self.assertEqual((failed["status"], failed["check"]["scope"]), ("decoded", "media"))
+            self.assertIn("Apple Vision could not start.", headless.summary(failed))
+            full.assert_not_called()
             read.reset_mock()
-            headless.edit_video(self.root / "Full.mp4", video=self.video, subtitles=cues, check="full")
-            self.assertEqual(full.call_count, 2)
+            asked = headless.edit_video(self.root / "Full.mp4", video=self.video, subtitles=cues, check="full")
+            self.assertEqual(asked["check"], checked)
+            full.assert_called_once()
             read.assert_not_called()
+
+    def test_the_default_check_stays_light_for_speech_mixes_and_camera_moves(self):
+        make_index(self.video, sample_words())
+        music = make_video(self.media_dir / "music.mp4", tone_hz=880)
+        face = [{"faces": [[.35, .3, .1, .15]], "people": []}]
+        move = {"source": str(self.video), "in": 0, "out": 2, "camera": {"from": [.4, .6, 1.2], "to": [.65, .4, 2], "land": 1.6}}
+        edits = {"quote": dict(quotes=["Hello world"]), "captions": dict(cuts=[[0, 1]], captions=True), "pauses": dict(max_pause=.3),
+                 "music": dict(audio={"source": str(music), "gain": -20}), "camera": dict(timeline={"video": [move]})}
+        with mock.patch("framx.delivery._full_check", side_effect=AssertionError("The full check started by itself.")), \
+                mock.patch("framx.follow.subjects", return_value=face):
+            for name, args in edits.items():
+                with self.subTest(name):
+                    r = headless.edit_video(self.root / f"{name}.mp4", **({} if "timeline" in args else {"video": self.video}), **args)
+                    self.assertEqual(r["check"]["scope"], "sound")
+                    self.assertIn("Speech, text and composition unchecked", headless.summary(r))
+        self.assertEqual(r["status"], "needs_review")
+        self.assertEqual({x["kind"] for x in r["check"]["findings"]}, {"subject_cut"})
+        self.assertIn("the subject is cut by the frame's left edge where it lands", headless.summary(r))
 
     def test_cut_out_times_unions_overlaps_and_reports_the_actual_join_without_transcription(self):
         with mock.patch("framx.index.build", side_effect=AssertionError):
@@ -320,7 +346,7 @@ class TestHeadless(IsolatedTestCase):
         self.assertEqual([v["speed"] for v in headless.prepare_edit(self.out)["timeline"]["video"]], [.75, .75])
         out = self.root / "fast.mp4"
         self.assertEqual(headless.edit_video(out, **args, speed=1.5, dry_run=True)["duration"], 1)
-        for bad in [dict(speed=0), dict(speed=11), dict(retime_to=2, speed=2), dict(retime_to=0),
+        for bad in [dict(speed=0), dict(speed=101), dict(retime_to=2, speed=2), dict(retime_to=0),
                     dict(max_duration=-1), dict(max_duration=float("nan")), dict(retime_to=.001)]:
             with self.assertRaises(ValueError):
                 headless.edit_video(out, **args, **bad)
@@ -364,7 +390,7 @@ class TestHeadless(IsolatedTestCase):
         with mock.patch("framx.capcheck.check_video", return_value={
                 "version": "checked", "notice": "No second listen", "accepted": [], "measurements": [],
                 "findings": [{"kind": "wrong", "title": "Check this", "detail": "Read this", "at": 0.1, "end": 0.2}]}) as check:
-            r = headless.edit_video(self.out, video=self.video, quotes=["BUILD", "Hello, world!"], version=info["version"])
+            r = headless.edit_video(self.out, video=self.video, quotes=["BUILD", "Hello, world!"], version=info["version"], check="full")
         self.assertFalse(check.call_args.kwargs["use_cloud"])
         self.assertEqual(check.call_args.kwargs["expected_version"], r["version"])
         self.assertEqual(r["status"], "needs_review")
@@ -924,6 +950,37 @@ class TestHeadless(IsolatedTestCase):
                 headless.edit_video(self.out, video=self.video, loudness=value)
         with self.assertRaisesRegex(ValueError, "mute"):
             headless.edit_video(self.out, video=self.video, mute=True, loudness=-16)
+
+    def test_loudness_false_keeps_the_level_of_a_saved_edit(self):
+        quiet = dict(sidecars="none", check="media")
+        cue = {"subtitles": [{"start": 0, "end": 1, "text": "Hallo"}], "loudness": False}
+        whole = {"video": [{"source": str(self.video), "in": 0, "out": 2.5}], "size": "320x180"}
+        for name, make, target in (("explicit", {"video": self.video, "cuts": [[0, 2.5]], "loudness": -23}, -23),
+                                   ("default", {"timeline": whole}, -14)):
+            with self.subTest(name):
+                base = self.root / f"{name}.mp4"
+                headless.edit_video(base, **make, **quiet)
+                r = headless.edit_video(self.root / f"{name} subtitled.mp4", video=base, **cue, **quiet)
+                self.assertEqual(r["audio"]["target"], target)
+                self.assertTrue(r["same_audio_packets"])
+                self.assertIn(f"Kept the saved {target} LUFS target", headless.summary(r))
+        saved = headless.prepare_edit(base)
+        self.assertNotIn("loudness", saved["timeline"])  # still the default, not a target written down for it
+        # The routes that do ask for the recorded level.
+        recorded = headless.edit_video(self.root / "recorded.mp4", base=base, version=saved["version"],
+                                       timeline={**saved["timeline"], "loudness": False}, **quiet)
+        patched = headless.edit_video(self.root / "patched.mp4", base=self.root / "explicit.mp4", replace={"/loudness": False},
+                                      version=headless.prepare_edit(self.root / "explicit.mp4")["version"], **quiet)
+        dubbed = headless.edit_video(self.root / "dubbed.mp4", video=base, loudness=False, **quiet,
+                                     audio={"source": str(self.video), "role": "voice", "replace": True})
+        for r in (recorded, patched, dubbed):
+            self.assertIsNone(r["audio"]["target"])
+            self.assertNotIn("Kept the saved", headless.summary(r))
+        silent = headless.edit_video(self.root / "silent.mp4", video=base, mute=True, loudness=False, **quiet)
+        self.assertNotIn("Kept the saved", headless.summary(silent))
+        # Cleaning the voice aims for -16 by itself. false holds it to the saved level.
+        cleaned = headless.edit_video(self.root / "cleaned.mp4", video=base, voice_clean=True, loudness=False, **quiet)
+        self.assertEqual(cleaned["audio"]["target"], -14)
 
     def test_common_fit_names_translate_only_shot_framing(self):
         from framx import framing, timeline

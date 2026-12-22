@@ -186,9 +186,11 @@ def _command(*args):
     return " ".join([*prefix, shlex.join(["framx", *map(str, args)])])
 
 
-def _audio_hash(path, cancel):
+def _audio_hash(path, cancel, span=None):
     """Hash encoded packets independently of container layout. The decoded comparison checks timing."""
-    cmd = [media.ffmpeg(), "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c", "copy",
+    start, seconds = span or (0, None)
+    cmd = [media.ffmpeg(), "-nostdin", "-v", "error", *(["-ss", f"{start:.6f}"] if start else []), "-i", str(path),
+           "-map", "0:a:0", "-c", "copy", *(["-t", f"{seconds:.6f}"] if seconds else []),
            "-f", "hash", "-hash", "sha256", "-"]
     r = media.capture(cmd, text=True, cancel=cancel)
     digest = re.fullmatch(r"SHA256=([a-fA-F0-9]{64})", r.stdout.strip())
@@ -196,10 +198,11 @@ def _audio_hash(path, cancel):
         return digest[1]
 
 
-def _continuity(base, movie, audio, subtitles, cancel):
+def _continuity(base, movie, audio, subtitles, cancel, span=None):
+    """Compare encoded sound with the base, or with the range of it that a trim copied."""
     evidence = {}
     if audio:
-        a, b = _audio_hash(base, cancel), _audio_hash(movie, cancel)
+        a, b = _audio_hash(base, cancel, span), _audio_hash(movie, cancel)
         if a and b:
             evidence["same_audio_packets"] = a == b
             if a == b:
@@ -239,7 +242,7 @@ def _full_check(out, version, report, cancel):
 
 
 def render_edit(request, out, *, previous=None, rules=None, check="media", dry_run=False, max_duration=None, max_bytes=None,
-                guard=lambda: None, sidecars="all", source_mix=None, require_subtitles=False, on_plan=None,
+                guard=lambda: None, sidecars="all", source_mix=None, excerpt=None, require_subtitles=False, on_plan=None,
                 report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None):
     out = destination(out)
     check_sidecars(sidecars)
@@ -253,7 +256,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         record = Path(folder) / "render.json"
         r = render.render_timeline(request, movie, dry_run=dry_run, private_record=record, reuse_from=previous, by=by, source_mix=source_mix,
                                    use_defaults=previous is None and by == "agent", max_duration=max_duration, file_limit=limit,
-                                   require_subtitles=require_subtitles, on_plan=on_plan,
+                                   require_subtitles=require_subtitles, on_plan=on_plan, excerpt=excerpt,
                                    report=lambda f, s: report(0.65*f, s), cancel=cancel)
         n = r["timeline"]
         spans = timeline.times(n)
@@ -333,55 +336,45 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         if max_duration is not None and result["media"]["duration"] > max_duration + 1e-9:
             raise ValueError(f"The exported streams run {result['media']['duration']:.3f} s, over the "
                              f"{max_duration:g} s limit. Shorten the cut by a frame. No movie was published.")
-        if source_mix and not previous:
-            result.update(_continuity(source_mix[0], movie, result["media"]["audio"], False, cancel))
+        copied = r.get("copied_span")
+        if (source_mix or copied) and not previous:
+            original = source_mix[0] if source_mix else n["video"][0]["source"]
+            result.update(_continuity(original, movie, result["media"]["audio"], False, cancel, copied))
         if previous:
             result["comparison"] = saved_comparison.summary(diff)
             audio = diff["base"].get("audio") and diff["candidate"].get("audio")
-            result.update(_continuity(previous[0], movie, audio, r["srt"] and sidecars != "none", cancel))
+            result.update(_continuity(previous[0], movie, audio, r["srt"] and sidecars != "none", cancel, copied))
         media.check_cancel(cancel)
         guard()
         destination(out)
         result.update(_publish(movie, out, record, r, previous, diff, sidecars))
     result.update(status="decoded", check={"scope": "media", "notice": "Streams decoded. Speech and composition unchecked."})
-    if (check in ("media", "subtitles", "full") and result["media"]["audio"]
-            and not result.get("same_audio_packets")):
+    if check in ("source", "subtitles"):
+        report(.8, "Checking the encoded sound" if check == "source" else "Checking each written subtitle on the encoded picture")
+        issues = list(r.get("timeline_findings") or [])
+        try:
+            light = (capcheck.source_match(out, n, cancel) if check == "source" else
+                     capcheck.verify_written(out, result["version"], cancel)) or capcheck.sound_check(out, n, cancel)
+            if light:
+                result["check"] = light
+                issues += light.get("findings", [])
+            issues += capcheck.camera_problems(n, cancel)
+        except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            media.check_cancel(cancel)
+            result["check"]["notice"] += f" The rest of the default check could not finish. {exc}"
+        if issues:
+            result["check"]["findings"] = issues
+            result["status"] = "needs_review"
+            # Entering between bars is still worth reporting, even when the
+            # exact requested cut is verified against the song.
+            if all(item["kind"] == "music_off_bar" for item in issues):
+                result["check"]["notice"] += " Music starts or stops between bars. Keep exact timing when requested and flag the cut."
+    if result["check"]["scope"] != "source" and result["media"]["audio"] and not result.get("same_audio_packets"):
         try:
             if runs := capcheck.clip_evidence(out, n, cancel):
                 result["clip_audio"] = runs
         except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError):
             media.check_cancel(cancel)
-    if check == "source":
-        try:
-            # Entering between bars is still worth reporting, even when the
-            # exact requested cut is verified against the song.
-            issues = r.get("timeline_findings") or []
-            timing_only = issues and all(item["kind"] == "music_off_bar" for item in issues)
-            match = capcheck.source_match(out, n, cancel) if timing_only or not r["clipped"] else None
-        except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError):
-            media.check_cancel(cancel)
-            match = None
-        if match:
-            result["check"] = match
-            if issues:
-                match["findings"] = issues
-                match["notice"] += " Music starts or stops between bars. Keep exact timing when requested and flag the cut."
-        else:
-            check = "full"
-    if check == "subtitles":
-        if r["clipped"]:
-            result["check"]["notice"] = "Decoded streams. Resolve the timeline findings before checking subtitle visibility."
-        else:
-            report(.8, "Checking each written subtitle on the encoded picture")
-            try:
-                written = capcheck.verify_written(out, result["version"], cancel)
-            except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError):
-                media.check_cancel(cancel)
-                written = None
-            if written:
-                result["check"] = written
-            else:
-                check = "full"
     if check == "full":
         checked = _full_check(out, result["version"], lambda f, s: report(0.8+0.2*f, s), cancel)
         result.update(check=checked, status="needs_review" if checked.get("error") or checked.get("findings") else "ready")

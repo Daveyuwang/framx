@@ -10,7 +10,7 @@ from unittest import mock
 from mcp import Client
 
 from framx import contract, server, usage
-from tests.helpers import IsolatedTestCase
+from tests.helpers import IsolatedTestCase, make_video
 
 
 class Catalog(IsolatedTestCase):
@@ -47,6 +47,28 @@ class Catalog(IsolatedTestCase):
         core = [t for t in costs["tools"] if t["name"] not in contract.OPTIONAL]
         self.assertTrue(8 <= len(core) <= 12)
         self.assertLessEqual(costs["total"]["chars"], 18_000)
+
+    def test_unlisted_controls_leave_the_definitions_but_answer_by_name(self):
+        from framx import skill
+        hidden = contract.UNLISTED["edit_video"]
+        clip = make_video(self.media_dir / "talk.mp4", size="320x180")
+
+        async def run():
+            async with Client(server.mcp) as client:
+                shown = next(t for t in (await client.list_tools()).tools if t.name == "edit_video")
+                self.assertFalse(hidden & shown.input_schema["properties"].keys())
+                reply = await client.call_tool("edit_video", {
+                    "video": str(clip), "output": str(self.root / "a.mp4"), "dry_run": True, "pictures": False,
+                    "stabilize": True, "look": {"contrast": 1.1}, "voice_clean": True})
+                self.assertFalse(reply.is_error, reply.content[0].text)
+        asyncio.run(run())
+        read = [json.dumps(server.mcp.describe(name)) for name in ("edit_video", "render")]
+        read += [self.run_cli("edit-video", "--help", check=True).stdout, *skill.installation().values()]
+        for text in read:
+            self.assertNotRegex(text, r"remove_silence|trim-silence|voice[_-]clean|stabiliz|--lut|film\.cube")
+        planned = self.run_cli("edit-video", str(self.root / "b.mp4"), "--video", str(clip), "--stabilize", "--voice-clean",
+                               "--look", '{"contrast":1.1}', "--dry-run")
+        self.assertEqual(planned.returncode, 0, planned.stderr)
 
     def test_cli_and_mcp_share_lookup_errors_and_raw_input(self):
         item = json.loads(self.run_cli("tools", "edit_video", check=True).stdout)

@@ -57,7 +57,7 @@ For animated lettering, use `\n` inside a title string to force a line break wit
 
 ## Cut a recording
 
-A timed trim needs no transcript or model. For a shot with muted cutaways, a split screen or an edit with one continuous soundtrack and muted picture sources, the automatic check can match the delivered stereo sound to the expected source times in half-second windows. For fades on a continuous soundtrack, it applies the requested fade to the reference and checks both edges of the export. It reports the weakest correlation and the median level change, and checks clipping and long silences. Uncertain matches fall back to the full review. Check the pictures separately. For an insert, `inserts` lists the source in-point, mute state and output frame interval, and the sheet samples both sides of the cut. If an index already exists, framx can still warn when an exact time cuts through a word. To get an idea of the edit before encoding, add `--dry-run`. Indexes can be cached, but the plan writes no movie, captions, word map or render history.
+A timed trim needs no transcript or model. For a shot with muted cutaways, a split screen or an edit with one continuous soundtrack and muted picture sources, the automatic check can match the delivered stereo sound to the expected source times in half-second windows. For fades on a continuous soundtrack, it applies the requested fade to the reference and checks both edges of the export. It reports the weakest correlation and the median level change, and checks clipping and long silences. If the match is uncertain, the result says so. Listen to that export. Check the pictures separately. For an insert, `inserts` lists the source in-point, mute state and output frame interval, and the sheet samples both sides of the cut. If an index already exists, framx can still warn when an exact time cuts through a word. To get an idea of the edit before encoding, add `--dry-run`. Indexes can be cached, but the plan writes no movie, captions, word map or render history.
 
 ```sh
 framx edit-video trim.mp4 --video talk.mp4 --cuts '[[0,3.36]]' --json
@@ -70,18 +70,18 @@ framx edit-video interview-cut.mp4 --video interview.mp4 --trim-silence --voice-
 framx edit-video talk.wav --video microphone.m4a --trim-silence --silence-db -42 --min-silence 0.8 --silence-padding 0.16
 ```
 
-The MCP equivalents are `remove_silence=true` or `remove_silence={"threshold_db":-38,"min_silence":0.6,"padding":0.12}` and `voice_clean=true`. Silence detection reads the first audio stream. Every channel must stay below the threshold for the minimum interval. It leaves padding on audible edges, rounding outwards to keep whole picture frames. Review the cut list with `--dry-run --json` and listen at each join. Continuous music can mask pauses. Keep a lower threshold for soft speech. For a word-based edit, use `max_pause` instead.
+The MCP equivalents are `remove_silence=true` or `remove_silence={"threshold_db":-38,"min_silence":0.6,"padding":0.12}` and `voice_clean=true`. Tool definitions leave out these two, `stabilize` and `look`, so name them when you ask an agent. Silence detection reads the first audio stream. Every channel must stay below the threshold for the minimum interval. It leaves padding on audible edges, rounding outwards to keep whole picture frames. Review the cut list with `--dry-run --json` and listen at each join. Continuous music can mask pauses. Keep a lower threshold for soft speech. For a word-based edit, use `max_pause` instead.
 
 For sound-only output, choose WAV, FLAC, M4A or MP3. These deliver a stereo 48 kHz mix and report the source ranges as JSON. Only movie exports reopen with live tracks in Studio.
 
-A direct cut from one recording keeps its level. It skips loudness normalization. When mixing a cut, framx applies short ramps at the edges and lowers peaks if needed. Read `audio.change` for the gain in dB. A whole, unchanged AAC track in a compatible container can be copied, even when adding a title or reframing the picture. Check `same_audio_packets` for a confirmed match. Use `--loudness` for a target. Append an independent layer with `--audio '{"source":"/work/score.wav","role":"music","fade_out":1}'`. On a saved edit this adds to the existing tracks. To replace the mix, send a single object like `--audio '{"source":"/work/story.wav","role":"voice","replace":true}'`. Keep `--mute` for a silent delivery. The replacement silences the old picture sources and removes the other audio layers from the new edit. The previous file stays intact. If the mix drives captions or a waveform, specify the full timeline. With an unchanged picture from a whole constant-rate H.264 MP4, `--codec copy` requires the original encoded frames and their presentation times. Check `same_video_packets`. Choose `--codec hevc` to deliver HEVC or `--codec h264` for wider compatibility. A new timeline normalizes by default. Set `"loudness":false` to preserve original levels under a picture insert or motion graphic.
+A direct cut from one recording keeps its level. It skips loudness normalization. When mixing a cut, framx applies short ramps at the edges and lowers peaks if needed. Read `audio.change` for the gain in dB. A whole, unchanged AAC track in a compatible container can be copied, even when adding a title or reframing the picture. Check `same_audio_packets` for a confirmed match. Use `--loudness` for a target. `--loudness false` keeps the level, including the target of a saved edit. Append an independent layer with `--audio '{"source":"/work/score.wav","role":"music","fade_out":1}'`. On a saved edit this adds to the existing tracks. To replace the mix, add `--mute` or put `"replace":true` in the object, like `--audio '{"source":"/work/story.wav","role":"voice","replace":true}'`. `--mute` alone gives a silent delivery. The replacement silences the old picture sources and removes the other audio layers from the new edit. The previous file stays intact. If the mix drives captions or a waveform, specify the full timeline. On a constant-rate H.264 MP4, `--codec copy` keeps the original encoded frames for a sound change or a trim to one range. Check `same_video_packets`. Choose `--codec hevc` to deliver HEVC or `--codec h264` for wider compatibility. A new timeline normalizes by default. Set `"loudness":false` to preserve original levels under a picture insert or motion graphic.
 
 For speech, find the setup and the consequence together. These times are from the [sample talk](../.claude/skills/verify-framx/features/headless.md). Read the times from your own recording.
 
 ```sh
 framx prepare-edit talk.mp4 --query meetings --json
 framx edit-video rule.mp4 --video talk.mp4 --cuts '[[6.84,19.11]]' \
-  --max-duration 15 --captions --sheet rule.jpg --listen rule.wav --check full --json
+  --max-duration 15 --captions --sheet rule.jpg --listen rule.wav --json
 ```
 
 - Use `--quote 'the exact words'` in place of `--cuts`. Repeat the flag in playback order. If a line repeats, choose the sentence numbers below or give explicit times. Check any uncertain words against the audio. Correct spellings at the source with `fix-words`.
@@ -122,7 +122,7 @@ framx prepare-edit talk.mp4 --query meetings --json > passages.json
 VERSION=$(python3 -c 'import json; print(json.load(open("passages.json"))["version"])')
 python3 -c 'import json; print(json.dumps({"transcript": json.load(open("passages.json"))["transcript"], "sentences": [4,5,6,7,8]}))' > pick.json
 framx edit-video take.mp4 --video talk.mp4 --version "$VERSION" \
-  --selection pick.json --max-duration 15 --check full --json
+  --selection pick.json --max-duration 15 --json
 ```
 
 If a word correction, re-index or changed file invalidates a selection, read the recording again. In the editor, **Quick cut → Select by text** lets you hear the order and **Copy for agent** carries the same selection into chat.
@@ -138,7 +138,7 @@ framx prepare-edit talk.mp4 --words --json > dialogue.json
 VERSION=$(python3 -c 'import json; print(json.load(open("dialogue.json"))["version"])')
 python3 -c 'import json; print(json.dumps({"transcript": json.load(open("dialogue.json"))["transcript"], "sentences": [1,2], "words": [32]}))' > omit.json
 framx edit-video shorter.mp4 --video talk.mp4 --version "$VERSION" \
-  --remove omit.json --captions --check full --json
+  --remove omit.json --captions --json
 ```
 
 Drop either list if you only need one. Captions default off for removals. Each `removed` entry includes the omitted source range and `at` in output seconds. Listen across those joins. If a word overlaps another, listen to the original and supply explicit times. Use one of `--remove`, `--selection`, `--cuts` or `--quote` at a time.
@@ -168,7 +168,7 @@ Save this as `cut.json` and substitute the real source path. Each moving shot us
 ```
 
 ```sh
-framx edit-video v1.mp4 --timeline cut.json --check full --json
+framx edit-video v1.mp4 --timeline cut.json --json
 ```
 
 ### Show two cameras at once
@@ -205,7 +205,7 @@ Add `"subtitles": [{"start": 3.54, "end": 6.548, "text": "按下 M，点一下�
 
 In a result, `captions` counts the supplied lines and speech captions together. `speech_captions` counts speech captions alone. `captions: true` in the request asks for speech captions. Keep it off for a silent walkthrough. The SRT is separate from the word timings in `.words.json`. If you changed the SRT outside framx, keep it and render to a fresh movie name.
 
-A full check reports how many supplied lines it could read on sampled frames. Check any missed lines at the reported times. Compare the translation against the original yourself. The speech check still listens for errors in simultaneous spoken captions.
+The default check reads each supplied line on its middle frame and gives the time of any line it cannot read. Look at those frames. Compare the translation against the original yourself. A full check also listens for errors in simultaneous spoken captions.
 
 ## Revise one thing
 
@@ -235,7 +235,7 @@ framx prepare-edit v1.mp4 --json > saved.json
 VERSION=$(python3 -c 'import json; print(json.load(open("saved.json"))["version"])')
 framx edit-video v2.mp4 --base v1.mp4 --version "$VERSION" \
   --replace '{"/overlays/0/text":"One rule for meetings"}' \
-  --rules '{"version":1,"preserve":[{"track":"mix"}]}' --check full --json
+  --rules '{"version":1,"preserve":[{"track":"mix"}]}' --json
 ```
 
 Both `edit-video` and `diff` accept inline rules or a JSON or YAML file. `replace` addresses existing values with zero-based JSON Pointer paths. Check the [comparison verdict](tools.md#compare-two-deliveries) separately from the media checks. Keep original source files and the local framx records on this Mac to revise later.
@@ -295,7 +295,7 @@ For the full set, reuse the same version and layout. Over MCP set `dry_run=true`
 ```sh
 VERSION=$(python3 -c 'import json; print(json.load(open("v2.json"))["version"])')
 framx deliver-versions v2.mp4 Social --version "$VERSION" \
-  --size 9:16 --size 1:1 --size 4:5 --fit blur --layouts layouts.json --check full --json
+  --size 9:16 --size 1:1 --size 4:5 --fit blur --layouts layouts.json --json
 ```
 
 Choose one to six unique sizes. The presets are 1080×1920, 1080×1080, 1080×1350 and 1920×1080 (`16:9`). Custom sizes like `720x1280` take even dimensions. Use `blur` for a soft background, `pad` for bars or `crop` to fill. Camera moves and split views retain their own framing.
@@ -314,7 +314,7 @@ To export the same layout from the original timeline, use the saved dimensions. 
 ```sh
 VERSION=$(python3 -c 'import json; print(json.load(open("v2.json"))["version"])')
 framx deliver-versions v2.mp4 Share --version "$VERSION" --size 1280x720 \
-  --max-bytes 1000000 --check full --json
+  --max-bytes 1000000 --json
 ```
 
 For a fresh cut, pass the same flag to `edit-video`. A dry run records the limit. The final render tests the normal output first. When needed, framx measures the audio and container overhead and runs [two-pass encoding](https://ffmpeg.org/ffmpeg.html#Video-Options) from the original picture sources. It keeps the dimensions, edit timing and audio settings. Each completed movie is measured and decoded. No oversized movie is published. If it cannot fit, allow more space or choose a shorter cut or smaller frame yourself.
@@ -332,7 +332,7 @@ framx deliver-versions v2.mp4 Posts --size 9:16 --size 1:1 \
   --sidecars none --sheet auto --at 1 --at 3
 ```
 
-In the default check, framx reads each written subtitle from the encoded picture in each size. A miss calls for a full check of that version. Check the reported scope before relying on the result. A plain MP4 or an explicitly adopted external edit can also supply several sizes. Its picture stays a single clip, including any burned-in words. A changed native source still stops the export.
+In the default check, framx reads each written subtitle from the encoded picture in each size. A line it cannot read sets that version to `needs_review` and names the frame to look at. Check the reported scope before relying on the result. A plain MP4 or an explicitly adopted external edit can also supply several sizes. Its picture stays a single clip, including any burned-in words. A changed native source still stops the export.
 
 ## Read the result
 
@@ -344,7 +344,9 @@ In the default check, framx reads each written subtitle from the encoded picture
 | `needs_review` | Inspect findings, check errors, clipping or comparison rules. An output may already exist. |
 | `partial` or `error` | See `error`, completed files and pending sizes. Check `preview_errors` if requesting samples. |
 
-With `check=auto`, simple trims, text, titles and resizes get media checks. Supplied subtitle cues get a reading check at their midpoints in the exported frames and a sound check. This cannot establish that a translation is correct. Automatic speech captions, selections by quote or sentence, transcript removals, pause edits and complex mixes or effects get full checks. Use `--check full` to request them for other cuts. Multiple sizes default to media checks with separate mix comparisons. Full checks here run locally. A host agent may still receive the tool responses and requested samples.
+With `check=auto`, every export gets a media check. Supplied subtitle cues also get a reading check at their midpoints in the exported frames and a sound check. This cannot establish that a translation is correct. Speech edits, mixes and effects get a sound check for clipping and long silences. The result also lists what the render found, such as a word cut at an edge of an indexed recording, music that stops between bars or a person cut by a camera move. Multiple sizes default to media checks with separate mix comparisons.
+
+A full check runs only when you ask for it with `--check full`. It transcribes the movie, compares speech captions with the sound and looks through the picture for people cut by a crop and stills held too long. It can take longer than the edit. Full checks here run locally. A host agent may still receive the tool responses and requested samples.
 
 For short cuts at original speed, `clip_audio` can show how each continuous run of source audio matches the export. The check compares both channels on the expected clock, omitting 40 ms at each end of a run for ramps and rounding. Every run needs audible evidence. A missing result leaves timing unverified. For byte identity look for `same_audio_packets`. In a full review, if every written cue was read on screen and the entire script matches the independent transcription, the timing report uses those cues and lists the median and worst start offsets. Check other on-screen text separately.
 
