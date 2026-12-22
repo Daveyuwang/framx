@@ -9,6 +9,7 @@
 - Work on new footage starts sooner. On an M5 Mac, framx read a 9-minute recording in 19 seconds instead of 31. A full check of a 15-second captioned cut took 3 seconds instead of 8.
 - Make the same change in two videos, in Studio or in chat, and your agent asks once whether to keep it. The next video starts with it. This works for videos with no stated purpose. Caption size, position and colors each count on their own, and close numbers count as the same choice.
 - framx also learns how your titles look. A saved title look sets the size, color, box and weight of new titles. A style you ask for still wins, and corner labels keep their own size.
+- Change a title’s color, box and weight in Studio, under **Inspector → Text and pictures**. This used to need a request to your agent. **Undo** now updates titles and pictures on the live draft at once.
 
 ## 0.9.3 (2026-12-21)
 

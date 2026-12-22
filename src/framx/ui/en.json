@@ -555,6 +555,8 @@
   "ui.percent": " percent",
   "layers.title": "Title ",
   "layers.titleSize": "Title size",
+  "layers.colour": "Colour",
+  "layers.bold": "Bold",
   "ui.width": "Width",
   "ui.height": "Height",
   "layers.picture": "Picture ",

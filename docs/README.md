@@ -118,7 +118,7 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 | Spoken words | Click a word to trim, omit or correct it. In **Source transcript**, click a sentence’s time to hear it, then **+** to add it. **Edit here** opens the controls for the word at the playhead. |
 | Shots and timing | Add, trim, reorder or drop clips. Change speed, transitions, crop focus and framing, or hold the frame at the playhead. |
 | Subtitles | Click a line on the **ST** track to edit its text and times. **Preview subtitle** plays the draft with half a second of context on each side when available. To start a track, open **Inspector → Text and pictures → Add subtitle at playhead**. |
-| Graphics and audio | Add text or a picture at the playhead. Adjust its position and timing. Add music and set its fade, level under speech and ducking. Use a timeline for custom overlay placement, video overlays and fades. |
+| Graphics and audio | Add text or a picture at the playhead. Adjust its position and timing. Set a title’s color, box and weight. Add music and set its fade, level under speech and ducking. Use a timeline for custom overlay placement, video overlays and fades. |
 | A larger revision | Describe the change in the assistant panel. Inspect the proposal and accept or discard it. |
 
 **Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
@@ -232,7 +232,7 @@ In **New clip**, enter the purpose and expand the saved rules below it. These ar
 ### How preferences apply
 
 - **Platform defaults.** A LinkedIn review can set the aspect ratio, caption style, title look, music level, end card or target length for the next LinkedIn clip. Purposes without a platform match by their wording.
-- **Titles.** A saved title look sets the size, color, box and weight of a new title that gives none of them. A label in a corner keeps its own size.
+- **Titles.** A saved title look sets the size, color, box and weight of a new title that gives none of them. Titles you add in the editor start with it too. A label in a corner keeps its own size.
 - **Editorial preferences.** The agent can use [`learn_rules`](tools.md#review-and-remember) after review or when starting another edit for the same purpose. A rule inferred from one video stays in **Suggestions**. It moves to **Saved** when a second source supports it or you choose **Keep**. Repeated saves of one recording count once. For the opening rule, a new scan also checks whether you restored the opening. The agent can infer other choices from your notes and changes. Check those interpretations in **Memory**.
 - **Reference cuts.** Choose **Use as reference** under **Inspector** for a saved edit, or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.
 

@@ -489,6 +489,13 @@ export function subtitleProblem(line, total) {
   return "";
 }
 
+// The parts of a title's look that differ from the saved title. A box taken away is sent as "none".
+export function changedLook(orig, o) {
+  const text = v => String(v ?? "").toLowerCase();
+  return Object.fromEntries(["size", "color", "background", "bold"]
+    .filter(k => text(o[k]) !== text(orig?.[k])).map(k => [k, o[k] ?? "none"]));
+}
+
 export function overlayChanged(st, o) {
   if (o.i === null || o.i === undefined) return true;
   const orig = st.overlays[o.i];
@@ -497,7 +504,7 @@ export function overlayChanged(st, o) {
     return Math.abs(o.start - orig.start) > 1e-4 || Math.abs(o.end - orig.end) > 1e-4
       || o.in !== orig.in || JSON.stringify(o.box) !== JSON.stringify(orig.box) || (o.blend || "normal") !== (orig.blend || "normal");
   }
-  return (o.text || "").trim() !== (orig.text || "").trim() || o.size !== orig.size
+  return (o.text || "").trim() !== (orig.text || "").trim() || Object.keys(changedLook(orig, o)).length > 0
     || Math.abs(o.start - orig.start) > 1e-4
     || Math.abs(o.end - orig.end) > 1e-4
     || JSON.stringify(o.position) !== JSON.stringify(orig.position);
@@ -592,8 +599,7 @@ export function buildSaveBody(st, draft) {
     } : {}),
     overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
-      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position,
-        ...(o.size != null && o.size !== st.overlays[o.i]?.size ? { size: o.size } : {}) }
+      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position, ...changedLook(st.overlays[o.i], o) }
         : { start: o.start, end: o.end,
           // a box left as it was stays the timeline's own, which may move between two boxes
           ...(o.i === null || o.i === undefined || JSON.stringify(o.box) !== JSON.stringify(st.overlays[o.i]?.box) ? { box: o.box } : {}),

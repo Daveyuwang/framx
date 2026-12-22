@@ -126,6 +126,19 @@ async function workflow(browser,width,colorScheme,zh) {
     await drag(page,title.locator('[data-corner=se]'),w*.035,h*.015,mobile);
     const size=Number(await metric("Title size").inputValue());
     assert.ok(size>9 && size<20,"resize "+size);
+    const look=page.locator('[data-overlay="0"]'), drawn=k=>title.evaluate((n,k)=>getComputedStyle(n)[k],k);
+    const boxed=look.getByLabel(zh?"加底框":"On a box",{exact:true}), bold=look.getByLabel(zh?"加粗":"Bold",{exact:true});
+    await look.getByLabel(zh?"颜色":"Colour",{exact:true}).fill("#ffd60a");
+    assert.equal(await drawn("color"),"rgb(255, 214, 10)");
+    await boxed.uncheck();
+    assert.equal(await drawn("backgroundColor"),"rgba(0, 0, 0, 0)");
+    await bold.uncheck();
+    assert.equal(await drawn("fontWeight"),"400");
+    await act(undo);
+    assert.equal(await drawn("fontWeight"),"700","undo redraws the picture");
+    assert.ok(await bold.isChecked() && !await boxed.isChecked());
+    await bold.press("Space");
+    assert.equal(await bold.evaluate(n=>n===document.activeElement),true);
     await drag(page,logo,w*.32,h*.02,mobile);
     assert.equal(await place(1).inputValue(),"");
     const row=page.locator('[data-overlay="1"] .layer-times');
@@ -166,6 +179,7 @@ async function workflow(browser,width,colorScheme,zh) {
     const disk=await request("edit");
     assert.deepEqual(disk.title.position,[x/100,.28].map(v=>+v.toFixed(3)));
     assert.ok(Math.abs(disk.title.size*100-size)<.01);
+    assert.deepEqual([disk.title.color,disk.title.background,disk.title.bold],["#FFD60A","none",false]);
     assert.ok(Math.abs(disk.logo.box[0]*100-left)<.01);
     assert.ok(Math.abs(disk.style.position*100-bottom)<.01);
     assert.equal(disk.subtitle.text,"Turn it up.");

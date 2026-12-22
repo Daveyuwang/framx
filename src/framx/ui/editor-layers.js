@@ -4,6 +4,8 @@ import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
 import { clipChanged, deriveTimeline, followShots, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
 
+const TITLE_BOX = "#101620C8"; // the box framx puts behind a label in a corner
+
 export function createLayers(context, studio) {
   const {
     dirty, draft, draftField, el, mutate, numberValue, seek, server, shell, toggleViewer, ui, versionExport,
@@ -243,6 +245,22 @@ export function createLayers(context, studio) {
     return h("div",{class:"layer-fields"},coord("X",0),coord("Y",1),
       fraction(tx("ui.size"),tx("layers.titleSize"),o.size ?? .06,1,40,(n,v)=>{ n.overlays[i].size = v; }));
   }
+  function textLook(o, i) {
+    const colour = o.color || "#FFFFFF"; // The picker has no transparency. A see-through colour keeps its own.
+    const toggle = (label, checked, apply) => h("label", { class: "check" }, h("input", {
+      type: "checkbox", checked, onchange: e => mutate(n => apply(n.overlays[i], e.target.checked)),
+    }), label);
+    return h("div", { class: "inline" },
+      h("label", { class: "check" }, h("input", {
+        type: "color", ...draftField(colour.slice(0, 7).toLowerCase(), (n, v) => {
+          n.overlays[i].color = v.toUpperCase() + colour.slice(7);
+        }),
+      }), tx("layers.colour")),
+      toggle(tx("inspector.onABox"), !!o.background, (row, on) => {
+        row.background = on ? server.clip.overlays[row.i]?.background || server.clip.title_style?.background || TITLE_BOX : null;
+      }),
+      toggle(tx("layers.bold"), o.bold !== false, (row, on) => { row.bold = on; }));
+  }
   function pictureMetrics(o,i,sync) {
     const names = ["X","Y",tx("ui.width"),tx("ui.height")];
     return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,tx("layers.picture")+key,o.box[k],
@@ -299,7 +317,7 @@ export function createLayers(context, studio) {
     }
     const metrics = text ? !o.panel_box && textMetrics(o, i, sync)
       : o.kind === "media" && !o.moving && pictureMetrics(o, i, sync);
-    return [times, metrics];
+    return [times, metrics, text && textLook(o, i)];
   }
 
   function textForm() {
@@ -327,7 +345,8 @@ export function createLayers(context, studio) {
         const end = Math.round(Math.min(dur, Math.max(0.1, studio.stage.time() + 3)) * 10) / 10;
         const t = Math.round(Math.max(0, Math.min(studio.stage.time(), end - 0.1)) * 10) / 10;
         mutate((n) => {
-          n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top", removed: false });
+          n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top",
+            ...server.clip.title_style, removed: false });
         }, { redrawSide: true });
         [...document.querySelectorAll('input[data-field="overlay"]')].pop()?.focus();
       },

@@ -1696,6 +1696,8 @@ def _choices(op: dict, before: dict) -> list[tuple]:
 
 
 def _close(a, b, near=0) -> bool:
+    if isinstance(a, str) and isinstance(b, str):
+        return a.lower() == b.lower()  # a colour may be written either way
     return a == b or type(a) in (int, float) and type(b) in (int, float) and abs(a - b) <= near + 1e-9
 
 

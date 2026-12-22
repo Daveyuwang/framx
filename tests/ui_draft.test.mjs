@@ -203,6 +203,23 @@ test("buildSaveBody preserves overlay position edits and transition changes clea
 });
 
 
+test("a title saves only the parts of its look that changed", () => {
+  const st = sampleClip();
+  Object.assign(st.overlays[0], { size: 0.08, color: "#FFFFFF", background: "#101620C8", bold: true });
+  const d = createDraft(st), title = d.overlays[0];
+  const saved = i => buildSaveBody(st, d).overlays[i];
+  const base = { i: 0, text: "Intro", start: 0.2, end: 1.5, position: "top" };
+  title.color = "#ffffff"; // the same colour, as a picker writes it
+  assert.equal(isDirty(st, d), false);
+  assert.deepEqual(saved(0), base);
+  Object.assign(title, { color: "#FFD60A", background: null, bold: false });
+  assert.equal(isDirty(st, d), true);
+  assert.equal(deriveTimeline(st, d).overlays[0].rough, true);
+  assert.deepEqual(saved(0), { ...base, color: "#FFD60A", background: "none", bold: false });
+  d.overlays.push({ i: null, kind: "text", text: "New", start: 2, end: 3, position: "top", size: 0.12, background: null, removed: false });
+  assert.deepEqual(saved(1), { text: "New", start: 2, end: 3, position: "top", size: 0.12 });
+});
+
 test("moving a passage preserves the pauses outside its words in the timeline and handoff", () => {
   const st = sampleClip();
   const draft = createDraft(st);

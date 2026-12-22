@@ -334,6 +334,7 @@ def state(out: str) -> dict:
             if shot := shot_map.get(f"overlay {k + 1}"):
                 ov["shot"] = _shot_state(shot)
         overlays.append(ov)
+    titles = feedback.defaults(st.get("purpose")).get("title_style")
     names = list(dict.fromkeys(Path(c["source"]).name for c in clips if c["source"]))
     logged = feedback.edits(out, include_rejected=True)
     own = n.get("caption_file")  # the agent's own subtitle script, which the app cannot change
@@ -360,6 +361,8 @@ def state(out: str) -> dict:
                          "caption_highlight_default": render.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": overlays,
+            # the look a title added here starts with
+            **({"title_style": {k: None if v == "none" else v for k, v in titles.items()}} if titles else {}),
             "subtitles": subtitles,
             **({"caption_words": n["caption_words"]} if n.get("caption_words") else {}),
             "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
@@ -627,7 +630,7 @@ def _edited_overlay(rec, change):
         base.update(start=change.get("start", 0), end=change.get("end"))
     if change.get("size") is not None:
         base.pop("font_size", None)
-    base.update({k: change[k] for k in ("text", "position", "size", "in", "box", "blend") if change.get(k) is not None})
+    base.update({k: change[k] for k in ("text", "position", *timeline.TITLE_KEYS, "in", "box", "blend") if change.get(k) is not None})
     return base
 
 

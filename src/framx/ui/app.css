@@ -1633,11 +1633,12 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .motion-follow input { width: 16px; height: 16px; margin: 0; }
 .motion-sound[hidden], .motion-audio[hidden], .motion-follow[hidden] { display: none; }
 .motion-row { display: grid; grid-template-columns: 1fr 1fr 1.1fr; gap: 10px; }
-.motion-row input[type=color] {
+:is(.motion-row, .check) input[type=color] {
   width: 100%; height: 36px; border: 1px solid var(--line-strong);
   border-radius: var(--r); padding: 3px 5px; background: var(--panel); cursor: pointer;
 }
-.motion-row input[type=color]::-webkit-color-swatch { border-radius: 3px; border: none; }
+.check input[type=color] { width: 32px; height: 26px; padding: 2px 3px; border-radius: var(--r-sm); }
+:is(.motion-row, .check) input[type=color]::-webkit-color-swatch { border-radius: 3px; border: none; }
 .motion-actions { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
 .motion-actions .hint { margin-right: auto; }
 @media (max-width: 760px) {

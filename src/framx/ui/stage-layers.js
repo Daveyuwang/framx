@@ -224,15 +224,15 @@ export function createLayers(root, context, studio, controls) {
     const here = x => t>=x.start && t<x.end;
     const tid = crop ? [] : tl.overlays.filter(here);
     const sid = crop ? [] : tl.subtitles.filter(here);
-    if (last?.d !== d) cues = speechCues(st,d,tl);
+    if (last?.tl !== tl) cues = speechCues(st,d,tl);
     const preset = d.set.caption_style?.preset;
     const stacked = preset === "bilingual-stack";
     const speech = !crop && live && d.set.captions && (stacked || !sid.length) && cues.find(([s,e])=>t>=s && t<e);
     const word = activeWord(speech,t,preset);
     const key = [tid.map(x=>x.draftOverlayIndex),sid.map(x=>x.index),speech?.[0],word?.i,crop?.index,crop?.key,
       ui.selectedOverlay,ui.selectedSubtitle,edge,live,enabled,playing,margins.join(",")].join("|");
-    const unchanged = last?.key === key && last.d === d;
-    last = { key,d };
+    const unchanged = last?.key === key && last.tl === tl; // undo draws once before the new timeline is derived
+    last = { key,tl };
     if (!unchanged) {
       const keep = new Set();
       root.classList.toggle("composed",live);

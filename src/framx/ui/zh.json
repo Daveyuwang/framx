@@ -555,6 +555,8 @@
   "ui.percent": "（百分比）",
   "layers.title": "标题 ",
   "layers.titleSize": "标题大小",
+  "layers.colour": "颜色",
+  "layers.bold": "加粗",
   "ui.width": "宽",
   "ui.height": "高",
   "layers.picture": "图片 ",
