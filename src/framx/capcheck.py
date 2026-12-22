@@ -39,7 +39,8 @@ import numpy as np
 from . import checks, cloud, edit, index, recognition, records, sequence, timeline
 from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
-from .media import SR, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures
+from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures
+from .partial import leave_out
 from .render import caption_box, caption_look, crop_window, placed_region, played_through, record_path, speech_of, spoken_cjk
 from .timeline import halves, keeps_audio_timing, split
 
@@ -182,10 +183,13 @@ def _seen(lines: list[dict]) -> dict:
     return {" ".join(tokens(l["text"])): l for l in lines if l["conf"] >= 0.5 and tokens(l["text"])}
 
 
+def _languages(lang):
+    return ",".join(dict.fromkeys([OCR_LANGUAGES.get(lang, "en-US"), "en-US"]))
+
+
 def _recognize(paths, lang, readings, cancel):
     """Read the ordered list of images, sharing identical recognition work."""
-    langs = ",".join(dict.fromkeys([OCR_LANGUAGES.get(lang, "en-US"), "en-US"]))
-    tool = ocr_tool(cancel)
+    langs, tool = _languages(lang), ocr_tool(cancel)
     keys = list(recognition.image_keys(paths, tool, langs))
     check_cancel(cancel)
     # Even a static frame still participates at every timestamp in the event and timing checks.
@@ -1146,10 +1150,8 @@ def sound_check(video, n, cancel=None):
             "notice": f"Decoded streams. Checked clipping and long silences.{unsure} Speech, text and composition unchecked."}
 
 
-def _unread_rows(paths, cues, top, box, readings, cancel):
-    """Cues OCR cannot find. Retry a few on enlarged luminance from the same decoded frames."""
-    language = subtitle_language(cues)
-    frames = _recognize(paths, language, readings, cancel)
+def _unread_rows(paths, frames, cues, top, box, language, readings, cancel):
+    """Cues OCR did not find in these frames. Retry a few on enlarged luminance from the same decoded frames."""
     missing = [i for i, (frame, (_, _, text)) in enumerate(zip(frames, cues))
                if not _written_rows(frame, _letters(text), top, box)]
     if not missing or len(missing) > 4:
@@ -1169,13 +1171,14 @@ def _unread_rows(paths, cues, top, box, readings, cancel):
     return [i for frame, i in zip(enlarged, missing) if not _written_rows(frame, _letters(cues[i][2]), top, box)]
 
 
-def verify_written(video: Path, version: str, cancel=None):
+def verify_written(video: Path, version: str, cancel=None, same=()):
     """Sample the actual middle frame of every authored cue and check decoded sound.
 
     Report a miss with its time. An unusual track arrangement or a missing record returns nothing.
-    This never compares a translation or a written script to an ASR transcript.
+    This never compares a translation or a written script to an ASR transcript. A line found earlier
+    counts again on a frame that is a copy from the movie before (`same`, as partial.unchanged gives it).
     """
-    from .render import subtitle_frames
+    from .render import _movie_hash, subtitle_frames
     rec = _load_record(record_path(video), int(version))
     if not rec or rec.get("outside") or not rec.get("timeline") or rec.get("cues"):
         return None
@@ -1192,17 +1195,33 @@ def verify_written(video: Path, version: str, cancel=None):
     sample = [(a+b-1)//2 for a, b in ticks if a < b]
     if len(set(sample)) != len(cues) or sample != sorted(sample):
         return None
-    choose = "+".join(f"eq(n\\,{k})" for k in sample)
-    with tempfile.TemporaryDirectory() as tmp:
-        r = capture([ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-i", str(video), "-map", "0:v:0",
-                     "-vf", f"select={choose},crop=iw:ih*{1-top:.4f}:0:ih*{top:.4f}",
-                     "-fps_mode", "passthrough", "-frames:v", str(len(sample)), f"{tmp}/f%05d.png"], cancel=cancel)
-        paths = sorted(Path(tmp).glob("f*.png"))
-        if r.returncode or len(paths) != len(cues):
-            return None
-        readings = recognition.Readings(video, rec)
-        unread = _unread_rows(paths, cues, top, rec["caption_box"], readings, cancel)
-        readings.save()
+    language, box, readings = subtitle_language(cues), rec["caption_box"], recognition.Readings(video, rec)
+    reader = recognition.engine(ocr_tool(cancel), _languages(language))
+
+    def before(k):
+        for first, end, shift in same:
+            if first <= k < end:
+                return readings.get(recognition.frame_key(reader, rec["revision"]["base"]["digest"], k + shift, top))
+    lines = {i: rows for i, k in enumerate(sample) if (rows := before(k)) and _written_rows(rows, _letters(cues[i][2]), top, box)}
+    unread, left = [], [i for i in range(len(cues)) if i not in lines]
+    if left:
+        choose = added([f"eq(round(t*{fps})\\,{sample[i]})" for i in left])
+        seen = np.ones(n["frames"], dtype=bool)
+        for first, end, _ in same:
+            seen[first:end] = any(first <= sample[i] < end for i in left)
+        with tempfile.TemporaryDirectory() as tmp:
+            r = capture([ffmpeg(), "-nostdin", "-v", "error", "-xerror", *leave_out(seen, fps), "-i", str(video), "-map", "0:v:0",
+                         "-vf", f"select={choose},crop=iw:ih*{1-top:.4f}:0:ih*{top:.4f}",
+                         "-fps_mode", "passthrough", "-frames:v", str(len(left)), f"{tmp}/f%05d.png"], cancel=cancel)
+            paths = sorted(Path(tmp).glob("f*.png"))
+            if r.returncode or len(paths) != len(left):
+                return None
+            frames = _recognize(paths, language, readings, cancel)
+            unread = [left[k] for k in _unread_rows(paths, frames, [cues[i] for i in left], top, box, language, readings, cancel)]
+        lines.update(zip(left, frames))
+    movie = rec.get("movie_hash") or _movie_hash(video)
+    readings.current.update({recognition.frame_key(reader, movie, sample[i], top): rows for i, rows in lines.items()})
+    readings.save()
     problems = [finding("Check this subtitle", f"OCR could not read the written line at {cues[i][0]:g}–{cues[i][1]:g} s. Look at "
                         f"the frame at {float(sample[i] / fps):.2f} s.", cues[i][0], cues[i][1], kind="caption_unread")
                 for i in unread[:5]] + sound_problems(video, rec, cancel)
@@ -1981,7 +2000,7 @@ def scan(video: Path, size: tuple[int, int], keep: np.ndarray, picks=(), cancel=
     p = probe(video, cancel=cancel)
     full_w, full_h = p["width"], p["height"]
     picks = sorted(set(picks))
-    chosen = "+".join(f"eq(n,{k})" for k in picks)
+    chosen = added([f"eq(n,{k})" for k in picks])
     graph = (f"[0:v:0]showinfo=checksum=0,split=2[a][b];[a]scale={w}:{h}:flags=area:out_range=tv,format=yuv420p[s];"
              + (f"[b]select='{chosen}',scale=out_range=tv,format=yuv420p[k]" if picks else "[b]nullsink"))
     keep_uv = keep.reshape(h // 2, 2, w // 2, 2).all(axis=(1, 3))
@@ -2095,7 +2114,7 @@ def drawn_again(tl: dict, frames, size: tuple[int, int], cancel=None) -> dict:
             render_timeline(tl, out, use_defaults=False, preview_frames=[a, b], cancel=cancel)
             want = [f for f in sorted(set(frames)) if a <= f < b]
             r = capture([ffmpeg(), "-v", "error", "-i", str(out), "-vf",
-                         "select='" + "+".join(f"eq(n,{f - a})" for f in want) + "',format=yuv420p",
+                         "select='" + added([f"eq(n,{f - a})" for f in want]) + "',format=yuv420p",
                          "-fps_mode", "passthrough", "-f", "rawvideo", "-"], cancel=cancel)
             if r.returncode:
                 raise RuntimeError(f"ffmpeg could not read a preview: {r.stderr.decode('utf-8', 'replace').strip()[-300:]}")

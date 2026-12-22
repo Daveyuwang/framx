@@ -1,5 +1,6 @@
 """An agent can pick exact speech, deliver a checked movie and revise it without opening the app."""
 import json
+import math
 import os
 from unittest import mock
 
@@ -171,6 +172,19 @@ class TestHeadless(IsolatedTestCase):
             self.assertEqual(asked["check"], checked)
             full.assert_called_once()
             read.assert_not_called()
+
+    def test_a_long_shot_can_follow_every_move_and_have_all_its_lines_read(self):
+        """FFmpeg refuses a hundred terms in a row, and each move and each line is one."""
+        talk = make_video(self.media_dir / "long.mp4", duration=40, size="320x180")
+        walk = [{"faces": [[.45 + .2 * math.sin(k / 3), .3, .1, .15]], "people": []} for k in range(160)]
+        cues = [{"start": .3 * k, "end": .3 * k + .25, "text": f"line {k}"} for k in range(130)]
+
+        def read(paths, *_):
+            return [[{"text": f"line {int(p.stem[1:]) - 1}", "conf": .95, "y": .7}] for p in paths]
+        shot = {"source": str(talk), "in": 0, "out": 40, "focus": "follow"}
+        with mock.patch("framx.follow.subjects", return_value=walk), mock.patch("framx.capcheck._recognize", read):
+            made = headless.edit_video(self.out, timeline={"size": "90x160", "video": [shot], "subtitles": cues})
+        self.assertEqual((made["check"]["scope"], made["check"]["read"]), ("subtitles", 130))
 
     def test_the_default_check_stays_light_for_speech_mixes_and_camera_moves(self):
         make_index(self.video, sample_words())

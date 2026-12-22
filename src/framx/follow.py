@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .edit import cache_dir
-from .media import capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
+from .media import added, capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
 
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # the subject may drift this share of the window's width from its centre before the window moves
@@ -212,4 +212,4 @@ def expr(keys: list[tuple[float, float]]) -> str:
             terms.append(f"{(x1 - x0):.4f}*gte(t,{t1:.3f})")
         else:
             terms.append(f"{(x1 - x0):.4f}*clip((t-{t0:.3f})/{dt:.3f},0,1)")
-    return "+".join(terms).replace("+-", "-")
+    return added(terms).replace("+-", "-")

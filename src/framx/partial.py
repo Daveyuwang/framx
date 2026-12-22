@@ -1,4 +1,4 @@
-"""Encode only the frames an edit changes. Copy the others from the movie it started from.
+"""Encode only the frames an edit changes. Copy the others from the movie it started from, and tell checks which they are.
 
 A frame shows the shots, pictures and lines that cover it, each at some distance from its start. Where all of that matches
 the earlier movie, its encoded frame is used again, also after a cut has moved it. A copy starts and ends on a keyframe.
@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+
+import numpy as np
 
 from . import media, smart_copy, timeline
 from .render import _digest, _stamp, picture_window
@@ -117,6 +119,50 @@ def _packets(path, rate, cancel):
     rows = [(int(pts) * step, "F=" not in rest, int(length) * step, int(size), check) for pts, length, size, check, rest in
             re.findall(r"^0,\s*-?\d+,\s*(-?\d+),\s*(\d+),\s*(\d+), (0x[0-9a-f]+)(.*)$", listing.stdout, re.M)]
     return form and form[1], rows
+
+
+def _groups(rows):
+    """What was sent for each group of frames, from a keyframe to the next, by its first frame. None at all when a group
+    needs frames of the one before it."""
+    starts, groups = [i for i, (_, key, *_) in enumerate(rows) if key], {}
+    for i, j in pairwise([*starts, len(rows)]):
+        first = rows[i][0]
+        groups[int(first)] = group = [(frame - first, *rest) for frame, _, *rest in rows[i:j]]
+        if sorted(frame for frame, *_ in group) != list(range(len(group))):
+            return {}
+    return groups
+
+
+def unchanged(before, after, n, spans, cancel=None):
+    """The groups of frames that hold the encoded pictures of the movie this one was made from, as (first, end, shift).
+    Frame k is its frame k + shift. `spans` says where to look (timeline_diff.aligned). Also gives how many frames each
+    movie has. One group is always left out, so that a decode of the rest shows the clock of both."""
+    try:
+        (form, old), (ours, new) = (_packets(path, timeline.rate(n), cancel) for path in (before, after))
+    except (OSError, subprocess.SubprocessError):
+        return [], (0, 0)
+    sizes = len(old), len(new)
+    if len(old) == len(new):
+        spans = [(0, len(new), 0)]
+    if not form or form != ours or any(sorted(k for k, *_ in rows) != list(range(len(rows))) or {row[2] for row in rows} != {1}
+                                       for rows in (old, new)) or any(end > len(new) or end + shift > len(old) for _, end, shift, *_ in spans):
+        return [], sizes
+    moved = np.full(len(new), len(old))  # by how much each frame was later. This much means that it is new
+    for first, end, shift, *_ in spans:
+        moved[first:end] = shift
+    had, same = _groups(old), []
+    for first, group in _groups(new).items():
+        end, shift = first + len(group), int(moved[first])
+        if had.get(first + shift) == group and (moved[first:end] == shift).all():
+            same.append((first, end, shift))
+    return same[:-1], sizes
+
+
+def leave_out(seen, rate):
+    """FFmpeg options that drop frames of the next input before they are decoded, where `seen` is False. They fill groups."""
+    gaps = np.flatnonzero(np.diff(seen, prepend=True, append=True)).reshape(-1, 2).tolist()
+    drop = [f"gte(pts*tb*{rate}\\,{a}-.5)*lt(pts*tb*{rate}\\,{b}-.5)" for a, b in gaps]
+    return ["-bsf:v:0", f"noise=drop={media.added(drop)}"] if drop else []
 
 
 def _again(n, frame):

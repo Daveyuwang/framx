@@ -34,10 +34,19 @@ def speech_key(audio, lang):
                 Path(config).parent.name, importlib.metadata.version("mlx-whisper"))
 
 
+def engine(binary, languages):
+    return _key("vision-v1", os.uname().release, languages, hashlib.sha256(Path(binary).read_bytes()).hexdigest())
+
+
 def image_keys(paths, binary, languages):
-    engine = _key("vision-v1", os.uname().release, languages, hashlib.sha256(Path(binary).read_bytes()).hexdigest())
+    reader = engine(binary, languages)
     for path in paths:
-        yield _key(engine, hashlib.sha256(path.read_bytes()).hexdigest())
+        yield _key(reader, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+def frame_key(reader, movie_hash, frame, top):
+    """One frame of a movie, from `top` down. A later movie can hold the same encoded picture."""
+    return _key(reader, movie_hash, frame, top)
 
 
 class Readings:

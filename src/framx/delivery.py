@@ -11,7 +11,8 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import capcheck, checks, feedback, file_size, hand_edits, media, render, revision, saved_comparison, timeline, timeline_diff
+from . import (capcheck, checks, feedback, file_size, hand_edits, media, partial, render, revision, saved_comparison, timeline,
+               timeline_diff)
 
 
 def chat_link(path):
@@ -104,8 +105,9 @@ def _verified_media(movie, n, cancel, comparison=None):
     if problem := render.unlike(info, n, movie.name):
         raise RuntimeError(problem)
     if comparison is not None:
-        # compare already decoded this exact candidate with -xerror, checked timestamps,
-        # counted the frames and read stereo samples. Never decode a third time for a count.
+        # compare already read this exact candidate with -xerror, checked timestamps, counted the
+        # frames and read stereo samples. It decoded every frame that is not a copy of an earlier
+        # export's. Never decode a third time for a count.
         data = comparison["candidate"]
         if (Path(data["path"]) != movie.resolve() or data["frames"] != n["frames"]
                 or bool(data.get("samples")) != info["audio"]):
@@ -317,10 +319,13 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
             guard()
             return result
         report(0.66, "Decoding the exported picture and audio")
-        diff = None
+        diff, same = None, ([], None)
         if previous:
+            kept = timeline_diff.aligned(previous[1]["timeline"], n)
+            if not load_reference:
+                same = partial.unchanged(previous[0], movie, n, kept, cancel)
             diff = revision.compare(previous[0], movie, rules, lambda f, s: report(0.7+0.1*f, s), cancel,
-                                    load_reference=load_reference, spans=timeline_diff.aligned(previous[1]["timeline"], n))
+                                    load_reference=load_reference, spans=kept, same=same)
         result.update(media=_verified_media(movie, n, cancel, diff), reused=r["reused"],
                       frame_times=review_times(n, spans, titles))
         # Some MCP clients show only text. Keep enough timing evidence there to
@@ -359,7 +364,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         issues = list(r.get("timeline_findings") or [])
         try:
             light = (capcheck.source_match(out, n, cancel) if check == "source" else
-                     capcheck.verify_written(out, result["version"], cancel)) or capcheck.sound_check(out, n, cancel)
+                     capcheck.verify_written(out, result["version"], cancel, same[0])) or capcheck.sound_check(out, n, cancel)
             if light:
                 result["check"] = light
                 issues += light.get("findings", [])

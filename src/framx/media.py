@@ -239,6 +239,13 @@ def named(info) -> str:
     return f",setparams=colorspace={info['matrix']}" if info.get("matrix") else ""
 
 
+def added(terms: list[str]) -> str:
+    """The terms as one sum for an FFmpeg expression. FFmpeg refuses a hundred in a row, so longer sums get brackets."""
+    while len(terms) > 20:
+        terms = [f"({'+'.join(terms[k:k+20])})" for k in range(0, len(terms), 20)]
+    return "+".join(terms)
+
+
 def _picture_clock(path, at, info, near=None):
     path = str(path)
     second = int(near if near is not None else at)

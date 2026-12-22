@@ -1,11 +1,13 @@
 """Local comparison of two deliveries. All time ranges are half-open.
 
-Decode every frame. Use exact decoded checksums to recognise identical pictures, and RGB
-tiles to localise visible edits without treating every H.264 prediction error as a new edit.
+Decode every frame, except those an edit copied from the movie before it. Use exact decoded
+checksums to recognise identical pictures, and RGB tiles to localise visible edits without
+treating every H.264 prediction error as a new edit.
 """
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from fractions import Fraction
 from itertools import pairwise
@@ -15,7 +17,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import media, render
+from . import media, partial, render
 
 RATE = 48_000
 BLOCK = 960  # 20 ms
@@ -34,6 +36,7 @@ class Decoded(NamedTuple):
     checksums: list[str]
     audio: np.ndarray | None
     detail: np.ndarray
+    seen: np.ndarray  # False for a frame that both movies hold as the same encoded picture. It was not decoded
 
 
 def inspect(path, cancel=None):
@@ -56,9 +59,10 @@ def inspect(path, cancel=None):
             **info, "fps": media.rate(info["fps"]) if info["fps"] else None, "scope": "decoded picture and stereo mix"}
 
 
-def _decode(info, folder, cancel):
-    """Use the same FFmpeg presentation clock for video and sound, including stream start offsets."""
-    rgb, sound = folder / "picture", folder / "mix"
+def _decode(info, folder, cancel, seen=None):
+    """Use the same FFmpeg presentation clock for video and sound, including stream start offsets. `seen` marks the
+    frames to decode when the others are the same in both movies (partial.unchanged)."""
+    rgb, sums, sound = folder / "picture", folder / "checksums", folder / "mix"
     folder.mkdir()
     filters = f"scale={WIDTH}:{HEIGHT}:flags=area,format=rgb24"
     # The standard deviation of a native-scale Laplacian catches lost texture even
@@ -66,11 +70,14 @@ def _decode(info, folder, cancel):
     patch = TOLERANCES["detail_patch"]
     detail = (f"crop=w='min(iw,{patch})':h='min(ih,{patch})',format=gray,"
               "convolution=0m='0 1 0 1 -4 1 0 1 0':0rdiv=1:0bias=128,showinfo@detail")
-    graph = (f"[0:V:0]showinfo{media.named(info)}{media.sdr(info['hdr'])},split[grid][native];"
+    graph = (f"[0:V:0]null{media.named(info)}{media.sdr(info['hdr'])},split[grid][native];"
              f"[native]{detail},nullsink;[grid]{filters}[picture]")
     args = [media.ffmpeg(), "-hide_banner", "-nostats", "-nostdin", "-xerror", "-copyts", "-start_at_zero",
+            *(partial.leave_out(seen, info["fps"]) if seen is not None else []),
             *media.video_input(info["path"], info), "-filter_complex_threads", "1", "-filter_complex", graph,
-            "-map", "[picture]", "-fps_mode", "passthrough", "-f", "rawvideo", str(rgb)]
+            "-map", "[picture]", "-fps_mode", "passthrough", "-f", "rawvideo", str(rgb),
+            # showinfo has checksums too, but measures more on every whole picture than it takes to decode it.
+            "-map", "0:V:0", "-c:v", "rawvideo", "-fps_mode", "passthrough", "-enc_time_base", "demux", "-f", "framecrc", str(sums)]
     picture_args = args.copy()
     if info["audio"]:
         args += ["-map", "0:a:0", "-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "2", "-f", "f32le", str(sound)]
@@ -82,15 +89,14 @@ def _decode(info, folder, cancel):
     for command in (args, [*picture_args, "-y"]):
         r = media.capture(command, cancel=cancel)
         log = r.stderr.decode(errors="replace")
-        clocks = re.findall(r"showinfo_\d+ @ [^\]]+\] config in time_base: (\d+/\d+), frame_rate: (\d+/\d+)", log)
-        texture = re.findall(r"showinfo@detail @ [^\]]+\] n:\s*(\d+).*? stdev:\[([\d.]+)\]", log)
-        rows = re.findall(r"showinfo_\d+ @ [^\]]+\] n:\s*(\d+) pts:\s*(-?\d+) pts_time:\S+\s+duration:\s*(\d+) .*? checksum:(\w+)", log)
+        clocks = re.findall(r"showinfo@detail @ [^\]]+\] config in time_base: (\d+/\d+), frame_rate: (\d+/\d+)", log)
+        rows = re.findall(r"showinfo@detail @ [^\]]+\] n:\s*(\d+) pts:\s*(-?\d+) pts_time:\S+\s+duration:\s*(\d+) .*? stdev:\[([\d.]+)\]", log)
+        checksums = re.findall(r"^0,(?:\s*-?\d+,){4} (0x[0-9a-f]+)", sums.read_text() if sums.exists() else "", re.M)
         size = rgb.stat().st_size if rgb.exists() else 0
         if r.returncode or not size or size % stride or count is not None and size != count * stride:
             break
         count = size // stride
-        complete = (len(clocks) == 1 and len(rows) == len(texture) == count
-                    and all(int(row[0]) == int(texture[i][0]) == i for i, row in enumerate(rows)))
+        complete = len(clocks) == 1 and len(rows) == len(checksums) == count and all(int(row[0]) == i for i, row in enumerate(rows))
         if complete or not info["audio"]:
             break
     if not complete:
@@ -100,9 +106,22 @@ def _decode(info, folder, cancel):
     pts.append(pts[-1] + int(rows[-1][2]))
     if any(b <= a for a, b in zip(pts, pts[1:])):
         raise ValueError("Missing or non-increasing presentation times")
-    info.update(time_base=unit, frames=len(rows), fps=rate if not rate.endswith("/0") else info["fps"],
+    picture = np.memmap(rgb, mode="r", dtype=np.uint8, shape=(len(rows), stride))
+    detail = np.array([row[3] for row in rows], float)
+    if seen is None:
+        seen = np.ones(len(rows), dtype=bool)
+    else:  # put them at their places. The others look alike in both movies
+        tick, some = 1 / (Fraction(info["fps"]) * Fraction(unit)), (picture, checksums, detail)
+        if pts[:-1] != [k * tick for k in np.flatnonzero(seen).tolist()]:
+            raise ValueError(f"Could not decode the changed frames of {info['path']}.")
+        pts = [int(k * tick) for k in range(len(seen) + 1)]
+        picture = np.memmap(folder / "pictures", mode="w+", dtype=np.uint8, shape=(len(seen), stride))
+        checksums, detail = np.full(len(seen), "", dtype="U10"), np.full(len(seen), 100.)
+        for whole, part in zip((picture, checksums, detail), some):
+            whole[seen] = part
+        checksums = checksums.tolist()
+    info.update(time_base=unit, frames=len(seen), fps=rate if not rate.endswith("/0") else info["fps"],
                 duration_s=float(pts[-1] * Fraction(unit)))
-    picture = np.memmap(rgb, mode="r", dtype=np.uint8, shape=(len(rows), WIDTH * HEIGHT * 3))
     audio = None
     if info["audio"]:
         if not sound.stat().st_size or sound.stat().st_size % 8:
@@ -110,7 +129,13 @@ def _decode(info, folder, cancel):
         audio = np.memmap(sound, mode="r", dtype="<f4").reshape(-1, 2)
         info["samples"] = len(audio)
         info["duration_s"] = max(info["duration_s"], len(audio) / RATE)
-    return Decoded(np.array(pts) * float(Fraction(unit)), picture, [row[3] for row in rows], audio, np.array([value for _, value in texture], float))
+    return Decoded(np.array(pts) * float(Fraction(unit)), picture, checksums, audio, detail, seen)
+
+
+def _beside(movie, at, k):
+    """The frames k later, or these themselves where that one is outside the movie or was not decoded."""
+    near = np.clip(at + k, 0, len(movie.seen) - 1)
+    return np.where(movie.seen[near], near, at)
 
 
 def _follow(a, b, spans, cancel):
@@ -125,8 +150,7 @@ def _follow(a, b, spans, cancel):
             return None
 
         def error(k):
-            at = np.clip(idx + shift + k, 0, len(x) - 1)
-            return np.abs(x[at].astype(np.int16) - y[idx]).mean()
+            return np.abs(x[_beside(a, idx + shift, k)].astype(np.int16) - y[idx]).mean()
 
         near = min((0, -1, 1), key=error)
         shift += near if error(near) < .7 * error(0) else 0
@@ -246,12 +270,14 @@ def _pictures(a, b, left, right, n, changes, cancel, between=None):
     for i in range(0, n, 128):
         media.check_cancel(cancel)
         k = min(n - i, 128)
+        if not b.seen[right+i:right+i+k].any():
+            continue
         old, new = a.picture[left+i:left+i+k], b.picture[right+i:right+i+k]
         black[i:i+k] = (new.max(axis=1) < 10) & (old.max(axis=1) > 25)
         changed[i:i+k] = _differs(np.abs(old.astype(np.int16) - new))
         if between is not None and between[right+i:right+i+k].any():
             at = i + np.flatnonzero(changed[i:i+k] & between[right+i:right+i+k])
-            near = np.stack([a.picture[np.clip(left+at+d, 0, len(a.picture)-1)] for d in (-1, 0, 1)]).astype(np.int16)
+            near = np.stack([a.picture[_beside(a, left+at, d)] for d in (-1, 0, 1)]).astype(np.int16)
             changed[at] = _differs(_beyond(near, b.picture[right+at]))
     for kind, mask in (("black", black), ("replace", changed & ~black)):
         for s, e in _ranges(mask):
@@ -656,9 +682,10 @@ def reference(path):
 
 
 def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None,
-            picture_window=None, load_reference=None, spans=None):
+            picture_window=None, load_reference=None, spans=None, same=None):
     """`spans` says where the timelines of the two movies show the same moments (timeline_diff.aligned). With another length,
-    the pictures and the sound are compared there, and the rest is what was cut, added or replaced."""
+    the pictures and the sound are compared there, and the rest is what was cut, added or replaced. `same` is what
+    partial.unchanged found of an edit framx has just made. Those frames are equal and are not decoded."""
     from . import displacement, verify
     request = verify.parse(rules)
     paths = [Path(p).expanduser().resolve(strict=True) for p in (before, after)]
@@ -666,10 +693,15 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
     base, candidate = [inspect(p, cancel) for p in paths]
     changes, alignment, coverage = [], [], []
     with TemporaryDirectory(prefix="framx-diff-") as folder:
-        report(0.05, "Decoding the original")
-        a = load_reference(base, cancel) if load_reference else _decode(base, Path(folder) / "before", cancel)
-        report(0.4, "Decoding the revision")
-        b = _decode(candidate, Path(folder) / "after", cancel)
+        report(0.05, "Decoding both movies")
+        copied, sizes = same or ([], None)
+        seen = [np.ones(size, dtype=bool) for size in sizes] if copied else (None, None)
+        for first, end, shift in copied:
+            seen[0][first+shift:end+shift] = seen[1][first:end] = False
+        with ThreadPoolExecutor(2) as pool:
+            a = pool.submit(load_reference, base, cancel) if load_reference else pool.submit(_decode, base, Path(folder) / "before", cancel, seen[0])
+            b = pool.submit(_decode, candidate, Path(folder) / "after", cancel, seen[1])
+        a, b = a.result(), b.result()
         if picture_window is not None:
             guard = _picture_guard(a, b, picture_window, paths, cancel)
         report(0.75, "Comparing pictures and sound")
@@ -678,7 +710,7 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
         basis = "timeline" if parts else "clock" if same_length else "decoded"
         if not parts and (match := _align(a, b, cancel)):
             parts = [(*match, float(a.times[match[0]] - b.times[match[1]]), False)]
-        if not parts or same_length:
+        if (not parts or same_length) and not copied:
             shift = _picture_shift(a, b, cancel)
             if shift is not None:
                 changes.append(dict(track="picture", kind="shift", offset_s=shift,
@@ -701,7 +733,7 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
                     between[right:right+n] = abs(lag/step - round(lag/step)) > .01
             exact = all([_pictures(a, b, *run[:3], changes, cancel, between) for run in runs])
             coverage.append(dict(track="picture", state="checked" if exact else "approximate",
-                                 reason="Decoded frame checksums match." if exact else "RGB tiles can miss small or low-contrast edits."))
+                                 reason="Frame checksums match." if exact else "RGB tiles can miss small or low-contrast edits."))
             _sound(a, b, parts, changes, cancel, any("aac" in f["format"] for f in (base, candidate)), basis == "timeline")
             coverage.append(dict(track="mix", state="checked", reason="Stereo mix only. Individual stems are unverified."))
         movements = displacement.measure(request, base, candidate, a, b, cancel)

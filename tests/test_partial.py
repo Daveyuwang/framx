@@ -7,7 +7,7 @@ from unittest import mock
 
 import numpy as np
 
-from framx import media, partial, render, review, timeline
+from framx import capcheck, media, partial, render, review, revision, timeline
 from tests.helpers import SessionTestCase
 
 
@@ -120,6 +120,77 @@ class PartialEncodeTests(SessionTestCase):
         for more, kept in (({}, runs), ({"zoom": [1, 1.2]}, [runs[0], runs[2]])):
             n = timeline.normalize({"size": "320x180", "video": [{**shot, **more}]})
             self.assertEqual([list(x) for x in partial._copies(n, runs, rows)], kept)
+
+    def test_a_comparison_decodes_only_what_the_edit_changed(self):
+        """It says what one that decodes both movies whole says, also after a cut."""
+        compare, decode, reports, decoded = revision.compare, revision._decode, [], []
+
+        def both(*args, same, **kwargs):
+            reports.append([compare(*args, same=x, **kwargs) for x in (same, None)])
+            return reports[-1][0]
+
+        def watched(info, folder, cancel, seen=None):
+            found = decode(info, folder, cancel, seen)
+            decoded.append(int(found.seen.sum()))
+            return found
+        whole = self.edit("whole.mp4", timeline=self.cut)[0]
+        base = {"base": whole["output"], "version": whole["version"]}
+        with mock.patch.object(revision, "compare", both), mock.patch.object(revision, "_decode", watched):
+            self.edit("words.mp4", **base, replace={"/overlays/0/text": "Second"}, rules={"version": 1, "preserve": [{"track": "mix"}]})
+            self.edit("cut.mp4", video=whole["output"], remove=[[1, 2]])
+            self.edit("quiet.mp4", **base, replace={"/video/4": {**self.cut["video"][4], "gain": -20}})
+        for (quick, full), frames in zip(reports, zip(*[iter(decoded)] * 4)):
+            self.assertEqual({**quick, "coverage": 0}, {**full, "coverage": 0})
+            self.assertEqual([x["state"] for x in quick["coverage"]], [x["state"] for x in full["coverage"]])
+            self.assertLess(max(frames[:2]), .6 * min(frames[2:]))
+        words, cut, quiet = (x for x, _ in reports)
+        self.assertEqual((words["verification"], [c["track"] for c in words["changes"]]), ("pass", ["picture"]))
+        self.assertEqual([(c["kind"], c["before_frames"]) for c in cut["changes"] if c["track"] == "timeline"], [("delete", [30, 60])])
+        self.assertEqual(({c["track"] for c in quiet["changes"]}, quiet["coverage"][0]["state"]), ({"mix"}, "checked"))
+
+    def test_a_line_that_was_found_is_read_again_only_where_the_picture_changed(self):
+        looked, seen = [], []
+
+        def read(paths, *_):
+            looked.append(len(paths))
+            return [[{"text": text, "conf": .95, "y": .35}] for text in seen]
+
+        def edit(name, texts, **args):
+            seen[:] = texts
+            made = self.edit(name, **args)[0]
+            self.assertIn("written cues", made["check"]["notice"])
+            return made["output"], made["check"]["read"]
+        with mock.patch.object(capcheck, "_recognize", read):
+            whole, found = edit("whole.mp4", ["line 3.2", "line 4.4", "?"], timeline=self.cut)
+            self.assertEqual(found, 2)
+            looked.clear()  # the new words, and the line that was missed
+            words, found = edit("words.mp4", ["other", "line 10.3"], video=whole, replace_text=["line 4.4", "other"])
+            self.assertEqual((found, looked), (3, [2]))
+            looked.clear()
+            cut, found = edit("cut.mp4", [], video=words, remove=[[7, 8]])
+            self.assertEqual((found, looked), (3, []))
+            self.assertEqual(edit("again.mp4", ["again"], video=cut, replace_text=["other", "again"])[1], 3)
+            self.assertEqual(looked, [1])
+
+    def test_only_whole_groups_that_match_are_left_out(self):
+        rows = [(k, k % 5 == 0, 1, 100, f"0x{k}") for k in range(30)]
+        moved = [(k, k % 5 == 0, 1, 100, f"0x{k + 10 * (k > 9)}") for k in range(20)]
+        n = {"fps": 30}
+
+        def same(old, new, spans, form="h264"):
+            with mock.patch.object(partial, "_packets", side_effect=[("h264", old), (form, new)]):
+                return partial.unchanged("old", "new", n, spans)[0]
+        self.assertEqual(same(rows, rows, []), [(k, k + 5, 0) for k in range(0, 25, 5)])  # the last group shows the clock
+        self.assertEqual(same(rows, moved, [(0, 10, 0), (10, 20, 10)]), [(0, 5, 0), (5, 10, 0), (10, 15, 10)])
+        self.assertEqual(same(rows, moved, [(0, 8, 0), (8, 20, 10)]), [(0, 5, 0), (10, 15, 10)])  # a group across a cut
+        self.assertEqual(same(rows, moved, []), [])
+        self.assertEqual(same(rows, moved, [(0, 10, 0), (10, 20, 11)]), [])  # the older file has fewer frames than its timeline
+        changed = [row if k != 7 else (*row[:4], "0xffff") for k, row in enumerate(rows)]
+        self.assertEqual(same(rows, changed, []), [(k, k + 5, 0) for k in (0, 10, 15, 20)])
+        open_group = [rows[k] for k in (0, 1, 2, 3, 5, 4, *range(6, 30))]  # frame 4 is sent after the next keyframe
+        self.assertEqual(same(open_group, open_group, []), [])
+        self.assertEqual(same(rows, rows, [], "h264 of another size"), [])
+        self.assertEqual(same(rows[:-1], rows[1:], []), [])
 
     def test_saving_in_studio_keeps_the_frames_the_edit_leaves_alone(self):
         movie = self.root / "talk.mp4"

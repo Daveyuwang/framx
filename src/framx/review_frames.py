@@ -159,7 +159,7 @@ def _sample(path, frames, size, cancel):
 
 def samples(inputs, frames, size, cancel, *, graph=None, cwd=None, colours=""):
     """Return the same RGB samples from a file or from the renderer before encoding."""
-    select = "+".join(f"eq(n,{f})" for f in frames)
+    select = media.added([f"eq(n,{f})" for f in frames])
     w, h = size
     resize = f"select='{select}'{colours},scale={w}:{h}:flags=area"
     filters = (["-filter_complex", graph + f";[outv]{resize}[samples]", "-map", "[samples]"]
