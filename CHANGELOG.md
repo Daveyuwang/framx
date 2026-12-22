@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.3 (unreleased)
+## 0.9.3 (2026-12-21)
 
 - Run `framx sample` and ask your agent for an edit. In the app, choose footage and describe a clip in one place. See [six edits and their requests](docs/examples/README.md).
 - Reopen an earlier export from a new chat. Edit titles, cuts and sound, deliver multiple versions, and compare the decoded picture, mix and captions. MCP advertises [eight tools by default](docs/tools.md#choose-a-tool). Additional tools remain available by name or with `FRAMX_MCP_FULL=1`.
