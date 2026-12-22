@@ -33,10 +33,9 @@ export function captionStyle(st, d, frame) {
   const style = d.set.caption_style || {};
   const prev = st.caption_look;
   const same = parseSize(st.size)?.every((v,i) => v === frame[i]);
-  const scale = cs => cs?.size || (cs?.preset === "word-pop" ? 1.32 : 1);
-  const base = prev && same ? prev.size / Math.min(w,h) / scale(st.settings.caption_style) : h/w > 1.5 ? .088 : .08;
+  const base = prev && same ? prev.size / Math.min(w,h) / (st.settings.caption_style?.size || 1) : h/w > 1.5 ? .088 : .08;
   return {
-    size: base * scale(style), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
+    size: base * (style.size || 1), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
     left: style.area?.[0] ?? (same && prev ? prev.left / w : .1),
     right: 1 - (style.area?.[1] ?? (same && prev ? 1-prev.right / w : .9)),
     font: style.font || prev?.face, color: style.color || prev?.colour || "#ffffff",

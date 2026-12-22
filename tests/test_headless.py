@@ -67,15 +67,17 @@ class TestHeadless(IsolatedTestCase):
                 np.testing.assert_allclose(excerpt, samples[i:i+24000], atol=1e-6)
 
     def test_plan_reports_reflowed_caption_area_and_safe_phone_placement(self):
-        def plan(size, height):
+        def plan(size, height, **style):
             return headless.edit_video(self.out, video=self.video, size=size, fit="pad", dry_run=True,
                 subtitles=[{"start":0, "end":1.2, "text":"First line\nSecond line"}],
-                caption_style={"position":height, "size":.95})
+                caption_style={"position":height, "size":.95, **style})
         phone = plan("720x1280", .73)
         area = phone["caption_layout"]
         self.assertTrue(area["phone"])
         self.assertEqual((area["rows"], area["bottom"], area["font_px"]), (2, .73, 60))
         self.assertLess(area["top"], .70)
+        word = plan("720x1280", .73, preset="word-pop")["caption_layout"]
+        self.assertEqual((word["rows"], word["top"], word["font_px"]), (1, area["top"], 120))
         text = headless.summary(phone)
         self.assertIn("73% line", text)
         self.assertNotIn("bottom quarter", text)

@@ -64,6 +64,18 @@ class Presets(IsolatedTestCase):
                 lit = (rgb[..., 0] > 145).any(axis=(1, 2))
                 self.assertEqual([k for k in range(3, 57) if not lit[k]], [])
 
+    def test_a_word_on_its_own_is_large_and_the_srt_keeps_whole_lines(self):
+        words = [{"w": w, "s": .2 + .4 * i, "e": .6 + .4 * i} for i, w in enumerate("Hum the tune while we drive the boats".split())]
+        high, lines = {}, {}
+        for preset in ("clean", "word-pop"):
+            rgb = self.frames(preset, words, video=[{"color": "#121212", "duration": 3.6}], captions=True)
+            ys = np.where((rgb[12, ..., 0] > 145).any(axis=1))[0]  # “Hum”, alone or at the start of its line
+            high[preset], lines[preset] = ys, (self.root / f"{preset}Hum.srt").read_text()
+            box = review.record(self.root / f"{preset}Hum.mp4")["caption_box"]
+            self.assertTrue(box[0] * 270 <= ys.min() and ys.max() <= box[1] * 270)  # titles and the check use this box
+        self.assertAlmostEqual(np.ptp(high["word-pop"]) / np.ptp(high["clean"]), 2, delta=.35)
+        self.assertEqual(lines["word-pop"], lines["clean"])
+
     def test_a_word_too_brief_to_read_joins_the_next(self):
         row = [(2.767, 2.833, "going"), (2.833, 2.9, "to"), (2.9, 2.967, "be"), (2.967, 3.367, "collecting"), (3.367, 4.3, "data")]
         shown = [" ".join(w[2] for w in words) for *_, words in caption_presets.pop_events([row], 4.3, Fraction(30))]

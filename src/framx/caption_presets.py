@@ -11,10 +11,11 @@ PRESETS = {
     "clean": {"highlight": False},
     "bold-box": {"background": "#11131CF2", "highlight": False},
     "karaoke-highlight": {"highlight": "#FFD60A"},
-    "word-pop": {"size": 1.32, "highlight": False},
+    "word-pop": {"highlight": False},
     "bilingual-stack": {"highlight": False},
 }
 BY_WORD = ("karaoke-highlight", "word-pop")
+ALONE = 2  # a word on its own is this many times as large as in a line, so it stands as high as two rows
 BRIEF = .1  # seconds
 NEAR = .5  # how far outside its line, in seconds, a spoken word can still belong to it
 OPEN = r"“‘「『（《【〈(\[{"

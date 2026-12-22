@@ -135,6 +135,13 @@ with tempfile.TemporaryDirectory() as root:
         assert.deepEqual([await shown.textContent(),await shown.locator("span").textContent()],["把声音调大一点。","把"]);
         await style.selectOption("word-pop");
         await page.waitForFunction(() => document.querySelector(".composed [data-kind=subtitle] .layer-content")?.textContent === "把");
+        const pop = () => shown.evaluate(x => ({em:+(parseFloat(getComputedStyle(x).fontSize)/parseFloat(getComputedStyle(x.parentElement).fontSize)).toFixed(2),
+          spill:x.scrollWidth-x.clientWidth}));
+        assert.deepEqual(await pop(),{em:2,spill:0});
+        await text.fill("Electroencephalographically");
+        await page.waitForFunction(() => document.querySelector(".composed [data-kind=subtitle] .layer-content")?.textContent.startsWith("Electro"));
+        const long = await pop();
+        assert.ok(long.em<2 && long.spill<=1,JSON.stringify(long)); // a long word shrinks to fit, as in the export
         await text.fill("“再”大声 OK？");
         await page.waitForFunction(() => document.querySelector(".composed [data-kind=subtitle] .layer-content")?.textContent === "“再”");
         await capture("subtitle-words-" + width);

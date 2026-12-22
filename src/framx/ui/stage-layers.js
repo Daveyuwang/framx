@@ -58,12 +58,17 @@ function drawCaption(node, item, patch) {
   });
 }
 
-// A line of text, or what its word effect has reached: that word on its own, or marked within the line.
+const ALONE = 2; // caption_presets.ALONE
+
+// A line of text, or what its word effect has reached: that word on its own, large, or marked within the line.
 function drawWords(content, text, words, word, look) {
   const { preset, highlight, keywords } = look || {};
   const alone = word && preset === "word-pop";
   content.textContent = alone ? word.text : text;
   content.style.color = alone && !keywords?.length && highlight || "";
+  content.style.whiteSpace = alone ? "nowrap" : "";
+  content.style.fontSize = alone ? ALONE+"em" : "";
+  if (alone && content.scrollWidth>content.clientWidth) content.style.fontSize = ALONE*content.clientWidth/content.scrollWidth+"em";
   if (!word || alone || highlight === false) return;
   let at = 0;
   for (let k=0;k<word.i;k++) {

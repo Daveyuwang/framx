@@ -183,8 +183,6 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     for _, _, text in subtitles:
         lines = edit.written_lines(text, max_chars, look.get("keywords") or [])
         rows = max(rows, sum(math.ceil(edit.width(line) * size * per / (w - left - right)) for line in lines))
-    if preset == "word-pop" and not subtitles:
-        rows = 1
     stacked = preset == "bilingual-stack" and subtitles and n.get("captions") is not False
     if stacked:
         # Keep both baselines fixed even while the translation crosses speech boundaries.
@@ -219,6 +217,12 @@ def caption_box(n: dict, look: dict, rows: int) -> list[float]:
     """Where captions of `rows` rows are drawn, as [top, bottom] fractions of the frame's height."""
     h = n["size"][1]
     return [round(max(0.0, look["bottom"] - (1.1 * look["size"] * rows + 2 * look["outline"]) / h), 3), look["bottom"]]
+
+
+def rows_high(n: dict, look: dict, cues: list) -> int:
+    """The most rows the captions take. Written lines, and a word on its own, can take all the room there is."""
+    whole = n["subtitles"] or look.get("preset") == "word-pop"
+    return max([look["rows"] if whole else 1, *(len(rows) for *_, rows in cues if not isinstance(rows, str))])
 
 
 def caption_highlight_default(n: dict) -> bool:
@@ -347,17 +351,21 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         f"Style: {name},{face},{round(size)},{colour},&H00FFFFFF,{line or back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,"
         f"{border},{outline:.1f},{shadow:.1f},{align},{round(left)},{round(right)},{round(mv)},1")
     boxed = look["box"]
-    caption = style("Caption", look["size"], ass_colour(look["colour"]), True, look["outline"] * (0.5 if boxed else 1),
-                    ass_colour(boxed) if boxed else "&H90000000", 4 if boxed else 1, 2, h * (1 - look["bottom"]),
-                    look["left"], look["right"], look["face"], look["size"] * 0.3 if boxed else look["shadow"], "&H00000000")
-    caption = caption.replace(",100,100,0,0,", f",100,100,{look['size'] * SPACING:.1f},0,", 1)
-    styles = [caption, style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
+    preset = look.get("preset")
+
+    def caption(name, by=1):
+        size = look["size"] * by
+        return style(name, size, ass_colour(look["colour"]), True, look["outline"] * by * (0.5 if boxed else 1),
+                     ass_colour(boxed) if boxed else "&H90000000", 4 if boxed else 1, 2, h * (1 - look["bottom"]),
+                     look["left"], look["right"], look["face"], size * 0.3 if boxed else look["shadow"] * by,
+                     "&H00000000").replace(",100,100,0,0,", f",100,100,{size * SPACING:.1f},0,", 1)
+    styles = [caption("Caption"), *([caption("Word", caption_presets.ALONE)] if preset == "word-pop" else []),
+              style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
               style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
     fps = timeline.rate(n)
     stamp = lambda t: _event_time(t, fps)
     events = []
     room = w - look["left"] - look["right"]
-    preset = look.get("preset")
     stack = preset == "bilingual-stack"
     x, y = round(look["left"] + room / 2), round(h * look["bottom"])
     lifted = round(y - ((look["rows"] - 2) * .93 + .2) * look["size"])
@@ -368,12 +376,12 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         if preset == "word-pop":
             for begin, end, words in caption_presets.pop_events(rows, e, fps):
                 literal = edit.join(word[2] for word in words)
-                wide = max(1, edit.width(literal) * look["size"] * look["per"])
+                wide = max(1, edit.width(literal) * look["size"] * caption_presets.ALONE * look["per"])
                 scale = caption_presets.pop_scale(end - begin, room / wide)
                 flat = r"\fsp0" if shaped(literal) else ""
                 accent = rf"\1c{ass_bgr(look['highlight'])}" if look["highlight"] and not look["keywords"] else ""
                 tags = rf"\q2\pos({x},{y}){flat}{scale}{accent}"
-                events.append(f"Dialogue: 0,{stamp(begin)},{stamp(end)},Caption,,0,0,0,,{{{tags}}}{keyed_text(literal, look)}")
+                events.append(f"Dialogue: 0,{stamp(begin)},{stamp(end)},Word,,0,0,0,,{{{tags}}}{keyed_text(literal, look)}")
             continue
         wide = max(edit.width(edit.join(x[2] for x in row)) for row in rows) * look["size"] * look["per"]
         fit = f"\\fscx{int(100 * room / wide)}\\fscy{int(100 * room / wide)}" if wide > room else ""  # one long word
@@ -1536,8 +1544,7 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
                            + ('"position": null for framx\'s placement (null also clears one the user\'s profile keeps), '
                               "or 0.73 or less" if low else '"area": null, or keep its right edge at 0.88 or less'),
                            spans[0][0], spans[-1][1], kind="caption_under_buttons", track="captions"))
-    rows = max([len(r) for *_, r in cues if not isinstance(r, str)] + [look["rows"] if n["subtitles"] else 1])
-    top, bottom = caption_box(n, look, rows)
+    top, bottom = caption_box(n, look, rows_high(n, look, cues))
     box = caption_box(n, look, look["rows"])
     unit = min(w, h)
     for k, o in enumerate(n["overlays"], 1):
@@ -2978,8 +2985,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if dry_run and (cues or n["subtitles"]):
         # Report the computed geometry, including changes made by a resize.
         top, bottom = caption_box(n, look, look["rows"])
-        result["caption_layout"] = {"top": top, "bottom": bottom, "font_px": round(look["size"]),
-                                    "rows": look["rows"], "phone": feed(w, h)}
+        large = caption_presets.ALONE if look.get("preset") == "word-pop" else 1
+        result["caption_layout"] = {"top": top, "bottom": bottom, "font_px": round(look["size"] * large),
+                                    "rows": look["rows"] // large, "phone": feed(w, h)}
     if story := story_notes(tl, n, audition_clip=(audition_info["clip"] - 1 if audition_info else None)):
         result["story"] = story
     if audition_info is not None:
@@ -3136,7 +3144,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "clipped": clipped, "card": cards[-1] if n["video"][-1]["kind"] == "title" else None,
         "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if _blocks_captions(o)] + [x[:2] for x in n["subtitles"]],
         "caption_box": [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
-        caption_box(n, look, max([len(rows) for _, _, rows in captioned[0]] + [look["rows"] if n["subtitles"] else 1]))
+        caption_box(n, look, rows_high(n, look, captioned[0]))
         if cues or n["subtitles"] else None,
         **({"patched_title": True} if title_regions or (reused in ("picture", "movie") and baseline.get("patched_title")) else {}),
         "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": reused,

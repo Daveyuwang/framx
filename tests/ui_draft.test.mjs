@@ -1200,7 +1200,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
 });
 
-import { activeWord, byWord, cameraBox, followBox, frameIn, lineCue, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
+import { activeWord, byWord, cameraBox, captionStyle, followBox, frameIn, lineCue, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
 
 test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
   const st = sampleClip(), draft=createDraft(st);
@@ -1252,6 +1252,9 @@ test("a word effect on a written line follows the saved words, then the length o
   assert.deepEqual([.01, .07, .13, .5].map((t) => activeWord(quick, t, "word-pop").text), ["going to", "going to", "be", "there"]);
   assert.equal(activeWord([0, .45, ...quick.slice(2)], .42, "word-pop").text, "be there"); // the caption ends too soon for “there”
   assert.equal(activeWord(quick, .07, "karaoke-highlight").text, "to");
+  const type = [.8, undefined, 1.25].map((size) => captionStyle({ size: "1080x1920", settings: {} },
+    { set: { caption_style: { preset: "word-pop", size } } }, [1080, 1920]).size.toFixed(4));
+  assert.deepEqual(type, ["0.0704", "0.0880", "0.1100"]); // Small, Medium and Large grow in that order
   const on = (captions, preset) => byWord({ captions, caption_style: { preset } });
   assert.deepEqual([on(false, "word-pop"), on(true, "word-pop"), on(false, "clean"), byWord({ captions: false })], [true, false, false, false]);
 });
