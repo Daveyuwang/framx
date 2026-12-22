@@ -4,9 +4,9 @@ import { tx } from "./i18n.js";
 import { h, icon } from "./api.js";
 
 export function subtitleEditor({ lines, selected, draftField, current, onSelect, onRemove, onPlay }) {
-  if (!lines.length) return null;
   const sorted = current().subtitles;
-  const index = lines[selected] ? selected : sorted[0].index;
+  if (!sorted.length) return null;
+  const index = sorted.some(x => x.index === selected) ? selected : sorted[0].index;
   const line = lines[index];
   const place = h("span", { class: "num", "aria-live": "polite" });
   const step = (dir, label) => h("button", {

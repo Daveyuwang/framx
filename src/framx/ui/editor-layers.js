@@ -1,7 +1,7 @@
 import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
 import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
-import { clipChanged, deriveTimeline, restyle, said, TEXT_POSITIONS } from "./draft.js";
+import { clipChanged, deriveTimeline, followShots, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
 
 export function createLayers(context, studio) {
@@ -158,6 +158,45 @@ export function createLayers(context, studio) {
     if (shell.classList.contains("focus-view")) toggleViewer();
     selectSubtitle(bad.index);
     return false;
+  }
+
+  // A title, picture or sound has to start before the video ends. A subtitle past it would never show.
+  function validLayers() {
+    if (!validSubtitles()) return false;
+    const { audio, overlays, total } = deriveTimeline(server.clip, draft());
+    const late = [...overlays, ...audio].find((x) => x.start >= total);
+    const behind = strays(server.clip, draft()).some((x) => x.late && (x.kind !== "subtitles" || !x.to.removed));
+    if (!late && !behind) return true;
+    if (shell.classList.contains("focus-view")) toggleViewer();
+    if (behind) {
+      studio.viewer.showSetting(".strays button");
+      strayNotice.scrollIntoView({ block: "start" });
+    } else {
+      studio.viewer.showSetting(late.draftOverlayIndex != null ? `[data-overlay="${late.draftOverlayIndex}"]` : `[data-audio="${late.draftAudioIndex}"]`);
+      toast(tx("layers.startsAfterTheVideoEnds", late.text || late.name), true);
+    }
+    return false;
+  }
+
+  // Shots moved and what was saved on them did not. One step puts it all back.
+  const strayText = h("p");
+  const strayNotice = h("div", { class: "notice strays", role: "status", hidden: true }, strayText,
+    h("button", {
+      class: "small", type: "button",
+      onclick: () => {
+        mutate((n) => followShots(server.clip, n), { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
+        el.side.querySelector(".clip-item, .inspector summary")?.focus({ preventScroll: true });
+      },
+    }, tx("layers.moveWithTheShots")));
+
+  function drawStrays() {
+    const found = strays(server.clip, draft());
+    const late = found.filter((x) => x.late).length;
+    const items = plural(late || found.length, tx("layers.item"));
+    strayNotice.hidden = !found.length;
+    strayNotice.classList.toggle("warn", late > 0);
+    strayText.textContent = [late ? tx("layers.itemsPastTheEnd", items) : tx("layers.itemsLeftBehind", items),
+      found.some((x) => x.to.removed) && tx("layers.itemsOnARemovedShot")].filter(Boolean).join("");
   }
 
   function addSubtitleHere() {
@@ -428,7 +467,7 @@ export function createLayers(context, studio) {
   }
 
   return {
-    addSubtitleHere, atPlayhead, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
-    soundForm, textForm, subtitleMetrics, validSubtitles, versionsForm,
+    addSubtitleHere, atPlayhead, drawStrays, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
+    soundForm, strayNotice, textForm, subtitleMetrics, validLayers, versionsForm,
   };
 }

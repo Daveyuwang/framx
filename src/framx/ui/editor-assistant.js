@@ -298,6 +298,7 @@ export function createAssistant(context, studio) {
       const t = request();
       if (!t) { text.focus(); return; }
       if (server.clip) {
+        if (dirty() && !studio.layers.validLayers()) return;
         studio.stage.pause();
         studio.script.stopListening();
         const base = dirty() ? { draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } }

@@ -555,6 +555,7 @@ export function buildSaveBody(st, draft) {
 
   const draftStory = normOutline(draft.story);
   const origOutline = normOutline(st.story);
+  const lines = draft.subtitles.filter((line) => !line.removed);
   return {
     clips,
     ...(draftStory.length ? { story: draftStory } : origOutline.length ? { story: null } : {}),
@@ -585,9 +586,9 @@ export function buildSaveBody(st, draft) {
         ...(!orig && a.role ? { role: a.role } : {}),
       };
     }),
-    ...(draft.subtitles.length !== (st.subtitles?.length || 0) || draft.subtitles.some((line, i) =>
+    ...(lines.length !== (st.subtitles?.length || 0) || lines.some((line, i) =>
       line.i !== i || subtitleChanged(st, line)) ? {
-      subtitles: draft.subtitles.map(({ start, end, text }) => ({ start, end, text })),
+      subtitles: lines.map(({ start, end, text }) => ({ start, end, text })),
     } : {}),
     overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),

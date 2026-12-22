@@ -241,7 +241,7 @@ export function createViewer(context, studio) {
   }
 
   function openDraftPreview(index = 0, fraction = 0, play = true) {
-    if (!studio.layers.validSubtitles()) return;
+    if (!studio.layers.validLayers()) return;
     studio.script.stopListening();
     studio.stage.pause();
     draftPreview.open(server.clip.id, { ...buildSaveBody(server.clip, draft()), version: server.clip.version }, index, fraction, play);

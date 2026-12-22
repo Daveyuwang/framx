@@ -182,6 +182,11 @@ class TestOverlayMotion(IsolatedTestCase):
         moved = rec["timeline"]["overlays"][0]
         self.assertEqual((moved["move"], moved["above_captions"], moved["loop"], moved["speed"]),
                          ({"to": MOVE["to"], "ease": "ease_out", "during": MOVE["during"]}, True, True, 0.5))
+        # Moved as a whole, the overlay takes its move along. Its trimmed end above left that alone.
+        review.save(str(out), {"settings": state["settings"], "clips": [{"i": 0}, {"i": 1}],
+                               "overlays": [{"i": 0, "start": 0.4, "end": 1.8}]}, threading.Lock())
+        moved = json.loads(render.record_path(out).read_text())["timeline"]["overlays"][0]["move"]
+        self.assertEqual(moved["during"], [round(t + 0.2, 6) for t in MOVE["during"]])
         talk = make_video(self.media_dir / "talk.mp4", duration=1.0, size="64x48")
         for wrong, message in [({"source": str(talk), "loop": True, "mute": False}, "set \"mute\": true and put its sound on an audio track"),
                                ({"image": str(self.media_dir / "ink" / "f-0000.png"), "speed": 2}, "loop and speed apply to video"),

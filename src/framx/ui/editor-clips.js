@@ -341,7 +341,7 @@ export function createClips(context, studio) {
   }
 
   function openRangePreview(bounds, clipIndex = 0, opts = {}) {
-    if (!studio.layers.validSubtitles()) return;
+    if (!studio.layers.validLayers()) return;
     studio.script.stopListening();
     studio.stage.pause();
     const body = {

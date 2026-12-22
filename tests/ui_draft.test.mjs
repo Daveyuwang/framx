@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow,
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
-  eased, fieldHistory, findingTargets, highlighted, isDirty, parseFps, playbackTarget, previewRangeOffset,
-  previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, undoHistory,
+  eased, fieldHistory, findingTargets, followShots, highlighted, isDirty, parseFps, playbackTarget, previewRangeOffset,
+  previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, strays, undoHistory,
 } from "../src/framx/ui/draft.js";
 
 function sampleClip() {
@@ -1052,6 +1052,72 @@ test("Supplied lines keep output times and source indices, independent of speech
   assert.deepEqual(buildSaveBody(st, d).subtitles, [st.subtitles[0], { start: 0, end: 1, text: first.text }]);
   d.subtitles.length = 0;
   assert.deepEqual(buildSaveBody(st, d).subtitles, []);
+});
+
+function tripClip() {
+  const shot = (i, t, d, at) => ({ i, kind: "clip", t, end: t + d, d, in: at, out: at + d, speed: 1, label: "trip.mp4",
+    source: "/tmp/trip.mp4", first: null, last: null, words: [], transition: null });
+  const text = (i, words, start, end) => ({ i, kind: "text", text: words, start, end, position: "top" });
+  return {
+    ...sampleClip(), fps: 24, duration: 7, cues: [],
+    clips: [shot(0, 0, 2, 0), shot(1, 2, 3, 3), shot(2, 5, 2, 7)],
+    overlays: [text(0, "Second", 2.2, 4.5), text(1, "The end", 5.2, 6.8),
+      { i: 2, kind: "media", name: "logo.png", path: "/tmp/logo.png", box: [0, 0, .1, .1], still: true, start: 0, end: 7 }],
+    subtitles: [{ start: .2, end: 1.8, text: "One" }, { start: 2.5, end: 4, text: "Two" }, { start: 5.1, end: 6.9, text: "Three" }],
+    audio: [{ i: 0, name: "bed.wav", role: "music", start: 0, end: 7, in: 0, under: 18, duck: 0 },
+      { i: 1, name: "door.wav", role: "effect", start: 5.1, end: 5.6, in: 1, gain: 0 }],
+  };
+}
+
+test("Items on other tracks keep their times until they are moved with the shots", () => {
+  const st = tripClip();
+  const d = createDraft(st);
+  const times = (rows) => rows.map((x) => x.removed ? null : [x.start, x.end]);
+  assert.deepEqual(strays(st, d), []);
+  d.clips[1].removed = true;
+  assert.deepEqual(times(d.overlays), [[2.2, 4.5], [5.2, 6.8], [0, 7]]);
+  assert.deepEqual(strays(st, d).map((x) => [x.kind, x.index, x.to.removed, x.late]), [
+    ["overlays", 0, true, false], ["overlays", 1, false, true], // the logo still runs to the end
+    ["subtitles", 1, true, false], ["subtitles", 2, false, true], ["audio", 1, false, true]]);
+  followShots(st, d);
+  assert.deepEqual(times(d.overlays), [null, [2.2, 3.8], [0, 7]]);
+  assert.deepEqual(times(d.subtitles), [[.2, 1.8], null, [2.1, 3.9]]);
+  assert.deepEqual(times(d.audio), [[0, 7], [2.1, 2.6]]);
+  assert.deepEqual(strays(st, d), []);
+  assert.deepEqual(deriveTimeline(st, d).subtitles.map((x) => x.text), ["One", "Three"]);
+  const body = buildSaveBody(st, d);
+  assert.deepEqual(body.overlays.map((o) => [o.i, o.start, o.end]), [[1, 2.2, 3.8], [2, 0, 7]]);
+  assert.deepEqual(body.subtitles.map((x) => x.text), ["One", "Three"]);
+
+  // A restored shot brings its own items back.
+  d.clips[1].removed = false;
+  followShots(st, d);
+  assert.equal(isDirty(st, d), false);
+
+  // A trimmed head takes the picture moment along, and what the user placed stays there.
+  d.clips[1].in = 4;
+  Object.assign(d.overlays[1], { start: 1, end: 2 });
+  followShots(st, d);
+  assert.deepEqual(times(d.overlays), [[2, 3.5], [1, 2], [0, 7]]);
+  assert.deepEqual(times(d.subtitles), [[.2, 1.8], [2, 3], [4.1, 5.9]]);
+
+  // In a new order each item goes to its own shot.
+  const e = createDraft(st);
+  e.clips.push(e.clips.shift());
+  followShots(st, e);
+  assert.deepEqual(times(e.overlays), [[.2, 2.5], [3.2, 4.8], [0, 7]]);
+  assert.deepEqual(times(e.audio), [[0, 7], [3.1, 3.6]]);
+});
+
+test("A picture or effect cut at its head starts later in its own file", () => {
+  const st = tripClip();
+  st.overlays = [{ i: 0, kind: "media", name: "door.mp4", path: "/tmp/door.mp4", box: [0, 0, 1, 1], still: false, in: 2, speed: 2, start: 4, end: 6 }];
+  st.audio[1] = { ...st.audio[1], start: 4.5, end: 5.5 };
+  const d = createDraft(st);
+  d.clips[1].removed = true;
+  followShots(st, d);
+  assert.deepEqual([d.overlays[0].start, d.overlays[0].end, d.overlays[0].in], [2, 3, 4]);
+  assert.deepEqual([d.audio[1].start, d.audio[1].end, d.audio[1].in], [2, 2.5, 1.5]);
 });
 
 import { applyDrag, dragResult, editTarget, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";

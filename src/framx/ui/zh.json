@@ -1404,5 +1404,11 @@
   "layers.normal": "正常",
   "layers.multiply": "正片叠底",
   "layers.screen": "滤色",
-  "layers.add": "相加"
+  "layers.add": "相加",
+  "layers.item": "项",
+  "layers.itemsLeftBehind": "镜头动了，其他轨道上还有 {0}留在原来的时间。",
+  "layers.itemsPastTheEnd": "视频变短了，其他轨道上有 {0}会在片尾之后才开始。",
+  "layers.itemsOnARemovedShot": "已移除镜头上的内容会一起移除。",
+  "layers.moveWithTheShots": "随镜头移动",
+  "layers.startsAfterTheVideoEnds": "“{0}”在视频结束后才开始。请把开始时间提前，或者移除它。"
 }

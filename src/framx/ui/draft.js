@@ -1,6 +1,6 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
-  buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, isDirty, joinWords, lead,
+  buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, isDirty, joinWords, lead,
   normClipStory, overlayChanged, round3, said, sameCamera, speechClipsUnchanged, subtitleChanged,
   subtitleProblem, titleChanged,
 } from "./draft-model.js";
@@ -217,7 +217,7 @@ export function deriveTimeline(st, draft) {
   const subtitles = draft.subtitles.map((line, index) => ({
     ...line, index, rough: subtitleChanged(st, line),
     problem: subtitleProblem(line, total), end: Math.min(line.end, total),
-  })).sort((a, b) => a.start - b.start);
+  })).filter((line) => !line.removed).sort((a, b) => a.start - b.start);
   const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact ? st.cues : [];
 
   const audio = draft.audio
@@ -336,6 +336,61 @@ export function clipSourceRange(st, c) {
     return [srcIn, Math.max(srcIn, srcOut)];
   }
   return [c.in ?? 0, c.out ?? 0];
+}
+
+// Where the part of the saved movie from a to b plays in the draft, or null when none of it is left.
+// A new order can scatter that part. The piece that begins it counts, with whatever still adjoins it.
+function playsAt(st, draft, segs, a, b) {
+  const pieces = segs.flatMap((seg) => {
+    const was = st.clips[seg.k], row = draft.clips[seg.draftIndex];
+    const lo = Math.max(a, was?.t), hi = Math.min(b, was?.end);
+    if (!(hi - lo > .02)) return [];
+    const [from, to] = row && hasSourceRange(row) ? clipSourceRange(st, row) : [];
+    const at = (t) => {
+      const moment = from == null ? t - was.t : // a trimmed head takes its moments along
+        ((was.reverse ? to - was.out : was.in - from) + (t - was.t) * (was.speed || 1)) / (row.speed || 1);
+      return seg.t + Math.max(0, Math.min(seg.d, moment));
+    };
+    return at(hi) - at(lo) > .02 ? [{ start: at(lo), end: at(hi), from: lo }] : [];
+  }).sort((x, y) => x.start - y.start);
+  const runs = [];
+  for (const piece of pieces) {
+    const run = runs.at(-1);
+    if (run && piece.start - run.end < .02) {
+      run.end = Math.max(run.end, piece.end);
+      run.from = Math.min(run.from, piece.from);
+    } else runs.push(piece);
+  }
+  return runs.sort((x, y) => x.from - y.from)[0] || null;
+}
+
+// Titles, pictures, subtitles and effects that no longer sit on the shots they were saved on, with what puts them
+// back. Music, narration and whatever the user placed in this draft keep their output times.
+export function strays(st, draft, { segs, total } = deriveTimeline(st, draft)) {
+  const near = (x, y) => Math.abs(x - y) < .5 / parseFps(st.fps);
+  return ["overlays", "subtitles", "audio"].flatMap((kind) => draft[kind].flatMap((row, index) => {
+    const was = st[kind]?.[row.i];
+    const last = row.placed || was;
+    if (!was || was.start >= st.duration || row.end_offset || row.start !== last.start || row.end !== last.end
+      || Boolean(row.removed) !== Boolean(last.removed)
+      || (kind === "audio" && (row.role !== "effect" || row.pin || was.pin))) return [];
+    const now = playsAt(st, draft, segs, was.start, was.end);
+    if (now ? !row.removed && near(now.start, row.start) && near(now.end, Math.min(row.end, total)) : row.removed) return [];
+    const moving = was.in != null && !was.loop && (kind === "audio" || row.still === false);
+    const to = now ? {
+      start: round3(now.start), end: round3(now.end), removed: false,
+      ...(moving ? { in: round3(was.in + (now.from - was.start) * (was.speed || 1)) } : {}),
+    } : { removed: true };
+    return [{ kind, index, to, late: row.start >= total }];
+  }));
+}
+
+// Put them back in one step, as an agent's recut does. What was on a removed shot leaves and returns with it.
+export function followShots(st, draft) {
+  for (const { kind, index, to } of strays(st, draft)) {
+    const row = Object.assign(draft[kind][index], to);
+    row.placed = { start: row.start, end: row.end, removed: row.removed };
+  }
 }
 
 function resolvePinnedAudio(a, orig, clipPlacements, draftClips, total, timingIntact) {

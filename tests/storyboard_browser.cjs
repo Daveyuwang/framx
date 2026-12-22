@@ -12,27 +12,35 @@ with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: [dict(id="codex", name="Codex", ready=True)]
     output = local_cut.sample(Path(root) / "edits")
+    trip, src = Path(root) / "Trip.mp4", str(local_cut.MOVIE.resolve())
+    headless.edit_video(trip, timeline={"size":"640x360", "fps":24, "captions":False, "loudness":False,
+        "video":[{"source":src, "in":a, "out":b, "mute":True} for a, b in ((0,2), (3,6), (7,9))],
+        "overlays":[{"text":"Second", "start":2.2, "end":4.5}, {"text":"The end", "start":5.25, "end":6.75}],
+        "subtitles":[{"start":.25, "end":1.75, "text":"One."}, {"start":5, "end":6.5, "text":"Three."}],
+        "audio":[{"source":src, "role":"music"}, {"source":src, "role":"effect", "start":5.25, "end":5.75, "in":1}]})
     server = app.App()
-    print(server.url() + "#/clip/" + app.uid(str(output)))
+    print(" ".join(server.url() + "#/clip/" + app.uid(str(movie)) for movie in (output, trip)))
     for line in sys.stdin:
-        result = headless.prepare_edit(output)
-        print(json.dumps([result["version"], [v["story"] for v in result["timeline"]["video"]]]))
+        result = headless.prepare_edit(trip if line.strip() == "trip" else output)
+        tl = result["timeline"]
+        print(json.dumps([tl.get(k) for k in ("overlays", "subtitles", "audio")] if line.strip() == "trip"
+                         else [result["version"], [v["story"] for v in tl["video"]]]))
     server.server.shutdown()
 `], {stdio:["pipe", "pipe", "inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout, "data"), once(app, "exit").then(() => {throw Error("App exited");})]);
-  const url = raw.toString().trim();
+  const [url, trip] = raw.toString().trim().split(" ");
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
-  const pageFor = async (width, hasTouch = false) => {
+  const pageFor = async (width, hasTouch = false, address = url) => {
     const page = await browser.newPage({viewport:{width,height:900}, reducedMotion:"reduce", hasTouch, colorScheme: hasTouch ? "light" : "dark"});
     page.setDefaultTimeout(9000);
     page.on("pageerror", e => errors.push(e.message));
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", {value:{writeText: async value => {window.copied = value;}}});
     });
-    await page.goto(url);
+    await page.goto(address);
     await page.locator(".clip.v").first().waitFor();
     return page;
   };
@@ -159,7 +167,55 @@ with tempfile.TemporaryDirectory() as root:
     await capture(phone,"ask-shot-small");
     await tap("Undo");
     await tap("Timeline");
+
+    // Removing a shot leaves titles, subtitles and effects behind. One step takes them along, and nothing saves past the end.
+    for (const touch of [true, false]) {
+      const cut = await pageFor(touch ? 390 : 1440, touch, trip);
+      const press = name => touch ? cut.getByRole("button", {name, exact:true}).tap() : cut.getByRole("button", {name, exact:true}).click();
+      const move = cut.getByRole("button", {name:"Move with the shots", exact:true});
+      const track = selector => cut.locator(selector).evaluateAll(rows => rows.map(r => r.textContent.trim()));
+      let saves = 0;
+      cut.on("request", r => { if (r.url().endsWith("/save")) saves++; });
+      assert.ok(!await move.isVisible());
+      await press("Shots");
+      await press("Remove shot 2");
+      await press("Save and render");
+      await move.waitFor();
+      assert.ok(await move.evaluate(n => n === document.activeElement));
+      assert.ok(await cut.locator(".strays p").evaluate(n => {
+        const b = n.getBoundingClientRect();
+        return [b.top + 3, b.bottom - 3].every(y => document.elementFromPoint(b.left + 20, y) === n);
+      }), "the reason is in view beside its button");
+      assert.match(await cut.locator(".strays").innerText(), /3 items on other tracks would start after it ends\. Anything on a removed shot/);
+      await capture(cut, "moved-shots-" + (touch ? 390 : 1440));
+      if (touch) await move.tap(); else await cut.keyboard.press("Enter");
+      await move.waitFor({state:"hidden"});
+      assert.equal(saves, 0);
+      await press("Timeline");
+      assert.deepEqual(await track(".clip.t"), ["The end"]);
+      assert.deepEqual(await track(".clip.subtitle"), ["One.", "Three."]);
+      if (touch) { await cut.close(); continue; }
+      await press("Undo");
+      await move.waitFor();
+      await press("Redo");
+      // The shot returns with what was on it, and the draft is the saved cut again.
+      await press("Restore");
+      await move.click();
+      assert.deepEqual(await track(".clip.t"), ["Second", "The end"]);
+      assert.ok(await cut.getByRole("button", {name:"Save and render", exact:true}).isDisabled());
+      await press("Undo");
+      await press("Undo");
+      const done = cut.waitForResponse(r => r.url().endsWith("/save"), {timeout:30000});
+      await press("Save and render");
+      assert.ok((await done).ok());
+      const back = once(app.stdout, "data");
+      app.stdin.write("trip\n");
+      const [overlays, subtitles, audio] = JSON.parse((await back)[0].toString());
+      assert.deepEqual(overlays.map(o => [o.text, o.start, o.end]), [["The end", 2.25, 3.75]]);
+      assert.deepEqual(subtitles.map(x => [x.text, x.start, x.end]), [["One.", .25, 1.75], ["Three.", 2, 3.5]]);
+      assert.deepEqual(audio.map(a => [a.role, a.start ?? 0, a.end ?? null]), [["music", 0, null], ["effect", 2.25, 2.75]]);
+    }
     assert.deepEqual(errors, []);
-    console.log("Shots, reordering, undo, draft playback, scoped handoff and saved timeline readback passed.");
+    console.log("Shots, reordering, undo, draft playback, scoped handoff, items moved with their shots and saved timeline readback passed.");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>app.stdin.end());

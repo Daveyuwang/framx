@@ -4,6 +4,7 @@
 
 - A revision lists what changed in its timeline, clip by clip and title by title, with old and new values. Agents get the list with a plan and with an export. In Studio, open **Compare**. Removing one clip used to read “3 items → 2 items”.
 - Your changes in Studio are harder to lose. When an agent writes the edit out again, framx lists each of your saved changes that the new cut would undo and names the movie to start from. Opening that movie from chat lists your changes too.
+- After you remove, trim or reorder shots in Studio, choose **Move with the shots** to put titles, pictures, subtitles and effects back on the shots they were saved on. An item left past the end used to make the save fail, and a subtitle there disappeared.
 
 ## 0.9.3 (2026-12-21)
 

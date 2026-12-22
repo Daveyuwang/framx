@@ -1404,5 +1404,11 @@
   "layers.normal": "Normal",
   "layers.multiply": "Multiply",
   "layers.screen": "Screen",
-  "layers.add": "Add"
+  "layers.add": "Add",
+  "layers.item": "item",
+  "layers.itemsLeftBehind": "The shots moved. {0} on other tracks stayed at the old time.",
+  "layers.itemsPastTheEnd": "The video is shorter now. {0} on other tracks would start after it ends.",
+  "layers.itemsOnARemovedShot": " Anything on a removed shot leaves with it.",
+  "layers.moveWithTheShots": "Move with the shots",
+  "layers.startsAfterTheVideoEnds": "“{0}” starts after the video ends. Give it an earlier start or remove it."
 }

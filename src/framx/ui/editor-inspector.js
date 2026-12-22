@@ -75,7 +75,7 @@ export function createInspector(context, studio) {
       card: d.card.filter((x) => x.trim()).join(" / ") || tx("ui.none"),
       sound: tracks.length === 1 ? tracks[0].name : tracks.length ? plural(tracks.length, tx("inspector.track")) : tx("ui.none"),
       overlays: counts || tx("ui.none"),
-      subtitles: plural(d.subtitles.length, tx("inspector.line")),
+      subtitles: plural(d.subtitles.filter((x) => !x.removed).length, tx("inspector.line")),
       versions: String(st.history?.length || 0),
       export: ui.exported?.clip === server.clipId && ui.exported.version === st.version ? tx("inspector.exported") : "",
       next: st.reference_id ? tx("inspector.referenceCut") : "",
@@ -86,6 +86,7 @@ export function createInspector(context, studio) {
   function drawSectionValues() {
     if (ui.sideTab !== "clip" || !server.clip) return;
     versionExport.update(server.clip, dirty(), !!ui.busy);
+    studio.layers.drawStrays();
     const values = sectionValues();
     for (const node of el.side.querySelectorAll("details.sec")) node.querySelector(".sec-value").textContent = values[node.dataset.sec] || "";
   }
@@ -334,7 +335,9 @@ export function createInspector(context, studio) {
     const framingSec = ft && (scriptVisible || ft.idx === selIdx)
       ? section("framing", scriptVisible ? tx("inspector.framingClip", ft.idx + 1) : tx("ui.framing"), values.framing, studio.framing.framingForm(ft)) : null;
 
-    pane.append(h("div", { class: "inspector" },
+    const lines = d.subtitles.some((x) => !x.removed);
+    studio.layers.drawStrays();
+    pane.append(h("div", { class: "inspector" }, studio.layers.strayNotice,
       selIdx != null ? [clipItemForm(selIdx), framingSec,
         h("h2", { class: "video-settings" }, tx("inspector.wholeVideo"))] : null,
       formatSec,
@@ -349,7 +352,7 @@ export function createInspector(context, studio) {
           }), tx("inspector.burnInCaptions")),
           set.captions ? [
             captionChoice(),
-            preset === "bilingual-stack" && !d.subtitles.length ? h("p", {class:"hint"},tx("inspector.translationTrack")) : null,
+            preset === "bilingual-stack" && !lines ? h("p", {class:"hint"},tx("inspector.translationTrack")) : null,
             h("div", { class: "row2" }, h("span", {}, tx("ui.size")), h("div", { class: "seg", role: "group", "aria-label": tx("inspector.captionSize") },
               [[tx("inspector.sm"), 0.8], [tx("inspector.md"), null], [tx("inspector.lg"), 1.25]].map(([t, v]) => h("button", {
                 type: "button", "aria-pressed": String((set.caption_style?.size ?? 1) === (v ?? 1)),
@@ -365,7 +368,7 @@ export function createInspector(context, studio) {
               onchange: (e) => mutate((n) => setHighlight(st, n.set, e.target.checked)),
             }), tx("inspector.highlightWords")),
           ] : null) : null,
-      d.subtitles.length ? section("subtitles", tx("ui.subtitles"), values.subtitles,
+      lines ? section("subtitles", tx("ui.subtitles"), values.subtitles,
         !ownCaptions && (!timed || !set.captions) ? captionChoice() : null,
         subtitleEditor({ lines: d.subtitles, selected: ui.selectedSubtitle, draftField,
           current: () => ui.timeline || deriveTimeline(st, draft()), onSelect: studio.layers.selectSubtitle, onRemove: studio.layers.removeSubtitle, onPlay: studio.layers.previewSubtitle }),
@@ -375,7 +378,7 @@ export function createInspector(context, studio) {
       showCard ? section("card", tx("ui.endCard"), values.card, cardInputs) : null,
       section("sound", tx("ui.sound"), values.sound, studio.layers.soundForm(speech)),
       section("overlays", tx("inspector.textAndPictures"), values.overlays, texts.rows, pictures.rows,
-        h("div", { class: "add-list" }, texts.add, d.subtitles.length ? null : addSubtitle,
+        h("div", { class: "add-list" }, texts.add, lines ? null : addSubtitle,
           h("button", { type: "button", onclick: () => studio.clips.openTitle() }, icon("plus"), tx("inspector.addMotionTitle")), pictures.adds),
         h("p", { class: "hint" }, tx("inspector.aPictureSitsOverTheVideo"))),
       st.history?.length ? section("versions", tx("inspector.earlierVersions"), values.versions, studio.layers.versionsForm()) : null,
