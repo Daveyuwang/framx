@@ -147,5 +147,59 @@
       }
     }
   },
+  "confirmation": {
+    "first_run": "2026-12-21T16:38:15.717000+00:00",
+    "last_completion": "2026-12-21T18:18:28.728000+00:00",
+    "turns": 108,
+    "wheel": "2b414dd0974160c99cea8f3b230c28c2716ec8aa4ce5b0e1e3d0dcd96e548ae9",
+    "seal": "2026-12-21T16:36:04.860116+00:00",
+    "seal_sha256": "4846a203f948dacae52b55d5d7f4d12afd7c2a6c5be591d3eae1161266cdd7be",
+    "seed": 811372,
+    "delivery_rule": "6366902a986d7ecc06eaa388c3e7d124296e8270e848e178876703279440a0c6",
+    "goals": "40e289538fce030987c71af55166567c8a04392affc7b005f7d93863ffe5a11e",
+    "first_decision": "2026-12-21T18:37:45.971711+00:00",
+    "last_decision": "2026-12-21T18:55:44.808453+00:00",
+    "verified_reviews": 48,
+    "distinct_sheets_per_session_sum": 96,
+    "judge_template": "1fc36c1d03c91d57b78dcb87a30d62447c4aefad35f043dc23e0e68c9a38b6c2",
+    "reviewer": "claude-fable-5-2",
+    "effort": "high",
+    "review_rules": "8f3e570b77c58d5f12436efad1f3cd2c2c44e22e218b1e374d1878aecde3e9ba",
+    "binaries": {
+      "framx": {
+        "completed": "2026-12-21T14:21:55.234706+00:00",
+        "probe": true,
+        "frame": true,
+        "offline": true,
+        "network": "denied by sandbox",
+        "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+        "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+        "ffmpeg_version": "9.0",
+        "ffprobe_version": "9.0.2"
+      },
+      "skill": {
+        "completed": "2026-12-21T14:21:57.483647+00:00",
+        "probe": true,
+        "frame": true,
+        "offline": true,
+        "network": "denied by sandbox",
+        "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+        "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+        "ffmpeg_version": "9.0",
+        "ffprobe_version": "9.0.2"
+      },
+      "alone": {
+        "completed": "2026-12-21T14:21:58.167069+00:00",
+        "probe": true,
+        "frame": true,
+        "offline": true,
+        "network": "denied by sandbox",
+        "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
+        "ffprobe": "2738aa46a7f9acbc8ab09a6715554c90f7de603171ac403726765685df6a0059",
+        "ffmpeg_version": "9.0",
+        "ffprobe_version": "9.0.2"
+      }
+    }
+  },
   "summary_storage": "Counts and checksums only. The original media, sessions, order keys and verbatim requests remain private."
 }

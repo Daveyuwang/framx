@@ -1,12 +1,188 @@
 # What an agent can deliver with framx
 
-**The release candidate has no verified advantage over ffmpeg-skill.** On the six published cases the earlier framx build was slower than Codex alone. Two speech edits and one speed change require human playback. In a separate creation pilot the candidate kept an editable link on only one of three movies. It passed all 18 turns on six familiar editing briefs.
+**framx 0.9.3 shows no advantage over ffmpeg-skill, and Codex alone did better than both.** On twelve new three-turn requests Codex alone delivered all 36 turns. framx and the skill each delivered 35. The median conversation took 135 seconds with Codex alone, 170 with the skill and 173 with framx, and framx was slower than Codex alone on all twelve. framx used about a quarter fewer uncached and output tokens than the skill and about 29% more than Codex alone.
 
-We opened the six owner requests after freezing the candidate. The source footage was unavailable when we wrote this report. The twelve new confirmation cases remain unscored.
+A blind reviewer working from frames and measurements preferred Codex alone to framx in eight pairs and framx in one. Against the skill it preferred framx in five pairs and the skill in three. Nine of the twelve pairs depend on sound or motion and stay undecided until the owner plays them. Two of the six conditions for a claim already miss, so this page makes none.
 
-[Discovery](#discovery-before-the-product-changes) · [First requests](#first-requests-and-edit-continuity) · [Setup](#installation-and-first-revision) · [Regression](#regression-on-the-six-original-briefs) · [Creation](#creating-clips-from-a-description) · [Method](#how-to-read-the-results)
+Six of the requests came from the project owner and were written before the candidate was frozen. They ran on reserve public-domain footage. Two of them, reference-transfer and two-view-replay, used a simulated arena game in place of real match recordings, so they say nothing about real game highlights. Totals are given with and without those two.
+
+[Confirmation](#confirmation-on-the-candidate) · [Discovery](#discovery-before-the-product-changes) · [First requests](#first-requests-and-edit-continuity) · [Setup](#installation-and-first-revision) · [Regression](#regression-on-the-six-original-briefs) · [Creation](#creating-clips-from-a-description) · [Method](#how-to-read-the-results)
 
 **F** is Codex with framx. **S** adds ffmpeg-skill to Codex. **C** is Codex alone. In discovery **B2** is the skill with a working probe and **B** is its original run. Preference counts are **losses / ties / wins / undecided** from the perspective of F. The arrow separates the two order votes from the decision. An equals sign means a tie. A question mark means pending. The three digits show delivery by turn, with 1 for a pass and 0 for a miss.
+
+## Confirmation on the candidate
+
+| Condition | Result |
+| --- | --- |
+| Delivery at least as high as both alternatives | Miss |
+| Overall and both halves meet preference thresholds | Pending |
+| More human wins than losses | Pending |
+| Median within both limits | Miss |
+| Required playback decisions present | Pending |
+| Independent or owner-supplied cases | Pass |
+
+### Reading the confirmation
+
+**Delivery.** One person scored all 108 turns blind, one task at a time, before any side was matched to its source. Of them, 106 passed. The two misses are the last turn of travel-recap, a 15-second version cut from the previous export. The framx cut opens on the waterfall that the turn before had moved to the end. The skill's cut places a later-shot clip before an earlier one, although the first turn asked for capture order. A reader who does not carry capture order into the short version would pass the skill's cut. The framx miss stands under both readings. On two-view-replay, framx and the skill kept the whole first-person clip where Codex alone stopped at the hit. The request allows both, so all three passed.
+
+**Time and cost.** framx was slower than Codex alone on every request, by a median 30%, and within 3% of the skill. Its first turns were faster than the skill's on 8 of 12 requests. It was never faster than Codex alone on the two revision turns. On the three requests where every framx export kept its editable record, revisions took a median 19% longer than with Codex alone. We wrote this check down before opening the results, as a test of whether a kept record makes later changes cheaper. Here it did not.
+
+**Preference.** The image review is advisory for the nine pairs that need playback. Where it preferred Codex alone, its reasons were mostly about choices in the picture: captions too small or placed over a seam, a square version padded with bars where the other cropped to fill, a music bed too quiet to register, a narrated step dropped, and fewer hits shown in the reference-style montage. Where it preferred framx to the skill, the reasons were clearer captions and steadier framing.
+
+**What framx kept.** Of the 50 movies framx delivered, 31 are linked to an editable timeline and can be reopened and changed. Neither alternative leaves a record of that kind. framx refused 12 calls along the way, mostly for values outside a range or a field name the agent guessed, and in 5 turns the agent finished outside it.
+
+**Without the two simulated game requests.** On the other ten, Codex alone delivered 30 of 30 turns, and framx and the skill 29 each. The time ordering is the same.
+
+**Limits.** Each request ran once per arm. The reserve footage replaced the owner's own recordings with the owner's approval. A first launch stopped in 0.01 seconds before any model call because the Codex CLI was not on the path. We kept its empty folder and restarted. Two sealed review scripts failed on their own inputs, one on a long frame list and one on an odd sheet width. We left both files unchanged and ran them through wrappers that alter only those two commands. The error from the second showed the scorer which arm was one side of navigation-podcast, after that task's vote was already stored.
+
+### Missed requirements
+
+| Case | Arm | Turn | Missed requirement |
+| --- | --- | --- | --- |
+| travel-recap | F | 3 | Opens on the waterfall that was to end the cut, and a later-shot clip precedes an earlier one |
+| travel-recap | S | 3 | Five shots from second 48 of the song, but a later-shot clip precedes an earlier one |
+
+### Delivery, time and usage
+
+| Cases | Arm | Turns | All three | Median s | Input | Cached | Uncached | Output | Timelines |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Published cases | F | 18/18 | 6/6 | 163.0 | 2,798,370 | 2,664,109 | 134,261 | 20,840 | 17/32 |
+| Published cases | S | 18/18 | 6/6 | 147.4 | 3,093,956 | 2,928,789 | 165,167 | 20,592 | 0/27 |
+| Published cases | C | 18/18 | 6/6 | 125.8 | 1,490,921 | 1,414,092 | 76,829 | 20,611 | 0/27 |
+| Editor cases | F | 17/18 | 5/6 | 216.3 | 2,918,319 | 2,757,675 | 160,644 | 24,319 | 14/18 |
+| Editor cases | S | 17/18 | 5/6 | 223.6 | 4,604,810 | 4,377,649 | 227,161 | 31,447 | 0/18 |
+| Editor cases | C | 18/18 | 6/6 | 183.1 | 2,648,077 | 2,508,903 | 139,174 | 27,511 | 0/18 |
+| Both | F | 35/36 | 11/12 | 173.3 | 5,716,689 | 5,421,784 | 294,905 | 45,159 | 31/50 |
+| Both | S | 35/36 | 11/12 | 169.9 | 7,698,766 | 7,306,438 | 392,328 | 52,039 | 0/45 |
+| Both | C | 36/36 | 12/12 | 135.1 | 4,138,998 | 3,922,995 | 216,003 | 48,122 | 0/45 |
+
+### Blind preferences
+
+| Cases | Against skill | Against alone | Human only | Against skill with human picks |
+| --- | --- | --- | --- | --- |
+| Published cases | 0 / 1 / 1 / 4 | 1 / 1 / 0 / 4 | 0 / 0 / 0 / 6 | 0 / 1 / 1 / 4 |
+| Editor cases | 1 / 0 / 0 / 5 | 1 / 0 / 0 / 5 | 0 / 0 / 0 / 6 | 1 / 0 / 0 / 5 |
+| Both | 1 / 1 / 1 / 9 | 2 / 1 / 0 / 9 | 0 / 0 / 0 / 12 | 1 / 1 / 1 / 9 |
+
+### The published half
+
+| Final cut | F turns · s | S turns · s | C turns · s | Skill orders | Alone orders | Human |
+| --- | --- | --- | --- | --- | --- | --- |
+| talk-destinations | 111 · 169.8 | 111 · 175.6 | 111 · 146.8 | = = → = | = = → = | ? |
+| speaker-and-weather (judged from stills) | 111 · 156.2 | 111 · 132.2 | 111 · 81.0 | S S → ? | C C → ? | ? |
+| navigation-podcast (judged from stills) | 111 · 153.5 | 111 · 164.2 | 111 · 125.2 | F F → ? | F F → ? | ? |
+| clear-radio (judged from stills) | 111 · 185.7 | 111 · 126.5 | 111 · 143.1 | F F → ? | C C → ? | ? |
+| boat-crew (judged from stills) | 111 · 176.8 | 111 · 162.5 | 111 · 126.5 | F F → ? | C C → ? | ? |
+| island-report | 111 · 101.2 | 111 · 103.4 | 111 · 74.6 | F F → F | C C → C | ? |
+
+### The editor half
+
+| Final cut | F turns · s | S turns · s | C turns · s | Skill orders | Alone orders | Human |
+| --- | --- | --- | --- | --- | --- | --- |
+| reference-transfer (judged from stills) | 111 · 224.2 | 111 · 213.1 | 111 · 210.1 | S F → ? | C C → ? | ? |
+| two-view-replay (judged from stills) | 111 · 164.9 | 111 · 203.9 | 111 · 127.1 | F = → ? | C = → ? | ? |
+| match-reactions (judged from stills) | 111 · 210.2 | 111 · 235.6 | 111 · 198.3 | S F → ? | = F → ? | ? |
+| demo-deadline (judged from stills) | 111 · 228.8 | 111 · 234.2 | 111 · 219.1 | S S → ? | C C → ? | ? |
+| terminal-loop (judged from stills) | 111 · 136.0 | 111 · 156.7 | 111 · 80.9 | F F → ? | C C → ? | ? |
+| travel-recap | 110 · 222.5 | 110 · 258.8 | 111 · 167.9 | S S → S | C C → C | ? |
+
+### Recordings and synthetic speech
+
+| Voice | Cases | Turns F / S / C | Against skill | Against alone |
+| --- | --- | --- | --- | --- |
+| Recorded (dependent) | talk-destinations, speaker-and-weather, navigation-podcast, clear-radio, boat-crew, match-reactions, demo-deadline | 21/21 / 21/21 / 21/21 | 0 / 1 / 0 / 6 | 0 / 1 / 0 / 6 |
+
+### Additional cuts
+
+| Separate viewing | Turn | Human |
+| --- | --- | --- |
+| talk-destinations | 1 | ? |
+| navigation-podcast | 1 | ? |
+| navigation-podcast | 2 | ? |
+| island-report | 1 | ? |
+| reference-transfer | 1 | ? |
+| reference-transfer | 2 | ? |
+
+### Editing in the next turn
+
+| Cases | Arm | First s | Revision s | New chat s | First use | MCP errors | Shell nonzero |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Published cases | F | 72.6 | 49.3 | 26.8 | 6/6 | 6 | 4 |
+| Published cases | S | 54.1 | 26.8 | 32.1 | 6/6 | 0 | 3 |
+| Published cases | C | 51.6 | 22.3 | 25.2 | 0/6 | 0 | 5 |
+| Editor cases | F | 104.1 | 39.6 | 66.2 | 6/6 | 6 | 3 |
+| Editor cases | S | 115.6 | 45.4 | 65.2 | 6/6 | 0 | 3 |
+| Editor cases | C | 91.0 | 29.7 | 53.3 | 0/6 | 0 | 5 |
+| Both | F | 82.9 | 39.6 | 43.2 | 12/12 | 12 | 7 |
+| Both | S | 88.3 | 35.7 | 48.8 | 12/12 | 0 | 6 |
+| Both | C | 55.3 | 27.3 | 45.8 | 0/12 | 0 | 10 |
+
+<details>
+<summary>Requests and source IDs</summary>
+
+| Case | Requested outcome | Source IDs or area |
+| --- | --- | --- |
+| talk-destinations | Deliver the lecture to seven services and three loudness targets. Brand the YouTube edition and add two selectable subtitle languages. | platforms, e03-logo, ml1 |
+| speaker-and-weather | Stack slides over a speaker with word pops. Duck the added music under speech and normalize the mix. | vertical-short, j04-bgm, tr1 |
+| navigation-podcast | Make a podcast and waveform video. Add German as an optional track, then deliver for X with an HTML account of the work. | audiogram, ml2, j06-report |
+| clear-radio | Remove spoken hesitations, reduce hiss under a quiet music bed and burn in a German translation. | fw2, 12, d02 |
+| boat-crew | Make a six-second vertical job description with kinetic captions. Blur faces and master the sound for a podcast. | e01-reel, s02, e05-lufs |
+| island-report | Crossfade three coastal scenes with an opening nameplate and proof frame, replace audio and deliver a square cut. | stitch-lower-third, x05-replace-audio, dl6 |
+| reference-transfer | Follow an example montage, move the best moment to the opening and apply its pacing to new footage and a different track. | revision |
+| two-view-replay | Align two angles and replay each event in slow motion. Add flashes going into replays and remove the second replay only. | revision |
+| match-reactions | Find highlights by spoken reactions, tighten and remove one, then silence a repeated phrase while preserving the rest. | speech |
+| demo-deadline | Keep three parts of a narrated demo within ninety seconds. Restore a line, then add captions clear of the interface. | speech |
+| terminal-loop | Accelerate waits, label three steps, magnify the second, then close a silent demonstration into a 960-pixel loop. | revision |
+| travel-recap | Assemble mixed footage and pictures, filter the photos and move an entire location to the ending, then select five shots with a new music start. | revision |
+
+</details>
+
+<details>
+<summary>Total time and token use, including blind reviews</summary>
+
+| Arm | Sessions or conversations | Wall sum | Tool time | Input | Cached | Uncached | Output |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| F | 12 | 35.5 min | 9.7 min | 5,716,689 | 5,421,784 | 294,905 | 45,159 |
+| S | 12 | 36.1 min | 5.9 min | 7,698,766 | 7,306,438 | 392,328 | 52,039 |
+| C | 12 | 28.3 min | 2.8 min | 4,138,998 | 3,922,995 | 216,003 | 48,122 |
+| claude-fable-5-2 | 48 | 30.8 min | n/a | 942,938 | 530,875 | 412,063 | 166,931 |
+
+</details>
+
+### Uncached input across the three turns
+
+We recorded the first scheduled case and the aggregate in advance as a check on the cost of adding an editor. All three turns count even if a delivery failed. The case order below starts with the first scheduled request. A lower number is better.
+
+| Case | F | S | C | F relative to C |
+| --- | --- | --- | --- | --- |
+| demo-deadline | 32,278 | 45,219 | 31,591 | +2.2% |
+| talk-destinations | 18,079 | 32,463 | 16,026 | +12.8% |
+| speaker-and-weather | 18,338 | 26,367 | 10,129 | +81.0% |
+| navigation-podcast | 18,957 | 28,915 | 12,977 | +46.1% |
+| clear-radio | 42,585 | 25,837 | 17,725 | +140.3% |
+| boat-crew | 21,259 | 28,683 | 11,285 | +88.4% |
+| island-report | 15,043 | 22,902 | 8,687 | +73.2% |
+| reference-transfer | 34,111 | 41,019 | 29,712 | +14.8% |
+| two-view-replay | 18,821 | 32,737 | 13,922 | +35.2% |
+| match-reactions | 24,203 | 35,132 | 28,921 | -16.3% |
+| terminal-loop | 25,174 | 30,949 | 13,148 | +91.5% |
+| travel-recap | 26,057 | 42,105 | 21,880 | +19.1% |
+| All | 294,905 | 392,328 | 216,003 | +36.5% |
+
+### Confirmation sources
+
+The public cases start with [the remaining published recipes](https://github.com/kajisho5/ffmpeg-skill/tree/69925be3fd4041630b760909738442b5b3cdc516/docs/use-cases) and the next three single-video examples in the seeded draw. Each follow-up also comes from the [same pinned collection](https://github.com/kajisho5/ffmpeg-skill/tree/69925be3fd4041630b760909738442b5b3cdc516/evals). We changed filenames and supplied different footage. The fresh session refers to the previous output by its actual filename. Where a request uses multiple languages, the language changes also come from the published examples.
+
+The upstream pages identify these source videos as public domain. We used excerpts in isolated evaluation, with original supporting graphics and music. The review player shows any switchable subtitles from the original encodes as optional browser cues. It compares the ten destinations in one pair, the separate podcast track in another, the version with a German subtitle track before social conversion in a third, and the coastal edit with original sound and any supplied preview image in a fourth. The earlier versions receive no additional weight in the final count. We checked speech by ear because a local transcript omitted four hesitation sounds in the airfield interview. The published requests, source files and produced cuts stay out of the product and this report.
+
+| Case | Source and credit via DVIDS |
+| --- | --- |
+| talk-destinations | Bobby Dixon, [Survey at Pensacola](https://www.dvidshub.net/video/860399/fst-survey-pensacola-2022-interview) |
+| speaker-and-weather | Christian Sullivan, [Weather interview](https://www.dvidshub.net/video/820368/thunder-challenge-day-3-interview-with-tech-sgt-aaron-loggins) |
+| navigation-podcast | Ryan Noel, [Buoy tender interview](https://www.dvidshub.net/video/903129/buoy-tender-round-up-interview) |
+| clear-radio | Lauren Diaz, [Airfield systems interview](https://www.dvidshub.net/video/811356/radar-airfield-and-weather-systems-raw-interviews) |
+| boat-crew | Ryan Noel, [Station Boston interview](https://www.dvidshub.net/video/849322/us-coast-guard-station-boston-interview) |
+| island-report | Alex Fairchild, [Pago Bay](https://www.dvidshub.net/video/871987/b-roll-pago-bay-overlook) and [Agana Bay](https://www.dvidshub.net/video/871983/b-roll-agana-bay), and Jonathan Beauchamp, [Gab Gab Beach](https://www.dvidshub.net/video/872901/b-roll-pacific-ocean-gab-gab-beach) |
 
 ## Discovery before the product changes
 
@@ -291,7 +467,7 @@ Each row follows one request from the first cut through a revision in the same c
 | C | Codex with the same local media utilities and no video skill |
 | B2 and B | Discovery only. B2 is the corrected skill setup. B is the original skill run with the old probe. S in a vote denotes the skill, including B2 in discovery. |
 
-We used the signed-in Codex CLI with `gpt-6.3-astra` at medium effort. Every arm could choose its own approach. Each six-case half uses each of the six possible arm orders once. The two halves alternate. For each case, all three see the same input bytes and prompts, with references to their own previous deliveries. We keep the request and source digests in [the measurements](discovery.json). Source files, verbatim requests, paths, rejected calls with arguments and session logs remain private.
+We used the signed-in Codex CLI with `gpt-6.3-astra` at medium effort. Every arm could choose its own approach. Each six-case half uses each of the six possible arm orders once. The two halves alternate. For each case, all three see the same input bytes and prompts, with references to their own previous deliveries. We keep the request and source digests in [the measurements](edits.json). Source files, verbatim requests, paths, rejected calls with arguments and session logs remain private.
 
 ### Delivery and preference
 
@@ -316,4 +492,6 @@ The [underlying delivery protocol](../../../codex_rounds/protocol.md) describes 
 
 ### Recompute the available evidence
 
-From the repository root, run `python -m eval.replay_agents` with Python 3.12. It uses only the standard library. It checks the session counts, timing, token accounting and votes, then prints the totals for each completed test. The [input records](discovery.json) omit protected material, so this command cannot recreate the edits or judge their quality.
+From the repository root, run `python -m eval.replay_agents` with Python 3.12. It uses only the standard library. It checks the session counts, timing, token accounting and votes, then prints the totals for each completed test. The [input records](edits.json) omit protected material, so this command cannot recreate the edits or judge their quality.
+
+Run `python eval/compare_edits.py` for both comparisons and the six criteria alone.
