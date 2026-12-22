@@ -634,13 +634,14 @@ def main():
                   f"{info['duration_s']:g} s, {info['width']}x{info['height']}, {info['fps']} fps, {info['format']}\n"
                   f"Render record {info['record']}. Comparison covers {info['scope']}.")
         elif a.cmd == "diff":
-            from . import revision, verify
+            from . import revision, saved_comparison, verify
             try:
                 rules = verify.load(a.rules) if a.rules is not None else None
                 focus = json.loads(a.focus.read_text()) if a.focus else None
                 if a.focus and not isinstance(focus, list):
                     p.error("--focus needs a JSON list")
-                result = revision.compare(a.before, a.after, rules, report=progress, focus=focus)
+                result = revision.compare(a.before, a.after, rules, report=progress, focus=focus,
+                                          spans=saved_comparison.lined_up(a.before, a.after))
                 if a.ab and result["highlights"]:
                     result["ab"] = revision.export_ab(result, a.ab)
                 elif a.ab:

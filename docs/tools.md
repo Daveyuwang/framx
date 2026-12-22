@@ -176,7 +176,7 @@ The same object works as inline `rules` for MCP `diff_video`. Rule IDs are optio
 | --- | --- |
 | `preserve` with `track: mix` | The rendered stereo mix within the reported tolerances. Independent music and narration checks return `unknown`. |
 | `preserve` with `track: picture` | The composite. A visible change fails. Unmatched decoded checksums without a localised change give `unknown`. |
-| `scope: retained` on a preservation rule | Exclude a detected head or tail cut from the comparison. The default `absolute` also protects placement. |
+| `scope: retained` on a preservation rule | Compare only what both movies still have, whatever was cut or added. The default `absolute` also protects placement. |
 | `require` with `op: change_within` | Detect at least one change on `picture` or `mix`. Every detected change on that track must fit in `window_s: [start, end]` on both clocks. Include the full frames or 20 ms audio blocks that may change. |
 | `require` with `op: move_region` | Measure a distinctive patch at one zero-based output `frame`. Supply the original `region` and the requested displacement `by` in frame fractions. |
 | `require` with `op: duration_under` or `op: trim_head` | Supply positive `seconds`. The duration limit is strict. A head trim needs a distinctive retained picture sequence and allows one frame of rounding. |
@@ -191,7 +191,7 @@ The result reports the expected and observed shifts in pixels in `rules[].measur
 
 framx uses [OpenCV template matching](https://docs.opencv.org/4.x/df/dfb/group__imgproc__object.html) on decoded grayscale frames. It needs at least 12 pixels per edge and a grayscale standard deviation of 6. A normalized correlation below 0.96 or an alternative peak within 0.05 outside the two-pixel neighbourhood gives `unknown`. Flat, repeated, rescaled or obscured features can be inconclusive. Check the images for colour and composition. Each rule measures only that frame. Use a separate rule for timing.
 
-Use one change window per track. Protect the other track separately. The window rule needs a common clock and gives `unknown` for a head or tail trim. A missing edit fails the rule. A passing result cannot tell you whether the wording is correct or whether a subtle change fell below the detector's thresholds.
+Use one change window per track. Protect the other track separately. The window rule needs a common clock and gives `unknown` when the length changed. A missing edit fails the rule. A passing result cannot tell you whether the wording is correct or whether a subtle change fell below the detector's thresholds.
 
 Start at `first_review` in JSON or the suggested time in the text report. A failed rule moves its evidence ahead of unrelated changes, even when that evidence falls on another MCP page. The object includes the playback side, both intervals, the number of changes in this excerpt and up to twelve IDs. A deletion plays on the original. Missing evidence or an uncertain clock can require both movies in full.
 
@@ -199,7 +199,9 @@ The JSON report separates observed `changes`, clock `alignment`, measurement `co
 
 Exit 0 means comparison completed without rules or all rules passed. Exit 1 means an operational error, 2 invalid arguments or rules, 3 a failed rule and 4 inconclusive verification. Failure takes precedence over uncertainty. Without rules the verdict is `not_requested`.
 
-Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference needs a neighbouring change on the same channel or evidence of a clean gain adjustment. After a trim changes AAC frame boundaries, small differences need support over 200 ms. Large changes still count in a single block. Short, subtle changes can escape these checks. A consistent, distinctive delay of up to half a second can be reported separately. Brief codec differences can still produce extra findings. Small edits can escape the RGB grid. Timing changes in the middle of a clip, repeated scenes, independent stems and mixed frame rates can require a full watch. A protected mix cannot establish that a particular title changed. Inspect the title separately and run `framx check` for technical issues.
+Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference needs a neighbouring change on the same channel or evidence of a clean gain adjustment. After a trim changes AAC frame boundaries, small differences need support over 200 ms. Large changes still count in a single block. Short, subtle changes can escape these checks. A consistent, distinctive delay of up to half a second can be reported separately. Brief codec differences can still produce extra findings. A cut can change the loudness of a movie, and with it the level of the whole mix. This is one change of kind `level`, and the sound is compared beside it.
+
+For two current framx movies, the saved timelines say which shots stayed, moved or went. A cut in the middle is listed on its own, and each part that stayed is compared at its new place. For other files, framx recognises a cut at the start or the end. Timing changes in the middle, repeated scenes and mixed frame rates in those files can require a full watch. So can independent stems. Small edits can escape the RGB grid. A protected mix cannot establish that a particular title changed. Inspect the title separately and run `framx check` for technical issues.
 
 ## Choose a tool
 

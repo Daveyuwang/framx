@@ -9,7 +9,7 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, timeline, verify
+from . import edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, timeline, timeline_diff, verify
 from .render import _defaults, _stamp, index_of, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
 
 CAPTION_LOOK = (
@@ -365,7 +365,8 @@ class Proposal:
             self.run.emit("step", id="compare", state="done" if frac == 1 else "running", doing=msg)
 
         result = revision.compare(self.before, self.movie, self.rules, report=progress, cancel=self.run.cancel_event,
-                                  focus=focus, picture_window=window)
+                                  focus=focus, picture_window=window,
+                                  spans=timeline_diff.aligned(self._before_record["timeline"], rendered["timeline"]))
         self.check_files()
         if window is None and not result["changes"] and result["alignment"] and all(c["state"] == "checked" for c in result["coverage"]):
             raise ValueError("The proposed cut has no detected changes. The original is untouched.")

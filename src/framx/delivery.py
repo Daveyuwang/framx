@@ -323,7 +323,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         diff = None
         if previous:
             diff = revision.compare(previous[0], movie, rules, lambda f, s: report(0.7+0.1*f, s), cancel,
-                                    load_reference=load_reference)
+                                    load_reference=load_reference, spans=timeline_diff.aligned(previous[1]["timeline"], n))
         result.update(media=_verified_media(movie, n, cancel, diff), reused=r["reused"],
                       frame_times=review_times(n, spans, titles))
         # Some MCP clients show only text. Keep enough timing evidence there to

@@ -30,6 +30,23 @@ def save(previous, saved, movie, diff, edits):
             "edits": edits[:timeline_diff.SHOWN], "total_edits": len(edits), "report": report}
 
 
+def lined_up(before, after):
+    """Where two movies show the same moments, by the edits framx made them from. None for files it did not make, or that
+    changed since."""
+    from . import review
+    sides = []
+    for path in (before, after):
+        path = Path(path).expanduser().resolve()
+        try:
+            rec = review.record(path)
+        except (LookupError, OSError, ValueError):
+            return None
+        if rec.get("outside") or str(rec["mtime"]) != str(path.stat().st_mtime_ns):
+            return None
+        sides.append(rec["timeline"])
+    return timeline_diff.aligned(*sides)
+
+
 def stamp(stat):
     """Pin range requests to the files verified when the user opened the comparison."""
     values = stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns

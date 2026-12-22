@@ -216,9 +216,9 @@ async function workflow(browser,width,colorScheme,zh) {
       await page.locator(".composer textarea").fill("Keep the title {0}");
       await button("Protect parts of the edit","保护部分剪辑").click();
       await page.getByLabel("保留混音").check();
-      await page.getByLabel("允许裁剪首尾").check();
+      await page.getByLabel("允许剪短").check();
       await page.keyboard.press("Escape");
-      await page.getByText("保留混音（裁剪后）",{exact:true}).waitFor();
+      await page.getByText("保留混音，允许剪短",{exact:true}).waitFor();
       await button("Copy for agent","复制给智能体").click();
       const prompt=await page.evaluate(()=>window.copied);
       assert.match(prompt,/Keep the title \{0\}/);

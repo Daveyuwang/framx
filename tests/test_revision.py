@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from framx import media, revision
+from framx import media, revision, verify
 from tests.helpers import IsolatedTestCase
 
 
@@ -52,6 +52,10 @@ class TestRevision(IsolatedTestCase):
         self.assertIn("on the original", revision.summary(dict(r, changes=[], total_changes=1, offset=1)))
         self.assertEqual(len(r["changes"]), 1)
         self.assertEqual(revision.compare(before, before, rules)["verification"], "fail")
+        # A new opening in its place is no trim.
+        r["alignment"][0]["after_s"] = [2, 5]
+        verify.evaluate(verify.parse(rules), r)
+        self.assertEqual([rule["state"] for rule in r["rules"]], ["pass", "fail"])
 
     def test_repeated_still_and_different_rates_need_review(self):
         base = self.movie("still", "color")
@@ -152,16 +156,23 @@ class TestRevision(IsolatedTestCase):
         y[249:251, 1::2, 1] -= .047
 
         def ranges(aac):
-            def decoded(track):
-                return revision.Decoded(np.array([0, 6]), np.empty(1), [], track.reshape(-1, 2), np.empty(1))
-
-            changes = []
-            revision._mix(decoded(x), decoded(y), 0, 0, 1, changes, None, aac=aac)
-            return [c["after_s"] for c in changes]
+            before, after = x.reshape(-1, 2), y.reshape(-1, 2)
+            return [c["after_s"] for c in revision._mix(before, after, 0, 0, len(before), None, aac=aac)]
 
         real = [[.36, .38], [.8, .82], [4.98, 5.02]]
         self.assertEqual(ranges(False), [[.02, .04], *real])
         self.assertEqual(ranges(True), real)
+
+    def test_a_new_level_with_held_peaks_is_one_change(self):
+        t = np.arange(6 * revision.RATE) / revision.RATE
+        loud = (t % 1.5) < .3
+        x = np.tile((np.where(loud, .8, .2) * np.sin(2 * np.pi * 440 * t))[:, None], 2).astype("<f4")
+        y = x * np.where(loud, 1, .7)[:, None].astype("<f4")
+        y[4*revision.RATE:5*revision.RATE] *= 0  # one second went missing
+        y[round(5.3*revision.RATE):round(5.5*revision.RATE)] /= .7  # and a quiet word kept its old level
+        self.assertAlmostEqual(revision._level(x, y, [(0, 0, len(x), (False, False))]), -3.1, delta=.05)
+        rows = revision._mix(x, y, 0, 0, len(x), None, level=-3.1)
+        self.assertEqual([(row["kind"], row["after_s"], row["gain_db"]) for row in rows], [("mute", [4, 5], None), ("replace", [5.3, 5.5], 0)])
 
     def test_trimmed_aac_detects_lag_and_gain_without_reporting_codec_noise(self):
         def encode(name, start, gain):

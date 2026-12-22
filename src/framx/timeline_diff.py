@@ -57,6 +57,59 @@ def shared(before: dict, after: dict) -> float:
     return sum(_likeness("video", old[i], new[j]) for i, j in pairs.items()) / max(len(old), len(new))
 
 
+def aligned(before: dict, after: dict) -> list[tuple]:
+    """Where two normalized timelines show the same moments, in order, as (first, end, shift, lag, ends). Frame k of the new
+    movie shows what frame k + shift of the old one did, and its shot's sound played `lag` seconds later there. `ends` says
+    that the shot stops at the same moment in both. A part between two of these that kept its length lines up as well,
+    whatever it shows now."""
+    fps, rows = timeline.rate(after), []
+    if timeline.rate(before) != fps:
+        return []
+    for new in after["video"]:
+        for old in before["video"]:
+            if (late := _later(old, new)) is not None:
+                ahead, moved = round(late * fps), old["start"] - new["start"]
+                first, end = max(0, -ahead), min(new["frames"], old["frames"] - ahead)
+                if first < end:
+                    left = _seconds(old, fps) - late - _seconds(new, fps)
+                    rows.append((new["start"] + first, new["start"] + end, moved + ahead, float(moved / fps + late), abs(left * fps) < .5))
+    rows.sort()
+    best = []  # the longest chain that ends with each row: its frames, the row before it and where this one begins
+    for k, (first, end, shift, *_) in enumerate(rows):
+        frames, back, start = end - first, None, first
+        for j, (_, stop, was, *_) in enumerate(rows[:k]):
+            at = max(first, stop, stop + was - shift)
+            if at < end and best[j][0] + end - at > frames:
+                frames, back, start = best[j][0] + end - at, j, at
+        best.append((frames, back, start))
+    chain, k = [], max(range(len(rows)), key=lambda k: best[k][0], default=None)
+    while k is not None:
+        chain.append((best[k][2], *rows[k][1:]))
+        k = best[k][1]
+    runs, at, was = [], 0, 0
+    for first, end, shift, *rest in [*reversed(chain), (after["frames"], after["frames"], before["frames"] - after["frames"])]:
+        if at < first and first - at == first + shift - was:
+            runs.append((at, first, was - at, float((was - at) / fps), False))
+        if first < end:
+            runs.append((first, end, shift, *rest))
+        at, was = end, end + shift
+    return runs
+
+
+def _later(old, new):
+    """How many seconds into the old item the new one begins, when both show the same material."""
+    if "out" in old and "out" in new:
+        if any(old.get(k) != new.get(k) for k in ("kind", "source", "speed", "reverse")):
+            return None
+        return (old["out"] - new["out"] if new.get("reverse") else new["in"] - old["in"]) / new["speed"]
+    return 0 if _likeness("video", old, new) > .5 else None
+
+
+def _seconds(shot, fps):
+    """How long a shot was asked to play. A card keeps only its length in frames."""
+    return (shot["out"] - shot["in"]) / shot["speed"] if "out" in shot else float((shot["frames"]) / fps)
+
+
 def as_text(rows: list[dict]) -> list[str]:
     """One line for each clip, title, sound or setting."""
     def say(v, quoted=True):

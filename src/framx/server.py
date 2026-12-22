@@ -907,13 +907,14 @@ async def diff_video(before: str, after: str, ctx: Context, rules: dict | None =
     """Compare decoded picture and stereo mix. Inspect first_review. Optional rules={"version":1,
     "preserve":[{"track":"mix"}]} or require change_within, no_audio, trim_head, duration_under or
     move_region. Up to three focus cues {track,at,label}. Unverifiable changes return unknown."""
-    from . import revision
+    from . import revision, saved_comparison
     if not Path(before).is_absolute() or not Path(after).is_absolute():
         raise ValueError("pass two absolute paths")
     if not 1 <= limit <= 100 or offset < 0:
         raise ValueError("give a nonnegative offset and a limit between 1 and 100")
     result = await anyio.to_thread.run_sync(functools.partial(
-        revision.compare, before, after, rules, report=progress(ctx), cancel=current_cancel(), focus=focus))
+        revision.compare, before, after, rules, report=progress(ctx), cancel=current_cancel(), focus=focus,
+        spans=saved_comparison.lined_up(before, after)))
     total = len(result["changes"])
     result.update(total_changes=total, offset=offset, changes=result["changes"][offset:offset+limit])
     return CallToolResult(content=[TextContent(type="text", text=revision.summary(result))], structured_content=result)

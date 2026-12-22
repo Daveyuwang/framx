@@ -185,7 +185,7 @@ Click the **Original** and **Result** timestamps to inspect the two frames. Use 
 
 ## Review a proposed edit
 
-For an edit request in **Assistant**, framx compares the proposal with the saved movie. If you have unsaved edits, it renders your draft privately and uses that as the starting point. **Allow trims at either end** limits the comparison to the retained portion.
+For an edit request in **Assistant**, framx compares the proposal with the saved movie. If you have unsaved edits, it renders your draft privately and uses that as the starting point. With **Allow cuts**, a protection covers only what both versions still have.
 
 1. Switch between **Before** and **After** at the same timecode. A deletion starts on the old side.
 2. If there are highlights, choose **Play A/B** to watch both versions in sequence. **All changes** lists the excerpts. **Full video** lets you check the rest of the movie.

@@ -8,6 +8,7 @@ import os
 import re
 from contextlib import contextmanager
 from fractions import Fraction
+from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
@@ -18,6 +19,7 @@ from . import media, render
 
 RATE = 48_000
 BLOCK = 960  # 20 ms
+JOIN = 3  # blocks beside a cut and before the end that are not compared, since each part is rounded to a frame and faded
 WIDTH, HEIGHT = 96, 54
 TOLERANCES = {"rgb_grid": [WIDTH, HEIGHT], "mean_rgb": 3, "peak_rgb": 32,
               "detail_ratio": 0.6, "detail_patch": 256,
@@ -111,6 +113,31 @@ def _decode(info, folder, cancel):
     return Decoded(np.array(pts) * float(Fraction(unit)), picture, [row[3] for row in rows], audio, np.array([value for _, value in texture], float))
 
 
+def _follow(a, b, spans, cancel):
+    """The parts both movies hold, by their timelines: (old frame, new frame, frames, how much later the old sound plays,
+    whether the shot ends where it did). A shot can start between two frames of its recording. Of the three nearest, take
+    the one it looks like."""
+    x, y, parts = a.picture, b.picture, []
+    for first, end, shift, lag, ends in spans:
+        media.check_cancel(cancel)
+        idx = np.linspace(first, end - 1, min(end - first, 48), dtype=int)
+        if first < 0 or end > len(y) or first + shift < 0 or end + shift > len(x):
+            return None
+
+        def error(k):
+            at = np.clip(idx + shift + k, 0, len(x) - 1)
+            return np.abs(x[at].astype(np.int16) - y[idx]).mean()
+
+        near = min((0, -1, 1), key=error)
+        shift += near if error(near) < .7 * error(0) else 0
+        first, end = max(first, -shift), min(end, len(x) - shift)
+        old, new = a.times[first+shift:end+shift+1], b.times[first:end+1]
+        if not np.allclose(old - old[0], new - new[0], rtol=0, atol=1e-5):
+            return None
+        parts.append((first + shift, first, end - first, lag, ends))
+    return parts
+
+
 def _align(a, b, cancel):
     """Only accept a common clock or a distinctive head/tail cut. Repeated pictures can be ambiguous."""
     x, y = a.picture, b.picture
@@ -135,6 +162,33 @@ def _align(a, b, cancel):
     if abs(a.times[0]) > 1e-5 or abs(b.times[0]) > 1e-5 or not np.allclose(ta - ta[0], tb - tb[0], rtol=0, atol=1e-5):
         return None
     return left, right, n
+
+
+def _joined(parts):
+    """The parts whose pictures run on in both movies, as one."""
+    runs = []
+    for left, right, n, _, ends in parts:
+        if runs and runs[-1][0] + runs[-1][2] == left and runs[-1][1] + runs[-1][2] == right:
+            runs[-1][2:] = runs[-1][2] + n, ends
+        else:
+            runs.append([left, right, n, ends])
+    return runs
+
+
+def _apart(a, b, runs, changes):
+    """What only one of the movies has, before, between and after the parts they share."""
+    was = now = 0
+    same_end = False
+    for left, right, n, ends in [*runs, (len(a.picture), len(b.picture), 0, False)]:
+        gone, new = left > was, right > now
+        # A shot that ends where it did can still round to a frame more or less at its new place.
+        if (gone or new) and not (same_end and left - was + right - now == 1):
+            changes.append(dict(
+                track="timeline", kind="replace" if gone and new else "delete" if gone else "insert",
+                before_s=_seconds(a.times, was, left) if gone else None, after_s=_seconds(b.times, now, right) if new else None,
+                **({} if gone and new else {"anchor_s": float(b.times[now] if gone else a.times[was])}),
+                **({"before_frames": [was, left]} if gone else {}), **({"after_frames": [now, right]} if new else {})))
+        was, now, same_end = left + n, right + n, ends
 
 
 def _ranges(mask):
@@ -172,17 +226,33 @@ def _picture_shift(a, b, cancel):
     return float(best * step)
 
 
-def _pictures(a, b, left, right, n, changes, cancel):
+def _differs(delta):
+    return (delta.mean(axis=1) >= TOLERANCES["mean_rgb"]) | (delta.max(axis=1) >= TOLERANCES["peak_rgb"])
+
+
+def _beyond(near, new):
+    """How far pictures go beyond the old ones from a frame before to a frame after, and beyond what moves beside each spot."""
+    low, high = near.min(axis=0), near.max(axis=0)
+    moves = np.pad((high - low).reshape(-1, HEIGHT, WIDTH, 3), ((0, 0), (1, 1), (1, 1), (0, 0)))
+    moves = np.lib.stride_tricks.sliding_window_view(moves, (3, 3), axis=(1, 2)).max(axis=(-2, -1)).reshape(low.shape)
+    return (np.maximum(low - new, new - high) - moves).clip(0)
+
+
+def _pictures(a, b, left, right, n, changes, cancel, between=None):
+    """`between` marks the frames of recordings that were cut between two frames. They show moments up to a frame earlier
+    or later than before."""
     changed = np.zeros(n, dtype=bool)
     black = np.zeros(n, dtype=bool)
     for i in range(0, n, 128):
         media.check_cancel(cancel)
         k = min(n - i, 128)
         old, new = a.picture[left+i:left+i+k], b.picture[right+i:right+i+k]
-        delta = np.abs(old.astype(np.int16) - new)
         black[i:i+k] = (new.max(axis=1) < 10) & (old.max(axis=1) > 25)
-        changed[i:i+k] = ((delta.mean(axis=1) >= TOLERANCES["mean_rgb"]) |
-                          (delta.max(axis=1) >= TOLERANCES["peak_rgb"]))
+        changed[i:i+k] = _differs(np.abs(old.astype(np.int16) - new))
+        if between is not None and between[right+i:right+i+k].any():
+            at = i + np.flatnonzero(changed[i:i+k] & between[right+i:right+i+k])
+            near = np.stack([a.picture[np.clip(left+at+d, 0, len(a.picture)-1)] for d in (-1, 0, 1)]).astype(np.int16)
+            changed[at] = _differs(_beyond(near, b.picture[right+at]))
     for kind, mask in (("black", black), ("replace", changed & ~black)):
         for s, e in _ranges(mask):
             changes.append(dict(track="picture", kind=kind, before_frames=[left+s, left+e], after_frames=[right+s, right+e],
@@ -235,7 +305,7 @@ def _audio_offset(x, y, cancel):
     return lags[0] / RATE if abs(lags[0] - lags[1]) <= 1 else None
 
 
-def _mix(a, b, left, right, n, changes, cancel, *, aac=False):
+def _sound(a, b, parts, changes, cancel, aac, follows):
     x, y = a.audio, b.audio
     if x is None or y is None:
         if x is not None or y is not None:
@@ -243,18 +313,63 @@ def _mix(a, b, left, right, n, changes, cancel, *, aac=False):
                                 before_s=None if x is None else [0, len(x)/RATE],
                                 after_s=None if y is None else [0, len(y)/RATE], anchor_s=0))
         return
-    i, j = round(a.times[left]*RATE), round(b.times[right]*RATE)
-    length = round((a.times[left+n] - a.times[left])*RATE)
-    # Keep any audio beyond the last picture when the two pictures end together.
-    if left+n == len(a.picture) and right+n == len(b.picture):
-        length = max(length, len(x)-i, len(y)-j)
+    spots = []
+    for left, right, n, lag, _ in parts:
+        j = round(b.times[right]*RATE)
+        length = round((b.times[right+n] - b.times[right])*RATE)
+        i, stays = j + round(lag*RATE), True
+        if follows:
+            i = max(range(i-2, i+3), key=lambda at: _alike(x, y, at, j, length))  # each start was rounded to a sample
+            if i != j and _alike(x, y, j, j, length) > max(.5, _alike(x, y, i, j, length) + .1):
+                i, stays = j, False  # music that plays straight on over a cut
+        # Keep any audio beyond the last picture when the two pictures end together.
+        ends = stays and left+n == len(a.picture) and right+n == len(b.picture)
+        if ends:
+            length = max(length, len(x)-i, len(y)-j)
+        skip = max(0, -i)
+        spots.append((i+skip, j+skip, length-skip, (follows and left+right > 0, follows)))
+    level = _level(x, y, spots)
+    if abs(level) >= TOLERANCES["mix_level_db"]:
+        changes.append(dict(track="mix", kind="level", gain_db=round(level, 2),
+                            before_s=[0, len(x)/RATE], after_s=[0, len(y)/RATE]))
+    for i, j, length, cut in spots:
+        changes += _mix(x, y, i, j, length, cancel, aac=aac, cut=cut, level=level)
+
+
+def _alike(x, y, i, j, length):
+    """How well two stretches of sound match at any level, up to 1."""
+    skip, length = max(0, -i), min(length, 20*RATE)
+    old, new = x[i+skip:i+length], y[j+skip:j+length]
+    n = min(len(old), len(new))
+    old, new = old[:n], new[:n]
+    return float(np.vdot(old, new) / np.sqrt(max(np.vdot(old, old) * np.vdot(new, new), 1e-12)))
+
+
+def _level(x, y, spots):
+    """How many dB louder nearly all of the mix became. A cut changes its measured loudness, and so the level of the rest."""
+    step = BLOCK * max(1, sum(length for *_, length, _ in spots) // BLOCK // 2000)
+    at = [(i+k, j+k) for i, j, length, _ in spots for k in range(0, length-BLOCK, step) if i+k+BLOCK <= len(x) and j+k+BLOCK <= len(y)]
+    if not at:
+        return 0.
+    old, new = (np.array([np.mean(track[s:s+BLOCK]**2) for s in starts]) for track, starts in zip((x, y), zip(*at)))
+    audible = np.minimum(old, new) > TOLERANCES["mix_floor"]**2
+    if audible.sum() < 50:
+        return 0.
+    gains = 10 * np.log10(new[audible] / old[audible])
+    level = float(np.median(gains))
+    return level if np.mean(np.abs(gains - level) < .5) > .75 else 0.
+
+
+def _mix(x, y, i, j, length, cancel, *, aac=False, cut=(False, False), level=0.):
+    """What differs beside a change of `level` dB."""
     count = (length + BLOCK - 1) // BLOCK
     flagged = np.zeros((count, 2), dtype=bool)
-    confirmed = np.zeros_like(flagged) if aac else None
+    confirmed, sustained = np.zeros_like(flagged), np.ones_like(flagged)
     energy = np.zeros((count, 2))
-    # A trim across AAC frame boundaries re-encodes transients in different windows.
+    peaks = np.zeros(count + 16, dtype=bool)  # block k is peaks[k + 15]
+    # A trim across AAC frame boundaries or a new level re-encodes transients in different windows.
     # Require support over 200 ms for small residuals, retaining brief large changes.
-    regroup = aac and (i-j) % 1024 != 0
+    regroup = aac and (any(cut) or (i-j) % 1024 != 0)
     for k in range(0, count, 250):
         media.check_cancel(cancel)
         width = min(250, count - k)
@@ -267,25 +382,38 @@ def _mix(a, b, left, right, n, changes, cancel, *, aac=False):
         old, new = blocks(x, i), blocks(y, j)
         if not np.isfinite(old).all() or not np.isfinite(new).all():
             raise ValueError("Non-finite samples in the mix")
-        residual = np.mean((new-old)**2, axis=1)
         levels = np.mean(old**2, axis=1), np.mean(new**2, axis=1)
-        energy[k:k+width] = np.column_stack([level.sum(axis=1) for level in levels])
+        energy[k:k+width] = np.column_stack([power.sum(axis=1) for power in levels])
+        if level:
+            # A limiter holds the peaks near full scale and lets go over 300 ms. There, a block changed by anything from
+            # nothing to all of it.
+            peaks[k+15:k+15+width] = np.maximum(np.abs(old), np.abs(new)).max(axis=(1, 2)) > .79
+            held = np.lib.stride_tricks.sliding_window_view(peaks[k:k+width+16], 17).any(axis=1)[:, None]
+            full = 10**(level/20)
+            scale = np.where(held, np.sqrt(levels[1] / np.maximum(levels[0], 1e-12)).clip(*sorted((1., full))), full)
+            old = old * scale[:, None].astype(np.float32)
+            levels = levels[0] * scale**2, levels[1]
+        residual = np.mean((new-old)**2, axis=1)
         # AAC can change the waveform of a transient with almost no change in level.
         # Keep a sensitive gain test separate from the larger same-level residual.
         loud, quiet = np.maximum(*levels), np.minimum(*levels)
-        gain = loud > quiet * 10**(TOLERANCES["mix_level_db"] / 10)
-        waveform = residual > loud * TOLERANCES["mix_residual"]**2
+        heard = loud
+        if any(cut):  # an attack hides the noise AAC spreads just before and after it
+            near = np.pad(loud, ((1, 1), (0, 0)))
+            heard = np.maximum(loud, np.maximum(near[:-2], near[2:]))
+        gain = loud - quiet > heard * (1 - 10**(-TOLERANCES["mix_level_db"] / 10))
+        waveform = residual > heard * TOLERANCES["mix_residual"]**2
         mask = gain | waveform
         flagged[k:k+width] = (loud > TOLERANCES["mix_floor"]**2) & mask
         if aac:
-            strong = ((loud > quiet * 10**(TOLERANCES["aac_strong_db"]/10))
-                      | (residual > loud * TOLERANCES["aac_strong_residual"]**2))
+            strong = ((loud - quiet > heard * (1 - 10**(-TOLERANCES["aac_strong_db"]/10)))
+                      | (residual > heard * TOLERANCES["aac_strong_residual"]**2))
             if regroup:
                 sums = [np.add.reduceat(matrix, np.arange(0, width, 10), axis=0) for matrix in (*levels, residual)]
                 high, low = np.maximum(*sums[:2]), np.minimum(*sums[:2])
-                sustained = ((high > low * 10**(TOLERANCES["mix_level_db"]/10))
-                             | (sums[2] > high * TOLERANCES["mix_residual"]**2))
-                strong |= np.repeat(sustained, 10, axis=0)[:width]
+                lasting = ((high > low * 10**(TOLERANCES["mix_level_db"]/10))
+                           | (sums[2] > high * TOLERANCES["mix_residual"]**2))
+                sustained[k:k+width] = np.repeat(lasting, 10, axis=0)[:width]
             else:
                 # Recover cosine similarity from the error power. A short, clean gain
                 # preserves the waveform even when no neighbouring block changed.
@@ -293,18 +421,21 @@ def _mix(a, b, left, right, n, changes, cancel, *, aac=False):
                 strong |= gain & similar
             confirmed[k:k+width] = strong
     if aac:
-        if not regroup:
-            # Confirm weak transients on the same channel, across chunk boundaries.
-            confirmed[1:] |= flagged[:-1]
-            confirmed[:-1] |= flagged[1:]
+        # Confirm weak transients on the same channel, across chunk boundaries.
+        confirmed[1:] |= flagged[:-1] & sustained[1:]
+        confirmed[:-1] |= flagged[1:] & sustained[:-1]
         flagged &= confirmed
     changed = flagged.any(axis=1)
+    changed[:JOIN if cut[0] else 0] = changed[max(0, count-JOIN) if cut[1] else count:] = False
+    if any(cut):  # what plays under the shots is now at another point. It shows wherever they are quiet
+        for (_, end), (start, _) in pairwise(_ranges(changed)):
+            changed[end:start] |= start - end <= RATE // BLOCK
     offset = _audio_offset(x[i:i+length], y[j:j+length], cancel) if changed.mean() > 0.8 else None
     if offset is not None:
-        changes.append(dict(track="mix", kind="shift", offset_s=offset,
-                            before_s=[i/RATE, (i+length)/RATE], after_s=[j/RATE, (j+length)/RATE]))
         # The full span stays marked as changed, including any coincident level edits.
-        return
+        return [dict(track="mix", kind="shift", offset_s=offset,
+                     before_s=[i/RATE, (i+length)/RATE], after_s=[j/RATE, (j+length)/RATE])]
+    changes = []
     for s, e in _ranges(changed):
         start, end = s*BLOCK, min(length, e*BLOCK)
         old, new = energy[s:e].sum(axis=0)
@@ -316,6 +447,7 @@ def _mix(a, b, left, right, n, changes, cancel, *, aac=False):
                             before_s=[(i+start)/RATE, (i+end)/RATE], after_s=[(j+start)/RATE, (j+end)/RATE],
                             median_gain_db=round(float(np.median(gains)), 2) if len(gains) else None,
                             gain_db=round(float(10*np.log10(new/old)), 2) if old and new else None))
+    return changes
 
 
 def _windows(changes, side, duration):
@@ -344,7 +476,7 @@ def review_queue(result):
         pair = {key: _windows([c], key, result[side]["duration_s"])[0]
                 for key, side in (("before_s", "base"), ("after_s", "candidate"))}
         # Keep a deletion playable even if a long violation overlaps it on both clocks.
-        group = (c["id"] in failed, c["before_s"] is None, c["after_s"] is None)
+        group = (c["id"] in failed, c["before_s"] is None, c["after_s"] is None, c.get("kind") == "level")
         if queue and group == last_group and all(pair[key][0] <= queue[-1][key][1] for key in pair):
             for key, (a, b) in pair.items():
                 queue[-1][key] = [min(a, queue[-1][key][0]), max(b, queue[-1][key][1])]
@@ -524,7 +656,9 @@ def reference(path):
 
 
 def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=None, *, focus=None,
-            picture_window=None, load_reference=None):
+            picture_window=None, load_reference=None, spans=None):
+    """`spans` says where the timelines of the two movies show the same moments (timeline_diff.aligned). With another length,
+    the pictures and the sound are compared there, and the rest is what was cut, added or replaced."""
     from . import displacement, verify
     request = verify.parse(rules)
     paths = [Path(p).expanduser().resolve(strict=True) for p in (before, after)]
@@ -539,43 +673,45 @@ def compare(before, after, rules=None, report=lambda frac, msg: None, cancel=Non
         if picture_window is not None:
             guard = _picture_guard(a, b, picture_window, paths, cancel)
         report(0.75, "Comparing pictures and sound")
-        match = _align(a, b, cancel)
-        if match is None or len(a.picture) == len(b.picture):
+        same_length = len(a.picture) == len(b.picture)
+        parts = _follow(a, b, spans, cancel) if spans and not same_length else None
+        basis = "timeline" if parts else "clock" if same_length else "decoded"
+        if not parts and (match := _align(a, b, cancel)):
+            parts = [(*match, float(a.times[match[0]] - b.times[match[1]]), False)]
+        if not parts or same_length:
             shift = _picture_shift(a, b, cancel)
             if shift is not None:
                 changes.append(dict(track="picture", kind="shift", offset_s=shift,
                                     before_s=[0, base["duration_s"]], after_s=[0, candidate["duration_s"]]))
-        if match is None:
+        if not parts:
             coverage.append(dict(track="timeline", state="unknown", reason="No unique common clock. Review both files."))
         else:
-            left, right, n = match
-            alignment.append(dict(before_s=_seconds(a.times, left, left+n), after_s=_seconds(b.times, right, right+n),
-                                  frame_s=float(a.times[left+1] - a.times[left]),
-                                  basis="clock" if len(a.picture) == len(b.picture) else "decoded"))
-            if len(a.picture) != len(b.picture):
-                delete = len(a.picture) > len(b.picture)
-                times = a.times if delete else b.times
-                first, last = (0, left+right) if left or right else (n, len(times)-1)
-                span = _seconds(times, first, last)
-                changes.append(dict(track="timeline", kind="delete" if delete else "insert",
-                                    before_s=span if delete else None, after_s=None if delete else span,
-                                    anchor_s=span[0], **{"before_frames" if delete else "after_frames": [first, last]}))
+            runs = _joined(parts)
+            for left, right, n, _ in runs:
+                alignment.append(dict(before_s=_seconds(a.times, left, left+n), after_s=_seconds(b.times, right, right+n),
+                                      frame_s=float(a.times[left+1] - a.times[left]), basis=basis))
+            _apart(a, b, runs, changes)
             if (base["width"], base["height"]) != (candidate["width"], candidate["height"]):
                 changes.append(dict(track="picture", kind="resize", before_s=[0, base["duration_s"]],
                                     after_s=[0, candidate["duration_s"]]))
-            exact = _pictures(a, b, left, right, n, changes, cancel)
+            between = None
+            if basis == "timeline":
+                between, step = np.zeros(len(b.picture), dtype=bool), a.times[1] - a.times[0]
+                for _, right, n, lag, _ in parts:
+                    between[right:right+n] = abs(lag/step - round(lag/step)) > .01
+            exact = all([_pictures(a, b, *run[:3], changes, cancel, between) for run in runs])
             coverage.append(dict(track="picture", state="checked" if exact else "approximate",
                                  reason="Decoded frame checksums match." if exact else "RGB tiles can miss small or low-contrast edits."))
-            _mix(a, b, left, right, n, changes, cancel, aac=any("aac" in f["format"] for f in (base, candidate)))
+            _sound(a, b, parts, changes, cancel, any("aac" in f["format"] for f in (base, candidate)), basis == "timeline")
             coverage.append(dict(track="mix", state="checked", reason="Stereo mix only. Individual stems are unverified."))
         movements = displacement.measure(request, base, candidate, a, b, cancel)
     media.check_cancel(cancel)
     if versions != [_identity(p) for p in paths]:
         raise ValueError("A file changed during comparison. Run the comparison again.")
-    changes.sort(key=lambda c: c["before_s"][0] if c["before_s"] else c["anchor_s"])
+    changes.sort(key=lambda c: (c["kind"] == "level", c["before_s"][0] if c["before_s"] else c["anchor_s"]))
     for i, change in enumerate(changes, 1):
         change.update(id=f"d{i}", evidence=["decoded"])
-    review = {key: _windows(changes, key, info["duration_s"]) if match else [[0, info["duration_s"]]]
+    review = {key: _windows([c for c in changes if c["kind"] != "level"] or changes, key, info["duration_s"]) if parts else [[0, info["duration_s"]]]
               for key, info in (("before_s", base), ("after_s", candidate))}
     result = dict(schema=1, base=base, candidate=candidate, alignment=alignment, changes=changes, review=review,
                   tolerances=TOLERANCES, coverage=coverage)

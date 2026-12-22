@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from framx import timeline
-from framx.timeline_diff import as_text, changes, shared, undone
+from framx.timeline_diff import aligned, as_text, changes, shared, undone
 from tests.helpers import make_music, make_video
 
 
@@ -128,6 +128,26 @@ class TestTimelineDiff(unittest.TestCase):
         self.assertAlmostEqual(shared(whole, play(b, a, {**c, "out": 1.5})), 2.5 / 3)
         self.assertAlmostEqual(shared(whole, play(b)), 1 / 3)
         self.assertEqual(shared(whole, play({**a, "in": 3, "out": 4})), 0)
+
+    def test_what_stayed_lines_up_at_its_new_place(self):
+        a, b, c = self.base["video"]  # 60, 75 and 60 frames
+        card = {"title": "Spring", "duration": 1}
+        play = lambda *clips: timeline.normalize({**self.base, "fps": 30, "video": list(clips), "overlays": []})
+        rows = lambda before, after: [(first, end, shift, round(lag, 3)) for first, end, shift, lag, _ in aligned(before, after)]
+        whole = play(a, b, c)
+        self.assertEqual(rows(whole, whole), [(0, 60, 0, 0), (60, 135, 0, 0), (135, 195, 0, 0)])
+        self.assertEqual(rows(whole, play(a, c)), [(0, 60, 0, 0), (60, 120, 75, 2.5)])
+        self.assertEqual(rows(whole, play(a, {**b, "out": 2}, {**b, "in": 3}, c)),
+                         [(0, 60, 0, 0), (60, 90, 0, 0), (90, 105, 30, 1), (105, 165, 30, 1)])
+        self.assertEqual(rows(whole, play(a, card, b, c)), [(0, 60, 0, 0), (90, 165, -30, -1), (165, 225, -30, -1)])
+        # Another shot of the same length keeps the place of the one it replaces, and a faster one does not.
+        self.assertEqual(rows(whole, play(a, {**a, "in": 1, "out": 3.5}, {**c, "out": 1.5})), [(0, 60, 0, 0), (60, 135, 0, 0), (135, 165, 0, 0)])
+        self.assertEqual(rows(whole, play(a, {**b, "speed": 1.25}, c)), [(0, 60, 0, 0), (120, 180, 15, .5)])
+        # The longest order counts when shots change places.
+        self.assertEqual(rows(whole, play(b, a, c)), [(0, 75, 60, 2), (135, 195, 0, 0)])
+        backwards = {**b, "reverse": True}
+        self.assertEqual(rows(play(backwards), play({**backwards, "out": 3})), [(0, 60, 15, .5)])
+        self.assertEqual(rows(whole, timeline.normalize({**self.base, "fps": 25})), [])
 
     def test_subtitles_and_caption_words_are_compared_by_their_words(self):
         lines = [{"start": i, "end": i + 1, "text": f"Line {i}"} for i in range(6)]
