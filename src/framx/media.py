@@ -82,6 +82,28 @@ def capture(args, *, cancel=None, input=None, stdin=None, text=False, env=None, 
         return result
 
 
+def piped(*commands, cancel=None, cwd=None) -> tuple[subprocess.CompletedProcess, list[int], str]:
+    """Run commands that each read what the one before them writes. The result of the last, the exit codes of the others and what
+    they all reported."""
+    running = []
+    with tempfile.TemporaryFile() as log:
+        try:
+            for args in commands[:-1]:
+                running.append(subprocess.Popen(args, stdin=running[-1].stdout if running else subprocess.DEVNULL,
+                                                stdout=subprocess.PIPE, stderr=log, cwd=cwd))
+            last = capture(commands[-1], stdin=running[-1].stdout, cancel=cancel, cwd=cwd)
+            for process in running:
+                process.stdout.close()
+            codes = [process.wait() for process in running]
+        finally:
+            for process in running:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+        log.seek(0)
+        return last, codes, (last.stderr + log.read()).decode(errors="replace").strip()
+
+
 TEXT = {"mov_text", "subrip", "ass", "ssa", "webvtt", "text"}  # subtitle streams that hold words
 
 
@@ -260,15 +282,15 @@ def _picture_clock(path, at, info, near=None):
     return args, f"PTS-round(({at - seek:.9f})/TB)", named(probe(path))
 
 
-def picture_input(path, at, info=None, *, near=None, speed=1):
+def picture_input(path, at, info=None, *, near=None, speed=1, early=False):
     """Read the picture visible at the in point. Seeking directly to the next frame can skip a long hold.
 
-    Retain preroll at zero until fps selects the last such picture. A preview can seek later, keeping
-    timestamps relative to the same in point as the full cut.
+    Retain preroll at zero until fps selects the last such picture, or with `early` at the time it is due. A preview can
+    seek later, keeping timestamps relative to the same in point as the full cut.
     """
     args, pts, colours = _picture_clock(path, at, info, near)
     scale = f"/{speed:g}" if speed != 1 else ""
-    return args, f"setpts='max(0,{pts}){scale}'{colours}"
+    return args, f"setpts='{f'({pts})' if early else f'max(0,{pts})'}{scale}'{colours}"
 
 
 @functools.lru_cache(maxsize=64)

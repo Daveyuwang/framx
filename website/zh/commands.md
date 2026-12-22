@@ -38,6 +38,8 @@ framx edit-video revised.mp4 --video titled.mp4 \
 
 屏幕上的地址、密钥，用 `--hide-areas '[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]'` 遮住。`box` 依次是左、上、宽、高占画面的比例，时间按这条视频的秒数算。在聊天里直接说位置和时间就行。
 
+想让慢动作顺滑不卡顿，用 `--speed 0.5 --smooth`。原片缺少的画面由 framx 补上。动作很快的地方，请在成片里再看一眼。
+
 想做观众能自己开关的字幕，用 `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`。画面和声音原样保留，之后再剪，字幕也会跟着走。想把字幕直接画在画面上，用 `--subtitles /work/en.srt`。
 
 想改上一版，忘了放在哪？用 `framx app --inspect --query "Turn it up"` 或 `app(action="inspect", query="Turn it up")` 按片名、标题或原话找成片。先对照日期、画幅和版本号再改。也可以直接在 **Library** 里搜索，点击结果下的时间跳到对应画面。

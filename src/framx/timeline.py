@@ -9,7 +9,7 @@ choice here. It checks the timeline, works every time out to the frame, and says
      "caption_file": "the agent's own .ass script, burned in over the picture"}
 
 A video clip is one of
-    {"source": video, "in": s, "out": s}        part of a video; also speed, reverse, gain, mute, mute_at
+    {"source": video, "in": s, "out": s}        part of a video; also speed, smooth, reverse, gain, mute, mute_at
     {"source": video, "at": s, "duration": s}   one frame of it, held
     {"image": file, "duration": s}              a still
     {"color": "#101014", "duration": s}         a plain colour
@@ -31,7 +31,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
-from . import caption_presets, grade, hide, kinetic, records, sequence, subtitle_tracks
+from . import caption_presets, grade, hide, kinetic, records, sequence, smooth, subtitle_tracks
 from .edit import union
 from .media import filtered_size, font as measured_font, probe
 
@@ -55,7 +55,7 @@ SOUND = ("mute", "mute_at", "gain", "j_cut", "l_cut")  # what leaves the picture
 BLIP = .02  # seconds: less than this between two silent parts would only be a click
 SPEED = 0.1, 100  # a minute of screen recording can pass in under a second
 CAPTION_EDGE = 0.1, 1
-ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story", "hide")
+ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story", "hide", "smooth")
 ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse", "mute_at", "at", "duration",
                           "image", "sequence", "title", "color", "colour", "motion"))
 SEQUENCE_KEYS = frozenset(("pattern", "start_number", "count", "fps"))
@@ -830,7 +830,7 @@ def check_edit_fields(request):
                     keys = {"waveform", "color", "box"}
                 else:
                     keys = {"source", "image", "sequence", "in", "gain", "mute", "mute_at", "loop", "speed", "box",
-                            "region", "fit", "focus", "blend", "above_captions", "filters", "margin_credit", "hide"}
+                            "region", "fit", "focus", "blend", "above_captions", "filters", "margin_credit", "hide", "smooth"}
                 check(item, common | keys, where)
 
 
@@ -1292,6 +1292,8 @@ def normalize(tl: dict) -> dict:
             out.update(hidden(c, what))
         elif c.get("hide"):
             raise ValueError(f"{what}: hide needs a video or a picture.")
+        if smooth.wanted(c, out, fps, what):
+            out["smooth"] = True
         if c.get("story") is not None:
             _story_text(c["story"], f"{what}: story")
         if c.get("alternative") is not None:
@@ -1745,6 +1747,8 @@ def normalize(tl: dict) -> dict:
             out.update(hidden(o, what))
         elif o.get("hide"):
             raise ValueError(f"{what}: hide needs a video or a picture.")
+        if smooth.wanted(o, out, fps, what):
+            out["smooth"] = True
         overlays.append(out)
 
     def resolve_pin(pin, what, cut, speed, src, loop) -> tuple[float, float, float, bool, dict]:
@@ -2221,7 +2225,7 @@ def describe(n: dict) -> str:
              f"{len(n['overlays'])} overlays, {len(n['audio'])} audio tracks"]
     for k, (c, (s, e)) in enumerate(zip(n["video"], times(n)), 1):
         what = name_of(c) + ((", muted" if c["mute"] else f", {c['gain']:+g} dB" if c["gain"] else "") if c["kind"] == "clip" else "") \
-            + _muted_text(c) + layout(c, n["size"]) + hide.as_text(c)
+            + _muted_text(c) + layout(c, n["size"]) + hide.as_text(c) + (", smooth motion" if c.get("smooth") else "")
         tr = f", {c['transition']['type']} {c['transition']['frames'] / float(rate(n)):.2f} s from clip {k - 1}" if c["transition"] else ""
         split_cut = "".join(f", {label} {c[key]:.2f} s" for key, label in (("j_cut", "J-cut"), ("l_cut", "L-cut")) if c.get(key))
         lines.append(f"  {k}. {s:.2f}-{e:.2f} {what}{tr}{split_cut}")
@@ -2234,7 +2238,8 @@ def describe(n: dict) -> str:
         if o.get("blend", "normal") != "normal":
             what += f", {o['blend']} blend"
         what += "".join(x for x in (f", {o['speed']:g}x speed" if o.get("speed") else "", ", looped" if o.get("loop") else "",
-                                    ", above the captions" if o.get("above_captions") else "", hide.as_text(o)))
+                                    ", above the captions" if o.get("above_captions") else "", hide.as_text(o),
+                                    ", smooth motion" if o.get("smooth") else ""))
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
     if n.get("subtitle_tracks"):
         lines.append("  " + subtitle_tracks.as_text(subtitle_tracks.summary(n["subtitle_tracks"])))

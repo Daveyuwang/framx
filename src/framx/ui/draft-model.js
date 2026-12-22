@@ -532,11 +532,17 @@ export function pulledArea([x, y, w, h], dx, dy, corner = "") {
   return [left, top, round3(right - left), round3(bottom - top)];
 }
 
+const MOTION = ["stabilize", "smooth"];
+export const motionChanged = (c, orig) => MOTION.some((key) => !!c[key] !== !!orig?.[key]);
+
+// Slow footage repeats its pictures when it has too few for every frame. framx can draw the ones between.
+export const canSmooth = (st, c) => ((c.speed || 1) < 1 || !!c.smooth) && c.source_fps > 0 && c.source_fps * (c.speed || 1) < .95 * st.fps;
+
 export function clipChanged(st, c) {
   if (clipTimingChanged(st, c)) return true;
   const orig = st.clips[c.i];
   if (titleChanged(c, orig) || normClipStory(c) !== normClipStory(orig)) return true;
-  if (!!c.stabilize !== !!orig.stabilize || silenceChanged(c, orig) || hideChanged(c, orig)) return true;
+  if (motionChanged(c, orig) || silenceChanged(c, orig) || hideChanged(c, orig)) return true;
   if (!sameCamera(c.camera, orig.camera)) return true;
   return (c.take || "original") !== (orig.take || "original");
 }
@@ -604,7 +610,7 @@ export function buildSaveBody(st, draft) {
       ...(c.l_cut != null ? { l_cut: c.l_cut } : orig?.l_cut != null ? { l_cut: null } : {}),
       ...(clipStory ? { story: clipStory } : origStory ? { story: null } : {}),
       ...(camChanged ? { camera: cameraPayload(c.camera) } : {}),
-      ...(!!c.stabilize !== !!orig?.stabilize ? { stabilize: !!c.stabilize } : {}),
+      ...Object.fromEntries(MOTION.filter((key) => !!c[key] !== !!orig?.[key]).map((key) => [key, !!c[key]])),
       ...(silenceChanged(c, orig) ? { mute_at: c.mute_at || null } : {}),
       ...(hideChanged(c, orig) ? { hide: c.hide || NOTHING } : {}),
       ...(firstOfOrig && c.take === "alternative" ? { take: "alternative" } : {}),

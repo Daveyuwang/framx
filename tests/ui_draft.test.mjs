@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow,
+  alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow, canSmooth,
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
   eased, fieldHistory, findingTargets, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, mutedParts, parseFps, playbackTarget,
   previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, redoHistory, restyle, sameCamera, setHighlight, setSilent,
@@ -1564,6 +1564,25 @@ test("The keeper offers an earlier version's changes once, and takes them over a
   const empty = opened((d) => { d.card = []; d.clips[0].removed = d.clips[1].removed = true; }, // the user kept c, the agent the others
     { video: [[0], [1], [], [2]], overlays: [[0], [1], []] }, threeShots([["a", 0, 3], ["b", 10, 14]], { titles: ["One", "Two"] }));
   assert.deepEqual([empty.offer().fits, empty.offer().lost], [false, []]);
+});
+
+test("Smooth motion is offered where slowed footage repeats its pictures, and saved with the clip", () => {
+  const st = { ...sampleClip(), fps: 30 };
+  st.clips[0].source_fps = 30;
+  const d = createDraft(st), clip = d.clips[0];
+  assert.equal(canSmooth(st, clip), false);
+  clip.speed = 0.5;
+  assert.equal(canSmooth(st, clip), true);
+  assert.equal(canSmooth(st, { ...clip, source_fps: 60 }), false);
+  assert.equal(canSmooth(st, { ...clip, source_fps: null }), false, "framx draws nothing between transparent pictures");
+  assert.equal(canSmooth(st, { ...clip, speed: 1, source_fps: 24, smooth: true }), true, "a chat asked for it at normal speed");
+  assert.equal(buildSaveBody(st, d).clips[0].smooth, undefined);
+  clip.smooth = true;
+  assert.equal(clipChanged(st, clip), true);
+  assert.equal(buildSaveBody(st, d).clips[0].smooth, true);
+  st.clips[0].smooth = true;
+  clip.smooth = false;
+  assert.equal(buildSaveBody(st, d).clips[0].smooth, false);
 });
 
 test("The keeper stores each change once, says so once when framx stops, and tries again", async (t) => {

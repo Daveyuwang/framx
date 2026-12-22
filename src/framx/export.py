@@ -111,6 +111,11 @@ def _turns(places: np.ndarray, off: float = .5) -> list[int]:
     return sorted(keep)
 
 
+def having(n: dict, setting: str) -> list[str]:
+    """The shots and overlays with a setting."""
+    return [f"{name} {k}" for name, track in (("clip", n["video"]), ("overlay", n["overlays"])) for k, item in enumerate(track, 1) if item.get(setting)]
+
+
 def cut_away(n: dict) -> list[str]:
     """The shots and overlays of which the movie shows a part, while an editor has the rest of the picture beside it."""
     out = []
@@ -182,10 +187,12 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         return f"clip {k[0]}" if len(k) == 1 else f"clips {', '.join(k[:-1])} and {k[-1]}"
     if outside:
         out.append(f"Changes made to the video after framx rendered it are not here ({'; '.join(outside)}).")
-    shown = [f"{name} {k}" for name, items in (("clip", video), ("overlay", n["overlays"])) for k, item in enumerate(items, 1) if item.get("hide")]
-    if shown:
+    if shown := having(n, "hide"):
         out.append(f"WARNING: the faces and areas that framx blurs can be seen here, since the project plays the original files "
                    f"({', '.join(shown)}). Blur them in the editor before you share anything made from it.")
+    if drawn := having(n, "smooth"):
+        out.append(f"Both .fcpxml files ask for Optical Flow where framx drew smooth motion ({', '.join(drawn)}). With the .otio, turn it on in "
+                   "the editor.")
     if srt:
         out.append(f"Captions are in {srt.name}, not burned in: import it as captions or subtitles.")
     if tracks:
@@ -559,8 +566,8 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
     dissolve = None
     spine, entries = [], []  # entries: (element, offset, local start, anchored items, markers)
 
-    def retime(el, f: dict, speed: Fraction):
-        tm = ET.SubElement(el, "timeMap")
+    def retime(el, f: dict, speed: Fraction, smooth=False):
+        tm = ET.SubElement(el, "timeMap", {"frameSampling": "optical-flow"} if smooth else {})
         ET.SubElement(tm, "timept", time="0s", value="0s", interp="linear")
         ET.SubElement(tm, "timept", time=secs(f["length"] / speed), value=secs(f["length"]), interp="linear")
 
@@ -647,8 +654,8 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
                         el.set("audioDuration", secs(a_end - a_start))
                     else:
                         el.set("srcEnable", "video")
-            if speed != 1:
-                retime(el, f, speed)
+            if speed != 1 or c.get("smooth"):
+                retime(el, f, speed, c.get("smooth"))
         else:
             path = str(stills[k]) if k in stills else c["image"]
             f, start = files(path), Fraction(0)
@@ -696,8 +703,8 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
                                 start=secs(start), duration=secs(frame(f1 - f0)), tcFormat="NDF")
                 if o["mute"]:
                     el.set("srcEnable", "video")
-                if speed != 1:
-                    retime(el, f, speed)
+                if speed != 1 or o.get("smooth"):
+                    retime(el, f, speed, o.get("smooth"))
             arrange(el, o, f, range(f0 - first, f1 - first), start, first, caption_block)
             mode = {"multiply": "4", "screen": "10", "add": "8"}.get(o.get("blend"))
             if mode or o["opacity"] < 1:

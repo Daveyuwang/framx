@@ -130,6 +130,7 @@ def _edit_commands(sub):
     edit_group.add_argument("--fps", help='output frame rate, e.g. 24, 30000/1001, or source to keep the input rate')
     timing.add_argument("--speed", metavar="N", type=float, help="playback rate, 0.1 to 100")
     timing.add_argument("--retime-to", metavar="SEC", type=float, help="fit total duration to nearest frame")
+    edit_group.add_argument("--smooth", action=argparse.BooleanOptionalAction, help="draw the pictures that slow motion lacks, so that it moves in every frame")
     edit_group.add_argument("--direction", **_option("direction"), help="play selected shots backwards or forward then back once")
     silent = edit_group.add_mutually_exclusive_group()
     silent.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
@@ -239,7 +240,7 @@ def _edit_command(a):
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
                                      direction=a.direction, mute=a.mute or _argument(a.mute_parts, "mute-parts") or False, loudness=a.loudness, codec=a.codec,
                                      stabilize=a.stabilize, look={"lut": a.lut} if a.lut is not None else _argument(a.look, "look"),
-                                     hide=_hide(a),
+                                     hide=_hide(a), smooth=a.smooth,
                                      preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,
                                      timeline=_argument(a.timeline, "timeline"), base=a.base, version=a.version,

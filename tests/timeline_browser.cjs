@@ -141,6 +141,21 @@ async function workflow(browser,width,colorScheme,zh) {
   await act(undo);
   assert.equal(await video.count(),2);
   assert.equal(await page.locator("#total").innerText(),"0:05.5");
+  if(width===1440 && !zh) {
+    const smooth=page.getByRole("checkbox",{name:"Smooth motion",exact:true});
+    await video.nth(1).click();
+    assert.equal(await smooth.count(),0);
+    await page.getByLabel("Speed of clip 2",{exact:true}).selectOption("0.5");
+    await smooth.check();
+    await act(undo);
+    assert.ok(!await smooth.isChecked());
+    await smooth.check();
+    await capture("smooth");
+    const slowed=page.waitForResponse(r=>r.url().endsWith("/save"));
+    await act(save);
+    assert.deepEqual((await (await slowed).json()).state.clips.map(c=>c.smooth),[undefined,true]);
+    assert.equal((await request("read")).frames,204);
+  }
   assert.deepEqual(errors,[]);
   console.log(width,colorScheme,"one undo, 132 decoded frames, reload");
   await context.close();

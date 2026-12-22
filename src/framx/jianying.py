@@ -188,7 +188,7 @@ class Draft:
         self._place("text", label, item, start, end, frame=_transform(x, y))
 
     def finish(self, items, stills, lines, rec, ai_files, shots, block=None):
-        from .export import cut_away, passes
+        from .export import cut_away, having, passes
         for k, item in enumerate(items):
             c, first = item["c"], item["at"]
             path = str(stills[k]) if k in stills else c.get("source") or c["image"]
@@ -228,8 +228,10 @@ class Draft:
             self.notes.append("Check text size, placement and stacking. Styling, masks and layer animation are approximate.")
         if n.get("subtitle_tracks"):
             self.notes.append("Subtitle tracks viewers switch on are left out. The other project format saves them as .srt files.")
-        if any(item.get("hide") for item in (*n["video"], *n["overlays"])):
+        if having(n, "hide"):
             self.notes.append("WARNING: faces and areas blurred in framx can be seen in this draft. Blur them there before you share it.")
+        if drawn := having(n, "smooth"):
+            self.notes.append(f"Turn on smooth slow motion for {', '.join(drawn)}. The draft repeats pictures there.")
         if self.materials["audios"]:
             self.notes.append("Video sound is muted. Separate WAV tracks include fades, ducking and mastering."
                               + (" Cleaned dialogue shares a single track." if n.get("voice_clean") else ""))

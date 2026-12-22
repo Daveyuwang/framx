@@ -21,6 +21,7 @@ In chat, `edit_video` returns the movie and a matching SRT when it has subtitles
 | Keep the introduction | `edit_video` with `video` and `cuts` | Source time in seconds, in playback order |
 | Shorten both ends | `trim=[1.5,0.5]` or `--trim 1.5 0.5` | Seconds removed from the start and end of this movie, before speed changes |
 | Play backward or make a loop | `direction="reverse"` or `direction="pingpong"` with `video` | Watch the turn and the seam. `mute=true` removes the entire audio stream. |
+| [Slow a shot down](#slow-a-shot-down) | `speed=0.5` and `smooth=true` with `video` | Fast movement in the result |
 | Remove a retake or filler word | `prepare_edit` with `words=true`, then `edit_video` with `remove` | The exact occurrence, both sides of each join |
 | [Add subtitles from files](#add-subtitles-from-files) | `subtitle_tracks=[{"source":"/work/en.srt","language":"en"}]` with `video` | The languages and line counts in `subtitle_tracks` |
 | [Mute a word or a moment](#mute-a-word-or-a-moment) | `mute=["big shot",[12.3,12.8]]` with `video` | The times and words in `muted_parts`, and the captions |
@@ -46,6 +47,18 @@ framx edit-video softer.mp4 --video stable.mp4 --look '{"contrast":0.94}'
 ```
 
 The second edit keeps the original clip, the LUT and the shake correction. Use `--no-stabilize` or `--look '{"lut":null}'` to remove one. For several different grades, put a `look` object on each timeline clip. Watch the edges during camera moves. The stabilizer handles small shakes and mirrors edges, which can repeat moving objects near the border.
+
+## Slow a shot down
+
+```sh
+framx edit-video slow.mp4 --video jump.mp4 --speed 0.5 --smooth
+```
+
+In chat, use `edit_video(video="/work/jump.mp4", output="/work/slow.mp4", speed=0.5, smooth=true)`. A 30 fps recording at half speed has 15 new pictures a second, so each one shows twice and the movement looks like steps. `smooth` draws the pictures between them. macOS 15.4 and later do this with Apple’s frame rate conversion, and FFmpeg does it on older systems. Watch fast movement in the result, because the new pictures are estimates.
+
+A cut inside the footage stays a cut, and a picture that stays on screen for a while stays still. Footage that already has enough pictures, such as 60 fps at half speed in a 30 fps movie, plays as recorded. The first shot of each picture size can take ten seconds longer while macOS gets ready. framx keeps the drawn pictures, so a later change to a title does not draw them again.
+
+On a saved edit, `smooth=true` applies to every clip and video overlay that plays slower than it was recorded. `smooth=false` removes it. For one clip, set `"smooth": true` in the timeline or check **Smooth motion** in Studio.
 
 ## Make a silent loop
 

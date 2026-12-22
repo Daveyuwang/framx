@@ -101,7 +101,7 @@ def original_picture(n, cancel, *, part=False):
             n.get(k) for k in ("overlays", "subtitles", "captions", "caption_file", "fade_in", "fade_out", "filters")):
         return None
     c = n["video"][0]
-    if (c["kind"] != "clip" or c["speed"] != 1 or c["focus"] != [.5, .5] or c.get("hide") or
+    if (c["kind"] != "clip" or c["speed"] != 1 or c["focus"] != [.5, .5] or c.get("hide") or c.get("smooth") or
             any(c.get(k) for k in (
                 "hdr", "filters", "zoom", "look", "reverse", "camera", "caption_safe", "slide_window", "link", "auto_window", "auto_surround", "slide_panels", "blur_edges"))):
         return None

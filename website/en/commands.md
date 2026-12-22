@@ -38,6 +38,8 @@ To blur every face, use `--hide-faces`. The faces stay blurred when you cut, zoo
 
 To blur an address or a key on screen, use `--hide-areas '[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]'`. The box gives left, top, width and height as fractions of the frame, and the times are seconds of the video. In chat, just say where it is.
 
+For slow motion that moves in every frame, use `--speed 0.5 --smooth`. framx draws the pictures that the recording lacks. Watch fast movement in the result.
+
 For subtitles that viewers switch on in their player, use `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`. The picture and sound stay as they are, and the lines follow later cuts. `--subtitles /work/en.srt` draws the lines on the picture instead.
 
 Forgot the path of a previous export? Use `framx app --inspect --query "Turn it up"` or `app(action="inspect", query="Turn it up")` for clip names, saved titles and dialogue. Check the date, size and version before revising. In **Library**, click a matching time to open the edit there.

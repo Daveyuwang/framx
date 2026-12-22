@@ -1,8 +1,8 @@
 import { tx } from "./i18n.js";
 import { $, clock, closePop, h, icon, KIND, mins, plural, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
 import {
-  alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, clipChanged, clipPreviewFrames,
-  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, hidesAny, isSilent, joinWords, mutedParts, nameOf,
+  alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, canSmooth, clipChanged, clipPreviewFrames,
+  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, hidesAny, isSilent, joinWords, motionChanged, mutedParts, nameOf,
   said, setSilent, wordSpan,
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
@@ -288,6 +288,7 @@ export function createClips(context, studio) {
     if (activeCount > 0) notes.push(plural(activeCount, tx("clips.sound")));
 
     if (c.stabilize) notes.push(tx("clips.stabilized"));
+    if (c.smooth && canSmooth(server.clip, c)) notes.push(tx("clips.smooth"));
     if (hidesAny(server.clip, c)) notes.push(tx("clips.blurred"));
     let lookTitle = "";
     if (!c.camera) {
@@ -552,16 +553,16 @@ export function createClips(context, studio) {
     }
 
     const moving = ["clip","sequence"].includes(c.kind) && c.take !== "alternative" && !c.removed;
-    const stabilize = moving ? h("label", {class:"opt"}, h("input", {
-      type:"checkbox", "data-field":"stabilize", checked:!!c.stabilize,
+    const motion = (field, label) => h("label", {class:"opt"}, h("input", {
+      type:"checkbox", "data-field":field, checked:!!c[field],
       onchange:e=>{
-        mutate(n=>{ n.clips[i].stabilize=e.target.checked; }, {redrawScript:studio.shell.hasScriptPane(),redrawSide:true});
-        scopeEl.querySelector(`${focusPrefix}input[data-field="stabilize"]`)?.focus({preventScroll:true});
+        mutate(n=>{ n.clips[i][field]=e.target.checked; }, {redrawScript:studio.shell.hasScriptPane(),redrawSide:true});
+        scopeEl.querySelector(`${focusPrefix}input[data-field="${field}"]`)?.focus({preventScroll:true});
       },
-    }), tx("clips.stabilize")) : null;
-    const pending = moving && !!c.stabilize !== !!server.clip.clips[c.i]?.stabilize
-      ? h("span", {class:"hint"}, tx("clips.previewStabilize")) : null;
-    if (stabilize && !inSide) rows.push(h("div", {class:"clip-opt-row"}, stabilize, pending));
+    }), label);
+    const motions = moving ? [canSmooth(server.clip, c) && motion("smooth", tx("clips.smooth")), motion("stabilize", tx("clips.stabilize")),
+      motionChanged(c, server.clip.clips[c.i]) && h("span", {class:"hint"}, tx("clips.seeMotion"))] : null;
+    if (motions && !inSide) rows.push(h("div", {class:"clip-opt-row"}, motions));
 
     // In the inspector, Framing is already beside Timing.
     const hasCustomFraming = !inSide && isPictureClip(c) && Boolean(c.camera || (Array.isArray(c.zoom) && c.zoom.length === 2) || c.own_focus || c.own_fit);
@@ -618,7 +619,7 @@ export function createClips(context, studio) {
     if (soundsEl) rows.push(soundsEl);
 
     const options = rows.length ? h("div", { class: "clip-opts" }, rows) : null;
-    return inSide ? [studio.inspector.section("clip-item", tx("ui.timing"), studio.inspector.clipTimeText(i, c, derived), times, playback, stabilize, pending), options] : options;
+    return inSide ? [studio.inspector.section("clip-item", tx("ui.timing"), studio.inspector.clipTimeText(i, c, derived), times, playback, motions), options] : options;
   }
 
   function swap(i, j, from) {

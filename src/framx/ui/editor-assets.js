@@ -21,13 +21,13 @@ function sourceItem(row) {
   const still = row.kind==="image" || !!row.still;
   return {path,name:row.name || path.split("/").pop(),media_id:row.media_id,
     still,video:!!row.kind && !still,audio:!row.kind || row.has_audio, picture:row.picture,
-    duration:row.source_duration};
+    duration:row.source_duration, source_fps:row.source_fps};
 }
 function videoRow(f) {
   const base = { i:null, source:f.path, media_id:f.media_id, label:f.name, picture:f.picture,
     words:[], first:null, last:null, transition:null, removed:false };
   return f.still ? {...base,kind:"image",d:3,newD:3} :
-    {...base,kind:"clip",in:0,out:round3(Math.min(f.duration || 5,5)),source_duration:f.duration,speed:1};
+    {...base,kind:"clip",in:0,out:round3(Math.min(f.duration || 5,5)),source_duration:f.duration,source_fps:f.source_fps,speed:1};
 }
 
 export function createAssets(context,studio) {

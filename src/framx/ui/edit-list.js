@@ -13,7 +13,7 @@ const FIELDS = {
   fit: tx("ui.framing"), focus: tx("inspector.cropFocus"), camera: tx("compare.cameraMove"),
   transition: tx("clips.transition"), fade_in: tx("compare.fadeIn"), fade_out: tx("layers.fadeOut"),
   captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
-  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), hide: tx("blur.title"), from: tx("ui.from"), to: tx("layers.to"),
+  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), smooth: tx("clips.smooth"), hide: tx("blur.title"), from: tx("ui.from"), to: tx("layers.to"),
 };
 const FITS = { crop: tx("inspector.crop"), cover: tx("inspector.crop"), contain: tx("editList.wholePicture"), pad: tx("inspector.bars"), blur: tx("inspector.blur"), auto: tx("ui.auto") };
 const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+key + 1) : key.replaceAll("_", " "));

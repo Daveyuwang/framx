@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import media, render, review_frames, review_intent, self_review, timeline
+from . import media, render, review_frames, review_intent, self_review, smooth, timeline
 
 
 @dataclass
@@ -70,7 +70,7 @@ def render_samples(n, frames, size, cancel):
     if (not review_intent.eligible(n) or not frames or len(frames) > 5 or frames != sorted(set(frames))
             or not 0 <= frames[0] <= frames[-1] < n["frames"]):
         raise ValueError("The selected preview is outside the edit.")
-    bounds = frames[0], frames[-1] + 1
+    bounds, n = (frames[0], frames[-1] + 1), smooth.sketch(n)
     pic, origin = render.picture_window(n, *bounds)
     with tempfile.TemporaryDirectory() as tmp:
         inputs, graph = render.picture_graph(n, pic, origin, ([], None), bounds, tmp, cancel=cancel)

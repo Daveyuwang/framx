@@ -14,7 +14,7 @@ Select **The pictures** for footage without a talk. Use **Add music…** and tel
 
 > Open on the empty court. Cut to the serve on the downbeat. Hold the wide shot long enough to see where the ball lands.
 
-In the editor, line up the start of the shot with a beat marker. Play through the cut to check the timing. Select a clip to adjust its timing, crop or speed. Use **Add footage…** for another angle.
+In the editor, line up the start of the shot with a beat marker. Play through the cut to check the timing. Select a clip to adjust its timing, crop or speed. When you slow one down, check **Smooth motion** so that it moves in every frame. Use **Add footage…** for another angle.
 
 ## Blur faces and private details {#blur}
 

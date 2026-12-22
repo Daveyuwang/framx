@@ -15,7 +15,7 @@ import wave
 
 from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
                render, review, saved_comparison, timeline, timeline_diff)
-from . import hide as hiding, subtitle_tracks as subs  # edit_video takes arguments of these names
+from . import hide as hiding, smooth as slow_motion, subtitle_tracks as subs  # edit_video takes arguments of these names
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
 
@@ -828,7 +828,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                unsaved=False, replace=None, replace_text=None, add_text=None, overlays=None, audio=None, music_bed=None, layout=None, flatten=False, rules=None, max_pause=None, captions=None, subtitles=None, caption_style=None,
                subtitle_tracks=None,
                size=None, fit=None, purpose=None, direction=None, mute=False, loudness=None, codec=None,
-               stabilize=None, look=None, hide=None,
+               stabilize=None, look=None, hide=None, smooth=None,
                max_duration=None, max_bytes=None, speed=None, retime_to=None, fps=None, dry_run=False, check="auto", sidecars="all",
                preview_times=None, preview=None, report=lambda frac, msg: None, cancel=None):
     """One call for selection, render, verification and a durable editor handoff."""
@@ -854,9 +854,11 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                if remove_silence is not None and remove_silence is not False else None)
     if stabilize is not None and type(stabilize) is not bool:
         raise ValueError("Use stabilize=true on a moving video.")
-    if look is not None or stabilize is not None:
+    if smooth is not None and type(smooth) is not bool:
+        raise ValueError("Use smooth=true for slow motion without steps.")
+    if any(x is not None for x in (look, stabilize, smooth)):
         if timeline is not None or panels is not None:
-            raise ValueError("Set look and stabilize on each timeline clip or use video for all shots.")
+            raise ValueError("Set look, stabilize and smooth on each timeline clip or use video for all shots.")
         if look is not None and (not isinstance(look, dict) or not look):
             raise ValueError("Set look to an object with lut or colour adjustments.")
     if voice_clean is not None and type(voice_clean) is not bool:
@@ -873,7 +875,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if audio_only and (not video or mute or parts or flatten or captions or check == "full" or any(x is not None for x in (
             base, replace, replace_text, layout, timeline, panels, cuts, trim, region, order, quotes, selection, remove,
             add_text, overlays, audio, music_bed, rules, max_pause, subtitles, subtitle_tracks, caption_style, size, fit, purpose,
-            direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times, stabilize, look, hide))):
+            direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times, stabilize, look, hide, smooth))):
         raise ValueError("For an audio file give video, remove_silence, voice_clean and optional loudness. "
                          "Use a movie output for other edits.")
     areas, hide = hiding.on_screen(hide)
@@ -1163,6 +1165,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Set look on footage or an image.")
     if hide is not None:
         request = hiding.asked(request, hide)
+    if smooth is not None:
+        request = slow_motion.asked(request, smooth)
     if arrange:
         request = split.arrange(request, panels)
     if from_file or subtitle_tracks is not None:

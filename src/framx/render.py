@@ -25,7 +25,7 @@ from . import __version__, caption_presets, edit, feedback, file_size, grade as 
 from .checks import finding
 from .storage import cache_dir, locked, write_json
 from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, opening, picture_input, probe, sdr, video_input
-from . import follow, hide
+from . import follow, hide, smooth
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 RGB = "YCbCr Matrix: None"  # the .ass header that keeps colours as written, not shifted as for old SD video
@@ -807,7 +807,7 @@ def picture_window(n, first, end):
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
     placed = head["focus"] != "follow" or "crop_path" in head
     plain = not animated and not head["filters"] and not head["zoom"] and placed and not head.get("camera")
-    seekable = plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1
+    seekable = plain and skip > 2 * fps and head["kind"] == "clip" and not head["reverse"] and head["speed"] == 1 and not head.get("smooth")
     if seekable:
         head.update(seek=head["in"] + float(skip / fps) - 1, skip_frames=skip)
     if skip and (still or numbered or seekable) and plain:
@@ -975,7 +975,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             first, stop = sequence.source_range(c)
             ins.extend(sequence.inputs(c["sequence"], first, stop - first, c["speed"]))
         elif c["kind"] == "clip":
-            args, clock_filter = picture_input(c["source"], c["in"], c, near=c.get("seek"), speed=c["speed"])
+            args, clock_filter = smooth.reading(c, fps, cancel) if c.get("smooth") else \
+                picture_input(c["source"], c["in"], c, near=c.get("seek"), speed=c["speed"])
             ins.extend(args)
             return f"[{k}:v:0]{clock_filter},"
         elif c["kind"] == "freeze":
@@ -1297,7 +1298,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
             relative = "null" + named(probe(o["path"], cancel=cancel))
         else:
-            args, relative = picture_input(o["path"], o["in"], o, speed=1 if loop else speed)
+            args, relative = smooth.reading(o, fps, cancel) if o.get("smooth") else picture_input(o["path"], o["in"], o, speed=1 if loop else speed)
             ins.extend(args)
         bx, by, bw, bh = pixels(o["box"])
         f = [f"fps={rate}"]
@@ -2286,6 +2287,7 @@ def draft_sheet(n, captioned, indices, report, cancel):
     """Use the exact normalized plan, including profile defaults and computed caption breaks."""
     from . import media
 
+    n = smooth.sketch(n)
     with tempfile.TemporaryDirectory(prefix="framx-samples-") as folder:
         cells = []
         fps = timeline.rate(n)
@@ -2420,7 +2422,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link", "hide")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link", "hide", "smooth")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:
@@ -3151,6 +3153,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     from .capcheck import flat_grounds  # capcheck imports this module
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
+    notes += smooth.advice(tl, n, before)
     if before and any(follow.moves(c) and "crop_path" not in c for c in (before.get("timeline") or {}).get("video", [])):
         notes.append("An older framx saved this edit. Its shots that follow a subject are framed again, so look at them.")
     tl = keep_paths(tl, n)
@@ -3274,9 +3277,17 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                 source_mix = sound.copied(source, *span, cancel=cancel)
             result["copied_span"] = span
         copy_picture = source if reused == "picture" else packet_source[0] if packet_source else None
-        rest = report
-        if not copy_picture and hide.find(n, lambda share: rest(.04 + .36 * share, "looking for faces"), cancel):
+
+        def ahead(work, says) -> bool:
+            """Do what the picture needs before it is encoded, and leave the encode the rest of the progress."""
+            nonlocal report
+            rest = report
+            if copy_picture or not work(n, lambda share: rest(.04 + .36 * share, says), cancel):
+                return False
             report = lambda frac, msg: rest(.4 + .6 * frac, msg)
+            return True
+        ahead(smooth.prepare, "drawing slow motion")
+        if ahead(hide.find, "looking for faces"):
             notes += hide.told(n, before and before.get("timeline"), cancel)
         copy_mix = (source, baseline["sound"]) if same_mix else source_mix
         some = None

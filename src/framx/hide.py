@@ -15,8 +15,8 @@ import tempfile
 
 import numpy as np
 
-from . import footage
-from .media import capture, check_cancel, compile_swift, ffmpeg, named, picture_input, probe, sdr
+from . import footage, smooth
+from .media import check_cancel, compile_swift, ffmpeg, named, picture_input, piped, probe, sdr
 from .storage import cache_dir, read_json, write_json
 
 RATE = 10        # pictures looked at in a second
@@ -162,20 +162,13 @@ def _look(path, start, length, cancel, rate=RATE) -> tuple[list, list]:
              f"scale={w}:{h}{sdr(info['hdr'])},format=bgra[looks];"
              f"[each]trim=duration={end:g},scale=320:-2,select='gt(scene,0.3)',metadata=print:file=cuts.txt,nullsink")
     helper = compile_swift("faces.swift", "faces", 'hide "faces"', cancel=cancel)
-    with tempfile.TemporaryDirectory() as tmp, open(Path(tmp) / "log.txt", "w+") as log:
-        reader = subprocess.Popen([ffmpeg(), "-v", "error", "-nostdin", *args, "-filter_complex", graph, "-map", "[looks]", "-f", "rawvideo", "-"],
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, cwd=tmp)
-        try:
-            found = capture([helper, str(w), str(h)], stdin=reader.stdout, cancel=cancel, text=True)
-            reader.stdout.close()
-            rows = [json.loads(line) for line in found.stdout.splitlines()][round(early * rate):]
-            if found.returncode or reader.wait() or not (rows or start):
-                log.seek(0)
-                raise RuntimeError(f"framx could not look for faces in {Path(path).name}. {(found.stderr or log.read()).strip()[-300:]}")
-        finally:
-            if reader.poll() is None:
-                reader.kill()
-                reader.wait()
+    with tempfile.TemporaryDirectory() as tmp:
+        found, (unread,), said = piped(
+            [ffmpeg(), "-v", "error", "-nostdin", *args, "-filter_complex", graph, "-map", "[looks]", "-f", "rawvideo", "-"],
+            [helper, str(w), str(h)], cancel=cancel, cwd=tmp)
+        rows = [json.loads(line) for line in found.stdout.splitlines()][round(early * rate):]
+        if found.returncode or unread or not (rows or start):
+            raise RuntimeError(f"framx could not look for faces in {Path(path).name}. {said[-300:]}")
         listing = Path(tmp) / "cuts.txt"
         cuts = [float(t) - early for t in re.findall(r"pts_time:([\d.]+)", listing.read_text())] if listing.exists() else []
     # The last picture stays when the sound goes on, also for longer than this part.
@@ -335,12 +328,16 @@ def left(movie, n, checked=(), cancel=None) -> list[tuple]:
     return out
 
 
-def _shapes(c, path, info, times, cancel) -> list[tuple]:
+def _shapes(c, path, info, fps, count, cancel) -> list[tuple]:
     """What to cover on each frame, as (whether it is a face, left, top, right, bottom)."""
+    if c.get("smooth"):  # a frame between two recorded pictures shows something of both
+        times, due = smooth.moments(c, fps, count, cancel)
+    else:
+        times = footage.moments(c, path, info, float(fps), count)
+        due = times + (abs(float(times[1] - times[0])) / 2 if len(times) > 1 else 0)  # a frame can show what is due half a frame later
     out = [() for _ in times]
-    later = abs(float(times[1] - times[0])) / 2 if len(times) > 1 else 0  # a frame can show what is due up to this much later
     whole = (c["sequence"] if "sequence" in c else info)["duration"]  # an overlay that goes on longer holds the last picture
-    times, due = np.minimum(times, whole), np.minimum(times + later, whole)
+    times, due = np.minimum(times, whole), np.minimum(due, whole)
     found = faces(path, float(times.min()), float(due.max()), cancel) if c["hide"]["faces"] else []
     for first, last, at, edges in found:
         on = np.flatnonzero((due > first - CLOSE) & (due < last + CLOSE))
@@ -413,7 +410,7 @@ def cover(parts: list, picture: str, c: dict, fps, count: int, folder: Path, tag
     one picture per frame. Each mask is a small movie, or one picture when nothing moves. Returns the filters to go on with."""
     path = footage.file_of(c)
     info = probe(path, cancel=cancel)
-    rows = _shapes(c, path, info, footage.moments(c, path, info, float(fps), count), cancel)
+    rows = _shapes(c, path, info, fps, count, cancel)
     if all(row == rows[0] for row in rows):
         rows = rows[:1]
     share = min(1, MASK / max(info["width"], info["height"]))

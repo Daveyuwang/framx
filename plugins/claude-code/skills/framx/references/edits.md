@@ -27,6 +27,7 @@ Pass it as `video`. A saved file reopens its tracks, including what the user has
 | Blur faces or an area | `hide="faces"` blurs every face, also in later cuts, sizes and added shots. `hide=[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]` adds an area of the frame you see, in seconds of the video you give. Check it with `preview_times`. `[]` shows everything again. To move or remove one area use `replace` on `/video/0/hide`, in fractions of the recording's own picture and its seconds. Tell the user which shots had no face, and look at each moment `check` lists. The recording and exported projects still show the originals. |
 | Set volume | `loudness=-16` targets LUFS. Use `false` to keep levels. |
 | Shorten | `trim=[1,.3]` off the ends. `speed=2` doubles speed with pitch preserved. |
+| Slow motion | `speed=0.5,smooth=true` draws the pictures that slowed footage lacks, so it moves in every frame. Look at fast movement in the result. `smooth=false` removes it. |
 
 ## Multiple inputs
 

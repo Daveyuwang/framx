@@ -273,6 +273,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      voice_clean: Annotated[StrictBool | None, Field(description="Clean speech, default -16 LUFS. Also accepts sound-only output WAV, M4A, MP3 or FLAC with video as input.")] = None,
                      max_duration: float | None = None, max_bytes: Annotated[int, Field(strict=True, gt=0)] | None = None,
                      speed: float | None = None, retime_to: float | None = None,
+                     smooth: Annotated[StrictBool | None, Field(description="Draw the pictures that slow motion lacks, so that it moves in every frame.")] = None,
                      direction: Annotated[contract.Direction | None, Field(description='On video, reverse cuts or play them forward then back once (pingpong). retime_to sets total seconds.')] = None,
                      mute: Annotated[bool | list[str | list[float]], Field(description='true for a silent video without an audio track. With audio, only that sound plays. ["big shot",[12.3,12.8]] silences those words each time they are said, or those seconds of the given video. Picture and music play on.')] = False,
                      loudness: Annotated[StrictBool | StrictFloat | None, Field(description="false keeps the input level (default on a cut) or set -40 to -5 LUFS.")] = None,
@@ -314,7 +315,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
         max_duration=max_duration, max_bytes=max_bytes, speed=speed, retime_to=retime_to, fps=fps,
         direction=direction, mute=mute, loudness=loudness, codec=codec, preview_times=preview_times,
         max_pause=max_pause, selection=selection, remove=remove, remove_silence=remove_silence, voice_clean=voice_clean,
-        add_text=add_text, music_bed=music_bed, caption_style=caption_style, stabilize=stabilize, look=look, hide=hide,
+        add_text=add_text, music_bed=music_bed, caption_style=caption_style, stabilize=stabilize, look=look, hide=hide, smooth=smooth,
         layout=layout, flatten=flatten, base=base, version=version, unsaved=unsaved, replace=replace, replace_text=replace_text,
         rules=rules, timeline=timeline, panels=panels, overlays=overlays, audio=audio,
         captions=captions, subtitles=subtitles, subtitle_tracks=subtitle_tracks, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
@@ -766,7 +767,8 @@ TIMELINE = """any other edit, as one object:
  "snap": "beats"|"bars", "caption_style": {"keywords": ["life calendar"]}}
 video plays in order; each clip is one of
   {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 100), "reverse", "gain" dB, "mute",
-                                             "mute_at": [[s, s], ...] (silent parts, in source seconds, also on overlays and audio)
+                                             "mute_at": [[s, s], ...] (silent parts, in source seconds, also on overlays and audio),
+                                             "smooth": true (draws the pictures that slow motion lacks, also on video overlays)
   {"source": file, "at": s, "duration": s}  one frame, held
   {"image": file, "duration": s}  {"color": "#101014", "duration": s}
   {"title":[lines],"duration":s} "background": "blur" (preceding frame) or colour. On a colour optionally add

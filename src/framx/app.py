@@ -347,7 +347,8 @@ def picked(path: str) -> dict:
     except ValueError:
         return {}
     return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"]),
-            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None}
+            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None,
+            "source_fps": None if info["alpha"] else info["fps"]}
 
 
 def known_path(path: str) -> bool:
