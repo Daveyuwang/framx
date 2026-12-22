@@ -208,9 +208,9 @@ class Draft:
             self.notes.append("Transitions become cuts at their midpoints. Audio keeps its crossfades.")
         if any(c.get("motion") for c in n["video"]) or stills:
             self.notes.append("Cards and held frames use rendered media. Edit their contents in framx.")
-        if any(c.get("filters") or c.get("look") or c.get("camera") or c.get("zoom") or c.get("reverse")
+        if any(c.get("stabilize") or c.get("filters") or c.get("look") or c.get("camera") or c.get("zoom") or c.get("reverse")
                or c.get("focus") == "follow" or c.get("background") == "blur" for c in n["video"]) or n.get("filters"):
-            self.notes.append("Check framing and reverse playback. Recreate tracking, colour, filters and camera moves.")
+            self.notes.append("Check framing and reverse playback. Recreate tracking, stabilization, colour, filters and camera moves.")
         if n["overlays"] or lines or n.get("caption_file"):
             self.notes.append("Check text size, placement and stacking. Styling, masks and layer animation are approximate.")
         if self.materials["audios"]:

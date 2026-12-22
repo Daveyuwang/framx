@@ -83,7 +83,7 @@ def eligible(n):
             and len(n["overlays"]) <= 1 and all(o["kind"] == "text" for o in n["overlays"])
             and not any(a["role"] == "voice" for a in n["audio"])
             and all(c["kind"] in ("clip", "image", "freeze") and not c["transition"]
-                    and not c["filters"] and not timeline.split(c)
+                    and not c.get("stabilize") and not c["filters"] and not timeline.split(c)
                     and (c["mute"] or c["kind"] != "clip") for c in n["video"]))
 
 

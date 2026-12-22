@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import stabilize
 from .edit import cache_dir
 from .media import capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
 
@@ -26,25 +27,29 @@ def tool(cancel=None) -> str:
 
 
 def own(c: dict) -> tuple | None:
-    """A timeline clip's own filters with the speed and direction they run at, as subjects takes them; None without."""
-    return (c["filters"], c["speed"], c["reverse"]) if c.get("filters") else None
+    """A timeline clip's own filters with the speed and direction they run at, and the stretch it is steadied over if it
+    is, as subjects takes them; None without either."""
+    steady = (tuple(c["stabilize"]),) if c.get("stabilize") else ()
+    return (c["filters"], c["speed"], c["reverse"], *steady) if c.get("filters") or steady else None
 
 
 def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None,
              own: tuple | None = None, cancel=None) -> list[dict]:
     """What Vision sees in video[start:end], FPS frames a second (or one every `every` seconds), cached per
     file and span. With `region` (x, y, width, height as shares of the picture), only that part is looked at, and
-    the boxes are shares of it. With `own`, a clip's (filters, speed, reverse), its filters run on each frame first, as
-    render runs them, with t the clip's own time: Vision sees the picture they make, and a crop in them is its edges."""
+    the boxes are shares of it. With `own` (from the function of that name), the clip is steadied and its filters run on
+    each frame first, as render runs them, with t the clip's own time: Vision sees the picture they make, and a crop in
+    them is its edges."""
     rate = 1 / every if every else FPS
     p = Path(video).expanduser().resolve()
     st = p.stat()
+    filters, speed, reverse, *stretch = own or (None, 1, False)
     part = ("|" + ",".join(f"{v:.4f}" for v in region) if region else "") \
-        + (f"|{json.dumps(own)}" if own else "")  # the whole picture keeps its earlier key
+        + (f"|{json.dumps(own)}" if own else "") \
+        + (f"|{stabilize.VERSION}" if stretch else "")  # the whole picture keeps its earlier key
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|3{part}".encode()).hexdigest()[:16]
-    mine = ""
-    if own:  # the clip's time at each frame for its filters, then frame numbers again, in order, for what follows
-        filters, speed, reverse = own
+    mine = steady = ""
+    if filters:  # the clip's time at each frame for its filters, then frame numbers again, in order, for what follows
         clock = f"({end - start:.3f}-(PTS-STARTPTS)*TB)/{speed:g}/TB" if reverse else f"(PTS-STARTPTS)/{speed:g}"
         mine = f"setpts={clock},{filters},setpts=N/{rate:g}/TB,"
     cache = cache_dir() / "follow" / f"{key}.json"
@@ -56,10 +61,13 @@ def subjects(video, start: float, end: float, every: float | None = None, region
     with tempfile.TemporaryDirectory() as tmp:
         info = probe(p, cancel=cancel)
         args, sample = sampled_pictures(p, start, max(0.3, end - start), f"{rate:g}", info)
-        r = capture([ffmpeg(), "-v", "error", *args, "-vf", sample + "," + mine
+        if stretch:
+            steady = stabilize.filters({**info, "kind": "clip", "source": str(p), "in": start, "stabilize": stretch[0]},
+                                       args, tmp, cancel)
+        r = capture([ffmpeg(), "-v", "error", *args, "-vf", steady + sample + "," + mine
                             + ("crop=iw*{2}:ih*{3}:iw*{0}:ih*{1},".format(*region) if region else "")
-                            + f"scale=480:-2{sdr(info['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
-                           cancel=cancel, text=True)
+                            + f"scale=480:-2{'' if steady else sdr(info['hdr'])}", "-q:v", "4", f"{tmp}/f%05d.jpg"],
+                           cancel=cancel, text=True, cwd=tmp)
         if r.returncode:
             raise RuntimeError(f"ffmpeg could not read frames for subject tracking: {r.stderr[-300:]}")
         paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))

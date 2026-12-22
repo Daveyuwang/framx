@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
+from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, stabilize, timeline, usage
 from .checks import finding
 from .edit import cache_dir
 from .media import ffmpeg, filtered_size, font as font_widths, held_frame, picture_input, probe, sdr, video_input
@@ -432,7 +432,9 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
     with a camera holds the window it ends on."""
-    held = {"camera": {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}} if c.get("camera") else {}
+    held = {"stabilize": None}
+    if c.get("camera"):
+        held["camera"] = {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}
     if c["kind"] == "sequence":
         seq = c["sequence"]
         first, stop = sequence.source_range(c)
@@ -472,7 +474,7 @@ def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
     from . import follow
     idx = index_of(source)
     cuts = [s["s"] for s in idx.shots] if idx else []
-    if own:  # the picture the clip's own filters make: what graph fits to the frame and follows in
+    if own and own[0]:  # the picture the clip's own filters make: what graph fits to the frame and follows in
         pw, ph = filtered_size(source, own[0], a)
     else:
         src = probe(source)
@@ -893,11 +895,15 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             ins.extend(["-i", str(target)])
         elif c["kind"] == "sequence":
             first, stop = sequence.source_range(c)
-            ins.extend(sequence.inputs(c["sequence"], first, stop - first, c["speed"]))
+            args = sequence.inputs(c["sequence"], first, stop - first, c["speed"])
+            ins.extend(args)
+            if c.get("stabilize"):
+                return f"[{k}:v:0]{stabilize.filters(c, args, tmp, cancel)}"
         elif c["kind"] == "clip":
             args, clock_filter = picture_input(c["source"], c["in"], c, near=c.get("seek"), speed=c["speed"])
             ins.extend(args)
-            return f"[{k}:v:0]{clock_filter},"
+            steady = stabilize.filters(c, args, tmp, cancel) if c.get("stabilize") else ""
+            return f"[{k}:v:0]{steady}{clock_filter},"
         elif c["kind"] == "freeze":
             args, hold = held_frame(c["source"], c["at"], c)
             ins.extend(args)
@@ -1082,6 +1088,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
         to_sdr = sdr(base.get("hdr"), alpha=bool(base.get("alpha_decoder")))  # at the output size, unless the clip's own filters
         # need the SDR picture, or a background would be read as HDR with it, or a camera reads 8-bit pictures
+        if base.get("stabilize"):  # already SDR
+            to_sdr = ""
         early = to_sdr if own or over or base.get("camera") else ""
         # a camera counts the clip's frames as they reach it: after filters of the clip's own, one picture per frame
         steady = f",fps={rate},tpad=stop_mode=clone:stop=-1,tpad=stop={frames},trim=end_frame={frames},setpts=N" \
@@ -2202,7 +2210,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "stabilize", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:
@@ -2308,6 +2316,8 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
             picture.append(version)
         if explicit_blur(c):
             picture.append("defocus-v2")
+        if c.get("stabilize"):
+            picture.append(f"steady-v{stabilize.VERSION}")
         parts.append([c["start"], c["start"] + c["frames"], _digest(picture)])
     drawn = []
     for o in n["overlays"]:
@@ -2345,7 +2355,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
         streams["mix"] = _digest([common, mixed])
     visual = n["video"] + n["overlays"]
     if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"]) or
-            any(c.get("filters") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
+            any(c.get("filters") or c.get("stabilize") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
         files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
         picture = [{k: v for k, v in c.items() if k not in ("mute", "gain", "j_cut", "l_cut")} for c in visual]
         if revisions := [v for c in n["video"] if (v := kinetic.art_version(c))]:
@@ -2413,7 +2423,7 @@ def _narrow_linked_clip(old_c: dict, new_c: dict, fps: Fraction) -> list[list[in
         return None
     if str(Path(base["pattern"]).resolve()) != str(Path(old_seq["pattern"]).resolve()):
         return None
-    if new_c.get("reverse") or new_c.get("filters"):
+    if new_c.get("reverse") or new_c.get("stabilize") or new_c.get("filters"):
         return None
     skip = ("sequence", "link", "source")
     if {k: v for k, v in old_c.items() if k not in skip} != {k: v for k, v in new_c.items() if k not in skip}:

@@ -41,7 +41,7 @@ framx edit-video stable.mp4 --video handheld.mov --stabilize --lut film.cube
 framx edit-video softer.mp4 --video stable.mp4 --look '{"contrast":0.94}'
 ```
 
-The second edit keeps the original clip, the LUT and the shake correction. Use `--no-stabilize` or `--look '{"lut":null}'` to remove one. For several different grades, put a `look` object on each timeline clip. Watch the edges during camera moves. The stabilizer handles small shakes and mirrors edges, which can repeat moving objects near the border.
+The second edit keeps the original clip, the LUT and the shake correction. Use `--no-stabilize` or `--look '{"lut":null}'` to remove one. For several different grades, put a `look` object on each timeline clip. The stabilizer enlarges the picture slightly to hide the edges it moves, so check that nothing important near the border is lost.
 
 ## Make a silent loop
 

@@ -62,7 +62,7 @@ def original_picture(n, cancel):
     c = n["video"][0]
     if (c["kind"] != "clip" or c["in"] or c["speed"] != 1 or c["focus"] != [.5, .5] or
             any(c.get(k) for k in (
-                "hdr", "filters", "zoom", "look", "reverse", "camera", "caption_safe", "slide_window", "link", "auto_window", "auto_surround", "slide_panels", "blur_edges"))):
+                "hdr", "stabilize", "filters", "zoom", "look", "reverse", "camera", "caption_safe", "slide_window", "link", "auto_window", "auto_surround", "slide_panels", "blur_edges"))):
         return None
     path = Path(c["source"])
     if path.suffix.lower() != ".mp4" or c["out"] != media.probe(path, cancel=cancel)["duration"]:
