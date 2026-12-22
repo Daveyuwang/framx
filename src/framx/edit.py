@@ -786,7 +786,6 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=Fals
     keeps its times, its punctuation and, where they fit, its own rows, and is split only when it does not fit."""
     phrases, by = [], {}  # (words, end of their segment in output time, segment number)
     pauses, ends, breaks_at = set(), set(), set()
-    gap = 0 if written else 0.01
     for k, ws, we, w in placed(segments):
         if not w.get("lang"):
             by.setdefault(k, []).append((ws, we, w["w"]))
@@ -838,8 +837,8 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=Fals
         if n + 1 < len(cues):
             nxt = cues[n + 1][0][0][0][0]
             if cues[n + 1][2] == k and nxt - said <= HOLD:
-                end = max(end, nxt - gap)
-            end = min(end, nxt - gap)
+                end = max(end, nxt)
+            end = min(end, nxt)  # they meet: a gap of a few milliseconds can leave one frame without a caption
         end = min(end, stop)
         if end <= start:
             end = min(stop, start + 0.01)

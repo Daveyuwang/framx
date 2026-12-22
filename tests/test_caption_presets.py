@@ -1,6 +1,7 @@
 """Inspect the encoded picture as well as the timed script and the next editable cut."""
 import json
 import subprocess
+from fractions import Fraction
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -50,6 +51,29 @@ class Presets(IsolatedTestCase):
                     self.assertGreater(np.ptp(peak), np.ptp(hold))
                     self.assertAlmostEqual((peak.max()+peak.min())/2, 240, delta=5)
                 self.assertFalse(lit[-1].any())
+
+    def test_captions_never_blink_while_someone_speaks(self):
+        said = [("and", .1, .22), ("to", .22, .36), ("actually.", .36, 1.14), ("Drive", 1.14, 1.45), ("the", 1.45, 1.61), ("boats.", 1.61, 1.9)]
+        words = [{"w": w, "s": s, "e": e} for w, s, e in said]
+        for preset in ("clean", "word-pop"):
+            with self.subTest(preset=preset):
+                rgb = self.frames(preset, words, video=[{"color": "#121212", "duration": 2.2}], size="480x270",
+                                  caption_style={"preset": preset, "size": 2})
+                cues = review.record(self.root / (preset + "and.mp4"))["cues"]
+                self.assertEqual([c[:2] for c in cues][1:], [[1.14, 2.05]])  # frame 34 comes 7 ms before the second line
+                lit = (rgb[..., 0] > 145).any(axis=(1, 2))
+                self.assertEqual([k for k in range(3, 57) if not lit[k]], [])
+
+    def test_a_word_too_brief_to_read_joins_the_next(self):
+        row = [(2.767, 2.833, "going"), (2.833, 2.9, "to"), (2.9, 2.967, "be"), (2.967, 3.367, "collecting"), (3.367, 4.3, "data")]
+        shown = [" ".join(w[2] for w in words) for *_, words in caption_presets.pop_events([row], 4.3, Fraction(30))]
+        self.assertEqual(shown, ["going to", "be collecting", "data"])
+        self.assertEqual([len(words) for *_, words in caption_presets.pop_events([row], 4.3, Fraction(5))], [1, 3, 1])  # none is lost
+        row = [(0., .2, "quite"), (.2, .25, "a"), (.25, .3, "lot")]  # the next caption starts at 0.3 s
+        self.assertEqual([[w[2] for w in words] for *_, words in caption_presets.pop_events([row], .3, Fraction(30))],
+                         [["quite"], ["a", "lot"]])
+        self.assertEqual([[w[2] for w in words] for *_, words in caption_presets.pop_events([row[:2]], .26, Fraction(30))],
+                         [["quite", "a"]])
 
     def test_import_once_change_a_word_retime_and_reopen_without_asr(self):
         video = make_video(self.root / "input.mp4", duration=1.2)

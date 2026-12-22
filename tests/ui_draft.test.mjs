@@ -1248,6 +1248,10 @@ test("a word effect on a written line follows the saved words, then the length o
   const [, , , words] = lineCue(st, { i: 0, start: 0, end: 1.6, text: "他说：“你好” OK" });
   assert.deepEqual(words.map((w) => w.w), ["他", "说：", "“你", "好”", "OK"]);
   assert.deepEqual([words[1].s, words.at(-1).e], [0.253, 1.6]); // 3 of 19 parts, a quote mark counts as one
+  const quick = [0, 1, "going to be there", [["going", 0], ["to", .06], ["be", .12], ["there", .4]].map(([w, s]) => ({ w, s, e: s + .06 }))];
+  assert.deepEqual([.01, .07, .13, .5].map((t) => activeWord(quick, t, "word-pop").text), ["going to", "going to", "be", "there"]);
+  assert.equal(activeWord([0, .45, ...quick.slice(2)], .42, "word-pop").text, "be there"); // the caption ends too soon for “there”
+  assert.equal(activeWord(quick, .07, "karaoke-highlight").text, "to");
   const on = (captions, preset) => byWord({ captions, caption_style: { preset } });
   assert.deepEqual([on(false, "word-pop"), on(true, "word-pop"), on(false, "clean"), byWord({ captions: false })], [true, false, false, false]);
 });

@@ -15,6 +15,7 @@ PRESETS = {
     "bilingual-stack": {"highlight": False},
 }
 BY_WORD = ("karaoke-highlight", "word-pop")
+BRIEF = .1  # seconds
 NEAR = .5  # how far outside its line, in seconds, a spoken word can still belong to it
 OPEN = r"“‘「『（《【〈(\[{"
 # One Chinese or Japanese character with the marks that touch it, as the speech is timed, or a run without spaces.
@@ -122,15 +123,19 @@ def validate(raw, duration):
 
 
 def pop_events(rows, stop, fps):
-    """One event per visible onset. Group tokens on the same frame instead of dropping them."""
-    groups = []
+    """One event per visible onset. A word too brief to read shares the screen with the next one, or with the one
+    before it at the end of a caption."""
+    groups, least = [], max(1, round(BRIEF * fps))
     for row in rows:
         for word in row:
             start = word[0]
             frame = math.ceil((start - .0005) * fps)
-            if not groups or groups[-1][0] != frame:
+            if not groups or frame - groups[-1][0] >= least:
                 groups.append((frame, []))
             groups[-1][1].append(word)
+    if len(groups) > 1 and math.ceil((stop - .0005) * fps) - groups[-1][0] < least:
+        brief = groups.pop()[1]
+        groups[-1][1].extend(brief)
     for i, (frame, words) in enumerate(groups):
         start = float(frame / fps)
         end = float(groups[i + 1][0] / fps) if i + 1 < len(groups) else stop

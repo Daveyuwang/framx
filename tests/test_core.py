@@ -521,7 +521,7 @@ class TestCorePipeline(IsolatedTestCase):
         cues = edit.captions([(dense, 0.0, 0.5, 0.0, 1.0)])
         self.assertEqual(len(cues), 2)
         self.assertLess(cues[0][0], cues[0][1])
-        self.assertLess(cues[0][1], cues[1][0])
+        self.assertLessEqual(cues[0][1], cues[1][0])
         self.assertLessEqual(cues[-1][1], 0.5)
 
     def test_captions_keep_out_of_the_phone_feed_band_only_in_9_16(self):

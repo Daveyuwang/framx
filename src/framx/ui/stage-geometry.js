@@ -117,10 +117,19 @@ export function speechCues(st,d,tl) {
   });
 }
 
+// A word too brief to read shares the screen with a neighbour, as in the export (caption_presets.pop_events).
+function readable(words, end) {
+  const shown = [], brief = (from,to) => to-from<.0995;
+  const join = w => { shown.at(-1).w = joinWords([shown.at(-1).w,w.w]); };
+  for (const w of words) shown.length && brief(shown.at(-1).s,w.s) ? join(w) : shown.push({...w});
+  if (shown.length>1 && brief(shown.at(-1).s,end)) join(shown.pop());
+  return shown;
+}
+
 // Clock-based emphasis also works while paused or stepping backwards.
 export function activeWord(cue, t, preset) {
-  const words = cue?.[3];
-  if (!words?.length || !EFFECTS.includes(preset)) return null;
+  if (!cue?.[3]?.length || !EFFECTS.includes(preset)) return null;
+  const words = preset === "word-pop" ? readable(cue[3],cue[1]) : cue[3];
   const i = Math.max(0, words.findLastIndex(w=>w.s<=t));
   const w = words[i];
   const span = (words[i+1]?.s ?? cue[1]) - w.s;
