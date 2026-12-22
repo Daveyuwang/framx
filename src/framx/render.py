@@ -151,6 +151,8 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     if subtitles and n.get("captions") is False:
         sample = "".join(t for _, _, t in subtitles[:8])[:200]
         cjk = len(edit.TIGHT.findall(sample)) > len(sample) / 3
+    if timeline.by_word(n):
+        subtitles = []  # laid out as timed captions
     font = look.get("font") or ("PingFang SC" if cjk else "Arial Black")
     # another font is measured on this Mac; one no longer installed draws as wide as Arial Black would
     face, latin, han = timeline.CAPTION_FONTS.get(font) or (font, *(font_widths(font) or timeline.CAPTION_FONTS["Arial Black"][1:]))
@@ -247,6 +249,8 @@ def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
         text, prev = "", ""
         for w in row:
             sep = "" if not prev or edit.TIGHT.match(w[2][:1]) or edit.TIGHT.match(prev[-1:]) else " "
+            if prev and " " in (w[2][:1], prev[-1:]):  # a space the user wrote beside a Chinese or Japanese character
+                sep = " "
             lead, core, tail = edit.outer(w[2])
             if mark and core and (w[3] if look["keywords"] else spoken):
                 if look["keywords"]:
@@ -377,7 +381,7 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         tags = rf"\q2{speech_pos}{fit}{flat}"
         origin = timeline.ass_seconds(stamp(s)) if preset == "karaoke-highlight" else s
         events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{{tags}}}{marked(rows, origin, look)}")
-    for s, e, t in n["subtitles"]:
+    for s, e, t in [] if timeline.by_word(n) else n["subtitles"]:
         if stack:
             first, _, second = t.partition("\n")
             if cues:
@@ -1346,9 +1350,10 @@ def card_still(n: dict, index: int, dest: Path):
 
 # --- rendering ---
 
-def speech_of(n: dict, *, require_word_times: bool = False) -> list:
+def speech_of(n: dict, *, require_word_times: bool = False, any_track: bool = False) -> list:
     """The speech a timeline plays, in output order: clips with their sound on and voice tracks, each as
-    (name, index, in, out, output start, speed). Both are captioned and checked."""
+    (name, index, in, out, output start, speed). Both are captioned and checked. With `any_track`, also the words of
+    songs and of other tracks that have an index."""
     spans, indexes = timeline.times(n), {}
     video = n["video"]
 
@@ -1373,7 +1378,7 @@ def speech_of(n: dict, *, require_word_times: bool = False) -> list:
             b = round(b - jn, 6)
         speech.append((f"video clip {i + 1}", idx, a, b, at, c["speed"]))
     for k, a in enumerate(n["audio"], 1):
-        if a.get("lost") or a["role"] != "voice" or a["loop"] or not (idx := index(a["source"])):
+        if a.get("lost") or not (any_track or a["role"] == "voice") or a["loop"] or not (idx := index(a["source"])):
             continue
         if idx.words and not timeline.keeps_audio_timing(a.get("filters")):
             if require_word_times:
@@ -1478,6 +1483,11 @@ def played_words(n: dict, speech: list) -> list[tuple]:
     runs = played_through(speech, n)
     return sorted(((ws, we, w, runs[k][2]) for k, ws, we, w in edit.placed([(i.words, a, b, at, sp) for _, _, i, a, b, at, sp in runs])),
                   key=lambda x: x[0])
+
+
+def written_words(n: dict, lines: list) -> list[list[dict]]:
+    """The words of lines the user wrote, timed by what plays under them (caption_presets.time_lines)."""
+    return caption_presets.time_lines(lines, played_words(n, speech_of(n, any_track=True)) if lines else [])
 
 
 def unspoken(n: dict, speech: list) -> list[dict]:
@@ -1773,11 +1783,15 @@ def _caption_words(idx, start, end, speed, cancel):
 
 
 def _caption_cues(n, speech, grouped=False, cancel=None) -> tuple[list, dict]:
-    """The captions a timeline burns in, each as (start, end, rows) with its words timed, and how they look. With
-    `grouped`, how framx groups the words into captions also when the timeline's captions are off."""
+    """The captions a timeline burns in, each as (start, end, rows) with its words timed, and how they look: the
+    speech, or the written lines when a word effect plays on them. With `grouped`, how framx groups the spoken words
+    into captions also when the timeline's captions are off."""
     look = caption_look(n, spoken_cjk(speech))
     if n["captions"] is False and not grouped:
-        return [], look
+        if not timeline.by_word(n):
+            return [], look
+        segments = [(words, words[0]["s"], words[-1]["e"], words[0]["s"], 1) for words in written_words(n, n["subtitles"])]
+        return edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"], written=True), look
     if n.get("caption_words"):
         segments = [(n["caption_words"], 0, n["duration"], 0, 1)]
     else:
@@ -1811,7 +1825,7 @@ def words_of(out: Path, n: dict, played: list, grouped: list) -> dict:
 
 def plain(cues: list) -> list:
     """Timed caption rows as (start, end, text), a cue's rows on lines of their own: what the record and .srt keep."""
-    return [(s, e, "\n".join(edit.join(w[2] for w in row) for row in rows)) for s, e, rows in cues]
+    return [(s, e, "\n".join(edit.join(w[2] for w in row).strip() for row in rows)) for s, e, rows in cues]
 
 
 def subtitle_lines(n, spoken):
@@ -2925,6 +2939,11 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     _preview_spellings(speech, fixes)
     captioned = _caption_cues(n, speech, cancel=cancel)
     cues, look = plain(captioned[0]), captioned[1]
+    pops = [[round(a, 6), round(b, 6), edit.join(w[2] for w in words).strip()] for _, e, rows in captioned[0]
+            for a, b, words in caption_presets.pop_events(rows, e, fps)] if look.get("preset") == "word-pop" else []
+    written = []
+    if timeline.by_word(n):  # the user's lines, not captions of the speech
+        written, cues = pops or cues, []
     own = n["caption_file"] or {}
     both = next(([s, e] for s, e, _ in own.get("captions") or [] if any(a < e and b > s for a, b, _ in cues)), None)
     if both:
@@ -3105,9 +3124,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
-        **({"word_events": [[round(a, 6), round(b, 6), edit.join(w[2] for w in words)]
-                            for _, e, rows in captioned[0] for a, b, words in caption_presets.pop_events(rows, e, fps)]}
-           if look.get("preset") == "word-pop" and cues else {}),
+        **({"word_events": pops} if pops and cues else {}),
+        **({"written": written} if written else {}),  # what shows at a time of the written lines
         **({"crop_paths": paths} if paths else {}),
         **({"srt_hash": _digest(srt)} if lines else {}),
         **({"title_edit_points": result["title_edit_points"]} if result.get("title_edit_points") else {}),

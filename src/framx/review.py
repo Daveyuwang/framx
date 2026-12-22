@@ -155,6 +155,9 @@ def state(out: str) -> dict:
         first, stop = render.subtitle_frames(start, end, rate)
         subtitles.append({"start": start, "end": end, "text": str(row["text"]),
                           "frame": first if first < min(n["frames"], stop) else None})
+    in_order = sorted(subtitles, key=lambda row: row["start"])
+    for row, words in zip(in_order, render.written_words(n, [(row["start"], row["end"], row["text"]) for row in in_order])):
+        row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"]} for word in words]
     tl_fit = req.get("fit") or "crop"
     tl_focus = req.get("focus")
 

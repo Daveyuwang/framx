@@ -146,15 +146,20 @@ def quote_ranges(idx, quotes):
                        quotes, idx.meta["duration"])
 
 
-def _index_dialogue(request, report, cancel):
-    """Caption the underlying sound once per active source, even after a fresh chat."""
+def _index_dialogue(request, report, cancel, any_track=False):
+    """Caption the underlying sound once per active source, even after a fresh chat. With `any_track`, listen to the
+    other tracks when no clip or narration speaks: a song, or a talk that plays beside its own picture."""
     clips = (c for c in request["video"] if c.get("source") and not c.get("mute") and not c.get("reverse")
              and c.get("at") is None)
     voices = (a for a in request.get("audio") or [] if a.get("source") and a.get("role") == "voice" and not a.get("loop"))
-    sources = (Path(item["source"]).expanduser().resolve() for track in (clips, voices) for item in track)
-    for source in dict.fromkeys(sources):
-        if media.probe(source, cancel=cancel)["audio"]:
-            _indexed(source, True, report, cancel)
+    others = (a for a in request.get("audio") or [] if a.get("source") and a.get("role") != "voice" and not a.get("pin") and not a.get("loop"))
+
+    def words(*tracks):
+        sources = (Path(item["source"]).expanduser().resolve() for track in tracks for item in track)
+        return [_indexed(source, True, report, cancel).words for source in dict.fromkeys(sources)
+                if media.probe(source, cancel=cancel)["audio"]]
+    if not any(words(clips, voices)) and any_track:
+        words(others)
 
 
 def _saved_speech(record, quotes, report, cancel):
@@ -777,10 +782,6 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     preset = caption_style.get("preset") if isinstance(caption_style, dict) else None
     if external_words and captions is False:
         raise ValueError("Remove captions=false to show the words from .words.json.")
-    if (subtitles and preset in ("word-pop", "karaoke-highlight") and not external_words
-            and captions is not True and not base):
-        raise ValueError('Word effects need timed speech. Use captions=true or caption_style.words_file instead of written lines. '
-                         'The file is a .words.json with {"words":[{"w":"Hi","s":0.2,"e":0.5}]} in output seconds.')
     if check not in ("auto", "media", "full"):
         raise ValueError("check must be auto, media or full.")
     if captions is not None and type(captions) is not bool:
@@ -1045,8 +1046,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         else:
             request = auto_frame.protect_graphics(request, indexed.shots)
     request = _append_layers(_replace_mix(request) if replacing_mix else request, overlays, audio)
-    if captions and not request.get("caption_words") and (not request.get("captions") or audio):
-        _index_dialogue(request, report, cancel)
+    by_word = (request.get("subtitles") and not request.get("captions")
+               and (request.get("caption_style") or {}).get("preset") in caption_presets.BY_WORD)
+    if by_word or captions and not request.get("caption_words") and (not request.get("captions") or audio):
+        _index_dialogue(request, report, cancel, any_track=by_word)
     if add_text is not None:
         request = _with_text(request, add_text, auto_style=style_title,
                              look=feedback.defaults(purpose or request.get("purpose")).get("title_style"))

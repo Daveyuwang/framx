@@ -8,7 +8,7 @@ const { once } = require("node:events");
 const app = spawn("python", ["-u", "-c", `
 import json, os, sys, tempfile
 from pathlib import Path
-from framx import app, headless, local_cut, runs
+from framx import app, headless, local_cut, review, runs
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
@@ -22,7 +22,8 @@ with tempfile.TemporaryDirectory() as root:
     for line in sys.stdin:
         srt=out.with_suffix(".srt")
         tl=headless.prepare_edit(out)["timeline"]
-        print(json.dumps([tl.get("subtitles"),srt.read_text() if srt.exists() else None]))
+        print(json.dumps([tl.get("subtitles"),srt.read_text() if srt.exists() else None,
+                          [x[2] for x in review.record(out).get("written") or []]]))
     server.server.shutdown()
 `], { stdio:["pipe","pipe","inherit"] });
 
@@ -120,20 +121,34 @@ with tempfile.TemporaryDirectory() as root:
         for (let i = 0; i < 4; i++) await button("Undo").click();
         assert.equal(await lane.getByRole("button").count(),2);
         await save();
-        const [lines,srt] = await read();
+        const [lines,srt,whole] = await read();
+        assert.deepEqual(whole,[]);
         assert.deepEqual(lines,[{start:3.26,end:5.75,text:"把声音调大一点。"},{start:.3,end:2.1,text:"听见了吗？"}]);
         assert.equal(srt, "1\n00:00:00,300 --> 00:00:02,100\n听见了吗？\n\n2\n00:00:03,260 --> 00:00:05,750\n把声音调大一点。\n\n");
         await page.reload();
         await lane.getByRole("button",{name:/把声音调大一点/}).click();
+        // A word effect plays on these lines, on the live picture and in the export.
+        const style = page.getByLabel("Caption style",{exact:true});
+        const shown = page.locator(".composed [data-kind=subtitle] .layer-content");
+        await style.selectOption("karaoke-highlight");
+        await shown.locator("span").waitFor();
+        assert.deepEqual([await shown.textContent(),await shown.locator("span").textContent()],["把声音调大一点。","把"]);
+        await style.selectOption("word-pop");
+        await page.waitForFunction(() => document.querySelector(".composed [data-kind=subtitle] .layer-content")?.textContent === "把");
+        await text.fill("“再”大声 OK？");
+        await page.waitForFunction(() => document.querySelector(".composed [data-kind=subtitle] .layer-content")?.textContent === "“再”");
+        await capture("subtitle-words-" + width);
+        await save();
+        assert.deepEqual((await read())[2],["听","见","了","吗？","“再”","大","声","OK？"]);
         await button("Remove subtitle").click();
         await button("Remove subtitle").click();
         await save();
-        assert.deepEqual(await read(),[[],null]);
+        assert.deepEqual(await read(),[[],null,[]]);
       }
       await page.close();
     }
     assert.deepEqual(errors,[]);
-    console.log("Subtitles passed. Keyboard and touch, preview with handles, undo, correction, save, reopen and SRT removal.");
+    console.log("Subtitles passed. Keyboard and touch, preview with handles, undo, correction, save, reopen, word effects and SRT removal.");
   } finally {
     await browser.close();
   }

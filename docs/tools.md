@@ -335,6 +335,6 @@ When the user asks, pass the inspected `version` and `item` (rule ID for `pause`
 
 ## Local files and help
 
-Indexes and render records live in `~/.cache/framx`. Set `FRAMX_CACHE` to move them. An index uses file path, size and modification time, so moving or editing the source requires a new index. A speech render writes its timed words to `clip.words.json` for `clip.mp4`. A dry run also writes word timings. Captions are available as an SRT beside the render when present.
+Indexes, render records and unsaved Studio changes live in `~/.cache/framx`. Set `FRAMX_CACHE` to move them. An index uses file path, size and modification time, so moving or editing the source requires a new index. A speech render writes its timed words to `clip.words.json` for `clip.mp4`. A dry run also writes word timings. Captions are available as an SRT beside the render when present.
 
 Run `framx --help` or `framx <command> --help` for arguments. `framx skill --list` lists bundled editing guides, `framx skill --ref captions` reads one, and `framx skill --install DIR` installs the skill for another client.

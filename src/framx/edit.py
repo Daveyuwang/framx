@@ -776,15 +776,17 @@ def placed(segments: list) -> list[tuple[int, float, float, dict]]:
     return out
 
 
-def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tuple[float, float, list]]:
+def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=False) -> list[tuple[float, float, list]]:
     """Caption cues in output time, each as (start, end, rows): a row is its words as (start, end, text, key) in
     output time, key when the word is one of `keywords`. A segment is (words, start, end, at, speed), as placed()
     takes; words in another language are left out. Cues break at sentence ends and pauses over 0.6 s; what lies
     between is split into captions of up to `rows` even rows of at most max_chars (cues_of). A cue stays up through
     a short pause until the next cue of its segment, so a slow speaker's lines do not blink off between phrases,
-    and it never runs past its segment."""
+    and it never runs past its segment. A `written` segment is a line of the user's (caption_presets.time_lines): it
+    keeps its times, its punctuation and, where they fit, its own rows, and is split only when it does not fit."""
     phrases, by = [], {}  # (words, end of their segment in output time, segment number)
-    pauses, ends = set(), set()
+    pauses, ends, breaks_at = set(), set(), set()
+    gap = 0 if written else 0.01
     for k, ws, we, w in placed(segments):
         if not w.get("lang"):
             by.setdefault(k, []).append((ws, we, w["w"]))
@@ -792,6 +794,8 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
                 pauses.add((k, ws))
             if w.get("pause_after"):
                 ends.add((k, ws))
+            if w.get("new_row"):
+                breaks_at.add((k, ws))
     for k, (_, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
         close = lambda: phrases.append((cur, stop, k))
@@ -800,7 +804,7 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
                 close()
                 cur = []
             cur.append((ws, we, text))
-            if re.search(r"[.?!。？！][\"')\]」”]*$", text):
+            if not written and re.search(r"[.?!。？！][\"')\]」”]*$", text):
                 close()
                 cur = []
         if cur:
@@ -812,6 +816,14 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
         marks, inside = keyed([w[2] for w in cur], keywords, bounds.get(n))
         glued = [g + (INSIDE if j in inside else 0) for j, g in enumerate(glue(cur, bounds.get(n)))]
         marked = [(*w, i in marks) for i, w in enumerate(cur)]
+        if written:
+            own = [i for i in range(1, len(cur)) if (k, cur[i][0]) in breaks_at]
+            split = [marked[a:b] for a, b in zip([0, *own], [*own, len(cur)])]
+            if len(split) > rows or any(width(join(w[2] for w in row)) > max_chars for row in split):
+                split = rows_of(marked, max_chars, glued, rows)
+            if split:
+                cues.append((split, stop, k))
+                continue
         breaks = [i for i in range(1, len(cur)) if (k, cur[i][0]) in pauses and bounds.get(n) and glued[i] < INSIDE]
         # Match the transcript's phrase boundaries unless one would split a word or keyword.
         cuts = [i for i in range(1, len(cur)) if (k, cur[i-1][0]) in ends and glued[i] < INSIDE]
@@ -826,15 +838,15 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
         if n + 1 < len(cues):
             nxt = cues[n + 1][0][0][0][0]
             if cues[n + 1][2] == k and nxt - said <= HOLD:
-                end = max(end, nxt - 0.01)
-            end = min(end, nxt - 0.01)
+                end = max(end, nxt - gap)
+            end = min(end, nxt - gap)
         end = min(end, stop)
         if end <= start:
             end = min(stop, start + 0.01)
         s_r, e_r = round(start, 3), round(end, 3)
         if e_r <= s_r:
             continue
-        out.append((s_r, e_r, [trim(row) for row in cue]))
+        out.append((s_r, e_r, cue if written else [trim(row) for row in cue]))
     return out
 
 

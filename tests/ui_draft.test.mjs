@@ -1200,7 +1200,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
 });
 
-import { cameraBox, followBox, frameIn, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
+import { activeWord, byWord, cameraBox, followBox, frameIn, lineCue, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
 
 test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
   const st = sampleClip(), draft=createDraft(st);
@@ -1238,6 +1238,18 @@ test("a rough speech group moves with its passage and reads the latest word fixe
   assert.equal(cues[0][2],"Hello there.");
   assert.equal(cues[0][0],7.1);
   assert.equal(cues[0][1],8.7);
+});
+
+test("a word effect on a written line follows the saved words, then the length of what the user types", () => {
+  const st = { subtitles: [{ start: 1, end: 3, text: "Hello there", words: [{ w: "Hello", s: 1, e: 2.5 }, { w: "there", s: 2.5, e: 3 }] }] };
+  const line = { i: 0, start: 5, end: 7, text: "Hello there" }; // moved with its shot
+  assert.deepEqual(lineCue(st, line), [5, 7, "Hello there", [{ w: "Hello", s: 5, e: 6.5 }, { w: "there", s: 6.5, e: 7 }]]);
+  assert.equal(activeWord(lineCue(st, line), 6.6, "word-pop").text, "there");
+  const [, , , words] = lineCue(st, { i: 0, start: 0, end: 1.6, text: "他说：“你好” OK" });
+  assert.deepEqual(words.map((w) => w.w), ["他", "说：", "“你", "好”", "OK"]);
+  assert.deepEqual([words[1].s, words.at(-1).e], [0.253, 1.6]); // 3 of 19 parts, a quote mark counts as one
+  const on = (captions, preset) => byWord({ captions, caption_style: { preset } });
+  assert.deepEqual([on(false, "word-pop"), on(true, "word-pop"), on(false, "clean"), byWord({ captions: false })], [true, false, false, false]);
 });
 
 test("Unsaved changes are stored as differences and come back whole, one Undo from the saved cut", () => {

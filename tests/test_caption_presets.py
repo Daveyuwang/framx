@@ -1,12 +1,13 @@
 """Inspect the encoded picture as well as the timed script and the next editable cut."""
 import json
 import subprocess
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 
-from framx import capcheck, caption_presets, headless, media, render, review, timeline
-from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
+from framx import capcheck, caption_presets, edit, headless, media, render, review, timeline
+from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_video, sample_words
 
 
 class Presets(IsolatedTestCase):
@@ -121,3 +122,112 @@ class Presets(IsolatedTestCase):
         self.assertTrue(render.caption_look(n)["box"])
         self.assertEqual(render.caption_look(n)["colour"], "#EEFFAA")
         self.assertFalse(render.caption_look({**n, "caption_style": {"preset": "clean"}})["highlight"])
+
+
+class WrittenLines(SessionTestCase):
+    """A word effect on lines the user wrote, such as an SRT they hand over."""
+
+    LINES = [{"start": .2, "end": 1.3, "text": "Hello, brave world!"}, {"start": 1.6, "end": 2.9, "text": "Build\nquickly."}]
+
+    def setUp(self):
+        super().setUp()
+        self.video = make_video(self.root / "talk.mp4")
+        make_index(self.video, sample_words())
+
+    def shown(self, name):
+        return [text for *_, text in review.record(self.root / name)["written"]]
+
+    def pictures(self, name):
+        """Where a frame at each of these times has caption letters and highlighted ones, as spans of columns."""
+        data = subprocess.check_output([media.ffmpeg(), "-loglevel", "error", "-i", str(self.root / name), "-vf", "crop=640:150:0:210",
+                                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        rgb = np.frombuffer(data, np.uint8).reshape(-1, 150, 640, 3).astype(int)
+        letters = rgb[..., 0] > 200
+        yellow = letters & (rgb[..., 1] > 140) & (rgb[..., 2] < 90)
+        span = lambda mask: (int(np.where(mask)[1].min()), int(np.where(mask)[1].max())) if mask.any() else None
+        return lambda t: (span(letters[round(t * 30)]), span(yellow[round(t * 30)]))
+
+    def test_a_handed_over_script_plays_word_by_word_and_stays_the_users(self):
+        result, _ = self.edit("pop.mp4", video=str(self.video), subtitles=self.LINES, caption_style={"preset": "word-pop"})
+        self.assertEqual((result["status"], result["captions"], result["speech_captions"]), ("decoded", 2, 0))
+        self.assertEqual(self.shown("pop.mp4"), ["Hello,", "brave", "world!", "Build", "quickly."])
+        rec = review.record(self.root / "pop.mp4")
+        self.assertEqual(rec["cues"], [])  # nothing for the speech check to correct
+        self.assertEqual([w[0] for w in rec["written"]][2:], [.7, 1.6, 2.1])  # the first frame of each spoken word
+        self.assertEqual((self.root / "pop.srt").read_text(), "1\n00:00:00,200 --> 00:00:01,300\nHello, brave world!\n\n"
+                         "2\n00:00:01,600 --> 00:00:02,900\nBuild\nquickly.\n\n")
+        at = self.pictures("pop.mp4")
+        wide = lambda t: np.ptp(at(t)[0])
+        self.assertLess(max(wide(.35), wide(1.1)), 200)  # one word, never the line behind it
+        self.assertIsNone(at(1.45)[0])
+        with patch.object(capcheck, "asr_words", return_value=[]):
+            read = capcheck.run(self.root / "pop.mp4")
+        self.assertEqual(read["supplied"], {"total": 5, "unread": [], "unit": "words, shown one at a time,"})
+
+        # The person corrects a word and prefers the whole line. The agent then shortens the opening.
+        page = self.page(self.root / "pop.mp4")
+        self.assertEqual([w["w"] for w in page["subtitles"][1]["words"]], ["Build", "quickly."])
+        self.assertFalse(page["settings"]["captions"])
+        lines = [{**self.LINES[0], "text": "Hello, big world!"}, self.LINES[1]]
+        self.studio(self.root / "pop.mp4", subtitles=lines, settings={"caption_style": {"preset": "karaoke-highlight"}})
+        self.assertEqual(self.shown("pop.mp4"), ["Hello, big world!", "Build\nquickly."])
+        at = self.pictures("pop.mp4")
+        (left, right), first = at(.3)
+        self.assertLess(first[1], (left + right) / 2)
+        (left, right), last = at(1.)
+        self.assertGreater(last[0], (left + right) / 2)
+
+        result, _ = self.edit("short.mp4", video=str(self.root / "pop.mp4"), trim=[.5, 0])
+        self.assertEqual(result["check"]["scope"], "subtitles")
+        self.assertEqual(result["check"]["read"], 2)
+        now = headless.prepare_edit(self.root / "short.mp4")["timeline"]
+        self.assertEqual([(x["start"], x["end"], x["text"]) for x in now["subtitles"]],
+                         [(0, .8, "Hello, big world!"), (1.1, 2.4, "Build\nquickly.")])
+        self.assertEqual(now["caption_style"], {"preset": "karaoke-highlight"})
+
+    def test_lines_follow_a_talk_beside_its_own_picture_and_a_song(self):
+        plan = {"size": "360x640", "video": [{"color": "#132D4D", "duration": 3}], "audio": [{"source": str(self.video)}],
+                "overlays": [{"video": str(self.video), "box": [0, .4, 1, .6], "fit": "cover"}], "subtitles": self.LINES,
+                "caption_style": {"preset": "word-pop"}}
+        for name, layers in (("stacked.mp4", plan["overlays"]), ("song.mp4", [])):
+            self.edit(name, timeline={**plan, "overlays": layers})
+            self.assertEqual([w[0] for w in review.record(self.root / name)["written"]][2:], [.7, 1.6, 2.1], name)
+        with patch("framx.headless._indexed", return_value=SimpleNamespace(words=[])) as listened:
+            headless._index_dialogue(plan, lambda *_: None, None, any_track=True)
+            headless._index_dialogue(plan, lambda *_: None, None)  # speech captions leave a music bed alone
+        listened.assert_called_once()
+
+    def test_lines_the_speech_does_not_say_share_their_time_by_length(self):
+        n = timeline.normalize({"video": [{"source": str(self.video), "in": 0, "out": 3}], "caption_style": {"preset": "word-pop"},
+                                "subtitles": [{"start": 1, "end": 2, "text": "你好，新世界"}, {"start": 0, "end": 1.5, "text": "Bonjour à tous"}]})
+        self.assertIs(n["captions"], False)  # the effect is for these lines, not for the speech as well
+        cues, _ = render._caption_cues(n, [])
+        # 15 parts of the first second, which the next line ends early, and 17 of the second: a letter is one and a
+        # Chinese character two, with one more for each word
+        parts = [("Bonjour", 0), ("à", 8 / 15), ("tous", 10 / 15), ("你", 1), ("好，", 1 + 3 / 17), ("新", 1 + 8 / 17),
+                 ("世", 1 + 11 / 17), ("界", 1 + 14 / 17)]
+        self.assertEqual([(w[2], w[0]) for *_, rows in cues for row in rows for w in row], [(w, round(t, 3)) for w, t in parts])
+        with self.assertRaisesRegex(ValueError, "both start at 0 s"):
+            timeline.normalize({"video": [{"color": "#000000", "duration": 2}], "size": "480x270", "caption_style": {"preset": "word-pop"},
+                                "subtitles": [{"start": 0, "end": 1, "text": "One"}, {"start": 0, "end": 2, "text": "Two"}]})
+
+    def test_words_join_back_into_the_line_as_it_was_written(self):
+        for text, words in (("So I'm a BM3,", ["So", "I'm", "a", "BM3,"]), ("- Yes.\n- No :(", ["- Yes.", "- No :("]),
+                            ("word(s) – R & B", ["word(s) –", "R &", "B"]), ("♪ La la ♪", ["♪ La", "la ♪"]),
+                            ("他说：“你好”，BM3 船员", ["他", "说：", "“你", "好”，", "BM3 ", "船", "员"]),
+                            ("我是\n船员 OK", ["我", "是", " 船", "员", " OK"])):
+            with self.subTest(text=text):
+                got, rows = caption_presets.words_in(text)
+                self.assertEqual(got, words)
+                self.assertEqual(edit.join(got), text.replace("\n", " "))
+                self.assertEqual(len(rows), text.count("\n"))
+
+    def test_a_line_keeps_its_own_rows_where_they_fit(self):
+        def drawn(text):
+            timed = caption_presets.time_lines([(0, 9, text), (9, 10, "Next")], [])
+            return render.plain(edit.caption_rows([(w, w[0]["s"], w[-1]["e"], w[0]["s"], 1) for w in timed], 20, rows=2, written=True))
+        self.assertEqual(drawn("Yes. No.\nMaybe."), [(0, 9, "Yes. No.\nMaybe."), (9, 10, "Next")])  # nine seconds, yet whole
+        *split, _ = drawn("a long first row of the user's\nand a second")
+        self.assertEqual(" ".join(text for *_, text in split).split(), "a long first row of the user's and a second".split())
+        self.assertLessEqual(max(len(row) for *_, text in split for row in text.splitlines()), 20)
+        self.assertEqual([a[1] for a in split], [*(b[0] for b in split[1:]), 9])  # no gap between the parts

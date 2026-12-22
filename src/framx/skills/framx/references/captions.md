@@ -11,7 +11,8 @@
 - When a clip makes a clear point, pass the few short phrases that carry it in `caption_style.keywords` so those phrases highlight in place of the spoken word.
 - `caption_style.font` accepts any font installed on the Mac.
 - Set `caption_style.preset` to `clean`, `bold-box`, `karaoke-highlight`, `word-pop` or `bilingual-stack`. For the last one, put the translation in `subtitles` below speech captions, or supply both languages with a line break. Verify the translation.
-- Use indexed speech for timed effects. To import the same output clock from a previous cut, add `words_file` to the style with its absolute `.words.json` path. Pick another output stem. Reopen the saved movie to change the preset or correct one imported word with `replace_text`.
+- `karaoke-highlight` and `word-pop` follow the speech. They also play on lines the user supplies, such as an SRT: pass the lines in `subtitles` with the preset and leave `captions` off. Keep the user's wording and times. framx starts each word when it is said and spreads a translation or an unheard line over its own time.
+- To import the same output clock from a previous cut, add `words_file` to the style with its absolute `.words.json` path. Pick another output stem. Reopen the saved movie to change the preset or correct one imported word with `replace_text`.
 
 ## Custom `.ass` captions (`caption_file`)
 

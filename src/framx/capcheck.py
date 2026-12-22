@@ -651,7 +651,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     report(0.05, "reading the captions")
     top = band_top(rec)
     timeline_record = (rec or {}).get("timeline") or {}
-    supplied = timeline_record.get("subtitles") or []
+    supplied = (rec or {}).get("written") or timeline_record.get("subtitles") or []
     spoken_lines = (rec or {}).get("cues") or (timeline_record.get("caption_file") or {}).get("captions")
     written = subtitle_language(supplied) if supplied else lang
     readings = recognition.Readings(v, rec) if rec and rec.get("timeline") and not rec.get("outside") else None
@@ -712,6 +712,8 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     r.update(band=top, unread=unread(events, rec["cues"], hidden_spans(rec)) if guarded else [],
              subtitles=bool(supplied), supplied=subtitle_readings(written_frames, supplied, top, rec and rec.get("caption_box")),
              caption_boxes=caption_boxes(events, top))
+    if supplied and timeline.by_word(timeline_record) and timeline_record["caption_style"]["preset"] == "word-pop":
+        r["supplied"]["unit"] = "words, shown one at a time,"
     # Written cues are removed before looking for other text in the picture.
     # Attribute lag to the author's track only when every cue is visible and
     # its unmodified script matches the whole independent transcript.
@@ -1178,7 +1180,9 @@ def verify_written(video: Path, version: str, cancel=None):
     if not rec or rec.get("outside") or not rec.get("timeline") or rec.get("cues"):
         return None
     n = rec["timeline"]
-    cues = n.get("subtitles")
+    if timeline.by_word(n) and n["caption_style"]["preset"] == "word-pop":
+        return None  # one short word is easy to misread
+    cues = rec.get("written") or n.get("subtitles")
     if not cues or len(cues) > 240 or not rec.get("caption_box"):
         return None
     if any(c.isalpha() for _, _, text in cues for c in text) and not ocr_reads(cues, subtitle_language(cues)):
@@ -1419,7 +1423,8 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
     if supplied := r.get("supplied"):
         missing = supplied["unread"]
         count = supplied["total"]
-        note = f"OCR matched {count - len(missing)} of {count} supplied lines on sampled frames, ignoring case and punctuation. "
+        note = (f"OCR matched {count - len(missing)} of {count} supplied {supplied.get('unit', 'lines')} on sampled frames, "
+                "ignoring case and punctuation. ")
         note += "Check wording and translation by hand."
         if missing:
             note += " Inspect " + ", ".join(f"{s:g} s" for s in missing[:5]) + (" and more." if len(missing) > 5 else ".")

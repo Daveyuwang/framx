@@ -1852,16 +1852,30 @@ def normalize(tl: dict) -> dict:
     loud = tl.get("loudness", -16. if clean else LOUDNESS)
     if tl.get("codec", "h264") not in ("h264", "h265", "hevc", "copy"):
         raise ValueError("Use codec h264, hevc or copy.")
+    text = {"captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
+            "subtitles": subtitles(tl.get("subtitles"), duration)}
+    if text["captions"] is None and "caption_words" not in tl and by_word({**text, "captions": False}):
+        text["captions"] = False  # the effect is for the lines the edit gives
+    if by_word(text):
+        for (a, _, first), (b, _, second) in zip(text["subtitles"], text["subtitles"][1:]):
+            if a == b:
+                raise ValueError(f"A word effect shows one line at a time. “{first[:30]}” and “{second[:30]}” both start at "
+                                 f"{a:g} s. Join them with a line break or give them different times.")
     return {**({"codec": "hevc"} if tl.get("codec") in ("hevc", "h265") else {}), "size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
-            "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
+            **text,
             **({"caption_words": caption_presets.validate(tl["caption_words"], duration)} if "caption_words" in tl else {}),
-            "subtitles": subtitles(tl.get("subtitles"), duration),
             "caption_file": caption_file(tl.get("caption_file"), (w, h), duration), "purpose": tl.get("purpose"),
             **({"voice_clean": True} if clean else {}),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}
+
+
+def by_word(n: dict) -> bool:
+    """Whether a word effect plays on the written lines, which are then drawn word by word (render._caption_cues)."""
+    return bool(n.get("subtitles") and n.get("captions") is False
+                and (n.get("caption_style") or {}).get("preset") in caption_presets.BY_WORD)
 
 
 def rate(n: dict) -> Fraction:

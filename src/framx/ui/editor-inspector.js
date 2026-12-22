@@ -177,7 +177,7 @@ export function createInspector(context, studio) {
             (!choice || choice === "karaoke-highlight") ? previous.highlight : null});
         }, {redrawSide:true}),
       }, [["",tx("ui.default")], ["clean",tx("inspector.clean")], ["bold-box",tx("inspector.boldBox")],
-        ...(timed ? [["karaoke-highlight",tx("inspector.karaoke")], ["word-pop",tx("inspector.pop")]] : []),
+        ["karaoke-highlight",tx("inspector.karaoke")], ["word-pop",tx("inspector.pop")],
         ["bilingual-stack",tx("inspector.stack")]].map(([value, label]) =>
           h("option", {value, selected:value === preset}, label))));
     const pictured = st.clips.find((c) => ["clip", "sequence", "freeze", "image"].includes(c.kind));

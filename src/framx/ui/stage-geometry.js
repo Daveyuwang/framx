@@ -1,6 +1,6 @@
 // Normalized coordinates match the saved edit. Only the drawing surface knows the pixel scale.
 import { tx } from "./i18n.js";
-import { cameraWindow, clipSourceRange, eased, joinWords, said } from "./draft.js";
+import { cameraWindow, clipSourceRange, eased, joinWords, said, TIGHT } from "./draft.js";
 import { clamp, parseSize, round3 } from "./editor-utils.js";
 
 export const GUIDES = [
@@ -44,12 +44,34 @@ export function captionStyle(st, d, frame) {
   };
 }
 
+const EFFECTS = ["word-pop","karaoke-highlight"];
+
+// With the speech captions off, a word effect plays on the written lines.
+export const byWord = set => !set.captions && EFFECTS.includes(set.caption_style?.preset);
+
+const OPEN = "“‘「『（《【〈(\\[{", HAN = "\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff";
+const WORD = new RegExp(`[${OPEN}]*[${HAN}][^\\p{L}\\p{N}\\s${OPEN}]*|(?:(?![${OPEN}]+[${HAN}])[^\\s${HAN}])+`,"gu");
+
+// A written line as a cue with timed words. A saved line has the times its words are spoken at, which move with it.
+// Words typed since share its time by their length until framx renders it.
+export function lineCue(st,line) {
+  const {start,end,text} = line, saved = st.subtitles?.[line.i];
+  if (saved?.words && saved.text === text) {
+    const at = v => round3(start+(v-saved.start)*(end-start)/(saved.end-saved.start));
+    return [start,end,text,saved.words.map(({w,s,e})=>({w,s:at(s),e:at(e)}))];
+  }
+  const long = w => [...w].reduce((n,c)=>n+(TIGHT.test(c) ? 2 : 1),1);
+  const words = text.match(WORD) || [];
+  const unit = (end-start)/words.reduce((n,w)=>n+long(w),0);
+  let at = start;
+  return [start,end,text,words.map(w=>({w,s:round3(at),e:round3(at+=unit*long(w))}))];
+}
+
 // A cut, word correction or newly enabled captions may have no saved cue at this time.
 // Regroup the words once per draft and keep the engine responsible for the final line breaks.
 export function speechCues(st,d,tl) {
   if (!d.set.captions) return [];
-  const preset = d.set.caption_style?.preset;
-  const animated = preset === "word-pop" || preset === "karaoke-highlight";
+  const animated = EFFECTS.includes(d.set.caption_style?.preset);
   const saved = tl.cues?.length && !Object.keys(d.fixes).length;
   if (saved && !animated) return tl.cues;
   const cues = [], words = [];
@@ -98,7 +120,7 @@ export function speechCues(st,d,tl) {
 // Clock-based emphasis also works while paused or stepping backwards.
 export function activeWord(cue, t, preset) {
   const words = cue?.[3];
-  if (!words?.length || !["word-pop","karaoke-highlight"].includes(preset)) return null;
+  if (!words?.length || !EFFECTS.includes(preset)) return null;
   const i = Math.max(0, words.findLastIndex(w=>w.s<=t));
   const w = words[i];
   const span = (words[i+1]?.s ?? cue[1]) - w.s;
