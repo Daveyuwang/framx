@@ -43,7 +43,7 @@ flowchart LR
 
 `kinetic.py` draws motion titles on the timeline clock. The editor preview and partial renders carry the same local frame offset. A wave with `sync="mix"` reads the stereo mix on the global output clock. Analysis uses a finite history before each frame. A seek can therefore recover the same frequency levels without drawing earlier pictures. The app accepts a fresh soundtrack through a picker handle that expires when the file changes or the app closes. Export writes ProRes media for the moving picture, title markers and the design metadata in OTIO.
 
-`framing.py` applies per-size framing to a copy of the saved request. An optional proof sheet renders individual frames on the original clock. `versions.py` preflights all sizes against the saved frame count, renders each from the same request, compares the mix and reports partial results. The app tracks one export per master and local transcript jobs in `app_jobs.py`. A tab can rejoin while the local server runs. Completed movies survive a restart, in-flight progress does not.
+`framing.py` applies per-size framing to a copy of the saved request. `layers.py` finds a place in the new frame for its titles, logos and small pictures. An optional proof sheet renders individual frames on the original clock. `versions.py` preflights all sizes against the saved frame count, renders each from the same request, compares the mix and reports partial results. The app tracks one export per master and local transcript jobs in `app_jobs.py`. A tab can rejoin while the local server runs. Completed movies survive a restart, in-flight progress does not.
 
 ## Index the source
 

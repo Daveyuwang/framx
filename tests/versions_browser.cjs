@@ -7,17 +7,22 @@ const { once } = require("node:events");
 const app = spawn("python", ["-u", "-c", `
 import os, sys, json, tempfile
 from pathlib import Path
+from PIL import Image
 from framx import app, headless, local_cut, runs
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
     src = str(local_cut.MOVIE.resolve())
     out = Path(root)/"Master.mp4"
+    label = Image.new("RGBA",(1280,720))
+    label.paste((255,80,40,255),(64,96,304,156))
+    label.save(root+"/label.png")
     headless.edit_video(out, timeline={"video":[
         {"source":src,"in":.3,"out":1.3,"mute":True,"story":"Turn the dial"},
         {"source":src,"in":8,"out":10,"mute":True,"story":"Reveal the speaker"}],
         "audio":[{"source":src,"role":"music"}],"captions":False,
-        "overlays":[{"text":"Mono M01","position":"bottom","start":1,"end":3}]})
+        "overlays":[{"text":"Mono M01","position":"bottom","start":1,"end":3},
+                    {"image":root+"/label.png","box":[0,0,1,1],"start":1,"end":3}]})
     server = app.App()
     print(server.url() + "#/clip/" + app.uid(out) + "/export")
     sys.stdin.read()
@@ -90,8 +95,19 @@ with tempfile.TemporaryDirectory() as root:
     await draft(800,800);
     assert.equal(await dlg.getByLabel("Shot framing").inputValue(),"");
     await dlg.getByRole("button",{name:"Shot 2",exact:true}).click();
+    await draft(800,800);
+    // The label is a small part of a transparent picture over the whole frame. This shape gives it a place of its own,
+    // and it makes room for the title that the user moves beside it.
+    const label = async (part,side) => +await dlg.getByLabel(`Overlay ${part} ${side} percent`).inputValue();
+    await dlg.getByText("Overlay position (%)",{exact:true}).click();
+    assert.ok(Math.abs(await label("position","width") - 100*244/720) < .2);
+    assert.ok(Math.abs(await label("area","width") - 100*244/1280) < .2);
     await dlg.getByLabel("Text position").selectOption("top");
     await draft(800,800);
+    assert.ok(await label("position","width") < 100*244/720 - 1);
+    await dlg.getByLabel("Overlay position left percent").fill("10");
+    await draft(800,800);
+    assert.equal(await label("position","left"),10);
     await page.setViewportSize({width:390,height:844});
     await page.emulateMedia({colorScheme:"light"});
     await capture("framing-mobile");
@@ -133,7 +149,9 @@ with tempfile.TemporaryDirectory() as root:
     await capture("version-progress");
     const vertical = page.getByRole("link",{name:"Open 1080x1920 version"});
     await vertical.waitFor({timeout:45000});
-    await page.getByRole("link",{name:"Open 1080x1080 version"}).waitFor();
+    const square = page.getByRole("link",{name:"Open 1080x1080 version"});
+    await square.waitFor();
+    const squareId = (await square.getAttribute("href")).split("/").at(-1);
     await page.waitForFunction(()=>[...document.querySelectorAll(".version-result img")].every(n=>n.naturalWidth>0));
     assert.equal(await page.getByText(/Mix matched/).count(),2);
     assert.equal(await page.locator(".version-result .file-bytes").count(),2);
@@ -154,7 +172,12 @@ with tempfile.TemporaryDirectory() as root:
     assert.equal(st.clips.length,2);
     assert.deepEqual(st.clips[0].own_focus,[.63,.5]);
     assert.equal(st.clips[1].own_fit,"pad");
-    assert.equal(st.overlays[0].position,"bottom");
+    assert.equal(st.overlays[0].position[0],.5);
+    assert.ok(st.overlays[0].position[1] < .74);  // above the text a phone app draws
+    const [title,mark] = (await (await page.request.get(new URL("/api/clips/"+squareId,url).href)).json()).overlays;
+    assert.equal(title.position,"top");
+    assert.equal(mark.box[0],.1);
+    assert.ok(mark.region[2] < .2);
     assert.equal(st.duration,3);
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");

@@ -1,10 +1,10 @@
-"""Per-destination shot and overlay framing. No layout can change timing, text, sources or the mix."""
+"""Per-destination shot and overlay framing. No layout can change timing, words, sources or the mix."""
 from copy import deepcopy
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from . import delivery, headless, media, render, timeline
+from . import auto_frame, delivery, headless, layers, media, render, timeline
 
 
 def _fraction(x):
@@ -40,7 +40,7 @@ def _update(item, data, what, keys):
 def _anchor_captions(tl, original, size):
     """Keep a custom subtitle baseline and type size with the fitted picture."""
     style = tl.get("caption_style") or {}
-    if (not original or not tl.get("subtitles") or style.get("position") is None
+    if (not tl.get("subtitles") or style.get("position") is None
             or any(clip.get("caption_safe") or clip.get("camera") or timeline.split(clip) for clip in tl["video"])):
         return
     dimensions = re.fullmatch(r"\s*(\d{2,5})\s*[xX]\s*(\d{2,5})\s*", str(size))
@@ -59,9 +59,10 @@ def _anchor_captions(tl, original, size):
     style["size"] = round(min(2, max(.5, font)), 3)
 
 
-def adapt(request, size, fit, layout=None, *, source_size=None, finished=False, cancel=None):
-    """Materialize layout overrides into a normal editable timeline before preflight. A `finished` movie used as its own
-    footage has titles and logos in the picture, so fit="auto" keeps all of it."""
+def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel=None):
+    """Materialize layout overrides into a normal editable timeline before preflight. `saved` is the record the request
+    comes from, whose captions and small layers are laid out for the new shape. A `finished` movie used as its own footage
+    has titles and logos in the picture, so fit="auto" keeps all of it."""
     fit = timeline.picture_fit(fit)
     if fit not in timeline.FITS:
         raise ValueError("Choose auto, blur, pad or crop.")
@@ -70,10 +71,11 @@ def adapt(request, size, fit, layout=None, *, source_size=None, finished=False, 
     for clip in tl["video"]:
         if not clip.get("camera") and not timeline.split(clip):
             clip.pop("fit", None)
-    if fit in ("pad", "blur") and (not isinstance(layout, dict) or not layout.get("caption_style")):
-        _anchor_captions(tl, source_size, size)
     if layout is None:
         layout = {}
+    if (fit in ("pad", "blur") and saved and isinstance(layout, dict) and not layout.get("caption_style")
+            and tl.get("caption_style") == saved["request"].get("caption_style")):
+        _anchor_captions(tl, saved["timeline"]["size"], size)
     if not isinstance(layout, dict) or set(layout) - {"video", "overlays", "caption_style"}:
         raise ValueError(f"{size} layout takes video and overlays maps keyed by zero-based index, and caption_style.")
     for kind, entries in layout.items():
@@ -104,8 +106,9 @@ def adapt(request, size, fit, layout=None, *, source_size=None, finished=False, 
                 item.pop("caption_safe", None)
             _update(item, options, what, keys)
     if fit == "auto" and not finished:
-        from . import auto_frame
         auto_frame.fill(tl, size, cancel=cancel)
+    if saved:
+        layers.lay_out(tl, saved, layout.get("overlays") or (), cancel=cancel)
     return tl
 
 
@@ -133,20 +136,23 @@ def frame(request, at, clock, target, cancel=None):
 
 
 def preview(video, size, fit, version, layout, at):
-    """One draft frame for the local editor. Only offer the app's known destinations."""
+    """One draft frame for the local editor, and {index: {box, region}} of the pictures that this shape places anew. Only
+    offer the app's known destinations."""
     if size not in headless.SIZES or not version:
         raise ValueError("Reopen the clip and choose an output shape.")
     path = Path(video).resolve(strict=True)
     rec = headless._saved(path, delivery.version(path, version))
     verify = headless.revision_guard(path, rec)
     verify()
-    request = adapt(rec["request"], headless.SIZES[size], fit, layout, source_size=rec["timeline"]["size"])
+    request = adapt(rec["request"], headless.SIZES[size], fit, layout, saved=rec)
     with TemporaryDirectory(prefix="framx-framing-") as directory:
         dest = Path(directory) / "frame.mp4"
         frame(request, at, rec["timeline"], dest)
         image = media.frames(dest, [0], width=540 if size in ("9:16", "4:5") else 800)[0][1]
     verify()
-    return image
+    overlays = zip(request.get("overlays") or [], rec["request"].get("overlays") or [])
+    return image, {k: {key: o[key] for key in ("box", "region") if key in o} for k, (o, was) in enumerate(overlays)
+                   if isinstance(o.get("box"), list) and o != was}
 
 
 def sheet(renderings, times, clock, report, cancel):

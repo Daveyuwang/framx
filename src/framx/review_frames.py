@@ -5,32 +5,50 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import media, render, revision, timeline
+from . import edit, media, render, revision, timeline
 
 
 def title_bounds(n, title, cancel):
-    """Measure the whole glyph run with the renderer's own font fallback, outline and backing."""
+    return titles_bounds(n, [title], cancel)[0]
+
+
+def titles_bounds(n, titles, cancel):
+    """Measure whole glyph runs with the renderer's own font fallback, outline and backing. Each is given from the point
+    where its title is drawn, or as None when it reaches an edge."""
     w, h = n["size"]
-    anchor = "center" if render.text_anchor(title)[1] == 5 else title["position"]
-    sample = dict(title, position=anchor, start=0, end=1, fade=0)
-    mask = dict(n, video=[], overlays=[sample], subtitles=[])
+    samples = [dict(title, position="center" if render.text_anchor(title)[1] == 5 else title["position"], start=k, end=k + 1, fade=0)
+               for k, title in enumerate(titles)]
+    bounds = []
+    for sample, box in zip(samples, _lettering(dict(n, video=[], overlays=samples, subtitles=[]), len(samples), cancel)):
+        left, top, right, bottom = box or (0, 0, w, h)
+        x, y = round(w * render.text_anchor(sample)[0]), round(h * render.text_y(sample, n, None))
+        bounds.append((left - x, top - y, right - x, bottom - y) if 0 < left and 0 < top and right < w and bottom < h else None)
+    return bounds
+
+
+def captions_top(n, spoken, cancel):
+    """Where the highest caption starts, as a share of the frame's height: the longest written lines, or two rows of speech."""
+    lines = sorted((text for *_, text in n["subtitles"]), key=edit.width)[-6:]
+    if spoken or not lines:
+        lines = ["Hg\nHg", *lines]
+    shown = [(k, k + 1, text) for k, text in enumerate(lines)]
+    boxes = _lettering(dict(n, video=[], overlays=[], subtitles=shown, captions=False), len(shown), cancel)
+    return min((box[1] / n["size"][1] for box in boxes if box), default=None)
+
+
+def _lettering(n, seconds, cancel):
+    """The rectangle around the text that a timeline draws at each full second, None where it draws none."""
+    w, h = n["size"]
     with tempfile.TemporaryDirectory() as folder:
-        (Path(folder) / "title.ass").write_text(render.script(mask, []))
+        (Path(folder) / "text.ass").write_text(render.script(n, []))
         r = media.capture([media.ffmpeg(), "-v", "error", "-nostdin", "-f", "lavfi", "-i",
-                           f"color=black@0:s={w}x{h},format=rgba", "-vf",
-                           f"subtitles=filename=title.ass:fontsdir={render.FONTS}:alpha=1,alphaextract",
-                           "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+                           f"color=black@0:s={w}x{h}:r=1,format=rgba", "-vf",
+                           f"subtitles=filename=text.ass:fontsdir={render.FONTS}:alpha=1,alphaextract",
+                           "-frames:v", str(seconds), "-pix_fmt", "gray", "-f", "rawvideo", "-"],
                           cwd=folder, cancel=cancel)
-    if r.returncode or len(r.stdout) != w * h:
-        return None
-    box = Image.frombytes("L", (w, h), r.stdout).getbbox()
-    if not box:
-        return None
-    left, top, right, bottom = box
-    if 0 < left and 0 < top and right < w and bottom < h:
-        x = round(w * render.text_anchor(sample)[0])
-        y = round(h * render.text_y(sample, n, None))
-        return left - x, top - y, right - x, bottom - y
+    if r.returncode or len(r.stdout) != w * h * seconds:
+        return [None] * seconds
+    return [Image.frombytes("L", (w, h), r.stdout[k * w * h:(k + 1) * w * h]).getbbox() for k in range(seconds)]
 
 
 def title_fits(n, title, position, cancel):

@@ -334,8 +334,10 @@ def _bounds(image):
     visible = np.any(abs(image - wall) > 26, axis=2)
     cols = np.where(visible.sum(axis=0) >= 2)[0]
     if len(cols) == 0 or cols[0] < 4 or cols[-1] >= w - 4:
-        return 0., 1.
-    return cols[0] / w, (cols[-1] + 1) / w
+        return 0., 1., 0., 1.
+    rows = np.where(visible.sum(axis=1) >= 2)[0]
+    top, bottom = (rows[0], rows[-1] + 1) if len(rows) else (0, len(image))
+    return cols[0] / w, (cols[-1] + 1) / w, top / len(image), bottom / len(image)
 
 
 @lru_cache(maxsize=256)
@@ -343,7 +345,7 @@ def _bounds_across(path, stamp, start, end, sideways):
     # Keep geometry only. Include the ends and never pan in response to a noisy estimate.
     offset = min(.07, (end - start) / 4)
     times = np.linspace(start + offset, end - offset, min(9, max(3, round(end-start)+2)))
-    left, right = 1., 0.
+    left, right, top, bottom = 1., 0., 1., 0.
     extend, colours = True, []
     for _, data in media.frames(path, times.tolist(), width=320):
         with Image.open(io.BytesIO(data)) as image:
@@ -359,13 +361,13 @@ def _bounds_across(path, stamp, start, end, sideways):
         if spans is None:
             extend = False
         else:
-            left, right = min(left, spans[0]), max(right, spans[1])
+            left, right, top, bottom = min(left, spans[0]), max(right, spans[1]), min(top, spans[2]), max(bottom, spans[3])
         if uniform:
             colours.append(typical)
         if not extend and not uniform:
             return None
     if extend:
-        return float(left), float(right)
+        return float(left), float(right), float(top), float(bottom)
     if len(colours) == len(times) and np.ptp(colours, axis=0).max() <= 12:
         rgb = np.round(np.median(colours, axis=0)).astype(int)
         if rgb.max() > 16:
@@ -389,9 +391,17 @@ def window(clip, src, output):
         return bounds
     if sideways:
         w, h, ratio = h, w, 1 / ratio
-    left, right = bounds
+    left, right, *_ = bounds
     # Leave space for movement outside the samples. Never remove more than 40% of a dimension.
     extent = min(w, max(w * .6, (right - left + .14) * w, h * ratio))
     width = min(w // 2 * 2, 2 * round(extent / 2))
     x = min((w - width) // 2 * 2, max(0, 2 * round(((left + right) * w - width) / 4)))
     return [0, x, h // 2 * 2, width] if sideways else [x, 0, width, h // 2 * 2]
+
+
+def product(clip, src, output):
+    """The part of its picture, as shares, that the product in a window takes up: (left, top, right, bottom)."""
+    path, sideways = Path(clip["source"]), src["width"] / src["height"] < output[0] / output[1]
+    stat = path.stat()
+    left, right, top, bottom = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways)
+    return (top, left, bottom, right) if sideways else (left, top, right, bottom)

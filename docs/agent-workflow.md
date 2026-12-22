@@ -314,7 +314,11 @@ Give a new chat the saved second movie. Ask which title changed, whether the aud
 
 Supply a video and a new directory. A saved framx export reopens its original tracks (`source_mode="timeline"`). A source file or a movie with a recorded external edit becomes a single clip (`source_mode="movie"`). Burned-in text stays in that picture. Use `--fit pad` to keep the edges, then inspect the text and audio comparison. If a saved master or its assets have changed unexpectedly, restore them before continuing.
 
-By default `auto` adapts the framing for each size and pins the current saved version before rendering. In a square or upright frame, each shot fills the picture with a crop that follows its subject. Two people, titles, captions, slides and products on a plain background stay whole. The result names each shot that shows more than the crop. Inspect the framing at each cut. To preserve both edges, set `fit="pad"`. A movie without a saved edit keeps its whole picture, since a crop could cut titles or logos in it. Over MCP use `deliver_versions` with `video`, `directory` and `sizes`.
+By default `auto` adapts the framing for each size and pins the current saved version before rendering. In a square or upright frame, each shot fills the picture with a crop that follows its subject. Two people, titles, captions, slides and products on a plain background stay whole. The result names each shot that shows more than the crop. Inspect the framing at each cut. To preserve both edges, set `fit="pad"`. A movie without a saved edit keeps its whole picture, since a crop could cut titles or logos in it.
+
+Titles, logos, name plates and small pictures get a new place in each size. They keep their size against the short side of the frame and their distance from the edge they are near. What was drawn together stays together, such as a name on its plate. They move clear of captions, of the edge of a padded picture and of a product they stood beside. In 9:16 they also leave the parts free where phone apps draw their own text and buttons. A long corner title breaks onto two lines. A split screen, a large picture and a band from side to side keep their share of the frame. An overlay with an entry in the layout stays where you put it.
+
+Over MCP use `deliver_versions` with `video`, `directory` and `sizes`.
 
 ```sh
 framx deliver-versions v2.mp4 Social --size 9:16 --size 1:1 --sidecars none --json

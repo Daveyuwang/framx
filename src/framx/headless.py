@@ -1223,12 +1223,16 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if add_text and not layout and (margins.get("margin_mark") or recovered):
         from .shot_sheet import place_credit
         margins.update(place_credit(request))
-    if layout is not None or (previous and size and fit and timeline is None):
+    reshaped = opened if previous and size and timeline is None else None
+    if layout is not None or (reshaped and fit):
         from . import framing
         if not size or not isinstance(size, str):
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
-        original = opened["timeline"]["size"] if previous and timeline is None and caption_style is None else None
-        request = framing.adapt(request, SIZES.get(size, size), fit or "auto", layout, source_size=original, cancel=cancel)
+        request = framing.adapt(request, SIZES.get(size, size), fit or "auto", layout, saved=reshaped, cancel=cancel)
+    elif reshaped:
+        from . import layers
+        request = deepcopy(request)
+        layers.lay_out(request, reshaped, cancel=cancel)
     elif not previous and request.get("fit") == "auto":
         from . import auto_frame
         request = deepcopy(request)

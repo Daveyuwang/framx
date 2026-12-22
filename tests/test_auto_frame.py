@@ -270,11 +270,11 @@ class TestAutoFrame(IsolatedTestCase):
     def test_smooth_edge_test_falls_back_on_a_busy_frame(self):
         im = np.full((160, 240, 3), 30, np.int16)
         im[38:130, 50:190] = 215
-        self.assertEqual(auto_frame._bounds(im), (50 / 240, 190 / 240))
+        self.assertEqual(auto_frame._bounds(im)[:2], (50 / 240, 190 / 240))
         im[0:2, :40] = 150
         self.assertIsNone(auto_frame._bounds(im))
         im[:] = 100
-        self.assertEqual(auto_frame._bounds(im), (0., 1.))
+        self.assertEqual(auto_frame._bounds(im), (0., 1., 0., 1.))
 
     def test_explicit_blur_keeps_the_sharp_subject_only_once(self):
         src = make_video(self.media_dir / "Wide.mp4")
