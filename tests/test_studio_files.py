@@ -1,4 +1,5 @@
 """The installed local editor uses the same module set as the development server."""
+import ast
 import json
 import re
 import unittest
@@ -49,6 +50,21 @@ class TestStudioFiles(unittest.TestCase):
                 self.assertRegex(re.sub(r"\{\d+\}", "", en[key]), r"[A-Za-z]{2}|^ ?s$", key)
         for file in ("en.json", "zh.json"):
             self.assertTrue(ASSETS["/" + file].startswith("application/json"))
+
+    def test_the_page_words_every_problem_framx_reports(self):
+        sent = {}
+        for path in UI.parent.glob("*.py"):
+            for call in ast.walk(ast.parse(path.read_text())):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "finding":
+                    given = {k.arg: k.value for k in call.keywords}
+                    sent.setdefault(given.pop("kind").value, set()).update(given.keys() - {"track"})
+        code = (UI / "problems.js").read_text().partition("const PROBLEMS = {")[2].partition("\n};")[0]
+        kinds = re.split(r"^  (\w+): ", code, flags=re.M)[1:]
+        worded = dict(zip(kinds[::2], kinds[1::2]))
+        self.assertEqual(set(worded), {*sent, "repeated_words"})  # that one only after a save
+        for kind, facts in sent.items():
+            for fact in facts:
+                self.assertRegex(worded[kind], rf"\b{fact}\b", kind)
 
     def test_interface_text_has_no_middle_dots(self):
         # Facts are set apart with space or commas (docs/design-guidelines.md, Words).

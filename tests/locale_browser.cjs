@@ -6,8 +6,29 @@ const { once } = require("node:events");
 const fixture = spawn("python", ["-u", "-c", `
 import os, sys, tempfile, json
 from pathlib import Path
-from framx import app, runs, feedback, headless, local_cut
+from framx import app, checks, feedback, headless, lessons, local_cut, render, runs
 from tests.helpers import make_music, make_video
+# Every way a problem can be told, with the title it has in English.
+PROBLEMS = [("clipped_sound", "Audio is distorted", {}), ("dead_air", "1.0 seconds of silence", {}),
+    ("clipped_word", "Cut interrupts speech", {}), ("clipped_word", "Cut interrupts “世界”", dict(word="世界")),
+    ("clipped_word", "Sound cut off while loud", dict(loud=True)), ("caption_unread", "Captions could not be read", {}),
+    ("caption_unread", "Check this subtitle", dict(unread="line")), ("caption_unread", "Check the single words", dict(unread="words")),
+    ("caption_words", "Correct the caption “世街”", dict(shown="世街", said="世界")), ("caption_words", "Caption “你好” is not what is said", dict(line="你好")),
+    ("caption_listen", "Listen to “世街”", dict(shown="世街", said="世界")), ("caption_carryover", "Caption stays past the cut", {}),
+    ("caption_timing", "Captions are 0.4 s behind the speech", dict(lag=.42)), ("caption_timing", "Captions are 0.4 s ahead of the speech", dict(lag=-.42)),
+    ("caption_timing", "Check this subtitle start", dict(late=.8)), ("caption_timing", "Check this subtitle start", dict(late=-.8)),
+    *[("subject_cut", "Subject is cut off " + at, dict(side=side, half=None)) for side, at in dict(left="on the left", right="on the right",
+        top="at the top", bottom="at the bottom", edges="at multiple edges").items()],
+    *[("subject_cut", f"Subject is cut off on the left of the {half} half", dict(side="left", half=half)) for half in ("top", "bottom", "left", "right")],
+    ("still_picture", "Picture stands still", {}), ("frames_missing", "Frames missing", {}), ("transparency_lost", "Transparent region drawn opaque", {}),
+    ("changed_after", "Changed after framx rendered it", {}), ("cue_lost", "Sound cue lost its moment", {}),
+    ("flash", "A few frames of another shot flash by", {}), ("caption_under_buttons", "Captions sit under the app's buttons", {}),
+    ("covers_captions", "Waveform covers the captions", dict(by="waveform")), ("covers_captions", "Text covers the captions", dict(by="text")),
+    ("missing_subtitle", "French speech needs a subtitle", dict(language="fr")), ("music_off_bar", "Music starts between bars", dict(edge="start")),
+    ("music_off_bar", "Music ends between bars", dict(edge="end")), ("music_mid_phrase", "Music cuts into a sung phrase", {}),
+    ("shot_preview", "Preview shot frames in delivery", {}), ("shot_stale", "Shot frames changed after render", {}),
+    ("shot_source_changed", "Shot project inputs changed", {}), ("shot_timing", "Shot timing changed", {})]
+assert {kind for kind, _, _ in PROBLEMS} == set(checks.TIERS)
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
@@ -27,11 +48,21 @@ with tempfile.TemporaryDirectory() as root:
     sys.stdin.readline()
     shot, logo = str(make_video(Path(root)/"镜头.mp4", duration=5)), str(local_cut.SAMPLE/"wordmark.png")
     movie = headless.edit_video(Path(root)/"成片.mp4", timeline=dict(size="640x360", fps=30, captions=False, purpose="产品介绍",
-        video=[{"source":shot,"in":0,"out":2,"speed":1.25}, {"source":shot,"at":3,"duration":1}, {"title":["谢谢"],"duration":1}],
+        video=[{"source":shot,"in":0,"out":2,"speed":1.25,"camera":{"from":[.4,.5,1.1],"to":[.6,.5,1.2]}}, {"source":shot,"at":3,"duration":1}, {"title":["谢谢"],"duration":1}],
         overlays=[dict(text="标题",start=.2,end=1.5), dict(image=logo,box=[.7,.05,.2,.1],start=0,end=2)],
         subtitles=[dict(start=.5,end=1.5,text="一行字幕")],
-        audio=[dict(source=str(make_music(Path(root)/"歌曲.wav")),role="music",end=3,under=18,fade_out=.8)]), check="media")["output"]
+        audio=[dict(source=str(make_music(Path(root)/"歌曲.wav")),role="music",end=2.7,under=18)]), check="media")["output"]
     print(json.dumps(a.clip_url(movie)))
+    sys.stdin.readline()
+    found = [checks.finding(title, 'set "in" to 1.24 in /clips/a.mp4', .5, 1.5, kind=kind, track="video clip 1" if kind == "subject_cut" else None,
+                            **facts) for kind, title, facts in PROBLEMS]
+    movie, version = Path(movie).resolve(), str(Path(movie).stat().st_mtime_ns)
+    checks.save(movie, render.record_path(movie), dict(version=version, findings=found, lessons={}, notice="No second listen", unheard=2,
+                measurements=["cuts at 1.60"]))
+    lessons.log(movie, found, "产品介绍")
+    for issue in (found[3], next(x for x in found if x["kind"] == "still_picture")):
+        checks.decide(movie, version, checks._key(issue), True, "purpose" if issue["kind"] == "still_picture" else "clip")
+    print(json.dumps([title for _, title, _ in PROBLEMS]))
     sys.stdin.read()
     a.server.shutdown()
     b.server.shutdown()
@@ -96,8 +127,10 @@ const reply = async () => JSON.parse((await Promise.race([once(fixture.stdout, "
     await lang(memory,"zh-Hans");
     await memory.getByText("Light {0} Play · 暗场",{exact:true}).first().waitFor();
     // What framx says is in the page's language. The user's words, names and the agent's rule stay as they are.
-    const english=async (part,p=memory,where=".mem-content")=>(await p.locator(where).evaluate(root=>[root.innerText,
-      ...[...root.querySelectorAll("[aria-label],[title]")].flatMap(n=>[n.ariaLabel,n.title])].join("\n"))).replace(part,"")
+    const english=async (part,p=memory,where=".mem-content")=>(await p.locator(where).evaluate(root=>{
+      root.querySelectorAll("[lang=en]").forEach(n=>{n.hidden=true;}); // the agent's text
+      return [root.innerText,...[...root.querySelectorAll("[aria-label],[title]")].flatMap(n=>[n.ariaLabel,n.title])].join("\n");
+    })).replace(part,"")
       .replace(/Light \{0\} Play|English|LinkedIn|TikTok|Reels|Shorts|Inter|framx|FCPXML|OpenTimelineIO|\b(?:dB|dBFS|LUFS|BPM|MB|CC|ST|[LJ]-cut)\b|#\w{6}/g,"")
       .replace(/(?:Cmd|Ctrl|Shift|Alt|Enter)\b|\/\S+|\w+\.png|\.\w{3}\b/g,"").match(/[A-Za-z]{2,}/g);
     assert.equal(await english(""),null);
@@ -123,13 +156,37 @@ const reply = async () => JSON.parse((await Promise.race([once(fixture.stdout, "
     await editor.getByLabel("画幅",{exact:true}).first().selectOption("1080x1920");
     await button(editor,"保存并渲染").click();
     await editor.getByText("下次也这样做？",{exact:true}).waitFor({timeout:40000});
+    await editor.locator(".changes").getByText("音乐在小节中间结束").waitFor();
     assert.equal(await english("",editor,".changes"),null);
     if (process.env.FRAMX_TEST_CAPTURE) await editor.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/editor-zh.png"});
+    // What a check found, in Checks and in Memory.
+    fixture.stdin.write("report\n");
+    const problems=await reply(), checks=(await editor.evaluate(()=>location.href)).replace(/(#\/clip\/[^/]+).*/,"$1/checks");
+    const listed=async ()=>{
+      await editor.goto(checks);
+      await editor.reload();
+      await editor.locator(".checks .check-issue").first().waitFor();
+      await editor.evaluate(()=>document.querySelectorAll(".checks details").forEach(n=>{n.open=true;}));
+      return editor.locator(".check-issue summary").allInnerTexts();
+    };
+    assert.equal((await listed()).length,problems.length);
+    if (process.env.FRAMX_TEST_CAPTURE) await editor.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/checks-zh.png"});
+    assert.equal(await english("",editor,".checks"),null);
+    await editor.getByRole("tab",{name:"检查器"}).click();
+    await openAll();
+    await editor.locator(".cam-warn").getByText("主体左侧被裁掉",{exact:true}).waitFor();
+    assert.equal(await english("",editor,".cam-warns"),null);
+    if (process.env.FRAMX_TEST_CAPTURE) await editor.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/framing-zh.png"});
+    await memory.goto(url+"#/remembers/activity");
+    await memory.getByText("已接受的问题").first().waitFor();
+    assert.equal(await english("",memory),null);
     await memory.goto(url+"#/remembers");
     await set("system","zh-Hans");
     await memory.reload();
     await lang(memory,"en");
     await memory.getByText("Light {0} Play · 暗场",{exact:true}).first().waitFor();
+    assert.deepEqual((await listed()).sort(),problems.sort()); // the page and the agent's report name a problem alike
+    if (process.env.FRAMX_TEST_CAPTURE) await editor.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/checks-en.png"});
     assert.deepEqual(errors,[]);
     assert.deepEqual(remote,[]);
     console.log("System, English and Chinese persist across ports. Draft and saved text unchanged. No English left in Chinese.");

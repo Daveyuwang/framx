@@ -528,7 +528,7 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertIn("video clip 3: the subject in the bottom half is cut by the frame's left edge at 1.0-2.5 s: move the "
                       "second focus point toward the left", bottom["detail"])
         seam, = cut_findings(3, [(t, "right" if s else None) for t, s in hits], 3.0, follows=False, half="left")
-        self.assertEqual(seam["title"], "Subject is cut off on the right of the left half")
+        self.assertEqual((seam["title"], seam["facts"]), ("Subject is cut off on the right of the left half", {"side": "right", "half": "left"}))
         self.assertIn("in the left half is cut by the frame's seam at 1.0-2.5 s: move the first focus point toward the right",
                       seam["detail"])
         self.assertEqual([lessons.kind(x["detail"]) for x in (bottom, seam)], ["subject_cut", "subject_cut"])
@@ -573,7 +573,7 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertEqual(rows(clip([0.5, 1.0], [1.4, 1.4])), (0.464, 1.0))
         self.assertEqual(rows(clip([0.5, 0.0], [1.0, 2.0]), 29), (0.0, 0.375))  # the zoom's last frame
         top, = cut_findings(3, [(4.0, "top"), (4.5, "top"), (5.0, None)], 6.0, follows=True)
-        self.assertEqual(top["title"], "Subject is cut off at the top")
+        self.assertEqual((top["title"], top["facts"]), ("Subject is cut off at the top", {"side": "top", "half": None}))
         self.assertIn('"focus" [x, y] with y toward the top', top["detail"])
         self.assertNotIn('"follow"', top["detail"])  # following moves the window only from side to side
         self.assertEqual(lessons.kind(top["detail"]), "subject_cut")

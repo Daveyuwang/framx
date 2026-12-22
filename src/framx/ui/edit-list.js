@@ -32,9 +32,11 @@ function shown(value, key) {
 const stretches = (value) => (!value ? tx("ui.none") : typeof value === "string" ? value
   : `${(Array.isArray(value[0]) ? value : [value]).map((part) => part.join("–")).join(", ")} s`);
 
+// An item by its path in the timeline, such as "shot 2" for /video/1.
+export const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
+
 function editLine(edit) {
   const parts = edit.path.split("/").slice(1);
-  const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
   const listed = TRACKS[parts[0]] && parts[1];
   const names = (listed ? parts.slice(2) : parts).map(named);
   // A removed item is numbered as it was in the earlier version.

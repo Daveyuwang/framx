@@ -28,8 +28,8 @@ UI_MODULES = """
     api app carry-draft i18n clip-library compare draft draft-model draft-preview edit-list editor editor-assistant editor-checks
     editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
-    editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft memory motion-title new-clip proposal quick-cut
-    settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
+    editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft memory motion-title new-clip problems proposal
+    quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
@@ -263,16 +263,16 @@ def remembers() -> dict:
         if x.get("output") in clip_ids:
             x["clip_id"] = clip_ids[x["output"]]
     pats = lessons.patterns()
-    lesson_rows = [{"kind": k, "label": lessons.READS.get(k, k), "found": r["found"], "fixed": r["fixed"],
-                    "left": r["left"], "pattern": k in pats, "videos": r["videos"][-4:]}
+    lesson_rows = [{"kind": k, "found": r["found"], "fixed": r["fixed"], "left": r["left"], "pattern": k in pats,
+                    "videos": r["videos"][-4:]}
                    for k, r in sorted(lessons.summary().items(), key=lambda kv: (-kv[1]["left"], -kv[1]["found"]))
                    if r["left"] > 0]
     purposes = list(dict.fromkeys(p for p in [*(c.get("purpose") for c in library),
                                               *(r.get("purpose") for r in prof["rules"]),
                                               *(d.get("purpose") for d in prof["defaults"]),
                                               *(x.get("purpose") for x in prof["examples"])] if p))
-    accepted = [{"id": x["id"], "text": feedback.describe(x), "scope": x["scope"], "clip_id": clip_ids.get(x["output"])}
-                for x in feedback.accepted()]
+    accepted = [{"id": x["id"], "kind": x["kind"], "track": x["key"][1], "at": x["key"][2], "clip": Path(x["output"]).name, "scope": x["scope"],
+                 "purpose": x["purpose"], "clip_id": clip_ids.get(x["output"])} for x in feedback.accepted()]
     return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows,
             "examples": prof["examples"], "evidence": evidence,
             "suggestions": [s for s in suggestions if not s["dismissed"]],

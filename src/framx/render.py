@@ -1502,7 +1502,7 @@ def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | No
     def silent(name, t):
         kind, i = played_by(name)
         return any(x <= t <= y for x, y in n[kind][i].get("mute_at", ()))
-    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=name)
+    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=name, word=word)
              for first, last, idx, a, b, at, speed in played_through(speech, n)
              for t, word, detail in edit.clipped_edges(idx, a, b) if not silent(name := first if t == a else last, t)]
     own = n.get("caption_file") or {}
@@ -1656,7 +1656,7 @@ def unspoken(n: dict, speech: list) -> list[dict]:
                                f'wrong caption words: {Path(own["path"]).name} has the Caption line "{line}" at {s:.2f}-{e:.2f} '
                                f"s, but {len(missing)} of its {len(words)} words are not spoken within 0.6 s of it: write it "
                                "again from the word times in the .words.json that render and dry_run write next to the video",
-                               s, e, kind="caption_words"))
+                               s, e, kind="caption_words", line=line))
     return out
 
 
@@ -1686,7 +1686,7 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
             out.append(finding("Waveform covers the captions",
                                f"the waveform, overlay {k}, sits across the captions, which span {top:.2f} to {bottom:.2f} of "
                                f"the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move its box clear of them",
-                               hit[0][0], hit[-1][1], kind="covers_captions"))
+                               hit[0][0], hit[-1][1], kind="covers_captions", by="waveform"))
         if o["kind"] != "text":
             continue
         y = text_y(o, n, box)
@@ -1696,7 +1696,7 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
                                f"text overlay {k} (“{o['text'][:40]}”) sits across the captions, which span {top:.2f} to "
                                f"{bottom:.2f} of the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move it with "
                                '"position": "top", "bottom" or [x, y] clear of them, or move the captions with caption_style '
-                               "position", hit[0][0], hit[-1][1], kind="covers_captions"))
+                               "position", hit[0][0], hit[-1][1], kind="covers_captions", by="text"))
     return out
 
 
@@ -1761,7 +1761,7 @@ def unsubtitled(speech: list, subtitles: list) -> list[dict]:
                     out.append(finding(f"{lang} speech needs a subtitle",
                                        f"{lang} speech at {t0:.2f}-{t1:.2f} s has no subtitle "
                                        f"(\"{s['text'][:60]}\"): add one to the timeline's subtitles, in English", t0, t1,
-                                       kind="missing_subtitle", track=what))
+                                       kind="missing_subtitle", track=what, language=s["lang"]))
     return out
 
 
@@ -1792,7 +1792,7 @@ def off_the_bar(n: dict) -> list[dict]:
             near = float(bars[np.argmin(np.abs(bars - a["in"]))])
             out.append(finding("Music starts between bars",
                                f"enters the song at {a['in']:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                               "start on a bar, or fade in", a["start"], kind="music_off_bar", track=f"audio {k}"))
+                               "start on a bar, or fade in", a["start"], kind="music_off_bar", track=f"audio {k}", edge="start"))
         natural = (m["last_sound"] or m["duration"]) - stop < 0.5
         sung = index_of(a["source"])  # a song with words: a join inside a sung phrase is heard however it sits on the bar
         if sung and sung.words:
@@ -1815,7 +1815,7 @@ def off_the_bar(n: dict) -> list[dict]:
             near = float(bars[np.argmin(np.abs(bars - stop))])
             out.append(finding("Music ends between bars",
                                f"leaves the song at {stop:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                               "end on a bar, or fade out", a["end"], kind="music_off_bar", track=f"audio {k}"))
+                               "end on a bar, or fade out", a["end"], kind="music_off_bar", track=f"audio {k}", edge="end"))
     return out
 
 
@@ -3320,7 +3320,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
         "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
-        "clipped": clipped, "card": cards[-1] if n["video"][-1]["kind"] == "title" else None,
+        "findings": issues, "card": cards[-1] if n["video"][-1]["kind"] == "title" else None,
         "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if _blocks_captions(o)] + [x[:2] for x in n["subtitles"]],
         "caption_box": [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
         caption_box(n, look, rows_high(n, look, captioned[0]))

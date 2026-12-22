@@ -464,7 +464,7 @@ class Proposal:
             staged_words.unlink(missing_ok=True)
         # Attribute only the edits already present at handoff to the human reviewer, while recording
         # the user's instruction and accepted proposal delta so later clips learn why the cut changed.
-        self.accepted = {"problems": rec["clipped"]}
+        self.accepted = {"problems": rec["findings"]}
         if cleanup_warning:
             self.accepted["warning"] = cleanup_warning
         try:

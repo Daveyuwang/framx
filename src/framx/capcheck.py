@@ -868,7 +868,7 @@ def sound_problems(video: Path, rec: dict | None, cancel=None) -> list[dict]:
                              "a word or a sound before it fades; move it into a pause"))
         for t, why in loud[:6]:
             out.append(finding("Sound cut off while loud", f"the sound stops abruptly at {t:.2f} s while it is "
-                               f"still loud, {why}", t, kind="clipped_word"))
+                               f"still loud, {why}", t, kind="clipped_word", loud=True))
     return out
 
 
@@ -1228,7 +1228,8 @@ def verify_written(video: Path, version: str, cancel=None, same=()):
     readings.current.update({recognition.frame_key(reader, movie, sample[i], top): rows for i, rows in lines.items()})
     readings.save()
     problems = [finding("Check this subtitle", f"OCR could not read the written line at {cues[i][0]:g}–{cues[i][1]:g} s. Look at "
-                        f"the frame at {float(sample[i] / fps):.2f} s.", cues[i][0], cues[i][1], kind="caption_unread")
+                        f"the frame at {float(sample[i] / fps):.2f} s.", cues[i][0], cues[i][1], kind="caption_unread",
+                        unread="line")
                 for i in unread[:5]] + sound_problems(video, rec, cancel)
     read = f"all {len(cues)}" if not unread else f"{len(cues) - len(unread)} of {len(cues)}"
     return {"scope":"subtitles", "read":len(cues) - len(unread), "frames":sample, **({"findings": problems} if problems else {}),
@@ -1400,6 +1401,8 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     problems += shot_issues
     from . import lessons
     result = {"version": str(version), "findings": problems, "lessons": lessons.left_before(problems, exclude=v), "notice": notice,
+              # The page's own words for the notice need only this: the caption lines left, or none without speech.
+              "unheard": 0 if r.get("no_dialogue") else sum(x["verdict"] == "not checked" for x in r["text"]),
               "measurements": details + still_details + picture_details + sound_report(str(v), rec, cancel) + shot_details}
     if rec and rec.get("timeline") and (made := records.provenance(rec["timeline"])):
         result["measurements"].append(made)
@@ -1477,14 +1480,16 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
     # a line framx did not draw from the transcript is corrected where it was drawn, not with fix_words
     fix = lambda x: f"correct it {x['where']} and render again, or tell the user if it is part of the source footage"
     problems = [finding(f'Correct the caption “{x["shown"]}”', f"wrong caption words: {shown(x)} ({second(x)} agrees): "
-                        + (fix(x) if x.get("where") else "correct them with fix_words"), x["t0"], x["t1"], kind="caption_words")
+                        + (fix(x) if x.get("where") else "correct them with fix_words"), x["t0"], x["t1"], kind="caption_words",
+                        shown=x["shown"], said=x["said"])
                 for x in by("caption wrong")]
     problems += [finding(f'Listen to “{x["shown"]}”', f"possibly wrong caption words: {shown(x)}, confidence {x['p']}: "
                          + (f"listen with a second check; if it is wrong, {fix(x)}" if x.get("where")
-                            else "listen with a second check, or fix_words"), x["t0"], x["t1"], kind="caption_listen")
+                            else "listen with a second check, or fix_words"), x["t0"], x["t1"], kind="caption_listen",
+                         shown=x["shown"], said=x["said"])
                  for x in by("not checked")]
     problems += [finding(f'Listen to “{x["shown"]}”', f"a caption the second listen could not settle: {shown(x)}", x["t0"], x["t1"],
-                         kind="caption_listen") for x in by("unclear")]
+                         kind="caption_listen", shown=x["shown"], said=x["said"]) for x in by("unclear")]
     problems += [finding("Caption stays past the cut",
                          f'a caption stays on screen past a cut: {x["t0"]:.2f}-{x["t1"]:.2f} "{x["text"]}" stays {x["overhang"]:.2f} s '
                          f'past the cut at {x["cut"]:.2f}', x["cut"], x["t1"], kind="caption_carryover") for x in r["carryover"]]
@@ -1493,17 +1498,17 @@ def caption_findings(r: dict) -> tuple[list[dict], list[str]]:
         offset = f"{abs(r['lag']):.1f} s {'behind' if r['lag'] > 0 else 'ahead of'} the speech"
         problems.append(finding(f"Captions are {offset}", f"captions are out of time with the speech: they show {offset} "
                                 f"(the median over {r['lags']} lines); render them from the transcript, or move the subtitles by that much",
-                                kind="caption_timing"))
+                                kind="caption_timing", lag=r["lag"]))
     elif timing and timing["worst"] >= LATE:
         sign = "after" if timing["offset"] > 0 else "before"
         problems.append(finding("Check this subtitle start",
                                 f"A written cue at {timing['at']:g} s starts {timing['worst']:g} s {sign} "
                                 "the first word heard. Listen before adjusting it.",
-                                timing["at"], kind="caption_timing"))
+                                timing["at"], kind="caption_timing", late=timing["offset"]))
     if pops and len(pops["unread"])*2 >= pops["total"]:
         problems.append(finding("Check the single words",
                                 "OCR missed at least half the timed words. Inspect their position and contrast on the movie.",
-                                pops["unread"][0], kind="caption_unread"))
+                                pops["unread"][0], kind="caption_unread", unread="words"))
     if r["unread"]:
         s, e = r["unread"][0]
         problems.append(finding("Captions could not be read",
@@ -1696,7 +1701,7 @@ def camera_findings(k: int, c: dict, cuts: list[dict], fps: Fraction) -> list[di
         out.append(finding(f"Subject is cut off {where}",
                            f"the subject is cut by the frame's {side} edge {when}: move the camera's {points} "
                            f"toward the {side} ({axis}), or give it a smaller zoom", min(times), max(times) + float(1 / fps),
-                           kind="subject_cut", track=f"video clip {k}"))
+                           kind="subject_cut", track=f"video clip {k}", side=side))
     return out
 
 
@@ -1852,7 +1857,8 @@ def cut_findings(k: int, hits: list[tuple[float, str | None]], end: float, follo
                 out.append(finding(f"Subject is cut off {where}"
                                    + (f" of the {half} half" if half else ""),
                                    f"the subject{f' in the {half} half' if half else ''} is cut by the frame's {edge} at "
-                                   f"{run_start:.1f}-{t:.1f} s: {fix}", run_start, t, kind="subject_cut", track=f"video clip {k}"))
+                                   f"{run_start:.1f}-{t:.1f} s: {fix}", run_start, t, kind="subject_cut", track=f"video clip {k}",
+                                   side="edges" if where == "at multiple edges" else side, half=half))
             run_start = None
             sides.clear()
     return out

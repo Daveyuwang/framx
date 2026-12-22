@@ -986,6 +986,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .checks details[open] > summary { margin-bottom: 6px; }
 .check-issue { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .check-issue details { min-width: 0; overflow-wrap: anywhere; }
+.check-issue p + p { margin-top: 4px; }
 .check-issue:has(details[open]) { flex-wrap: wrap; }
 .check-issue details[open] { flex-basis: 100%; }
 .finding-clips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

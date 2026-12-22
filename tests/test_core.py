@@ -607,7 +607,7 @@ class TestCorePipeline(IsolatedTestCase):
             {"text": "PBS NewsHour", "start": 0.0, "end": 3.0, "position": "bottom"}]})
         look = render.caption_look(square)
         found = render.caption_place(square, [], look)
-        self.assertEqual([(f["title"], f["at"]) for f in found], [("Text covers the captions", 0.5)])
+        self.assertEqual([(f["title"], f["at"], f["facts"]) for f in found], [("Text covers the captions", 0.5, {"by": "text"})])
         self.assertIn("text overlay 1 (", found[0]["detail"])
         # "bottom" moves up above the captions instead of covering them
         box = render.caption_box(square, look, 2)
@@ -819,7 +819,7 @@ class TestCorePipeline(IsolatedTestCase):
         cut = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(1.5, 2.9, 0.6)]})
         found = [f for f in render.timeline_findings(cut) if "interrupts" in f["title"]]
         self.assertEqual(len(found), 1)
-        self.assertIn("world.", found[0]["title"])
+        self.assertEqual((found[0]["title"], found[0]["facts"]), ("Cut interrupts “world.”", {"word": "world."}))
         self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
 
     def test_a_clip_sounds_to_the_end_of_its_frames(self):

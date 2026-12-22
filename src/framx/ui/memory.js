@@ -1,6 +1,7 @@
 import { tx } from "./i18n.js";
-import { $, api, h, icon, loading, plural, secs, shape, toast, topbar } from "./api.js";
-import { chosen, clipsFor, preference } from "./edit-list.js";
+import { $, api, clock, h, icon, loading, plural, secs, shape, toast, topbar } from "./api.js";
+import { chosen, clipsFor, place, preference } from "./edit-list.js";
+import { problemName } from "./problems.js";
 import { landscape } from "./settings.js";
 
 // What a suggestion would keep, then what it rests on.
@@ -266,10 +267,15 @@ function memoryContent(d, view, isCurrent, refresh) {
   } else {
     if (d.edits.length) main.append(costChart(d.edits.slice(-40), d.proposals));
     else empty(tx("memory.noManualReviewsYet"), tx("memory.afterYouEditAndSaveA"));
-    list(tx("memory.recurringChecks"), d.lessons.map(x => row({ title: x.label,
+    list(tx("memory.recurringChecks"), d.lessons.map(x => row({ title: problemName(x.kind),
       info: tx("memory.unresolvedIn") + x.left + tx("ui.of") + plural(x.found, tx("ui.videoCount")) + (x.pattern ? tx("memory.shownToTheAgent") : "") })));
-    list(tx("memory.acceptedFindings"), d.accepted.map(x => row({ key: x.id, title: x.clip_id ? h("a", { href: "#/clip/" + x.clip_id }, x.text) : x.text,
-      info: x.scope === "purpose" ? tx("memory.appliesToSimilarClips") : tx("memory.onlyForThisRender"), actions: [forget(x)] })));
+    list(tx("memory.acceptedFindings"), d.accepted.map(x => {
+      const name = problemName(x.kind), info = x.scope === "purpose" ? [tx("memory.appliesToSimilarClips"), `“${x.purpose}”`]
+        : [tx("memory.onlyForThisRender"), x.clip, x.at != null ? clock(x.at)
+          : x.track && place(`/${x.track.kind === "overlay" ? "overlays" : x.track.kind}/${x.track.index}`)];
+      return row({ key: x.id, title: x.clip_id ? h("a", { href: "#/clip/" + x.clip_id }, name) : name,
+        info: info.filter(Boolean).map(fact => h("span", {}, fact)), actions: [forget(x)] });
+    }));
     list(tx("memory.recentReviews"), d.edits.slice(-40).reverse().map(x => row({ key: x.id, title: link(x),
       info: [x.time, x.purpose, tx("memory.editCost") + x.cost.total].filter(Boolean).map(value => h("span", {}, value)) })));
   }

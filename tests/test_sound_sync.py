@@ -1147,7 +1147,7 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         prof = feedback.profile_text()
         self.assertIn("audio 1", prof)
         rem = app.remembers()
-        self.assertTrue(any(x["id"] == ask_id and "audio 1" in x["text"] for x in rem["accepted"]))
+        self.assertIn((ask_id, "cue_lost", {"kind": "audio", "index": 0}), [(x["id"], x["kind"], x["track"]) for x in rem["accepted"]])
         forgot = feedback.forget(ask_id)
         self.assertIn(ask_id, forgot)
 
@@ -1242,8 +1242,8 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         }, out_l)
         st_l = review.state(str(out_l))
         saved_l = review.save(str(out_l), {"settings": st_l["settings"], "clips": [{"i": 0}, {"i": 1}]}, lock)
-        self.assertTrue(any("click.wav is muted" in p for p in saved_l["problems"]))
-        self.assertFalse(any("cuts into" in p for p in saved_l["problems"]))
+        self.assertIn("cue_lost", [p["kind"] for p in saved_l["problems"]])
+        self.assertNotIn("clipped_word", [p["kind"] for p in saved_l["problems"]])
 
         out_j = self.root / "rev-j.mp4"
         render.render_timeline({
@@ -1253,7 +1253,15 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         }, out_j)
         st_j = review.state(str(out_j))
         saved_j = review.save(str(out_j), {"settings": st_j["settings"], "clips": [{"i": 0}, {"i": 1}]}, lock)
-        self.assertTrue(any("world." in p for p in saved_j["problems"]))
+        self.assertIn({"word": "world."}, [p.get("facts") for p in saved_j["problems"]])
+        # A plain cut of one take names only the words it clips and the clips that say the same thing.
+        again = self.root / "again.mp4"
+        render.render_timeline({
+            "size": "160x90", "fps": 30, "captions": False, "loudness": None,
+            "video": [{"source": str(self.low), "in": 0.2, "out": 1.2}, {"source": str(self.low), "in": 0.4, "out": 1.2}],
+        }, again)
+        saved = review.save(str(again), {"settings": review.state(str(again))["settings"], "clips": [{"i": 0}, {"i": 1}]}, lock)
+        self.assertEqual([(p["at"], p["facts"]) for p in saved["problems"] if p["kind"] == "repeated_words"], [(1.0, {"clips": [1, 2]})])
 
         # 2. _splits preserves valid abutting overhangs, near-length overhangs, and new default-duration end cards,
         # and drops invalid overhangs after sequence quantization or far-edge transitions.

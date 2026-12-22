@@ -32,7 +32,8 @@
 - A macOS voice that hangs in the middle of a narration is asked again after about half a minute. framx used to wait for it without an end.
 - The app and an agent can save the same framx file at the same moment. One of the two saves could fail before.
 - The timeline draws the sound correctly when Studio is in Chinese. Quiet passages used to look loud.
-- In Chinese, Studio now also says in Chinese what you changed, what it can keep for next time and which preferences it saved. Commas and full stops sit at the lower left, where Simplified Chinese puts them. They used to float in the middle of the line. Check findings are still in English.
+- In Chinese, Studio now also says in Chinese what you changed, what it can keep for next time and which preferences it saved. Commas and full stops sit at the lower left, where Simplified Chinese puts them. They used to float in the middle of the line.
+- **Checks** says in plain words what is wrong at each place and what to do about it, in English and in Chinese. It used to show only the text written for your agent, in English.
 - Change a title’s color, box and weight in Studio, under **Inspector → Text and pictures**. This used to need a request to your agent. **Undo** now updates titles and pictures on the live draft at once.
 
 ## 0.9.3 (2026-12-21)

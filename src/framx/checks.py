@@ -41,10 +41,14 @@ def _track(label: str) -> dict | None:
 
 
 def finding(title: str, detail: str, at: float | None = None, end: float | None = None, *, kind: str,
-            track: str | None = None) -> dict:
+            track: str | None = None, **facts) -> dict:
+    """The title and detail are for the agent. The page words the problem itself (ui/problems.js), from its kind, its
+    times and these facts, such as the word a cut clips."""
     issue = {"title": title, "detail": detail, "at": at, "end": end, "kind": kind}
     if track:
         issue.update(detail=f"{track}: {detail}", track=_track(track))
+    if facts:
+        issue["facts"] = facts
     return issue
 
 

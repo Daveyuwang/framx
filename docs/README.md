@@ -198,7 +198,7 @@ An approximate picture match can miss small edits. Listen through uncertain soun
 
 1. In **Library**, select **Needs review** for clips with findings or **Unchecked** for clips awaiting a check.
 2. In **Checks**, select a timestamp to jump there. The play button beside it plays up to eight seconds of context. **Resume** continues a paused passage to the same endpoint.
-3. Expand the issue. **Show clip** opens the affected clip, with a choice of sides at a cut. **Show audio track** opens the controls for a named track.
+3. Expand the issue to read what is wrong and what to do about it. **Show clip** opens the affected clip, with a choice of sides at a cut. **Show audio track** opens the controls for a named track.
 4. Choose **Save and check** to render and check the revised version. **Library** shows the result, including checks run from a terminal or chat.
 
 **NOT READY** means an issue is still open. Check the picture, sound, framing and captions at the marked times. Measurements such as exposure changes and flicker are advisory. Even a **READY** clip deserves a listen. In the [check evaluation](../eval/runs/CHECK.md), both speech models missed the same transcription error.

@@ -897,6 +897,20 @@ def apply_fixes(body: dict, index=edit.Index) -> list:
     return fixes
 
 
+def _problems(n: dict, found: list[dict]) -> list[dict]:
+    """What the page says is wrong with a saved cut: what the render found, and clips that play the same words. In a plain
+    cut of one take only the words it clips count."""
+    cuts = timeline.cuts_of(n)
+    if not cuts or not index_of(cuts[0]):
+        return found
+    if not (any(c.get("j_cut") or c.get("l_cut") for c in n["video"])
+            or any(a.get("anchor") or a.get("lost") for a in n["audio"])):
+        found = [x for x in found if x["kind"] == "clipped_word"]
+    starts = [s for s, _ in timeline.times(n)]
+    return found + [{"kind": "repeated_words", "at": starts[k], "facts": {"clips": [j + 1, k + 1]}}
+                    for k, (s, e) in enumerate(cuts[1]) for j, (a, b) in enumerate(cuts[1][:k]) if a < e and s < b]
+
+
 def _save(out: str, body: dict) -> dict:
     rec = _current_render(out, body)
     index = cache(edit.Index)
@@ -917,17 +931,7 @@ def _save(out: str, body: dict) -> dict:
         mine = {**mine, **{k: {**mine[k], "length": had} for k in ("settings", "request")}}
     # the changes made outside framx that this save replaced, as the record it replaced had them (read under its lock)
     logged = log_review(out, {**rec, "outside": r.get("replaced")}, mine, body, fixes)
-    n_saved = r["timeline"]
-    cuts = timeline.cuts_of(n_saved)
-    idx = index_of(cuts[0]) if cuts else None
-    has_sync = (any(c.get("j_cut") or c.get("l_cut") for c in n_saved["video"])
-                or any(a.get("anchor") or a.get("lost") for a in n_saved["audio"]))
-    if cuts and idx and not has_sync:
-        problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p]
-    else:
-        overlaps = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p] if cuts and idx else []
-        problems = r["clipped"] + overlaps
-    out_res = {"state": state(out), **logged, "problems": problems}
+    out_res = {"state": state(out), **logged, "problems": _problems(r["timeline"], r["timeline_findings"])}
     if notes:
         out_res["notes"] = notes
     if warning:

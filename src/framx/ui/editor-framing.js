@@ -1,5 +1,6 @@
 import { tx } from "./i18n.js";
 import { h, icon, secs } from "./api.js";
+import { problem } from "./problems.js";
 import {
   cameraEnlargement, cameraSpeed, cameraWindow, clipDuration, deriveTimeline, EASE_LABELS, eased,
   fieldHistory, hasSourceRange, sameCamera,
@@ -463,13 +464,8 @@ export function createFraming(context, studio) {
       if (cutFindings.length) {
         if (sameCamera(cam, st.clips[liveClip.i]?.camera)) {
           for (const f of cutFindings) {
-            const m = `${f.title} ${f.detail}`.match(/\b(left|right|top|bottom)\b/i);
-            const side = m ? m[1].toLowerCase() : null;
-            const prep = side === "top" || side === "bottom" ? "at" : "on";
-            const msg = side
-              ? tx("framing.subjectCutOffTheEdgeMove", prep, side, side)
-              : tx("framing.adjustFramingOrZoomOut", f.title);
-            warnNodes.push(h("p", { class: "notice warn cam-warn" }, msg));
+            const { title, help } = problem(f);
+            warnNodes.push(h("p", { class: "notice warn cam-warn" }, h("span", {}, h("b", {}, title), " ", help)));
           }
         } else {
           warnNodes.push(h("p", { class: "hint" }, tx("framing.framingChangedSinceTheLastCheck")));
