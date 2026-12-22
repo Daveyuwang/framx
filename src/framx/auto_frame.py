@@ -279,86 +279,45 @@ def slide_panels(clip, window):
     return _slide_panels(path, (stat.st_ino, stat.st_size, stat.st_mtime_ns), clip["in"], clip["out"], tuple(window))
 
 
-def _face_center(rows, width, *, ceiling=.63):
-    """Find one fixed crop that leaves breathing room on both sides of the presenter."""
-    if len(rows) < 3:
-        return
-    centers, left, right = [], 0., 1.
-    for row in rows:
-        faces = row.get("faces", [])
-        if len(faces) != 1 or sum(box[4] >= .5 for box in row.get("people", [])) > 1:
-            return
-        x, y, w, h = faces[0]
-        if not (.11 <= h and y >= .015 and y + h < ceiling and 0 <= x < x+w <= 1):
-            return
-        # A corner close-up should not become an extreme close-up. Keep room for shoulders.
-        if not .06 * width <= w <= .58 * width:
-            return
-        centers.append(x + w/2)
-        left = max(left, x + w + .15*width)
-        right = min(right, x - .15*width)
-    if max(centers)-min(centers) > .25*width:
-        return
-    middle = min(1 - width/2, max(width/2, (min(centers) + max(centers))/2))
-    if middle + width/2 >= left and middle - width/2 <= right:
-        return round(middle, 6)
-
-
-def _presenter_only(shots, start, end):
-    cursor = start
-    for shot in shots:
-        if shot["e"] <= cursor or shot["s"] >= end:
-            continue
-        tags = shot.get("tags") or {}
-        if (shot["s"] > cursor+.001 or tags.get("faces") != 1 or tags.get("people", 0) > 1
-                or tags.get("text") or tags.get("lower_third")
-                or (SLIDE_LABELS | {"document", "screenshot"}).intersection(tags.get("labels") or [])):
+def _fills(clip, w, h, cancel):
+    """Whether a crop should fill a narrower frame with a shot. A held frame, a photo, an indexed slide, and a product or a
+    chart on a plain background keep their whole picture."""
+    from . import follow
+    if not clip.get("source") or "at" in clip or clip.get("caption_safe"):
+        return False
+    try:
+        path, own = clip["source"], clip.get("filters")
+        info = media.probe(path, cancel=cancel)
+        start, end = clip.get("in", 0), clip.get("out", info["duration"])
+        width, height = media.filtered_size(path, own, start, cancel=cancel) if own else (info["width"], info["height"])
+        _, _, across, down = clip.get("region") or (0, 0, 1, 1)
+        if not width or w * height * down > .98 * h * width * across:
             return False
-        cursor = shot["e"]
-    return cursor >= end-.001
+        follow.tool(cancel)
+        if not own and not clip.get("region") and window({**clip, "kind": "clip", "in": start, "out": end}, info, (w, h)):
+            looks = follow.subjects(path, start, end, cancel=cancel)
+            return sum(bool(look["faces"]) for look in looks) > len(looks) / 2
+        return True
+    except (OSError, TypeError, ValueError, RuntimeError):
+        return False  # without Apple's compiler the picture stays whole, and normalize names what is wrong with a clip
 
 
-def frame_presenters(tl, size, skip=(), *, cancel=None):
-    """Commit an explicit focus in a new auto layout only. Reopening never reruns detection."""
-    from . import edit, follow
-    dimensions = re.fullmatch(r"([1-9]\d{1,4})x([1-9]\d{1,4})", str(size))
-    if (not dimensions or tl.get("focus") or tl.get("caption_file") or tl.get("filters")
-            or not (tl.get("captions") or tl.get("subtitles"))):
+def fill(tl, size, *, cancel=None):
+    """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
+    blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto". The
+    choice is saved with the edit, so an older one opens as it was."""
+    shape = re.fullmatch(r"([1-9]\d{1,4})x([1-9]\d{1,4})", str(size))
+    if not shape:
         return
-    w, h = map(int, dimensions.groups())
-    if w > h:
-        return
-    ceiling = (tl.get("caption_style") or {}).get("position")
-    # Unknown or high custom captions need an explicit framing decision.
-    if ceiling is not None and (type(ceiling) not in (float, int) or ceiling < .7):
-        return
-    indexes = {}
-    for i, clip in enumerate(tl["video"]):
-        path = clip.get("source")
-        if (not path or str(i) in skip or clip.get("fit") not in (None, "auto") or "at" in clip
-                or any(clip.get(k) for k in ("region", "camera", "focus", "zoom", "caption_safe", "filters"))):
-            continue
-        try:
-            if path not in indexes:
-                indexes[path] = edit.Index(path)
-            index = indexes[path]
-            if not index.meta.get("speech"):
-                continue
-            ratio = w * index.meta["height"] / (h * index.meta["width"])
-            start, end = clip.get("in", 0), clip.get("out", index.meta["duration"])
-            if (not .16 <= ratio < .84 or not 1 <= end-start <= 120
-                    or not _presenter_only(index.shots, start, end)):
-                continue
-            # Cap the number of samples for long takes. Multiple destinations share this cache.
-            every = max(.25, (end-start) / 40)
-            rows = follow.subjects(path, start, end, every=every, cancel=cancel)
-            if len(rows) < (end-start) / every - 1:
-                continue
-            center = _face_center(rows, ratio, ceiling=min(.63, (ceiling or .73) - .12))
-            if center is not None:
-                clip.update(fit="crop", focus=[center, .5])
-        except (OSError, ValueError, LookupError, RuntimeError, subprocess.SubprocessError):
-            media.check_cancel(cancel)  # missing index or unavailable Vision, retain the full composition
+    w, h = map(int, shape.groups())
+    open_ = [clip for clip in tl["video"] if any(clip.get(key) for key in ("source", "image", "sequence"))
+             and (clip.get("fit") or "auto") == "auto" and not clip.get("camera") and not clip.get("focus")]
+    whole = [clip for clip in open_ if not _fills(clip, w, h, cancel)]
+    if len(whole) < len(open_):
+        tl["fit"] = "crop"
+        tl["background"] = tl.get("background") or "blur"
+        for clip in whole:
+            clip["fit"] = "auto"
 
 
 def _bounds(image):

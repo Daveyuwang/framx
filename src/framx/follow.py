@@ -20,7 +20,8 @@ from .storage import write_json
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # people may drift this share of the window's width from its centre before the window moves
 LOOSE = 0.5      # and what draws the eye in a crowd or a view this much
-MISS = 0.15      # the window widens when it cuts what has to stay whole in more of the looked-at frames than this
+MISS = 0.15      # the window widens when it cuts what has to stay whole in more of the looked-at frames than this,
+TITLE = 2        # or a title or a caption for this many seconds in a row
 WIDER = 1.18     # a window that widens does so by this much at least: thin bars look like a mistake
 SPEED = 1.5      # the window moves at most this many of its own widths per second: fast enough for sport
 SLACK = 0.05     # s. A clip may run past its saved path by this much, where the window holds still
@@ -153,11 +154,15 @@ def plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[
     shots, seen = list(zip(edges, edges[1:])), [subject(row) for row in rows]
     spans = [look[1][1] - look[1][0] for look in seen if look and look[1]]
     room = float(np.percentile(spans, 85)) + 0.04 if spans else 0.0
-    window, keys = native, path(seen, shots, native)
-    while (lost := misses(seen, keys, window)) > MISS and window < 1:
-        window = min(1.0, max(room, window * WIDER))
+    titled = np.array([bool(row.get("text")) for row in rows])
+    window = native
+    while True:
         keys = path(seen, shots, window)
-    return simplify(keys), window, lost
+        lost = misses(seen, keys, window)
+        run = np.convolve(lost & titled, np.ones(TITLE * FPS), "same").max() >= TITLE * FPS
+        if window == 1 or lost.mean() <= MISS and not run:
+            return simplify(keys), window, float(lost.mean())
+        window = min(1.0, max(room, window * WIDER))
 
 
 def path(seen: list, shots: list[tuple[int, int]], window: float) -> list[tuple[float, float]]:
@@ -193,11 +198,11 @@ def cut(look, left: float, right: float) -> str | None:
     return "left" if look[1][0] < left - 0.002 else "right" if look[1][1] > right + 0.002 else None
 
 
-def misses(seen: list, keys: list[tuple[float, float]], window: float) -> float:
-    """The share of the looks where the window, moving along `keys`, cuts what has to stay in view."""
+def misses(seen: list, keys: list[tuple[float, float]], window: float) -> np.ndarray:
+    """The looks where the window, moving along `keys`, cuts what has to stay in view."""
     ts, xs = zip(*keys)
     cams = np.clip(np.interp(np.arange(len(seen)) / FPS, ts, xs), window / 2, 1 - window / 2)
-    return sum(cut(look, cam - window / 2, cam + window / 2) is not None for look, cam in zip(seen, cams)) / len(seen)
+    return np.array([cut(look, cam - window / 2, cam + window / 2) is not None for look, cam in zip(seen, cams)])
 
 
 def part(keys, start: float, end: float) -> list[tuple[float, float]]:

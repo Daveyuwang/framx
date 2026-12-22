@@ -1229,9 +1229,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
         original = opened["timeline"]["size"] if previous and timeline is None and caption_style is None else None
         request = framing.adapt(request, SIZES.get(size, size), fit or "auto", layout, source_size=original, cancel=cancel)
-    elif video and not previous and request.get("fit") == "auto":
+    elif not previous and request.get("fit") == "auto":
         from . import auto_frame
-        auto_frame.frame_presenters(request, request.get("size"), cancel=cancel)
+        request = deepcopy(request)
+        auto_frame.fill(request, request.get("size"), cancel=cancel)
     excerpt = None
     if trimmed:
         # Copy the delivered picture only if the trim is the whole change to it. The sound may still be remixed.

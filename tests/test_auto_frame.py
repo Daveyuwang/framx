@@ -15,47 +15,58 @@ def frame(path, at):
 
 
 class TestAutoFrame(IsolatedTestCase):
-    def test_auto_framing_commits_only_a_confident_single_presenter_crop(self):
+    def test_auto_fills_a_narrower_frame_with_the_person_and_keeps_it(self):
         source = make_video(self.media_dir / "interview.mp4")
-        shots = [{"s": 0, "e": 3, "tags": {"people": 1, "faces": 1}}]
-        make_index(source, sample_words(), shots)
-        rows = [{"faces": [[.34 + i * .002, .11, .11, .24]]} for i in range(12)]
+        make_index(source, sample_words())
+        someone = [{"faces": [[.34 + i * .002, .11, .11, .24]]} for i in range(12)]
         master = self.root / "master.mp4"
         cues = [{"start": .4, "end": 1.6, "text": "Demo"}]
         headless.edit_video(master, video=source, subtitles=cues, check="media")
-        with mock.patch("framx.follow.subjects", return_value=rows):
+        saved = review.record(master)["request"]
+        with mock.patch("framx.follow.subjects", return_value=someone):
             versions.deliver_versions(master, self.root / "cuts", ["320x400"], check="media", sidecars="none")
-            child = next((self.root / "cuts").glob("*.mp4"))
-            edited = review.record(child)["request"]
-            self.assertEqual(edited["video"][0]["fit"], "crop")
-            self.assertAlmostEqual(edited["video"][0]["focus"][0], .406, places=3)
-            self.assertNotIn("focus", review.record(master)["request"]["video"][0])
-            self.assertEqual(edited["subtitles"], cues)
             headless.edit_video(self.root / "direct.mp4", video=source, subtitles=cues, size="320x400", fit="auto", check="media")
-            direct = review.record(self.root / "direct.mp4")["request"]
-            self.assertEqual(direct["video"][0]["focus"], edited["video"][0]["focus"])
-        with mock.patch("framx.follow.subjects", side_effect=AssertionError("tracked again")):
-            path = self.root / "revision.mp4"
-            headless.edit_video(path, video=child, replace_text=["Demo", "Live"], check="media")
-            self.assertEqual(review.record(path)["request"]["video"][0]["focus"], edited["video"][0]["focus"])
-            high = framing.adapt(review.record(master)["request"], "320x400", "auto",
-                                 {"caption_style": {"position": .5}})
-            self.assertNotIn("focus", high["video"][0])
-            for fit, layout in [("pad", None), ("blur", None), ("auto", {"video": {"0": {"focus": [.8,.4]}}})]:
-                ref = framing.adapt(review.record(master)["request"], "320x400", fit, layout)
-                self.assertEqual(ref["video"][0].get("focus"), [.8,.4] if layout else None)
+            written = {"size": "320x400", "fit": "auto", "captions": False, "video": [{"source": str(source)}]}
+            headless.edit_video(self.root / "written.mp4", timeline=written, check="media")
+        child = next((self.root / "cuts").glob("*.mp4"))
+        for movie in (child, self.root / "direct.mp4", self.root / "written.mp4"):
+            with self.subTest(movie.name):
+                request = review.record(movie)["request"]
+                self.assertEqual((request["fit"], request["background"]), ("crop", "blur"))
+                self.assertFalse({"fit", "focus", "background"} & set(request["video"][0]))
+                path = request["crop_paths"][0]
+                self.assertEqual(path["window"], path["native"])
+                self.assertTrue(all(.39 < x < .43 for _, x in path["keys"]))
+        self.assertEqual(review.record(master)["request"], saved)
+        self.assertEqual(review.record(child)["request"]["subtitles"], cues)
+        self.assertEqual(written, {"size": "320x400", "fit": "auto", "captions": False, "video": [{"source": str(source)}]})
+        with mock.patch("framx.follow.subjects", side_effect=AssertionError("looked again")):
+            headless.edit_video(self.root / "revision.mp4", video=child, replace_text=["Demo", "Live"], check="media")
+            self.assertEqual(review.record(self.root / "revision.mp4")["request"]["crop_paths"], review.record(child)["request"]["crop_paths"])
 
-    def test_busy_edges_camera_movement_and_missing_observations_preserve_composition(self):
-        row = {"faces": [[.15, .23, .09, .21]]}
-        for other in ({"faces": []}, {"faces": [[.15,.2,.09,.2], [.5,.1,.09,.22]]},
-                      {"faces": [[.75,.2,.09,.21]]}, {"faces": [[.2,.75,.1,.14]]},
-                      {"faces": [[.04,.2,.01,.21]]}, {"faces": [[.1,.2,.45,.4]]}):
-            self.assertIsNone(auto_frame._face_center([row, row, other], .43))
-        self.assertIsNotNone(auto_frame._face_center([row]*3, .43))
-        tags = {"people": 1, "faces": 1}
-        for blocker in ({"text": "Icon"}, {"lower_third": True}, {"people": 2}, {"labels": ["chart"]}):
-            self.assertFalse(auto_frame._presenter_only([{"s": 0, "e": 2, "tags": {**tags, **blocker}}], .3, 1))
-        self.assertFalse(auto_frame._presenter_only([{"s": .3, "e": 1, "tags": tags}], .2, 1))
+    def test_auto_leaves_what_a_crop_would_spoil(self):
+        source, tall = make_video(self.media_dir / "plain.mp4"), make_video(self.media_dir / "tall.mp4", size="360x640")
+        busy = self.media_dir / "busy.mp4"
+        media.capture([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-pix_fmt", "yuv420p", str(busy)],
+                      check=True)
+
+        def framed(*clips, size="360x640", **layout):
+            """The fit of a new shape and of each clip in it, where Vision sees nobody."""
+            with mock.patch("framx.follow.subjects", return_value=[{"faces": []}] * 12):
+                tl = framing.adapt({"video": [dict(clip) for clip in clips]}, size, "auto", **layout)
+            return tl["fit"], *(clip.get("fit") for clip in tl["video"])
+        shot = {"source": str(busy)}
+        self.assertEqual(framed(shot, {**shot, "region": [0, 0, 1, .5]}, {**shot, "filters": "hue=s=0"}, {**shot, "zoom": [1, 1.2]}),
+                         ("crop", None, None, None, None))
+        self.assertEqual(framed(shot, {"source": str(source)}, {"source": str(tall)}, {**shot, "at": 1, "duration": 1},
+                                {**shot, "caption_safe": True}, {**shot, "region": [0, 0, .3, 1]}, {**shot, "filters": "crop=200:360"},
+                                {"title": ["End"], "duration": 1}), ("crop", None, *["auto"] * 6, None))
+        self.assertEqual(framed({"source": str(source)}, {"title": ["End"], "duration": 1}), ("auto", None, None))
+        self.assertEqual(framed({"source": str(tall)}, size="640x360"), ("auto", None))
+        self.assertEqual(framed(shot, finished=True), ("auto", None))
+        self.assertEqual(framed(shot, shot, layout={"video": {"0": {"focus": [.8, .4]}, "1": {"fit": "pad"}}}), ("auto", "crop", "pad"))
+        with mock.patch("framx.follow.compile_swift", side_effect=RuntimeError("run xcode-select --install")):
+            self.assertEqual(framed(shot), ("auto", None))
 
     def test_indexed_lower_thirds_reserve_caption_room_across_a_cut(self):
         shots = [{"s": 0, "e": 1, "tags":{"text": "Logo"}},

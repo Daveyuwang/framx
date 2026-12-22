@@ -1060,7 +1060,7 @@
   "ui.checkFraming": "Check framing",
   "versions.outputVersions": "Output versions",
   "versions.versionFraming": "Version framing",
-  "versions.autoExtendSimpleBackgrounds": "Auto, extending simple backgrounds",
+  "versions.autoKeepsPeople": "Auto, keeping people and titles in view",
   "versions.fitOverABlurredBackground": "Fit over a blurred background",
   "ui.fitWithPadding": "Fit with padding",
   "versions.cropToFill": "Crop to fill",

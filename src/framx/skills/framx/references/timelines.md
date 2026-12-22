@@ -8,7 +8,7 @@ For a [split screen](headless.md) use `edit_video` with `panels`. This produces 
 
 ## Framing and backgrounds
 
-Choose `fit="auto"` for changing aspect ratio shot by shot. It samples the edges, trims plain margins with a fixed window and extends simple backgrounds. It fits busy scenes over blur. Inspect the beginning and end of a moving shot. Use `blur` or `pad` when the full source must stay visible. To fill a detail shot and keep the wider scene, give `edit_video` the target size and `layout={"video":{"0":{"focus":[0.6,0.5]}}}`. Use a focal point from the actual frames. For `deliver_versions` place each layout under its size in `layouts`.
+Choose `fit="auto"` for changing aspect ratio shot by shot. A narrower frame is filled with a crop that follows the shot, as described below. A product or a chart on a plain background keeps its whole picture, and the background is extended. Anything else that a crop would spoil goes over blur. Inspect the beginning and end of a moving shot. Use `blur` or `pad` when the full source must stay visible. To fill a detail shot and keep the wider scene, give `edit_video` the target size and `layout={"video":{"0":{"focus":[0.6,0.5]}}}`. Use a focal point from the actual frames. For `deliver_versions` place each layout under its size in `layouts`.
 
 For clips and media overlays, `region` selects the input after filters and before fitting. For media overlays, `box` sets the placement in the output. Both use [left, top, width, height] in fractions from the top left. Keep the source area inside the picture, at least 1% on each axis. Verify the destination at its actual size. A time-window rule or a matching mix cannot establish where the logo landed.
 

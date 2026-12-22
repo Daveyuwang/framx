@@ -851,7 +851,7 @@ def handler(app: App):
                 if sub == "framing" and post:
                     from . import framing
                     body = self.body()
-                    image = framing.preview(clip(rid)["output"], body.get("size"), body.get("fit", "blur"),
+                    image = framing.preview(clip(rid)["output"], body.get("size"), body.get("fit", "auto"),
                                             body.get("version"), body.get("layout"), body.get("at"))
                     return self.reply(200, image, "image/jpeg")
                 if sub == "versions":

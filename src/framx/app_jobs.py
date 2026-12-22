@@ -76,7 +76,7 @@ class LocalJobs:
 class VersionJobs(LocalJobs):
     def start(self, output, body):
         src = Path(output)
-        sizes, fit = body.get("sizes"), body.get("fit", "blur")
+        sizes, fit = body.get("sizes"), body.get("fit", "auto")
         if not body.get("version"):
             raise ValueError("Reopen the saved clip before exporting.")
         version = delivery.version(src, body["version"])

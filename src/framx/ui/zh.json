@@ -1060,7 +1060,7 @@
   "ui.checkFraming": "检查取景",
   "versions.outputVersions": "输出版本",
   "versions.versionFraming": "版本取景",
-  "versions.autoExtendSimpleBackgrounds": "自动延展简单背景",
+  "versions.autoKeepsPeople": "自动，保留人物和标题",
   "versions.fitOverABlurredBackground": "模糊背景填充",
   "ui.fitWithPadding": "留边适配",
   "versions.cropToFill": "裁切铺满",

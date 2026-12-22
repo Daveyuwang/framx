@@ -165,7 +165,8 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     for i, size in enumerate(sizes):
         media.check_cancel(cancel)
         out = root / f"{src.stem[:64]} {size}.mp4"
-        request = framing.adapt(rec["request"], size, fit, layouts.get(size), source_size=rec["timeline"]["size"], cancel=cancel)
+        request = framing.adapt(rec["request"], size, fit, layouts.get(size), source_size=rec["timeline"]["size"],
+                                finished=mode == "movie", cancel=cancel)
         renderings.append((out, request))
         report(.05 * i / len(sizes), f"Checking layout at {size}")
         plan = delivery.render_edit(request, out, previous=(src, rec), dry_run=True, max_bytes=max_bytes, cancel=cancel, by=by)

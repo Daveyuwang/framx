@@ -71,6 +71,12 @@ class TestFilling(unittest.TestCase):
         short = [{**speaker, "text": [.4, .6]}] * 12
         self.assertEqual(self.assert_shows(short, [(.4, .68)] * 12), FILLS)
 
+    def test_a_title_in_a_long_shot_is_never_cut(self):
+        speaker, title = {"faces": [face(.5)]}, {"faces": [face(.5)], "text": [.2, .8]}
+        shown = [speaker] * 40 + [title] * 8 + [speaker] * 40  # two of 22 seconds
+        self.assert_shows(shown, [(.46, .54)] * 40 + [(.2, .8)] * 8 + [(.46, .54)] * 40)
+        self.assertEqual(plan(*[speaker] * 40, *[title] * 4, *[speaker] * 40)[1], FILLS)  # read once, so probably not one
+
     def test_a_view_is_held_still_and_a_runner_is_followed(self):
         drifting = [{"salient": [[.1 + .1 * np.sin(k), .1, .7, .8]]} for k in range(20)]
         self.assertEqual(np.ptp(plan(*drifting)[0]), 0)

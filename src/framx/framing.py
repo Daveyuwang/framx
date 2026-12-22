@@ -59,8 +59,9 @@ def _anchor_captions(tl, original, size):
     style["size"] = round(min(2, max(.5, font)), 3)
 
 
-def adapt(request, size, fit, layout=None, *, source_size=None, cancel=None):
-    """Materialize layout overrides into a normal editable timeline before preflight."""
+def adapt(request, size, fit, layout=None, *, source_size=None, finished=False, cancel=None):
+    """Materialize layout overrides into a normal editable timeline before preflight. A `finished` movie used as its own
+    footage has titles and logos in the picture, so fit="auto" keeps all of it."""
     fit = timeline.picture_fit(fit)
     if fit not in timeline.FITS:
         raise ValueError("Choose auto, blur, pad or crop.")
@@ -102,10 +103,9 @@ def adapt(request, size, fit, layout=None, *, source_size=None, cancel=None):
                 # An explicit framing decision overrides automatic chart protection.
                 item.pop("caption_safe", None)
             _update(item, options, what, keys)
-    if fit == "auto":
+    if fit == "auto" and not finished:
         from . import auto_frame
-        # Evaluate the final caption lane. Never override a user-chosen crop.
-        auto_frame.frame_presenters(tl, size, layout.get("video", {}), cancel=cancel)
+        auto_frame.fill(tl, size, cancel=cancel)
     return tl
 
 
