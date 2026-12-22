@@ -1,7 +1,8 @@
 """What the user changed in review, and what framx learned from it. Standard library only.
 
 Everything stays on this Mac, in FRAMX_DATA (default ~/Library/Application Support/framx):
-- edits.jsonl: one saved review per line, with the settings before and after, the changes and their cost;
+- edits.jsonl: one saved review per line, with the settings before and after, the changes and their cost, and the
+  settings that an edit from chat changed on a finished movie;
 - profile.json: what the user chose to keep: setting defaults, spellings and rules;
 - exceptions.json: the problems check_video found that the user accepted, and the agent's asks to accept them, kept
   apart from profile.json because framx 0.4 and earlier rewrite profile.json without the keys they do not know.
@@ -1241,8 +1242,9 @@ def profile_text(purpose: str | None = None, *, include_examples: bool = True,
             lines += _extra_default_lines(grp_only, grp_purpose, len_note)
         if warn:
             lines.append(warn)
-    lines += _repeated_lines(again, "The user chose this in two or more videos and has not saved it. Start from it "
-                             "unless the request says otherwise.")
+    if again:
+        lines.append(repeated_text(again, "Two or more videos were changed to this after their first version. It is not saved. Start "
+                                   "from it unless the request says otherwise, and"))
     sources = edit_sources()
     rules, tentative = rules_for(purpose, sources)
     if rules:
@@ -1527,7 +1529,19 @@ def log_chat_edit(output: str, source: str | None, purpose: str | None, before: 
                 "note": "", "proposals": props})
 
 
-def edits(output=None, *, include_rejected: bool = False, include_chat: bool = False) -> list[dict]:
+def log_revision(output, source: str | None, before: dict, after: dict) -> dict | None:
+    """Note the settings an edit from chat changed on a finished movie: the same change in another video makes a
+    suggestion. A new shape is another delivery, so how it frames the picture says nothing about taste."""
+    reshaped = before.get("size") != after.get("size")
+    ops = [o for o in changes(None, before, after, [])["ops"] if o["op"] == "set" and _choices(o, before)
+           and not (reshaped and o["field"] in ("size", "fit", "reframe"))]
+    if not ops:
+        return None
+    return log({"kind": "revision", "output": output, "source": source, "purpose": after.get("purpose"), "ops": ops,
+                "before": {k: before.get(k) for k in ("size", *(o["field"] for o in ops))}})
+
+
+def edits(output=None, *, include_rejected: bool = False, include_chat: bool = False, include_revisions: bool = False) -> list[dict]:
     path = data_dir() / "edits.jsonl"
     if not path.exists():
         return []
@@ -1548,6 +1562,8 @@ def edits(output=None, *, include_rejected: bool = False, include_chat: bool = F
         skip.add("proposal_rejected")
     if not include_chat:
         skip.add("chat_edit")
+    if not include_revisions:
+        skip.add("revision")
     if skip:
         rows = [e for e in rows if e.get("kind", "review") not in skip]
     if output is None:
@@ -1629,7 +1645,8 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
     prof = profile()
     dismissed = set(prof["dismissed"])
     if rows is None:
-        rows = edits(include_rejected=True, include_chat=True)
+        rows = edits(include_rejected=True, include_chat=True, include_revisions=True)
+    from_chat = {e["id"] for e in rows if e.get("kind") == "revision"}
     sources = {e["id"]: e.get("source") or e.get("output") for e in rows if e.get("kind") != "proposal_rejected"}
     groups: dict[tuple, list[dict]] = {}
     for e in rows:
@@ -1689,7 +1706,8 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
             keep_as = kept_look({**look, key: value}) if key else value
             label = display_defaults({"defaults": [{"id": "", "field": field, "value": keep_as}]})[0]["text"]
             share = f"{len(ids)} of {count(len(picks), 'video')}"
-            reason = f"Chosen in {share} where you changed this setting"
+            reason = (f"Chosen after the first version in {share} where this setting changed" if from_chat & set(ids)
+                      else f"Chosen in {share} where you changed this setting")
             if existing is not None:
                 reason += f". Replaces {show(field, existing)}"
             prefix = f"setting:{group_name}:{name}:"
@@ -1721,8 +1739,8 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
 
 
 def repeated(purpose: str | None = None, *, everywhere=False, reviews=None) -> list[dict]:
-    """What the user chose in two or more videos and has not kept, as `remember` takes it: for clips like this purpose
-    or everywhere, or only what one of these reviews supports. learn_rules covers the openings of a purpose."""
+    """What two or more videos were changed to and the user has not kept, as `remember` takes it: for clips like this
+    purpose or everywhere, or only what one of these reviews supports. learn_rules covers the openings of a purpose."""
     out, seen, own, wide = {}, set(), defaults(purpose), defaults()
     for s in sorted(suggestions(), key=lambda s: -related(purpose, s["purpose"])):
         if s["kind"] not in ("default", "rule") or s["kind"] == "rule" and s["purpose"] or not (
@@ -1747,10 +1765,10 @@ def repeated(purpose: str | None = None, *, everywhere=False, reviews=None) -> l
     return list(out.values())
 
 
-def _repeated_lines(found: list[dict], start: str) -> list[str]:
-    return [start + " Ask once, in one short question, whether to keep it. Yes: call remember with the same purpose, settings "
-            "and rule, and confirmed=true. No: dismiss it with app on the page memory/suggestions.",
-            *("- " + json.dumps(x, ensure_ascii=False) for x in found)] if found else []
+def repeated_text(found: list[dict], start: str) -> str:
+    return "\n".join([start + " ask once, in one short question, whether to keep it. Yes: call remember with the same purpose, "
+                      "settings and rule, and confirmed=true. No: dismiss it with app on the page memory/suggestions.",
+                      *("- " + json.dumps(x, ensure_ascii=False) for x in found)])
 
 
 def decide_suggestion(key: str, version: str, action: str):
@@ -1856,8 +1874,8 @@ def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict 
             if q["length"]:
                 lines.append(f"Ask too how long {where(eff_purpose)} should be" + (f" (the clips they kept run about {q['kept']:g} s)"
                              if q["kept"] else "") + " and pass the answer to remember as seconds with the same purpose.")
-        lines += _repeated_lines(repeated(everywhere=True, reviews=[e["id"] for e in reviews_only]),
-                                 "The user has now chosen this in two or more videos.")
+        if again := repeated(everywhere=True, reviews=[e["id"] for e in reviews_only]):
+            lines.append(repeated_text(again, "Two or more videos have now been changed to this. Please"))
         target_name = Path(last_entry["output"]).name
         lines.append(f"{target_name} is now the user's version."
                      + (" Use learn_rules with each reviewed purpose and "

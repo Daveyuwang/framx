@@ -7,7 +7,7 @@
 - After you remove, trim or reorder shots in Studio, choose **Move with the shots** to put titles, pictures, subtitles and effects back on the shots they were saved on. An item left past the end used to make the save fail, and a subtitle there disappeared.
 - A finished movie keeps its edit when you copy it or move it to another disk. Agents and Studio open the copy with its clips, titles and sound still editable. After a rename in Finder, **Library** lists the movie under its new name.
 - Work on new footage starts sooner. On an M5 Mac, framx read a 9-minute recording in 19 seconds instead of 31. A full check of a 15-second captioned cut took 3 seconds instead of 8.
-- Make the same change in two videos and your agent starts the next one with it, then asks once whether to keep it. This now works for videos with no stated purpose. Caption size, position and colors each count on their own, and close numbers count as the same choice.
+- Make the same change in two videos, in Studio or in chat, and your agent asks once whether to keep it. The next video starts with it. This works for videos with no stated purpose. Caption size, position and colors each count on their own, and close numbers count as the same choice.
 
 ## 0.9.3 (2026-12-21)
 

@@ -1126,6 +1126,11 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                                   source_mix=source_mix, excerpt=excerpt, require_subtitles=subtitles is not None,
                                   guard=guard, sidecars=sidecars, report=report, cancel=cancel, max_duration=max_duration, max_bytes=max_bytes,
                                   written=timeline is not None or not previous)
+    if previous and not dry_run:
+        made = review.record(out)
+        noted = feedback.log_revision(str(out), previous[1].get("source"), previous[1]["settings"], made["settings"])
+        if noted and (again := feedback.repeated(everywhere=True, reviews=[noted["id"]])):
+            result["repeated"] = again
     if replace_text is not None:
         result["text_change"] = {"path": changed_path, "before": replace_text[0], "after": replace_text[1]}
     if direction:
@@ -1322,6 +1327,9 @@ def summary(result, *, mcp=False):
         if lost := result.get("hand_edits"):
             lines.append(f"The user changed {Path(lost['video']).name} in Studio. This edit undoes {_change_list(lost)}\n"
                          f"To keep them, pass {lost['video']} as video and make only the new change.")
+        if again := result.get("repeated"):
+            lines.append(feedback.repeated_text(again, "Another video was changed to this after its first version too. "
+                                                "If the user asked for it here,"))
         if quiet := result.get("remove_silence"):
             lines.append(f"Removed {quiet['removed_seconds']:g} s below {quiet['threshold_db']:g} dB, "
                          f"leaving {quiet['padding']:g} s around audible passages.")

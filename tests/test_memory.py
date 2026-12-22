@@ -16,13 +16,13 @@ class TestRepeatedChoices(SessionTestCase):
         first, second = (self.edit(f"{name}.mp4", video=v, subtitles=line)[0]["output"] for name, v in (("One", a), ("Two", b)))
         # The words get larger in both, by nearly the same amount. They sit where each picture leaves room.
         self.studio(first, settings={"caption_style": {"size": 1.4, "position": .7}})
-        self.assertNotIn("two or more", self.agent("feedback", video=first)[1])
+        self.assertNotIn("have now been changed", self.agent("feedback", video=first)[1])
         self.assertNotIn("repeated", self.agent("prepare_edit", video=c, pictures=False)[0]["preferences"])
         self.studio(second, settings={"caption_style": {"size": 1.45, "position": .5}})
 
         found = {"chosen_in": {"caption_style.size": "2 of 2 videos"}, "settings": {"caption_style": {"size": 1.45}}}
         told = self.agent("feedback", video=second)[1]
-        self.assertIn("The user has now chosen this in two or more videos. Ask once", told)
+        self.assertIn("Two or more videos have now been changed to this. Please ask once", told)
         self.assertIn(json.dumps(found), told)
         self.assertNotIn("learn_rules", told)  # it needs a purpose, and these videos have none
         opened, text = self.agent("prepare_edit", video=c, pictures=False)
@@ -36,6 +36,30 @@ class TestRepeatedChoices(SessionTestCase):
         self.assertEqual(review.record(third)["timeline"]["caption_style"], {"size": 1.45})
         self.assertEqual(self.agent("prepare_edit", video=a, pictures=False)[0]["preferences"],
                          {"defaults": {"caption_style": {"size": 1.45}}, "confirmed": []})
+
+    def test_the_same_request_in_two_chats_is_worth_asking_about(self):
+        clips = [str(make_video(self.media_dir / f"{name}.mp4", duration=2, size="320x180")) for name in "abc"]
+        line = [{"start": 0, "end": 1.5, "text": "Good morning"}]
+        one, two = (self.edit(f"{name}.mp4", video=v, subtitles=line)[0]["output"] for name, v in zip(("One", "Two"), clips))
+        # “Make the subtitles bigger.” The agent also makes a square version of each, which says nothing about taste.
+        first, text = self.edit("One big.mp4", video=one, caption_style={"size": 1.3})
+        self.assertNotIn("repeated", first)
+        self.edit("Two square.mp4", video=two, size="180x180", fit="blur")
+        self.edit("One square.mp4", video=first["output"], size="180x180", fit="blur")
+        self.assertEqual(fb.repeated(), [])
+        self.assertNotIn("repeated", self.edit("Two plan.mp4", video=two, caption_style={"size": 1.35}, dry_run=True)[0])
+        again, text = self.edit("Two big.mp4", video=two, caption_style={"size": 1.35})
+        found = {"chosen_in": {"caption_style.size": "2 of 2 videos"}, "settings": {"caption_style": {"size": 1.35}}}
+        self.assertEqual(again["repeated"], [found])
+        self.assertIn("Another video was changed to this after its first version too. If the user asked for it here, ask once", text)
+        self.assertIn(json.dumps(found), text)
+        self.assertEqual(self.agent("prepare_edit", video=clips[2], pictures=False)[0]["preferences"]["repeated"], [found])
+        # They are not reviews by the user, and Memory says where they come from.
+        self.assertIn("no new reviews", self.agent("feedback")[1])
+        [shown] = app.remembers()["suggestions"]
+        self.assertEqual((shown["label"], shown["evidence"]), ("Caption look: large (1.35x)",
+                         "Chosen after the first version in 2 of 2 videos where this setting changed"))
+        self.assertEqual([app.remembers()["evidence"][e]["name"] for e in shown["reviews"]], ["One big.mp4", "Two big.mp4"])
 
     def test_a_choice_the_user_declines_stays_away(self):
         def look(source, size):

@@ -248,7 +248,7 @@ def remembers() -> dict:
     clip_ids = {c["output"]: c["id"] for c in library}
     with feedback.locked():
         prof = feedback.profile()
-        history = feedback.edits(include_chat=True, include_rejected=True)
+        history = feedback.edits(include_chat=True, include_rejected=True, include_revisions=True)
         suggestions = feedback.suggestions(include_dismissed=True, rows=history)
     sources = {e["id"]: e.get("source") or e.get("output") for e in history if e.get("kind") != "proposal_rejected"}
     evidence = {e["id"]: {"id": e["id"], "time": e.get("time"), "name": Path(e["output"]).name,
